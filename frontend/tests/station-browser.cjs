@@ -51,7 +51,7 @@ async function screenshot(page, name) {
     await page.screenshot({ path: name + ".png" });
 }
 
-test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
+test("station interactions in Chrome", { timeout: 225000 }, async (t) => {
   const browser = await chromium.launch({
     channel: "chrome",
     headless: true,
@@ -104,6 +104,12 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
     await require("./jump-check.cjs")(t, browser, base);
   });
   const published = process.env.STATION_PUBLIC_POST_ID;
+  await t.test(
+    "author directory, search and separate Studio and editorial profiles",
+    async (t) => {
+      await require("./folio-check.cjs")(t, browser, base, published);
+    },
+  );
   if (published)
     await t.test("published Markdown reader and saved library", async (t) => {
       await require("./public-reader.cjs")(t, browser, base, published);

@@ -215,7 +215,12 @@ body:has(.desk) .site-end {
   flex-wrap: wrap;
   gap: 3px 12px;
 }
+.desk-profile strong a:hover {
+  color: #ffd69d;
+  text-decoration: underline;
+}
 .desk-profile strong {
+  overflow-wrap: anywhere;
   font: 500 24px/1.4 var(--desk-font);
 }
 .desk-profile span,

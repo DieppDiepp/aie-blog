@@ -56,7 +56,7 @@ export default function Bar() {
           ["/projects", "Dự án"],
           ["/topics", "Chủ đề"],
           ["/graph", "Bản đồ"],
-          ["/authors/nguyen", "Tác giả"],
+          ["/authors", "Tác giả"],
           ["/studio", "Viết bài"],
         ].map(([url, name]) => (
           <Link

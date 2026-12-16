@@ -217,6 +217,12 @@ Thư viện và bộ lọc Đã lưu chỉ liệt kê bài cộng tác trong 100
 
 Lệnh `npm run test:browser` cũng chạy `frontend/tests/reader-check.cjs`. Kiểm thử dùng Chrome với bộ nhớ cục bộ riêng, chặn mạng ngoài loopback khi đọc và kiểm tra tiêu đề, số mục, neo liên kết trên năm bài. Luồng tương tác kiểm tra lưu, lọc và bỏ lưu, dữ liệu hỏng, quyền lưu bị chặn, nhảy đến đề mục và bố cục ở chiều rộng 1280, 390 và 320 px. Ảnh nội dung trên CDN cần kiểm tra riêng nếu thay URL trong MDX.
 
+### Kiểm thử danh mục tác giả và dự án
+
+Chạy API và frontend cùng phiên bản. Từ frontend, `npm run test:walk` chạy cả `tests/writers.cjs`. `npm run test:browser` chạy thêm `tests/folio-check.cjs` trên màn hình lớn, điện thoại và máy tính bảng. Kiểm tra trang danh mục, tìm kiếm, xóa bộ lọc, hồ sơ Nguyên, liên kết dự án, ảnh bị chặn và điều hướng theo lĩnh vực. Không cần tạo tài khoản cho bước này. Khi có hơn 20 tác giả công khai, bộ test kiểm tra hai trang đầu. Với STATION_PUBLIC_POST_ID của bài nằm trong 100 bài mới nhất, bộ test còn mở hồ sơ Studio, tìm bài rồi đi từ tên tác giả về đúng hồ sơ.
+
+Dùng `python -m pytest -q tests/test_studio.py` trong môi trường backend để kiểm tra phân trang qua mốc 100 bài, tác giả chỉ có nháp, tên tài khoản có gạch dưới và trạng thái sau khi gỡ bài. Các bài thử dùng SQLite trong bộ nhớ.
+
 ### Kiểm tra phòng tác giả
 
 Lệnh `npm run test:browser` chạy cả `frontend/tests/studio-check.cjs` với phản hồi API giả lập trong Chrome. Kiểm tra đăng ký, soạn Markdown, hoàn tác, lưu bằng bàn phím, tải tệp, mất mạng, xung đột giữa tab, bài đã khóa và duyệt bài trên màn hình nhỏ. Không dùng tài khoản thật. Từ backend chạy `uv run --frozen python -m pytest -q tests/test_studio.py` để kiểm tra quyền, cập nhật đồng thời và phiên bản trong SQLite tạm.

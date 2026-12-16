@@ -1,125 +1,117 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getAllProjects } from "@/lib/projects";
-import { PROJECT_FIELDS, projectsForField } from "@/lib/project-types";
-import { AUTHORS } from "@/lib/authors";
-import { FieldBand } from "@/components/project/FieldBand";
-import { ProjectFilterRail } from "@/components/project/ProjectFilterRail";
-import { ProjectRow } from "@/components/project/ProjectRow";
-import { Button } from "@/components/ui/Button";
-import { Reveal } from "@/components/ui/Reveal";
+import {
+  PROJECT_FIELDS,
+  projectsForField,
+  projectHref,
+  type Project,
+} from "@/lib/project-types";
+import { getAuthor } from "@/lib/authors";
+import { formatYearMonth } from "@/lib/format";
+import { Band, Folio } from "@/components/author/Folio";
+import { TagList } from "@/components/ui/Tag";
+import Cover from "@/components/project/Cover";
+import "./bench.css";
 
 export const metadata: Metadata = {
-  title: "Projects",
+  title: "Dự án",
   description:
-    "Các dự án được kể lại như một bài trình bày: vấn đề thực tế, những cách đã có, giả thuyết, ràng buộc kỹ thuật và kiến trúc đã chọn.",
+    "Khám phá các dự án của tác giả tại trạm qua bài toán, kỹ thuật và kết quả thực nghiệm.",
   alternates: { canonical: "/projects" },
 };
 
-// The index. Grouped by field: one ink band per field that has projects, then
-// its rows, alternating cover side. Fields with nothing in them appear in the
-// filter rail only.
+function RecordSheet({ project }: { project: Project }) {
+  const author = getAuthor(project.author);
+  return (
+    <article
+      id={"project-" + project.slug}
+      className="bench-record"
+      tabIndex={-1}
+    >
+      <div className="bench-by">
+        {author ? (
+          <Link href={"/authors/" + author.slug} rel="author">
+            {author.fullName} ↗
+          </Link>
+        ) : (
+          <span>{project.author}</span>
+        )}
+        <time dateTime={project.created_at}>
+          {formatYearMonth(project.created_at)}
+        </time>
+      </div>
+      <h3>
+        <a href={projectHref(project.slug)}>{project.title}</a>
+      </h3>
+      <p>{project.summary}</p>
+      <dl>
+        {project.metrics.map(({ value, label, unit, accent }) => (
+          <div key={label} data-accent={!!accent}>
+            <dt>{label}</dt>
+            <dd>
+              {value}
+              {unit && <sup>{unit}</sup>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <TagList tags={project.tags ?? []} />
+      {project.cover && <Cover src={project.cover} title={project.title} />}
+    </article>
+  );
+}
+
 export default async function ProjectsPage() {
   const projects = await getAllProjects();
-  const activeFields = PROJECT_FIELDS.filter((f) => projectsForField(projects, f).length > 0);
-
-  let rowIndex = 0;
-
+  const groups = PROJECT_FIELDS.map((field) => ({
+    ...field,
+    items: projectsForField(projects, field),
+  }));
   return (
-    <main>
-      <section className="grid border-b-2 border-rule md:grid-cols-[1fr_320px]">
-        <div className="border-r-2 border-rule px-14 pb-[38px] pt-12">
-          <h1 className="m-0 text-[74px] font-extrabold leading-[0.9] tracking-[-0.045em] text-ink">
-            Projects
-          </h1>
-          <p className="mt-5 max-w-[600px] font-serif text-[21px] font-light italic leading-[1.5] text-muted">
-            Nơi các tác giả của blog kể lại dự án mình đã làm: vấn đề thực tế,
-            những cách đã có, giả thuyết, rồi ràng buộc kỹ thuật và kiến trúc đã
-            chọn.
-          </p>
-          <div className="mt-[30px] flex border-t border-hairline pt-4">
-            <span className="pr-5 text-[11px] font-bold uppercase leading-none tracking-[0.12em] text-ink">
-              {String(projects.length).padStart(2, "0")} dự án
+    <Folio
+      variant="lab"
+      side={
+        <>
+          <small className="fo-eyebrow">Phòng thí nghiệm</small>
+          <h1>Dự án</h1>
+          <Link href="/#lab" prefetch={false} className="fo-button">
+            Thử Physics QA <b aria-hidden="true">↗</b>
+          </Link>
+        </>
+      }
+    >
+      <nav className="bench-fields" aria-label="Lĩnh vực dự án">
+        {groups.map(({ slug, name, items }) =>
+          items.length ? (
+            <a key={slug} href={"#" + slug}>
+              {name} <span>↓</span>
+            </a>
+          ) : (
+            <span key={slug} aria-disabled="true">
+              {name} · 0
             </span>
-            <span className="border-l border-hairline px-5 text-[11px] font-medium uppercase leading-none tracking-[0.12em] text-muted">
-              {String(activeFields.length).padStart(2, "0")} lĩnh vực
-            </span>
-            <span className="border-l border-hairline px-5 text-[11px] font-medium uppercase leading-none tracking-[0.12em] text-muted">
-              {String(AUTHORS.length).padStart(2, "0")} tác giả
-            </span>
-          </div>
-        </div>
-        <div className="flex flex-col justify-between px-7 py-[26px]">
-          <span className="font-serif text-[15px] leading-relaxed text-muted">
-            Mỗi bài đi theo tám chương cố định, nên hai dự án của hai tác giả khác
-            nhau vẫn đọc được cùng một nhịp.
-          </span>
-          <Button href="/about" variant="primary" className="self-start">
-            Gửi dự án của bạn
-          </Button>
-        </div>
-      </section>
-
-      <ProjectFilterRail projects={projects} fields={PROJECT_FIELDS} />
-
-      {activeFields.map((field, i) => (
-        <section key={field.slug}>
-          <FieldBand index={i + 1} name={field.name} />
-          {projectsForField(projects, field).map((project) => {
-            const flip = rowIndex++ % 2 === 1;
-            return (
-              <Reveal key={project.slug}>
-                <ProjectRow project={project} flip={flip} />
-              </Reveal>
-            );
-          })}
-        </section>
-      ))}
-
-      {projects.length === 0 && (
-        <div className="border-b-2 border-rule px-14 py-16">
-          <p className="m-0 max-w-[560px] font-serif text-[19px] leading-relaxed text-muted">
-            Chưa có dự án nào được đăng. Bài đầu tiên đang được viết.
-          </p>
-        </div>
-      )}
-
-      {/* Pagination placeholder. Real paging arrives when there are enough
-          projects (and the DB-backed list lands); for now every cell points
-          back at /projects. Kept as a visual so the page foot reads as an
-          index, not a dead end. */}
-      <nav
-        aria-label="Phân trang dự án"
-        className="flex items-stretch border-b-2 border-rule"
-      >
-        <span className="flex items-center whitespace-nowrap border-r border-hairline pl-14 pr-5 text-[10px] font-bold uppercase leading-none tracking-[0.16em] text-muted">
-          Trang
-        </span>
-        {Array.from({ length: 9 }, (_, i) => i + 1).map((page) => {
-          const current = page === 1;
-          return (
-            <Link
-              key={page}
-              href="/projects"
-              aria-current={current ? "page" : undefined}
-              className={`flex min-w-[46px] items-center justify-center border-r border-hairline px-[18px] py-3.5 text-[12px] font-bold uppercase leading-none tracking-[0.1em] transition-colors ${
-                current
-                  ? "bg-ink text-ink-invert"
-                  : "text-ink hover:bg-[color-mix(in_srgb,var(--accent)_7%,var(--bg))]"
-              }`}
-            >
-              {String(page).padStart(2, "0")}
-            </Link>
-          );
-        })}
-        <span className="flex-1" />
-        <Link
-          href="/projects"
-          className="flex items-center gap-2 whitespace-nowrap border-l border-hairline pl-5 pr-14 text-[11px] font-bold uppercase leading-none tracking-[0.12em] text-accent-deep transition-colors hover:text-accent"
-        >
-          Trang sau →
-        </Link>
+          ),
+        )}
       </nav>
-    </main>
+      {groups.map(
+        ({ slug, name, items }) =>
+          items.length > 0 && (
+            <section key={slug}>
+              <Band title={name} total={items.length} id={slug} />
+              {items.map((project) => (
+                <RecordSheet project={project} key={project.slug} />
+              ))}
+            </section>
+          ),
+      )}
+      {projects.length === 0 && <p>Chưa có dự án nào được đăng.</p>}
+      <footer className="fo-invite">
+        <h2>Gặp người thực hiện</h2>
+        <Link href="/authors" prefetch={false}>
+          Tất cả tác giả ↗
+        </Link>
+      </footer>
+    </Folio>
   );
 }

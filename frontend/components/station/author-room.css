@@ -145,3 +145,12 @@
     --stem: 12px;
   }
 }
+@media (max-width: 365px) {
+  .station:has(.author-room) .st-actions {
+    gap: 12px;
+    font-size: 13px;
+  }
+  .station:has(.author-room) .st-actions .st-main {
+    padding-inline: 10px;
+  }
+}

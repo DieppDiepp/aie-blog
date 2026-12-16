@@ -25,3 +25,10 @@ Giao diện gửi thêm account khi viết hoặc duyệt bài. Máy chủ đố
 ## Chỉ mục công khai
 
 GET /api/studio/public trả tối đa 100 bài published theo updated rồi id giảm dần. Một truy vấn nối tác giả lấy ID, tiêu đề, tên tác giả, thời điểm và độ dài nội dung để ước lượng số phút đọc. Không trả nội dung trong danh sách. GET /api/studio/public/{id} kiểm tra lại trạng thái, trả 404 nếu bài chưa đăng hoặc đã gỡ. Cả hai dùng cùng cách làm tròn số phút, tối thiểu một phút cho mỗi bài.
+
+## Danh mục tác giả
+
+Next.js gọi trực tiếp các đường dẫn nội bộ dưới đây, không cần cookie. Cả hai chỉ tính bài published trên toàn bộ kho, mỗi trang tối đa 20 mục. Tham số page bắt đầu từ 1. Trang vượt giới hạn có items rỗng và giữ nguyên total.
+
+- GET /studio/writers?page=1&q=abc liệt kê tài khoản có bài công khai, mới nhất trước, xếp theo tên khi trùng thời điểm. Bộ lọc khớp một phần tên, không phân biệt hoa thường, coi dấu gạch dưới là ký tự thông thường. Mỗi mục gồm author, count, updated.
+- GET /studio/writers/{username}?page=1 trả author cùng các mục giống /studio/public, chỉ gồm bài của tài khoản đó. Tài khoản không có bài công khai và tài khoản không tồn tại cùng trả 404. Khi bài cuối bị gỡ, hồ sơ biến mất ở lần tải tiếp theo.

@@ -61,9 +61,20 @@ module.exports = async function room(t, browser, base) {
       for (const target of [
         ...pins,
         document.querySelector(".st-back"),
-        document.querySelector(".st-main"),
+        ...document.querySelectorAll(".st-actions a"),
       ]) {
         const { x, y, width, height, right, bottom } = box(target);
+        if (target.matches(".st-actions a")) {
+          const range = document.createRange();
+          range.selectNodeContents(target);
+          // Fallback fonts for arrows may have a slightly different baseline.
+          const tops = Array.from(range.getClientRects(), (rect) => rect.top);
+          if (
+            Math.max(...tops) - Math.min(...tops) >
+            parseFloat(getComputedStyle(target).fontSize) / 2
+          )
+            return "wrapped action " + target.textContent;
+        }
         if (
           x < 0 ||
           right > innerWidth ||

@@ -166,7 +166,9 @@ export default function LibraryDrawer({
         <nav className="st-links" aria-label="Danh mục">
           <div>
             <Link href="/projects">Dự án</Link>
-            <Link href="/authors/nguyen">Tác giả</Link>
+            <Link href="/authors" prefetch={false}>
+              Tác giả
+            </Link>
             <Link href="/studio">
               Viết bài <span aria-hidden="true">↗</span>
             </Link>

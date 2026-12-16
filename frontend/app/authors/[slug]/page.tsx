@@ -4,11 +4,14 @@ import Link from "next/link";
 import { AUTHORS, getAuthor, postsByAuthor } from "@/lib/authors";
 import { getProjectsByAuthor } from "@/lib/projects";
 import { getAllPosts } from "@/lib/posts";
-import { AuthorHero } from "@/components/author/AuthorHero";
-import { AuthorProjectRow, AuthorPostRow } from "@/components/author/AuthorRows";
-import { Breadcrumb } from "@/components/ui/Breadcrumb";
-import { Button } from "@/components/ui/Button";
-import { Reveal } from "@/components/ui/Reveal";
+import {
+  Folio,
+  Portrait,
+  Band,
+  Register,
+  Work,
+} from "@/components/author/Folio";
+import { readingTimeMinutes } from "@/lib/format";
 import { SITE_URL, SITE_NAME } from "@/lib/site";
 
 export async function generateStaticParams() {
@@ -37,15 +40,19 @@ export async function generateMetadata({
   };
 }
 
-// One author, read as a portfolio: who they are, then their projects with the
-// numbers, then their posts. Nothing else. No awards shelf, no timeline: the
-// projects carry the proof.
-export default async function AuthorPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function AuthorPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
   const { slug } = await params;
   const author = getAuthor(slug);
   if (!author) notFound();
 
-  const [projects, allPosts] = await Promise.all([getProjectsByAuthor(slug), getAllPosts()]);
+  const [projects, allPosts] = await Promise.all([
+    getProjectsByAuthor(slug),
+    getAllPosts(),
+  ]);
   const posts = postsByAuthor(allPosts, slug);
 
   // Structured data: a Person entity for this author, so the byline links on
@@ -62,85 +69,70 @@ export default async function AuthorPage({ params }: { params: Promise<{ slug: s
     sameAs: [author.links?.linkedin, author.links?.github].filter(Boolean),
   };
 
+  const contacts = author.links;
+  const count = posts.length;
   return (
-    <main>
+    <Folio
+      side={
+        <>
+          <Portrait author={author} />
+          <small className="fo-eyebrow">Tác giả chính</small>
+          <h1 className="fo-name">{author.fullName}</h1>
+          <span className="fo-since">
+            {count} bài viết · {projects.length} dự án
+            {author.writingSince && " · Từ " + author.writingSince}
+          </span>
+          {contacts && (
+            <nav className="fo-social" aria-label="Liên hệ">
+              {contacts.github && <a href={contacts.github}>GitHub ↗</a>}
+              {contacts.linkedin && <a href={contacts.linkedin}>LinkedIn ↗</a>}
+              {contacts.email && <a href={contacts.email}>Email ↗</a>}
+            </nav>
+          )}
+        </>
+      }
+    >
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c"),
+        }}
       />
-
-      <Breadcrumb trail={[{ href: "/projects", label: "Tác giả" }]} current={author.name} />
-
-      <AuthorHero author={author} postCount={posts.length} projectCount={projects.length} />
-
-      <section className="grid gap-11 border-b-2 border-rule px-14 py-[42px] md:grid-cols-2">
-        {author.bio.map((paragraph) => (
-          <p key={paragraph.slice(0, 24)} className="m-0 font-serif text-[18px] leading-[1.7] text-ink-body">
-            {paragraph}
-          </p>
-        ))}
-      </section>
-
-      <div className="flex items-center justify-between border-b-2 border-rule bg-ink px-14 py-4 text-ink-invert">
-        <h2 className="m-0 text-[15px] font-extrabold uppercase leading-none tracking-[0.16em]">
-          Dự án của {author.name}
-        </h2>
-        <span className="text-[10px] font-semibold uppercase leading-none tracking-[0.16em] text-[rgba(243,242,242,0.55)]">
-          {String(projects.length).padStart(2, "0")} dự án
-        </span>
-      </div>
-
-      {projects.length > 0 ? (
-        projects.map((project, i) => (
-          <Reveal key={project.slug}>
-            <AuthorProjectRow project={project} last={i === projects.length - 1} />
-          </Reveal>
-        ))
-      ) : (
-        <div className="border-b-2 border-rule px-14 py-12">
-          <p className="m-0 font-serif text-[18px] leading-relaxed text-muted">
-            Tác giả này chưa đăng dự án nào.
-          </p>
-        </div>
-      )}
-
-      <div className="flex items-center justify-between border-b-2 border-rule px-14 py-4">
-        <h2 className="m-0 text-[15px] font-extrabold uppercase leading-none tracking-[0.16em] text-ink">
-          Bài viết của {author.name}
-        </h2>
-        <Link
-          href="/blog"
-          className="text-[10px] font-bold uppercase leading-none tracking-[0.16em] text-accent-deep no-underline"
-        >
-          Xem cả blog →
-        </Link>
-      </div>
-
-      {posts.length > 0 && (
-        <div className="border-b-2 border-rule">
-          {posts.map((post, i) => (
-            <AuthorPostRow
-              key={post.slug}
-              post={post}
-              index={i + 1}
-              last={i === posts.length - 1}
-            />
+      <section className="fo-about">
+        <Band title="Giới thiệu" />
+        <p>{author.bio[0]}</p>
+        <details>
+          <summary>Vì sao mình viết</summary>
+          <p>{author.bio[1]}</p>
+        </details>
+        <div className="fo-topics">
+          {author.focus.map((item) => (
+            <span key={item}>{item}</span>
           ))}
         </div>
-      )}
-
-      <section className="flex flex-col items-start justify-between gap-10 bg-ink px-14 py-10 text-ink-invert md:flex-row md:items-end">
-        <p className="m-0 max-w-[660px] font-serif text-[28px] italic leading-snug">
-          Nếu bạn cũng đang làm một dự án và muốn kể lại nó cho đàng hoàng, blog
-          luôn mở cho tác giả mới.
-          <span className="mt-4 block text-[12px] font-bold uppercase not-italic leading-none tracking-[0.2em]">
-            Founder, AI Engineer Blog
-          </span>
-        </p>
-        <Button href="/projects" variant="primary">
-          Gửi dự án →
-        </Button>
+        <nav className="fo-skip" aria-label="Xem nhanh">
+          {projects.length > 0 && <a href="#du-an">Dự án ↓</a>}
+          {posts.length > 0 && <a href="#bai-viet">Bài viết ↓</a>}
+          <Link href="/#desk">Phòng tác giả ↗</Link>
+        </nav>
       </section>
-    </main>
+      <Work projects={projects} />
+      <section>
+        <Band title="Bài viết" total={count} id="bai-viet" />
+        <Register
+          entries={posts.map((post, i) => ({
+            title: post.title,
+            url: "/blog/" + post.slug,
+            date: post.created_at,
+            minutes: readingTimeMinutes(post.body),
+            label: String(count - i).padStart(2, "0"),
+          }))}
+        />
+      </section>
+      <footer className="fo-invite">
+        <h2>Cùng viết với {author.name}</h2>
+        <Link href="/studio">Đến bàn viết ↗</Link>
+      </footer>
+    </Folio>
   );
 }

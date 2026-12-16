@@ -2,7 +2,7 @@ import secrets
 import time
 from typing import Literal
 
-from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
@@ -174,20 +174,60 @@ def reading_minutes(characters: int) -> int:
     return max(1, (characters + 500) // 1000)
 
 
-@router.get("/public")
-def feed(db: Session = Depends(get_db)):
-    query = (
+PAGE_SIZE = 20
+
+
+def _public_index():
+    return (
         select(Story.id, Story.title, Story.updated, Writer.username, func.length(Story.body))
         .join(Writer, Story.writer_id == Writer.id)
         .where(Story.status == "published")
         .order_by(Story.updated.desc(), Story.id.desc())
-        .limit(100)
     )
+
+
+def _public_items(db: Session, query):
     return [
         dict(id=story_id, title=title, author=author, updated=updated,
              status="published", minutes=reading_minutes(length))
         for story_id, title, updated, author, length in db.execute(query)
     ]
+
+
+@router.get("/public")
+def feed(db: Session = Depends(get_db)):
+    return _public_items(db, _public_index().limit(100))
+
+
+@router.get("/writers")
+def writers(page: int = Query(1, ge=1), q: str = Query("", pattern=r"^[A-Za-z0-9_]{0,32}$"),
+            db: Session = Depends(get_db)):
+    latest = func.max(Story.updated).label("updated")
+    index = (
+        select(Writer.username.label("author"), func.count().label("count"), latest)
+        .join(Story, Story.writer_id == Writer.id)
+        .where(Story.status == "published")
+        .group_by(Writer.username)
+    )
+    if q:
+        index = index.where(Writer.username.contains(q.lower(), autoescape=True))
+    total = db.scalar(select(func.count()).select_from(index.subquery()))
+    offset = (page - 1) * PAGE_SIZE
+    query = index.order_by(latest.desc(), Writer.username).limit(PAGE_SIZE).offset(offset)
+    items = db.execute(query).mappings().all() if offset < total else []
+    return dict(items=items, page=page, total=total)
+
+
+@router.get("/writers/{username}")
+def writer_stories(username: str, page: int = Query(1, ge=1), db: Session = Depends(get_db)):
+    author = username.lower()
+    index = _public_index().where(Writer.username == author)
+    total = db.scalar(index.with_only_columns(func.count(Story.id)).order_by(None))
+    if not total:
+        raise HTTPException(404, "Không tìm thấy tác giả")
+    offset = (page - 1) * PAGE_SIZE
+    items = _public_items(db, index.limit(PAGE_SIZE).offset(offset)) if offset < total else []
+    return dict(author=author, items=items, page=page, total=total)
 
 
 @router.get("/public/{story_id}")

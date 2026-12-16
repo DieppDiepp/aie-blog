@@ -2,6 +2,7 @@ import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import { writerPath } from "@/components/station/writers";
 import { contribution } from "@/components/station/catalog";
 import { formatLongDate, readingTimeMinutes } from "@/lib/format";
 import { CodeBlock } from "@/components/mdx/CodeBlock";
@@ -36,7 +37,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const url = "/community/" + id;
   return {
     title: post.title,
-    authors: [{ name: "@" + post.author }],
+    authors: [{ name: "@" + post.author, url: writerPath(post.author) }],
     description: "Bài cộng tác của @" + post.author + " trên Trạm tri thức.",
     alternates: { canonical: url },
     openGraph: {
@@ -60,7 +61,9 @@ export default async function Community({ params }: Props) {
           <small>BÀI CỘNG TÁC / {id.padStart(3, "0")}</small>
           <h1>{post.title}</h1>
           <div className="read-meta">
-            <span>@{post.author}</span>
+            <Link href={writerPath(post.author)} prefetch={false} rel="author">
+              @{post.author}
+            </Link>
             <span>
               {post.minutes ?? readingTimeMinutes(post.body)} phút đọc
             </span>

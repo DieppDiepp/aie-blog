@@ -67,6 +67,13 @@ Trang /community/[id] đọc từng bài qua API, chỉ hiển thị trạng th�
 
 Dấu trang lưu slug MDX và khóa bài cộng tác tại aie.library.saved.v1 trong localStorage, độc lập với tài khoản Studio. Bộ lọc Đã lưu nằm trong /blog. Tab khác nhận thay đổi qua sự kiện storage. Khi lưu bị chặn, trình đọc báo lỗi và vẫn cho phép đọc.
 
+## Danh mục tác giả và dự án
+
+- /authors mở hồ sơ chính của trạm và tìm người đã có bài đăng. Nhập tên tài khoản, có thể kèm @ hoặc dấu tiếng Việt. Kết quả tìm kiếm và số trang lưu trong URL. Khối cộng tác viên tải độc lập để vẫn xem được tác giả chính khi API tạm ngừng.
+- /authors/<slug> dùng danh sách tác giả trong lib/authors.ts, bài MDX và dự án đã công bố. /authors/studio/<username> luôn thuộc Studio, kể cả khi tên tài khoản trùng slug tác giả chính. Bấm tên trên bài cộng tác hoặc trong bàn viết để đến hồ sơ. Từ bàn viết liên kết mở thẻ mới để giữ bản thảo đang soạn.
+- lib/writer-data.ts lấy dữ liệu công khai trên máy chủ, không chuyển cookie hoặc lưu giữa các yêu cầu. components/station/writers.ts kiểm tra trạng thái, tên tài khoản, thời điểm, ID và trùng lặp. Imprint dùng SVG tĩnh theo tên tài khoản. Hình này chỉ để phân biệt người viết.
+- Folio dùng ảnh phòng 05 cho tác giả và 07 cho /projects. Mỗi lĩnh vực có neo riêng. Từ trang tác giả, đường dẫn /projects#project-<slug> mở đúng dự án. Chỉ tiêu, nhãn và tóm tắt đến từ frontmatter. Thân bài mẫu chưa xuất bản. Ảnh dự án chỉ tải khi mở mục Ảnh dự án.
+
 ## Phòng tác giả
 
 Tại /#desk, AuthorRoom ghép tín hiệu thiết bị và các nút vào cùng hệ tọa độ của ảnh 05. Chọn màn hình mã để mở dự án, sơ đồ để vào đồ thị và tủ máy để mở kho 3D. Tủ máy ẩn khi khung hình hẹp. Dùng Tab và F cho từng thiết bị. Nếu chưa chọn, F vẫn mở trang Nguyên. M mở bản đồ. StudioLight chỉ chạy hiệu ứng khi trình duyệt cho phép chuyển động.

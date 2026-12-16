@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { validHandle, writerPath } from "./writers";
 import Markdown from "./Markdown";
 import Manuscript from "./Manuscript";
 
@@ -319,7 +320,21 @@ export function Desk({
       </button>
       <aside id="desk-shelf">
         <div className="desk-profile">
-          <strong>@{user.username}</strong>
+          <strong>
+            {validHandle(user.username) &&
+            user.stories.some((s) => s.status === "published") ? (
+              <a
+                rel="noopener"
+                target="_blank"
+                href={writerPath(user.username)}
+                title="Mở trang tác giả trong thẻ mới"
+              >
+                @{user.username} ↗
+              </a>
+            ) : (
+              <>@{user.username}</>
+            )}
+          </strong>
           <span>{roles[user.role]}</span>
         </div>
         <button

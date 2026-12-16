@@ -14,6 +14,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Static, hand-authored routes. /about is intentionally omitted: it redirects
   // to the default author page, and a redirect does not belong in the sitemap.
   const staticRoutes: MetadataRoute.Sitemap = [
+    { url: `${SITE_URL}/authors`, changeFrequency: "weekly", priority: 0.6 },
     { url: `${SITE_URL}/`, changeFrequency: "weekly", priority: 1 },
     { url: `${SITE_URL}/blog`, changeFrequency: "weekly", priority: 0.8 },
     { url: `${SITE_URL}/projects`, changeFrequency: "weekly", priority: 0.6 },
@@ -45,7 +46,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }));
 
   // NOTE: project DETAIL pages (/projects/<slug>) are not listed: they are not
-  // built yet (PROJECT_DETAIL_READY is false, rows link back to /projects).
+  // built yet (PROJECT_DETAIL_READY is false, rows link to index fragments).
   // Add a projectRoutes block here in the same commit that ships that page.
 
   return [...staticRoutes, ...postRoutes, ...topicRoutes, ...authorRoutes];

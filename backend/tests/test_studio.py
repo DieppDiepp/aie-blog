@@ -11,7 +11,8 @@ from app.modules.studio.models import Story, Writer
 from app.modules.studio.router import _commit_story, router
 
 
-def test_editorial_workflow():
+@pytest.fixture
+def studio():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Session = sessionmaker(engine)
     Base.metadata.create_all(engine)
@@ -22,6 +23,12 @@ def test_editorial_workflow():
         with Session() as db:
             yield db
     app.dependency_overrides[get_db] = test_db
+    yield app, Session
+    engine.dispose()
+
+
+def test_editorial_workflow(studio):
+    app, Session = studio
     base = "/api/studio/"
     password = secrets.token_urlsafe()
     headers = {"x-aie-studio": "1"}
@@ -85,9 +92,14 @@ def test_editorial_workflow():
                 body="Kiến thức " * 300, action="publish")
     edited = b.post(base+"stories", json=edit).json()
     assert b.get(detail).json()["minutes"] == 3
+    portfolio = base+"writers/reviewer"
+    assert a.get(portfolio).json()["items"] == [a.get(base+"public").json()[0]]
+    assert a.get(base+"writers").json()["total"] == 2
     assert b.get(base+"public").json()[0]["minutes"] == 3
     assert b.post(base+"stories", json=dict(edit, updated=edited["updated"], action="save")).status_code == 200
     assert b.get(detail).status_code == 404
+    assert a.get(portfolio).status_code == 404
+    assert [row["author"] for row in a.get(base+"writers").json()["items"]] == ["writer"]
     assert [s["id"] for s in b.get(base+"public").json()] == [data["id"]]
     a.post(base+"logout")
     assert a.get(base+"me").status_code == 401
@@ -119,3 +131,64 @@ def test_conflicting_edits_and_review_in_one_millisecond(monkeypatch):
         assert (latest.body, latest.status) == ("v2", "pending")
         latest.status = "published"
         assert _commit_story(editor, latest)["updated"] == 1002
+
+
+def test_public_writer_privacy_and_search(studio):
+    app, Session = studio
+    with Session() as db:
+        for name in ("a_b", "axb", "hidden"):
+            writer = Writer(username=name, password_hash="unused")
+            for status in ("pending", "draft"):
+                db.add(Story(writer=writer, title=status, body="secret", status=status, updated=99))
+            if name != "hidden":
+                db.add(Story(writer=writer, title="Read", body="x" * 2200, status="published", updated=10))
+        db.commit()
+
+    client = TestClient(app)
+    url = "/api/studio/writers"
+    row = dict(author="a_b", count=1, updated=10)
+    assert client.get(url).json() == dict(items=[row, dict(row, author="axb")], page=1, total=2)
+    for q in ("_", "A_", "_B"):
+        assert client.get(url, params={"q": q}).json() == dict(items=[row], page=1, total=1)
+    assert client.get(url, params={"q": "X"}).json()["items"] == [dict(row, author="axb")]
+    assert client.get(url, params={"q": "%"}).status_code == 422
+    assert client.get(url, params={"q": "hidden"}).json() == dict(items=[], page=1, total=0)
+    missing = client.get(url + "/missing")
+    hidden = client.get(url + "/hidden")
+    assert missing.status_code == hidden.status_code == 404
+    assert missing.json() == hidden.json()
+    story = next(s for s in client.get("/api/studio/public").json() if s["author"] == "a_b")
+    assert story["minutes"] == 2 and "body" not in story
+    assert client.get(url + "/a_b").json() == dict(author="a_b", items=[story], page=1, total=1)
+    for path in (url, url + "/a_b"):
+        assert client.get(path, params={"page": 0}).status_code == 422
+
+
+def test_writer_pages_beyond_public_feed(studio):
+    app, Session = studio
+    with Session() as db:
+        # Equal timestamps cross page boundaries in both lists.
+        for i in reversed(range(20)):
+            db.add(Story(writer=Writer(username=f"old{i:02}", password_hash="unused"),
+                         title="Old", body="Text", status="published", updated=1))
+        writer = Writer(username="recent", password_hash="unused")
+        for i in range(101):
+            db.add(Story(writer=writer, title=str(i), body="Text", status="published", updated=2))
+        db.add(Story(writer=writer, title="Latest", body="Text", status="published", updated=3))
+        db.commit()
+
+    client = TestClient(app)
+    url = "/api/studio/writers"
+    assert len(client.get("/api/studio/public").json()) == 100
+    rows = [dict(author="recent", count=102, updated=3)] + [
+        dict(author=f"old{i:02}", count=1, updated=1) for i in range(20)
+    ]
+    for page in range(1, 4):
+        result = client.get(url, params={"page": page}).json()
+        assert result == dict(items=rows[(page-1)*20:page*20], total=21, page=page)
+    assert client.get(url + "/old19").json()["items"][0]["title"] == "Old"
+    titles = ["Latest"] + [str(i) for i in reversed(range(101))]
+    for page in range(1, 8):
+        result = client.get(url + "/recent", params={"page": page}).json()
+        assert result["total"] == 102 and result["page"] == page
+        assert [s["title"] for s in result["items"]] == titles[(page-1)*20:page*20]

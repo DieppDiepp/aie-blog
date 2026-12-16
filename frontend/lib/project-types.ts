@@ -73,9 +73,9 @@ export function projectsForField(projects: Project[], field: ProjectField): Proj
 // The project DETAIL page (/projects/<slug>) has not been designed yet: only
 // the index and the author page were. Flip this to true in the same commit
 // that adds app/projects/[slug]/page.tsx, and every row starts linking to it.
-// Until then rows link back to /projects so nothing 404s.
+// Until then each row links to its own record in the project index.
 export const PROJECT_DETAIL_READY = false;
 
 export function projectHref(slug: string): string {
-  return PROJECT_DETAIL_READY ? `/projects/${slug}` : "/projects";
+  return PROJECT_DETAIL_READY ? `/projects/${slug}` : `/projects#project-${slug}`;
 }
