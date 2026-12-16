@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 // Allow only this API surface. Never expose the legacy POST /posts endpoint.
-const reads = /^(me|public(\/[0-9]+)?)$/;
+const reads = /^(me(\/stories\/[1-9][0-9]{0,15})?|public(\/[0-9]+)?)$/;
 const writes = /^(account\/(login|register)|stories|logout|review)$/;
 const limiters = new Map<string, { count: number; until: number }>();
 function busy(key: string, maximum: number) {
@@ -51,6 +51,12 @@ async function proxy(
     "content-type": "application/json",
     "x-aie-studio": "1",
   };
+  if (!post && path.startsWith("me/stories/")) {
+    const viewer = req.headers.get("x-aie-account") || "";
+    if (!/^[a-z0-9_]{3,32}$/.test(viewer))
+      return error("Hãy mở lại bàn viết.", 403);
+    headers["x-aie-account"] = viewer;
+  }
   if (token && /^[a-zA-Z0-9_-]{43}$/.test(token))
     headers.cookie = "aie_session=" + token;
   try {

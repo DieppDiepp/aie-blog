@@ -18,4 +18,6 @@ Bài do người đọc gửi được lưu ở các bảng riêng, xác thực 
 
 Trang chủ và bài cũ không phụ thuộc DB. Chỉ mục cộng tác tải riêng sau khi mở trạm. Kho 3D giữ vị trí bài MDX và nối thêm tối đa 100 bản ghi công khai, không khởi tạo lại WebGL khi API phản hồi. Trình đọc chỉ lấy nội dung lúc mở bài, kiểm tra trạng thái công khai và không lưu vào bộ nhớ đệm dùng chung. Hệ thống chưa có đồng bộ thế giới nhiều người, phòng tùy biến hay mô hình GLB chi tiết. Khi thay hình học cần giữ mốc tọa độ và kiểm thử lối đi.
 
+Studio tải danh sách riêng trước, xác minh quyền đọc và lấy nội dung khi chọn bài. Cách này tránh tải tới 130 bản thảo mỗi lần mở bàn viết. Khi tải lại một thẻ, chỉ gắn nội dung tạm vào đúng bản nháp của người viết nếu máy chủ xác nhận cả chủ bài, trạng thái lẫn phiên bản. Mọi trường hợp còn lại đều mở thành bản sao chưa lưu. Chỉ giữ nội dung đang sửa trong sessionStorage theo tài khoản. Không lưu hàng chờ và quyết định duyệt.
+
 Các phương án đã cân nhắc gồm dựng toàn bộ website trong canvas và chuyển ngay tất cả bài sang DB. Cả hai làm tăng phụ thuộc lúc mở bài trực tiếp và rủi ro cho nội dung cũ.

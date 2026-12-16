@@ -1,25 +1,30 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Markdown from "./Markdown";
 import Manuscript from "./Manuscript";
 
-type Story = {
+import { Backup, useBackup } from "./Resume";
+import { downloadDraft, writeSnapshot } from "./draft-cache";
+import { DeskList, status } from "./DeskList";
+
+export type Row = {
   id: number;
   title: string;
-  body: string;
   updated: number;
   author: string;
   status: "draft" | "pending" | "published";
 };
+type Story = Row & { body: string };
+function summary({ id, title, updated, author, status }: Story): Row {
+  return { id, title, updated, author, status };
+}
 export type Account = {
   username: string;
   role: "contributor" | "editor" | "author";
-  stories: Story[];
-  queue: Story[];
+  stories: Row[];
+  queue: Row[];
 };
 type Action = "save" | "submit" | "publish";
-const storyDate = new Intl.DateTimeFormat("vi-VN");
 const empty = { title: "", body: "" };
-const status = { draft: "Nháp", pending: "Chờ duyệt", published: "Đã đăng" };
 const roles = {
   contributor: "Cộng tác viên",
   editor: "Biên tập viên",
@@ -33,7 +38,11 @@ class StudioError extends Error {
     super(message);
   }
 }
-export async function request<T>(path: string, data?: object): Promise<T> {
+export async function request<T>(
+  path: string,
+  data?: object,
+  viewer?: string,
+): Promise<T> {
   try {
     const r = await fetch(
       "/api/studio/" + path,
@@ -46,7 +55,10 @@ export async function request<T>(path: string, data?: object): Promise<T> {
             },
             body: JSON.stringify(data),
           }
-        : { cache: "no-store" },
+        : {
+            cache: "no-store",
+            headers: viewer ? { "X-AIE-Account": viewer } : undefined,
+          },
     );
     const result = await r.json();
     if (!r.ok)
@@ -61,6 +73,20 @@ export async function request<T>(path: string, data?: object): Promise<T> {
     if (e instanceof StudioError) throw e;
     throw new Error("Mất kết nối với máy chủ. Hãy thử lại.");
   }
+}
+
+async function fetchStory(id: number, username: string, queue: boolean) {
+  const item = await request<Story>("me/stories/" + id, undefined, username);
+  if (
+    item.id !== id ||
+    typeof item.body !== "string" ||
+    (queue ? item.status !== "pending" : item.author !== username)
+  )
+    throw new Error("Bài này đã thay đổi. Hãy làm mới danh sách.");
+  return item;
+}
+function discard(changed: boolean) {
+  return !changed || confirm("Bỏ thay đổi chưa lưu?");
 }
 
 export function Desk({
@@ -88,6 +114,12 @@ export function Desk({
     !review &&
     (draft.title !== (story || empty).title ||
       draft.body !== (story || empty).body);
+  const backup = useBackup(
+    user.username,
+    draft,
+    changed,
+    story?.status === "draft" ? story : null,
+  );
   const valid = !!draft.title.trim() && !!draft.body.trim();
   const writable = !review && !frozen;
   const canSave = writable && !busy && valid && !conflict;
@@ -103,37 +135,58 @@ export function Desk({
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [changed]);
-  function discard() {
-    return !changed || confirm("Bỏ thay đổi chưa lưu?");
-  }
-  function select(item: Story | null, queue = false) {
-    if (!discard()) return;
-    resetSession((key) => key + 1);
-    setStory(queue ? null : item);
-    setReview(queue ? item : null);
-    edit(!item || queue ? empty : { title: item.title, body: item.body });
-    preview(false);
-    setConflict(false);
-    setMessage("");
-    setShelf(false);
-    paper.current?.scrollTo(0, 0);
-  }
-  async function run(task: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    setMessage("");
-    try {
-      await task();
-    } catch (error) {
-      if (error instanceof StudioError && error.status === 409 && story)
-        setConflict(true);
-      setMessage(
-        error instanceof Error ? error.message : "Không thể thực hiện.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
+  const run = useCallback(
+    async (task: () => Promise<void>) => {
+      if (busy) return;
+      setBusy(true);
+      setMessage("");
+      try {
+        await task();
+      } catch (error) {
+        if (error instanceof StudioError && error.status === 409 && story)
+          setConflict(true);
+        setMessage(
+          error instanceof Error ? error.message : "Không thể thực hiện.",
+        );
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy, story],
+  );
+  const select = useCallback(
+    (row: Row | null, queue = false) => {
+      if (busy || !discard(changed)) return;
+      run(async () => {
+        // Never discard the current manuscript on a failed or revoked read.
+        const item = row
+          ? await fetchStory(row.id, user.username, queue)
+          : null;
+        if (item) {
+          const meta = summary(item);
+          const refresh = (it: Row) => (it.id === meta.id ? meta : it);
+          setUser((old) => ({
+            ...old,
+            stories: old.stories.map(refresh),
+            queue: old.queue
+              .map(refresh)
+              .filter((it) => it.status === "pending"),
+          }));
+        }
+        resetSession((key) => key + 1);
+        setStory(queue ? null : item);
+        setReview(queue ? item : null);
+        edit(!item || queue ? empty : { title: item.title, body: item.body });
+        preview(false);
+        setConflict(false);
+        setMessage("");
+        setShelf(false);
+        paper.current?.scrollTo(0, 0);
+      });
+    },
+    [busy, changed, user.username, run],
+  );
+
   function save(action: Action) {
     if (!canSave) return;
     if (
@@ -158,7 +211,10 @@ export function Desk({
       edit({ title: item.title, body: item.body });
       setUser({
         ...user,
-        stories: [item, ...user.stories.filter((it) => it.id !== item.id)],
+        stories: [
+          summary(item),
+          ...user.stories.filter((it) => it.id !== item.id),
+        ],
         queue: user.queue.filter((it) => it.id !== item.id),
       });
       setMessage(
@@ -182,7 +238,9 @@ export function Desk({
       setUser({
         ...user,
         queue: user.queue.filter((it) => it.id !== review.id),
-        stories: user.stories.map((it) => (it.id === item.id ? item : it)),
+        stories: user.stories.map((it) =>
+          it.id === item.id ? summary(item) : it,
+        ),
       });
       setReview(null);
       setMessage(approve ? "Đã xuất bản" : "Đã trả về bản nháp");
@@ -194,43 +252,37 @@ export function Desk({
     preview(false);
     setMessage("Bản sao chưa lưu. Bản trên máy chủ vẫn được giữ nguyên.");
   }
-  function download() {
-    const url = URL.createObjectURL(
-      new Blob(["# " + text.title + "\n\n" + text.body], {
-        type: "text/markdown;charset=utf-8",
-      }),
-    );
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = (text.title.trim() || "ban-thao") + ".md";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-  function collection(title: string, items: Story[], queue = false) {
+  if (backup.pending) {
+    const snapshot = backup.pending;
     return (
-      <>
-        <h2>
-          {title}
-          <span>{items.length}</span>
-        </h2>
-        {items.map((item) => (
-          <button
-            className="desk-story"
-            key={item.id}
-            aria-current={
-              active?.id === item.id && !!review === queue ? "true" : undefined
+      <Backup
+        snapshot={snapshot}
+        busy={busy}
+        discard={backup.finish}
+        resume={() => {
+          run(async () => {
+            let original: Story | null = null;
+            if (snapshot.origin) {
+              const { id, updated } = snapshot.origin;
+              try {
+                const latest = await fetchStory(id, user.username, false);
+                if (latest.updated === updated && latest.status === "draft")
+                  original = latest;
+              } catch {
+                // A failed read can only produce a new, unlinked copy.
+              }
             }
-            disabled={busy}
-            onClick={() => select(item, queue)}
-          >
-            <strong>{item.title}</strong>
-            <span>
-              {queue ? "@" + item.author : status[item.status]} ·{" "}
-              {storyDate.format(item.updated)}
-            </span>
-          </button>
-        ))}
-      </>
+            setStory(original);
+            edit({ title: snapshot.title, body: snapshot.body });
+            setMessage(
+              !original && snapshot.origin
+                ? "Đã mở thành bản sao. Bản trên máy chủ được giữ nguyên."
+                : "Đã khôi phục bản tạm.",
+            );
+            backup.finish();
+          });
+        }}
+      />
     );
   }
   return (
@@ -277,14 +329,21 @@ export function Desk({
         >
           ＋ Bài mới
         </button>
-        <div className="desk-list">
-          {user.queue.length > 0 && collection("Cần duyệt", user.queue, true)}
-          {collection("Bài của tôi", user.stories)}
-          {!user.stories.length && <p>Bản thảo bạn lưu sẽ hiện ở đây.</p>}
-        </div>
+        <DeskList
+          user={user}
+          busy={busy}
+          review={!!review}
+          active={active?.id}
+          select={select}
+        />
         {shelf && (
           <p className="desk-mobile-feedback" role="status">
-            {busy ? "Đang xử lý…" : message}
+            {busy
+              ? "Đang xử lý…"
+              : message ||
+                (backup.blocked
+                  ? "Không thể giữ bản tạm. Hãy lưu nháp hoặc tải bản .md."
+                  : "")}
           </p>
         )}
         <div className="desk-account">
@@ -307,9 +366,10 @@ export function Desk({
           <button
             disabled={busy}
             onClick={() => {
-              if (discard())
+              if (discard(changed))
                 run(async () => {
                   await request("logout", {});
+                  writeSnapshot(user.username, null);
                   leave();
                 });
             }}
@@ -377,7 +437,7 @@ export function Desk({
           {!review && (
             <button
               disabled={!text.body && !text.title}
-              onClick={download}
+              onClick={() => downloadDraft(text)}
               aria-label="Tải bản thảo Markdown"
             >
               ↓ .md
@@ -385,7 +445,12 @@ export function Desk({
           )}
         </div>
         <p role="status" className="desk-notice">
-          {busy ? "Đang xử lý…" : message}
+          {busy
+            ? "Đang xử lý…"
+            : message ||
+              (backup.blocked
+                ? "Không thể giữ bản tạm. Hãy lưu nháp hoặc tải bản .md."
+                : "")}
         </p>
         {review ? (
           <div className="desk-actions">

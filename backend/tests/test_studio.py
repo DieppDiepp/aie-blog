@@ -42,16 +42,34 @@ def test_editorial_workflow():
     assert a.post(base+"stories", json=dict(data, action="publish")).status_code == 403
     pending = a.post(base+"stories", json=dict(data, action="submit")).json()
     assert a.post(base+"stories", json=dict(data, body="Old tab")).status_code == 409
-    assert a.get(base+"me").json()["stories"] == [pending]
+    metadata = {k: v for k, v in pending.items() if k != "body"}
+    index = a.get(base+"me")
+    assert index.json()["stories"] == [metadata]
+    assert "no-store" in index.headers["cache-control"]
+    private = base+"me/stories/"+str(item["id"])
+    owner = {"x-aie-account": "writer"}
+    editor = {"x-aie-account": "reviewer"}
+    assert TestClient(app).get(private, headers=owner).status_code == 401
+    assert a.get(private, headers=editor).status_code == 403
+    assert b.get(private, headers=editor).status_code == 404
+    response = a.get(private, headers=owner)
+    assert response.json() == pending
+    assert "no-store" in response.headers["cache-control"]
     vote = dict(id=item["id"], updated=pending["updated"], approve=True)
     assert b.post(base+"review", json=vote).status_code == 403
     with Session() as db:
         db.scalar(select(Writer).where(Writer.username == "reviewer")).role = "editor"
         db.commit()
-    assert len(b.get(base+"me").json()["queue"]) == 1
+    assert b.get(base+"me").json()["queue"] == [metadata]
+    assert b.get(private, headers=editor).json() == pending
+    # An editor can open pending submissions, never another writer's drafts.
+    hidden = a.post(base+"stories", json=dict(title="Private", body="Secret", action="save")).json()
+    assert b.get(base+"me/stories/"+str(hidden["id"]), headers=editor).status_code == 404
     assert b.post(base+"review", json=dict(vote, updated=0)).status_code == 409
     assert b.post(base+"review", json=dict(vote, account="writer")).status_code == 403
     assert b.post(base+"review", json=dict(vote, account="reviewer")).status_code == 200
+    assert b.get(private, headers=editor).status_code == 404
+    assert a.get(private, headers=owner).json()["status"] == "published"
     assert a.get(url).json()["author"] == "writer"
     assert a.post(base+"stories", json=data).status_code == 403
     assert b.post(base+"stories", json=dict(title="Direct", body="Text", action="publish")).status_code == 200

@@ -2,7 +2,7 @@ import secrets
 import time
 from typing import Literal
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
@@ -87,12 +87,32 @@ def logout(response: Response, aie_session: str = Cookie(""), db: Session = Depe
 
 @router.get("/me")
 def me(user: Writer = Depends(who), db: Session = Depends(get_db)):
-    own = select(Story).where(Story.writer_id == user.id).order_by(Story.updated.desc())
-    queue = select(Story).where(Story.status == "pending").order_by(Story.updated)
+    # Do not hydrate Story or its joined Writer for the shelf: an editor
+    # might have 130 manuscripts, each up to 50,000 characters.
+    index = select(
+        Story.id, Story.title, Story.updated, Story.status, Writer.username.label("author")
+    ).join(Writer, Story.writer_id == Writer.id)
+    own = index.where(Story.writer_id == user.id).order_by(Story.updated.desc(), Story.id.desc())
+    queue = index.where(Story.status == "pending").order_by(Story.updated, Story.id)
     return dict(username=user.username, role=user.role,
-                stories=[service.serialize(s) for s in db.scalars(own.limit(100))],
-                queue=[service.serialize(s) for s in db.scalars(queue.limit(30))]
+                stories=db.execute(own.limit(100)).mappings().all(),
+                queue=db.execute(queue.limit(30)).mappings().all()
                 if user.role == "editor" else [])
+
+
+@router.get("/me/stories/{story_id}")
+def read_manuscript(story_id: int, x_aie_account: str = Header(max_length=32),
+                    user: Writer = Depends(who), db: Session = Depends(get_db)):
+    # Check the cookie on every open, independently of the earlier index.
+    if x_aie_account != user.username:
+        raise HTTPException(403, "Tài khoản đã thay đổi. Hãy mở lại bàn viết.")
+    allowed = Story.writer_id == user.id
+    if user.role == "editor":
+        allowed = allowed | (Story.status == "pending")
+    story = db.scalar(select(Story).where(Story.id == story_id, allowed))
+    if not story:
+        raise HTTPException(404, "Bài này không còn trong danh sách. Hãy làm mới.")
+    return service.serialize(story)
 
 
 def _commit_story(db: Session, story: Story) -> dict:

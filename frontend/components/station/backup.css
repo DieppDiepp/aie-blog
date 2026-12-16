@@ -1,0 +1,93 @@
+.desk .desk-backup {
+  max-width: 100%;
+  width: min(450px, 88vw);
+  padding: clamp(23px, 3.3vw, 44px);
+}
+.desk-backup h1 {
+  margin: 18px 0;
+}
+.desk-excerpt {
+  background: #ecd9ba78;
+  padding: 14px 16px;
+  border-left: 3px solid #99401c;
+  margin: 14px 0;
+  overflow-wrap: anywhere;
+}
+.desk-excerpt strong {
+  font: 600 21px/1.2 var(--desk-font);
+}
+.desk-excerpt p,
+.desk-excerpt strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.desk-excerpt p {
+  font: 13px/1.45 var(--desk-mono);
+  margin-top: 10px;
+  white-space: pre-line;
+}
+.desk-backup .desk-primary {
+  width: 100%;
+  margin: 24px 0 12px;
+}
+.desk-backup > div:last-child {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+.desk-backup > div:last-child button {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.desk-finder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  padding: 6px 0 3px;
+}
+.desk-finder input,
+.desk-finder select {
+  color: #fff3dd;
+  min-width: 0;
+  background: #160e0b9c;
+  border: 1px solid #d2b18761;
+  padding: 8px 7px;
+  border-radius: 3px;
+  font-size: 14px;
+}
+.desk-finder select {
+  max-width: 105px;
+  cursor: pointer;
+}
+.desk-finder select option {
+  background: #241914;
+  color: #ffe5c5;
+}
+.desk-finder input::placeholder {
+  color: #e8daccb5;
+}
+.desk-finder :focus-visible {
+  outline: 2px solid #ffb271;
+}
+.desk-story strong,
+.desk-profile strong,
+.desk-tools .desk-tag {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+@media (max-width: 850px) {
+  .desk-finder input,
+  .desk-finder select {
+    font-size: 16px;
+  }
+}
+@media (max-width: 560px) {
+  .desk .desk-gate:has(.desk-backup) {
+    padding: 3vh 4vw;
+  }
+  .desk .desk-backup h1 {
+    font-size: 34px;
+  }
+}

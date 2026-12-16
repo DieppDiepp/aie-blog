@@ -1,0 +1,92 @@
+.studio-light {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+}
+.studio-light-flight {
+  transform: translate(1222px, 125px);
+}
+.studio-light-link {
+  stroke-dasharray: 11 111;
+  stroke-dashoffset: 11;
+}
+.studio-light-sync,
+.studio-light-coil,
+.studio-light-lamp {
+  opacity: 0.2;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .studio-light-flight {
+    animation: studio-survey 29s linear -5s infinite;
+  }
+  .studio-light-lamp {
+    animation: studio-brass 5.6s ease-in-out infinite alternate;
+  }
+  .studio-light-coil {
+    animation: studio-brass 3.2s ease-in-out -2.4s infinite alternate;
+  }
+  .studio-light-sync {
+    animation: studio-sync 3.4s linear infinite;
+  }
+  .studio-light-echo {
+    animation-delay: -1.4s;
+  }
+  .studio-light-link {
+    animation: studio-trace 4.9s linear infinite;
+  }
+  .studio-light-return {
+    animation-delay: -2.45s;
+  }
+}
+@keyframes studio-survey {
+  from {
+    transform: translate(772px, 190px);
+  }
+  78%,
+  to {
+    transform: translate(1800px, 41px);
+  }
+}
+@keyframes studio-brass {
+  from {
+    opacity: 0.12;
+  }
+  to {
+    opacity: 0.41;
+  }
+}
+@keyframes studio-sync {
+  0%,
+  10%,
+  37%,
+  55%,
+  100% {
+    opacity: 0.08;
+  }
+  16%,
+  29%,
+  61% {
+    opacity: 0.94;
+  }
+  68% {
+    opacity: 0.14;
+  }
+}
+@keyframes studio-trace {
+  from {
+    stroke-dashoffset: 11;
+    opacity: 0;
+  }
+  6%,
+  33% {
+    opacity: 0.9;
+  }
+  42%,
+  to {
+    stroke-dashoffset: -101;
+    opacity: 0;
+  }
+}

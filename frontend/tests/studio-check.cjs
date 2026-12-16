@@ -31,7 +31,23 @@ module.exports = async function checkStudio(t, browser, base) {
     if (!url.startsWith(base + "api/studio/")) return r.continue();
     const path = url.slice((base + "api/studio/").length);
     const send = (json, status = 200) => r.fulfill({ status, json });
-    if (path === "me") return account ? send(account) : send({}, 401);
+    if (path === "me") {
+      if (!account) return send({}, 401);
+      const row = ({ body, ...meta }) => meta;
+      return send({
+        ...account,
+        stories: account.stories.map(row),
+        queue: account.queue.map(row),
+      });
+    }
+    if (path.startsWith("me/stories/")) {
+      if (!account || req.headers()["x-aie-account"] !== account.username)
+        return send({}, 403);
+      const item = [...account.stories, ...account.queue].find(
+        (it) => it.id === Number(path.split("/").at(-1)),
+      );
+      return item ? send(item) : send({}, 404);
+    }
     if (req.method() !== "POST" || req.headers()["x-aie-studio"] !== "1")
       return send({}, 403);
     const data = req.postDataJSON();
@@ -111,6 +127,10 @@ module.exports = async function checkStudio(t, browser, base) {
   assert.equal(await body.inputValue(), "Dữ liệu");
   await body.selectText();
   await body.press("Control+b");
+  await body.press("Control+b");
+  assert.equal(await body.inputValue(), "Dữ liệu");
+  await body.press("Control+z");
+  assert.equal(await body.inputValue(), "**Dữ liệu**");
   await button("Xem trước").click();
   assert.equal(await p.locator(".community strong").innerText(), "Dữ liệu");
   await button("Chỉnh sửa").click();

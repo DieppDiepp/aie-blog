@@ -72,7 +72,7 @@ export function parseFeed(data: unknown): Contribution[] {
   );
 }
 
-function fold(text: string) {
+export function fold(text: string) {
   return text
     .toLowerCase()
     .normalize("NFD")

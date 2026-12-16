@@ -58,9 +58,13 @@ Dấu trang lưu slug MDX và khóa bài cộng tác tại aie.library.saved.v1 
 
 ## Phòng tác giả
 
-Trang /studio dùng ảnh 05 của trạm, tải bản nhỏ từ 850 px trở xuống. Trang quản lý đăng ký và đăng nhập, Desk quản lý danh sách bài và các thao tác gửi máy chủ. Manuscript chỉ xử lý văn bản và vùng chọn. Xem trước dùng cùng Markdown với /community/[id]. Bản thảo chưa lưu chỉ ở trong bộ nhớ của trang. Dùng nút ↓ .md để tải một bản về máy, kể cả khi mất kết nối.
+Tại /#desk, AuthorRoom ghép tín hiệu thiết bị và các nút vào cùng hệ tọa độ của ảnh 05. Chọn màn hình mã để mở dự án, sơ đồ để vào đồ thị và tủ máy để mở kho 3D. Tủ máy ẩn khi khung hình hẹp. Dùng Tab và F cho từng thiết bị. Nếu chưa chọn, F vẫn mở trang Nguyên. M mở bản đồ. StudioLight chỉ chạy hiệu ứng khi trình duyệt cho phép chuyển động.
 
-- Bôi đen đoạn văn rồi chọn công cụ định dạng. Ctrl hoặc Cmd kết hợp B hoặc I để in đậm hoặc nghiêng. Enter ở tiêu đề chuyển đến nội dung.
+Trang /studio dùng ảnh 05 của trạm, tải bản nhỏ từ 850 px trở xuống. Trang quản lý đăng ký và đăng nhập, Desk quản lý danh sách bài và các thao tác gửi máy chủ. Manuscript chỉ xử lý văn bản và vùng chọn. Xem trước dùng cùng Markdown với /community/[id]. Dùng nút ↓ .md để tải một bản về máy, kể cả khi mất kết nối.
+
+- Bôi đen đoạn văn rồi chọn công cụ định dạng. Ctrl hoặc Cmd kết hợp B hoặc I để in đậm hoặc nghiêng. Nhấn lại để gỡ định dạng. Danh sách và trích dẫn áp dụng từng dòng. Enter ở tiêu đề chuyển đến nội dung.
+- DeskList chỉ nhận tiêu đề và thông tin bài. Khi có từ năm mục, tìm không dấu theo tiêu đề hoặc @tác giả rồi lọc theo trạng thái. Chọn bài để lấy nội dung hiện tại. Nếu không còn quyền đọc hoặc mất mạng, phần đang viết vẫn ở trên bàn.
+- Sau 350 ms ngừng gõ hoặc khi ẩn trang, useBackup giữ tối đa một bản sửa chưa lưu theo tài khoản trong sessionStorage của thẻ. Khi tải lại, có thể khôi phục, tải tệp hoặc xóa bản tạm. Lưu thành công, bỏ sửa hoặc đăng xuất tại thẻ này sẽ xóa bản tạm. Trình duyệt có thể chặn hoặc xóa bộ nhớ này. Muốn giữ bài lâu dài, hãy lưu nháp hoặc tải tệp.
 - Ctrl hoặc Cmd kết hợp S lưu bài mới hoặc nháp. Phím này không rút bài chờ duyệt hay gỡ bài đã đăng. Đổi bài hoặc đăng xuất khi có sửa đổi sẽ hỏi lại. Khi rời trang, cảnh báo phụ thuộc vào trình duyệt.
 - Khi hai tab sửa cùng bài, API kiểm tra updated và trả 409 cho bản cũ. Giữ thành bản sao tách nội dung đang sửa thành bài mới chưa lưu. Làm mới cập nhật danh sách, không thay nội dung trên bàn viết. Trên màn hình nhỏ, Bài của tôi mở danh sách, Esc đóng.
 - Chạy cả test trình duyệt và pytest backend nếu sửa luồng ghi hoặc duyệt. API và giao diện cần cập nhật cùng nhau để gửi đúng phiên bản bài.

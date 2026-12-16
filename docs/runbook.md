@@ -213,6 +213,8 @@ Lệnh `npm run test:browser` cũng chạy `frontend/tests/reader-check.cjs`. Ki
 
 Lệnh `npm run test:browser` chạy cả `frontend/tests/studio-check.cjs` với phản hồi API giả lập trong Chrome. Kiểm tra đăng ký, soạn Markdown, hoàn tác, lưu bằng bàn phím, tải tệp, mất mạng, xung đột giữa tab, bài đã khóa và duyệt bài trên màn hình nhỏ. Không dùng tài khoản thật. Từ backend chạy `uv run --frozen python -m pytest -q tests/test_studio.py` để kiểm tra quyền, cập nhật đồng thời và phiên bản trong SQLite tạm.
 
+Bộ kiểm thử trình duyệt còn chạy `room-check.cjs` ở 12 kích thước màn hình và `recovery-check.cjs` để kiểm tra tải lại khi đang viết, khôi phục cùng phiên bản, tách bản sao khi khác phiên bản, mất quyền đọc, tìm kiếm và xóa bản tạm. `npm run test:walk` chạy cả kiểm thử định dạng Markdown và bộ nhớ thẻ bị chặn. Sau khi cập nhật đồng thời web và API, kiểm tra GET /api/studio/me chỉ trả thông tin tóm tắt. Chọn một bài để kiểm tra yêu cầu có X-AIE-Account đến /api/studio/me/stories/{id}.
+
 Để kiểm tra thủ công qua proxy thật, dùng tài khoản thử trên bản local. Lưu nháp, mở cùng bài trong tab thứ hai rồi lưu nội dung khác từ tab đầu. Khi lưu tab thứ hai, phải có cảnh báo xung đột. Thử Giữ thành bản sao rồi Lưu nháp và kiểm tra cả hai bài sau khi tải lại.
 
 ### Kiểm tra đài quan sát

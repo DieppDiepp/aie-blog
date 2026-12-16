@@ -10,6 +10,10 @@ Hàm băm mật khẩu dùng scrypt có salt riêng. Đăng nhập tạo phiên 
 
 Mỗi lần mở lấy tối đa 100 bài của mình, 30 bản chờ và 100 bài công khai. Bản đầu chưa có khôi phục mật khẩu hay lịch sử phiên bản. Kiểm tra danh tính ngoài hệ thống trước khi nâng quyền. Không sử dụng tài khoản production cho thử nghiệm local.
 
+## Danh sách riêng
+
+GET /api/studio/me chỉ trả thông tin tài khoản và hai danh sách stories, queue gồm id, title, author, status và updated. Nội dung lấy riêng qua GET /api/studio/me/stories/{id} với cookie và X-AIE-Account là tên tài khoản đã mở bàn viết. Nếu tài khoản trong cookie đã đổi, trả 403. Chỉ chủ bài hoặc biên tập viên đang đọc một bài pending mới nhận được nội dung. Trả 404 cho bài không có quyền đọc hoặc không tồn tại. Hai đường dẫn này đều dùng no-store. Cập nhật frontend và backend cùng đợt.
+
 ## Lưu đồng thời
 
 Khi tạo mới, bỏ qua id và updated. Khi sửa, gửi duyệt, đăng hoặc rút bài có sẵn qua POST /studio/stories, gửi cả id và updated nhận từ máy chủ. Sau mỗi lần ghi, dùng updated trong phản hồi cho lần kế tiếp. Thiếu phiên bản hoặc phiên bản cũ trả về HTTP 409 nếu người dùng có quyền sửa. Giữ lại phần đang viết để đối chiếu trước khi tải bản mới.

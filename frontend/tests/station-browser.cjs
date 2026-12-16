@@ -161,6 +161,18 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
     await require("./observatory-check.cjs")(t, browser, base);
   });
   await t.test(
+    "Author room device controls stay on screen at every crop",
+    async (t) => {
+      await require("./room-check.cjs")(t, browser, base);
+    },
+  );
+  await t.test(
+    "Restore unsaved work without overwriting a newer draft",
+    async (t) => {
+      await require("./recovery-check.cjs")(t, browser, base);
+    },
+  );
+  await t.test(
     "Studio drafting, conflict recovery and review on mobile",
     async (t) => {
       await require("./studio-check.cjs")(t, browser, base);
@@ -202,10 +214,29 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
       await p.waitForSelector('.st-interact[aria-label="Phòng tác giả"]');
       await p.keyboard.press("e");
       assert.ok(p.url().endsWith("#walk"));
-      await p.keyboard.press("f");
-      await p.waitForURL("**/#desk");
-      await p.keyboard.press("Escape");
-      await p.waitForURL("**/#walk");
+      // The room controls and pointer release must not wait for decoration
+      // chunks. Hold all new chunks until the player has gone back to walking.
+      let release;
+      const waiting = new Promise((resolve) => {
+        release = resolve;
+      });
+      const pause = async (route) => {
+        await waiting;
+        await route.continue();
+      };
+      const chunks = "**/_next/static/chunks/**";
+      await p.route(chunks, pause);
+      try {
+        await p.keyboard.press("f");
+        await p.waitForURL("**/#desk");
+        await p.locator(".st-bottom .st-main").waitFor({ timeout: 4000 });
+        assert.equal(await p.locator(".st-world").count(), 0);
+        await p.waitForFunction(() => !document.pointerLockElement);
+        await p.keyboard.press("Escape");
+        await p.waitForURL("**/#walk");
+      } finally {
+        release();
+      }
       await p.waitForSelector('.st-interact[aria-label="Phòng tác giả"]');
       assert.deepEqual(errors, []);
     },

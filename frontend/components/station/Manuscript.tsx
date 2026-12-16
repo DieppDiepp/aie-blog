@@ -1,21 +1,7 @@
 import { useRef, useState } from "react";
+import { markdownEdit, tools, type Tool } from "./formatting";
 
-const tools = [
-  { label: "Đề mục", icon: "H2", prefix: "## ", block: true },
-  { label: "In đậm", icon: "B", prefix: "**", suffix: "**" },
-  { label: "In nghiêng", icon: "I", prefix: "*", suffix: "*" },
-  { label: "Danh sách", icon: "• ≡", prefix: "- ", block: true },
-  { label: "Trích dẫn", icon: "❞", prefix: "> ", block: true },
-  {
-    label: "Khối mã",
-    icon: "</>",
-    prefix: "```\n",
-    suffix: "\n```",
-    block: true,
-  },
-] as const;
 type Draft = { title: string; body: string };
-type Tool = { label: string; prefix: string; suffix?: string; block?: boolean };
 export default function Manuscript({
   value,
   change,
@@ -27,31 +13,34 @@ export default function Manuscript({
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [limit, setLimit] = useState(false);
-  function format({ prefix, suffix = "", label, block }: Tool) {
+  const composing = useRef(false);
+  function format(tool: Tool) {
     const field = ref.current;
-    if (!field || busy) return;
-    const start = field.selectionStart,
-      end = field.selectionEnd;
+    if (!field || busy || composing.current) return;
     const body = field.value;
-    if (block && start && body[start - 1] !== "\n") prefix = "\n" + prefix;
-    if (block && end < body.length && body[end] !== "\n") suffix += "\n";
-    const selected = body.slice(start, end) || label;
-    const replacement = prefix + selected + suffix;
-    if (body.length + replacement.length - (end - start) > field.maxLength) {
+    const { from, to, insert, anchor, focus } = markdownEdit(
+      body,
+      field.selectionStart,
+      field.selectionEnd,
+      tool,
+    );
+    if (body.length + insert.length - (to - from) > field.maxLength) {
       setLimit(true);
       return;
     }
     setLimit(false);
     field.focus();
-    // insertText groups the edit with the browser's native undo history.
-    if (!document.execCommand?.("insertText", false, replacement)) {
-      field.setRangeText(replacement, start, end);
+    field.setSelectionRange(from, to);
+    // Use the native undo history where supported. Some browsers report
+    // failure even when the text was inserted, so never apply it twice.
+    if (
+      !document.execCommand?.("insertText", false, insert) &&
+      field.value === body
+    ) {
+      field.setRangeText(insert, from, to);
       change({ ...value, body: field.value });
     }
-    field.setSelectionRange(
-      start + prefix.length,
-      start + prefix.length + selected.length,
-    );
+    field.setSelectionRange(anchor, focus);
   }
   return (
     <>
@@ -93,6 +82,15 @@ export default function Manuscript({
       <textarea
         ref={ref}
         className="desk-body"
+        onCompositionStart={() => {
+          composing.current = true;
+        }}
+        onCompositionEnd={() => {
+          composing.current = false;
+        }}
+        onBlur={() => {
+          composing.current = false;
+        }}
         aria-label="Nội dung"
         placeholder="Bắt đầu viết ở đây…"
         readOnly={busy}
@@ -106,13 +104,14 @@ export default function Manuscript({
           if (
             !(e.ctrlKey || e.metaKey) ||
             e.altKey ||
+            composing.current ||
             e.nativeEvent.isComposing
           )
             return;
           const key = e.key.toLowerCase();
           if (key === "b" || key === "i") {
             e.preventDefault();
-            format(tools[key === "b" ? 1 : 2]);
+            if (!e.repeat) format(tools[key === "b" ? 1 : 2]);
           }
         }}
       />

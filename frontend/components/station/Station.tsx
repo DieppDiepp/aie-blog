@@ -31,6 +31,12 @@ function Art({ id }: { id: number }) {
   );
 }
 
+// Keep the suspension boundary inside the room. Otherwise a slow decoration
+// chunk leaves the previous canvas mounted and still consuming Esc and F.
+const AuthorRoom = dynamic(() => import("./AuthorRoom"), {
+  loading: () => <Art id={rooms.desk.art} />,
+});
+
 const PhysicsLab = dynamic(() => import("./PhysicsLab"), {
   ssr: false,
   loading: () => <div className="st-loading">Đang mở bàn thí nghiệm…</div>,
@@ -96,7 +102,7 @@ export default function Station({
         location.hash === "#walk" ||
         location.hash === "#machine" ||
         (e.target instanceof Element &&
-          e.target.closest(".st-actions,.st-articles"))
+          e.target.closest(".st-actions,.st-articles,.desk-hotspots"))
       )
         sound.unlock();
     }
@@ -227,7 +233,9 @@ export default function Station({
         )
           return;
         const primary =
-          document.querySelector<HTMLElement>(".rack-list a:focus") ??
+          document.querySelector<HTMLElement>(
+            ".rack-list a:focus,.desk-hotspots > :focus",
+          ) ??
           document.querySelector<HTMLElement>(
             ".st-actions .st-main, .st-dock a.st-main",
           );
@@ -273,7 +281,16 @@ export default function Station({
     >
       {!mapped && (
         <>
-          <Art id={room.art} />
+          {view === "desk" ? (
+            <AuthorRoom
+              extract={() => open("machine")}
+              cue={() => sound.play("confirm")}
+            >
+              <Art id={room.art} />
+            </AuthorRoom>
+          ) : (
+            <Art id={room.art} />
+          )}
           <div className="st-shade" />
         </>
       )}
