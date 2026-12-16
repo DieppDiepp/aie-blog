@@ -1,3 +1,4 @@
+import { vault } from "./vault";
 import type { StationSound } from "./sound";
 import * as T from "three";
 import {
@@ -11,103 +12,26 @@ import {
   radial,
   ring,
 } from "./parts";
-import { spines, type Entry } from "./zones";
+import { mechanism } from "./mechanism";
+import { type Entry } from "./zones";
 
 const ease = (x: number) => T.MathUtils.smootherstep(x, 0, 1);
-function engraving() {
-  const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 680;
-  const ctx = canvas.getContext("2d")!;
-  const texture = new T.CanvasTexture(canvas);
-  texture.colorSpace = T.SRGBColorSpace;
-  function write(entry: Entry, index: number) {
-    const fill = ctx.createLinearGradient(0, 0, 460, 680);
-    fill.addColorStop(0, "#ffae28");
-    fill.addColorStop(0.34, "#8f3c06");
-    fill.addColorStop(0.77, "#d5670d");
-    fill.addColorStop(1, "#ffb72f");
-    ctx.fillStyle = fill;
-    ctx.fillRect(0, 0, 512, 680);
-    ctx.strokeStyle = "#ffebba";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(11, 11, 490, 658);
-    ctx.fillStyle = "white";
-    ctx.font = "bold 25px monospace";
-    ctx.fillText("AIE / " + String(index + 1).padStart(2, "0"), 46, 94);
-    ctx.font = "bold 73px sans-serif";
-    ctx.fillText(spines[entry.slug] || "AIE", 43, 180, 416);
-    ctx.lineWidth = 2.5;
-    for (let j = 0; j < 3; j++) {
-      ctx.save();
-      ctx.translate(255, 298 + j * 77);
-      ctx.fillStyle = "#c86a14";
-      ctx.beginPath();
-      for (const [x, y] of [
-        [0, -60],
-        [158, 0],
-        [158, 48],
-        [0, 112],
-        [-158, 48],
-        [-158, 0],
-        [0, -60],
-      ])
-        ctx.lineTo(x, y);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(-158, 0);
-      ctx.lineTo(0, 62);
-      ctx.lineTo(158, 0);
-      ctx.moveTo(0, 62);
-      ctx.lineTo(0, 112);
-      for (let k = 1; k < 15; k++) {
-        ctx.moveTo(-158 + k * 11, 7 + k * 4.3);
-        ctx.lineTo(-158 + k * 11, 41 + k * 4.3);
-      }
-      ctx.stroke();
-      ctx.restore();
-    }
-    ctx.fillStyle = "#ffefbd";
-    ctx.font = "bold 21px monospace";
-    ctx.fillText("///   KNOWLEDGE STATION", 46, 627);
-    texture.needsUpdate = true;
-  }
-  return { texture, write };
-}
-
 export function archive(
   scene: T.Scene,
   camera: T.PerspectiveCamera,
   sound: StationSound,
 ) {
-  const steel = metal(0x39404b, 0.76),
+  const steel = metal(0x393636, 0.82),
     ivory = metal(0xffefd6),
     dark = metal(0x181c22),
     copper = metal(0xc77935, 0.76, 0.26),
     gold = metal(0xffb655, 0.76, 0.23);
   const orange = metal(0xf0580c),
     amber = lit(0xffa32e),
-    strip = lit(0xffe3a7),
-    white = lit(0xe0eeff);
+    strip = lit(0xffe3a7);
   scene.background = new T.Color(0x1c222c);
-  scene.fog = new T.FogExp2(0x243140, 0.032);
-  const room = group(scene);
-  radial(room, 24, (g) => {
-    box(g, steel, 0, 0, 15, 3.96, 32, 0.6);
-    box(g, ivory, 1.84, 0, 14.25, 0.27, 30, 0.65);
-    for (let i = -3; i <= 3; i++) {
-      box(g, dark, 0, i * 4, 14.5, 3.3, 2, 0.2);
-      box(g, white, 0, i * 4 + 0.96, 14.25, 2.65, 0.08, 0.12);
-      for (let j = -1; j < 2; j++)
-        box(g, copper, j * 1.2, i * 4, 14.1, 0.05, 2, 0.15);
-    }
-  });
-  for (let i = -3; i < 4; i++) {
-    ring(room, steel, 13.8, i * 4 - 1.5, 0.48);
-    ring(room, amber, 13.33, i * 4 - 1.48, 0.04);
-  }
-  room.scale.set(1.9, 1, 1.9);
+  scene.fog = new T.FogExp2(0x344354, 0.021);
+  vault(scene);
   const base = group(scene);
   drum(base, amber, 0, 0, 0, 0.54, 26);
   for (const s of [-1, 1]) {
@@ -145,9 +69,34 @@ export function archive(
       drum(g, copper, 0, 0, 1, 0.04, 8, 6);
     });
   }
-  bake(room);
+  // Copper feed lines bridge the cylinder and its suspended drive.
+  radial(base, 20, (g, i) => {
+    for (const sign of [-1, 1]) {
+      const pipe = new T.CatmullRomCurve3(
+        [
+          [2.55, 6.85],
+          [3.02, 5.38],
+          [3.82, 4.55],
+          [4.05, 4.18],
+          [4.05, 3.55],
+        ].map(([z, y]) => new T.Vector3(0, y * sign, z)),
+      );
+      part(
+        g,
+        new T.TubeGeometry(pipe, 14, 0.064, 7, false),
+        i % 3 ? copper : gold,
+        0,
+        0,
+        0,
+      );
+      drum(g, steel, 0, 3.79 * sign, 4.05, 0.11, 0.23, 10);
+      drum(g, gold, 0, 3.87 * sign, 4.05, 0.119, 0.025, 10);
+    }
+  });
   bake(base);
   const rack = group(scene);
+  const shield = metal(0x463a30, 0.63, 0.19);
+  const glint = lit(0xffbd68);
   for (const tier of [-2.42, 0, 2.42]) {
     for (const s of [-1, 1]) {
       const y = tier + s * 1.05;
@@ -158,7 +107,37 @@ export function archive(
     radial(rack, 32, (g, i) => {
       if (tier === 0 && i === 0) return;
       box(g, dark, 0, tier, 3.8, 0.74, 1.77, 1);
-      box(g, ivory, 0, tier, 4.32, 0.69, 1.72, 0.08);
+      box(g, shield, 0, tier, 4.32, 0.69, 1.72, 0.08);
+      for (const sign of [-1, 1]) {
+        box(g, copper, sign * 0.34, tier, 4.41, 0.025, 1.69, 0.083);
+        box(g, ivory, sign * 0.29, tier, 4.427, 0.011, 1.58, 0.03);
+        for (const end of [-1, 1]) {
+          box(
+            g,
+            steel,
+            sign * 0.31,
+            tier + end * 0.73,
+            4.44,
+            0.09,
+            0.16,
+            0.055,
+          );
+          box(
+            g,
+            gold,
+            sign * 0.31,
+            tier + end * 0.73,
+            4.472,
+            0.042,
+            0.042,
+            0.008,
+          );
+        }
+        box(g, gold, 0, tier + sign * 0.817, 4.42, 0.6, 0.021, 0.02);
+      }
+      box(g, glint, 0, tier - 0.76, 4.444, 0.238, 0.028, 0.033);
+      box(g, dark, 0, tier - 0.543, 4.53, 0.16, 0.121, 0.04);
+      box(g, amber, 0, tier - 0.53, 4.556, 0.064, 0.024, 0.01);
       box(g, steel, 0, tier + 0.18, 4.38, 0.58, 1.17, 0.06);
       box(
         g,
@@ -170,16 +149,16 @@ export function archive(
         0.042,
         0.03,
       );
-      box(g, orange, 0, tier - 0.53, 4.43, 0.37, 0.29, 0.15);
+      box(g, orange, 0, tier - 0.53, 4.43, 0.26, 0.305, 0.15);
       for (let j = 0; j < 3; j++)
         box(
           g,
           copper,
-          -0.15 + j * 0.15,
+          -0.062 + j * 0.062,
           tier + 0.08,
           4.42,
-          0.066,
-          0.3,
+          0.038,
+          0.119,
           0.03,
         ).rotation.z = -0.38;
     });
@@ -190,59 +169,10 @@ export function archive(
     box(frame, amber, x, 0, 4.47, 0.052, 1.98, 0.055);
   for (const y of [-0.97, 0.97])
     box(frame, amber, 0, y, 4.47, 0.84, 0.055, 0.055);
-  const carriage = group(scene);
+  const { carriage, volume, covers, links, joints, write } = mechanism(scene);
   const rails = [-0.28, 0.28].map((x) =>
     box(frame, gold, x, -0.82, 4.54, 0.075, 0.095, 1),
   );
-  box(carriage, ivory, 0, -0.82, 0, 0.79, 0.21, 1.32);
-  box(carriage, orange, 0, -0.82, 0.67, 0.45, 0.14, 0.08);
-  const volume = group(carriage);
-  const { texture, write } = engraving();
-  box(volume, copper, 0, 0, 0, 1.04, 1.42, 0.13);
-  part(
-    volume,
-    new T.PlaneGeometry(1.02, 1.37),
-    new T.MeshBasicMaterial({ map: texture }),
-    0,
-    0,
-    0.071,
-  );
-  const covers = [-1, 1].map((s) => {
-    const flap = group(volume, s * 0.52, 0, 0.1);
-    box(flap, ivory, -s * 0.26, 0, 0, 0.515, 1.44, 0.065);
-    box(flap, orange, -s * 0.27, -0.45, 0.05, 0.27, 0.17, 0.06);
-    drum(flap, gold, 0, 0, 0, 0.05, 1.5, 12);
-    for (let k = 0; k < 3; k++)
-      box(
-        flap,
-        steel,
-        -s * 0.25 + (k - 1) * 0.082,
-        0.27,
-        0.038,
-        0.04,
-        0.23,
-        0.02,
-      ).rotation.z = -0.33;
-    return flap;
-  });
-  // Two-link arm in the YZ plane. Solve the elbow position from both endpoints.
-  const links = [0, 1].map(() => {
-    const g = group(scene);
-    box(g, ivory, 0, 0, 0, 0.41, 0.42, 2.45);
-    box(g, dark, 0, 0.22, 0, 0.26, 0.1, 2.34);
-    for (let k = 0; k < 3; k++)
-      box(g, orange, -0.21, 0, (k - 1) * 0.14, 0.02, 0.31, 0.075).rotation.x =
-        0.34;
-    return g;
-  });
-  const joints = [0, 1, 2].map(() => {
-    const g = group(scene);
-    drum(g, steel, 0, 0, 0, 0.36, 0.56, 24).rotation.z = Math.PI / 2;
-    drum(g, orange, 0, 0, 0, 0.26, 0.6, 24).rotation.z = Math.PI / 2;
-    drum(g, gold, 0, 0, 0, 0.15, 0.62, 24).rotation.z = Math.PI / 2;
-    return g;
-  });
-  box(carriage, steel, 0.93, -0.82, 0, 1.28, 0.14, 0.24);
   box(frame, dark, 1.52, -1.17, 4.22, 0.75, 0.51, 0.85);
   const lamp = new T.PointLight(0xff922b, 12, 8);
   lamp.position.set(-2, 2, 6);
@@ -250,6 +180,15 @@ export function archive(
   const rim = new T.DirectionalLight(0xffd998, 2.4);
   rim.position.set(-4, 10, -4);
   scene.add(rim);
+  const key = new T.DirectionalLight(0xffe4bd, 1.48);
+  key.position.set(-6, 8, 3);
+  scene.add(key);
+  const back = new T.DirectionalLight(0xc5e2ff, 2.8);
+  back.position.set(3, 7, -3);
+  scene.add(back);
+  const trayLight = new T.PointLight(0xff9219, 1.6, 2.42);
+  trayLight.position.set(0, -0.4, 0.43);
+  carriage.add(trayLight);
   let start = 0,
     phase = 0,
     rotation = 0;
@@ -275,14 +214,17 @@ export function archive(
     const seen = ease((t - 1.37) / 0.95);
     rack.rotation.y = (rotation + Math.PI * 0.52) * (1 - ease(t / 0.62));
     const end = 4 + phase * 3.54;
+    // Keep the selected cartridge inside the rotating rack until aligned.
+    volume.visible = t >= 0.56;
     carriage.position.z = end;
     rails.forEach((r) => {
       r.scale.z = Math.max(0.15, end - 4.13);
       r.position.z = (4.13 + end) / 2;
     });
-    volume.rotation.y = 1.57 * (1 - seen);
+    volume.rotation.y =
+      1.57 * (1 - seen) - (camera.aspect > 1 ? 0.19 : 0.05) * seen;
     covers.forEach((c, i) => {
-      c.rotation.y = (i ? 1 : -1) * 2.25 * ease((t - 1.79) / 0.65);
+      c.rotation.y = (i ? 1 : -1) * 2.55 * ease((t - 1.79) / 0.65);
     });
     const a = joints[0].position.set(1.52, -1, 4.38),
       b = joints[2].position.set(1.52, -0.82, end);
@@ -295,13 +237,14 @@ export function archive(
       l.lookAt(q);
     });
     const narrow = camera.aspect < 1;
-    const z = 12.25 + Math.max(0, 1 - camera.aspect) * 5.6;
+    const oblique = T.MathUtils.smoothstep(camera.aspect, 0.55, 1.57);
+    const z = 12.28 - 0.44 * oblique + Math.max(0, 1 - camera.aspect) * 5.6;
     camera.position.set(
-      -5 + 4.32 * seen + offset * 2.5,
-      1.45 - seen * 0.96,
-      18 + (z - 18) * seen,
+      -5 + (4.25 - 2.0 * oblique) * seen + offset * 2.5,
+      1.9 - seen * 1.11,
+      23 + (z - 23) * seen,
     );
-    camera.lookAt(0, -0.42 - (narrow ? 0.08 : 0), seen * 7.54);
+    camera.lookAt(0, -0.33 - (narrow ? 0.09 : 0), seen * 7.54);
     return t < 2.6;
   }
   return { render, select };

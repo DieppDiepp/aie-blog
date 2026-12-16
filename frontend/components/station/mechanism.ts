@@ -1,0 +1,225 @@
+import * as T from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import {
+  bake,
+  box,
+  drum,
+  group,
+  lit,
+  metal,
+  part,
+  radial,
+  ring,
+} from "./parts";
+import { engraving } from "./engraving";
+
+// Subassemblies are baked independently. Only the two covers, tray, links
+// and bearings need separate transforms during extraction.
+export function mechanism(scene: T.Scene) {
+  const ceramic = metal(0xffe9c7, 0.36, 0.29),
+    gunmetal = metal(0x2b2522, 0.78, 0.28),
+    copper = metal(0xb26530, 0.84, 0.24),
+    brass = metal(0xf1ac54, 0.82, 0.22),
+    plate = metal(0x73757b, 0.76, 0.22),
+    enamel = metal(0xf66512, 0.34, 0.25),
+    black = metal(0x110f10, 0.13, 0.5),
+    lamp = lit(0xffd990),
+    edge = lit(0xffad2c);
+  function shell(
+    g: T.Group,
+    m: T.Material,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    b = 0.03,
+  ) {
+    return part(g, new RoundedBoxGeometry(w, h, d, 1, b), m, x, y, z);
+  }
+  function bolt(g: T.Group, x: number, y: number, z: number, r = 0.023) {
+    drum(g, black, x, y, z, r, 0.013, 8).rotation.x = Math.PI / 2;
+    drum(g, plate, x, y, z + 0.007, r * 0.6, 0.014, 6).rotation.x = Math.PI / 2;
+  }
+  function glow(
+    g: T.Group,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+  ) {
+    const material = new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      vertexShader:
+        "varying vec2 loc;void main(){loc=uv-0.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+      fragmentShader:
+        "varying vec2 loc;void main(){float a=max(0.,1.-2.*length(loc));gl_FragColor=vec4(1.,.44,.07,.58*a*a);}",
+    });
+    return part(g, new T.PlaneGeometry(w, h), material, x, y, z);
+  }
+  const carriage = group(scene),
+    base = group(carriage);
+  shell(base, gunmetal, 0, -0.84, 0, 1.52, 0.28, 1.13, 0.06);
+  shell(base, ceramic, 0, -0.85, 0.57, 1.26, 0.21, 0.12);
+  for (let i = 0; i < 3; i++)
+    box(
+      base,
+      enamel,
+      (i - 1) * 0.057,
+      -0.85,
+      0.632,
+      0.038,
+      0.085,
+      0.006,
+    ).rotation.z = -0.47;
+  for (let i = 0; i < 6; i++)
+    box(
+      base,
+      black,
+      0.26 + i * 0.032,
+      -0.874,
+      0.634,
+      0.017,
+      0.052,
+      0.006,
+    ).rotation.z = -0.47;
+  for (const s of [-1, 1]) {
+    bolt(base, s * 0.49, -0.844, 0.635);
+    shell(base, plate, s * 0.656, -0.825, 0, 0.165, 0.31, 1.22);
+    shell(base, black, s * 0.656, -0.824, 0.611, 0.112, 0.212, 0.036, 0.018);
+    shell(base, enamel, s * 0.656, -0.833, 0.639, 0.084, 0.15, 0.025, 0.012);
+    for (const z of [-0.48, 0.48])
+      shell(base, gunmetal, 0.67 * s, -0.664, z, 0.18, 0.086, 0.105, 0.012);
+    box(base, brass, 0, -0.703, s * 0.23, 1.14, 0.05, 0.062);
+  }
+  box(base, lamp, 0, -0.679, 0.21, 1.08, 0.028, 0.044);
+  shell(base, plate, 1.04, -0.82, 0, 0.86, 0.185, 0.18);
+  bake(base);
+  const volume = group(carriage);
+  const { texture, write } = engraving();
+  const sheets = group(volume);
+  for (let i = 0; i < 3; i++) {
+    const y = i * 0.059,
+      z = -i * 0.075;
+    shell(sheets, copper, 0, y, z, 1.056, 1.43, 0.045, 0.016);
+    box(sheets, edge, 0, y + 0.707, z + 0.018, 1.01, 0.012, 0.014);
+    for (const s of [-1, 1])
+      box(sheets, edge, 0.519 * s, y, z, 0.013, 1.382, 0.024);
+  }
+  bake(sheets);
+  part(
+    volume,
+    new T.PlaneGeometry(1.022, 1.392),
+    new T.MeshBasicMaterial({ map: texture }),
+    0,
+    0,
+    0.024,
+  );
+  glow(volume, 0, 0.68, 0.04, 1.48, 0.21);
+  glow(volume, 0, -0.65, 0.075, 1.96, 0.45);
+  glow(carriage, 0, -0.638, 0.66, 1.53, 0.23);
+  const covers = [-1, 1].map((s) => {
+    const flap = group(volume, s * 0.535, 0, 0.079);
+    shell(flap, gunmetal, -s * 0.258, 0, 0, 0.512, 1.4, 0.102, 0.041);
+    for (const f of [-1, 1]) {
+      shell(flap, ceramic, -s * 0.28, 0, f * 0.058, 0.446, 1.365, 0.048, 0.021);
+      shell(
+        flap,
+        plate,
+        -s * 0.219,
+        -0.49,
+        f * 0.084,
+        0.235,
+        0.084,
+        0.016,
+        0.008,
+      );
+      for (let i = 0; i < 3; i++)
+        box(
+          flap,
+          enamel,
+          -s * (0.214 + i * 0.045),
+          0.05,
+          f * 0.086,
+          0.032,
+          0.113,
+          0.007,
+        ).rotation.z = -0.42;
+      for (const y of [-0.57, 0.57])
+        for (const x of [0.12, 0.445])
+          drum(
+            flap,
+            gunmetal,
+            -s * x,
+            y,
+            f * 0.085,
+            0.015,
+            0.012,
+            6,
+          ).rotation.x = Math.PI / 2;
+    }
+    drum(flap, brass, 0, 0, 0, 0.044, 1.42, 16);
+    for (let k = -2; k <= 2; k++) {
+      drum(flap, k % 2 ? plate : copper, 0, k * 0.256, 0, 0.058, 0.203, 12);
+      drum(flap, brass, 0, k * 0.256 + 0.105, 0, 0.06, 0.018, 12);
+    }
+    bake(flap);
+    return flap;
+  });
+  const links = [0, 1].map(() => {
+    const g = group(scene);
+    shell(g, black, 0, 0, 0, 0.346, 0.378, 2.45, 0.08);
+    for (const side of [-1, 1]) {
+      shell(g, ceramic, side * 0.19, 0, 0, 0.096, 0.424, 2.16, 0.046);
+      shell(g, gunmetal, side * 0.24, 0.08, 0, 0.03, 0.076, 0.96, 0.012);
+      for (let i = 0; i < 3; i++)
+        box(
+          g,
+          enamel,
+          side * 0.242,
+          -0.061,
+          (i - 1) * 0.078,
+          0.012,
+          0.112,
+          0.045,
+        ).rotation.x = -0.38;
+      const hose = new T.CatmullRomCurve3(
+        [
+          [-1.1, 0.1],
+          [-0.73, 0.31],
+          [0, 0.345],
+          [0.73, 0.31],
+          [1.1, 0.1],
+        ].map(([z, y]) => new T.Vector3(0.076 * side, y, z)),
+      );
+      part(g, new T.TubeGeometry(hose, 18, 0.046, 8, false), black, 0, 0, 0);
+      for (const z of [-0.68, 0.68])
+        drum(g, brass, side * 0.076, 0.318, z, 0.057, 0.125, 10).rotation.x =
+          Math.PI / 2;
+    }
+    bake(g);
+    return g;
+  });
+  const joints = [0, 1, 2].map(() => {
+    const g = group(scene);
+    drum(g, gunmetal, 0, 0, 0, 0.335, 0.5, 32).rotation.z = Math.PI / 2;
+    for (const s of [-1, 1]) {
+      const hub = group(g, s * 0.26, 0, 0);
+      hub.rotation.z = (-s * Math.PI) / 2;
+      drum(hub, ceramic, 0, 0, 0, 0.324, 0.066, 32);
+      drum(hub, copper, 0, 0.041, 0, 0.275, 0.041, 32);
+      drum(hub, enamel, 0, 0.073, 0, 0.225, 0.051, 32);
+      drum(hub, black, 0, 0.1, 0, 0.127, 0.06, 24);
+      drum(hub, plate, 0, 0.14, 0, 0.085, 0.04, 8);
+      radial(hub, 10, (o) => drum(o, black, 0, 0.036, 0.295, 0.018, 0.02, 6));
+      ring(hub, brass, 0.23, 0.094, 0.012);
+    }
+    bake(g);
+    return g;
+  });
+  return { carriage, write, volume, covers, links, joints };
+}
