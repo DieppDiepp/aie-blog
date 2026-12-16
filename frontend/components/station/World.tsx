@@ -63,6 +63,8 @@ export default function World({
   const [look, setLook] = useState<Look>("free");
   const [choice, setChoice] = useState(0);
   const selectedAction = useRef(0);
+  const jump = useRef(() => {});
+  const jumpKey = useRef<HTMLButtonElement>(null);
   const dash = useRef(() => {});
   const zoomReadout = useRef<HTMLOutputElement>(null);
   const dashKey = useRef<HTMLButtonElement>(null);
@@ -139,6 +141,7 @@ export default function World({
     const projector = new T.Vector3();
     const previousView = new T.Matrix4();
     let labelsDirty = true,
+      lastLift = 0,
       lastFov = 0;
     const gen = new T.PMREMGenerator(renderer),
       env = new RoomEnvironment();
@@ -167,6 +170,11 @@ export default function World({
       city?.reset();
       if (zoomReadout.current) zoomReadout.current.hidden = true;
       stopRoute.current();
+    };
+    jump.current = () => {
+      if (!city || paused || atlasOpen || !city.walker.jump()) return;
+      sound.play("jump");
+      wake();
     };
     dash.current = () => {
       if (city?.walker.dash()) {
@@ -249,6 +257,13 @@ export default function World({
         const zone = city.render(dt, now, reduce);
         const foot = Math.floor(city.walker.stride / Math.PI);
         if (
+          jumpKey.current &&
+          jumpKey.current.disabled !== city.walker.airborne
+        )
+          jumpKey.current.disabled = city.walker.airborne;
+        if (city.walker.landed) sound.play("land");
+        else if (
+          !city.walker.airborne &&
           foot !== lastStep &&
           !city.walker.dashing &&
           city.walker.speed > 0.8
@@ -285,9 +300,11 @@ export default function World({
         }
         if (
           labelsDirty ||
+          lastLift !== city.walker.altitude ||
           !previousView.equals(camera.matrixWorld) ||
           lastFov !== camera.fov
         ) {
+          lastLift = city.walker.altitude;
           lastFov = camera.fov;
           labelsDirty = false;
           previousView.copy(camera.matrixWorld);
@@ -319,7 +336,7 @@ export default function World({
       // Keep labels clear of the header, radar and route controls.
       // Keep projected prompts above the avatar, including when the player
       // looks up at a tower or zooms in. Project the crown once per view.
-      projector.set(x, 2.08, z).project(camera);
+      projector.set(x, 2.08 + lastLift, z).project(camera);
       const aboveHead = Math.round((1 - projector.y) * height * 0.5) - 22;
       const occupied: [number, number][] = [];
       zones.forEach(({ x, z, id }, i) => {
@@ -389,6 +406,7 @@ export default function World({
       },
       look: setLook,
       dash: () => dash.current(),
+      jump: () => jump.current(),
       cycle: () => {
         if (!current) return;
         sound.play("pick");
@@ -622,6 +640,8 @@ export default function World({
           approach={() => approach.current("core")}
           dash={() => dash.current()}
           dashKey={dashKey}
+          jump={() => jump.current()}
+          jumpKey={jumpKey}
           lens={zoomReadout}
         />
       ) : (

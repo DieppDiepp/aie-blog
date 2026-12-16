@@ -65,7 +65,8 @@
 .wc-help span {
   gap: 6px;
 }
-.wc-help kbd {
+.wc-help kbd,
+.wc-jump kbd {
   font: 600 12px var(--mono);
   line-height: 1.4;
   background: #122836b8;
@@ -286,5 +287,79 @@
 @media (prefers-reduced-motion: reduce) {
   .st-dash:disabled .wc-ring {
     animation: none;
+  }
+}
+
+.wc-jump {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-block: 12px;
+  margin-right: 6px;
+  color: #fff6df;
+  touch-action: none;
+  text-shadow: inherit;
+  user-select: none;
+}
+.wc-jump svg {
+  display: none;
+}
+.wc-jump:disabled {
+  opacity: 0.58;
+}
+.wc-jump:hover:not(:disabled) {
+  color: #ffcf85;
+}
+@media (pointer: coarse), (max-width: 850px), (max-height: 500px) {
+  .wc-dash-pad {
+    gap: 10px;
+  }
+  .wc-jump {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    border: 1px solid #fff4d9;
+    background: radial-gradient(circle at 42% 28%, #365363, #102233 75%);
+    box-shadow:
+      inset 0 0 0 2px #132635,
+      inset 0 0 0 3px #8bdaee,
+      0 3px 12px #07141a55;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    margin: 0;
+    padding: 0 0 3px;
+    font-size: 11px;
+    line-height: 1;
+    text-shadow: none;
+  }
+  .wc-jump svg {
+    display: block;
+    color: #a2e3ef;
+    width: 27px;
+    height: 27px;
+    stroke-width: 2.3;
+  }
+  .wc-jump kbd {
+    display: none;
+  }
+  .st-hud.st-walking {
+    align-items: flex-end;
+  }
+  .st-walking .wc-actions {
+    align-self: center;
+  }
+}
+@media (max-height: 500px) {
+  .st-walking .wc-actions {
+    right: 146px;
+    white-space: nowrap;
+  }
+}
+@media (max-height: 500px) and (max-width: 410px) {
+  .st-walking .wc-actions {
+    right: 0;
+    bottom: 70px;
   }
 }

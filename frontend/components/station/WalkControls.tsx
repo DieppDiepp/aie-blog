@@ -1,6 +1,25 @@
-import type { Ref } from "react";
+import { useRef, type Ref, type MouseEvent, type PointerEvent } from "react";
 import type { Look } from "./look";
 import "./walk-controls.css";
+
+// Browsers can suppress click for a second finger while the first is
+// steering. Fire on touch-down, then discard only the compatibility click.
+function useAction(action: () => void) {
+  const touched = useRef(false);
+  return {
+    onPointerDown(e: PointerEvent<HTMLButtonElement>) {
+      touched.current = e.pointerType === "touch" || e.pointerType === "pen";
+      if (touched.current) {
+        e.preventDefault();
+        action();
+      }
+    },
+    onClick(e: MouseEvent<HTMLButtonElement>) {
+      if (!touched.current || !e.detail) action();
+      touched.current = false;
+    },
+  };
+}
 
 type Props = {
   look: Look;
@@ -8,6 +27,8 @@ type Props = {
   guiding: boolean;
   back: () => void;
   approach: () => void;
+  jump: () => void;
+  jumpKey: Ref<HTMLButtonElement>;
   dash: () => void;
   dashKey: Ref<HTMLButtonElement>;
   lens: Ref<HTMLOutputElement>;
@@ -20,8 +41,12 @@ export default function WalkControls({
   approach,
   dash,
   dashKey,
+  jump,
+  jumpKey,
   lens,
 }: Props) {
+  const jumpHandlers = useAction(jump);
+  const dashHandlers = useAction(dash);
   return (
     <>
       <output className="wc-lens" ref={lens} aria-label="Độ phóng đại" hidden>
@@ -66,12 +91,25 @@ export default function WalkControls({
           </span>
         </div>
         <div className="wc-dash-pad">
+          <button
+            className="wc-jump"
+            ref={jumpKey}
+            aria-label="Nhảy"
+            aria-keyshortcuts="Space"
+            {...jumpHandlers}
+          >
+            <kbd>Space</kbd>
+            <svg viewBox="0 0 30 30" aria-hidden="true">
+              <path d="m5 13 10-8 10 8m-17 5 7-6 7 6M6 25h18" />
+            </svg>
+            Nhảy
+          </button>
           <span className="wc-mouse">Chuột phải</span>
           <button
             className="st-dash"
             aria-label="Lướt"
             ref={dashKey}
-            onClick={dash}
+            {...dashHandlers}
           >
             <svg viewBox="0 0 48 48" aria-hidden="true">
               <circle

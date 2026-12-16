@@ -392,6 +392,8 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
   function moving() {
     return !!(
       lens.moving ||
+      walker.airborne ||
+      walker.compression > 0 ||
       walker.goal ||
       walker.keys.size ||
       walker.stick.x ||
@@ -439,7 +441,10 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
     // Retain the boots in frame at the closest setting. Keep the camera
     // above the deck even when looking up on a wide lens.
     const focus = Math.min(1.66, 0.308 * reach);
-    target.set(x, focus, z);
+    // Ease camera lift to zero velocity at takeoff and contact. Keep the
+    // horizon stable in reduced-motion mode.
+    const liftOff = reduce ? 0 : walker.altitude * walker.altitude * 0.34;
+    target.set(x, focus + liftOff, z);
     const ux = Math.sin(yaw),
       uz = Math.cos(yaw);
     // Intersect the camera boom with inflated collider bounds. Shorten it

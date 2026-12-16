@@ -1,6 +1,8 @@
 export type Cue =
   | "step"
   | "dash"
+  | "jump"
+  | "land"
   | "near"
   | "pick"
   | "confirm"
@@ -112,6 +114,15 @@ export class StationSound {
         this.left = !this.left;
         this.voice(this.left ? 152 : 136, 62, 0.115, 0.18);
         this.voice(this.left ? 1830 : 1550, 420, 0.095, 0.24, "air");
+        break;
+      case "jump":
+        this.voice(112, 240, 0.15, 0.13, "triangle");
+        this.voice(490, 2400, 0.29, 0.37, "air", 0, 0.031);
+        break;
+      case "land":
+        this.voice(148, 42, 0.22, 0.35);
+        this.voice(1440, 210, 0.21, 0.38, "air");
+        this.voice(890, 340, 0.12, 0.19, "air", 0.048);
         break;
       case "dash":
         this.voice(2600, 160, 0.39, 0.66, "air", 0, 0.052);

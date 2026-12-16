@@ -44,6 +44,9 @@ export function visitor(scene: T.Scene, sun: T.Vector3) {
       (Number(walker.dashing && walker.speed > 0.5) - dash) *
       ease(walker.dashing ? 29 : 14);
 
+    const liftOff = walker.altitude;
+    const airborne = T.MathUtils.smoothstep(liftOff, 0, 0.81);
+    const settle = walker.compression;
     const phase = (walker.stride / (2 * Math.PI)) % 1;
     const swing = Math.cos(walker.stride + 0.925) * run;
     const loading = Math.cos(2 * walker.stride - 1.22);
@@ -54,12 +57,19 @@ export function visitor(scene: T.Scene, sun: T.Vector3) {
       1.004 -
       0.107 * run -
       (reduce ? 0.02 : 0.05) * loading * run -
-      0.132 * dash;
-    body.position.set(x, -0.055, z);
+      0.132 * dash -
+      0.156 * settle;
+    body.position.set(x, liftOff - 0.055, z);
     body.rotation.y = heading;
     torso.position.set(0.015 * swing, height, 0);
     torso.rotation.set(
-      0.035 + 0.175 * run + 0.095 * sprint + 0.39 * dash + 0.01 * breath,
+      0.035 +
+        0.175 * run +
+        0.095 * sprint +
+        0.39 * dash +
+        0.01 * breath +
+        0.18 * settle +
+        0.11 * airborne,
       0.166 * swing,
       -0.043 * swing - lean,
     );
@@ -71,7 +81,7 @@ export function visitor(scene: T.Scene, sun: T.Vector3) {
     bag.rotation.z = -0.289 + 0.084 * swing;
     bag.position.y =
       0.174 + (reduce ? 0 : 0.018 * run * Math.sin(2 * walker.stride - 0.67));
-    bag.rotation.x = -0.079 - 0.116 * dash;
+    bag.rotation.x = -0.079 - 0.116 * dash - 0.13 * airborne;
 
     for (const { s, thigh, calf, boot, arm, forearm } of limbs) {
       const t = (phase + (s === 1 ? 0 : 0.5)) % 1;
@@ -83,10 +93,17 @@ export function visitor(scene: T.Scene, sun: T.Vector3) {
       const track = (j: number) => T.MathUtils.lerp(a[j], b[j], f);
       // Solve the knee for two 45 cm segments. The ankle compensates for
       // both joint rotations, keeping the sole level throughout contact.
-      const forward =
+      const forward = T.MathUtils.lerp(
         T.MathUtils.lerp(0.04 * s, track(1), run) * (1 - dash) +
-        dash * (s * 0.439 - 0.18);
-      const lift = track(2) * run * (1 - dash) + dash * (s > 0 ? 0.028 : 0.285);
+          dash * (s * 0.439 - 0.18),
+        s > 0 ? 0.21 : -0.39,
+        airborne,
+      );
+      const lift = T.MathUtils.lerp(
+        track(2) * run * (1 - dash) + dash * (s > 0 ? 0.028 : 0.285),
+        s > 0 ? 0.32 : 0.25,
+        airborne,
+      );
       const drop = height - 0.112 - lift;
       const knee =
         2 * Math.acos(Math.min(0.999, Math.hypot(drop, forward) / 0.9));
@@ -95,17 +112,28 @@ export function visitor(scene: T.Scene, sun: T.Vector3) {
       thigh.rotation.z = s * (0.042 - 0.034 * run);
       calf.rotation.x = knee;
       boot.rotation.x =
-        track(3) * run * (1 - dash) +
-        (s < 0 ? 1.24 : 0.08) * dash -
+        T.MathUtils.lerp(
+          track(3) * run * (1 - dash) + (s < 0 ? 1.24 : 0.08) * dash,
+          s > 0 ? 0.27 : 1.03,
+          airborne,
+        ) -
         thigh.rotation.x -
         knee;
       boot.rotation.y = 0.103 * s * (1 - run);
       const pump = s * swing;
-      arm.rotation.z = s * (0.108 + 0.086 * run);
-      arm.rotation.x =
+      arm.rotation.z =
+        s * (0.108 + 0.086 * run + 0.46 * airborne + 0.17 * settle);
+      arm.rotation.x = T.MathUtils.lerp(
         (0.073 + 0.138 * run + (0.84 + 0.129 * sprint) * pump) * (1 - dash) +
-        dash * (0.58 + s * 0.67);
-      forearm.rotation.x = -0.174 - 0.824 * run + 0.067 * pump + 0.51 * dash;
+          dash * (0.58 + s * 0.67),
+        0.16 + 0.79 * s,
+        airborne,
+      );
+      forearm.rotation.x = T.MathUtils.lerp(
+        -0.174 - 0.824 * run + 0.067 * pump + 0.51 * dash,
+        -0.72,
+        airborne,
+      );
     }
 
     const hover = reduce ? 0 : Math.sin(now * 0.003);
@@ -116,7 +144,7 @@ export function visitor(scene: T.Scene, sun: T.Vector3) {
     const depth = trail * Math.cos(heading - yaw);
     bot.position.set(
       x - (side + lag) * Math.cos(yaw) - depth * Math.sin(yaw),
-      1.557 + 0.064 * hover - 0.16 * dash,
+      1.557 + 0.064 * hover - 0.16 * dash + liftOff * 0.46,
       z + (side + lag) * Math.sin(yaw) - depth * Math.cos(yaw),
     );
     bot.rotation.set(

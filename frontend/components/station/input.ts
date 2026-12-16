@@ -16,6 +16,7 @@ export function bindInput(
     visit: () => void;
     atlas: () => void;
     dash: () => void;
+    jump: () => void;
     cycle: () => void;
     look: (mode: Look) => void;
     flip: (delta: number) => void;
@@ -52,6 +53,18 @@ export function bindInput(
       key.startsWith("arrow")
     )
       return;
+    if (city && e.code === "Space") {
+      // Native buttons and links keep their Space semantics in cursor mode.
+      if (
+        !look?.captured &&
+        e.target instanceof Element &&
+        e.target.closest("button,a,input,select,textarea,[contenteditable]")
+      )
+        return;
+      e.preventDefault();
+      if (!e.repeat) actions.jump();
+      return;
+    }
     if (key.startsWith("arrow")) e.preventDefault();
     if (e.repeat) return;
     if (city) {

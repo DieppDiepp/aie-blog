@@ -46,20 +46,23 @@ export function dashEffects(scene: T.Scene) {
   scene.add(trail);
 
   const x = new Float32Array(capacity),
-    z = new Float32Array(capacity);
+    z = new Float32Array(capacity),
+    y = new Float32Array(capacity);
   const time = new Float64Array(capacity);
   let head = 0,
     count = 0,
     clock = 0;
   let px = 0,
     pz = 0,
+    py = 0,
     previous: Walker["pose"] | undefined;
   let bursting = false;
 
-  function push(a: number, b: number, t: number) {
+  function push(a: number, b: number, height: number, t: number) {
     head = (head + capacity - 1) % capacity;
     x[head] = a;
     z[head] = b;
+    y[head] = height;
     time[head] = t;
     count = Math.min(capacity, count + 1);
   }
@@ -90,7 +93,7 @@ export function dashEffects(scene: T.Scene) {
         const offset = side * (spec[1] + age * (0.22 + lane * 0.05));
         const cx = x[j] - dz * norm * offset;
         const cz = z[j] + dx * norm * offset;
-        const cy = spec[0] + age * age * (lane ? 0.24 : 0.04);
+        const cy = y[j] + spec[0] + age * age * (lane ? 0.24 : 0.04);
         const width = spec[2] * fade;
         // Roll the upper trails toward the camera-facing edge so they
         // retain a readable silhouette in both side and rear views.
@@ -115,6 +118,7 @@ export function dashEffects(scene: T.Scene) {
     const dx = pose.x - px,
       dz = pose.z - pz;
     const travel = Math.hypot(dx, dz);
+    const height = walker.altitude;
     clock += dt;
     // stop() clears cooldown. arrive() also replaces the pose object.
     if (
@@ -128,17 +132,23 @@ export function dashEffects(scene: T.Scene) {
       trail.visible = false;
     } else if (dt > 0) {
       if ((walker.dashing || bursting) && travel > 0.001) {
-        if (!count) push(px, pz, clock - dt);
+        if (!count) push(px, pz, py, clock - dt);
         // Interpolate the measured segment on slow displays.
         const steps = Math.ceil(dt * 100);
         for (let i = 1; i <= steps; i++) {
           const u = i / steps;
-          push(px + dx * u, pz + dz * u, clock - dt * (1 - u));
+          push(
+            px + dx * u,
+            pz + dz * u,
+            py + (height - py) * u,
+            clock - dt * (1 - u),
+          );
         }
       }
       if (count) draw();
     }
     previous = pose;
+    py = height;
     px = pose.x;
     pz = pose.z;
     bursting = walker.dashing && !reduced;

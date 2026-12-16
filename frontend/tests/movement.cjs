@@ -7,6 +7,7 @@ const {
   resolve,
   RUN,
   SPRINT,
+  FLIGHT_TIME,
 } = require("./.compiled/movement.js");
 const { restorePose } = require("./.compiled/position.js");
 const { zones } = require("./.compiled/zones.js");
@@ -363,4 +364,82 @@ test("a single set of ground arrows stays anchored at the destination", () => {
   w.cancelRoute();
   update(w);
   assert.equal(marks.visible, false);
+});
+
+test("jump follows the same arc at different display rates, lands once and cannot double jump", () => {
+  for (const hz of [24, 30, 60, 90, 120, 144]) {
+    const w = new Walker(spawn);
+    assert.ok(w.jump());
+    let elapsed = 0,
+      contacts = 0;
+    for (const target of [FLIGHT_TIME / 2, FLIGHT_TIME, FLIGHT_TIME + 0.2]) {
+      while (target - elapsed > 1e-10) {
+        const dt = Math.min(1 / hz, target - elapsed);
+        w.step(dt);
+        elapsed += dt;
+        const t = Math.min(1, elapsed / FLIGHT_TIME);
+        assert.ok(Math.abs(w.altitude - 4 * 1.08 * t * (1 - t)) < 1e-8);
+        if (w.landed) contacts++;
+      }
+      if (target === FLIGHT_TIME / 2) {
+        assert.ok(w.airborne);
+        assert.equal(w.jump(), false);
+        assert.equal(w.stride, 0);
+      } else {
+        assert.equal(w.airborne, false);
+        assert.equal(w.altitude, 0);
+      }
+    }
+    assert.equal(w.compression, 0);
+    assert.equal(contacts, 1);
+    assert.ok(w.jump());
+    w.step(0.1);
+    w.stop();
+    assert.equal(w.airborne, false);
+    assert.equal(w.altitude, 0);
+    assert.equal(w.landed, false);
+    assert.deepEqual(w.pose, spawn);
+  }
+});
+test("flying carries velocity, obeys walls and preserves the guide route", () => {
+  const w = new Walker(spawn);
+  w.keys.add("w");
+  w.step(0.1);
+  w.keys.clear();
+  w.jump();
+  w.step(0.1);
+  assert.ok(w.speed > RUN * 0.5);
+  w.dash();
+  for (let i = 0; i < 50; i++) {
+    w.step(1 / 60);
+    valid(w.pose);
+  }
+  assert.equal(w.active, "core");
+  assert.equal(w.airborne, false);
+  w.stop();
+  w.approach("sky");
+  w.jump();
+  assert.ok(w.goal);
+  for (let i = 0; i < 480 && w.goal; i++) {
+    w.step(1 / 60);
+    valid(w.pose);
+  }
+  assert.equal(w.active, "sky");
+  assert.equal(w.goal, null);
+});
+test("air dash streaks track boot height through the apex", () => {
+  const scene = new Scene(),
+    tick = dashEffects(scene),
+    w = new Walker(spawn);
+  w.jump();
+  for (let i = 0; i < 3; i++) w.step(0.1);
+  tick(w, 0.1, false);
+  w.dash();
+  w.step(0.05);
+  tick(w, 0.05, false);
+  const trail = scene.children[0];
+  assert.ok(trail.visible);
+  const g = trail.geometry;
+  for (let i = 0; i < g.drawRange.count; i++)
+    assert.ok(g.attributes.position.getY(g.index.getX(i)) > 1);
 });

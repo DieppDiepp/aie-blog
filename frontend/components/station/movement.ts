@@ -10,6 +10,9 @@ export const RUN = 7.4;
 export const SPRINT = 10.6;
 export const DASH_SECONDS = 0.22;
 const COOLDOWN = 0.65;
+export const FLIGHT_TIME = 0.64;
+const PEAK = 1.08;
+const RECOVERY = 0.18;
 // A wider exit radius prevents the interaction panel flickering at the boundary.
 export const withinReach = (p: Position, current?: Room) =>
   zones.find((z) => dist(p, z) < z.radius + (current === z.id ? 3 : 2.55))?.id;
@@ -85,6 +88,27 @@ export class Walker {
       z: zone.z + (this.pose.z - zone.z) * k,
     });
   }
+  // Keep vertical motion separate from the navigable deck and saved pose.
+  // The analytical arc lands at the same time on high and low refresh rates.
+  private flight = 0;
+  private settling = 0;
+  landed = false;
+  get airborne() {
+    return this.flight > 0;
+  }
+  get altitude() {
+    const t = this.flight / FLIGHT_TIME;
+    return 4 * PEAK * t * (1 - t);
+  }
+  get compression() {
+    return this.settling ? Math.sin((Math.PI * this.settling) / RECOVERY) : 0;
+  }
+  jump() {
+    if (this.airborne) return false;
+    this.settling = 0;
+    this.flight = FLIGHT_TIME;
+    return true;
+  }
   private burst = 0;
   private dashX = 0;
   private dashZ = 0;
@@ -114,6 +138,8 @@ export class Walker {
   stop() {
     this.keys.clear();
     this.burst = this.cooldown = 0;
+    this.flight = this.settling = 0;
+    this.landed = false;
     this.path = [];
     this.stick.x =
       this.stick.z =
@@ -138,13 +164,19 @@ export class Walker {
     this.axisZ = forward * cos - right * sin;
   }
   step(dt: number) {
+    this.landed = false;
     if (!(dt > 0)) return;
     // Bound work after a stalled frame, but consume the entire normal frame.
     // Split exactly at dash end, including at non-integer frame rates.
     let left = Math.min(0.1, dt);
     this.readAxes();
     while (left > 1e-9) {
-      const h = Math.min(left, 1 / 120, this.burst || Infinity);
+      const h = Math.min(
+        left,
+        1 / 120,
+        this.burst || Infinity,
+        this.flight || Infinity,
+      );
       this.advance(h);
       left -= h;
     }
@@ -187,7 +219,10 @@ export class Walker {
       this.velocity.z = this.dashZ * RUN;
     } else {
       const m = pace / Math.max(1, Math.hypot(x, z));
-      const response = x || z ? 23 : 32;
+      // In free flight the walker carries momentum but can still steer.
+      // Assisted routes keep their braking model to avoid overshooting.
+      const response =
+        this.airborne && !this.goal ? (x || z ? 9 : 4) : x || z ? 23 : 32;
       const blend = 1 - Math.exp(-dt * response);
       const ax = x * m - this.velocity.x,
         az = z * m - this.velocity.z;
@@ -206,7 +241,18 @@ export class Walker {
       p.heading +=
         Math.atan2(Math.sin(turn), Math.cos(turn)) *
         (1 - Math.exp(-dt * (bursting ? 45 : 23)));
-      this.stride += Math.min(distance * 1.94, dt * 17) * (bursting ? 0.3 : 1);
+      if (!this.airborne)
+        this.stride +=
+          Math.min(distance * 1.94, dt * 17) * (bursting ? 0.3 : 1);
+    }
+    this.settling = Math.max(0, this.settling - dt);
+    if (this.airborne) {
+      this.flight -= dt;
+      if (this.flight < 1e-9) {
+        this.flight = 0;
+        this.landed = true;
+        this.settling = RECOVERY;
+      }
     }
   }
 }

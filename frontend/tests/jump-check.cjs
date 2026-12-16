@@ -1,0 +1,146 @@
+const assert = require("node:assert/strict");
+module.exports = async function jumpCheck(t, browser, base) {
+  const errors = [];
+  const open = async (phone) => {
+    const p = await browser.newPage({
+      viewport: phone
+        ? { width: 390, height: 844 }
+        : { width: 1366, height: 768 },
+      isMobile: phone,
+      hasTouch: phone,
+      reducedMotion: phone ? "reduce" : "no-preference",
+    });
+    t.after(() => p.close());
+    p.setDefaultTimeout(10000);
+    p.on("pageerror", (e) => errors.push(e.message));
+    await p.goto(base + "#walk", { waitUntil: "domcontentloaded" });
+    await p.waitForFunction(
+      () => document.querySelector(".st-compass span")?.style.transform,
+    );
+    return p;
+  };
+  const p = await open(false);
+  const airborne = ".wc-jump:disabled",
+    grounded = ".wc-jump:enabled";
+  const rise = async (p) => p.waitForSelector(airborne);
+  const land = async (p) => p.waitForSelector(grounded);
+  await p.keyboard.down("Space");
+  await rise(p);
+  await land(p);
+  // A held key generates repeat events. It must not trigger a second jump.
+  await p.keyboard.down("Space");
+  await p.waitForTimeout(100);
+  assert.equal(await p.locator(airborne).count(), 0);
+  await p.keyboard.up("Space");
+  await p.keyboard.press("Space");
+  await rise(p);
+  await p.keyboard.press("r");
+  await land(p);
+  const sound = p.locator(".st-sound");
+  const label = await sound.getAttribute("aria-label");
+  await sound.focus();
+  await p.keyboard.press("Space");
+  assert.notEqual(await sound.getAttribute("aria-label"), label);
+  assert.equal(await p.locator(airborne).count(), 0);
+  await p.close();
+
+  const phone = await open(true);
+  const button = phone.getByRole("button", { name: "Nhảy" });
+  for (const [width, height] of [
+    [320, 480],
+    [320, 568],
+    [480, 320],
+    [844, 390],
+    [390, 844],
+  ]) {
+    await phone.setViewportSize({ width, height });
+    await phone.waitForFunction(
+      // Chromium may report the new viewport one frame before 100svh
+      // updates after rotation. Wait for the actual scene to resize.
+      ([w, h]) =>
+        innerWidth === w &&
+        innerHeight === h &&
+        document.querySelector(".st-world").clientHeight === h &&
+        document.querySelector(".st-world").clientWidth === w,
+      [width, height],
+    );
+    await phone.evaluate(
+      () =>
+        new Promise((r) =>
+          requestAnimationFrame(() => requestAnimationFrame(r)),
+        ),
+    );
+    const a = await button.boundingBox();
+    assert.ok(
+      a.width >= 44 &&
+        a.height >= 44 &&
+        a.x >= 0 &&
+        a.y >= 0 &&
+        a.y + a.height <= height &&
+        a.x + a.width <= width,
+    );
+    for (const selector of [
+      ".st-stick",
+      ".st-dash",
+      ".st-walking .st-back",
+      ".st-radar",
+    ]) {
+      const b = await phone.locator(selector).boundingBox();
+      assert.ok(
+        !b ||
+          a.x >= b.x + b.width ||
+          b.x >= a.x + a.width ||
+          a.y >= b.y + b.height ||
+          b.y >= a.y + a.height,
+        selector + " covers jump at " + width,
+      );
+    }
+  }
+  // Reduced motion holds the camera steady, but the label still needs
+  // to clear the top of the head as it rises.
+  const core = phone.locator(".st-marker").filter({ hasText: "Lõi tri thức" });
+  const before = await core.boundingBox();
+  await button.tap();
+  await rise(phone);
+  await phone.waitForFunction((start) => {
+    const label = document.querySelector(".st-marker");
+    return (
+      label && label.getBoundingClientRect().y < start - 42 && !label.hidden
+    );
+  }, before.y);
+  if (process.env.STATION_SCREENSHOTS)
+    await phone.screenshot({ path: "jump-portrait.png" });
+  await land(phone);
+  await phone.waitForFunction(
+    (start) =>
+      Math.abs(
+        document.querySelector(".st-marker").getBoundingClientRect().y - start,
+      ) < 2,
+    before.y,
+  );
+  const session = await phone.context().newCDPSession(phone);
+  const touch = (type, touchPoints) =>
+    session.send("Input.dispatchTouchEvent", { type, touchPoints });
+  const center = async (selector, id) => {
+    const b = await phone.locator(selector).boundingBox();
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2, id };
+  };
+  const stick = await center(".st-stick", 1);
+  const jump = await center(".wc-jump", 2);
+  const dash = await center(".st-dash", 3);
+  await touch("touchStart", [stick]);
+  stick.x += 26;
+  await touch("touchMove", [stick]);
+  await touch("touchStart", [stick, jump]);
+  await rise(phone);
+  await touch("touchStart", [stick, jump, dash]);
+  await phone.waitForSelector(".st-dash:disabled");
+  await touch("touchEnd", []);
+  await land(phone);
+  await phone.waitForSelector(".st-dash:enabled");
+  await phone.waitForFunction(
+    () => !document.querySelector(".st-stick").style.getPropertyValue("--dx"),
+  );
+  await session.detach();
+  assert.deepEqual(errors, []);
+};

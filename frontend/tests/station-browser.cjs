@@ -88,6 +88,9 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
       await require("./plaza-check.cjs")(t, browser, base);
     },
   );
+  await t.test("Space, landing and touch actions while steering", async (t) => {
+    await require("./jump-check.cjs")(t, browser, base);
+  });
   const published = process.env.STATION_PUBLIC_POST_ID;
   if (published)
     await t.test("published Markdown reader and saved library", async (t) => {
@@ -374,10 +377,24 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
       for (const [width, height] of [
         [390, 819],
         [320, 568],
+        [320, 480],
+        [480, 320],
+        [568, 320],
         [819, 390],
       ]) {
         await p.setViewportSize({ width, height });
-        await p.waitForFunction((width) => innerWidth === width, width);
+        await p.waitForFunction(
+          ([w, h]) =>
+            document.querySelector(".st-world").clientHeight === h &&
+            document.querySelector(".st-world").clientWidth === w,
+          [width, height],
+        );
+        await p.evaluate(
+          () =>
+            new Promise((r) =>
+              requestAnimationFrame(() => requestAnimationFrame(r)),
+            ),
+        );
         const box = await p.locator(".st-interact").boundingBox();
         assert.ok(
           box.x >= 0 &&
@@ -386,13 +403,16 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
             box.y + box.height <= height,
         );
         assert.ok(
-          box.y + box.height < height * 0.44 || box.x > width * 0.55,
+          box.y + box.height < height * 0.31 ||
+            box.x > width * 0.55 ||
+            box.x + box.width < width * 0.45,
           "popup obstructs character at " + width,
         );
         for (const target of [
           ".st-radar",
           ".st-stick",
           ".st-dash",
+          ".wc-jump",
           ".st-top",
         ]) {
           const r = await p.locator(target).boundingBox();
