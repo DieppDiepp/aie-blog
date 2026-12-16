@@ -20,6 +20,14 @@
 
 Sau khi sửa điều khiển, chạy npm run test:walk và npm run test:browser từ frontend theo runbook. Khi test tay, kiểm tra mất focus, chạm, menu, quay lại sau khi đọc, màn hình dọc, WebGL bị tắt và thiết lập giảm chuyển động.
 
+## Đặt mốc và đến cửa
+
+- Nhấn M rồi chạm vào lối đi để đặt một mốc tạm. Có thể giữ Shift và bấm mũi tên để đặt mốc từ vị trí hiện tại rồi dịch từng mét trên phần sàn đi được. Các phím mũi tên khi không giữ Shift vẫn chọn khu. F dẫn đường, Dịch chuyển đưa nhân vật tới ngay, X hoặc chạm chỉ dẫn để hủy khi đang chạy.
+- Khi chạm vào một công trình, Atlas chọn cửa của khu đó. Kéo, chụm hai ngón hoặc chạm ngoài trạm không đặt mốc. pickDestination đổi vị trí chạm trên tờ bản đồ sau khi thu phóng về tọa độ của trạm. La bàn chỉ hướng thẳng đến mốc. Đường nét đứt, khoảng cách và mũi tên dưới chân tính theo đường đi tránh vật cản. Mốc tạm chỉ theo chuyến đi đang chọn. Các khu đã ghim vẫn dùng danh sách riêng.
+- Khi đang dẫn đường tới mốc tự đặt, mở lại M để xem mốc và phần đường còn lại. Đóng bằng Esc để chạy tiếp. Cột sáng đánh dấu đích trên sàn và mờ dần khi tới gần. Khi tự chạy tới mốc, trạm phát một hợp âm ngắn nếu đã bật tiếng.
+- entranceYaw và landing dùng chung giữa mô hình cửa, huy hiệu trên sàn, nhãn khu, bản đồ và dịch chuyển. RouteCamera nhìn qua góc cua rồi xoay dần về phía cửa ở đoạn cuối. Khi chủ động xoay camera hoặc điều khiển nhân vật, người chơi lấy lại quyền định hướng. Chế độ giảm chuyển động giữ nguyên hướng camera khi dẫn đường.
+- Giữ Lướt cùng lúc với cần ảo để tiếp tục chạy nhanh sau cú lướt. Vòng hồi của nút bám theo mô phỏng. Ngón giữ được bắt ở vùng chứa nút, nên có thể trượt ra khỏi nút trong lúc hồi. Thả tay, ngắt cử chỉ, mất tiêu điểm hoặc mở bản đồ đều nhả tăng tốc.
+
 ## Camera và hiển thị quảng trường
 
 - Cuộn chuột ở khoảng trống hoặc bấm + / − để đổi độ gần của camera. Ở vùng tương tác, cuộn chuột đổi lựa chọn, Q và F vẫn hoạt động. R trả nhân vật và camera về điểm đầu. Atlas dùng bộ thu phóng riêng.
@@ -27,6 +35,8 @@ Sau khi sửa điều khiển, chạy npm run test:walk và npm run test:browser
 - Lens giữ độ phóng đại mong muốn riêng với khoảng cách thực sau va chạm. Khi bật giảm chuyển động, thu phóng có hiệu lực ngay. WalkControls hiện phím theo ngữ cảnh, RadarPlate dùng cùng biểu tượng với Atlas. World cập nhật vị trí trực tiếp trên bản đồ nhỏ.
 - RenderBudget hạ độ phân giải khi khung hình chậm kéo dài và phục hồi từng nấc sau khi máy ổn định. Nhịp vẽ lúc nghỉ không tham gia quyết định. Bộ đệm tính theo diện tích thật của canvas, tối đa 2 triệu pixel ở quảng trường và 2,4 triệu ở kho.
 - parts ghép hình học tĩnh theo vật liệu, giữ chỉ mục đỉnh và chuyển sang 32 bit khi cần. deck-light vẽ bóng tán lá một lần trên sàn. visitor-shadow chiếu các khớp nhân vật và bạn đồng hành theo hướng nắng bằng một mặt phẳng nhỏ, không cần thêm lượt dựng cảnh từ đèn.
+
+- Khi camera bị ép vào tường, boomHeight nâng camera theo khoảng trống còn lại. Vành cây nghiêng ra ngoài để tán lá không che nhân vật khi nhìn từ trên xuống. Màu của nhân vật và robot dùng ba thành phần 16 bit chuẩn hóa. Mũi tên chỉ cập nhật vùng ma trận được dùng trong khung hình hiện tại.
 
 ## Quảng trường nổi
 

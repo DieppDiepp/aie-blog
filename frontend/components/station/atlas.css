@@ -87,16 +87,13 @@
   font-weight: 700;
   letter-spacing: -0.035em;
 }
-.at-title span,
 .at-meta {
   font:
     600 11px var(--mono),
     monospace;
   letter-spacing: 0.13em;
 }
-.at-title span {
-  color: #fff0c7;
-}
+
 .at-north {
   position: absolute;
   top: 4vh;
@@ -229,7 +226,7 @@
   letter-spacing: 0.005em;
   border-radius: 4px;
   line-height: 1.35;
-  pointer-events: none;
+  pointer-events: auto;
 }
 .at-pin[aria-pressed="true"] {
   z-index: 2;
@@ -411,9 +408,7 @@
     left: 16px;
     top: 16px;
   }
-  .at-title span {
-    font-size: 10px;
-  }
+
   .at-field {
     inset: 40px 0 38px;
   }
@@ -454,9 +449,7 @@
     width: 37px;
     height: 37px;
   }
-  .at-title span {
-    display: none;
-  }
+
   .at-zoom {
     left: 10px;
     bottom: 10px;
@@ -489,5 +482,92 @@
   }
   .at-title strong {
     font-size: 18px;
+  }
+}
+
+.at-title small {
+  font-size: 14px;
+  font-weight: 500;
+  color: #fff0cc;
+  letter-spacing: 0.01em;
+}
+.at-waypoint {
+  position: absolute;
+  z-index: 3;
+  transform: translate(-50%, -89%);
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px #08262c70);
+}
+.at-waypoint svg {
+  display: block;
+}
+.at-bearing {
+  background: #112e3b;
+  position: relative;
+  overflow: hidden;
+}
+.at-bearing svg {
+  position: absolute;
+  inset: 0;
+}
+@media (max-width: 760px), (max-height: 580px) {
+  .at-title small {
+    font-size: 12px;
+  }
+}
+@media (max-height: 415px) and (orientation: landscape) {
+  .at-title small {
+    display: none;
+  }
+}
+
+@media (max-height: 560px) and (orientation: portrait) {
+  .at-title {
+    top: 7px;
+    gap: 1px;
+  }
+  .at-title small {
+    font-size: 11px;
+  }
+  .at-close {
+    top: 8px;
+    right: 12px;
+    width: 36px;
+    height: 36px;
+  }
+  .at-field {
+    inset: 50px 0 43px;
+  }
+}
+@media (max-height: 415px) and (orientation: landscape) {
+  .at-title {
+    top: 7px;
+    left: 9px;
+    padding: 3px 9px;
+    border-radius: 4px;
+    background: #112e3bc9;
+  }
+  .at-title strong {
+    font-size: 15px;
+    letter-spacing: 0;
+  }
+}
+@media (max-height: 415px) and (max-width: 520px) and (orientation: landscape) {
+  .st-atlas[open] {
+    grid-template-columns: minmax(0, 1fr) 41vw;
+  }
+  .at-zoom {
+    display: flex;
+    gap: 4px;
+  }
+  .at-text h2 {
+    font-size: 18px;
+  }
+  .at-text,
+  .at-go {
+    padding-inline: 11px;
+  }
+  .at-go button {
+    font-size: 13px;
   }
 }

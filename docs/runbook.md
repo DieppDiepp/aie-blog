@@ -179,6 +179,12 @@ Trong `frontend`, `npm run test:walk` chạy cả `tests/scene.cjs` để kiểm
 
 Khi đo chi phí bộ đệm WebGL trên trang mới mở, cộng số byte của các mảng truyền vào `bufferData` cho canvas trong `.st-world`. Đo riêng `/#walk` và `/#machine` với cùng kích thước, trình duyệt và thời điểm quan sát. Phép đo này không bao gồm texture và không biểu thị tổng VRAM. Đếm cả lệnh vẽ có và không có chỉ mục khi kiểm tra việc dừng vẽ.
 
+### Kiểm thử mốc tự đặt và chạy đến cửa
+
+Trong frontend, `npm run test:walk` kiểm tra điểm chạm trên bản đồ ở nhiều tỉ lệ, hướng cửa và hướng nhìn sau khi đi giữa các khu ở 24, 60 và 144 Hz. Bộ kiểm thử hình học kiểm tra tất cả các tấm lá ngoài rìa trạm và khoảng cách khi camera đổi góc gần tường.
+
+`npm run test:browser` chạy `tests/waypoint-check.cjs` trên Chrome. Thử Shift cùng mũi tên, kéo và chụm để phóng bản đồ, đặt mốc, đi vòng qua lõi, mở lại bản đồ trong khi chạy, dịch chuyển và kiểm tra vị trí thật trên radar. Kiểm tra nút ở cả 320 × 480 và 480 × 320. Với `STATION_SCREENSHOTS=1`, xem ảnh `waypoint-desk-signal.png`, `waypoint-phone-arrival.png` và `jump-boost.png`. Ảnh cuối dùng để rà xem tán cây có che nhân vật khi giữ Lướt và kéo cần ảo tới sát mép sàn hay không.
+
 ### Kiểm thử kho trích xuất
 
 Trong frontend, bộ `npm run test:walk` chạy cả `tests/extraction.cjs` để kiểm tra thời điểm mở cửa, thẻ nằm đúng khay, độ dài tay máy, đổi bài liên tiếp và tạm dừng đồng hồ. Bộ `npm run test:browser` chạy `tests/machine-check.cjs` trên Chrome với các phím Space, R, mũi tên, Esc và F. Kiểm tra cả vòng vẽ khi tạm dừng, tua bằng chuột, phát lại khi bật giảm chuyển động, bố cục cảm ứng từ 320 px đến 844 px và liên kết từng bài trước và sau khi mất WebGL. Đặt `STATION_SCREENSHOTS=1` để lưu ảnh toàn cảnh, lúc kéo khay, khi mở thẻ và sau khi xoay điện thoại.

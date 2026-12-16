@@ -10,11 +10,12 @@ import { restorePose } from "./position";
 import {
   landing,
   type Site,
-  type Landmark,
+  type Destination,
+  type Waypoint,
   type Journey,
   type Trip,
 } from "./atlas";
-import type { Pose } from "./movement";
+import { withinReach, type Pose } from "./movement";
 
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { disposeScene } from "./parts";
@@ -56,9 +57,13 @@ export default function World({
   onFailure,
   onVisit,
 }: Props) {
-  const [map, setMap] = useState<{ pose: Pose; start: Site } | null>(null);
+  const [map, setMap] = useState<{ pose: Pose; start: Site | Waypoint } | null>(
+    null,
+  );
   const showMap = useRef(() => {});
-  const closeMap = useRef<(mode?: Journey, site?: Landmark) => void>(() => {});
+  const closeMap = useRef<(mode?: Journey, site?: Destination) => void>(
+    () => {},
+  );
   const [index, setIndex] = useState(initial);
   const [near, setNear] = useState<Room | null>(null);
   const [look, setLook] = useState<Look>("free");
@@ -73,7 +78,7 @@ export default function World({
   const dashKey = useRef<HTMLButtonElement>(null);
   const joystick = useRef<HTMLDivElement>(null);
   const approach = useRef<(room: Room) => void>(() => {});
-  const [destination, targetRoom] = useState<Room | null>(null);
+  const [destination, setDestination] = useState<Destination | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const marker = useRef<HTMLSpanElement>(null);
   const distanceReadout = useRef<HTMLSpanElement>(null);
@@ -139,7 +144,8 @@ export default function World({
     const cap = low ? 1 : walking ? 1.25 : 1.5;
     let width = 1,
       height = 1,
-      restingDash = true;
+      lastCooldown = 0,
+      boosted = false;
     const budget = new RenderBudget();
     let last = 0,
       frame = 0;
@@ -172,11 +178,12 @@ export default function World({
         } catch {}
     }
     window.addEventListener("pagehide", preserve);
-    let requested: Room | null = null;
+    let requested: Destination | null = null;
     stopRoute.current = () => {
+      city?.releaseRoute();
       city?.walker.cancelRoute();
       requested = null;
-      targetRoom(null);
+      setDestination(null);
       wake();
     };
     reset.current = () => {
@@ -199,7 +206,7 @@ export default function World({
       if (city?.walker.dash()) {
         sound.play("dash");
         requested = null;
-        targetRoom(null);
+        setDestination(null);
       }
     };
     const radar = marker.current;
@@ -219,10 +226,8 @@ export default function World({
         onVisit(id);
         return;
       }
-      requested = id;
-      targetRoom(id);
-      city.walker.approach(id);
-      city.followRoute();
+      const next = zones.find((zone) => zone.id === id);
+      if (next) travel({ mode: "walk", zone: next });
     };
     const machine = walking
       ? null
@@ -289,10 +294,21 @@ export default function World({
         )
           sound.play("step");
         lastStep = foot;
-        const ready = city.walker.cooldown <= 0;
-        if (ready !== restingDash && dashKey.current) {
-          restingDash = ready;
-          dashKey.current.disabled = !ready;
+        const remaining = Math.ceil(city.walker.dashRemaining * 100);
+        const fast =
+          city.walker.sprinting &&
+          !city.walker.dashing &&
+          city.walker.speed > 0.1;
+        if (dashKey.current && remaining !== lastCooldown) {
+          if (!remaining || !lastCooldown)
+            dashKey.current.disabled = remaining > 0;
+          if (!reduce)
+            dashKey.current.style.setProperty("--dash-left", String(remaining));
+          lastCooldown = remaining;
+        }
+        if (dashKey.current && fast !== boosted) {
+          dashKey.current.toggleAttribute("data-sprint", fast);
+          boosted = fast;
         }
         if ((zone ?? null) !== current) {
           current = zone ?? null;
@@ -307,8 +323,16 @@ export default function World({
           labelsDirty = true;
         }
         if (requested && !city.walker.goal) {
+          if (
+            requested.id === "pin" &&
+            Math.hypot(
+              city.walker.pose.x - requested.x,
+              city.walker.pose.z - requested.z,
+            ) < 0.18
+          )
+            sound.play("arrive");
           requested = null;
-          targetRoom(null);
+          setDestination(null);
         }
         if (requested && distanceReadout.current) {
           const meters = Math.ceil(city.walker.remaining);
@@ -431,66 +455,79 @@ export default function World({
       wake();
     }
     archiveZoom.current = zoom;
-    const input = bindInput(el, joystick.current, city, camera, {
-      onFailure,
-      zoom,
-      atlas: () => showMap.current(),
-      visit: () => {
-        if (current) interact(current, selectedAction.current);
+    const input = bindInput(
+      el,
+      joystick.current,
+      dashKey.current,
+      city,
+      camera,
+      {
+        onFailure,
+        zoom,
+        atlas: () => showMap.current(),
+        visit: () => {
+          if (current) interact(current, selectedAction.current);
+        },
+        look: setLook,
+        dash: () => dash.current(),
+        jump: () => jump.current(),
+        cycle: () => {
+          if (!current) return;
+          sound.play("pick");
+          selectedAction.current = 1 - selectedAction.current;
+          setChoice(selectedAction.current);
+        },
+        flip: (delta) => choose(selection.current + delta),
+        playback: (restart) =>
+          restart ? replay.current(true) : toggle.current(),
+        inspect: (ray, read) => {
+          if (!machine || paused || !machine.hit(ray, selection.current))
+            return false;
+          if (read) {
+            sound.play("confirm");
+            display.current?.read();
+          }
+          return true;
+        },
+        rotate: (dx, dy) => {
+          machine?.view.rotate(dx, dy);
+          wake();
+        },
+        reset: () => reset.current(),
+        cancel: () => stopRoute.current(),
       },
-      look: setLook,
-      dash: () => dash.current(),
-      jump: () => jump.current(),
-      cycle: () => {
-        if (!current) return;
-        sound.play("pick");
-        selectedAction.current = 1 - selectedAction.current;
-        setChoice(selectedAction.current);
-      },
-      flip: (delta) => choose(selection.current + delta),
-      playback: (restart) =>
-        restart ? replay.current(true) : toggle.current(),
-      inspect: (ray, read) => {
-        if (!machine || paused || !machine.hit(ray, selection.current))
-          return false;
-        if (read) {
-          sound.play("confirm");
-          display.current?.read();
-        }
-        return true;
-      },
-      rotate: (dx, dy) => {
-        machine?.view.rotate(dx, dy);
-        wake();
-      },
-      reset: () => reset.current(),
-      cancel: () => stopRoute.current(),
-    });
+    );
     showMap.current = () => {
       if (!city || atlasOpen || paused) return;
       atlasOpen = true;
       restoreMouse = input.suspend();
       sound.play("confirm");
       const start =
-        zones.find((z) => z.id === (requested ?? current))?.id ?? "core";
+        requested?.id === "pin"
+          ? requested
+          : (requested?.id ??
+            zones.find((z) => z.id === current)?.id ??
+            "core");
       setMap({ pose: { ...city.walker.pose }, start });
     };
     // The overview and the in-world atlas enter via the same route.
     function travel({ mode, zone }: Trip) {
       if (!city) return;
-      const end = landing(zone);
-      city.walker.stop();
       if (mode === "jump") {
+        const end = landing(zone);
         city.arrive(end);
-        city.walker.active = zone.id;
+        city.walker.active = withinReach(end);
         requested = null;
         preserve();
       } else {
-        city.walker.walkTo(end);
-        city.followRoute();
-        requested = zone.id;
+        // Keep jump height and the current velocity when changing course.
+        // The map and the floating labels use the same entrance.
+        city.navigate(zone);
+        requested = zone;
       }
-      targetRoom(requested);
+      labelsDirty = true;
+      setDestination(requested);
+      wake();
     }
     if (trip && city) travel(trip);
     closeMap.current = (mode, zone) => {
@@ -684,7 +721,11 @@ export default function World({
           aria-label="Dừng dẫn đường"
           aria-keyshortcuts="X"
         >
-          <span>{rooms[destination].name}</span>
+          <span>
+            {destination.id === "pin"
+              ? "Mốc tự đặt"
+              : rooms[destination.id].name}
+          </span>
           <span ref={distanceReadout} />
           <kbd>X</kbd>
         </button>

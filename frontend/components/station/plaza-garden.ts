@@ -104,8 +104,16 @@ export function garden(
     drum(bed, ink, 0, 0.12, 0, 1.6, 0.36, 16);
     drum(bed, ivory, 0, 0.42, 0, 1.71, 0.42, 16);
     drum(bed, copper, 0, 0.63, 0, 1.74, 0.07, 16);
-    tree(group(bed, 0, 0.65, 0), i % 3);
-    radial(bed, 8, (p, j) =>
+    // Train the border trees out over the railing. Keep their width
+    // along the promenade, but reserve the entire inner cylinder for
+    // the camera as it swings overhead. No per-frame foliage masking.
+    const border = group(bed, 0, 0.65, 0);
+    border.rotation.x = 0.225;
+    border.scale.z = 0.52;
+    tree(border, i % 3);
+    const shrubs = group(bed);
+    shrubs.scale.z = 0.74;
+    radial(shrubs, 8, (p, j) =>
       crown(p, 0, 0.85, 1.06, 0.74, j % 4 === 0 ? 1 : 2),
     );
     const lamp = group(arm, 2.82, 0, 21);

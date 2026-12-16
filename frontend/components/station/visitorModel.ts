@@ -37,8 +37,11 @@ export function explorer(scene: T.Scene) {
   ) {
     const c = new T.Color(hex);
     const colors = new T.BufferAttribute(
-      new Float32Array(geo.attributes.position.count * 3),
+      // All paints are in the linear [0,1] range. Keep shadow tones
+      // precise while halving the colour stream for the entire rig.
+      new Uint16Array(geo.attributes.position.count * 3),
       3,
+      true,
     );
     for (let i = 0; i < colors.count; i++) colors.setXYZ(i, c.r, c.g, c.b);
     geo.setAttribute("color", colors);

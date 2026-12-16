@@ -3,6 +3,7 @@ export type Cue =
   | "dash"
   | "jump"
   | "land"
+  | "arrive"
   | "near"
   | "pick"
   | "confirm"
@@ -127,6 +128,11 @@ export class StationSound {
       case "dash":
         this.voice(2600, 160, 0.39, 0.66, "air", 0, 0.052);
         this.voice(180, 48, 0.32, 0.24, "triangle", 0.02, 0.025);
+        break;
+      case "arrive":
+        this.voice(493, 494, 0.23, 0.11);
+        this.voice(740, 740, 0.33, 0.09, "sine", 0.067);
+        this.voice(986, 988, 0.42, 0.06, "sine", 0.134);
         break;
       case "near":
         this.voice(660, 659, 0.24, 0.13);

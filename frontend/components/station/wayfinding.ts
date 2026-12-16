@@ -65,6 +65,11 @@ export function guide(scene: T.Scene) {
       offset -= length;
     }
     marks.count = count;
-    marks.instanceMatrix.needsUpdate = true;
+    // The remainder of this fixed capacity buffer is unused.
+    marks.instanceMatrix.clearUpdateRanges();
+    if (count) {
+      marks.instanceMatrix.addUpdateRange(0, count * 16);
+      marks.instanceMatrix.needsUpdate = true;
+    }
   };
 }

@@ -1,10 +1,12 @@
 import { zones } from "./zones";
 import type { Pose, Position } from "./movement";
-import { route } from "./path";
+import { perimeter, route } from "./path";
 
 export type Landmark = (typeof zones)[number];
 export type Journey = "walk" | "jump";
-export type Trip = { mode: Journey; zone: Landmark };
+export type Waypoint = Position & { id: "pin" };
+export type Destination = Landmark | Waypoint;
+export type Trip = { mode: Journey; zone: Destination };
 export type Site = Landmark["id"];
 export type MapView = { zoom: number; x: number; y: number };
 export const origin: MapView = { zoom: 1, x: 0, y: 0 };
@@ -12,8 +14,16 @@ export const toAtlas = (v: number) => 500 + 17 * v;
 
 // Each landing pad sits between a landmark and the promenade. The camera
 // faces the building and the player can interact without taking a step.
-export function landing(site: Landmark): Pose {
-  const yaw = site.id === "core" ? 0 : Math.atan2(-site.x, -site.z);
+export function entranceYaw(site: Landmark) {
+  return site.id === "core" ? 0 : Math.atan2(-site.x, 10 - site.z);
+}
+export function landing(site: Destination): Pose {
+  if (site.id === "pin") {
+    const { x, z } = site;
+    const yaw = Math.atan2(x, z);
+    return { x, z, yaw, heading: yaw + Math.PI };
+  }
+  const yaw = entranceYaw(site);
   const d = site.radius + 1.46;
   return {
     x: site.x + Math.sin(yaw) * d,
@@ -22,7 +32,23 @@ export function landing(site: Landmark): Pose {
     heading: yaw + Math.PI,
   };
 }
-export function itinerary(position: Position, site: Landmark) {
+// Paper-local coordinates in CSS pixels, after pan and zoom. Do not
+// silently project taps on the sky onto the nearest part of the rail.
+export function pickDestination(
+  x: number,
+  y: number,
+  size: number,
+): Destination | null {
+  if (!(size > 0) || !Number.isFinite(x + y + size)) return null;
+  const px = (x / size - 0.5) / 0.017,
+    pz = (y / size - 0.5) / 0.017;
+  for (const zone of zones) {
+    if (Math.hypot(zone.x - px, zone.z - pz) <= zone.radius) return zone;
+  }
+  if (Math.hypot(px, pz) > perimeter) return null;
+  return { id: "pin", x: px, z: pz };
+}
+export function itinerary(position: Position, site: Destination) {
   const end = landing(site);
   const points = [position, ...route(position, end)];
   const length = points.reduce(

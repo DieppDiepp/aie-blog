@@ -1,6 +1,7 @@
 import { useId, type Ref } from "react";
 import { symbols } from "./landmarks";
-import { zones, type Room } from "./zones";
+import { zones } from "./zones";
+import type { Destination } from "./atlas";
 
 const ink = "#102f3d";
 const ivory = "#fff6dc";
@@ -15,7 +16,7 @@ export default function RadarPlate({
   destination,
   path,
 }: {
-  destination: Room | null;
+  destination: Destination | null;
   path: Ref<SVGPolylineElement>;
 }) {
   const route = useId();
@@ -119,7 +120,7 @@ export default function RadarPlate({
       </g>
 
       {zones.map(({ id, x, z, radius }) => {
-        const active = id === destination;
+        const active = id === destination?.id;
         const r = radius * 2;
         return (
           <g key={id} transform={`translate(${50 + 2 * x} ${50 + 2 * z})`}>
@@ -144,6 +145,14 @@ export default function RadarPlate({
           </g>
         );
       })}
+      {destination?.id === "pin" && (
+        <g
+          transform={`translate(${50 + destination.x * 2} ${50 + destination.z * 2})`}
+        >
+          <circle r="5" fill={ink} stroke={ivory} strokeWidth="1" />
+          <path d="M0 -4 3 0 0 4 -3 0Z" fill="#ffac47" />
+        </g>
+      )}
     </svg>
   );
 }

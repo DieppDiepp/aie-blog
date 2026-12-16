@@ -8,6 +8,7 @@ import type { plaza } from "./plaza";
 export function bindInput(
   el: HTMLCanvasElement,
   pad: HTMLDivElement | null,
+  dashButton: HTMLButtonElement | null,
   city: ReturnType<typeof plaza> | null,
   camera: T.PerspectiveCamera,
   actions: {
@@ -180,7 +181,30 @@ export function bindInput(
       }
     },
   );
+  // The button becomes disabled during cooldown. Capture on the pad
+  // so the finger can slide off the button or outlive the burst.
+  let sprintFinger: number | null = null;
+  const dashPad = dashButton?.parentElement;
+  function hold(e: PointerEvent) {
+    if (
+      !city ||
+      !dashPad ||
+      sprintFinger !== null ||
+      e.pointerType === "mouse" ||
+      dashButton?.disabled
+    )
+      return;
+    dashPad.setPointerCapture(e.pointerId);
+    sprintFinger = e.pointerId;
+    city.walker.keys.add("touchSprint");
+  }
+  function releaseSprint(e?: PointerEvent) {
+    if (e && sprintFinger !== e.pointerId) return;
+    sprintFinger = null;
+    city?.walker.keys.delete("touchSprint");
+  }
   const blur = () => {
+    releaseSprint();
     look?.pause();
     city?.walker.stop();
     center();
@@ -231,6 +255,10 @@ export function bindInput(
     pad?.style.removeProperty("--dx");
     pad?.style.removeProperty("--dz");
   }
+  dashButton?.addEventListener("pointerdown", hold);
+  dashPad?.addEventListener("lostpointercapture", releaseSprint);
+  dashPad?.addEventListener("pointerup", releaseSprint);
+  dashPad?.addEventListener("pointercancel", releaseSprint);
   pad?.addEventListener("pointerdown", stick);
   pad?.addEventListener("pointermove", stick);
   pad?.addEventListener("lostpointercapture", center);
@@ -254,6 +282,7 @@ export function bindInput(
     suspend() {
       const captured = !!look?.captured;
       look?.pause();
+      releaseSprint();
       city?.walker.keys.clear();
       center();
       gesture.cancel();
@@ -277,6 +306,10 @@ export function bindInput(
       el.removeEventListener("pointercancel", lost);
       el.removeEventListener("lostpointercapture", lost);
       el.removeEventListener("webglcontextlost", actions.onFailure);
+      dashButton?.removeEventListener("pointerdown", hold);
+      dashPad?.removeEventListener("lostpointercapture", releaseSprint);
+      dashPad?.removeEventListener("pointerup", releaseSprint);
+      dashPad?.removeEventListener("pointercancel", releaseSprint);
       pad?.removeEventListener("pointerdown", stick);
       pad?.removeEventListener("pointermove", stick);
       pad?.removeEventListener("lostpointercapture", center);

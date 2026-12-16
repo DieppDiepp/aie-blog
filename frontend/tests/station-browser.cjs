@@ -77,6 +77,12 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
     },
   );
   await t.test(
+    "custom waypoints, pan and pinch, aligned entrance camera",
+    async (t) => {
+      await require("./waypoint-check.cjs")(t, browser, base);
+    },
+  );
+  await t.test(
     "camera zoom, contextual wheel and simultaneous touch controls",
     async (t) => {
       await require("./lens-check.cjs")(t, browser, base);

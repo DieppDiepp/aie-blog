@@ -168,6 +168,33 @@ module.exports = async function jumpCheck(t, browser, base) {
   await phone.waitForFunction(
     () => !document.querySelector(".st-stick").style.getPropertyValue("--dx"),
   );
+  // Start a fresh run down the wide southern promenade. Holding the
+  // dash after cooldown should keep sprinting even if the thumb slips.
+  await phone.keyboard.press("r");
+  const pad = await center(".st-stick", 4);
+  const boost = await center(".st-dash", 5);
+  await touch("touchStart", [pad]);
+  pad.x -= 38;
+  pad.y += 20;
+  await touch("touchMove", [pad]);
+  await touch("touchStart", [pad, boost]);
+  await phone.waitForSelector(".st-dash:disabled");
+  boost.x -= 82;
+  boost.y -= 76;
+  await touch("touchMove", [pad, boost]);
+  await phone.waitForSelector(".st-dash[data-sprint]:enabled");
+  if (process.env.STATION_SCREENSHOTS)
+    await phone.screenshot({ path: "jump-boost.png" });
+  await touch("touchCancel", []);
+  await phone.waitForSelector(".st-dash[data-sprint]", { state: "detached" });
+  await phone.waitForFunction(
+    () => !document.querySelector(".st-stick").style.getPropertyValue("--dx"),
+  );
+  await phone.keyboard.press("r");
+  await phone.locator(".st-dash").tap();
+  await phone.waitForSelector(".st-dash:enabled");
+  assert.equal(await phone.locator(".st-dash[data-sprint]").count(), 0);
+
   await session.detach();
   assert.deepEqual(errors, []);
 };

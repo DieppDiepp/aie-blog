@@ -1,3 +1,4 @@
+import { landing } from "./atlas";
 import { DriveKeys } from "./drive-keys";
 import { perimeter as edge, route } from "./path";
 import { zones, type Room } from "./zones";
@@ -83,12 +84,9 @@ export class Walker {
   approach(id: Room) {
     const zone = zones.find((o) => o.id === id);
     if (!zone) return;
-    const d = dist(zone, this.pose);
-    const k = (zone.radius + 0.85) / (d || 1);
-    this.walkTo({
-      x: zone.x + (this.pose.x - zone.x) * k,
-      z: zone.z + (this.pose.z - zone.z) * k,
-    });
+    const end = landing(zone);
+    this.walkTo(end);
+    return end;
   }
   // Keep vertical motion separate from the navigable deck and saved pose.
   // The analytical arc lands at the same time on high and low refresh rates.
@@ -115,6 +113,16 @@ export class Walker {
   private dashX = 0;
   private dashZ = 0;
   cooldown = 0;
+  get dashRemaining() {
+    return this.cooldown / COOLDOWN;
+  }
+  get sprinting() {
+    return (
+      this.keys.has("shift") ||
+      this.keys.has("rmb") ||
+      this.keys.has("touchSprint")
+    );
+  }
   get dashing() {
     return this.burst > 0;
   }
@@ -190,7 +198,7 @@ export class Walker {
     const p = this.pose;
     let x = this.axisX,
       z = this.axisZ;
-    let pace = this.keys.has("shift") || this.keys.has("rmb") ? SPRINT : RUN;
+    let pace = this.sprinting ? SPRINT : RUN;
     if (x || z) this.path.length = 0;
     // Coast through intermediate points instead of braking at every
     // segment. The velocity response rounds off each bend.

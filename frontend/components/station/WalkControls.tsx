@@ -108,6 +108,7 @@ export default function WalkControls({
           <button
             className="st-dash"
             aria-label="Lướt"
+            title="Giữ để chạy nhanh khi di chuyển"
             ref={dashKey}
             {...dashHandlers}
           >
@@ -130,7 +131,7 @@ export default function WalkControls({
         </div>
       </div>
       <div className="wc-tour" aria-hidden="true">
-        Chạm để đi · Kéo để xoay · Chụm để thu nhỏ
+        Chạm để đi · Kéo để xoay · Giữ Lướt để chạy nhanh
       </div>
     </>
   );

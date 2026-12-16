@@ -114,19 +114,22 @@
   stroke: currentColor;
 }
 .st-dash:disabled .wc-ring {
-  animation: wc-fill 0.65s linear;
+  stroke-dashoffset: var(--dash-left, 0);
 }
 .st-dash:disabled {
   filter: saturate(0.32);
   opacity: 0.78;
 }
-@keyframes wc-fill {
-  from {
-    stroke-dashoffset: 100;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
+.st-walking .st-dash[data-sprint] {
+  background: radial-gradient(circle at 50% 18%, #156271, #0b2032 78%);
+  box-shadow:
+    0 0 12px #84f0ffe0,
+    0 2px 6px #07141a70;
+  filter: none;
+  opacity: 1;
+}
+.st-walking .st-dash[data-sprint] svg {
+  color: #92f5ff;
 }
 .wc-tour,
 .wc-lens {
@@ -282,11 +285,6 @@
     width: 64px;
     height: 64px;
     padding-bottom: 9px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .st-dash:disabled .wc-ring {
-    animation: none;
   }
 }
 

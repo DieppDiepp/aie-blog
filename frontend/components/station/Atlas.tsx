@@ -10,7 +10,8 @@ import {
 import { rooms, zones, destinations } from "./zones";
 import { symbols } from "./landmarks";
 import { restorePose } from "./position";
-import type { Pose } from "./movement";
+import Bearing from "./Bearing";
+import { resolve, type Pose } from "./movement";
 import {
   constrain,
   itinerary,
@@ -18,7 +19,9 @@ import {
   origin,
   toAtlas,
   type Journey,
-  type Landmark,
+  type Destination,
+  type Waypoint,
+  pickDestination,
   type Site,
 } from "./atlas";
 import AtlasArt from "./AtlasArt";
@@ -52,8 +55,8 @@ function Icon({ d }: { d: string }) {
 
 type Props = {
   pose?: Pose;
-  start: Site;
-  close: (mode?: Journey, zone?: Landmark) => void;
+  start: Site | Waypoint;
+  close: (mode?: Journey, zone?: Destination) => void;
   tick: () => void;
 };
 const pinKey = "aie.atlas.saved";
@@ -79,18 +82,33 @@ export default function Atlas({
   const area = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(640);
   const [view, move] = useState(origin);
-  const [site, select] = useState(start);
+  const [site, select] = useState<Site>(
+    typeof start === "string" ? start : "core",
+  );
+  const [point, drop] = useState<Waypoint | null>(
+    typeof start === "string" ? null : start,
+  );
+  const paper = useRef<HTMLDivElement>(null);
   const [saved, pin] = useState<Site[]>(savedPins);
-  const chosen = zones.find((z) => z.id === site)!;
+  const chosen = point ?? zones.find((z) => z.id === site)!;
   const walk = useMemo(() => itinerary(pose, chosen), [pose, chosen]);
   const room = rooms[site];
   const contacts = useRef(new Map<number, { x: number; y: number }>());
   const dragged = useRef(false);
+  const angle = point
+    ? ((Math.atan2(point.x - pose.x, pose.z - point.z) * 180) / Math.PI + 360) %
+      360
+    : 0;
   function change(id: Site) {
-    if (id !== site) {
+    if (point || id !== site) {
+      drop(null);
       tick();
       select(id);
     }
+  }
+  function place(next: Waypoint) {
+    drop(next);
+    tick();
   }
   function favorite() {
     const next = saved.includes(site)
@@ -134,7 +152,7 @@ export default function Atlas({
   }, []);
   function begin(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0) return;
-    if (!contacts.current.size) dragged.current = false;
+    dragged.current = contacts.current.size > 0;
     contacts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     (e.target as Element).setPointerCapture(e.pointerId);
   }
@@ -192,6 +210,7 @@ export default function Atlas({
     <dialog
       className="st-atlas"
       aria-label="Bản đồ trạm"
+      aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Shift+ArrowDown Shift+ArrowUp"
       ref={dialog}
       onCancel={(e) => {
         e.preventDefault();
@@ -212,6 +231,17 @@ export default function Atlas({
         } else if (e.key.startsWith("Arrow")) {
           e.preventDefault();
           const delta = e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1;
+          if (e.shiftKey) {
+            const { x, z } = point ?? pose;
+            const next = { id: "pin" as const, x, z };
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight")
+              next.x += delta;
+            else next.z += delta;
+            resolve(next);
+            place(next);
+            move(origin);
+            return;
+          }
           change(
             destinations[
               (destinations.indexOf(site) + destinations.length + delta) %
@@ -226,6 +256,23 @@ export default function Atlas({
         <div
           className="at-field"
           ref={area}
+          onClick={(e) => {
+            if (
+              dragged.current ||
+              (e.target as Element).closest("button") ||
+              !paper.current
+            )
+              return;
+            const rect = paper.current.getBoundingClientRect();
+            const pick = pickDestination(
+              e.clientX - rect.x,
+              e.clientY - rect.y,
+              rect.width,
+            );
+            if (!pick) return;
+            if (pick.id === "pin") place(pick);
+            else change(pick.id);
+          }}
           onPointerDown={begin}
           onPointerMove={pan}
           onPointerUp={release}
@@ -234,6 +281,7 @@ export default function Atlas({
         >
           <div
             className="at-paper"
+            ref={paper}
             style={{
               width: size * view.zoom,
               height: size * view.zoom,
@@ -276,7 +324,7 @@ export default function Atlas({
                 key={z.id}
                 className="at-pin"
                 style={where(z)}
-                aria-pressed={site === z.id}
+                aria-pressed={!point && site === z.id}
                 aria-label={rooms[z.id].name}
                 onClick={(e) => {
                   if (!dragged.current || !e.detail) change(z.id);
@@ -289,6 +337,38 @@ export default function Atlas({
                 <span>{rooms[z.id].name}</span>
               </button>
             ))}
+            {point && (
+              <span
+                className="at-waypoint"
+                style={where(point)}
+                aria-hidden="true"
+              >
+                <svg width="36" height="45" viewBox="0 0 36 45" fill="none">
+                  <ellipse
+                    cx="18"
+                    cy="40"
+                    rx="10"
+                    ry="3.5"
+                    fill="#ffeba9"
+                    stroke="#153743"
+                    strokeWidth="2"
+                  />
+                  <path
+                    d="M18 40C14 32 3 24 3 16a15 15 0 1130 0c0 8-11 16-15 24Z"
+                    fill="#102f3d"
+                    stroke="#fff1c6"
+                    strokeWidth="2"
+                  />
+                  <path
+                    d="m18 6 8 10-8 10-8-10Z"
+                    fill="#ff862a"
+                    stroke="#ffdd94"
+                    strokeWidth="1.5"
+                  />
+                  <path d="m18 10 4 6-4-1-4 1Z" fill="#fff8cd" />
+                </svg>
+              </span>
+            )}
             <span
               className="at-you"
               title="Vị trí của bạn"
@@ -301,7 +381,7 @@ export default function Atlas({
         </div>
         <header className="at-title">
           <strong>Bản đồ trạm</strong>
-          <span>AIE &nbsp; / &nbsp; 01</span>
+          <small>Chạm vào lối đi để đặt mốc</small>
         </header>
         <div className="at-north" aria-hidden="true">
           B<i />
@@ -341,24 +421,56 @@ export default function Atlas({
         </div>
       </div>
       <aside className="at-info">
-        <div
-          className="at-preview"
-          style={{ backgroundImage: "url(/station/" + room.art + "-900.webp)" }}
-        />
+        {point ? (
+          <div className="at-preview at-bearing">
+            <Bearing angle={angle} />
+          </div>
+        ) : (
+          <div
+            className="at-preview"
+            style={{
+              backgroundImage: "url(/station/" + room.art + "-900.webp)",
+            }}
+          />
+        )}
         <div className="at-text">
           <div className="at-meta">
-            <span>ĐIỂM ĐẾN &nbsp; 0{destinations.indexOf(site) + 1}</span>
-            <button
-              className="at-fave"
-              aria-label={saved.includes(site) ? "Bỏ ghim" : "Ghim địa điểm"}
-              aria-pressed={saved.includes(site)}
-              onClick={favorite}
-            >
-              <Icon d="M6 3h12v18l-6-4-6 4z" />
-            </button>
+            {point ? (
+              <>
+                <span>
+                  HƯỚNG &nbsp;{" "}
+                  {String(Math.round(angle) % 360).padStart(3, "0")}°
+                </span>
+                <button
+                  className="at-fave"
+                  aria-label="Xóa mốc"
+                  onClick={() => change(site)}
+                >
+                  <Icon d="m6 6 12 12M6 18 18 6" />
+                </button>
+              </>
+            ) : (
+              <>
+                <span>ĐIỂM ĐẾN &nbsp; 0{destinations.indexOf(site) + 1}</span>
+                <button
+                  className="at-fave"
+                  aria-label={
+                    saved.includes(site) ? "Bỏ ghim" : "Ghim địa điểm"
+                  }
+                  aria-pressed={saved.includes(site)}
+                  onClick={favorite}
+                >
+                  <Icon d="M6 3h12v18l-6-4-6 4z" />
+                </button>
+              </>
+            )}
           </div>
-          <h2 aria-live="polite">{room.name}</h2>
-          <p>{notes[site]}</p>
+          <h2 aria-live="polite">{point ? "Mốc tự đặt" : room.name}</h2>
+          <p>
+            {point
+              ? "Chọn một chỗ khác trên lối đi hoặc giữ Shift và nhấn phím mũi tên để dịch mốc từng mét."
+              : notes[site]}
+          </p>
           <div className="at-distance">
             <Icon d="M4 17a2 2 0 1 0 0 4 2 2 0 1 0 0-4M6 19h9a4 4 0 0 0 0-8H9a3 3 0 0 1 0-6h8m-1-3 4 3-4 3" />{" "}
             {walk.length < 0.3

@@ -361,6 +361,9 @@ test("a single set of ground arrows stays anchored at the destination", () => {
   marks.getMatrixAt(0, after);
   assert.ok(after.equals(before));
   assert.ok(marks.count < initial);
+  assert.deepEqual(marks.instanceMatrix.updateRanges, [
+    { start: 0, count: marks.count * 16 },
+  ]);
   w.cancelRoute();
   update(w);
   assert.equal(marks.visible, false);
@@ -481,4 +484,137 @@ test("a sampled direction, modifier or cancelled trip adds no extra tap", () => 
   w.step(0.016);
   assert.ok(w.goal);
   assert.equal(w.keys.size, 0);
+});
+const {
+  pickDestination,
+  entranceYaw,
+  toAtlas,
+} = require("./.compiled/atlas.js");
+const { RouteCamera } = require("./.compiled/boom.js");
+test("pick a path or a building on a shifted, scaled chart", () => {
+  for (const size of [352, 1160, 2680.5]) {
+    const map = (v) => (toAtlas(v) / 1000) * size;
+    for (const zone of zones) {
+      assert.equal(pickDestination(map(zone.x), map(zone.z), size), zone);
+      assert.equal(landing(zone).yaw, entranceYaw(zone));
+    }
+    const pin = pickDestination(map(-7), map(-10), size);
+    assert.equal(pin.id, "pin");
+    valid(pin);
+    const end = landing(pin);
+    assert.ok(Math.hypot(end.x + 7, end.z + 10) < 1e-6);
+    assert.ok(itinerary(spawn, pin).points.length > 2);
+    assert.equal(pickDestination(map(0), map(21), size), null);
+  }
+  assert.equal(pickDestination(0, 0, 0), null);
+  assert.equal(pickDestination(NaN, 0, 1), null);
+});
+const gap = (a, b) => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+test("walk, map and teleport converge on the same doors from both sides", () => {
+  for (const target of zones)
+    for (const start of [spawn, ...zones.map(landing)]) {
+      const end = landing(target);
+      const door =
+        target.id === "core" ? 0 : Math.atan2(-target.x, 10 - target.z);
+      assert.ok(gap(door, end.yaw) < 1e-6);
+      for (const hz of [24, 60, 144]) {
+        const w = new Walker(start);
+        const camera = new RouteCamera();
+        camera.begin(w.approach(target.id));
+        let yaw = start.yaw;
+        for (let i = 0; i < hz * 9; i++) {
+          const next = camera.step(w, yaw, 1 / hz, false);
+          assert.ok(
+            Math.abs(next - yaw) < (Math.PI * 8) / hz,
+            "no snap across pi",
+          );
+          w.pose.yaw = yaw = next;
+          w.step(1 / hz);
+        }
+        const label = target.id + " at " + hz + "Hz";
+        assert.equal(w.active, target.id, label);
+        assert.ok(Math.hypot(w.pose.x - end.x, w.pose.z - end.z) < 0.2, label);
+        assert.ok(gap(yaw, end.yaw) < 0.002, label);
+        assert.ok(gap(w.pose.heading, end.heading) < 0.002, label);
+      }
+    }
+});
+test("manual input releases arrival steering, reduced motion preserves the view", () => {
+  for (const action of [
+    "mouse",
+    "move",
+    "dash",
+    "stick",
+    "cancel",
+    "reduced",
+  ]) {
+    const w = new Walker(spawn),
+      camera = new RouteCamera();
+    camera.begin(w.approach("desk"));
+    if (action === "mouse") camera.release();
+    if (action === "move") w.keys.add("d");
+    if (action === "dash") w.dash();
+    if (action === "stick") w.stick.x = 1;
+    if (action === "cancel") w.cancelRoute();
+    for (let i = 0; i < 320; i++) {
+      assert.equal(
+        camera.step(w, 2.7, 1 / 60, action === "reduced"),
+        2.7,
+        action,
+      );
+      w.step(1 / 60);
+      w.keys.clear();
+      w.stick.x = 0;
+    }
+  }
+});
+
+test("touch hold sprints after one impulse and releases independently of mouse and Shift", () => {
+  for (const hz of [24, 60, 120]) {
+    const w = new Walker(spawn);
+    w.stick.x = 1;
+    w.stick.z = 0.3;
+    w.keys.add("touchSprint");
+    assert.ok(w.dash());
+    assert.equal(w.dashRemaining, 1);
+    for (let frame = 0; frame < hz * 0.75; frame++) {
+      const left = w.dashRemaining;
+      w.step(1 / hz);
+      assert.ok(w.dashRemaining <= left);
+    }
+    assert.equal(w.dashRemaining, 0);
+    assert.ok(Math.abs(w.speed - SPRINT) < 0.001);
+    w.keys.add("rmb");
+    w.keys.delete("touchSprint");
+    assert.equal(w.sprinting, true);
+    w.keys.delete("rmb");
+    assert.equal(w.sprinting, false);
+    w.keys.add("touchSprint");
+    w.stop();
+    assert.equal(w.sprinting, false);
+    assert.equal(w.speed, 0);
+  }
+});
+
+test("compressed camera clears the runner, including the middle of the turn", () => {
+  const { boomHeight } = require("./.compiled/boom.js");
+  for (const reach of [4.75, 5.17, 6.95, 7.55, 10.2]) {
+    for (const pitch of [-0.13, 0, 0.074, 0.39, 0.82, 1.18]) {
+      const natural = Math.sin(pitch) * Math.min(7.2, reach);
+      const radius = Math.min(reach, 6.45);
+      let previous = Infinity;
+      for (let i = 0; i <= 240; i++) {
+        const distance = (reach * i) / 240,
+          height = boomHeight(distance, reach, natural);
+        assert.ok(height <= previous + 1e-8);
+        assert.ok(Math.hypot(distance, height) > radius * 0.68);
+        if (distance >= radius) assert.equal(height, natural);
+        previous = height;
+      }
+      assert.ok(
+        Math.abs(boomHeight(radius - 0.001, reach, natural) - natural) <
+          0.00001,
+      );
+    }
+  }
 });

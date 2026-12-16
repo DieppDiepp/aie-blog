@@ -1,5 +1,5 @@
 import { zones } from "./zones";
-import type { Position } from "./movement";
+import type { Pose, Position, Walker } from "./movement";
 
 // A camera arm that glances past a wall must not jump from full length
 // to the tangent point. Round the approach in the free space outside the
@@ -41,6 +41,15 @@ export function boomLimit(
   return Math.max(0.08, limit);
 }
 
+// Swing overhead when a wall shortens the boom. A linear lift let the
+// camera pass within two metres of the runner halfway through a turn.
+// Flatten both ends so neither contact nor recovery introduces a bump.
+export function boomHeight(distance: number, reach: number, natural: number) {
+  const radius = Math.min(reach, 6.45);
+  const t = Math.max(0, 1 - (distance / radius) ** 2);
+  return natural + Math.max(0, radius - natural) * t * t;
+}
+
 // Aim through an approaching bend so the camera doesn't chase each tiny
 // segment separately. A long straight needs only the next waypoint.
 export function routeYaw(
@@ -64,4 +73,59 @@ export function routeYaw(
     pending -= d;
   }
   return fallback;
+}
+
+const shortest = (delta: number) =>
+  Math.atan2(Math.sin(delta), Math.cos(delta));
+
+// The last segment can run parallel to a facade, or even away from it.
+// Ease from looking down the path to facing the actual door. Retain
+// control briefly while the avatar plants its feet, never after input.
+export class RouteCamera {
+  private following = false;
+  private door?: Pose;
+  begin(door?: Pose) {
+    this.following = true;
+    this.door = door;
+  }
+  release() {
+    this.following = false;
+    this.door = undefined;
+  }
+  step(w: Walker, yaw: number, dt: number, reduced: boolean) {
+    if (!this.following) return yaw;
+    const pose = w.pose,
+      door = this.door;
+    const arrived = !w.goal;
+    if (
+      w.keys.size ||
+      w.stick.x ||
+      w.stick.z ||
+      w.dashing ||
+      (arrived &&
+        (!door || Math.hypot(door.x - pose.x, door.z - pose.z) > 0.24))
+    ) {
+      this.release();
+      return yaw;
+    }
+    if (arrived && door) {
+      pose.heading +=
+        shortest(door.heading - pose.heading) * (1 - Math.exp(-dt * 15));
+      if (
+        Math.abs(shortest(door.heading - pose.heading)) < 0.001 &&
+        (reduced || Math.abs(shortest(door.yaw - yaw)) < 0.001)
+      )
+        this.release();
+    }
+    if (reduced) return yaw;
+    const bearing = routeYaw(pose, w.waypoints, yaw);
+    let target = bearing;
+    if (door) {
+      const t = Math.max(0, Math.min(1, (4.3 - w.remaining) / 3.6));
+      target += shortest(door.yaw - bearing) * t * t * (3 - 2 * t);
+    }
+    return (
+      yaw + shortest(target - yaw) * (1 - Math.exp(-dt * (arrived ? 8 : 5.5)))
+    );
+  }
 }

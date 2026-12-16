@@ -282,3 +282,50 @@ test("plaza animation stays light, advances by elapsed time, and freezes on redu
   }
   for (const p of poses) assert.ok(poses[0].distanceTo(p) < 1e-6);
 });
+
+test("the whole outer canopy leaves room for the overhead camera", (t) => {
+  const { garden } = require("./.compiled/plaza-garden.js");
+  const original = Object.getOwnPropertyDescriptor(globalThis, "document");
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "document", original);
+    else delete globalThis.document;
+  });
+  const ink = { beginPath() {}, ellipse() {}, fill() {} };
+  globalThis.document = { createElement: () => ({ getContext: () => ink }) };
+  const root = new T.Group();
+  const paint = lit(0xffffff);
+  garden(root, paint, paint, paint, paint);
+  root.updateMatrixWorld(true);
+  const v = new T.Vector3();
+  let count = 0,
+    nearest = Infinity;
+  for (const arm of root.children) {
+    if (!arm.isGroup) continue;
+    const normal = new T.Vector3(0, 0, 1).applyQuaternion(arm.quaternion);
+    arm.traverse((o) => {
+      if (!o.isMesh || !o.material.map) return;
+      const positions = o.geometry.attributes.position;
+      for (let i = 0; i < positions.count; i++) {
+        v.fromBufferAttribute(positions, i).applyMatrix4(o.matrixWorld);
+        nearest = Math.min(nearest, normal.dot(v));
+        count++;
+      }
+    });
+  }
+  assert.equal(count, 24 * 15 * 3 * 4);
+  assert.ok(nearest > 20.49, "leaf overhang " + nearest);
+});
+test("rig colours stay linear with 16-bit normalized components", () => {
+  const { explorer } = require("./.compiled/visitorModel.js");
+  const scene = new T.Scene();
+  explorer(scene);
+  let vertices = 0;
+  scene.traverse((o) => {
+    const colors = o.geometry?.getAttribute("color");
+    if (!colors) return;
+    vertices += colors.count;
+    assert.equal(colors.normalized, true);
+    assert.ok(colors.array instanceof Uint16Array);
+  });
+  assert.ok(vertices > 4000);
+});
