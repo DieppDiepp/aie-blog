@@ -1,6 +1,13 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { Walker, spawn, edge, resolve } = require("./.compiled/movement.js");
+const {
+  Walker,
+  spawn,
+  edge,
+  resolve,
+  RUN,
+  SPRINT,
+} = require("./.compiled/movement.js");
 const { zones } = require("./.compiled/zones.js");
 const { route } = require("./.compiled/path.js");
 function valid({ x, z }) {
@@ -31,7 +38,7 @@ test("camera-relative steering and diagonal speed", () => {
   assert.ok(w.pose.x < -4 && Math.abs(w.pose.z - 11) < 0.01);
   w.keys.add("a");
   w.step(0.01);
-  assert.ok(w.speed <= 4.50001);
+  assert.ok(w.speed <= RUN + 1e-5);
 });
 test("route around the core and manual override", () => {
   const w = new Walker(spawn);
@@ -64,5 +71,56 @@ test("collision at centers and deck perimeter", () => {
     const p = { x: z.x, z: z.z };
     resolve(p);
     valid(p);
+  }
+});
+
+test("run, sprint and dash remain consistent across refresh rates", () => {
+  for (const hz of [20, 30, 60, 90, 120, 144, 165]) {
+    for (const pace of [RUN, SPRINT]) {
+      const w = new Walker(spawn);
+      w.keys.add("d");
+      if (pace === SPRINT) w.keys.add("shift");
+      for (let i = 0; i < hz; i++) w.step(1 / hz);
+      assert.ok(Math.abs(w.pose.x - pace * (1 - 1 / 23)) < 0.001);
+    }
+    const w = new Walker(spawn);
+    assert.equal(w.dash(), true);
+    assert.equal(w.dash(), false);
+    for (let i = 0; i < hz; i++) w.step(1 / hz);
+    assert.ok(Math.abs(w.pose.z - (11 - 3.96 - RUN / 32)) < 0.001);
+    assert.equal(w.active, "core");
+    assert.equal(w.dash(), true);
+    for (let i = 0; i < hz; i++) {
+      w.step(1 / hz);
+      valid(w.pose);
+    }
+    assert.equal(w.pose.z, 5.2);
+  }
+});
+test("dash uses movement direction, cancels auto-route and stops on blur", () => {
+  const w = new Walker({ ...spawn, yaw: Math.PI / 2 });
+  w.approach("desk");
+  w.keys.add("d");
+  w.dash();
+  w.step(0.09);
+  assert.equal(w.goal, null);
+  assert.ok(w.pose.z < 10 && Math.abs(w.pose.x) < 1e-6);
+  w.stop();
+  const saved = { ...w.pose };
+  w.step(0.05);
+  assert.deepEqual(w.pose, saved);
+  assert.equal(w.dashing, false);
+});
+test("interaction remains steady at the edge of reach and clears on departure", () => {
+  const w = new Walker(spawn);
+  for (const [z, active] of [
+    [8, undefined],
+    [7.7, "core"],
+    [8, "core"],
+    [8.3, undefined],
+  ]) {
+    w.pose.z = z;
+    w.step(1 / 60);
+    assert.equal(w.active, active);
   }
 });

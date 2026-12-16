@@ -88,7 +88,8 @@ export function visitor(scene: T.Scene) {
     0,
   );
   shadow.rotation.x = -Math.PI / 2;
-  let walking = 0;
+  let walking = 0,
+    dash = 0;
   return (walker: Walker, now: number, dt: number, reduce: boolean) => {
     const { x, z, heading, yaw } = walker.pose;
     body.position.set(x, -0.055, z);
@@ -96,17 +97,22 @@ export function visitor(scene: T.Scene) {
     shadow.position.set(x, -0.04, z);
     walking +=
       (Math.min(1, walker.speed / 4) - walking) * (1 - Math.exp(-dt * 16));
+    dash +=
+      (Number(walker.dashing && walker.speed > 0.5) - dash) *
+      (1 - Math.exp(-dt * 25));
+    torso.rotation.x = (reduce ? 0.06 : 0.14) * walking + 0.46 * dash;
     const swing = Math.sin(walker.stride) * walking;
-    torso.position.y = 0.95 + (reduce ? 0 : 0.028 * Math.abs(swing));
+    torso.position.y =
+      0.95 - 0.13 * dash + (reduce ? 0 : 0.028 * Math.abs(swing));
     torso.rotation.y = 0.12 * swing;
     limbs.forEach(({ s, upper, shin, arm, elbow }) => {
       const lead = s * swing,
         lift = Math.max(0, -s * Math.cos(walker.stride)) * walking;
-      upper.rotation.x = -0.57 * lead - 0.22 * lift;
-      shin.rotation.x = 0.055 + 0.74 * lift;
+      upper.rotation.x = -0.74 * lead - 0.36 * lift + dash * (0.42 + 0.36 * s);
+      shin.rotation.x = 0.055 + 1.06 * lift + 0.26 * dash;
       arm.rotation.z = 0.1 * s;
-      arm.rotation.x = 0.48 * lead;
-      elbow.rotation.x = -0.18 - 0.32 * walking;
+      arm.rotation.x = 0.64 * lead + 0.79 * dash;
+      elbow.rotation.x = -0.18 - 0.65 * walking;
     });
     bot.position.set(
       x - 0.88 * Math.cos(yaw),

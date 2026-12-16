@@ -1,0 +1,146 @@
+export type Cue =
+  | "step"
+  | "dash"
+  | "near"
+  | "pick"
+  | "confirm"
+  | "rack"
+  | "slide"
+  | "open"
+  | "ready";
+
+// One small synthesizer per station. No network requests, loops or audio
+// context before a gesture. Delay only short note pairs within one cue.
+export class StationSound {
+  private ctx?: AudioContext;
+  private master?: GainNode;
+  private noise?: AudioBuffer;
+  private live = new Set<AudioScheduledSourceNode>();
+  private left = false;
+  muted = false;
+
+  unlock() {
+    if (this.muted || document.hidden || typeof AudioContext === "undefined")
+      return;
+    try {
+      if (!this.ctx) {
+        const ctx = (this.ctx = new AudioContext());
+        this.master = ctx.createGain();
+        this.master.gain.value = 0.32;
+        this.master.connect(ctx.destination);
+        const noise = (this.noise = ctx.createBuffer(
+          1,
+          ctx.sampleRate,
+          ctx.sampleRate,
+        ));
+        const data = noise.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      }
+      if (this.ctx.state === "suspended")
+        void this.ctx.resume().catch(() => {});
+    } catch {
+      this.dispose();
+    }
+  }
+  silence() {
+    for (const node of this.live) node.stop();
+    this.live.clear();
+  }
+  dispose() {
+    this.silence();
+    void this.ctx?.close().catch(() => {});
+    this.ctx = this.master = this.noise = undefined;
+  }
+  private voice(
+    from: number,
+    to: number,
+    length: number,
+    volume: number,
+    wave: "sine" | "triangle" | "air" = "sine",
+    delay = 0,
+    rise = 0.006,
+  ) {
+    const ctx = this.ctx;
+    if (!ctx || !this.master || this.live.size >= 24) return;
+    const t = ctx.currentTime + delay;
+    const envelope = ctx.createGain();
+    envelope.gain.setValueAtTime(0, t);
+    envelope.gain.linearRampToValueAtTime(volume, t + rise);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, t + length);
+    envelope.connect(this.master);
+    let source: AudioScheduledSourceNode;
+    if (wave === "air") {
+      const sample = ctx.createBufferSource();
+      sample.buffer = this.noise!;
+      const color = ctx.createBiquadFilter();
+      color.type = "bandpass";
+      color.Q.value = 0.75;
+      color.frequency.setValueAtTime(from, t);
+      color.frequency.exponentialRampToValueAtTime(to, t + length);
+      sample.connect(color).connect(envelope);
+      source = sample;
+    } else {
+      const oscillator = ctx.createOscillator();
+      oscillator.type = wave;
+      oscillator.frequency.setValueAtTime(from, t);
+      oscillator.frequency.exponentialRampToValueAtTime(to, t + length);
+      oscillator.connect(envelope);
+      source = oscillator;
+    }
+    this.live.add(source);
+    source.onended = () => {
+      source.disconnect();
+      envelope.disconnect();
+      this.live.delete(source);
+    };
+    source.start(t);
+    source.stop(t + length + 0.01);
+  }
+  play(cue: Cue) {
+    if (
+      this.muted ||
+      !this.ctx ||
+      document.hidden ||
+      this.ctx.state !== "running"
+    )
+      return;
+    switch (cue) {
+      case "step":
+        this.left = !this.left;
+        this.voice(this.left ? 152 : 136, 62, 0.115, 0.18);
+        this.voice(this.left ? 1830 : 1550, 420, 0.095, 0.24, "air");
+        break;
+      case "dash":
+        this.voice(2600, 160, 0.39, 0.66, "air", 0, 0.052);
+        this.voice(180, 48, 0.32, 0.24, "triangle", 0.02, 0.025);
+        break;
+      case "near":
+        this.voice(660, 659, 0.24, 0.13);
+        this.voice(988, 987, 0.32, 0.095, "sine", 0.075);
+        break;
+      case "pick":
+        this.voice(770, 700, 0.07, 0.12, "triangle");
+        break;
+      case "confirm":
+        this.voice(440, 660, 0.17, 0.16);
+        break;
+      case "rack":
+        this.voice(80, 230, 0.61, 0.22, "triangle", 0, 0.16);
+        this.voice(380, 1400, 0.6, 0.38, "air", 0, 0.21);
+        break;
+      case "slide":
+        this.voice(180, 68, 0.16, 0.32);
+        this.voice(1300, 260, 0.97, 0.48, "air", 0, 0.23);
+        this.voice(330, 150, 1.09, 0.095, "triangle", 0, 0.26);
+        break;
+      case "open":
+        this.voice(2400, 640, 0.25, 0.32, "air");
+        this.voice(185, 80, 0.15, 0.18, "triangle");
+        break;
+      case "ready":
+        this.voice(494, 494, 0.45, 0.12);
+        this.voice(740, 740, 0.52, 0.08, "sine", 0.072);
+        break;
+    }
+  }
+}

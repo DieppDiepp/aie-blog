@@ -29,6 +29,9 @@
 /* Smooth in-page navigation; scroll-padding keeps anchor targets (Back to top,
    and the article table of contents) clear of the sticky header. */
 html {
+  --font-newsreader: "Newsreader Variable";
+  --font-archivo: "Archivo Variable";
+  --font-geist-mono: "Geist Mono Variable";
   scroll-behavior: smooth;
   scroll-padding-top: 7rem;
 }

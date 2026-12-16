@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { rooms, destinations, type Room, type Entry } from "./zones";
+import { StationSound } from "./sound";
 import "./station.css";
 
 const World = dynamic(() => import("./World"), {
@@ -84,6 +85,64 @@ export default function Station({
   articles: Entry[];
   projectCount: number;
 }) {
+  const [sound] = useState(() => new StationSound());
+  const [muted, setMuted] = useState(false);
+  const toggleSound = useCallback(() => {
+    sound.muted = !sound.muted;
+    setMuted(sound.muted);
+    try {
+      localStorage.setItem("aie.muted", String(sound.muted));
+    } catch {}
+    if (sound.muted) sound.silence();
+    else {
+      sound.unlock();
+      sound.play("confirm");
+    }
+  }, [sound]);
+  useEffect(() => {
+    try {
+      sound.muted = localStorage.getItem("aie.muted") === "true";
+    } catch {}
+    setMuted(sound.muted);
+    function activate(e: Event) {
+      if (document.querySelector(".st-overlay")) return;
+      if (
+        e instanceof KeyboardEvent &&
+        e.code === "KeyM" &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.repeat &&
+        document.querySelector(".st-world")
+      ) {
+        toggleSound();
+        return;
+      }
+      if (
+        location.hash === "#walk" ||
+        location.hash === "#machine" ||
+        (e.target instanceof Element &&
+          e.target.closest(".st-actions,.st-articles"))
+      )
+        sound.unlock();
+    }
+    function quiet() {
+      sound.silence();
+    }
+    window.addEventListener("pointerdown", activate, true);
+    window.addEventListener("keydown", activate, true);
+    window.addEventListener("click", activate, true);
+    window.addEventListener("blur", quiet);
+    document.addEventListener("visibilitychange", quiet);
+    return () => {
+      window.removeEventListener("pointerdown", activate, true);
+      window.removeEventListener("keydown", activate, true);
+      window.removeEventListener("click", activate, true);
+      window.removeEventListener("blur", quiet);
+      document.removeEventListener("visibilitychange", quiet);
+      sound.dispose();
+    };
+  }, [sound, toggleSound]);
   const [view, setView] = useState<View>("home");
   const [menu, setMenu] = useState(false);
   const [returning, fromWalk] = useState(false);
@@ -93,8 +152,17 @@ export default function Station({
   const [label, setLabel] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const world = view === "walk" || (view === "machine" && articles.length > 0);
+  const mapped = view === "home" || (view === "walk" && failed);
   const room =
-    rooms[view === "walk" ? "plaza" : view === "machine" ? "core" : view];
+    rooms[
+      mapped
+        ? "home"
+        : view === "walk"
+          ? "plaza"
+          : view === "machine"
+            ? "core"
+            : view
+    ];
   const open = useCallback((next: View) => {
     if (next === "home") fromWalk(false);
     setView(next);
@@ -130,7 +198,7 @@ export default function Station({
   }, [menu, lab, open, view]);
 
   const visit = useCallback(
-    (next: Room) => {
+    (next: Room | "machine") => {
       fromWalk(location.hash === "#walk" && next !== "home");
       open(next);
     },
@@ -139,7 +207,6 @@ export default function Station({
   const unavailable = useCallback(() => {
     setFailed(true);
   }, []);
-  const mapped = view === "home";
   const core =
     view === "core" || (view === "machine" && (failed || !articles.length));
   const pins: [Room, number, number][] = [
@@ -169,18 +236,49 @@ export default function Station({
           <Link href="/authors/nguyen">Tác giả</Link>
           <Link href="/studio">Viết bài</Link>
         </nav>
-        <button
-          className="st-menu"
-          aria-expanded={menu}
-          onClick={() => setMenu(!menu)}
-        >
-          {menu ? "Đóng" : "Danh mục"} <span>{menu ? "×" : "☰"}</span>
-        </button>
+        <div className="st-tools">
+          {world && !failed && (
+            <button
+              className="st-sound"
+              type="button"
+              onClick={toggleSound}
+              aria-label={muted ? "Bật âm thanh" : "Tắt âm thanh"}
+              title={muted ? "Bật âm thanh (M)" : "Tắt âm thanh (M)"}
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor" />
+                {muted ? (
+                  <path d="m16 10 5 5m0-5-5 5" />
+                ) : (
+                  <path d="M16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14" />
+                )}
+              </svg>
+            </button>
+          )}
+          <button
+            className="st-menu"
+            aria-expanded={menu}
+            onClick={() => setMenu(!menu)}
+          >
+            {menu ? "Đóng" : "Danh mục"} <span>{menu ? "×" : "☰"}</span>
+          </button>
+        </div>
       </header>
       {world && !failed && (
         <World
           key={view}
           mode={view}
+          sound={sound}
           articles={articles}
           initial={selected}
           onVisit={visit}

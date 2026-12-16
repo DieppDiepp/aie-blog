@@ -1,7 +1,6 @@
 name: CI
 
-# Runs on GitHub's own runners, not the VPS. It only checks that the code
-# builds and imports cleanly. Deployment (CD) is a separate future workflow.
+# Build and test on GitHub-hosted runners, including a local standalone preview.
 on:
   push:
     branches: [main]
@@ -46,3 +45,16 @@ jobs:
         run: npm run test:walk
       - name: Build (type-checks and compiles the whole app)
         run: npm run build
+
+      - name: Check controls, sound and touch UI in Chrome
+        timeout-minutes: 5
+        run: |
+          cp -r public .next/standalone/
+          cp -r .next/static .next/standalone/.next/
+          mkdir -p .next/standalone/content
+          cp -r content/. .next/standalone/content/
+          HOSTNAME=127.0.0.1 PORT=3418 node .next/standalone/server.js &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry 12 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:3418/ -o /dev/null
+          npm run test:browser

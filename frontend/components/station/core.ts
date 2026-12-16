@@ -1,3 +1,4 @@
+import type { StationSound } from "./sound";
 import * as T from "three";
 import {
   bake,
@@ -75,7 +76,11 @@ function engraving() {
   return { texture, write };
 }
 
-export function archive(scene: T.Scene, camera: T.PerspectiveCamera) {
+export function archive(
+  scene: T.Scene,
+  camera: T.PerspectiveCamera,
+  sound: StationSound,
+) {
   const steel = metal(0x39404b, 0.76),
     ivory = metal(0xffefd6),
     dark = metal(0x181c22),
@@ -248,7 +253,10 @@ export function archive(scene: T.Scene, camera: T.PerspectiveCamera) {
   let start = 0,
     phase = 0,
     rotation = 0;
+  let audibleStage = -1;
   function select(entry: Entry, index: number) {
+    audibleStage = -1;
+    sound.silence();
     write(entry, index);
     rotation = (index * Math.PI) / 16;
     phase = 0;
@@ -256,6 +264,13 @@ export function archive(scene: T.Scene, camera: T.PerspectiveCamera) {
   }
   function render(now: number, offset: number, reduce: boolean) {
     const t = reduce ? 3 : Math.max(0, (now - start) / 1000);
+    // Tie effects to the animation clock. A suspended tab won't replay stale cues.
+    const stage = t >= 2.38 ? 3 : t >= 1.79 ? 2 : t >= 0.6 ? 1 : 0;
+    if (stage !== audibleStage) {
+      audibleStage = stage;
+      if (t < 2.7 || reduce)
+        sound.play((["rack", "slide", "open", "ready"] as const)[stage]);
+    }
     phase = ease((t - 0.6) / 1.12);
     const seen = ease((t - 1.37) / 0.95);
     rack.rotation.y = (rotation + Math.PI * 0.52) * (1 - ease(t / 0.62));

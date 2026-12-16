@@ -192,16 +192,30 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
   );
   marker.rotation.x = -Math.PI / 2;
   let distance = 6;
-  let pitch = 0.38;
+  let pitch = 0.38,
+    desiredPitch = pitch,
+    desiredYaw = pose.yaw;
+  let boost = 0;
   function steer(x: number, z: number) {
     walker.walkTo({ x, z });
   }
   function rotate(dx: number, dy: number) {
-    walker.pose.yaw -= dx * 0.006;
-    pitch = T.MathUtils.clamp(pitch + dy * 0.005, 0.04, 1.18);
+    desiredYaw -= dx * 0.0035;
+    desiredPitch = T.MathUtils.clamp(desiredPitch + dy * 0.0035, 0.04, 1.18);
   }
   function render(dt: number, now: number, reduce: boolean) {
+    const aim = reduce ? 1 : 1 - Math.exp(-dt * 52);
+    walker.pose.yaw += (desiredYaw - walker.pose.yaw) * aim;
+    pitch += (desiredPitch - pitch) * aim;
     walker.step(dt);
+    const targetBoost = !reduce && walker.dashing && walker.speed > 1 ? 1 : 0;
+    boost +=
+      (targetBoost - boost) * (1 - Math.exp(-dt * (targetBoost ? 22 : 10)));
+    const fov = 53 + 5 * boost;
+    if (Math.abs(camera.fov - fov) > 0.01) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
     update(walker, now, dt, reduce);
     const { x, z, yaw } = walker.pose;
     marker.visible = !!walker.goal;
@@ -247,7 +261,9 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
   function reset() {
     walker.stop();
     walker.pose = { ...spawn };
-    pitch = 0.38;
+    desiredYaw = spawn.yaw;
+    pitch = desiredPitch = 0.38;
+    boost = 0;
     distance = 6;
   }
   return { walker, rotate, steer, render, reset };

@@ -1,3 +1,4 @@
+import { bindLook, type Look } from "./look";
 import * as T from "three";
 import type { plaza } from "./plaza";
 
@@ -11,11 +12,15 @@ export function bindInput(
   actions: {
     onFailure: () => void;
     visit: () => void;
+    dash: () => void;
+    cycle: () => void;
+    look: (mode: Look) => void;
     flip: (delta: number) => void;
     rotate: (dx: number) => void;
     cancel: () => void;
   },
 ) {
+  const look = city ? bindLook(el, city.rotate, actions.look) : null;
   let down = false,
     px = 0,
     py = 0,
@@ -24,34 +29,77 @@ export function bindInput(
   const projector = new T.Vector3(),
     ray = new T.Raycaster(),
     floor = new T.Plane(new T.Vector3(0, 1, 0), 0);
+  function control(e: KeyboardEvent) {
+    if (e.code.startsWith("Key")) return e.code.slice(3).toLowerCase();
+    return e.key.toLowerCase();
+  }
   function press(e: KeyboardEvent) {
     if (
-      document.querySelector(".st-overlay") ||
       e.ctrlKey ||
       e.metaKey ||
-      e.altKey
+      e.altKey ||
+      document.querySelector(".st-overlay")
     )
       return;
-    const key = e.key.toLowerCase();
+    const key = control(e);
     if (key.startsWith("arrow")) e.preventDefault();
-    if (key === "e" && !e.repeat) actions.visit();
+    if (e.repeat) return;
     if (city) {
-      city.walker.keys.add(key);
+      if (key === "e" || key === "f") actions.visit();
+      if (key === "q") actions.cycle();
+      if (key === "c") look?.toggle();
       if (key === "r") {
         city.reset();
         actions.cancel();
       }
-    } else if (!e.repeat && (key === "arrowleft" || key === "arrowright"))
+      if (
+        [
+          "w",
+          "a",
+          "s",
+          "d",
+          "arrowup",
+          "arrowdown",
+          "arrowleft",
+          "arrowright",
+          "shift",
+        ].includes(key)
+      ) {
+        if (key !== "shift") look?.startMoving();
+        city.walker.keys.add(key);
+      }
+    } else if (key === "arrowleft" || key === "arrowright")
       actions.flip(key === "arrowright" ? 1 : -1);
   }
-  const release = (e: KeyboardEvent) =>
-    city?.walker.keys.delete(e.key.toLowerCase());
+  const release = (e: KeyboardEvent) => city?.walker.keys.delete(control(e));
+  let lastScroll = -Infinity;
+  function wheel(e: WheelEvent) {
+    if (
+      !city?.walker.active ||
+      e.ctrlKey ||
+      !e.deltaY ||
+      document.querySelector(".st-overlay")
+    )
+      return;
+    e.preventDefault();
+    if (e.timeStamp - lastScroll > 140) actions.cycle();
+    lastScroll = e.timeStamp;
+  }
+  function mouse(e: MouseEvent) {
+    if (!city || e.button !== 0 || look?.pointing || e.altKey) return;
+    e.preventDefault();
+    look?.enter();
+    actions.dash();
+  }
   const blur = () => {
+    look?.pause();
     city?.walker.stop();
     center();
     down = false;
   };
   function pointer(e: PointerEvent) {
+    if (city && e.pointerType === "mouse") return;
+    if (city) e.preventDefault(); // suppress touch-generated mouse dashes
     el.setPointerCapture(e.pointerId);
     down = true;
     lastX = px = e.clientX;
@@ -59,8 +107,8 @@ export function bindInput(
   }
   function drag(e: PointerEvent) {
     if (!down) return;
-    city?.rotate(e.clientX - lastX, e.clientY - lastY);
-    actions.rotate(e.clientX - lastX);
+    if (city) city.rotate(e.clientX - lastX, e.clientY - lastY);
+    else actions.rotate(e.clientX - lastX);
     lastX = e.clientX;
     lastY = e.clientY;
   }
@@ -105,22 +153,32 @@ export function bindInput(
   window.addEventListener("keydown", press);
   window.addEventListener("keyup", release);
   window.addEventListener("blur", blur);
+  if (city) {
+    el.addEventListener("mousedown", mouse);
+    window.addEventListener("wheel", wheel, { passive: false });
+  }
   el.addEventListener("pointerdown", pointer);
   el.addEventListener("pointermove", drag);
   el.addEventListener("pointerup", up);
   el.addEventListener("pointercancel", blur);
   el.addEventListener("webglcontextlost", actions.onFailure);
-  return () => {
-    window.removeEventListener("keydown", press);
-    window.removeEventListener("keyup", release);
-    window.removeEventListener("blur", blur);
-    el.removeEventListener("pointerdown", pointer);
-    el.removeEventListener("pointermove", drag);
-    el.removeEventListener("pointerup", up);
-    el.removeEventListener("pointercancel", blur);
-    el.removeEventListener("webglcontextlost", actions.onFailure);
-    pad?.removeEventListener("pointerdown", stick);
-    pad?.removeEventListener("pointermove", stick);
-    pad?.removeEventListener("lostpointercapture", center);
+  return {
+    pause: blur,
+    dispose() {
+      look?.destroy();
+      el.removeEventListener("mousedown", mouse);
+      window.removeEventListener("wheel", wheel);
+      window.removeEventListener("keydown", press);
+      window.removeEventListener("keyup", release);
+      window.removeEventListener("blur", blur);
+      el.removeEventListener("pointerdown", pointer);
+      el.removeEventListener("pointermove", drag);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", blur);
+      el.removeEventListener("webglcontextlost", actions.onFailure);
+      pad?.removeEventListener("pointerdown", stick);
+      pad?.removeEventListener("pointermove", stick);
+      pad?.removeEventListener("lostpointercapture", center);
+    },
   };
 }

@@ -1,33 +1,12 @@
 import type { Metadata } from "next";
-import { Newsreader, Archivo, Geist_Mono } from "next/font/google";
+import "@fontsource-variable/newsreader";
+import "@fontsource-variable/newsreader/wght-italic.css";
+import "@fontsource-variable/archivo";
+import "@fontsource-variable/geist-mono";
 import "./globals.css";
 import Bar from "@/components/station/Bar";
 import { Footer } from "@/components/site/Footer";
 import { SITE_URL, SITE_NAME } from "@/lib/site";
-
-// Archivo carries display and UI (wordmark, headings, nav, labels); Newsreader
-// carries long-form reading and italic decks; Geist Mono stays for code.
-// Exposed as CSS variables that globals.css maps into the Tailwind theme.
-const serif = Newsreader({
-  subsets: ["latin", "vietnamese"],
-  style: ["normal", "italic"],
-  weight: ["300", "400", "500"],
-  variable: "--font-newsreader",
-  display: "swap",
-});
-
-const sans = Archivo({
-  subsets: ["latin", "latin-ext", "vietnamese"],
-  weight: ["400", "500", "600", "700", "800"],
-  variable: "--font-archivo",
-  display: "swap",
-});
-
-const mono = Geist_Mono({
-  subsets: ["latin", "latin-ext"],
-  variable: "--font-geist-mono",
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   // metadataBase turns every relative URL below (and in child pages) into an
@@ -58,7 +37,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="vi" className={`${serif.variable} ${sans.variable} ${mono.variable}`}>
+    <html lang="vi">
       <body>
         <div className="flex min-h-screen flex-col">
           <Bar />

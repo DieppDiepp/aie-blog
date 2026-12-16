@@ -6,8 +6,13 @@ export type Pose = Position & { yaw: number; heading: number };
 export const spawn: Pose = { x: 0, z: 11, yaw: 0, heading: Math.PI };
 export { edge };
 const dist = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.z - b.z);
-export const withinReach = (p: Position) =>
-  zones.find((z) => dist(p, z) < z.radius + 2.55)?.id;
+export const RUN = 7.4;
+export const SPRINT = 10.6;
+export const DASH_SECONDS = 0.22;
+const COOLDOWN = 0.65;
+// A wider exit radius prevents the interaction panel flickering at the boundary.
+export const withinReach = (p: Position, current?: Room) =>
+  zones.find((z) => dist(p, z) < z.radius + (current === z.id ? 3 : 2.55))?.id;
 
 // Walk on the deck plane. Character radius is included in the collision circles.
 // Project penetration onto the boundary, preserving tangential movement.
@@ -35,6 +40,7 @@ export class Walker {
     return this.path[0] ?? null;
   }
   walkTo(point: Position) {
+    this.burst = 0;
     const end = { x: point.x, z: point.z };
     resolve(end);
     this.path = route(this.pose, end);
@@ -49,6 +55,25 @@ export class Walker {
       z: zone.z + (this.pose.z - zone.z) * k,
     });
   }
+  private burst = 0;
+  private dashX = 0;
+  private dashZ = 0;
+  cooldown = 0;
+  get dashing() {
+    return this.burst > 0;
+  }
+  // Mouse and touch share the same impulse. Latch direction at click time.
+  dash() {
+    if (this.cooldown > 0) return false;
+    this.readAxes();
+    const length = Math.hypot(this.axisX, this.axisZ);
+    this.dashX = length > 0.1 ? this.axisX / length : -Math.sin(this.pose.yaw);
+    this.dashZ = length > 0.1 ? this.axisZ / length : -Math.cos(this.pose.yaw);
+    this.path.length = 0;
+    this.burst = DASH_SECONDS;
+    this.cooldown = COOLDOWN;
+    return true;
+  }
   stride = 0;
   speed = 0;
   active: Room | undefined;
@@ -58,6 +83,7 @@ export class Walker {
   }
   stop() {
     this.keys.clear();
+    this.burst = this.cooldown = 0;
     this.path = [];
     this.stick.x =
       this.stick.z =
@@ -66,8 +92,9 @@ export class Walker {
       this.speed =
         0;
   }
-  step(dt: number) {
-    dt = Math.min(0.06, Math.max(0, dt));
+  private axisX = 0;
+  private axisZ = 0;
+  private readAxes() {
     const p = this.pose;
     const axis = (a: string, b: string) =>
       Number(this.keys.has(a) || this.keys.has(b));
@@ -77,10 +104,28 @@ export class Walker {
       axis("s", "arrowdown") - axis("w", "arrowup") + this.stick.z;
     const sin = Math.sin(p.yaw),
       cos = Math.cos(p.yaw);
-    let x = right * cos + forward * sin,
-      z = forward * cos - right * sin;
-    let pace = this.keys.has("shift") ? 8.5 : 4.5;
-    if (right || forward) this.path = [];
+    this.axisX = right * cos + forward * sin;
+    this.axisZ = forward * cos - right * sin;
+  }
+  step(dt: number) {
+    if (!(dt > 0)) return;
+    // Bound work after a stalled frame, but consume the entire normal frame.
+    // Split exactly at dash end, including at non-integer frame rates.
+    let left = Math.min(0.1, dt);
+    this.readAxes();
+    while (left > 1e-9) {
+      const h = Math.min(left, 1 / 120, this.burst || Infinity);
+      this.advance(h);
+      left -= h;
+    }
+    this.active = withinReach(this.pose, this.active);
+  }
+  private advance(dt: number) {
+    const p = this.pose;
+    let x = this.axisX,
+      z = this.axisZ;
+    let pace = this.keys.has("shift") ? SPRINT : RUN;
+    if (x || z) this.path.length = 0;
     if (this.goal) {
       x = this.goal.x - p.x;
       z = this.goal.z - p.z;
@@ -97,14 +142,29 @@ export class Walker {
         z /= distance;
       }
     }
-    const m = pace / Math.max(1, Math.hypot(x, z));
-    const blend = 1 - Math.exp(-dt * 17);
-    this.velocity.x += (x * m - this.velocity.x) * blend;
-    this.velocity.z += (z * m - this.velocity.z) * blend;
     const oldX = p.x,
       oldZ = p.z;
-    p.x += this.velocity.x * dt;
-    p.z += this.velocity.z * dt;
+    const bursting = this.dashing;
+    this.cooldown = Math.max(0, this.cooldown - dt);
+    if (bursting) {
+      // Integral of a 27 -> 9 m/s burst. Reuse the collision solver below.
+      const rate = 9 + (18 * (this.burst - dt * 0.5)) / DASH_SECONDS;
+      p.x += this.dashX * rate * dt;
+      p.z += this.dashZ * rate * dt;
+      this.burst = Math.max(0, this.burst - dt);
+      this.velocity.x = this.dashX * RUN;
+      this.velocity.z = this.dashZ * RUN;
+    } else {
+      const m = pace / Math.max(1, Math.hypot(x, z));
+      const response = x || z ? 23 : 32;
+      const blend = 1 - Math.exp(-dt * response);
+      const ax = x * m - this.velocity.x,
+        az = z * m - this.velocity.z;
+      p.x += x * m * dt - (ax * blend) / response;
+      p.z += z * m * dt - (az * blend) / response;
+      this.velocity.x += ax * blend;
+      this.velocity.z += az * blend;
+    }
     resolve(p);
     const dx = p.x - oldX,
       dz = p.z - oldZ,
@@ -113,9 +173,9 @@ export class Walker {
     if (this.speed > 0.04) {
       const turn = Math.atan2(dx, dz) - p.heading;
       p.heading +=
-        Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 17));
-      this.stride += distance * 3.15;
+        Math.atan2(Math.sin(turn), Math.cos(turn)) *
+        (1 - Math.exp(-dt * (bursting ? 45 : 23)));
+      this.stride += Math.min(distance * 1.94, dt * 17) * (bursting ? 0.3 : 1);
     }
-    this.active = withinReach(p);
   }
 }

@@ -6,19 +6,31 @@ import { spawn, type Pose } from "./movement";
 
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { disposeScene } from "./parts";
+import type { StationSound } from "./sound";
+import type { Look } from "./look";
 import { bindInput } from "./input";
 import { archive } from "./core";
 import { plaza } from "./plaza";
 import { rooms, zones, type Room, type Entry } from "./zones";
 
+const actions = {
+  core: ["Chọn bài viết", "Mở kho 3D", "#machine"],
+  desk: ["Vào phòng tác giả", "Viết bài", "/studio"],
+  lab: ["Vào phòng thí nghiệm", "Xem dự án", "/projects"],
+  sky: ["Vào đài quan sát", "Bản đồ tri thức", "/graph"],
+  plaza: ["Vào quảng trường", "Mở thư viện", "/blog"],
+} as const;
+
 type Props = {
+  sound: StationSound;
   mode: "walk" | "machine";
   articles: Entry[];
   initial: number;
   onFailure: () => void;
-  onVisit: (room: Room) => void;
+  onVisit: (room: Room | "machine") => void;
 };
 export default function World({
+  sound,
   mode,
   articles,
   initial,
@@ -27,6 +39,11 @@ export default function World({
 }: Props) {
   const [index, setIndex] = useState(initial);
   const [near, setNear] = useState<Room | null>(null);
+  const [look, setLook] = useState<Look>("free");
+  const [choice, setChoice] = useState(0);
+  const selectedAction = useRef(0);
+  const dash = useRef(() => {});
+  const dashKey = useRef<HTMLButtonElement>(null);
   const joystick = useRef<HTMLDivElement>(null);
   const approach = useRef<(room: Room) => void>(() => {});
   const [destination, targetRoom] = useState<Room | null>(null);
@@ -38,6 +55,12 @@ export default function World({
   const replay = useRef(() => {});
   const entry = articles[index];
   const walking = mode === "walk";
+  function interact(room: Room, option: number) {
+    sound.play("confirm");
+    if (option === 0 || room === "home") return onVisit(room);
+    if (room === "core") return onVisit("machine");
+    window.location.assign(actions[room][2]);
+  }
   function choose(i: number) {
     selection.current = (i + articles.length) % articles.length;
     setIndex(selection.current);
@@ -49,8 +72,8 @@ export default function World({
     try {
       renderer = new T.WebGLRenderer({
         canvas: el,
-        antialias: true,
-        powerPreference: "low-power",
+        antialias: !walking || !matchMedia("(pointer:coarse)").matches,
+        powerPreference: walking ? "high-performance" : "low-power",
       });
     } catch {
       onFailure();
@@ -60,7 +83,10 @@ export default function World({
       camera = new T.PerspectiveCamera(walking ? 53 : 39, 1, 0.1, 200);
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const low = matchMedia("(pointer:coarse)").matches;
-    const cap = low ? 1 : 1.5;
+    const cap = low ? 1 : walking ? 1.25 : 1.5;
+    let width = 1,
+      height = 1,
+      restingDash = true;
     let ratio = Math.min(devicePixelRatio, cap),
       last = 0,
       frame = 0,
@@ -72,6 +98,9 @@ export default function World({
       pins.current?.children || [],
     ) as HTMLButtonElement[];
     const projector = new T.Vector3();
+    const previousView = new T.Matrix4();
+    let labelsDirty = true,
+      lastFov = 0;
     const gen = new T.PMREMGenerator(renderer),
       env = new RoomEnvironment();
     const light = gen.fromScene(env, 0.04);
@@ -105,6 +134,13 @@ export default function World({
       requested = null;
       targetRoom(null);
     };
+    dash.current = () => {
+      if (city?.walker.dash()) {
+        sound.play("dash");
+        requested = null;
+        targetRoom(null);
+      }
+    };
     const radar = marker.current;
     approach.current = (id) => {
       if (!city) return;
@@ -116,12 +152,17 @@ export default function World({
       targetRoom(id);
       city.walker.approach(id);
     };
-    const machine = walking ? null : archive(scene, camera);
+    const machine = walking ? null : archive(scene, camera, sound);
+    let lastStep = 0;
     function resize() {
-      const w = el.clientWidth,
-        h = el.clientHeight;
+      labelsDirty = true;
+      const w = (width = el.clientWidth),
+        h = (height = el.clientHeight);
       renderer.setPixelRatio(
-        Math.min(ratio, Math.sqrt(2400000 / Math.max(1, w * h))),
+        Math.min(
+          ratio,
+          Math.sqrt((walking ? 2000000 : 2400000) / Math.max(1, w * h)),
+        ),
       );
       renderer.setSize(w, h, false);
       camera.aspect = w / Math.max(1, h);
@@ -135,75 +176,111 @@ export default function World({
         city?.walker.stop();
         return;
       }
-      const elapsed = now - last;
-      if (elapsed < 30) slow = Math.max(0, slow - 1);
-      if (elapsed < (low ? 31 : 15)) {
-        frame = requestAnimationFrame(draw);
-        return;
-      }
-      if (elapsed > 42 && elapsed < 300 && ++slow > 18 && ratio > 0.8) {
-        ratio = Math.max(0.8, ratio - 0.25);
-        slow = 0;
-        resize();
+      // Follow the display cadence. A millisecond cutoff would skip every
+      // second or third frame on 90/144 Hz screens.
+      const elapsed = last ? now - last : 0;
+      if (city && elapsed > 0 && elapsed < 180) {
+        slow = Math.max(0, slow + (elapsed > 23 ? 1 : -1));
+        if (slow > 22 && ratio > 0.7) {
+          ratio = Math.max(0.7, ratio - 0.18);
+          slow = 0;
+          resize();
+        }
       }
       last = now;
       dirty = false;
       if (city) {
-        const zone = city.render(Math.min(elapsed / 1000, 0.06), now, reduce);
+        const zone = city.render(Math.min(elapsed / 1000, 0.1), now, reduce);
+        const foot = Math.floor(city.walker.stride / Math.PI);
+        if (
+          foot !== lastStep &&
+          !city.walker.dashing &&
+          city.walker.speed > 0.8
+        )
+          sound.play("step");
+        lastStep = foot;
+        const ready = city.walker.cooldown <= 0;
+        if (ready !== restingDash && dashKey.current) {
+          restingDash = ready;
+          dashKey.current.disabled = !ready;
+        }
         if ((zone ?? null) !== current) {
           current = zone ?? null;
+          labelsDirty = true;
+          selectedAction.current = 0;
+          setChoice(0);
+          if (current) sound.play("near");
           setNear(current);
         }
         if (requested && (!city.walker.goal || current === requested)) {
           requested = null;
           targetRoom(null);
         }
-        const { x, z, yaw } = city.walker.pose;
-        if (radar)
-          radar.style.transform =
-            "translate(" + x * 2 + "px," + z * 2 + "px) rotate(" + yaw + "rad)";
-        // Read dimensions once before writing transforms. Keep hotspots clear
-        // of the header, radar and any closer interaction label.
-        const width = el.clientWidth,
-          height = el.clientHeight;
-        const occupied: [number, number][] = [];
-        zones.forEach(({ x, z, id }, i) => {
-          projector.set(x, id === "core" ? 2.9 : 3.2, z).project(camera);
-          const label = labels[i];
-          if (!label) return;
-          const left = Math.round((1 + projector.x) * width * 0.5);
-          const top = Math.round((1 - projector.y) * height * 0.5);
-          label.hidden =
-            projector.z > 1 ||
-            projector.z < 0 ||
-            left < 68 ||
-            left > width - 68 ||
-            top < (width < 850 ? 104 : 116) ||
-            top > height * 0.74 ||
-            (left > width * 0.96 - 176 && top < 275) ||
-            occupied.some(
-              ([lx, ly]) =>
-                Math.abs(left - lx) < 142 && Math.abs(top - ly) < 52,
-            );
-          if (label.hidden) return;
-          occupied.push([left, top]);
-          label.style.transform =
-            "translate(-50%,-100%) translate(" + left + "px," + top + "px)";
-        });
+        if (
+          labelsDirty ||
+          !previousView.equals(camera.matrixWorld) ||
+          lastFov !== camera.fov
+        ) {
+          lastFov = camera.fov;
+          labelsDirty = false;
+          previousView.copy(camera.matrixWorld);
+          updateLabels(city.walker.pose);
+        }
       }
       const playing = machine?.render(now, offset, reduce);
       renderer.render(scene, camera);
       if (!frame && (city || playing || dirty))
         frame = requestAnimationFrame(draw);
     }
+    function updateLabels({ x, z, yaw }: Pose) {
+      if (radar)
+        radar.style.transform =
+          "translate(" + x * 2 + "px," + z * 2 + "px) rotate(" + -yaw + "rad)";
+      // Read dimensions once before writing transforms. Keep hotspots clear
+      // of the header, radar and any closer interaction label.
+
+      const occupied: [number, number][] = [];
+      zones.forEach(({ x, z, id }, i) => {
+        projector.set(x, id === "core" ? 2.9 : 3.2, z).project(camera);
+        const label = labels[i];
+        if (!label) return;
+        const left = Math.round((1 + projector.x) * width * 0.5);
+        const top = Math.round((1 - projector.y) * height * 0.5);
+        const hide =
+          id === current ||
+          projector.z > 1 ||
+          projector.z < 0 ||
+          left < 68 ||
+          left > width - 68 ||
+          top < (width < 850 ? 104 : 116) ||
+          top > height * 0.74 ||
+          (left > width * 0.96 - 176 && top < 275) ||
+          occupied.some(
+            ([lx, ly]) => Math.abs(left - lx) < 142 && Math.abs(top - ly) < 52,
+          );
+        if (label.hidden !== hide) label.hidden = hide;
+        if (hide) return;
+        occupied.push([left, top]);
+        label.style.transform =
+          "translate(-50%,-100%) translate(" + left + "px," + top + "px)";
+      });
+    }
     function wake() {
       dirty = true;
       if (!frame && !document.hidden) frame = requestAnimationFrame(draw);
     }
-    const unbind = bindInput(el, joystick.current, city, camera, {
+    const input = bindInput(el, joystick.current, city, camera, {
       onFailure,
       visit: () => {
-        if (current) onVisit(current);
+        if (current) interact(current, selectedAction.current);
+      },
+      look: setLook,
+      dash: () => dash.current(),
+      cycle: () => {
+        if (!current) return;
+        sound.play("pick");
+        selectedAction.current = 1 - selectedAction.current;
+        setChoice(selectedAction.current);
       },
       flip: (delta) => choose(selection.current + delta),
       rotate: (dx) => {
@@ -218,7 +295,11 @@ export default function World({
     let paused = false;
     const panels = new MutationObserver(() => {
       paused = !!el.closest("main")?.querySelector(".st-overlay");
-      if (paused) city?.walker.stop();
+      if (paused) {
+        input.pause();
+        sound.silence();
+      }
+      last = 0;
       wake();
     });
     panels.observe(el.closest("main")!, { childList: true });
@@ -233,24 +314,31 @@ export default function World({
     };
     resize();
     replay.current();
-    document.addEventListener("visibilitychange", wake);
+    function visibility() {
+      if (document.hidden) input.pause();
+      last = 0;
+      wake();
+    }
+    document.addEventListener("visibilitychange", visibility);
     return () => {
       preserve();
       window.removeEventListener("pagehide", preserve);
       panels.disconnect();
       observer.disconnect();
       cancelAnimationFrame(frame);
-      document.removeEventListener("visibilitychange", wake);
-      unbind();
+      document.removeEventListener("visibilitychange", visibility);
+      input.dispose();
+      if (machine) sound.silence();
       disposeScene(scene);
       light.dispose();
       renderer.dispose();
     };
-  }, [walking, articles, onVisit, onFailure]);
+  }, [walking, articles, onVisit, onFailure, sound]);
   return (
-    <div className="st-world">
+    <div className="st-world" data-look={look}>
       <canvas
         ref={canvas}
+        tabIndex={-1}
         aria-label={
           walking
             ? "Điều khiển nhân vật trong quảng trường"
@@ -295,6 +383,30 @@ export default function World({
           <i />
         </div>
       )}
+      {walking && near && near !== "home" && (
+        <section
+          key={near}
+          className="st-interact"
+          aria-label={rooms[near].name}
+          aria-live="polite"
+        >
+          <div>
+            <strong>{rooms[near].name}</strong>
+            <small>Q / Cuộn để chọn</small>
+          </div>
+          {[0, 1].map((option) => (
+            <button
+              key={option}
+              aria-pressed={option === choice}
+              onClick={() => interact(near, option)}
+            >
+              <kbd>{choice === option ? "E" : ""}</kbd>
+              {actions[near][option]}
+              <span aria-hidden="true">›</span>
+            </button>
+          ))}
+        </section>
+      )}
       <div className={"st-hud" + (walking ? " st-walking" : "")}>
         <div>
           <button
@@ -304,33 +416,48 @@ export default function World({
             ← {walking ? "Toàn cảnh" : "Danh sách bài"}
           </button>
           <div aria-live="polite">
-            <h2>
-              {walking
-                ? near
-                  ? rooms[near].name
-                  : "Khám phá trạm"
-                : entry?.title}
-            </h2>
+            <h2>{walking ? "Khám phá trạm" : entry?.title}</h2>
             <p>
-              {walking
-                ? "WASD / chạm để đi. Shift chạy. Kéo để xoay."
-                : `0${index + 1} / ${articles.length}  •  ${entry?.minutes} phút đọc  •  Kéo để xoay`}
+              {walking ? (
+                <>
+                  <span className="st-key-hint">
+                    {look === "free"
+                      ? "WASD để chạy · C để xoay theo chuột"
+                      : look === "locked"
+                        ? "Di chuột để xoay · Giữ Alt để trỏ"
+                        : "Xoay trong cửa sổ · Giữ Alt để trỏ"}{" "}
+                    · Shift tăng tốc
+                  </span>
+                  <span className="st-touch-hint">
+                    Kéo để xoay · Chạm để đi
+                  </span>
+                </>
+              ) : (
+                `0${index + 1} / ${articles.length}  •  ${entry?.minutes} phút đọc  •  Kéo để xoay`
+              )}
             </p>
           </div>
         </div>
         <div className="st-dock">
           {walking ? (
-            <button
-              className="st-main"
-              onClick={() => approach.current(near ?? destination ?? "core")}
-            >
-              {near
-                ? "E / " + rooms[near].name
-                : destination
-                  ? "Đang đi…"
-                  : "Đến lõi tri thức"}{" "}
-              →
-            </button>
+            <>
+              {!near && look === "free" && (
+                <button
+                  className="st-control st-autowalk"
+                  onClick={() => approach.current(destination ?? "core")}
+                >
+                  {destination ? "Đang đi…" : "Đến lõi"}
+                </button>
+              )}
+              <button
+                className="st-main st-dash"
+                ref={dashKey}
+                onClick={() => dash.current()}
+              >
+                <span className="st-key-hint">Chuột trái · </span>Lướt{" "}
+                <span aria-hidden="true">»</span>
+              </button>
+            </>
           ) : (
             <>
               <button

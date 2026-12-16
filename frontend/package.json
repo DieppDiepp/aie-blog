@@ -6,9 +6,13 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test:walk": "tsc --skipLibCheck --target ES2022 --module commonjs --outDir tests/.compiled components/station/movement.ts && node --test tests/movement.cjs"
+    "test:walk": "tsc --skipLibCheck --target ES2022 --module commonjs --outDir tests/.compiled components/station/movement.ts && node --test tests/movement.cjs",
+    "test:browser": "node tests/station-browser.cjs"
   },
   "dependencies": {
+    "@fontsource-variable/archivo": "5.3.1",
+    "@fontsource-variable/geist-mono": "5.3.1",
+    "@fontsource-variable/newsreader": "5.3.1",
     "@shikijs/rehype": "^4.4.3",
     "gray-matter": "^4.0.3",
     "next": "^15.0.0",
@@ -26,6 +30,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@types/three": "0.180.0",
+    "playwright-core": "1.56.1",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.6.0"
   }
