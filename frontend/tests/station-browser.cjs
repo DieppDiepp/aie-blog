@@ -59,6 +59,12 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
   });
   t.after(() => browser.close());
   await t.test(
+    "reader navigation, responsive outline and local bookmarks",
+    async (t) => {
+      await require("./reader-check.cjs")(t, browser, base);
+    },
+  );
+  await t.test(
     "atlas releases mouse, bookmarks locations, resumes travel and handles F and Esc",
     async (t) => {
       const { page: p, errors } = await open(browser);

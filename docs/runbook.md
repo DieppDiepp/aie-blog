@@ -172,3 +172,7 @@ Trong thư mục `frontend`, chạy `npm ci` rồi `npm run test:walk` để ki�
 Với Chrome đã cài trên cùng hệ điều hành với Node, mở bản dev cổng 3420 như trên rồi chạy `STATION_PORT=3420 npm run test:browser` trong terminal khác. Cổng mặc định 3418 dành cho bản standalone local. Bộ test Playwright Core dùng hồ sơ tạm và chế độ headless. Đặt `STATION_SCREENSHOTS=1` nếu cần ảnh kiểm tra thủ công. Các bài kiểm thử xác minh Pointer Lock, giữ Alt, mất focus, Esc, lướt bằng chuột phải, tương tác F, bản đồ M, dịch chuyển, popup trên màn hình dọc và ngang, tín hiệu Web Audio và lựa chọn tắt tiếng. Kiểm tra tín hiệu không đánh giá âm lượng loa hay chất lượng âm thanh trên thiết bị thực.
 
 CI dựng bản standalone, khởi động trên loopback và chạy bộ test trình duyệt với Chrome của runner. Font Archivo, Newsreader và Geist Mono được đóng gói từ các phiên bản Fontsource trong lockfile. Bước build không cần truy cập Google Fonts.
+
+### Kiểm thử trình đọc
+
+Lệnh `npm run test:browser` cũng chạy `frontend/tests/reader-check.cjs`. Kiểm thử dùng Chrome với bộ nhớ cục bộ riêng, chặn mạng ngoài loopback khi đọc và kiểm tra tiêu đề, số mục, neo liên kết trên năm bài. Luồng tương tác kiểm tra lưu, lọc và bỏ lưu, dữ liệu hỏng, quyền lưu bị chặn, nhảy đến đề mục và bố cục ở chiều rộng 1280, 390 và 320 px. Ảnh nội dung trên CDN cần kiểm tra riêng nếu thay URL trong MDX.

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useEffect } from "react";
+import { Bookmark } from "./Bookmarks";
 import "./reader.css";
 
 export default function Bar() {
@@ -9,6 +10,36 @@ export default function Bar() {
   const [open, set] = useState(false);
   useEffect(() => set(false), [path]);
   if (path === "/") return null;
+  const slug = path.match(/^\/blog\/([^/]+)$/)?.[1];
+  if (slug)
+    return (
+      <header className="reader-bar reading-bar" id="top">
+        <Link href="/" className="reader-brand">
+          <i />
+          AI ENGINEER BLOG
+        </Link>
+        <nav aria-label="Điều hướng bài viết">
+          <Link href="/blog" className="read-library" aria-label="Thư viện">
+            <svg
+              aria-hidden="true"
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+            >
+              <path d="M3 4h4v16H3z M10 4h3v16h-3z M16 5l3-1 3 15-3 1z" />
+            </svg>
+            <span>Thư viện</span>
+          </Link>
+          <Link href="/#walk" className="read-return">
+            ← Về trạm
+          </Link>
+          <Bookmark key={slug} slug={slug} />
+        </nav>
+      </header>
+    );
   return (
     <header className="reader-bar" id="top">
       <Link className="reader-brand" href="/">

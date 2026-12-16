@@ -14,3 +14,11 @@
 - Ảnh trạm WebP lấy từ concept đã duyệt. Mỗi khu dùng một ảnh nền 900 hoặc 1672 px. Chỉ quảng trường và kho cơ khí có hình học 3D. Bàn vật lý là mô phỏng cục bộ.
 
 Sau khi sửa điều khiển, chạy npm run test:walk và npm run test:browser từ frontend theo runbook. Khi test tay, kiểm tra mất focus, chạm, menu, quay lại sau khi đọc, màn hình dọc, WebGL bị tắt và thiết lập giảm chuyển động.
+
+## Đọc và lưu bài
+
+Trang /blog/[slug] giữ MDX tĩnh, ID đề mục và metadata gốc. Mã thẻ dùng cùng thứ tự với kho 3D. Docker dùng khung ảnh book.webp, bốn bài còn lại dùng ReaderPlate dựng SVG tại lúc build. Giữ ảnh bìa gốc trong metadata và sơ đồ trong nội dung. Bài mới ngoài danh sách spines sẽ dùng ảnh từ frontmatter. Phần đọc không cần tải Three.js.
+
+Toc dùng chung một danh sách trên máy tính và điện thoại. Trên màn hình hẹp, nút Mục lục mở danh sách và Esc đóng. Thanh tiến độ đo khoảng cuộn của nội dung, cập nhật theo thay đổi chiều cao khi ảnh tải xong. Số đề mục lấy theo tiêu đề, kể cả mục 0 của bài DNS.
+
+Dấu trang của các bài MDX công khai lưu danh sách slug tại aie.library.saved.v1 trong localStorage, độc lập với tài khoản Studio. Bộ lọc Đã lưu nằm trong /blog. Tab khác nhận thay đổi qua sự kiện storage. Khi lưu bị chặn, trình đọc báo lỗi và vẫn cho phép đọc.

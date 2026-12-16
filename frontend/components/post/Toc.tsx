@@ -3,106 +3,175 @@
 import { useEffect, useRef, useState } from "react";
 import type { TocItem } from "@/lib/toc";
 
-// Table of contents with scroll-spy. The active section is derived from each
-// heading's position relative to a fixed offset (sticky header height plus a
-// little), and the active row is marked with an accent rule on its left edge
-// and a faint accent tint. When used in the sticky rail (`scrollable`), the
-// list caps its height and scrolls on its own so a long outline never
-// overflows the viewport.
-export function Toc({
-  items,
-  scrollable = false,
-}: {
-  items: TocItem[];
-  scrollable?: boolean;
-}) {
-  const [activeId, setActiveId] = useState<string | null>(items[0]?.id ?? null);
-  const listRef = useRef<HTMLOListElement>(null);
+// The same outline is a sticky rail and a compact disclosure on small screens.
+// Its anchors are based on the original headings, even when their labels are
+// shortened. Keep all geometry reads before the progress and scroll writes.
+export function Toc({ items }: { items: TocItem[] }) {
+  const [active, setActive] = useState(0);
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLElement>(null);
+  const meter = useRef<HTMLSpanElement>(null);
+  const list = useRef<HTMLOListElement>(null);
 
-  // Track which heading is currently at the top of the reading area.
   useEffect(() => {
-    if (items.length < 2) return;
-    const OFFSET = 130; // ink strip + masthead + double rule, plus breathing room
-
-    let raf = 0;
-    const recompute = () => {
-      let current = items[0]?.id ?? null;
-      for (const item of items) {
-        const el = document.getElementById(item.id);
-        if (!el) continue;
-        if (el.getBoundingClientRect().top - OFFSET <= 0) current = item.id;
-        else break;
+    if (!items.length) return;
+    const article = document.querySelector<HTMLElement>(".read-text");
+    if (!article) return;
+    const headings = items.map((item) => document.getElementById(item.id));
+    let frame = 0,
+      offset = 112;
+    function measure() {
+      offset =
+        parseFloat(
+          getComputedStyle(document.documentElement).scrollPaddingTop,
+        ) || 112;
+      schedule();
+    }
+    function update() {
+      frame = 0;
+      const bounds = article!.getBoundingClientRect();
+      const done = bounds.bottom <= innerHeight + 2;
+      const progress = done
+        ? 1
+        : Math.max(
+            0,
+            Math.min(
+              1,
+              (offset - bounds.top) /
+                Math.max(1, bounds.height - innerHeight + offset),
+            ),
+          );
+      let index = 0;
+      for (let i = 1; i < headings.length; i++) {
+        const heading = headings[i];
+        if (!heading) continue;
+        if (heading.getBoundingClientRect().top > offset + 3) break;
+        index = i;
       }
-      setActiveId(current);
-    };
-    const onScroll = () => {
-      if (raf) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0;
-        recompute();
-      });
-    };
-
-    recompute();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
+      // At the very end a short final section cannot reach the header.
+      if (
+        done &&
+        headings.at(-1) &&
+        headings.at(-1)!.getBoundingClientRect().top < innerHeight
+      )
+        index = items.length - 1;
+      setActive(index);
+      if (meter.current)
+        meter.current.style.transform = "scaleX(" + progress + ")";
+    }
+    function schedule() {
+      if (!frame) frame = requestAnimationFrame(update);
+    }
+    const resize = new ResizeObserver(measure);
+    resize.observe(article);
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", measure);
+    measure();
     return () => {
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-      if (raf) cancelAnimationFrame(raf);
+      resize.disconnect();
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", measure);
     };
   }, [items]);
 
-  // Keep the active row visible inside the rail's own scroll area, without ever
-  // moving the page itself.
   useEffect(() => {
-    if (!scrollable || !activeId) return;
-    const list = listRef.current;
-    if (!list) return;
-    const active = list.querySelector<HTMLElement>(`[data-id="${activeId}"]`);
-    if (!active) return;
-    const top = active.offsetTop;
-    const bottom = top + active.offsetHeight;
-    if (top < list.scrollTop) list.scrollTop = top - 8;
-    else if (bottom > list.scrollTop + list.clientHeight)
-      list.scrollTop = bottom - list.clientHeight + 8;
-  }, [activeId, scrollable]);
-
+    const rail = list.current;
+    const row = rail?.children[active] as HTMLLIElement | undefined;
+    if (!rail || !row || !rail.clientHeight) return;
+    if (row.offsetTop < rail.scrollTop) rail.scrollTop = row.offsetTop;
+    else if (
+      row.offsetTop + row.offsetHeight >
+      rail.scrollTop + rail.clientHeight
+    )
+      rail.scrollTop = row.offsetTop + row.offsetHeight - rail.clientHeight;
+  }, [open, active]);
+  useEffect(() => {
+    if (!open) return;
+    function outside(event: Event) {
+      if (event.target instanceof Node && !root.current?.contains(event.target))
+        setOpen(false);
+    }
+    function escape(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setOpen(false);
+        trigger.current?.focus({ preventScroll: true });
+      }
+    }
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
   if (items.length < 2) return null;
-
   return (
-    <nav aria-label="Mục lục">
-      <span className="block border-b-2 border-rule pb-3 text-[9.5px] font-bold uppercase leading-none tracking-[0.2em] text-ink">
-        Mục lục
-      </span>
-      <ol
-        ref={listRef}
-        className={`m-0 list-none p-0 ${scrollable ? "max-h-[52vh] overflow-y-auto pr-1" : ""}`}
+    <nav
+      aria-label="Mục lục"
+      ref={root}
+      className="read-outline"
+      data-open={open}
+    >
+      <strong>Mục lục</strong>
+      <button
+        type="button"
+        ref={trigger}
+        aria-expanded={open}
+        aria-controls="read-sections"
+        onClick={() => setOpen((v) => !v)}
       >
-        {items.map((item, i) => {
-          const active = item.id === activeId;
-          return (
-            <li key={item.id}>
-              <a
-                data-id={item.id}
-                href={`#${item.id}`}
-                aria-current={active ? "location" : undefined}
-                className={`flex gap-2.5 border-l-2 py-2.5 pl-2.5 text-[12.5px] leading-snug transition-colors duration-300 ${
-                  item.level === 3 ? "pl-5" : ""
-                } ${
-                  active
-                    ? "border-accent bg-accent-tint-soft font-semibold text-ink"
-                    : "border-transparent font-medium text-muted hover:text-ink"
-                }`}
-              >
-                <span className={active ? "text-accent" : ""}>
-                  {String(i + 1).padStart(2, "0")}
-                </span>
-                {item.text}
-              </a>
-            </li>
-          );
-        })}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          width="19"
+          height="19"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <path d="M6 5h16M6 12h16M6 19h16M1 5h2M1 12h2M1 19h2" />
+        </svg>
+        Mục lục
+        <span>
+          {active + 1} / {items.length}
+        </span>
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 20 20"
+          width="16"
+          height="16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <path d="m4 7 6 6 6-6" />
+        </svg>
+      </button>
+      <div className="read-meter" aria-hidden="true">
+        <span ref={meter} />
+      </div>
+      <ol id="read-sections" ref={list}>
+        {items.map((item, i) => (
+          <li key={item.id} data-level={item.level}>
+            <a
+              data-id={item.id}
+              href={"#" + item.id}
+              aria-current={i === active ? "location" : undefined}
+              onClick={() => setOpen(false)}
+            >
+              <span>
+                {(
+                  item.text.match(/^(\d+)\.\s+/)?.[1] ?? String(i + 1)
+                ).padStart(2, "0")}
+              </span>
+              {item.text.replace(/^\d+\.\s+/, "").replaceAll("`", "")}
+            </a>
+          </li>
+        ))}
       </ol>
     </nav>
   );
