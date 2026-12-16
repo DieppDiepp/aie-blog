@@ -167,7 +167,7 @@ Trong container API, lệnh quản lý sau chỉ áp dụng cho tài khoản đ�
 
 ## Kiểm thử tương tác 3D
 
-Trong thư mục `frontend`, chạy `npm ci` rồi `npm run test:walk` để kiểm tra mô phỏng ở 20–165 Hz, lướt, va chạm và đường đi giữa năm khu. Các bài kiểm thử này không cần WebGL. Kiểm tra thêm 360 vị trí ở rìa sàn đến từng khu, tốc độ qua khúc cua, camera, nhịp vẽ lúc nghỉ, mũi tên và vệt lướt.
+Trong thư mục `frontend`, chạy `npm ci` rồi `npm run test:walk` để kiểm tra mô phỏng ở 20–165 Hz, lướt, va chạm và đường đi giữa năm khu. Kiểm tra cả nhấn và nhả phím hướng giữa hai khung hình, sau đó dừng hoặc đổi đường. Các bài kiểm thử này không cần WebGL. Kiểm tra thêm 360 vị trí ở rìa sàn đến từng khu, tốc độ qua khúc cua, camera, nhịp vẽ lúc nghỉ, mũi tên và vệt lướt.
 
 Với Chrome đã cài trên cùng hệ điều hành với Node, mở bản dev cổng 3420 như trên rồi chạy `STATION_PORT=3420 npm run test:browser` trong terminal khác. Cổng mặc định 3418 dành cho bản standalone local. Bộ test Playwright Core dùng hồ sơ tạm và chế độ headless. Đặt `STATION_SCREENSHOTS=1` nếu cần ảnh kiểm tra thủ công. Các bài kiểm thử xác minh Pointer Lock, giữ Alt, mất focus, Esc, lướt bằng chuột phải, tương tác F, bản đồ M, dẫn đường bằng F, đường trên bản đồ nhỏ, hủy bằng X hoặc chạm tên đích, dịch chuyển, popup trên màn hình dọc và ngang, tín hiệu Web Audio và lựa chọn tắt tiếng. Kiểm tra tín hiệu không đánh giá âm lượng loa hay chất lượng âm thanh trên thiết bị thực.
 

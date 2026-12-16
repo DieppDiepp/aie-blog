@@ -1,3 +1,4 @@
+import { DriveKeys } from "./drive-keys";
 import { perimeter as edge, route } from "./path";
 import { zones, type Room } from "./zones";
 
@@ -50,7 +51,7 @@ export function resolve(p: Position) {
 export class Walker {
   pose: Pose;
   velocity = { x: 0, z: 0 };
-  keys = new Set<string>();
+  keys = new DriveKeys();
   stick = { x: 0, z: 0 };
   private path: Position[] = [];
   get goal() {
@@ -73,6 +74,7 @@ export class Walker {
     this.path.length = 0;
   }
   walkTo(point: Position) {
+    this.keys.cancelTaps();
     this.burst = 0;
     const end = { x: point.x, z: point.z };
     resolve(end);
@@ -174,10 +176,12 @@ export class Walker {
       const h = Math.min(
         left,
         1 / 120,
+        this.keys.nextRelease,
         this.burst || Infinity,
         this.flight || Infinity,
       );
       this.advance(h);
+      if (this.keys.consume(h)) this.readAxes();
       left -= h;
     }
     this.active = withinReach(this.pose, this.active);

@@ -443,3 +443,42 @@ test("air dash streaks track boot height through the apex", () => {
   for (let i = 0; i < g.drawRange.count; i++)
     assert.ok(g.attributes.position.getY(g.index.getX(i)) > 1);
 });
+
+test("between-frame taps move once at any refresh rate and never stick after blur", () => {
+  const travel = [];
+  for (const hz of [20, 30, 60, 90, 144, 165]) {
+    const w = new Walker(spawn);
+    w.keys.add("d", 100);
+    w.keys.delete("d", 105);
+    w.step(0);
+    assert.ok(w.keys.size);
+    for (let i = 0; i < hz; i++) w.step(1 / hz);
+    assert.equal(w.keys.size, 0);
+    assert.ok(w.pose.x > 0.08 && w.pose.x < 0.14);
+    travel.push(w.pose.x);
+    w.keys.add("a", 300);
+    w.keys.delete("a", 313);
+    w.stop();
+    const x = w.pose.x;
+    w.step(0.05);
+    assert.equal(w.pose.x, x);
+  }
+  assert.ok(Math.max(...travel) - Math.min(...travel) < 1e-6);
+});
+
+test("a sampled direction, modifier or cancelled trip adds no extra tap", () => {
+  const w = new Walker(spawn);
+  w.keys.add("a", 15);
+  w.step(0.01);
+  w.keys.delete("a", 26);
+  assert.equal(w.keys.size, 0);
+  w.keys.add("shift", 30);
+  w.keys.delete("shift", 31);
+  assert.equal(w.keys.size, 0);
+  w.keys.add("arrowleft", 100);
+  w.keys.delete("arrowleft", 130);
+  w.walkTo({ x: 3, z: 10 });
+  w.step(0.016);
+  assert.ok(w.goal);
+  assert.equal(w.keys.size, 0);
+});

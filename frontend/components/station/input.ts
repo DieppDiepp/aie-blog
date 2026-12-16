@@ -97,7 +97,7 @@ export function bindInput(
         ].includes(key)
       ) {
         if (key !== "shift") look?.startMoving();
-        city.walker.keys.add(key);
+        city.walker.keys.add(key, e.timeStamp);
       }
     } else if (key === "r") actions.playback(true);
     else if (e.code === "Space") {
@@ -107,7 +107,8 @@ export function bindInput(
     } else if (key === "arrowleft" || key === "arrowright")
       actions.flip(key === "arrowright" ? 1 : -1);
   }
-  const release = (e: KeyboardEvent) => city?.walker.keys.delete(control(e));
+  const release = (e: KeyboardEvent) =>
+    city?.walker.keys.delete(control(e), e.timeStamp);
   let lastScroll = -Infinity;
   function wheel(e: WheelEvent) {
     if (

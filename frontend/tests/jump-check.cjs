@@ -42,6 +42,33 @@ module.exports = async function jumpCheck(t, browser, base) {
   await p.keyboard.press("Space");
   assert.notEqual(await sound.getAttribute("aria-label"), label);
   assert.equal(await p.locator(airborne).count(), 0);
+  // Both transitions in a single task guarantee there is no RAF in between.
+  // Reproduce a short directional tap on a slow frame.
+  await p.keyboard.press("r");
+  await p.waitForFunction(() =>
+    document
+      .querySelector(".st-compass span")
+      .style.transform.startsWith("translate(0px, 22px)"),
+  );
+  await p.evaluate(() => {
+    for (const type of ["keydown", "keyup"])
+      window.dispatchEvent(
+        new KeyboardEvent(type, {
+          key: "d",
+          code: "KeyD",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+  });
+  await p.waitForFunction(
+    () =>
+      parseFloat(
+        document
+          .querySelector(".st-compass span")
+          .style.transform.split("(")[1],
+      ) > 0.1,
+  );
   await p.close();
 
   const phone = await open(true);
