@@ -76,6 +76,17 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
       await require("./lens-check.cjs")(t, browser, base);
     },
   );
+  await t.test(
+    "published article index, late arrival during WebGL and offline library",
+    async (t) => {
+      await require("./catalog-check.cjs")(t, browser, base);
+    },
+  );
+  const published = process.env.STATION_PUBLIC_POST_ID;
+  if (published)
+    await t.test("published Markdown reader and saved library", async (t) => {
+      await require("./public-reader.cjs")(t, browser, base, published);
+    });
   for (const mobile of [false, true]) {
     await t.test(
       "route guidance, radar and cancel on " + (mobile ? "touch" : "desktop"),

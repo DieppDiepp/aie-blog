@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as T from "three";
 import RadarPlate from "./RadarPlate";
 import WalkControls from "./WalkControls";
@@ -81,6 +81,12 @@ export default function World({
   const seek = useRef<(ms: number) => void>(() => {});
   const toggle = useRef(() => {});
   const display = useRef<ArchiveDisplay>(null);
+  // The public feed appends to the static list. Resolve selections against
+  // its latest value without releasing pointer lock or rebuilding WebGL.
+  const rack = useRef(articles);
+  useLayoutEffect(() => {
+    rack.current = articles;
+  }, [articles]);
   const entry = articles[index];
   const walking = mode === "walk";
   function interact(room: Room, option: number) {
@@ -90,7 +96,8 @@ export default function World({
     window.location.assign(actions[room][2]);
   }
   function choose(i: number) {
-    selection.current = (i + articles.length) % articles.length;
+    const count = rack.current.length;
+    selection.current = (i + count) % count;
     setIndex(selection.current);
     onSelect(selection.current);
     replay.current();
@@ -190,7 +197,9 @@ export default function World({
       city.walker.approach(id);
       city.followRoute();
     };
-    const machine = walking ? null : archive(scene, camera, sound, articles);
+    const machine = walking
+      ? null
+      : archive(scene, camera, sound, (i) => rack.current[i]);
     let lastStep = 0;
     function resizeBuffer() {
       const ratio = budget.ratio(
@@ -493,7 +502,7 @@ export default function World({
       light.dispose();
       renderer.dispose();
     };
-  }, [walking, articles, onVisit, onSelect, onFailure, sound, trip]);
+  }, [walking, onVisit, onSelect, onFailure, sound, trip]);
   return (
     <div className="st-world" data-look={look}>
       {map && (
@@ -628,7 +637,12 @@ export default function World({
                   {String(index + 1).padStart(2, "0")} /{" "}
                   {String(articles.length).padStart(2, "0")}
                 </b>{" "}
-                · {entry?.minutes} phút đọc · Kéo để xoay
+                {entry?.author ? (
+                  <span className="archive-author"> · @{entry.author}</span>
+                ) : (
+                  <>· {entry?.minutes} phút đọc</>
+                )}{" "}
+                · Kéo để xoay
               </p>
             </div>
           </div>

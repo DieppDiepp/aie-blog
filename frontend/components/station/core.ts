@@ -22,7 +22,7 @@ export function archive(
   scene: T.Scene,
   camera: T.PerspectiveCamera,
   sound: StationSound,
-  articles: Entry[],
+  entryAt: (index: number) => Entry,
 ) {
   const steel = metal(0x393636, 0.82),
     ivory = metal(0xffefd6),
@@ -254,7 +254,7 @@ export function archive(
     const pose = poseAt(cycle.time, cycle.index);
     const stage = cycle.returning ? "return" : pose.stage;
     if (engraved !== cycle.index) {
-      write(articles[cycle.index], cycle.index);
+      write(entryAt(cycle.index), cycle.index);
       engraved = cycle.index;
     }
     if (stage !== audible) {

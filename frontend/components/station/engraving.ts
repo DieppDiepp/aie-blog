@@ -12,7 +12,9 @@ export function engraving() {
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace;
   texture.anisotropy = 4;
-  const white = "#fffbe9", gold = "#ffdc94", dark = "#542503";
+  const white = "#fffbe9",
+    gold = "#ffdc94",
+    dark = "#542503";
   const tau = Math.PI * 2;
 
   function line(...xy: number[]) {
@@ -114,9 +116,9 @@ export function engraving() {
       c.lineWidth = 2;
       oval(0, y, 120, 30);
       for (let i = -90; i < -30; i += 8)
-        line(i, 54 + y - i * i / 900, i, 78 + y - i * i / 900);
+        line(i, 54 + y - (i * i) / 900, i, 78 + y - (i * i) / 900);
       for (const x of [49, 73, 97])
-        oval(x, y + 67 - x * x / 800, 5, 5, x === 97 ? white : dark);
+        oval(x, y + 67 - (x * x) / 800, 5, 5, x === 97 ? white : dark);
       c.restore();
     }
     // A single object above the storage tiers.
@@ -184,7 +186,12 @@ export function engraving() {
     for (const y of [-80, 88]) oval(-16, y, 123, 23);
     c.restore();
     line(-139, 88, -73, 4, -16, -145, 92, 4);
-    for (const [x, y] of [[-139, 88], [-73, 4], [-16, -145], [92, 4]])
+    for (const [x, y] of [
+      [-139, 88],
+      [-73, 4],
+      [-16, -145],
+      [92, 4],
+    ])
       oval(x, y, 10, 10, white);
     c.lineWidth = 9;
     panel(44, 14, 90, 110, 45);
@@ -195,8 +202,31 @@ export function engraving() {
     line(89, 115, 89, 145);
   }
 
+  // An open folio and the contributor's mark, kept separate from the
+  // technical diagrams assigned to the original MDX archive.
+  function folio(author: string) {
+    c.lineWidth = 6;
+    for (const side of [-1, 1]) {
+      c.save();
+      c.scale(side, 1);
+      line(0, -58, 42, -92, 143, -92, 143, 82, 42, 82, 0, 108);
+      line(158, -68, 174, -68, 174, 104, 45, 104, 0, 126);
+      for (let i = 0; i < 5; i++) {
+        const y = -49 + 22 * i;
+        line(29, y + 13, 53, y, i === 4 ? 83 : 113, y);
+      }
+      c.restore();
+    }
+    line(0, -58, 0, 104);
+    c.font = "bold 30px monospace";
+    c.textAlign = "center";
+    c.fillText("@" + author, 0, 192, 390);
+  }
+
   function write(entry: Entry, index: number) {
-    const title = spines[entry.slug] || "AIE";
+    const title = entry.storyId
+      ? "BÀI #" + entry.storyId
+      : spines[entry.slug] || "AIE";
     c.save();
     const fill = c.createLinearGradient(0, 0, 0, 680);
     fill.addColorStop(0, "#f89e17");
@@ -227,13 +257,31 @@ export function engraving() {
     c.strokeStyle = "#ffe997";
     c.shadowBlur = 20;
     c.shadowColor = "#ff9100";
-    line(13, 45, 45, 13, 467, 13, 499, 45, 499, 635, 467, 667, 45, 667, 13, 635, 13, 45);
+    line(
+      13,
+      45,
+      45,
+      13,
+      467,
+      13,
+      499,
+      45,
+      499,
+      635,
+      467,
+      667,
+      45,
+      667,
+      13,
+      635,
+      13,
+      45,
+    );
     c.lineWidth = 1.5;
     c.beginPath();
     c.roundRect(22, 22, 468, 636, 31);
     c.stroke();
-    for (const x of [39, 473])
-      for (const y of [39, 641]) oval(x, y, 6);
+    for (const x of [39, 473]) for (const y of [39, 641]) oval(x, y, 6);
 
     c.shadowBlur = 0;
     c.strokeStyle = white;
@@ -263,7 +311,8 @@ export function engraving() {
     }
     c.strokeStyle = white;
     c.lineWidth = 4;
-    if (title === "DOCKER") docker();
+    if (entry.author) folio(entry.author);
+    else if (title === "DOCKER") docker();
     else if (title === "STORAGE") storage();
     else if (title === "CI / CD") pipeline();
     else if (title === "TUNNEL") tunnel();

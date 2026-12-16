@@ -1,5 +1,6 @@
 "use client";
 
+import { articlePath, latestArticle } from "./catalog";
 import { useEffect, useRef, useState } from "react";
 import { rooms, type Entry, type Room } from "./zones";
 import type { Site } from "./atlas";
@@ -36,7 +37,7 @@ export default function Overview({
 }: Props) {
   const [hover, setHover] = useState<Site | null>(null);
   const markerRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const latest = articles.at(-1);
+  const latest = latestArticle(articles);
   const primary = failed ? "core" : "walk";
   useEffect(() => {
     function press(e: KeyboardEvent) {
@@ -158,9 +159,20 @@ export default function Overview({
         </div>
         {latest && (
           <aside className="ov-reading">
-            <a href={"/blog/" + latest.slug} className="ov-latest">
+            <a href={articlePath(latest)} className="ov-latest">
               <small>
-                Bài mới nhất <i /> {latest.minutes} phút đọc
+                Bài mới nhất{" "}
+                {latest.author ? (
+                  <>
+                    <i />
+                    <span>@{latest.author}</span>
+                  </>
+                ) : latest.minutes ? (
+                  <>
+                    <i />
+                    {latest.minutes} phút đọc
+                  </>
+                ) : null}
               </small>
               <strong>{latest.title}</strong>
               <svg aria-hidden="true" viewBox="0 0 24 24">

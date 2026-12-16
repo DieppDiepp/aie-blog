@@ -15,7 +15,14 @@ export const destinations: Exclude<Room, "home">[] = [
   "desk",
   "sky",
 ];
-export type Entry = { slug: string; title: string; minutes: number };
+export type Entry = {
+  slug: string;
+  title: string;
+  minutes: number | null;
+  updated?: number;
+  storyId?: number;
+  author?: string;
+};
 export const zones = [
   { id: "core", x: 0, z: 0, radius: 5.2 },
   { id: "sky", x: 15, z: -7, radius: 3.8 },

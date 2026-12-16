@@ -158,3 +158,24 @@
     );
   }
 }
+
+.st-extraction h2 {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.archive-author {
+  display: inline-block;
+  max-width: min(37vw, 30ch);
+  vertical-align: bottom;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-height: 500px), (max-width: 550px) {
+  .st-extraction h2 {
+    -webkit-line-clamp: 2;
+  }
+}

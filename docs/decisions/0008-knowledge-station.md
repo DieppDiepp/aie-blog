@@ -16,6 +16,6 @@ Bài do người đọc gửi được lưu ở các bảng riêng, xác thực 
 
 ## Hệ quả
 
-Trang chủ và bài cũ không phụ thuộc DB. Chỉ mục cộng tác ở thư viện được nạp riêng. Kho 3D hiện dùng danh sách MDX tĩnh. Hệ thống chưa có đồng bộ thế giới nhiều người, phòng tùy biến hay mô hình GLB chi tiết. Khi thay hình học cần giữ mốc tọa độ và kiểm thử lối đi.
+Trang chủ và bài cũ không phụ thuộc DB. Chỉ mục cộng tác tải riêng sau khi mở trạm. Kho 3D giữ vị trí bài MDX và nối thêm tối đa 100 bản ghi công khai, không khởi tạo lại WebGL khi API phản hồi. Trình đọc chỉ lấy nội dung lúc mở bài, kiểm tra trạng thái công khai và không lưu vào bộ nhớ đệm dùng chung. Hệ thống chưa có đồng bộ thế giới nhiều người, phòng tùy biến hay mô hình GLB chi tiết. Khi thay hình học cần giữ mốc tọa độ và kiểm thử lối đi.
 
 Các phương án đã cân nhắc gồm dựng toàn bộ website trong canvas và chuyển ngay tất cả bài sang DB. Cả hai làm tăng phụ thuộc lúc mở bài trực tiếp và rủi ro cho nội dung cũ.

@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
@@ -148,10 +148,26 @@ def review(data: Decision, user: Writer = Depends(who), db: Session = Depends(ge
     return _commit_story(db, story)
 
 
+def reading_minutes(characters: int) -> int:
+    # Use the same estimate on the shelf and in the reader without fetching
+    # up to five million characters of article bodies for every index.
+    return max(1, (characters + 500) // 1000)
+
+
 @router.get("/public")
 def feed(db: Session = Depends(get_db)):
-    query = select(Story).where(Story.status == "published").order_by(Story.updated.desc())
-    return [service.serialize(s, False) for s in db.scalars(query.limit(100))]
+    query = (
+        select(Story.id, Story.title, Story.updated, Writer.username, func.length(Story.body))
+        .join(Writer, Story.writer_id == Writer.id)
+        .where(Story.status == "published")
+        .order_by(Story.updated.desc(), Story.id.desc())
+        .limit(100)
+    )
+    return [
+        dict(id=story_id, title=title, author=author, updated=updated,
+             status="published", minutes=reading_minutes(length))
+        for story_id, title, updated, author, length in db.execute(query)
+    ]
 
 
 @router.get("/public/{story_id}")
@@ -159,4 +175,4 @@ def public_story(story_id: int, db: Session = Depends(get_db)):
     story = db.get(Story, story_id)
     if not story or story.status != "published":
         raise HTTPException(404, "Không tìm thấy bài")
-    return service.serialize(story)
+    return dict(service.serialize(story), minutes=reading_minutes(len(story.body)))

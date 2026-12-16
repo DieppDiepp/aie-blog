@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useEffect } from "react";
+import { storyKey } from "./catalog";
 import { Bookmark } from "./Bookmarks";
 import "./reader.css";
 
@@ -10,7 +11,10 @@ export default function Bar() {
   const [open, set] = useState(false);
   useEffect(() => set(false), [path]);
   if (path === "/" || path === "/studio" || path === "/graph") return null;
-  const slug = path.match(/^\/blog\/([^/]+)$/)?.[1];
+  const story = path.match(/^\/community\/([1-9]\d*)$/)?.[1];
+  const slug = story
+    ? storyKey(Number(story))
+    : path.match(/^\/blog\/([^/]+)$/)?.[1];
   if (slug)
     return (
       <header className="reader-bar reading-bar" id="top">

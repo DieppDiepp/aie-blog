@@ -1,17 +1,10 @@
 "use client";
 
+import { articlePath, matchingArticles } from "./catalog";
 import Link from "next/link";
 import { useLayoutEffect, useRef, useState } from "react";
 import { destinations, rooms, type Entry, type Room } from "./zones";
 import "./library-drawer.css";
-
-function fold(text: string) {
-  return text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .replace(/đ/g, "d");
-}
 
 export default function LibraryDrawer({
   articles,
@@ -25,11 +18,7 @@ export default function LibraryDrawer({
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
-  const term = fold(query.trim());
-  const results = articles
-    .map((article, index) => ({ article, number: index + 1 }))
-    .filter(({ article }) => fold(article.title).includes(term));
-
+  const { term, results } = matchingArticles(articles, query);
   useLayoutEffect(() => {
     const modal = dialog.current!;
     const previous = document.activeElement;
@@ -73,7 +62,7 @@ export default function LibraryDrawer({
           </svg>
           <input
             type="search"
-            placeholder="Tìm theo tiêu đề…"
+            placeholder="Tìm tiêu đề hoặc @tác giả…"
             ref={search}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -91,10 +80,19 @@ export default function LibraryDrawer({
         </div>
         <div className="st-articles" key={term}>
           {results.map(({ article, number }) => (
-            <Link key={article.slug} href={"/blog/" + article.slug}>
+            <Link
+              prefetch={false}
+              key={article.slug}
+              href={articlePath(article)}
+            >
               <span>{String(number).padStart(2, "0")}</span>
-              {article.title}
-              <small>{article.minutes} phút</small>
+              <div>
+                {article.title}
+                {article.author && (
+                  <small className="contributor">@{article.author}</small>
+                )}
+              </div>
+              {article.minutes && <small>{article.minutes} phút</small>}
             </Link>
           ))}
           {!results.length && <p>Không tìm thấy bài viết.</p>}

@@ -1,5 +1,6 @@
 "use client";
 
+import { articlePath } from "./catalog";
 import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { duration, steps, type Step, type Extraction } from "./extraction";
 import type { Entry } from "./zones";
@@ -96,7 +97,7 @@ export default function ArchiveControls({
       >
         {state.action}
       </button>
-      <a className="st-main" href={"/blog/" + entry.slug}>
+      <a className="st-main" href={articlePath(entry)}>
         Đọc bài →
       </a>
     </>

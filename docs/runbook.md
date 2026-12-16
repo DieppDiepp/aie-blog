@@ -187,6 +187,14 @@ Trong frontend, bộ `npm run test:walk` chạy cả `tests/extraction.cjs` đ�
 
 Bộ `npm run test:browser` chạy `tests/overview-check.cjs` để kiểm tra năm nút trên ảnh ở màn hình dọc và ngang, tìm bài tiếng Việt không dấu và trả tiêu điểm khi đóng danh mục. Kiểm tra thêm ←, →, F, mở bản đồ bằng M khi chưa tạo WebGL, dẫn đường từ phòng và dịch chuyển bằng cảm ứng từ trang chủ. Khi bật `STATION_SCREENSHOTS=1`, ảnh lưu có tiền tố `overview-`. Bộ `npm run test:walk` kiểm tra vị trí khôi phục khi dữ liệu lưu bị hỏng, bị chặn hoặc nằm trong vật cản.
 
+### Kiểm thử bài cộng tác trong trạm
+
+Trong frontend, `npm run test:walk` kiểm tra lọc chỉ mục và tìm bài không dấu. `npm run test:browser` chạy `tests/catalog-check.cjs` với phản hồi giả lập để thử API trả chậm trong lúc khóa chuột và trích xuất, lọc trong kho, lỗi mạng và thử lại từ thư viện. Bộ này không cần tạo tài khoản.
+
+Để thử xuyên suốt với API thật trên máy, chọn ID của một bài đã đăng trong kết quả GET /api/studio/public. Ví dụ nếu có bài số 1 trên preview thì chạy `STATION_PORT=3418 STATION_PUBLIC_POST_ID=1 npm run test:browser` trong frontend với Chrome. Phép thử thêm ở `tests/public-reader.cjs` chọn bài trong kho, trích xuất, mở bằng F, kiểm tra đề mục và dấu trang trên nhiều kích thước. Thao tác lưu chỉ ghi vào trình duyệt thử nghiệm. Bỏ biến STATION_PUBLIC_POST_ID nếu chưa có bài.
+
+Thư viện và bộ lọc Đã lưu chỉ liệt kê bài cộng tác trong 100 bài công khai cập nhật gần nhất. Bài cũ hơn vẫn đọc được qua đường dẫn trực tiếp nếu còn công khai. Sau khi duyệt hoặc gỡ bài, tải lại trang để làm mới chỉ mục.
+
 ### Kiểm thử trình đọc
 
 Lệnh `npm run test:browser` cũng chạy `frontend/tests/reader-check.cjs`. Kiểm thử dùng Chrome với bộ nhớ cục bộ riêng, chặn mạng ngoài loopback khi đọc và kiểm tra tiêu đề, số mục, neo liên kết trên năm bài. Luồng tương tác kiểm tra lưu, lọc và bỏ lưu, dữ liệu hỏng, quyền lưu bị chặn, nhảy đến đề mục và bố cục ở chiều rộng 1280, 390 và 320 px. Ảnh nội dung trên CDN cần kiểm tra riêng nếu thay URL trong MDX.

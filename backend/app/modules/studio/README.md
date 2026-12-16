@@ -17,3 +17,7 @@ Khi tạo mới, bỏ qua id và updated. Khi sửa, gửi duyệt, đăng hoặ
 Mọi thao tác ghi bài và duyệt bài đi qua _commit_story. Giá trị updated tăng ít nhất một đơn vị mỗi lần ghi, kể cả khi đồng hồ hệ thống lùi. SQLAlchemy kiểm tra phiên bản trong câu UPDATE để phát hiện thay đổi giữa lúc đọc và ghi. Không cập nhật hàng loạt qua SQL trực tiếp vì sẽ bỏ qua kiểm tra của ORM.
 
 Giao diện gửi thêm account khi viết hoặc duyệt bài. Máy chủ đối chiếu với tài khoản của cookie để tránh gán nhầm bài nếu tab khác đổi tài khoản. Cookie vẫn là nguồn xác thực.
+
+## Chỉ mục công khai
+
+GET /api/studio/public trả tối đa 100 bài published theo updated rồi id giảm dần. Một truy vấn nối tác giả lấy ID, tiêu đề, tên tác giả, thời điểm và độ dài nội dung để ước lượng số phút đọc. Không trả nội dung trong danh sách. GET /api/studio/public/{id} kiểm tra lại trạng thái, trả 404 nếu bài chưa đăng hoặc đã gỡ. Cả hai dùng cùng cách làm tròn số phút, tối thiểu một phút cho mỗi bài.

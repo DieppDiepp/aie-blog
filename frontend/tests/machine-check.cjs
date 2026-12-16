@@ -110,6 +110,7 @@ module.exports = async function checkMachine(t, browser, base) {
   t.after(() => touch.close());
   touch.setDefaultTimeout(12000);
   touch.on("pageerror", (error) => errors.push(error.message));
+  await touch.route("**/api/studio/public", (r) => r.fulfill({ json: [] }));
   await touch.goto(base + "#core", { waitUntil: "domcontentloaded" });
   const shelf = touch.locator(".st-articles a");
   await shelf.first().waitFor();

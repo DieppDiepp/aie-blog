@@ -1,0 +1,57 @@
+.press-page .read-meta span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.press-page .community {
+  min-height: 0;
+  padding: 0;
+}
+.press-page .community > :first-child {
+  margin-top: 0;
+}
+.press-page .community h2 {
+  font-size: clamp(27px, 2.35vw, 39px);
+}
+.press-page .community h3 {
+  font-size: clamp(21px, 1.8vw, 28px);
+}
+.press-page .community blockquote {
+  background: #20262a;
+  color: #fff8e8;
+  padding: 1px clamp(14px, 3vw, 30px);
+  margin-block: 1.5rem;
+  border-left: 4px solid var(--accent);
+}
+.press-page .community pre {
+  padding: 0 0 6px;
+  background: none;
+  color: #fff5db;
+  max-width: 100%;
+}
+.press-page .community pre code {
+  font:
+    400 14px/1.6 var(--font-geist-mono),
+    monospace;
+}
+.press-page .community :is(ol, ul, table) {
+  margin-block: 1.25em;
+}
+.press-page .community table {
+  max-width: 100%;
+  font-size: 16px;
+}
+.press-page .community th {
+  background: #f1e7d4;
+  text-align: left;
+}
+.press-links {
+  display: grid;
+  gap: 12px;
+  border-top: 1px solid var(--hairline);
+  padding-top: 20px;
+  color: var(--accent-deep);
+  font-weight: 600;
+}
+.press-links a:hover {
+  text-decoration: underline;
+}

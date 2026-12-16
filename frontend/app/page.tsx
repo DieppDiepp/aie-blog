@@ -6,7 +6,8 @@ import Station from "@/components/station/Station";
 export default async function Home() {
   const articles = (await getAllPosts())
     .reverse()
-    .map(({ title, slug, body }) => ({
+    .map(({ title, slug, body, created_at }) => ({
+      updated: Date.parse(created_at),
       title,
       slug,
       minutes: readingTimeMinutes(body),

@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { rooms, destinations, type Room, type Entry } from "./zones";
 import { StationSound } from "./sound";
 import "./station.css";
+import RackList from "./RackList";
+import { usePublicShelf } from "./PublicShelf";
 import Overview from "./Overview";
 import LibraryDrawer from "./LibraryDrawer";
 import type { Trip, Site } from "./atlas";
@@ -35,12 +37,20 @@ const PhysicsLab = dynamic(() => import("./PhysicsLab"), {
 });
 
 export default function Station({
-  articles,
+  articles: originals,
   projectCount,
 }: {
   articles: Entry[];
   projectCount: number;
 }) {
+  // Keep the original article numbers stable. The small public index
+  // arrives independently of the static page and only appends to the rack.
+  const { items } = usePublicShelf();
+  const articles = useMemo(
+    () =>
+      items.length ? [...originals, ...items.slice().reverse()] : originals,
+    [originals, items],
+  );
   const [sound] = useState(() => new StationSound());
   const [muted, setMuted] = useState(false);
   const toggleSound = useCallback(() => {
@@ -61,7 +71,11 @@ export default function Station({
     } catch {}
     setMuted(sound.muted);
     function activate(e: Event) {
-      if (document.querySelector(".st-overlay")) return;
+      if (
+        document.querySelector(".st-overlay") ||
+        (e.target instanceof HTMLInputElement && e.target.type === "search")
+      )
+        return;
       if (
         e instanceof KeyboardEvent &&
         e.code === "KeyN" &&
@@ -108,6 +122,10 @@ export default function Station({
   const [returning, fromWalk] = useState(false);
   const [lab, setLab] = useState(false);
   const [selected, setSelected] = useState(0);
+  const [rackSearch, rememberSearch] = useState<string | null>(null);
+  useEffect(() => {
+    if (view !== "machine" && view !== "core") rememberSearch(null);
+  }, [view]);
   const [failed, setFailed] = useState(false);
   const [chart, showChart] = useState<Site | null>(null);
   const [trip, startTrip] = useState<Trip | null>(null);
@@ -161,6 +179,8 @@ export default function Station({
   }, []);
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (e.target instanceof HTMLInputElement && e.target.type === "search")
+        return;
       if (
         e.code === "KeyM" &&
         !world &&
@@ -206,9 +226,11 @@ export default function Station({
           e.isComposing
         )
           return;
-        const primary = document.querySelector<HTMLElement>(
-          ".st-actions .st-main, .st-dock a.st-main",
-        );
+        const primary =
+          document.querySelector<HTMLElement>(".rack-list a:focus") ??
+          document.querySelector<HTMLElement>(
+            ".st-actions .st-main, .st-dock a.st-main",
+          );
         if (primary) {
           e.preventDefault();
           primary.click();
@@ -376,7 +398,13 @@ export default function Station({
                   </>
                 )}
                 {core && !failed && articles.length > 0 && (
-                  <button className="st-main" onClick={() => open("machine")}>
+                  <button
+                    className="st-main"
+                    onClick={() => {
+                      rememberSearch(null);
+                      open("machine");
+                    }}
+                  >
                     Mở kho 3D ↗
                   </button>
                 )}
@@ -408,29 +436,17 @@ export default function Station({
               </div>
             </div>
             {core && (
-              <div className="st-articles">
-                {articles.map((a, i) => (
-                  <a
-                    key={a.slug}
-                    href={"/blog/" + a.slug}
-                    onClick={(e) => {
-                      if (
-                        !failed &&
-                        !e.ctrlKey &&
-                        !e.metaKey &&
-                        !matchMedia("(prefers-reduced-motion: reduce)").matches
-                      ) {
-                        e.preventDefault();
-                        setSelected(i);
-                        open("machine");
-                      }
-                    }}
-                  >
-                    <span>{String(i + 1).padStart(2, "0")}</span>
-                    {a.title}
-                  </a>
-                ))}
-              </div>
+              <RackList
+                articles={articles}
+                failed={failed}
+                previousQuery={rackSearch}
+                selected={selected}
+                extract={(i, query) => {
+                  rememberSearch(query);
+                  setSelected(i);
+                  open("machine");
+                }}
+              />
             )}
           </div>
           <nav className="st-strip" aria-label="Chuyển khu vực">

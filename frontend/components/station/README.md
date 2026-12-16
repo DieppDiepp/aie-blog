@@ -32,13 +32,21 @@ Sau khi sửa điều khiển, chạy npm run test:walk và npm run test:browser
 - Station chuyển lựa chọn dẫn đường hoặc dịch chuyển sang World khi vào #walk. Cả Atlas và World dùng restorePose để đọc aie.pose, kiểm tra dữ liệu và đưa vị trí về mặt sàn hợp lệ.
 - Danh mục mở hộp thoại tìm bài, bỏ qua chữ hoa và dấu tiếng Việt. Số thứ tự bài giữ nguyên khi lọc. Esc trả tiêu điểm về nút mở. Bài mới nhất liên kết trực tiếp đến trình đọc.
 
+## Bài cộng tác trong kho
+
+Station nạp chỉ mục công khai một lần sau khi trang mở. Giữ nguyên số ô MDX rồi nối tối đa 100 bài đã đăng theo thứ tự từ cũ đến mới trong nhóm này. Số ô cộng tác chỉ có ý nghĩa trong phiên. Lưu khóa community:<id> trên thiết bị và dùng /community/[id] để mở lại. Khi chỉ mục tới chậm, World chuyển danh sách qua ref để cảnh đang chạy nhận dữ liệu mà vẫn giữ camera, khóa chuột và tiến độ trích xuất. Nếu API lỗi, các bài MDX vẫn dùng được. Có thể thử lại từ /blog.
+
+RackList và LibraryDrawer dùng chung catalog để tìm theo tiêu đề không dấu hoặc @tên_tác_giả. Kết quả giữ số ô gốc. Trong ô tìm ở Lõi tri thức, Enter chọn kết quả đầu tiên, ↓ chuyển tiêu điểm xuống danh sách, Esc xóa từ khóa rồi rời ô. Khi trở về từ máy, kho đặt tiêu điểm vào bài vừa chọn và giữ bộ lọc nếu bài đó vẫn khớp. Khi trình duyệt yêu cầu giảm chuyển động hoặc thiếu WebGL, liên kết mở thẳng bài.
+
 ## Đọc và lưu bài
 
 Trang /blog/[slug] giữ MDX tĩnh, ID đề mục và metadata gốc. Mã thẻ dùng cùng thứ tự với kho 3D. Docker dùng khung ảnh book.webp, bốn bài còn lại dùng ReaderPlate dựng SVG tại lúc build. Giữ ảnh bìa gốc trong metadata và sơ đồ trong nội dung. Bài mới ngoài danh sách spines sẽ dùng ảnh từ frontmatter. Phần đọc không cần tải Three.js.
 
 Toc dùng chung một danh sách trên máy tính và điện thoại. Trên màn hình hẹp, nút Mục lục mở danh sách và Esc đóng. Thanh tiến độ đo khoảng cuộn của nội dung, cập nhật theo thay đổi chiều cao khi ảnh tải xong. Số đề mục lấy theo tiêu đề, kể cả mục 0 của bài DNS.
 
-Dấu trang của các bài MDX công khai lưu danh sách slug tại aie.library.saved.v1 trong localStorage, độc lập với tài khoản Studio. Bộ lọc Đã lưu nằm trong /blog. Tab khác nhận thay đổi qua sự kiện storage. Khi lưu bị chặn, trình đọc báo lỗi và vẫn cho phép đọc.
+Trang /community/[id] đọc từng bài qua API, chỉ hiển thị trạng thái published. PressPlate là hình minh họa SVG riêng cho bài cộng tác. PressOutline lấy đề mục từ Markdown đã hiển thị. Mục lục, tiến độ và thao tác sao chép mã dùng chung với bài MDX.
+
+Dấu trang lưu slug MDX và khóa bài cộng tác tại aie.library.saved.v1 trong localStorage, độc lập với tài khoản Studio. Bộ lọc Đã lưu nằm trong /blog. Tab khác nhận thay đổi qua sự kiện storage. Khi lưu bị chặn, trình đọc báo lỗi và vẫn cho phép đọc.
 
 ## Phòng tác giả
 

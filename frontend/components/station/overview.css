@@ -632,3 +632,23 @@
 .ov-intro .st-main:not([aria-keyshortcuts]) kbd {
   visibility: hidden;
 }
+
+.ov-latest strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.ov-latest small span {
+  min-width: 0;
+  max-width: 55%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (max-width: 700px), (max-height: 650px) {
+  .ov-latest strong {
+    -webkit-line-clamp: 2;
+  }
+}

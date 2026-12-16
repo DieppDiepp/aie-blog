@@ -55,7 +55,22 @@ def test_editorial_workflow():
     assert a.get(url).json()["author"] == "writer"
     assert a.post(base+"stories", json=data).status_code == 403
     assert b.post(base+"stories", json=dict(title="Direct", body="Text", action="publish")).status_code == 200
-    assert len(a.get(base+"public").json()) == 2
+    public = a.get(base+"public").json()
+    assert len(public) == 2
+    assert public[0]["title"] == "Direct"
+    assert all(set(row) == {"id", "title", "author", "status", "updated", "minutes"} for row in public)
+    assert all(row["status"] == "published" and row["minutes"] == 1 for row in public)
+    # An author's changes must propagate to both the index and direct URL.
+    item = public[0]
+    detail = base+"public/"+str(item["id"])
+    edit = dict(id=item["id"], updated=item["updated"], title="Chi tiết",
+                body="Kiến thức " * 300, action="publish")
+    edited = b.post(base+"stories", json=edit).json()
+    assert b.get(detail).json()["minutes"] == 3
+    assert b.get(base+"public").json()[0]["minutes"] == 3
+    assert b.post(base+"stories", json=dict(edit, updated=edited["updated"], action="save")).status_code == 200
+    assert b.get(detail).status_code == 404
+    assert [s["id"] for s in b.get(base+"public").json()] == [data["id"]]
     a.post(base+"logout")
     assert a.get(base+"me").status_code == 401
     assert a.post(base+"account/login", json=dict(username="writer", password=password)).status_code == 200

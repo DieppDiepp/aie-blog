@@ -1,9 +1,9 @@
 "use client";
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
-import PublicShelf from "./PublicShelf";
+import PublicShelf, { usePublicShelf } from "./PublicShelf";
 
-// Only public post slugs are stored. The server and the hydration pass render
+// Only public post keys are stored. The server and the hydration pass render
 // the full library, even when local storage is blocked or corrupt.
 const KEY = "aie.library.saved.v1";
 const EVENT = "aie:bookmarks";
@@ -102,6 +102,13 @@ type Row = {
 export function LibraryShelf({ posts }: { posts: Row[] }) {
   const [only, setOnly] = useState(false);
   const { slugs: saved, ready } = useSaved();
+  const feed = usePublicShelf();
+  const savedPublic = feed.items.filter((item) =>
+    saved.includes(item.slug),
+  ).length;
+  const waiting =
+    feed.status !== "ready" &&
+    saved.some((key) => key.startsWith("community:"));
   const collection = posts.filter((p) => saved.includes(p.slug));
   return (
     <>
@@ -123,10 +130,10 @@ export function LibraryShelf({ posts }: { posts: Row[] }) {
           aria-pressed={only}
           onClick={() => setOnly(true)}
         >
-          <Ribbon filled={only} /> Đã lưu ({collection.length})
+          <Ribbon filled={only} /> Đã lưu ({collection.length + savedPublic})
         </button>
       </div>
-      {only && !collection.length && (
+      {only && !collection.length && !savedPublic && !waiting && (
         <p className="shelf-empty">
           Chưa có bài đã lưu. Bấm biểu tượng dấu trang khi đọc để lưu bài trên
           thiết bị này.
@@ -144,7 +151,7 @@ export function LibraryShelf({ posts }: { posts: Row[] }) {
           </time>
         </Link>
       ))}
-      {!only && <PublicShelf />}
+      <PublicShelf feed={feed} savedOnly={only} saved={saved} />
     </>
   );
 }

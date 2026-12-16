@@ -19,6 +19,8 @@ module.exports = async function overview(t, browser, base) {
       return original.call(this, name, ...rest);
     };
   });
+  // Keep this check dedicated to the static archive, independent of real submissions.
+  await p.route("**/api/studio/public", (r) => r.fulfill({ json: [] }));
   await p.goto(base, { waitUntil: "domcontentloaded" });
   await p.locator(".ov-intro").waitFor();
   await p.evaluate(() => document.fonts.ready);

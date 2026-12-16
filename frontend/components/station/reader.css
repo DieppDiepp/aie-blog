@@ -637,3 +637,42 @@ body:has(.reading-page) {
     max-width: none;
   }
 }
+
+.public-shelf {
+  margin-block: clamp(36px, 5vw, 80px);
+}
+.public-shelf-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 20px;
+  gap: 10px;
+}
+.public-shelf-head h2 {
+  font-size: clamp(24px, 3vw, 44px);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+.public-shelf-head a,
+.public-shelf button {
+  font-weight: 600;
+  color: var(--accent-deep);
+  text-decoration: underline;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.public-shelf .shelf :is(small, div, p) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.public-shelf .shelf small {
+  font-size: 13px;
+}
+.public-shelf .shelf p {
+  font-family: var(--font-geist-mono);
+  font-size: 14px;
+  color: var(--accent-deep);
+}
+.public-shelf [role="status"] {
+  color: var(--muted);
+}
