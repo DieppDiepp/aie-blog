@@ -1,3 +1,4 @@
+import { Lens } from "./lens";
 import { addSky } from "./plaza-sky";
 import { dashEffects } from "./dash-fx";
 import { guide } from "./wayfinding";
@@ -338,7 +339,7 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
   const walker = new Walker(pose);
   const dashTrail = dashEffects(scene);
   const showPath = guide(scene);
-  const update = visitor(scene);
+  const update = visitor(scene, sun.position);
   const target = new T.Vector3();
   const offset = new T.Vector3();
   const marker = part(
@@ -350,8 +351,9 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
     0,
   );
   marker.rotation.x = -Math.PI / 2;
-  let distance = 6;
-  const startingPitch = 0.115;
+  let distance = Infinity;
+  const lens = new Lens();
+  const startingPitch = 0.074;
   let pitch = startingPitch,
     desiredPitch = pitch,
     desiredYaw = pose.yaw;
@@ -366,10 +368,11 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
   function rotate(dx: number, dy: number) {
     following = false;
     desiredYaw -= dx * 0.0035;
-    desiredPitch = T.MathUtils.clamp(desiredPitch + dy * 0.0035, 0.04, 1.18);
+    desiredPitch = T.MathUtils.clamp(desiredPitch + dy * 0.0035, -0.13, 1.18);
   }
   function moving() {
     return !!(
+      lens.moving ||
       walker.goal ||
       walker.keys.size ||
       walker.stick.x ||
@@ -408,24 +411,26 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
     marker.visible = !!walker.goal;
     const endpoint = walker.waypoints.at(-1);
     if (endpoint) marker.position.set(endpoint.x, -0.04, endpoint.z);
-    target.set(x, 1.66, z);
+    lens.step(dt, reduce);
+    const reach = (camera.aspect < 1 ? 7.55 : 6.95) / lens.value;
+    // Retain the boots in frame at the closest setting. Keep the camera
+    // above the deck even when looking up on a wide lens.
+    const focus = Math.min(1.66, 0.308 * reach);
+    target.set(x, focus, z);
     const ux = Math.sin(yaw),
       uz = Math.cos(yaw);
     // Intersect the camera boom with inflated collider bounds. Shorten it
     // immediately on entry, ease back out once the obstruction clears.
-    const limit = boomLimit(
-      walker.pose,
-      ux,
-      uz,
-      (camera.aspect < 1 ? 7.25 : 6.4) * Math.cos(pitch),
-    );
-    distance = Math.min(
-      limit,
-      distance + (limit - distance) * (1 - Math.exp(-dt * 6)),
-    );
+    const limit = boomLimit(walker.pose, ux, uz, reach * Math.cos(pitch));
+    distance =
+      !Number.isFinite(distance) || reduce || limit <= distance
+        ? limit
+        : distance + (limit - distance) * (1 - Math.exp(-dt * 8));
+    const lift = Math.max(0, 3.95 - distance);
     offset.set(
       ux * distance,
-      Math.sin(pitch) * 6.4 + Math.max(0, 3.4 - distance) * 0.79,
+      Math.max(0.42 - focus, Math.sin(pitch) * Math.min(reach, 7.2)) +
+        lift * 0.84,
       uz * distance,
     );
     camera.position.copy(target).add(offset);
@@ -446,10 +451,21 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
     desiredYaw = pose.yaw;
     pitch = desiredPitch = startingPitch;
     boost = 0;
-    distance = 6;
+    distance = Infinity;
   }
   function reset() {
+    lens.reset();
     arrive(spawn);
   }
-  return { walker, rotate, steer, render, reset, arrive, followRoute, moving };
+  return {
+    walker,
+    lens,
+    rotate,
+    steer,
+    render,
+    reset,
+    arrive,
+    followRoute,
+    moving,
+  };
 }

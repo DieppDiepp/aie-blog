@@ -10,17 +10,22 @@ module.exports = async function checkMachine(t, browser, base) {
     window.draws = 0;
     window.instances = 0;
     const proto = WebGL2RenderingContext.prototype;
-    const many = proto.drawArraysInstanced;
-    proto.drawArraysInstanced = function (...args) {
-      if (this.canvas.closest(".st-world"))
-        window.instances = Math.max(window.instances, args[3]);
-      return many.apply(this, args);
-    };
-    const draw = proto.drawArrays;
-    proto.drawArrays = function (...args) {
-      if (this.canvas.closest(".st-world")) window.draws++;
-      return draw.apply(this, args);
-    };
+    for (const method of [
+      "drawArrays",
+      "drawElements",
+      "drawArraysInstanced",
+      "drawElementsInstanced",
+    ]) {
+      const draw = proto[method];
+      proto[method] = function (...args) {
+        if (this.canvas.closest(".st-world")) {
+          window.draws++;
+          if (method.endsWith("Instanced"))
+            window.instances = Math.max(window.instances, args.at(-1));
+        }
+        return draw.apply(this, args);
+      };
+    }
   });
   const take = async (name) => {
     if (process.env.STATION_SCREENSHOTS)

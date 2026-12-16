@@ -24,3 +24,53 @@ export class Cadence {
     return Math.max(0, Math.min(0.1, dt / 1000));
   }
 }
+
+// Change resolution only on sustained *active* frames. A static 24 Hz plaza,
+// a tab switch or a single shader compile is not a measure of GPU load.
+export class RenderBudget {
+  private level = 0;
+  private pressure = 0;
+  private spare = 0;
+  private recovery = 2800;
+  private sinceUpgrade = Infinity;
+
+  ratio(
+    width: number,
+    height: number,
+    device: number,
+    cap: number,
+    pixels: number,
+  ) {
+    const native = Math.min(
+      device,
+      cap,
+      Math.sqrt(pixels / Math.max(1, width * height)),
+    );
+    const floor = Math.min(0.7, native * 0.74);
+    return native - ((native - floor) * this.level) / 3;
+  }
+
+  sample(elapsed: number, active: boolean) {
+    if (!active || elapsed <= 0 || elapsed > 160) {
+      this.pressure = this.spare = 0;
+      return false;
+    }
+    // Use wall time, so a device running at 20 Hz can react as quickly as
+    // one running at 40 Hz. Limit the contribution of a single hitch.
+    const time = Math.min(elapsed, 50);
+    this.sinceUpgrade += time;
+    this.pressure = Math.max(0, this.pressure + (elapsed > 23 ? time : -time));
+    this.spare = Math.max(0, this.spare + (elapsed < 19 ? time : -time * 3));
+    if (this.level < 3 && this.pressure >= 600) {
+      if (this.sinceUpgrade < 1800)
+        this.recovery = Math.min(16000, this.recovery * 2);
+      this.sinceUpgrade = Infinity;
+      this.level++;
+    } else if (this.level > 0 && this.spare >= this.recovery) {
+      this.level--;
+      this.sinceUpgrade = 0;
+    } else return false;
+    this.pressure = this.spare = 0;
+    return true;
+  }
+}

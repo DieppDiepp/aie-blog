@@ -426,20 +426,6 @@
   .st-stick {
     display: grid;
   }
-  .st-walking {
-    align-items: end;
-    flex-direction: column;
-    text-align: right;
-  }
-  .st-walking h2 {
-    display: none;
-  }
-  .st-walking p {
-    max-width: 175px;
-  }
-  .st-walking .st-back {
-    margin-bottom: 7px;
-  }
   .st-marker {
     font-size: 12px;
   }
@@ -524,17 +510,6 @@
   .st-hud {
     flex-direction: row;
     align-items: end;
-  }
-  .st-walking {
-    justify-content: end;
-    align-items: end;
-    flex-direction: column;
-  }
-  .st-walking p {
-    display: none;
-  }
-  .st-walking h2 {
-    display: none;
   }
   .st-hud h2 {
     font-size: 17px;
@@ -635,25 +610,6 @@
   overflow: hidden;
   touch-action: manipulation;
 }
-.st-dash:disabled::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: #0c1e2c77;
-  transform-origin: right;
-  animation: st-recover 650ms linear forwards;
-}
-.st-dash:disabled {
-  opacity: 0.85;
-}
-.st-touch-hint {
-  display: none;
-}
-@keyframes st-recover {
-  to {
-    transform: scaleX(0);
-  }
-}
 @media (prefers-reduced-motion: no-preference) {
   .st-interact {
     animation: st-prompt 0.16s ease-out;
@@ -667,12 +623,8 @@
 }
 @media (pointer: coarse) {
   .st-interact small,
-  .st-interact kbd,
-  .st-key-hint {
+  .st-interact kbd {
     display: none;
-  }
-  .st-touch-hint {
-    display: inline;
   }
 }
 @media (max-width: 850px) {
@@ -682,9 +634,6 @@
     width: min(242px, 42vw);
   }
   .st-interact small {
-    display: none;
-  }
-  .st-walking .st-dock .st-autowalk {
     display: none;
   }
 }
@@ -700,10 +649,6 @@
     gap: 6px;
     padding: 9px;
     min-height: 43px;
-  }
-  .st-walking .st-dock .st-dash {
-    padding: 11px 16px;
-    font-size: 14px;
   }
 }
 @media (max-height: 660px) and (min-width: 571px) {
@@ -727,12 +672,6 @@
 @media (max-height: 500px) {
   .st-interact {
     top: 40%;
-  }
-  .st-walking {
-    gap: 3px;
-  }
-  .st-walking .st-dock .st-dash {
-    padding: 8px 14px;
   }
 }
 

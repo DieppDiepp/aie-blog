@@ -1,0 +1,88 @@
+// The lens is a multiplier on the desired boom, never on its collision limit.
+// A wall can force the camera closer without changing the user's preference.
+export const minZoom = 0.74;
+export const maxZoom = 1.46;
+const constrain = (z: number) => Math.min(maxZoom, Math.max(minZoom, z));
+
+export class Lens {
+  zoom = 1;
+  value = 1;
+  change(factor: number) {
+    if (Number.isFinite(factor) && factor > 0)
+      this.zoom = constrain(this.zoom * factor);
+  }
+  get moving() {
+    return this.value !== this.zoom;
+  }
+  step(dt: number, reduced: boolean) {
+    this.value += (this.zoom - this.value) * (1 - Math.exp(-18 * dt));
+    if (reduced || Math.abs(this.value - this.zoom) < 0.0005)
+      this.value = this.zoom;
+  }
+  reset() {
+    this.value = this.zoom = 1;
+  }
+}
+
+export function wheelFactor(delta: number, unit: number) {
+  const pixels = delta * (unit === 1 ? 32 : unit === 2 ? 280 : 1);
+  return Math.exp(-Math.max(-280, Math.min(280, pixels)) * 0.00135);
+}
+
+type Contact = { x: number; y: number };
+// A two-finger gesture stays in pinch mode until BOTH fingers have left.
+// Otherwise releasing one finger can fling the camera or start a walk.
+export class OrbitGesture {
+  private points = new Map<number, Contact>();
+  private startX = 0;
+  private startY = 0;
+  private pinching = false;
+  private dragged = false;
+  constructor(
+    private rotate: (dx: number, dy: number) => void,
+    private zoom: (factor: number) => void,
+    private tap: (x: number, y: number) => void,
+  ) {}
+  begin(id: number, x: number, y: number) {
+    if (!this.points.size) {
+      this.startX = x;
+      this.startY = y;
+      this.pinching = this.dragged = false;
+    } else this.pinching = true;
+    this.points.set(id, { x, y });
+  }
+  move(id: number, x: number, y: number) {
+    const old = this.points.get(id);
+    if (!old) return;
+    if (this.pinching) {
+      if (this.points.size === 2) {
+        for (const other of this.points.values()) {
+          if (old === other) continue;
+          const before = Math.hypot(old.x - other.x, old.y - other.y);
+          const after = Math.hypot(x - other.x, y - other.y);
+          if (Math.min(before, after) > 12) this.zoom(after / before);
+        }
+      }
+    } else {
+      if (!this.dragged && Math.hypot(x - this.startX, y - this.startY) < 6)
+        return;
+      this.dragged = true;
+      this.rotate(x - old.x, y - old.y);
+    }
+    old.x = x;
+    old.y = y;
+  }
+  end(id: number, x: number, y: number) {
+    if (!this.points.delete(id)) return;
+    if (
+      !this.pinching &&
+      !this.dragged &&
+      Math.hypot(x - this.startX, y - this.startY) < 6
+    )
+      this.tap(this.startX, this.startY);
+  }
+  cancel(id?: number) {
+    if (id === undefined) this.points.clear();
+    else this.points.delete(id);
+  }
+}

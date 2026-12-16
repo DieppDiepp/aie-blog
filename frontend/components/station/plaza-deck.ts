@@ -1,4 +1,5 @@
 import * as T from "three";
+import { deckLight } from "./deck-light";
 import { part } from "./parts";
 import { zones } from "./zones";
 
@@ -141,6 +142,7 @@ export function deck(parent: T.Group) {
       );
       c.fill();
     }
+    deckLight(c, rand);
   });
   const material = new T.MeshStandardMaterial({
     map,

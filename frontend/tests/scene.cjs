@@ -1,0 +1,159 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const T = require("three");
+const { bake, part, group, lit } = require("./.compiled/parts.js");
+const {
+  Lens,
+  wheelFactor,
+  OrbitGesture,
+  maxZoom,
+  minZoom,
+} = require("./.compiled/lens.js");
+
+test("rigid batches preserve winding, normals, UVs and transforms with shared and flat triangles", () => {
+  const scene = new T.Scene();
+  const root = group(scene, 9, 3, -1);
+  root.rotation.y = 0.7;
+  const paint = lit(0xff11cc);
+  const box = new T.BoxGeometry(1, 2, 3);
+  const a = part(root, box, paint, -2, 3, 1);
+  const b = part(root, box.toNonIndexed(), paint, 6, 0, 0);
+  const c = part(root, box, paint, 0, 0, 8);
+  a.rotation.x = 0.3;
+  b.scale.set(1, 2, 4);
+  const expected = [a, b, c].map((mesh) => {
+    mesh.updateMatrix();
+    const geo = mesh.geometry;
+    return (geo.index ? geo.toNonIndexed() : geo.clone()).applyMatrix4(
+      mesh.matrix,
+    );
+  });
+  bake(root);
+  assert.equal(root.children.length, 1);
+  const geometry = root.children[0].geometry;
+  assert.equal(geometry.index.count, 108);
+  assert.equal(geometry.attributes.position.count, 84);
+  assert.ok(geometry.index.array instanceof Uint16Array);
+  const expanded = geometry.toNonIndexed();
+  for (const key of ["position", "normal", "uv"]) {
+    const values = expected.flatMap((g) => Array.from(g.attributes[key].array));
+    const out = expanded.attributes[key].array;
+    assert.equal(out.length, values.length);
+    assert.ok(out.every((v, i) => Math.abs(v - values[i]) < 1e-5));
+  }
+});
+
+test("large batches do not wrap indices or mutate source vertices", () => {
+  const root = new T.Group();
+  const paint = lit(0xffffff);
+  const plane = new T.PlaneGeometry(1, 1, 200, 200);
+  part(root, plane, paint, 1, 0, 0);
+  part(root, plane, paint, -2, 0, 0);
+  bake(root);
+  const g = root.children[0].geometry;
+  assert.ok(g.index.array instanceof Uint32Array);
+  assert.equal(
+    g.index.getX(plane.index.count),
+    plane.attributes.position.count,
+  );
+  assert.equal(plane.attributes.position.getX(0), -0.5);
+  assert.equal(g.attributes.position.getX(0), 0.5);
+  assert.equal(
+    g.attributes.position.getX(plane.attributes.position.count),
+    -2.5,
+  );
+});
+
+test("camera zoom is bounded and independent of display rate and wheel units", () => {
+  assert.equal(wheelFactor(32, 0), wheelFactor(1, 1));
+  assert.ok(wheelFactor(-1, 2) > 1);
+  const values = [];
+  for (const hz of [30, 60, 120]) {
+    const lens = new Lens();
+    lens.change(4);
+    assert.equal(lens.zoom, maxZoom);
+    for (let i = 0; i < hz / 6; i++) lens.step(1 / hz, false);
+    values.push(lens.value);
+    assert.ok(lens.moving);
+    for (let i = 0; i < hz; i++) lens.step(1 / hz, false);
+    assert.equal(lens.moving, false);
+    lens.change(0.1);
+    lens.change(NaN);
+    lens.change(Infinity);
+    lens.change(-1);
+    lens.step(0, true);
+    assert.equal(lens.value, minZoom);
+    lens.reset();
+    assert.equal(lens.value, 1);
+    assert.equal(lens.zoom, 1);
+  }
+  assert.ok(Math.max(...values) - Math.min(...values) < 1e-8);
+});
+
+test("pinch, cancel and drag back to origin never create a tap or residual turn", () => {
+  const events = [];
+  const gesture = new OrbitGesture(
+    (x, y) => events.push(["rotate", x, y]),
+    (f) => events.push(["zoom", f]),
+    (x, y) => events.push(["tap", x, y]),
+  );
+  gesture.begin(1, 0, 50);
+  gesture.begin(2, 80, 50);
+  gesture.move(2, 120, 50);
+  gesture.cancel(2);
+  gesture.move(1, 30, 30);
+  gesture.end(1, 0, 50);
+  gesture.begin(3, 60, 50);
+  gesture.move(3, 80, 50);
+  gesture.move(3, 60, 50);
+  gesture.end(3, 60, 50);
+  gesture.begin(4, 30, 40);
+  gesture.cancel();
+  gesture.end(4, 30, 40);
+  gesture.begin(5, 12, 12);
+  gesture.move(5, 14, 11);
+  gesture.end(5, 13, 12);
+  assert.deepEqual(events, [
+    ["zoom", 1.5],
+    ["rotate", 20, 0],
+    ["rotate", -20, 0],
+    ["tap", 12, 12],
+  ]);
+});
+
+const { RenderBudget } = require("./.compiled/cadence.js");
+test("adaptive resolution ignores idle frames, backs off under load and recovers without overshooting the pixel budget", () => {
+  const budget = new RenderBudget();
+  const ratio = () => budget.ratio(1440, 900, 2, 1.25, 2000000);
+  const ceiling = ratio();
+  for (let i = 0; i < 240; i++) assert.equal(budget.sample(42, false), false);
+  assert.equal(budget.sample(420, true), false);
+  assert.equal(budget.sample(110, true), false);
+  assert.equal(ratio(), ceiling);
+  let changes = 0;
+  for (let i = 0; i < 80; i++) if (budget.sample(33, true)) changes++;
+  assert.equal(changes, 3);
+  assert.ok(Math.abs(ratio() - 0.7) < 1e-6);
+  const low4K = budget.ratio(3840, 2160, 1, 1.25, 2000000);
+  assert.ok(low4K < Math.sqrt(2000000 / (3840 * 2160)));
+  for (let i = 0; i < 120; i++) assert.equal(budget.sample(16, true), false);
+  for (let i = 0; i < 400; i++) assert.equal(budget.sample(16, false), false);
+  assert.ok(Math.abs(ratio() - 0.7) < 1e-6);
+  for (let i = 0; i < 600; i++) budget.sample(16, true);
+  assert.equal(ratio(), ceiling);
+  assert.ok(
+    budget.ratio(3840, 2160, 2, 1.25, 2000000) ** 2 * 3840 * 2160 <= 2000000.01,
+  );
+});
+test("a failed quality upgrade waits longer before trying again", () => {
+  const budget = new RenderBudget();
+  const run = (frames, ms) =>
+    Array.from({ length: frames }, () => budget.sample(ms, true)).filter(
+      Boolean,
+    ).length;
+  assert.equal(run(20, 32), 1);
+  assert.equal(run(180, 16), 1);
+  assert.equal(run(20, 32), 1);
+  assert.equal(run(180, 16), 0);
+  assert.equal(run(180, 16), 1);
+});

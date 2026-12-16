@@ -1,3 +1,4 @@
+import { OrbitGesture, wheelFactor } from "./lens";
 import { bindLook, type Look } from "./look";
 import * as T from "three";
 import type { plaza } from "./plaza";
@@ -10,6 +11,7 @@ export function bindInput(
   city: ReturnType<typeof plaza> | null,
   camera: T.PerspectiveCamera,
   actions: {
+    zoom: (factor: number) => void;
     onFailure: () => void;
     visit: () => void;
     atlas: () => void;
@@ -19,15 +21,12 @@ export function bindInput(
     flip: (delta: number) => void;
     playback: (replay: boolean) => void;
     rotate: (dx: number) => void;
+    reset: () => void;
     cancel: () => void;
   },
 ) {
   const look = city ? bindLook(el, city.rotate, actions.look) : null;
-  let down = false,
-    px = 0,
-    py = 0,
-    lastX = 0,
-    lastY = 0;
+  let stickPointer: number | null = null;
   const projector = new T.Vector3(),
     ray = new T.Raycaster(),
     floor = new T.Plane(new T.Vector3(0, 1, 0), 0);
@@ -36,7 +35,7 @@ export function bindInput(
     return e.key.toLowerCase();
   }
   function press(e: KeyboardEvent) {
-    if (e.defaultPrevented) return;
+    if (e.defaultPrevented || e.isComposing) return;
     if (
       e.ctrlKey ||
       e.metaKey ||
@@ -56,6 +55,10 @@ export function bindInput(
     if (key.startsWith("arrow")) e.preventDefault();
     if (e.repeat) return;
     if (city) {
+      if (key === "+" || key === "=" || key === "-") {
+        e.preventDefault();
+        actions.zoom(key === "-" ? 1 / 1.15 : 1.15);
+      }
       if (key === "f") actions.visit();
       if (key === "m") {
         e.preventDefault();
@@ -65,8 +68,7 @@ export function bindInput(
       if (key === "x" && city.walker.goal) actions.cancel();
       if (key === "c") look?.toggle();
       if (key === "r") {
-        city.reset();
-        actions.cancel();
+        actions.reset();
       }
       if (
         [
@@ -96,13 +98,20 @@ export function bindInput(
   let lastScroll = -Infinity;
   function wheel(e: WheelEvent) {
     if (
-      !city?.walker.active ||
+      !city ||
+      e.metaKey ||
+      e.altKey ||
+      look?.pointing ||
       e.ctrlKey ||
       !e.deltaY ||
       document.querySelector(".st-overlay,.st-atlas")
     )
       return;
     e.preventDefault();
+    if (!city.walker.active) {
+      actions.zoom(wheelFactor(e.deltaY, e.deltaMode));
+      return;
+    }
     if (e.timeStamp - lastScroll > 140) actions.cycle();
     lastScroll = e.timeStamp;
   }
@@ -127,29 +136,13 @@ export function bindInput(
   function menu(e: MouseEvent) {
     if (!e.altKey && !look?.pointing) e.preventDefault();
   }
-  const blur = () => {
-    look?.pause();
-    city?.walker.stop();
-    center();
-    down = false;
-  };
-  function pointer(e: PointerEvent) {
-    if (city && e.pointerType === "mouse") return;
-    if (city) e.preventDefault(); // suppress touch-generated mouse dashes
-    el.setPointerCapture(e.pointerId);
-    down = true;
-    lastX = px = e.clientX;
-    lastY = py = e.clientY;
-  }
-  function drag(e: PointerEvent) {
-    if (!down) return;
-    if (city) city.rotate(e.clientX - lastX, e.clientY - lastY);
-    else actions.rotate(e.clientX - lastX);
-    lastX = e.clientX;
-    lastY = e.clientY;
-  }
-  function up(e: PointerEvent) {
-    if (down && city && Math.hypot(e.clientX - px, e.clientY - py) < 7) {
+  const gesture = new OrbitGesture(
+    (dx, dy) => (city ? city.rotate(dx, dy) : actions.rotate(dx)),
+    (factor) => {
+      if (city) actions.zoom(factor);
+    },
+    (px, py) => {
+      if (!city) return;
       const box = el.getBoundingClientRect();
       ray.setFromCamera(
         new T.Vector2(
@@ -162,14 +155,37 @@ export function bindInput(
         actions.cancel();
         city.steer(projector.x, projector.z);
       }
-    }
-    down = false;
+    },
+  );
+  const blur = () => {
+    look?.pause();
+    city?.walker.stop();
+    center();
+    gesture.cancel();
+  };
+  function pointer(e: PointerEvent) {
+    if (city && e.pointerType === "mouse") return;
+    if (city) e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    gesture.begin(e.pointerId, e.clientX, e.clientY);
   }
-
+  function drag(e: PointerEvent) {
+    gesture.move(e.pointerId, e.clientX, e.clientY);
+  }
+  function up(e: PointerEvent) {
+    gesture.end(e.pointerId, e.clientX, e.clientY);
+  }
+  function lost(e: PointerEvent) {
+    gesture.cancel(e.pointerId);
+  }
   function stick(e: PointerEvent) {
     if (!pad || !city) return;
-    if (e.type === "pointerdown") pad.setPointerCapture(e.pointerId);
-    if (!pad.hasPointerCapture(e.pointerId)) return;
+    if (e.type === "pointerdown" && stickPointer === null) {
+      pad.setPointerCapture(e.pointerId);
+      stickPointer = e.pointerId;
+    }
+    if (stickPointer !== e.pointerId || !pad.hasPointerCapture(e.pointerId))
+      return;
     const rect = pad.getBoundingClientRect();
     const x = e.clientX - rect.left - rect.width / 2,
       z = e.clientY - rect.top - rect.height / 2;
@@ -178,7 +194,9 @@ export function bindInput(
     pad.style.setProperty("--dx", (x / norm) * 31 + "px");
     pad.style.setProperty("--dz", (z / norm) * 31 + "px");
   }
-  function center() {
+  function center(event?: PointerEvent) {
+    if (event && event.pointerId !== stickPointer) return;
+    stickPointer = null;
     if (city) city.walker.stick = { x: 0, z: 0 };
     pad?.style.removeProperty("--dx");
     pad?.style.removeProperty("--dz");
@@ -198,7 +216,8 @@ export function bindInput(
   el.addEventListener("pointerdown", pointer);
   el.addEventListener("pointermove", drag);
   el.addEventListener("pointerup", up);
-  el.addEventListener("pointercancel", blur);
+  el.addEventListener("pointercancel", lost);
+  el.addEventListener("lostpointercapture", lost);
   el.addEventListener("webglcontextlost", actions.onFailure);
   return {
     pause: blur,
@@ -207,7 +226,7 @@ export function bindInput(
       look?.pause();
       city?.walker.keys.clear();
       center();
-      down = false;
+      gesture.cancel();
       return captured;
     },
     restore() {
@@ -225,7 +244,8 @@ export function bindInput(
       el.removeEventListener("pointerdown", pointer);
       el.removeEventListener("pointermove", drag);
       el.removeEventListener("pointerup", up);
-      el.removeEventListener("pointercancel", blur);
+      el.removeEventListener("pointercancel", lost);
+      el.removeEventListener("lostpointercapture", lost);
       el.removeEventListener("webglcontextlost", actions.onFailure);
       pad?.removeEventListener("pointerdown", stick);
       pad?.removeEventListener("pointermove", stick);

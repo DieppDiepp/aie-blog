@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as T from "three";
+import RadarPlate from "./RadarPlate";
+import WalkControls from "./WalkControls";
+import { symbols } from "./landmarks";
 import Atlas from "./AtlasDialog";
 import { restorePose } from "./position";
 import {
@@ -18,7 +21,7 @@ import { disposeScene } from "./parts";
 import type { StationSound } from "./sound";
 import type { Look } from "./look";
 import { bindInput } from "./input";
-import { Cadence } from "./cadence";
+import { Cadence, RenderBudget } from "./cadence";
 import ArchiveControls, { type ArchiveDisplay } from "./ArchiveControls";
 import { archive } from "./core";
 import { plaza } from "./plaza";
@@ -61,6 +64,7 @@ export default function World({
   const [choice, setChoice] = useState(0);
   const selectedAction = useRef(0);
   const dash = useRef(() => {});
+  const zoomReadout = useRef<HTMLOutputElement>(null);
   const dashKey = useRef<HTMLButtonElement>(null);
   const joystick = useRef<HTMLDivElement>(null);
   const approach = useRef<(room: Room) => void>(() => {});
@@ -116,10 +120,9 @@ export default function World({
     let width = 1,
       height = 1,
       restingDash = true;
-    let ratio = Math.min(devicePixelRatio, cap),
-      last = 0,
-      frame = 0,
-      slow = 0;
+    const budget = new RenderBudget();
+    let last = 0,
+      frame = 0;
     let offset = 0,
       dirty = true,
       current: Room | null = null;
@@ -155,6 +158,7 @@ export default function World({
     };
     reset.current = () => {
       city?.reset();
+      if (zoomReadout.current) zoomReadout.current.hidden = true;
       stopRoute.current();
     };
     dash.current = () => {
@@ -188,18 +192,22 @@ export default function World({
     };
     const machine = walking ? null : archive(scene, camera, sound, articles);
     let lastStep = 0;
+    function resizeBuffer() {
+      const ratio = budget.ratio(
+        width,
+        height,
+        devicePixelRatio,
+        cap,
+        walking ? 2000000 : 2400000,
+      );
+      renderer.setDrawingBufferSize(width, height, ratio);
+    }
     function resize() {
       labelsDirty = true;
       measureRadar();
-      const w = (width = el.clientWidth),
-        h = (height = el.clientHeight);
-      renderer.setPixelRatio(
-        Math.min(
-          ratio,
-          Math.sqrt((walking ? 2000000 : 2400000) / Math.max(1, w * h)),
-        ),
-      );
-      renderer.setSize(w, h, false);
+      const w = (width = Math.max(1, el.clientWidth));
+      const h = (height = Math.max(1, el.clientHeight));
+      resizeBuffer();
       camera.aspect = w / Math.max(1, h);
       camera.updateProjectionMatrix();
       wake();
@@ -220,21 +228,13 @@ export default function World({
       // second or third frame on 90/144 Hz screens.
       const elapsed = last ? now - last : 0;
       last = now;
-      const dt = city
-        ? cadence.tick(now, elapsed, dirty || city.moving(), reduce)
-        : 0;
+      const active = city ? city.moving() : !!machine?.cycle.playing;
+      const dt = city ? cadence.tick(now, elapsed, dirty || active, reduce) : 0;
       if (dt < 0) {
         frame = requestAnimationFrame(draw);
         return;
       }
-      if ((city || machine?.cycle.playing) && elapsed > 0 && elapsed < 180) {
-        slow = Math.max(0, slow + (elapsed > 23 ? 1 : -1));
-        if (slow > 22 && ratio > 0.7) {
-          ratio = Math.max(0.7, ratio - 0.18);
-          slow = 0;
-          resize();
-        }
-      }
+      if (budget.sample(elapsed, active)) resizeBuffer();
       dirty = false;
       if (city) {
         const zone = city.render(dt, now, reduce);
@@ -308,6 +308,10 @@ export default function World({
           radarPath.current.removeAttribute("points");
       }
       // Keep labels clear of the header, radar and route controls.
+      // Keep projected prompts above the avatar, including when the player
+      // looks up at a tower or zooms in. Project the crown once per view.
+      projector.set(x, 2.08, z).project(camera);
+      const aboveHead = Math.round((1 - projector.y) * height * 0.5) - 22;
       const occupied: [number, number][] = [];
       zones.forEach(({ x, z, id }, i) => {
         projector.set(x, id === "core" ? 2.9 : 3.2, z).project(camera);
@@ -317,22 +321,29 @@ export default function World({
         const anchor = Math.round((1 - projector.y) * height * 0.5);
         // The radar changes height when a touch interaction opens. Cache
         // its bounds on resize so moving the camera never forces layout.
-        const underRadar = left > radarLeft - 78;
-        const top = underRadar ? Math.max(anchor, radarBottom + 42) : anchor;
+        const halfWidth = id === "core" ? (width <= 850 ? 42 : 59) : 80;
+        const underRadar = left > radarLeft - halfWidth;
+        const center = Math.abs(left - width * 0.5) < 80 + height * 0.082;
+        const top = center
+          ? Math.min(anchor, aboveHead)
+          : underRadar
+            ? Math.max(anchor, radarBottom + 42)
+            : anchor;
         const hide =
           id === current ||
           projector.z > 1 ||
           projector.z < 0 ||
-          left < 68 ||
-          left > width - 68 ||
+          left < 80 ||
+          left > width - 80 ||
           top < (width < 850 ? 104 : 116) ||
           top > height * 0.74 ||
-          (underRadar && anchor < radarBottom - 38) ||
+          (underRadar &&
+            (anchor < radarBottom - 38 || top < radarBottom + 39)) ||
           (requested &&
             left < width * 0.04 + 300 &&
             top < (height <= 500 ? 150 : 204)) ||
           occupied.some(
-            ([lx, ly]) => Math.abs(left - lx) < 142 && Math.abs(top - ly) < 52,
+            ([lx, ly]) => Math.abs(left - lx) < 156 && Math.abs(top - ly) < 52,
           );
         if (label.hidden !== hide) label.hidden = hide;
         if (hide) return;
@@ -345,8 +356,24 @@ export default function World({
       dirty = true;
       if (!frame && !document.hidden) frame = requestAnimationFrame(draw);
     }
+    let hideZoom = 0;
+    function zoom(factor: number) {
+      if (!city || atlasOpen || paused) return;
+      city.lens.change(factor);
+      const readout = zoomReadout.current;
+      if (readout) {
+        readout.value = Math.round(city.lens.zoom * 100) + "%";
+        readout.hidden = false;
+        window.clearTimeout(hideZoom);
+        hideZoom = window.setTimeout(() => {
+          readout.hidden = true;
+        }, 1000);
+      }
+      wake();
+    }
     const input = bindInput(el, joystick.current, city, camera, {
       onFailure,
+      zoom,
       atlas: () => showMap.current(),
       visit: () => {
         if (current) interact(current, selectedAction.current);
@@ -366,6 +393,7 @@ export default function World({
         offset = T.MathUtils.clamp(offset - dx * 0.006, -1, 1);
         wake();
       },
+      reset: () => reset.current(),
       cancel: () => stopRoute.current(),
     });
     showMap.current = () => {
@@ -456,6 +484,7 @@ export default function World({
       window.removeEventListener("pagehide", preserve);
       panels.disconnect();
       observer.disconnect();
+      window.clearTimeout(hideZoom);
       cancelAnimationFrame(frame);
       document.removeEventListener("visibilitychange", visibility);
       input.dispose();
@@ -491,6 +520,9 @@ export default function World({
               key={z.id}
               onClick={() => approach.current(z.id)}
             >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d={symbols[z.id]} />
+              </svg>
               {rooms[z.id].name}
             </button>
           ))}
@@ -523,69 +555,7 @@ export default function World({
             aria-label="Vị trí trong trạm, mở bản đồ"
             onClick={() => showMap.current()}
           >
-            <svg
-              viewBox="0 0 100 100"
-              width="100"
-              height="100"
-              aria-hidden="true"
-            >
-              <circle
-                cx="50"
-                cy="50"
-                r="48"
-                fill="#356779"
-                stroke="#fff2c1"
-                strokeWidth="2"
-              />
-              <circle
-                cx="50"
-                cy="50"
-                r="43"
-                fill="#ddd5b2"
-                stroke="#78a46a"
-                strokeWidth="5"
-              />
-              <circle
-                cx="50"
-                cy="50"
-                r="22"
-                fill="none"
-                stroke="#9db9ac"
-                strokeWidth="14"
-              />
-              {zones.map((z) => (
-                <line
-                  key={z.id}
-                  x1="50"
-                  y1="50"
-                  x2={50 + 2 * z.x}
-                  y2={50 + 2 * z.z}
-                  stroke="#fbefd4"
-                  strokeWidth="4"
-                />
-              ))}
-              {zones.map((z) => (
-                <circle
-                  key={z.id}
-                  cx={50 + z.x * 2}
-                  cy={50 + z.z * 2}
-                  r={z.radius * 1.66}
-                  fill={z.id === destination ? "#ffc65c" : "#245465"}
-                  stroke="#fffbe3"
-                  strokeWidth="1.4"
-                />
-              ))}
-              <polyline
-                ref={radarPath}
-                fill="none"
-                stroke="#dd5217"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path d="M50 43l6 7-6 7-6-7z" fill="#ffbc4c" />
-              <path d="M50 1l4 9-4-2-4 2z" fill="white" />
-            </svg>
+            <RadarPlate destination={destination} path={radarPath} />
             <span ref={marker} />
           </button>
           <button className="st-reset" onClick={() => reset.current()}>
@@ -634,64 +604,35 @@ export default function World({
           ))}
         </section>
       )}
-      <div className={"st-hud" + (walking ? " st-walking" : " st-extraction")}>
-        <div>
-          <button
-            className="st-back"
-            onClick={() => onVisit(walking ? "home" : "core")}
-          >
-            ← {walking ? "Toàn cảnh" : "Danh sách bài"}
-          </button>
-          <div aria-live="polite">
-            <h2>{walking ? "Khám phá trạm" : entry?.title}</h2>
-            <p>
-              {walking ? (
-                <>
-                  <span className="st-key-hint">
-                    {look === "free"
-                      ? "WASD để chạy · C để xoay theo chuột"
-                      : look === "locked"
-                        ? "Di chuột để xoay · Giữ Alt để trỏ"
-                        : "Xoay trong cửa sổ · Giữ Alt để trỏ"}{" "}
-                    · Shift tăng tốc
-                  </span>
-                  <span className="st-touch-hint">
-                    Kéo để xoay · Chạm để đi
-                  </span>
-                </>
-              ) : (
-                <>
-                  <b>
-                    {String(index + 1).padStart(2, "0")} /{" "}
-                    {String(articles.length).padStart(2, "0")}
-                  </b>{" "}
-                  · {entry?.minutes} phút đọc · Kéo để xoay
-                </>
-              )}
-            </p>
+      {walking ? (
+        <WalkControls
+          look={look}
+          near={!!near}
+          guiding={!!destination}
+          back={() => onVisit("home")}
+          approach={() => approach.current("core")}
+          dash={() => dash.current()}
+          dashKey={dashKey}
+          lens={zoomReadout}
+        />
+      ) : (
+        <div className="st-hud st-extraction">
+          <div>
+            <button className="st-back" onClick={() => onVisit("core")}>
+              ← Danh sách bài
+            </button>
+            <div aria-live="polite">
+              <h2>{entry?.title}</h2>
+              <p>
+                <b>
+                  {String(index + 1).padStart(2, "0")} /{" "}
+                  {String(articles.length).padStart(2, "0")}
+                </b>{" "}
+                · {entry?.minutes} phút đọc · Kéo để xoay
+              </p>
+            </div>
           </div>
-        </div>
-        <div className="st-dock">
-          {walking ? (
-            <>
-              {!destination && !near && look === "free" && (
-                <button
-                  className="st-control st-autowalk"
-                  onClick={() => approach.current("core")}
-                >
-                  Đến lõi
-                </button>
-              )}
-              <button
-                className="st-main st-dash"
-                ref={dashKey}
-                onClick={() => dash.current()}
-              >
-                <span className="st-key-hint">Chuột phải · </span>Lướt{" "}
-                <span aria-hidden="true">»</span>
-              </button>
-            </>
-          ) : (
+          <div className="st-dock">
             <ArchiveControls
               ref={display}
               entry={entry}
@@ -699,9 +640,9 @@ export default function World({
               toggle={() => toggle.current()}
               seek={(value) => seek.current(value)}
             />
-          )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

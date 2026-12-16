@@ -17,6 +17,14 @@
 
 Sau khi sửa điều khiển, chạy npm run test:walk và npm run test:browser từ frontend theo runbook. Khi test tay, kiểm tra mất focus, chạm, menu, quay lại sau khi đọc, màn hình dọc, WebGL bị tắt và thiết lập giảm chuyển động.
 
+## Camera và hiển thị quảng trường
+
+- Cuộn chuột ở khoảng trống hoặc bấm + / − để đổi độ gần của camera. Ở vùng tương tác, cuộn chuột đổi lựa chọn, Q và F vẫn hoạt động. R trả nhân vật và camera về điểm đầu. Atlas dùng bộ thu phóng riêng.
+- Trên điện thoại, chạm để đi, kéo để xoay và chụm hoặc tách hai ngón trên cảnh để thu phóng. OrbitGesture theo dõi từng ngón. Ngón đang giữ cần chạy hoạt động độc lập với ngón xoay camera. Sau khi chụm, thả cả hai ngón trước khi chạm để đi.
+- Lens giữ độ phóng đại mong muốn riêng với khoảng cách thực sau va chạm. Khi bật giảm chuyển động, thu phóng có hiệu lực ngay. WalkControls hiện phím theo ngữ cảnh, RadarPlate dùng cùng biểu tượng với Atlas. World cập nhật vị trí trực tiếp trên bản đồ nhỏ.
+- RenderBudget hạ độ phân giải khi khung hình chậm kéo dài và phục hồi từng nấc sau khi máy ổn định. Nhịp vẽ lúc nghỉ không tham gia quyết định. Bộ đệm tính theo diện tích thật của canvas, tối đa 2 triệu pixel ở quảng trường và 2,4 triệu ở kho.
+- parts ghép hình học tĩnh theo vật liệu, giữ chỉ mục đỉnh và chuyển sang 32 bit khi cần. deck-light vẽ bóng tán lá một lần trên sàn. visitor-shadow chiếu các khớp nhân vật và bạn đồng hành theo hướng nắng bằng một mặt phẳng nhỏ, không cần thêm lượt dựng cảnh từ đèn.
+
 ## Tổng quan và thư viện
 
 - Overview đặt năm nút theo tọa độ của ảnh trạm. Trên màn hình dọc, vùng trời và mây mở rộng theo chiều cao màn hình. SkyTraffic chỉ dùng SVG và CSS, dừng chuyển động khi người dùng yêu cầu.

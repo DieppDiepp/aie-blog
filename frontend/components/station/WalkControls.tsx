@@ -1,0 +1,99 @@
+import type { Ref } from "react";
+import type { Look } from "./look";
+import "./walk-controls.css";
+
+type Props = {
+  look: Look;
+  near: boolean;
+  guiding: boolean;
+  back: () => void;
+  approach: () => void;
+  dash: () => void;
+  dashKey: Ref<HTMLButtonElement>;
+  lens: Ref<HTMLOutputElement>;
+};
+export default function WalkControls({
+  look,
+  near,
+  guiding,
+  back,
+  approach,
+  dash,
+  dashKey,
+  lens,
+}: Props) {
+  return (
+    <>
+      <output className="wc-lens" ref={lens} aria-label="Độ phóng đại" hidden>
+        100%
+      </output>
+      <div className="st-hud st-walking">
+        <div className="wc-actions">
+          <button className="st-back" onClick={back}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 12H4m7-7-7 7 7 7" />
+            </svg>
+            Toàn cảnh
+          </button>
+          {!guiding && !near && look === "free" && (
+            <button className="st-autowalk" onClick={approach}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 20c0-8 13-1 13-9M14 8a3 3 0 1 1 6 0 3 3 0 1 1-6 0ZM5 11V3m-4 4h8" />
+              </svg>
+              Đến lõi
+            </button>
+          )}
+        </div>
+        <div className="wc-help" aria-label="Điều khiển">
+          <span>
+            <kbd>WASD</kbd> Chạy
+          </span>
+          <span>
+            <kbd>Shift</kbd> Tăng tốc
+          </span>
+          <span>
+            <kbd>Alt</kbd> Giữ để trỏ
+          </span>
+          <span>
+            <kbd>C</kbd> {look === "free" ? "Xoay camera" : "Thả chuột"}
+          </span>
+          <span title="Có thể dùng phím + và −">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="5" y="2" width="14" height="20" rx="7" />
+              <path d="M12 6v5" />
+            </svg>
+            {near ? "Cuộn để chọn" : "Cuộn để thu phóng"}
+          </span>
+        </div>
+        <div className="wc-dash-pad">
+          <span className="wc-mouse">Chuột phải</span>
+          <button
+            className="st-dash"
+            aria-label="Lướt"
+            ref={dashKey}
+            onClick={dash}
+          >
+            <svg viewBox="0 0 48 48" aria-hidden="true">
+              <circle
+                className="wc-ring"
+                cx="24"
+                cy="24"
+                r="22"
+                pathLength="100"
+              />
+              <path
+                d="M14 15h8l6 9-13 9h-6l12-9zm12 0h7l6 9-13 9h-6l12-9z"
+                fill="currentColor"
+                stroke="none"
+              />
+            </svg>
+            Lướt
+          </button>
+        </div>
+      </div>
+      <div className="wc-tour" aria-hidden="true">
+        Chạm để đi · Kéo để xoay · Chụm để thu nhỏ
+      </div>
+    </>
+  );
+}

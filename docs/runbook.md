@@ -173,6 +173,12 @@ Với Chrome đã cài trên cùng hệ điều hành với Node, mở bản dev
 
 CI dựng bản standalone, khởi động trên loopback và chạy bộ test trình duyệt với Chrome của runner. Font Archivo, Newsreader và Geist Mono được đóng gói từ các phiên bản Fontsource trong lockfile. Bước build không cần truy cập Google Fonts.
 
+### Kiểm thử camera và hiệu năng quảng trường
+
+Trong `frontend`, `npm run test:walk` chạy cả `tests/scene.cjs` để kiểm tra hình học sau khi ghép, chỉ mục vượt 65 nghìn đỉnh, độ trễ thu phóng, hủy thao tác đa điểm và giảm rồi khôi phục độ phân giải. `npm run test:browser` chạy `tests/lens-check.cjs` trên Chrome, thử cuộn để thu phóng, cuộn để chọn khi đến gần, Alt, R, thu phóng hai ngón, chạy và xoay đồng thời. Kiểm tra thêm nhãn Lõi tri thức trên màn hình nhỏ, bản đồ nhỏ và lỗi biên dịch shader. Bật `STATION_SCREENSHOTS=1` để xem ảnh có tiền tố `orbit-`.
+
+Khi đo chi phí bộ đệm WebGL trên trang mới mở, cộng số byte của các mảng truyền vào `bufferData` cho canvas trong `.st-world`. Đo riêng `/#walk` và `/#machine` với cùng kích thước, trình duyệt và thời điểm quan sát. Phép đo này không bao gồm texture và không biểu thị tổng VRAM. Đếm cả lệnh vẽ có và không có chỉ mục khi kiểm tra việc dừng vẽ.
+
 ### Kiểm thử kho trích xuất
 
 Trong frontend, bộ `npm run test:walk` chạy cả `tests/extraction.cjs` để kiểm tra thời điểm mở cửa, thẻ nằm đúng khay, độ dài tay máy, đổi bài liên tiếp và tạm dừng đồng hồ. Bộ `npm run test:browser` chạy `tests/machine-check.cjs` trên Chrome với các phím Space, R, mũi tên, Esc và F. Kiểm tra cả vòng vẽ khi tạm dừng, tua bằng chuột, phát lại khi bật giảm chuyển động, bố cục cảm ứng từ 320 px đến 844 px và liên kết từng bài trước và sau khi mất WebGL. Đặt `STATION_SCREENSHOTS=1` để lưu ảnh toàn cảnh, lúc kéo khay, khi mở thẻ và sau khi xoay điện thoại.

@@ -1,5 +1,5 @@
 import * as T from "three";
-import { part } from "./parts";
+import { visitorShadow } from "./visitor-shadow";
 import { RUN, SPRINT, type Walker } from "./movement";
 import { explorer } from "./visitorModel";
 
@@ -18,24 +18,10 @@ const gait = [
   [1, 0.37, 0.012, -0.16],
 ];
 
-export function visitor(scene: T.Scene) {
-  const { body, torso, head, bag, limbs, bot } = explorer(scene);
-  const circle = new T.CircleGeometry(0.51, 32);
-  const colors = new T.BufferAttribute(
-    new Float32Array(circle.attributes.position.count * 4),
-    4,
-  );
-  for (let i = 0; i < colors.count; i++)
-    colors.setXYZW(i, 1, 1, 1, i === 0 ? 1 : 0);
-  circle.setAttribute("color", colors);
-  const shade = new T.MeshBasicMaterial({
-    color: 0x2e1f1c,
-    vertexColors: true,
-    transparent: true,
-    depthWrite: false,
-  });
-  const shadow = part(scene, circle, shade, 0, -0.04, 0);
-  shadow.rotation.x = -Math.PI / 2;
+export function visitor(scene: T.Scene, sun: T.Vector3) {
+  const rig = explorer(scene);
+  const { body, torso, head, bag, limbs, bot } = rig;
+  const shadow = visitorShadow(scene, rig, sun);
   let run = 0,
     sprint = 0,
     dash = 0,
@@ -71,8 +57,6 @@ export function visitor(scene: T.Scene) {
       0.132 * dash;
     body.position.set(x, -0.055, z);
     body.rotation.y = heading;
-    shadow.position.set(x, -0.041, z);
-    shade.opacity = 0.42 + 0.095 * loading * run;
     torso.position.set(0.015 * swing, height, 0);
     torso.rotation.set(
       0.035 + 0.175 * run + 0.095 * sprint + 0.39 * dash + 0.01 * breath,
@@ -140,5 +124,6 @@ export function visitor(scene: T.Scene) {
       yaw + 0.594 + 0.101 * hover,
       -0.23 * lean - 0.124 * dash,
     );
+    shadow();
   };
 }

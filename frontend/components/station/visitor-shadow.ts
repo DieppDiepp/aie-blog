@@ -1,0 +1,86 @@
+import * as T from "three";
+import type { explorer } from "./visitorModel";
+
+// A single ground patch avoids re-rendering the whole plaza into a shadow map.
+// Project the actual animated joints along the same ray as the afternoon sun.
+export function visitorShadow(
+  scene: T.Scene,
+  rig: ReturnType<typeof explorer>,
+  sun: T.Vector3,
+) {
+  const joints = Array.from({ length: 16 }, () => new T.Vector2());
+  const material = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { joints: { value: joints } },
+    vertexShader: `
+      varying vec2 deck;
+      void main(){
+        deck=vec2(position.x,-position.y);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+      }`,
+    fragmentShader: `
+      varying vec2 deck;
+      uniform vec2 joints[16];
+      float capsule(vec2 a,vec2 b,float r,float blur) {
+        vec2 d=b-a, q=deck-a;
+        float k=clamp(dot(q,d)/max(0.00001,dot(d,d)),0.0,1.0);
+        return 1.0-smoothstep(r-blur,r+blur,length(q-d*k));
+      }
+      void main(){
+        float body=capsule(joints[0],joints[1],0.25,0.118);
+        body=max(body,capsule(joints[1],joints[2],0.195,0.14));
+        float feet=0.0;
+        for(int i=3;i<=9;i+=6){
+          body=max(body,capsule(joints[i],joints[i+1],0.104,0.068));
+          body=max(body,capsule(joints[i+1],joints[i+2],0.082,0.058));
+          body=max(body,capsule(joints[0],joints[i+3],0.116,0.069));
+          body=max(body,capsule(joints[i+3],joints[i+4],0.092,0.046));
+          feet=max(feet,capsule(joints[i+4],joints[i+5],0.097,0.04));
+        }
+        float drone=1.0-smoothstep(0.05,0.35,length(deck-joints[15]));
+        float alpha=max(0.31*body,max(0.39*feet,0.22*drone));
+        gl_FragColor=vec4(0.016,0.035,0.085,alpha);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const patch = new T.Mesh(new T.PlaneGeometry(4.5, 4.2), material);
+  patch.rotation.x = -Math.PI / 2;
+  scene.add(patch);
+  const sample = new T.Vector3();
+  function joint(index: number, node: T.Group, y = 0, z = 0) {
+    sample.set(0, y, z).applyMatrix4(node.matrixWorld);
+    const t = (sample.y - patch.position.y) / sun.y;
+    joints[index].set(
+      sample.x - patch.position.x - sun.x * t,
+      sample.z - patch.position.z - sun.z * t,
+    );
+  }
+  const { body, torso, head, limbs, bot } = rig;
+  // Parents precede their children, so each joint needs one matrix update.
+  const nodes = [
+    body,
+    torso,
+    head,
+    bot,
+    ...limbs.flatMap((l) => [l.arm, l.forearm, l.thigh, l.calf, l.boot]),
+  ];
+  return () => {
+    patch.position.set(body.position.x + 0.52, -0.063, body.position.z + 0.32);
+    for (const node of nodes) node.updateWorldMatrix(false, false);
+    joint(0, torso);
+    joint(1, torso, 0.48);
+    joint(2, head, 0.16);
+    for (let i = 0; i < limbs.length; i++) {
+      const { arm, forearm, calf, boot } = limbs[i];
+      const k = i * 6 + 3;
+      joint(k, arm);
+      joint(k + 1, forearm);
+      joint(k + 2, forearm, -0.39);
+      joint(k + 3, calf);
+      joint(k + 4, boot, -0.064, -0.046);
+      joint(k + 5, boot, -0.075, 0.16);
+    }
+    joint(15, bot);
+  };
+}

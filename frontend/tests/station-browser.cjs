@@ -70,6 +70,12 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
       await require("./machine-check.cjs")(t, browser, base);
     },
   );
+  await t.test(
+    "camera zoom, contextual wheel and simultaneous touch controls",
+    async (t) => {
+      await require("./lens-check.cjs")(t, browser, base);
+    },
+  );
   for (const mobile of [false, true]) {
     await t.test(
       "route guidance, radar and cancel on " + (mobile ? "touch" : "desktop"),

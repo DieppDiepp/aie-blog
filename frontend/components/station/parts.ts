@@ -66,24 +66,62 @@ export function radial(
     build(g, i);
   }
 }
+// Join attributes once, keeping the source vertex sharing of tubes, curved
+// surfaces and boxes. Non-indexed triangles (e.g. extrusions) use a straight
+// run in the same index. The temporary geometries belong to this batch.
+function joinRigid(items: T.BufferGeometry[]) {
+  if (items.length === 1) return items[0];
+  let vertices = 0,
+    count = 0,
+    indexed = false;
+  for (const geo of items) {
+    vertices += geo.attributes.position.count;
+    count += geo.index?.count ?? geo.attributes.position.count;
+    if (geo.index) indexed = true;
+  }
+  if (!indexed) return mergeGeometries(items);
+  // 0xffff is reserved for primitive restart in WebGL2.
+  const indices =
+    vertices <= 65535 ? new Uint16Array(count) : new Uint32Array(count);
+  let offset = 0,
+    cursor = 0;
+  for (const geo of items) {
+    const index = geo.index;
+    const length = geo.attributes.position.count;
+    if (index) {
+      for (let i = 0; i < index.count; i++)
+        indices[cursor++] = index.getX(i) + offset;
+      geo.setIndex(null);
+    } else {
+      for (let i = 0; i < length; i++) indices[cursor++] = i + offset;
+    }
+    offset += length;
+  }
+  const joined = mergeGeometries(items);
+  joined.setIndex(new T.BufferAttribute(indices, 1));
+  return joined;
+}
+
 // Bake all rigid parts sharing a material in local space into one draw call.
 export function bake(parent: T.Group) {
   parent.updateWorldMatrix(true, true);
   const inverse = parent.matrixWorld.clone().invert();
+  const local = new T.Matrix4();
   const batches = new Map<Paint, T.BufferGeometry[]>();
   parent.traverse((o) => {
     if (!(o instanceof T.Mesh)) return;
     const geo = o.geometry as T.BufferGeometry;
-    const out = geo.index ? geo.toNonIndexed() : geo.clone();
-    out.applyMatrix4(new T.Matrix4().multiplyMatrices(inverse, o.matrixWorld));
+    const out = new T.BufferGeometry().copy(geo);
+    out.applyMatrix4(local.multiplyMatrices(inverse, o.matrixWorld));
     if (!batches.has(o.material)) batches.set(o.material, []);
     batches.get(o.material)!.push(out);
     geo.dispose();
   });
   parent.clear();
   for (const [mat, items] of batches) {
-    part(parent, mergeGeometries(items), mat, 0, 0, 0);
-    items.forEach((g) => g.dispose());
+    const mesh = joinRigid(items);
+    part(parent, mesh, mat, 0, 0, 0);
+    if (items.length > 1) items.forEach((g) => g.dispose());
   }
 }
 export function disposeScene(scene: T.Scene) {
