@@ -22,3 +22,12 @@ Trang /blog/[slug] giữ MDX tĩnh, ID đề mục và metadata gốc. Mã thẻ
 Toc dùng chung một danh sách trên máy tính và điện thoại. Trên màn hình hẹp, nút Mục lục mở danh sách và Esc đóng. Thanh tiến độ đo khoảng cuộn của nội dung, cập nhật theo thay đổi chiều cao khi ảnh tải xong. Số đề mục lấy theo tiêu đề, kể cả mục 0 của bài DNS.
 
 Dấu trang của các bài MDX công khai lưu danh sách slug tại aie.library.saved.v1 trong localStorage, độc lập với tài khoản Studio. Bộ lọc Đã lưu nằm trong /blog. Tab khác nhận thay đổi qua sự kiện storage. Khi lưu bị chặn, trình đọc báo lỗi và vẫn cho phép đọc.
+
+## Phòng tác giả
+
+Trang /studio dùng ảnh 05 của trạm, tải bản nhỏ từ 850 px trở xuống. Trang quản lý đăng ký và đăng nhập, Desk quản lý danh sách bài và các thao tác gửi máy chủ. Manuscript chỉ xử lý văn bản và vùng chọn. Xem trước dùng cùng Markdown với /community/[id]. Bản thảo chưa lưu chỉ ở trong bộ nhớ của trang. Dùng nút ↓ .md để tải một bản về máy, kể cả khi mất kết nối.
+
+- Bôi đen đoạn văn rồi chọn công cụ định dạng. Ctrl hoặc Cmd kết hợp B hoặc I để in đậm hoặc nghiêng. Enter ở tiêu đề chuyển đến nội dung.
+- Ctrl hoặc Cmd kết hợp S lưu bài mới hoặc nháp. Phím này không rút bài chờ duyệt hay gỡ bài đã đăng. Đổi bài hoặc đăng xuất khi có sửa đổi sẽ hỏi lại. Khi rời trang, cảnh báo phụ thuộc vào trình duyệt.
+- Khi hai tab sửa cùng bài, API kiểm tra updated và trả 409 cho bản cũ. Giữ thành bản sao tách nội dung đang sửa thành bài mới chưa lưu. Làm mới cập nhật danh sách, không thay nội dung trên bàn viết. Trên màn hình nhỏ, Bài của tôi mở danh sách, Esc đóng.
+- Chạy cả test trình duyệt và pytest backend nếu sửa luồng ghi hoặc duyệt. API và giao diện cần cập nhật cùng nhau để gửi đúng phiên bản bài.

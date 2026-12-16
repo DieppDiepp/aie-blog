@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.config import settings
 from app.core.database import get_db
@@ -28,8 +29,19 @@ class Account(BaseModel):
     password: str = Field(min_length=12, max_length=128)
 
 
-class Edit(BaseModel):
+class AuthoredAction(BaseModel):
+    # Cookies are shared across tabs. Never attribute a draft or decision to
+    # a different signed-in account after a switch in another tab.
+    account: str | None = Field(default=None, max_length=32)
+
+    def check_account(self, user: Writer):
+        if self.account is not None and self.account != user.username:
+            raise HTTPException(403, "Tài khoản đã thay đổi. Hãy tải bản thảo trước khi mở lại trang.")
+
+
+class Edit(AuthoredAction):
     id: int | None = None
+    updated: int | None = None
     title: str = Field(min_length=1, max_length=180)
     body: str = Field(min_length=1, max_length=50000)
     action: Literal["save", "submit", "publish"]
@@ -83,26 +95,42 @@ def me(user: Writer = Depends(who), db: Session = Depends(get_db)):
                 if user.role == "editor" else [])
 
 
+def _commit_story(db: Session, story: Story) -> dict:
+    # Multiple writes can occur in one millisecond, including a review after a submit.
+    story.updated = max(time.time_ns() // 1_000_000, (story.updated or 0) + 1)
+    try:
+        db.flush()
+        # Freeze the exact revision we wrote before commit expires ORM instances.
+        result = service.serialize(story)
+        db.commit()
+        return result
+    except StaleDataError as exc:
+        db.rollback()
+        raise HTTPException(409, "Bài viết vừa thay đổi. Hãy tải lại bản mới nhất.") from exc
+
+
 @router.post("/stories")
 def update(data: Edit, user: Writer = Depends(who), db: Session = Depends(get_db)):
+    data.check_account(user)
     if not data.title.strip() or not data.body.strip():
         raise HTTPException(422, "Cần tiêu đề và nội dung")
-    story = db.get(Story, data.id, with_for_update={"of": Story}) if data.id is not None else None
+    story = db.get(Story, data.id) if data.id is not None else None
     if data.id is not None and not story:
         raise HTTPException(404, "Không tìm thấy bài")
     status = service.next_status(user, story, data.action)
     if not status:
         raise HTTPException(403, "Bạn chưa có quyền thực hiện thao tác này")
+    if story and data.updated != story.updated:
+        raise HTTPException(409, "Bản thảo đã thay đổi. Hãy tải lại trước khi lưu.")
     if not story:
         story = Story(writer_id=user.id)
         db.add(story)
     story.title, story.body = data.title.strip(), data.body.strip()
-    story.status, story.updated = status, time.time_ns() // 1000000
-    db.commit()
-    return service.serialize(story)
+    story.status = status
+    return _commit_story(db, story)
 
 
-class Decision(BaseModel):
+class Decision(AuthoredAction):
     id: int
     updated: int
     approve: bool
@@ -110,15 +138,14 @@ class Decision(BaseModel):
 
 @router.post("/review")
 def review(data: Decision, user: Writer = Depends(who), db: Session = Depends(get_db)):
+    data.check_account(user)
     if user.role != "editor":
         raise HTTPException(403, "Cần quyền biên tập")
-    story = db.get(Story, data.id, with_for_update={"of": Story})
+    story = db.get(Story, data.id)
     if not story or story.status != "pending" or data.updated != story.updated:
         raise HTTPException(409, "Bản thảo đã thay đổi. Hãy tải lại trước khi duyệt.")
     story.status = "published" if data.approve else "draft"
-    story.updated = time.time_ns() // 1000000
-    db.commit()
-    return service.serialize(story)
+    return _commit_story(db, story)
 
 
 @router.get("/public")

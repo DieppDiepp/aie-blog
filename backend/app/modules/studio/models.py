@@ -31,3 +31,6 @@ class Story(Base):
     body: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(16), index=True)
     updated: Mapped[int] = mapped_column(BigInteger)
+
+    # Include the previous value in UPDATE even on SQLite, which ignores FOR UPDATE.
+    __mapper_args__ = {"version_id_col": updated, "version_id_generator": False}

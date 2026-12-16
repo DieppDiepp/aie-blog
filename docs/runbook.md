@@ -176,3 +176,9 @@ CI dựng bản standalone, khởi động trên loopback và chạy bộ test t
 ### Kiểm thử trình đọc
 
 Lệnh `npm run test:browser` cũng chạy `frontend/tests/reader-check.cjs`. Kiểm thử dùng Chrome với bộ nhớ cục bộ riêng, chặn mạng ngoài loopback khi đọc và kiểm tra tiêu đề, số mục, neo liên kết trên năm bài. Luồng tương tác kiểm tra lưu, lọc và bỏ lưu, dữ liệu hỏng, quyền lưu bị chặn, nhảy đến đề mục và bố cục ở chiều rộng 1280, 390 và 320 px. Ảnh nội dung trên CDN cần kiểm tra riêng nếu thay URL trong MDX.
+
+### Kiểm tra phòng tác giả
+
+Lệnh `npm run test:browser` chạy cả `frontend/tests/studio-check.cjs` với phản hồi API giả lập trong Chrome. Kiểm tra đăng ký, soạn Markdown, hoàn tác, lưu bằng bàn phím, tải tệp, mất mạng, xung đột giữa tab, bài đã khóa và duyệt bài trên màn hình nhỏ. Không dùng tài khoản thật. Từ backend chạy `uv run --frozen python -m pytest -q tests/test_studio.py` để kiểm tra quyền, cập nhật đồng thời và phiên bản trong SQLite tạm.
+
+Để kiểm tra thủ công qua proxy thật, dùng tài khoản thử trên bản local. Lưu nháp, mở cùng bài trong tab thứ hai rồi lưu nội dung khác từ tab đầu. Khi lưu tab thứ hai, phải có cảnh báo xung đột. Thử Giữ thành bản sao rồi Lưu nháp và kiểm tra cả hai bài sau khi tải lại.

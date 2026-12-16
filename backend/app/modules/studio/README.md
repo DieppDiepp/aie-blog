@@ -9,3 +9,11 @@ FastAPI đăng ký các bảng writers, writer_sessions và stories khi ứng d�
 Hàm băm mật khẩu dùng scrypt có salt riêng. Đăng nhập tạo phiên mới, hủy phiên cũ, hết hạn sau bảy ngày. Không lưu token rõ trong DB. Next.js chuyển tiếp danh sách endpoint giới hạn, cookie HttpOnly có phạm vi /api/studio, yêu cầu header riêng cho các thao tác ghi. Trong production đặt FRONTEND_ORIGIN là origin HTTPS thật để cookie có Secure và giữ API trong mạng riêng. Giới hạn tần suất trên một tiến trình web, cần giới hạn bổ sung ở biên nếu mở đăng ký công khai quy mô lớn.
 
 Mỗi lần mở lấy tối đa 100 bài của mình, 30 bản chờ và 100 bài công khai. Bản đầu chưa có khôi phục mật khẩu hay lịch sử phiên bản. Kiểm tra danh tính ngoài hệ thống trước khi nâng quyền. Không sử dụng tài khoản production cho thử nghiệm local.
+
+## Lưu đồng thời
+
+Khi tạo mới, bỏ qua id và updated. Khi sửa, gửi duyệt, đăng hoặc rút bài có sẵn qua POST /studio/stories, gửi cả id và updated nhận từ máy chủ. Sau mỗi lần ghi, dùng updated trong phản hồi cho lần kế tiếp. Thiếu phiên bản hoặc phiên bản cũ trả về HTTP 409 nếu người dùng có quyền sửa. Giữ lại phần đang viết để đối chiếu trước khi tải bản mới.
+
+Mọi thao tác ghi bài và duyệt bài đi qua _commit_story. Giá trị updated tăng ít nhất một đơn vị mỗi lần ghi, kể cả khi đồng hồ hệ thống lùi. SQLAlchemy kiểm tra phiên bản trong câu UPDATE để phát hiện thay đổi giữa lúc đọc và ghi. Không cập nhật hàng loạt qua SQL trực tiếp vì sẽ bỏ qua kiểm tra của ORM.
+
+Giao diện gửi thêm account khi viết hoặc duyệt bài. Máy chủ đối chiếu với tài khoản của cookie để tránh gán nhầm bài nếu tab khác đổi tài khoản. Cookie vẫn là nguồn xác thực.
