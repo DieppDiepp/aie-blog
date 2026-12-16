@@ -187,6 +187,12 @@ Trong frontend, bộ `npm run test:walk` chạy cả `tests/extraction.cjs` đ�
 
 Bộ `npm run test:browser` chạy `tests/overview-check.cjs` để kiểm tra năm nút trên ảnh ở màn hình dọc và ngang, tìm bài tiếng Việt không dấu và trả tiêu điểm khi đóng danh mục. Kiểm tra thêm ←, →, F, mở bản đồ bằng M khi chưa tạo WebGL, dẫn đường từ phòng và dịch chuyển bằng cảm ứng từ trang chủ. Khi bật `STATION_SCREENSHOTS=1`, ảnh lưu có tiền tố `overview-`. Bộ `npm run test:walk` kiểm tra vị trí khôi phục khi dữ liệu lưu bị hỏng, bị chặn hoặc nằm trong vật cản.
 
+### Kiểm thử quảng trường nổi
+
+Trong frontend, `npm run test:walk` kiểm tra định dạng đỉnh, kích thước và số tam giác tương đối của vành máy, giới hạn hình học bổ sung, tốc độ tàu ở nhiều tần số màn hình, cửa đổi chiều và giảm chuyển động. `npm run test:browser` đưa người đi bộ đến Phòng tác giả rồi lùi ra, đo lượng dữ liệu gửi ban đầu qua bufferData và kiểm tra các cánh cửa đóng mở theo đúng lựa chọn F. Với STATION_SCREENSHOTS=1 xem ảnh plaza-desk.png.
+
+Kiểm tra tay trên /#walk bằng cách ngẩng nhìn đường tàu và cúi nhìn hồ ở chân lõi. Tới gần ba phòng có cửa trượt, kiểm tra tranh phía trong, giữ Alt và thử chọn hành động bằng chuột. Thử lại với tùy chọn giảm chuyển động để xác nhận các cửa vẫn mở ngay và cảnh nền dừng.
+
 ### Kiểm thử bài cộng tác trong trạm
 
 Trong frontend, `npm run test:walk` kiểm tra lọc chỉ mục và tìm bài không dấu. `npm run test:browser` chạy `tests/catalog-check.cjs` với phản hồi giả lập để thử API trả chậm trong lúc khóa chuột và trích xuất, lọc trong kho, lỗi mạng và thử lại từ thư viện. Bộ này không cần tạo tài khoản.

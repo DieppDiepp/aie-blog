@@ -107,7 +107,7 @@ export function mechanism(scene: T.Scene) {
       drum(base, brass, s * 0.744, -0.835, z, 0.051, 0.023, 10).rotation.z =
         Math.PI / 2;
   }
-  bake(base);
+  bake(base, "compact");
   const volume = group(carriage);
   const { texture, write } = engraving();
   const sheets = group(volume);
@@ -131,7 +131,7 @@ export function mechanism(scene: T.Scene) {
     for (const s of [-1, 1])
       box(pane, edge, 0.519 * s, 0, 0, 0.013, 1.382, 0.024);
   }
-  bake(sheets);
+  bake(sheets, "compact");
   part(
     volume,
     new T.PlaneGeometry(1.022, 1.392),
@@ -207,7 +207,7 @@ export function mechanism(scene: T.Scene) {
       drum(flap, k % 2 ? plate : copper, 0, k * 0.256, 0, 0.058, 0.203, 12);
       drum(flap, brass, 0, k * 0.256 + 0.105, 0, 0.06, 0.018, 12);
     }
-    bake(flap);
+    bake(flap, "compact");
     return flap;
   });
   const links = [0, 1].map(() => {
@@ -242,7 +242,7 @@ export function mechanism(scene: T.Scene) {
         drum(g, brass, side * 0.076, 0.318, z, 0.057, 0.125, 10).rotation.x =
           Math.PI / 2;
     }
-    bake(g);
+    bake(g, "compact");
     return g;
   });
   const joints = [0, 1, 2].map(() => {
@@ -259,7 +259,7 @@ export function mechanism(scene: T.Scene) {
       radial(hub, 10, (o) => drum(o, black, 0, 0.036, 0.295, 0.018, 0.02, 6));
       ring(hub, brass, 0.23, 0.094, 0.012);
     }
-    bake(g);
+    bake(g, "compact");
     return g;
   });
   return { carriage, write, volume, covers, links, joints };

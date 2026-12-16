@@ -104,7 +104,7 @@ export function archive(
     }
   }
   repeatAround(scene, 5, lines);
-  bake(base);
+  bake(base, "compact");
   const rack = group(scene);
   const shield = metal(0x28252a, 0.58, 0.26);
   const glint = lit(0xffbd68);
@@ -138,7 +138,7 @@ export function archive(
     for (let i = 0; i < 5; i++)
       box(rack, copper, side * 0.35, 0, 3.38 + i * 0.2, 0.027, 1.68, 0.043);
   }
-  bake(rack);
+  bake(rack, "compact");
   {
     const g = new T.Group();
     box(g, dark, 0, 0, 3.8, 0.74, 1.77, 1);
@@ -185,7 +185,7 @@ export function archive(
     box(leaf, gold, -sign * 0.161, 0, 0.05, 0.02, 1.69, 0.02);
     for (const y of [-0.71, 0.71])
       box(leaf, strip, 0, y, 0.05, 0.24, 0.023, 0.018);
-    bake(leaf);
+    bake(leaf, "compact");
     return leaf;
   });
   const frame = group(scene);
@@ -203,7 +203,7 @@ export function archive(
     box(frame, strip, 0, sign * 0.935, 4.509, 0.768, 0.011, 0.024);
   }
   const { carriage, volume, covers, links, joints, write } = mechanism(scene);
-  bake(frame);
+  bake(frame, "compact");
   const rails = [-0.28, 0.28].map((x) => {
     const rail = group(frame, x, -0.82, 4.54);
     box(rail, steel, 0, 0, 0, 0.12, 0.1, 1);
@@ -220,7 +220,7 @@ export function archive(
     for (const y of [-0.17, 0.17])
       box(mount, gold, side * 0.32, y, 0.012, 0.05, 0.05, 0.03);
   }
-  bake(mount);
+  bake(mount, "compact");
   const lamp = new T.PointLight(0xff922b, 9, 8);
   lamp.position.set(-2, 2, 6);
   scene.add(lamp);

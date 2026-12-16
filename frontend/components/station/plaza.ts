@@ -1,3 +1,7 @@
+import { portals } from "./portals";
+import { skyway } from "./skyway";
+import { reflectingPool } from "./well";
+import { fallenPetals } from "./petals";
 import { Lens } from "./lens";
 import { addSky } from "./plaza-sky";
 import { dashEffects } from "./dash-fx";
@@ -71,6 +75,19 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
   const brass = metal(0xe8a55c, 0.68, 0.28);
   const white = lit(0xfff4bf);
   const cyan = lit(0x73f5ff);
+  const transit = skyway(scene, land, {
+    ivory,
+    ink,
+    orange,
+    glass,
+    copper,
+    grey,
+    amber,
+    white,
+  });
+  const pool = reflectingPool(scene, land);
+  const gates = portals(scene, { ink, brass, ivory, orange, white, grey });
+  const petals = fallenPetals(scene);
   const pane = new T.MeshStandardMaterial({
     color: 0x68daff,
     roughness: 0.14,
@@ -102,8 +119,6 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
     drum(p, ivory, 0, 0.55, 0, 4.85, 0.27, 72);
     drum(p, glass, 0, 0.68, 0, 4.47, 0.12, 72);
     ring(p, amber, 4.84, 0.33, 0.037);
-    ring(p, copper, 4.46, 0.76, 0.046);
-    ring(p, cyan, 3.95, 0.76, 0.036);
     drum(p, pane, 0, 1.06, 0, 4.73, 0.77, 72);
     ring(p, brass, 4.74, 1.46, 0.046);
     ring(p, ink, 4.74, 1.34, 0.026);
@@ -112,8 +127,6 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
       box(arm, brass, 0, 1.33, 4.74, 0.14, 0.17, 0.13);
       box(arm, ink, 0, 0.5, 4.84, 0.42, 0.32, 0.09);
       box(arm, i % 3 ? white : orange, 0, 0.51, 4.89, 0.28, 0.061, 0.018);
-      box(arm, ink, 0, 0.86, 3.37, 0.51, 0.22, 0.78);
-      box(arm, brass, 0, 0.97, 3.36, 0.48, 0.041, 0.54);
     });
     for (const top of [false, true]) {
       const end = group(p, 0, top ? 6.49 : 0.75, 0);
@@ -239,12 +252,28 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
       continue;
     }
     drum(p, glass, 0, 1.91, 0, 2.76, 3, 24);
-    drum(p, pane, 0, 1.91, 0, 3.18, 3, 24);
+    // Leave the entry sector open. Continuous glazing and rails would
+    // cut through the doors in their retracted position.
+    const opening = Math.PI / 8;
+    const sweep = 2 * (Math.PI - opening);
+    part(
+      p,
+      new T.CylinderGeometry(3.18, 3.18, 3, 21, 1, true, opening, sweep),
+      pane,
+      0,
+      1.91,
+      0,
+    );
     drum(p, ink, 0, 3.46, 0, 3.52, 0.26);
     drum(p, ivory, 0, 3.73, 0, 3.53, 0.32);
     ring(p, amber, 3.51, 3.45, 0.041);
-    for (const y of [0.76, 2.91, 3.19]) ring(p, brass, 3.17, y, 0.045);
+    for (const y of [0.76, 2.91, 3.19]) {
+      const rail = new T.TorusGeometry(3.17, 0.045, 6, 56, sweep);
+      rail.rotateZ(Math.PI / 2 + opening).rotateX(Math.PI / 2);
+      part(p, rail, brass, 0, y, 0);
+    }
     radial(p, 24, (a, i) => {
+      if (i === 0 || i === 1 || i === 23) return;
       box(
         a,
         i % 3 ? grey : ivory,
@@ -272,17 +301,7 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
         );
       }
     });
-    box(p, ivory, 0, 1.79, 3, 2.2, 2.82, 0.51);
-    box(p, ink, 0, 1.73, 3.26, 1.73, 2.7, 0.17);
-    for (const s of [-1, 1]) {
-      box(p, glass, s * 0.38, 1.69, 3.36, 0.704, 2.61, 0.08);
-      box(p, orange, s * 0.96, 1.74, 3.31, 0.11, 2.63, 0.11);
-      box(p, cyan, s * 0.67, 1.72, 3.41, 0.042, 1.41, 0.048);
-    }
-    box(p, ink, 0, 3.11, 3.31, 1.89, 0.37, 0.26);
-    for (let j = 0; j < 3; j++)
-      box(p, orange, (j - 1) * 0.19, 3.1, 3.46, 0.112, 0.25, 0.025).rotation.z =
-        -0.41;
+    gates.mount(p, id);
     if (id === "plaza") {
       const roof = group(p, 0, 3.85, 0);
       const bonsai = group(roof);
@@ -327,14 +346,14 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
       drum(p, amber, 0, 5.87, 0, 0.78, 0.24, 16);
       drum(p, ivory, 0, 6.11, 0, 0.91, 0.25, 16);
       drum(p, brass, 0, 6.64, 0, 0.059, 1.4, 8);
-      radial(p, 12, (a, i) =>
-        crown(a, 0, 0.63, 3.11, 0.44, i % 3 === 0 ? 1 : 0),
-      );
+      radial(p, 12, (a, i) => {
+        if (i) crown(a, 0, 0.63, 3.11, 0.44, i % 3 === 0 ? 1 : 0);
+      });
     }
   }
 
-  bake(rotor);
-  bake(land);
+  bake(rotor, "compact");
+  bake(land, "compact");
 
   const walker = new Walker(pose);
   const dashTrail = dashEffects(scene);
@@ -396,6 +415,10 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
     walker.pose.yaw += (desiredYaw - walker.pose.yaw) * aim;
     pitch += (desiredPitch - pitch) * aim;
     walker.step(dt);
+    transit(dt, reduce);
+    petals(dt, reduce);
+    pool(dt, reduce);
+    gates.update(walker.active, dt, reduce);
     dashTrail(walker, dt, reduce);
     showPath(walker);
     const targetBoost = !reduce && walker.dashing && walker.speed > 1 ? 1 : 0;

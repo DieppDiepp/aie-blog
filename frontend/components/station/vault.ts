@@ -111,7 +111,7 @@ export function vault(scene: T.Scene) {
     ring(gallery, steel, 25.31, i * 4.6 - 1.64, 0.34);
     ring(gallery, copper, 25.04, i * 4.6 - 1.57, 0.09);
   }
-  bake(gallery);
+  bake(gallery, "compact");
   // Transparency is depth tested against the mechanism. Noise-free falloff
   // avoids texture downloads and full-screen blur on mobile.
   const rays = group(scene);
@@ -140,5 +140,5 @@ export function vault(scene: T.Scene) {
     const ray = part(rays, new T.PlaneGeometry(w, 24), material, x, 3, z);
     ray.rotation.z = -0.34;
   }
-  bake(rays);
+  bake(rays, "compact");
 }

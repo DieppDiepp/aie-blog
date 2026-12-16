@@ -51,7 +51,11 @@ export const ring = (
   y: number,
   t: number,
 ) => {
-  const o = part(p, new T.TorusGeometry(r, t, 8, 80), m, 0, y, 0);
+  // Keep the chord error under 5 mm for rails up to 6 m. Smaller lamp
+  // tubes don't need as many segments as the outer rim of the gallery.
+  const arc = Math.min(80, Math.max(24, Math.ceil(8 * Math.sqrt(r)) * 4));
+  const sides = t > 0.1 ? 8 : m instanceof T.MeshBasicMaterial ? 4 : 6;
+  const o = part(p, new T.TorusGeometry(r, t, sides, arc), m, 0, y, 0);
   o.rotation.x = Math.PI / 2;
   return o;
 };
@@ -102,8 +106,28 @@ function joinRigid(items: T.BufferGeometry[]) {
   return joined;
 }
 
+// Only use this on finished rigid batches whose material maps are fixed.
+// Texture coordinates may carry values outside [0,1], so preserve them
+// verbatim when sampled. Custom shaders keep their entire vertex layout.
+function compact(geo: T.BufferGeometry, material: Paint) {
+  const basic = material instanceof T.MeshBasicMaterial;
+  if (!basic && !(material instanceof T.MeshStandardMaterial)) return;
+  if (!Object.values(material).some((v) => v instanceof T.Texture))
+    geo.deleteAttribute("uv");
+  if (basic && !material.envMap) {
+    geo.deleteAttribute("normal");
+    return;
+  }
+  const normal = geo.getAttribute("normal");
+  if (!normal || normal.itemSize !== 3 || normal.normalized) return;
+  const packed = new Int16Array(normal.count * 3);
+  for (let i = 0; i < packed.length; i++)
+    packed[i] = Math.round(Math.max(-1, Math.min(1, normal.array[i])) * 32767);
+  geo.setAttribute("normal", new T.BufferAttribute(packed, 3, true));
+}
+
 // Bake all rigid parts sharing a material in local space into one draw call.
-export function bake(parent: T.Group) {
+export function bake(parent: T.Group, layout: "full" | "compact" = "full") {
   parent.updateWorldMatrix(true, true);
   const inverse = parent.matrixWorld.clone().invert();
   const local = new T.Matrix4();
@@ -120,6 +144,7 @@ export function bake(parent: T.Group) {
   parent.clear();
   for (const [mat, items] of batches) {
     const mesh = joinRigid(items);
+    if (layout === "compact") compact(mesh, mat);
     part(parent, mesh, mat, 0, 0, 0);
     if (items.length > 1) items.forEach((g) => g.dispose());
   }

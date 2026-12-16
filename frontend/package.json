@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test:walk": "tsc --skipLibCheck --target ES2022 --module commonjs --outDir tests/.compiled components/station/movement.ts components/station/catalog.ts components/station/position.ts components/station/atlas.ts components/station/physics.ts components/station/boom.ts components/station/lens.ts components/station/parts.ts components/station/cadence.ts components/station/dash-fx.ts components/station/wayfinding.ts components/station/arm.ts components/station/extraction.ts && node --test tests/movement.cjs tests/catalog.cjs tests/scene.cjs tests/physics.cjs tests/extraction.cjs",
+    "test:walk": "tsc --skipLibCheck --target ES2022 --module commonjs --outDir tests/.compiled components/station/movement.ts components/station/catalog.ts components/station/position.ts components/station/atlas.ts components/station/physics.ts components/station/boom.ts components/station/lens.ts components/station/parts.ts components/station/portals.ts components/station/well.ts components/station/skyway.ts components/station/petals.ts components/station/cadence.ts components/station/dash-fx.ts components/station/wayfinding.ts components/station/arm.ts components/station/extraction.ts && node --test tests/movement.cjs tests/catalog.cjs tests/scene.cjs tests/physics.cjs tests/extraction.cjs",
     "test:browser": "node tests/station-browser.cjs"
   },
   "dependencies": {

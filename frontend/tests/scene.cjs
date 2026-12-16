@@ -157,3 +157,128 @@ test("a failed quality upgrade waits longer before trying again", () => {
   assert.equal(run(180, 16), 0);
   assert.equal(run(180, 16), 1);
 });
+
+test("compact rigid batches keep mapped UVs, custom attributes and rotated unit normals", () => {
+  const root = new T.Group();
+  const surface = new T.BoxGeometry(2, 3, 4);
+  const lamp = lit(0xffffff);
+  const stone = new T.MeshStandardMaterial();
+  const decal = new T.MeshBasicMaterial({ map: new T.Texture() });
+  const custom = new T.ShaderMaterial();
+  const render = (m) =>
+    root.children.find((node) => node.material === m).geometry;
+  const pivot = group(root, 1, 2, 3);
+  pivot.rotation.set(0.31, 1.23, 0.42);
+  pivot.scale.set(0.8, 1.5, 2);
+  for (const mat of [lamp, stone, decal, custom])
+    part(pivot, surface, mat, 0, 0, 0);
+  bake(root, "compact");
+  assert.equal(render(lamp).getAttribute("normal"), undefined);
+  assert.equal(render(lamp).getAttribute("uv"), undefined);
+  assert.equal(render(stone).getAttribute("uv"), undefined);
+  assert.deepEqual(
+    render(decal).attributes.uv.array,
+    surface.attributes.uv.array,
+  );
+  const actual = render(stone).attributes.normal;
+  const expected = render(custom).attributes.normal;
+  assert.ok(actual.array instanceof Int16Array);
+  assert.equal(actual.normalized, true);
+  assert.ok(expected.array instanceof Float32Array);
+  for (let i = 0; i < expected.count; i++)
+    assert.ok(
+      new T.Vector3()
+        .fromBufferAttribute(actual, i)
+        .distanceTo(new T.Vector3().fromBufferAttribute(expected, i)) < 0.00003,
+    );
+  assert.equal(render(custom).attributes.uv.count, 24);
+  assert.equal(surface.attributes.normal.normalized, false);
+});
+
+test("thin trim keeps its dimensions and uses fewer triangles than a heavy rim", () => {
+  const { ring, metal } = require("./.compiled/parts.js");
+  const root = new T.Group();
+  const small = ring(root, lit(0xffffff), 0.6, 0.69, 0.035);
+  const large = ring(root, metal(0xffffff), 4.3, 1.0, 0.27);
+  assert.ok(small.geometry.index.count < large.geometry.index.count / 3);
+  for (const mesh of [small, large]) {
+    const { radius, tubularSegments } = mesh.geometry.parameters;
+    assert.ok(radius * (1 - Math.cos(Math.PI / tubularSegments)) <= 0.005);
+  }
+});
+
+const { gateTravel } = require("./.compiled/portals.js");
+const { skyway } = require("./.compiled/skyway.js");
+const { reflectingPool } = require("./.compiled/well.js");
+const { fallenPetals } = require("./.compiled/petals.js");
+
+test("a sliding gate reverses in place and respects motion preferences", () => {
+  for (const fps of [30, 60, 120]) {
+    let opening = 0;
+    for (let i = 0; i < fps / 5; i++)
+      opening = gateTravel(opening, true, 1 / fps, false);
+    assert.ok(Math.abs(opening - 0.2 / 0.46) < 1e-6);
+    assert.ok(gateTravel(opening, false, 1 / fps, false) < opening);
+    assert.equal(gateTravel(opening, true, 0, true), 1);
+    assert.equal(gateTravel(opening, false, 0, true), 0);
+    assert.equal(gateTravel(opening, true, 1, false), 1);
+    assert.equal(gateTravel(opening, false, 1, false), 0);
+  }
+});
+
+test("plaza animation stays light, advances by elapsed time, and freezes on reduced motion", () => {
+  const poses = [];
+  for (const fps of [24, 60, 144]) {
+    const scene = new T.Scene();
+    const land = group(scene);
+    const palette = Object.fromEntries(
+      [
+        "ivory",
+        "ink",
+        "orange",
+        "glass",
+        "copper",
+        "grey",
+        "amber",
+        "white",
+      ].map((key) => [key, lit(0xffffff)]),
+    );
+    const travel = skyway(scene, land, palette);
+    const train = scene.children.find((node) => node !== land && node.isGroup);
+    const water = reflectingPool(scene, land);
+    const pool = scene.children.find((node) => node.material?.uniforms?.phase);
+    const wind = fallenPetals(scene);
+    const petals = scene.getObjectByName("Plaza petals");
+    bake(land, "compact");
+    let vertices = 0;
+    scene.traverse((mesh) => {
+      if (!mesh.isMesh) return;
+      const { attributes, index } = mesh.geometry;
+      vertices += attributes.position.count;
+      assert.ok(attributes.position.array.every(Number.isFinite));
+      if (index)
+        assert.ok(index.array.every((i) => i < attributes.position.count));
+    });
+    assert.ok(vertices < 10000, "the additions share a 10k vertex budget");
+    const start = train.position.clone();
+    for (let i = 0; i < fps; i++) {
+      travel(1 / fps, false);
+      water(1 / fps, false);
+      wind(1 / fps, false);
+    }
+    const p = train.position.clone();
+    assert.ok(start.distanceTo(p) > 1);
+    assert.ok(Math.hypot(p.x, p.z) > 24);
+    const before = pool.material.uniforms.phase.value;
+    assert.ok(before > 0);
+    assert.ok(petals.visible);
+    travel(0.1, true);
+    water(0.1, true);
+    wind(0.1, true);
+    assert.equal(petals.visible, false);
+    assert.equal(pool.material.uniforms.phase.value, before);
+    assert.ok(train.position.equals(p));
+    poses.push(p);
+  }
+  for (const p of poses) assert.ok(poses[0].distanceTo(p) < 1e-6);
+});

@@ -10,7 +10,7 @@ export function repeatAround(
   heights: readonly number[] = [0],
   omit?: (sector: number, height: number) => boolean,
 ) {
-  bake(model);
+  bake(model, "compact");
   const transform = new T.Matrix4();
   for (const mesh of model.children) {
     if (!(mesh instanceof T.Mesh)) continue;

@@ -82,6 +82,12 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
       await require("./catalog-check.cjs")(t, browser, base);
     },
   );
+  await t.test(
+    "plaza geometry budget and automatic pavilion doors",
+    async (t) => {
+      await require("./plaza-check.cjs")(t, browser, base);
+    },
+  );
   const published = process.env.STATION_PUBLIC_POST_ID;
   if (published)
     await t.test("published Markdown reader and saved library", async (t) => {

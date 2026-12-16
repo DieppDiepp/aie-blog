@@ -200,7 +200,7 @@ export function explorer(scene: T.Scene) {
     [0.544, 0.171, 0.122, -0.086, -0.012],
     [0.555, 0.179, 0.132, -0.084, -0.01],
   ]);
-  bake(torso);
+  bake(torso, "compact");
 
   const head = group(torso, 0, 0.61, 0.014);
   cut(head, skin, [
@@ -255,7 +255,7 @@ export function explorer(scene: T.Scene) {
   }
   oval(head, ink, -0.142, 0.135, 0, 0.022, 0.039, 0.035);
   panel(head, orange, -0.163, 0.134, 0, 0.009, 0.028, 0.013);
-  bake(head);
+  bake(head, "compact");
 
   const bag = group(torso, 0.064, 0.183, -0.198);
   cut(
@@ -289,7 +289,7 @@ export function explorer(scene: T.Scene) {
     panel(bag, ink, s * 0.099, -0.002, -0.089, 0.022, 0.024, 0.006);
   }
   panel(bag, shell, 0, -0.045, -0.073, 0.079, 0.025, 0.009);
-  bake(bag);
+  bake(bag, "compact");
 
   const limbs = [-1, 1].map((s) => {
     const thigh = group(body, s * 0.105, 0, 0);
@@ -316,7 +316,7 @@ export function explorer(scene: T.Scene) {
     );
     panel(pocket, ink, 0.04 * s, 0.046, 0, 0.017, 0.049, 0.174);
     panel(pocket, orange, 0.049 * s, 0.033, -0.055, 0.016, 0.052, 0.018);
-    bake(thigh);
+    bake(thigh, "compact");
     const calf = group(thigh, 0, -0.45, 0);
     cut(calf, twill, [
       [-0.389, 0.066, 0.076],
@@ -339,7 +339,7 @@ export function explorer(scene: T.Scene) {
       [-0.384, 0.084, 0.091],
       [-0.357, 0.084, 0.092],
     ]);
-    bake(calf);
+    bake(calf, "compact");
     const boot = group(calf, 0, -0.45, 0);
     cut(
       boot,
@@ -376,7 +376,7 @@ export function explorer(scene: T.Scene) {
         0.017,
         0.022,
       );
-    bake(boot);
+    bake(boot, "compact");
 
     const arm = group(torso, 0.241 * s, 0.487, 0);
     cut(arm, shell, [
@@ -396,7 +396,7 @@ export function explorer(scene: T.Scene) {
       [-0.192, 0.085, 0.092],
       [-0.181, 0.085, 0.092],
     ]);
-    bake(arm);
+    bake(arm, "compact");
     const forearm = group(arm, 0, -0.337, 0);
     cut(forearm, shell, [
       [-0.295, 0.061, 0.058],
@@ -418,7 +418,7 @@ export function explorer(scene: T.Scene) {
     ]);
     oval(forearm, ink, 0, -0.368, 0.011, 0.057, 0.095, 0.063);
     oval(forearm, ink, -s * 0.037, -0.359, 0.058, 0.03, 0.052, 0.034);
-    bake(forearm);
+    bake(forearm, "compact");
     return { s, thigh, calf, boot, arm, forearm };
   });
 
@@ -455,7 +455,7 @@ export function explorer(scene: T.Scene) {
     [-0.21, 0.068, 0.068],
     [-0.196, 0.08, 0.08],
   ]);
-  bake(bot);
+  bake(bot, "compact");
   const lens = lit(0x86faff);
   for (const s of [-1, 1])
     part(

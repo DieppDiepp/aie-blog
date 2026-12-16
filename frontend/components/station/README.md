@@ -25,6 +25,12 @@ Sau khi sửa điều khiển, chạy npm run test:walk và npm run test:browser
 - RenderBudget hạ độ phân giải khi khung hình chậm kéo dài và phục hồi từng nấc sau khi máy ổn định. Nhịp vẽ lúc nghỉ không tham gia quyết định. Bộ đệm tính theo diện tích thật của canvas, tối đa 2 triệu pixel ở quảng trường và 2,4 triệu ở kho.
 - parts ghép hình học tĩnh theo vật liệu, giữ chỉ mục đỉnh và chuyển sang 32 bit khi cần. deck-light vẽ bóng tán lá một lần trên sàn. visitor-shadow chiếu các khớp nhân vật và bạn đồng hành theo hướng nắng bằng một mặt phẳng nhỏ, không cần thêm lượt dựng cảnh từ đèn.
 
+## Quảng trường nổi
+
+- Cảnh tĩnh sau khi ghép có tùy chọn compact. UV của vật liệu có texture và thuộc tính shader riêng luôn được giữ. Với các lô cố định đã chọn, bỏ UV không dùng, nén pháp tuyến chiếu sáng về số nguyên 16 bit chuẩn hóa. Chỉ bật sau khi chốt toàn bộ texture và phép biến đổi hình học.
+- skyway đặt một tàu trên ray vòng ngoài, tính góc nghiêng theo tiếp tuyến. well mô phỏng phản xạ của cột sáng trên mặt nước mà không dựng cảnh lần thứ hai. petals dùng một lưới, tính chuyển động trong vertex shader. Cả ba dùng thời gian mô phỏng do plaza truyền xuống và dừng khi giảm chuyển động.
+- portals dùng một texture canvas chung cho ba tranh nội thất do alcoves vẽ, biển hiệu và cánh cửa. Bốn cánh mỗi phòng chạy trên hai ray. Chúng mở theo vùng tương tác của Walker rồi đóng khi rời vùng. Chỉ cập nhật ma trận instance trong lúc cửa chuyển động. Không thay đổi vùng va chạm. Dùng F hoặc chạm lựa chọn để vào phòng.
+
 ## Tổng quan và thư viện
 
 - Overview đặt năm nút theo tọa độ của ảnh trạm. Trên màn hình dọc, vùng trời và mây mở rộng theo chiều cao màn hình. SkyTraffic chỉ dùng SVG và CSS, dừng chuyển động khi người dùng yêu cầu.
