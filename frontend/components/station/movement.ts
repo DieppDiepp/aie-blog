@@ -124,7 +124,7 @@ export class Walker {
     const p = this.pose;
     let x = this.axisX,
       z = this.axisZ;
-    let pace = this.keys.has("shift") ? SPRINT : RUN;
+    let pace = this.keys.has("shift") || this.keys.has("rmb") ? SPRINT : RUN;
     if (x || z) this.path.length = 0;
     if (this.goal) {
       x = this.goal.x - p.x;

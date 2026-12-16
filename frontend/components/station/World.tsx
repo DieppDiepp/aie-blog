@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as T from "three";
+import dynamic from "next/dynamic";
+import { landing, type Site, type Landmark } from "./atlas";
+import type { Journey } from "./Atlas";
 import { spawn, type Pose } from "./movement";
 
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -13,6 +16,10 @@ import { archive } from "./core";
 import { plaza } from "./plaza";
 import { rooms, zones, type Room, type Entry } from "./zones";
 
+const Atlas = dynamic(() => import("./Atlas"), {
+  ssr: false,
+  loading: () => <div className="st-atlas-pending">Đang mở bản đồ…</div>,
+});
 const actions = {
   core: ["Chọn bài viết", "Mở kho 3D", "#machine"],
   desk: ["Vào phòng tác giả", "Viết bài", "/studio"],
@@ -37,6 +44,9 @@ export default function World({
   onFailure,
   onVisit,
 }: Props) {
+  const [map, setMap] = useState<{ pose: Pose; start: Site } | null>(null);
+  const showMap = useRef(() => {});
+  const closeMap = useRef<(mode?: Journey, site?: Landmark) => void>(() => {});
   const [index, setIndex] = useState(initial);
   const [near, setNear] = useState<Room | null>(null);
   const [look, setLook] = useState<Look>("free");
@@ -151,6 +161,7 @@ export default function World({
       requested = id;
       targetRoom(id);
       city.walker.approach(id);
+      city.followRoute();
     };
     const machine = walking ? null : archive(scene, camera, sound);
     let lastStep = 0;
@@ -169,9 +180,11 @@ export default function World({
       camera.updateProjectionMatrix();
       wake();
     }
+    let atlasOpen = false,
+      restoreMouse = false;
     function draw(now: number) {
       frame = 0;
-      if (document.hidden) return;
+      if (document.hidden || atlasOpen) return;
       if (paused) {
         city?.walker.stop();
         return;
@@ -271,6 +284,7 @@ export default function World({
     }
     const input = bindInput(el, joystick.current, city, camera, {
       onFailure,
+      atlas: () => showMap.current(),
       visit: () => {
         if (current) interact(current, selectedAction.current);
       },
@@ -292,6 +306,40 @@ export default function World({
         targetRoom(null);
       },
     });
+    showMap.current = () => {
+      if (!city || atlasOpen || paused) return;
+      atlasOpen = true;
+      restoreMouse = input.suspend();
+      sound.play("confirm");
+      const start =
+        zones.find((z) => z.id === (requested ?? current))?.id ?? "core";
+      setMap({ pose: { ...city.walker.pose }, start });
+    };
+    closeMap.current = (mode, zone) => {
+      if (!city || !atlasOpen) return;
+      if (zone && mode) {
+        const end = landing(zone);
+        city.walker.stop();
+        if (mode === "jump") {
+          city.arrive(end);
+          city.walker.active = zone.id;
+          requested = null;
+          preserve();
+        } else {
+          city.walker.walkTo(end);
+          city.followRoute();
+          requested = zone.id;
+        }
+        targetRoom(requested);
+        sound.play("confirm");
+      }
+      setMap(null);
+      atlasOpen = false;
+      last = 0;
+      labelsDirty = true;
+      if (restoreMouse) input.restore();
+      wake();
+    };
     let paused = false;
     const panels = new MutationObserver(() => {
       paused = !!el.closest("main")?.querySelector(".st-overlay");
@@ -336,6 +384,13 @@ export default function World({
   }, [walking, articles, onVisit, onFailure, sound]);
   return (
     <div className="st-world" data-look={look}>
+      {map && (
+        <Atlas
+          {...map}
+          close={closeMap.current}
+          tick={() => sound.play("pick")}
+        />
+      )}
       <canvas
         ref={canvas}
         tabIndex={-1}
@@ -360,19 +415,88 @@ export default function World({
       )}
       {walking && (
         <div className="st-radar">
-          <div className="st-compass" aria-label="Vị trí trong trạm">
-            {zones.map((z) => (
-              <button
-                key={z.id}
-                aria-label={"Đi đến " + rooms[z.id].name}
-                title={rooms[z.id].name}
-                className={z.id === destination ? "chosen" : ""}
-                style={{ left: 50 + z.x * 2, top: 50 + z.z * 2 }}
-                onClick={() => approach.current(z.id)}
+          <button
+            className="st-atlas-key"
+            aria-label="Mở bản đồ"
+            title="Bản đồ (M)"
+            onClick={() => showMap.current()}
+          >
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              aria-hidden="true"
+            >
+              <path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15" />
+            </svg>
+            Bản đồ <kbd>M</kbd>
+          </button>
+          <button
+            className="st-compass"
+            title="Bản đồ (M)"
+            aria-label="Vị trí trong trạm, mở bản đồ"
+            onClick={() => showMap.current()}
+          >
+            <svg
+              viewBox="0 0 100 100"
+              width="100"
+              height="100"
+              aria-hidden="true"
+            >
+              <circle
+                cx="50"
+                cy="50"
+                r="48"
+                fill="#356779"
+                stroke="#fff2c1"
+                strokeWidth="2"
               />
-            ))}
+              <circle
+                cx="50"
+                cy="50"
+                r="43"
+                fill="#ddd5b2"
+                stroke="#78a46a"
+                strokeWidth="5"
+              />
+              <circle
+                cx="50"
+                cy="50"
+                r="22"
+                fill="none"
+                stroke="#9db9ac"
+                strokeWidth="14"
+              />
+              {zones.map((z) => (
+                <line
+                  key={z.id}
+                  x1="50"
+                  y1="50"
+                  x2={50 + 2 * z.x}
+                  y2={50 + 2 * z.z}
+                  stroke="#fbefd4"
+                  strokeWidth="4"
+                />
+              ))}
+              {zones.map((z) => (
+                <circle
+                  key={z.id}
+                  cx={50 + z.x * 2}
+                  cy={50 + z.z * 2}
+                  r={z.radius * 1.66}
+                  fill={z.id === destination ? "#ffc65c" : "#245465"}
+                  stroke="#fffbe3"
+                  strokeWidth="1.4"
+                />
+              ))}
+              <path d="M50 43l6 7-6 7-6-7z" fill="#ffbc4c" />
+              <path d="M50 1l4 9-4-2-4 2z" fill="white" />
+            </svg>
             <span ref={marker} />
-          </div>
+          </button>
           <button className="st-reset" onClick={() => reset.current()}>
             Về điểm đầu
           </button>
@@ -400,7 +524,7 @@ export default function World({
               aria-pressed={option === choice}
               onClick={() => interact(near, option)}
             >
-              <kbd>{choice === option ? "E" : ""}</kbd>
+              <kbd>{choice === option ? "F" : ""}</kbd>
               {actions[near][option]}
               <span aria-hidden="true">›</span>
             </button>
@@ -454,7 +578,7 @@ export default function World({
                 ref={dashKey}
                 onClick={() => dash.current()}
               >
-                <span className="st-key-hint">Chuột trái · </span>Lướt{" "}
+                <span className="st-key-hint">Chuột phải · </span>Lướt{" "}
                 <span aria-hidden="true">»</span>
               </button>
             </>

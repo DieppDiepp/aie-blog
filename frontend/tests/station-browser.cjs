@@ -59,6 +59,66 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
   });
   t.after(() => browser.close());
   await t.test(
+    "atlas releases mouse, bookmarks locations, resumes travel and handles F and Esc",
+    async (t) => {
+      const { page: p, errors } = await open(browser);
+      t.after(() => p.close());
+      await p.keyboard.press("c");
+      await lock(p, true);
+      await p.keyboard.press("m");
+      await p.waitForSelector(".st-atlas[open]");
+      await lock(p, false);
+      await p.locator(".at-pin").filter({ hasText: "Đài quan sát" }).click();
+      await p.locator(".at-fave").click();
+      await p.locator(".at-jump").click();
+      await lock(p, true);
+      await p.waitForSelector('.st-interact[aria-label="Đài quan sát"]');
+      assert.equal(
+        await p.locator(".st-interact kbd").first().textContent(),
+        "F",
+      );
+      await p.keyboard.press("m");
+      await p.waitForSelector('.at-fave[aria-pressed="true"]');
+      await p.keyboard.press("Escape");
+      await p.waitForSelector(".st-atlas", { state: "detached" });
+      assert.ok(p.url().endsWith("#walk"));
+      await p.keyboard.press("m");
+      await p.locator(".at-pin").filter({ hasText: "Phòng tác giả" }).click();
+      await p.keyboard.press("f");
+      await p.waitForSelector('.st-interact[aria-label="Phòng tác giả"]');
+      await p.keyboard.press("e");
+      assert.ok(p.url().endsWith("#walk"));
+      await p.keyboard.press("f");
+      await p.waitForURL("**/#desk");
+      assert.deepEqual(errors, []);
+    },
+  );
+  await t.test("touch map zoom, reset and teleport", async (t) => {
+    const { page: p, errors } = await open(browser, {
+      viewport: { width: 390, height: 819 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    t.after(() => p.close());
+    await p.locator(".st-atlas-key").tap();
+    const paper = p.locator(".at-paper");
+    await paper.waitFor();
+    await p.waitForFunction(
+      () => document.querySelector(".at-paper").clientWidth < 500,
+    );
+    const initial = (await paper.boundingBox()).width;
+    await p.getByLabel("Phóng to").tap();
+    assert.ok((await paper.boundingBox()).width > initial);
+    await p.getByLabel("Xem toàn bản đồ").tap();
+    await p.locator(".at-pin").filter({ hasText: "Phòng thí nghiệm" }).tap();
+    await p.locator(".at-jump").tap();
+    await p.waitForSelector('.st-interact[aria-label="Phòng thí nghiệm"]');
+    await p.locator(".st-atlas-key").tap();
+    await p.locator(".at-close").tap();
+    await lock(p, false);
+    assert.deepEqual(errors, []);
+  });
+  await t.test(
     "lost WebGL context restores clickable map and preserves all article links",
     async (t) => {
       const { page: p, errors } = await open(browser);
@@ -86,13 +146,16 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
     },
   );
   await t.test(
-    "left dash, real pointer lock, Alt, sound, keyboard interaction, release on visit",
+    "right dash, real pointer lock, Alt, sound, keyboard interaction, release on visit",
     async (t) => {
       const { page: p, errors } = await open(browser, {
         viewport: { width: 1230, height: 760 },
       });
       t.after(() => p.close());
       await p.mouse.click(608, 475);
+      await lock(p, true);
+      assert.equal(await p.locator(".st-dash").isDisabled(), false);
+      await p.mouse.click(608, 475, { button: "right" });
       await lock(p, true);
       await p.waitForSelector(".st-interact");
       await p.waitForFunction(() => window.peaks.length > 0);
@@ -119,7 +182,7 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
       );
       await p.waitForTimeout(220);
       assert.equal(await p.evaluate(() => window.peaks.length), 0);
-      await p.keyboard.press("m");
+      await p.keyboard.press("n");
       await p.waitForSelector('[aria-label="Tắt âm thanh"]');
       await p.keyboard.press("f");
       await p.waitForURL("**/#machine");
@@ -158,18 +221,18 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
     },
   );
   await t.test(
-    "embedded fallback, focus loss cancels Alt restore, saved mute, E opens primary",
+    "embedded fallback, focus loss cancels Alt restore, saved mute, F opens primary",
     async (t) => {
       const { page: p, errors } = await open(browser, {}, true);
       t.after(() => p.close());
-      await p.keyboard.press("m");
+      await p.keyboard.press("n");
       await p.waitForSelector('[aria-label="Bật âm thanh"]');
       await p.reload({ waitUntil: "domcontentloaded" });
       await p.waitForSelector('[aria-label="Bật âm thanh"]');
       await p.waitForFunction(
         () => !!document.querySelector(".st-compass span")?.style.transform,
       );
-      await p.mouse.click(640, 480);
+      await p.mouse.click(640, 480, { button: "right" });
       await p.waitForSelector("[data-look=bounded]");
       await p.waitForSelector(".st-interact");
       await p.keyboard.down("Alt");
@@ -177,7 +240,7 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
       await p.evaluate(() => window.dispatchEvent(new Event("blur")));
       await p.keyboard.up("Alt");
       await lock(p, false);
-      await p.keyboard.press("e");
+      await p.keyboard.press("f");
       await p.waitForURL("**/#core");
       assert.deepEqual(errors, []);
     },

@@ -12,6 +12,7 @@ export function bindInput(
   actions: {
     onFailure: () => void;
     visit: () => void;
+    atlas: () => void;
     dash: () => void;
     cycle: () => void;
     look: (mode: Look) => void;
@@ -34,18 +35,23 @@ export function bindInput(
     return e.key.toLowerCase();
   }
   function press(e: KeyboardEvent) {
+    if (e.defaultPrevented) return;
     if (
       e.ctrlKey ||
       e.metaKey ||
       e.altKey ||
-      document.querySelector(".st-overlay")
+      document.querySelector(".st-overlay,.st-atlas")
     )
       return;
     const key = control(e);
     if (key.startsWith("arrow")) e.preventDefault();
     if (e.repeat) return;
     if (city) {
-      if (key === "e" || key === "f") actions.visit();
+      if (key === "f") actions.visit();
+      if (key === "m") {
+        e.preventDefault();
+        actions.atlas();
+      }
       if (key === "q") actions.cycle();
       if (key === "c") look?.toggle();
       if (key === "r") {
@@ -78,7 +84,7 @@ export function bindInput(
       !city?.walker.active ||
       e.ctrlKey ||
       !e.deltaY ||
-      document.querySelector(".st-overlay")
+      document.querySelector(".st-overlay,.st-atlas")
     )
       return;
     e.preventDefault();
@@ -86,10 +92,25 @@ export function bindInput(
     lastScroll = e.timeStamp;
   }
   function mouse(e: MouseEvent) {
-    if (!city || e.button !== 0 || look?.pointing || e.altKey) return;
+    if (
+      !city ||
+      look?.pointing ||
+      e.altKey ||
+      (e.button !== 0 && e.button !== 2)
+    )
+      return;
     e.preventDefault();
     look?.enter();
-    actions.dash();
+    if (e.button === 2) {
+      city.walker.keys.add("rmb");
+      actions.dash();
+    }
+  }
+  function buttonUp(e: MouseEvent) {
+    if (e.button === 2) city?.walker.keys.delete("rmb");
+  }
+  function menu(e: MouseEvent) {
+    if (!e.altKey && !look?.pointing) e.preventDefault();
   }
   const blur = () => {
     look?.pause();
@@ -155,6 +176,8 @@ export function bindInput(
   window.addEventListener("blur", blur);
   if (city) {
     el.addEventListener("mousedown", mouse);
+    el.addEventListener("contextmenu", menu);
+    window.addEventListener("mouseup", buttonUp);
     window.addEventListener("wheel", wheel, { passive: false });
   }
   el.addEventListener("pointerdown", pointer);
@@ -164,9 +187,22 @@ export function bindInput(
   el.addEventListener("webglcontextlost", actions.onFailure);
   return {
     pause: blur,
+    suspend() {
+      const captured = !!look?.captured;
+      look?.pause();
+      city?.walker.keys.clear();
+      center();
+      down = false;
+      return captured;
+    },
+    restore() {
+      if (document.hasFocus()) look?.enter();
+    },
     dispose() {
       look?.destroy();
       el.removeEventListener("mousedown", mouse);
+      el.removeEventListener("contextmenu", menu);
+      window.removeEventListener("mouseup", buttonUp);
       window.removeEventListener("wheel", wheel);
       window.removeEventListener("keydown", press);
       window.removeEventListener("keyup", release);

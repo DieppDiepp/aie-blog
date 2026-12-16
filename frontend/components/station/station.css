@@ -597,18 +597,9 @@
   width: 102px;
   height: 102px;
   border-radius: 50%;
-  background:
-    radial-gradient(
-      circle,
-      #ffffff40 0 2%,
-      transparent 2% 33%,
-      #ffffff44 33% 34%,
-      transparent 34% 57%,
-      #ffffff55 57% 58%,
-      transparent 58%
-    ),
-    #0b1923bd;
-  border: 1px solid #fff8;
+  background: #153a46;
+  border: 1px solid #163341;
+  box-shadow: 0 2px 9px #10293375;
 }
 .st-compass span {
   position: absolute;
@@ -617,28 +608,15 @@
   width: 12px;
   height: 16px;
   clip-path: polygon(50% 0, 100% 100%, 50% 77%, 0 100%);
-  background: #ff7637;
+  background: #fff;
   pointer-events: none;
 }
-.st-compass button {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  width: 25px;
-  height: 25px;
-  display: grid;
-  place-items: center;
-}
-.st-compass button:after {
+.st-compass span:after {
   content: "";
-  background: #fff;
-  border-radius: 50%;
-  width: 8px;
-  height: 8px;
-}
-.st-compass button.chosen:after,
-.st-compass button:hover:after {
-  background: #ff732c;
-  box-shadow: 0 0 0 4px #ffa55a66;
+  position: absolute;
+  inset: 3px 2px;
+  background: #fa5912;
+  clip-path: inherit;
 }
 .st-reset {
   color: white;
@@ -650,15 +628,6 @@
 @media (max-width: 700px), (max-height: 660px) {
   .st-radar {
     top: 70px;
-  }
-  .st-compass {
-    pointer-events: none;
-  }
-  .st-compass button {
-    visibility: hidden;
-  }
-  .st-compass button:after {
-    visibility: visible;
   }
   .st-reset {
     padding: 9px 11px;
@@ -954,5 +923,58 @@
   }
   .st-tools {
     gap: 6px;
+  }
+}
+
+.st-atlas-key {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  order: 1;
+  font-size: 12px;
+  font-weight: 600;
+  background: #122532dd;
+  color: white;
+  border: 1px solid #fff8;
+  padding: 6px 9px;
+  border-radius: 7px;
+  min-height: 36px;
+}
+.st-atlas-key kbd {
+  font:
+    600 11px var(--mono),
+    monospace;
+  border: 1px solid #fff6;
+  border-radius: 3px;
+  padding: 2px 4px;
+}
+.st-reset {
+  order: 2;
+}
+.st-atlas-pending {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #123845;
+  color: white;
+  z-index: 20;
+}
+@media (pointer: coarse), (max-width: 700px) {
+  .st-atlas-key kbd,
+  .st-radar .st-reset {
+    display: none;
+  }
+  .st-atlas-key {
+    width: 96px;
+  }
+}
+@media (max-height: 500px) {
+  .st-atlas-key {
+    min-height: 31px;
+  }
+  .st-radar .st-reset {
+    display: none;
   }
 }

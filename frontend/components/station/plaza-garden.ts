@@ -1,0 +1,135 @@
+import * as T from "three";
+import { box, drum, group, metal, part, radial, ring } from "./parts";
+import { scatter, surface } from "./plaza-deck";
+
+export function garden(
+  land: T.Group,
+  ivory: T.Material,
+  copper: T.Material,
+  ink: T.Material,
+  orange: T.Material,
+) {
+  const rand = scatter(523);
+  const bark = metal(0x674331, 0.02, 0.86);
+  const foliage = [
+    ["#103634", "#226041", "#438439", "#78a83e", "#bed45b"],
+    ["#491f2a", "#aa3424", "#e74815", "#ff7221", "#ffac45"],
+    ["#172e30", "#1d5552", "#247852", "#55a852", "#97c448"],
+  ].map((palette) => {
+    const map = surface(256, (c) => {
+      for (let i = 0; i < 110; i++) {
+        const a = rand() * Math.PI * 2,
+          r = Math.sqrt(rand()) * 93;
+        const x = 128 + r * Math.sin(a),
+          y = 128 + r * Math.cos(a);
+        const level = Math.min(2, Math.floor((256 - y) / 84 + rand() * 0.7));
+        for (let j = 0; j < 37; j++) {
+          const b = rand() * Math.PI * 2,
+            d = rand() * 28;
+          c.fillStyle =
+            palette[Math.min(4, level + (j > 28 ? 2 : j > 16 ? 1 : 0))];
+          c.beginPath();
+          c.ellipse(
+            x + Math.cos(b) * d,
+            y + Math.sin(b) * d - j * 0.22,
+            4 + rand() * 6,
+            2 + rand() * 3,
+            b,
+            0,
+            2 * Math.PI,
+          );
+          c.fill();
+        }
+      }
+    });
+    return new T.MeshBasicMaterial({
+      map,
+      alphaTest: 0.48,
+      side: T.DoubleSide,
+    });
+  });
+  // Cross the cutout clusters through each branch so the silhouettes hold
+  // up from the overlook as well as at eye level.
+  function crown(
+    p: T.Group,
+    x: number,
+    y: number,
+    z: number,
+    r: number,
+    i: number,
+  ) {
+    const b = group(p, x, y, z);
+    b.rotation.y = rand() * Math.PI;
+    for (let k = 0; k < 3; k++) {
+      const leaf = part(
+        b,
+        new T.PlaneGeometry(r * 2.35, r * 1.63),
+        foliage[i],
+        0,
+        0,
+        0,
+      );
+      leaf.rotation.order = "YXZ";
+      leaf.rotation.set(k === 2 ? 1.35 : 0.22, k * 1.57, rand() * 0.45 - 0.23);
+    }
+  }
+  function tree(p: T.Group, i: number) {
+    const h = 2.5 + rand() * 1.43;
+    part(p, new T.CylinderGeometry(0.1, 0.23, h, 7), bark, 0, h * 0.5, 0);
+    radial(p, 6, (arm, j) => {
+      const length = 1 + rand() * 0.62;
+      drum(
+        arm,
+        bark,
+        0,
+        h - 0.24,
+        length * 0.51,
+        0.085,
+        length * 1.45,
+        6,
+      ).rotation.x = 0.79;
+      crown(
+        arm,
+        0,
+        h + 0.33 + rand() * 0.75,
+        length,
+        1.26 + rand() * 0.48,
+        j === 0 ? 0 : i,
+      );
+    });
+    crown(p, 0, h + 1.49, 0, 1.42, i);
+  }
+  radial(land, 24, (arm, i) => {
+    const bed = group(arm, 0, 0, 22.16);
+    drum(bed, ink, 0, 0.12, 0, 1.6, 0.36, 16);
+    drum(bed, ivory, 0, 0.42, 0, 1.71, 0.42, 16);
+    drum(bed, copper, 0, 0.63, 0, 1.74, 0.07, 16);
+    tree(group(bed, 0, 0.65, 0), i % 3);
+    radial(bed, 8, (p, j) =>
+      crown(p, 0, 0.85, 1.06, 0.74, j % 4 === 0 ? 1 : 2),
+    );
+    const lamp = group(arm, 2.82, 0, 21);
+    drum(lamp, ink, 0, 1.39, 0, 0.056, 2.92, 6);
+    drum(lamp, copper, 0, 2.94, 0, 0.19, 0.13, 8);
+    drum(lamp, ivory, 0, 3.21, 0, 0.14, 0.44, 8);
+    drum(lamp, ink, 0, 3.45, 0, 0.19, 0.07, 8);
+    if (i % 3 === 0) {
+      box(lamp, copper, 0.46, 2.84, 0, 1, 0.07, 0.09);
+      box(lamp, orange, 0.54, 1.98, 0, 0.71, 1.64, 0.04);
+      for (let j = 0; j < 3; j++)
+        box(
+          lamp,
+          ivory,
+          0.37 + j * 0.16,
+          2.16,
+          0,
+          0.089,
+          0.53,
+          0.059,
+        ).rotation.z = -0.38;
+    }
+  });
+  for (const y of [0.42, 1.08]) ring(land, copper, 23.86, y, 0.05);
+  radial(land, 72, (p) => box(p, ink, 0, 0.48, 23.87, 0.09, 1.16, 0.09));
+  return { tree, crown };
+}

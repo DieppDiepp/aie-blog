@@ -57,7 +57,7 @@ export function bindLook(
       e.key !== "Alt" ||
       e.ctrlKey ||
       e.metaKey ||
-      document.querySelector(".st-overlay")
+      document.querySelector(".st-overlay,.st-atlas")
     )
       return;
     e.preventDefault();
@@ -73,7 +73,7 @@ export function bindLook(
     if (
       restoreLook &&
       document.hasFocus() &&
-      !document.querySelector(".st-overlay")
+      !document.querySelector(".st-overlay,.st-atlas")
     )
       enter();
     restoreLook = false;
@@ -97,6 +97,9 @@ export function bindLook(
   return {
     enter,
     pause,
+    get captured() {
+      return requested || restoreLook;
+    },
     get pointing() {
       return altHeld;
     },

@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test:walk": "tsc --skipLibCheck --target ES2022 --module commonjs --outDir tests/.compiled components/station/movement.ts && node --test tests/movement.cjs",
+    "test:walk": "tsc --skipLibCheck --target ES2022 --module commonjs --outDir tests/.compiled components/station/movement.ts components/station/atlas.ts && node --test tests/movement.cjs",
     "test:browser": "node tests/station-browser.cjs"
   },
   "dependencies": {

@@ -1,3 +1,5 @@
+import { deck, surface } from "./plaza-deck";
+import { garden } from "./plaza-garden";
 import { spawn, Walker, type Pose } from "./movement";
 import { visitor } from "./visitor";
 import * as T from "three";
@@ -16,21 +18,23 @@ import { zones } from "./zones";
 
 export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
   const ivory = metal(0xd7c9b3, 0.12),
-    tile = metal(0xd9ddd4, 0.1),
     orange = metal(0xf45b18),
     ink = metal(0x253244),
     glass = metal(0x256476, 0.51, 0.21);
   const copper = metal(0xd2863e),
     amber = lit(0xffb127),
     grey = metal(0x607582);
-  const green = [0x276254, 0x4a8a51, 0x7eb54e, 0xed5a23].map((v) =>
-    metal(v, 0),
-  );
-  scene.fog = new T.FogExp2(0xfff2e3, 0.012);
+  scene.fog = new T.FogExp2(0xb2deef, 0.009);
   scene.background = new T.Color(0x8ecdea);
-  const sun = new T.DirectionalLight(0xffecd1, 1.36);
-  sun.position.set(14, 26, 5);
+  const sun = new T.DirectionalLight(0xffe4bd, 1.69);
+  sun.position.set(-16, 24, -9);
   scene.add(sun);
+  const fill = new T.DirectionalLight(0xc9f1ff, 0.65);
+  fill.position.set(4, 6, 14);
+  scene.add(fill);
+  const source = new T.PointLight(0xff8b14, 18, 7.8);
+  source.position.set(0, 3.2, 0);
+  scene.add(source);
   const land = group(scene);
   const sky = new T.ShaderMaterial({
     side: T.BackSide,
@@ -39,7 +43,7 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
     fragmentShader: `varying vec3 dir;
     void main(){
      vec3 d=normalize(dir);
-     vec3 col=mix(vec3(1.,.94,.8),vec3(.11,.52,.88),smoothstep(-.07,.5,d.y));
+     vec3 col=mix(vec3(.84,.91,.94),vec3(.045,.36,.78),smoothstep(-.18,.085,d.y));
      col+=vec3(.9,.64,.32)*pow(max(0.,dot(d,normalize(vec3(-.8,.24,-1.)))),30.);
      gl_FragColor=vec4(col,1.);
      #include <colorspace_fragment>
@@ -53,129 +57,303 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
       new T.IcosahedronGeometry(1, 1),
       cloud,
       0,
-      -6 + Math.sin(i * 11) * 4,
+      -12 + Math.sin(i * 11) * 3,
       43 + (i % 6) * 5,
     ).scale.set(12, 6 + (i % 7), 10);
   });
-  drum(land, ivory, 0, -0.58, 0, 24, 1, 96);
-  for (let i = 0; i < 10; i++) ring(land, tile, 5 + i * 2, -0.08, 0.032);
-  ring(land, orange, 23.7, -0.055, 0.077);
-  radial(land, 72, (g) => {
-    box(g, grey, 0, 0.45, 23.9, 0.07, 1.14, 0.07);
-    box(g, ivory, 0, 1.05, 23.9, 2.1, 0.09, 0.12);
-  });
-  const ball = (
-    p: T.Group,
-    m: T.Material,
-    x: number,
-    y: number,
-    z: number,
-    r: number,
-  ) => part(p, new T.IcosahedronGeometry(r, 1), m, x, y, z);
-  radial(land, 31, (g, i) => {
-    const tree = group(g, 0, 0, 21.97);
-    drum(tree, ivory, 0, 0.21, 0, 1.55, 0.55, 16);
-    drum(tree, green[0], 0, 0.5, 0, 1.42, 0.17, 16);
-    drum(tree, copper, 0, 1.84, 0, 0.13, 2.9, 8);
-    for (let j = 0; j < 5; j++) {
-      const leaf = ball(
-        tree,
-        green[i % 3 === 0 ? 3 : j % 3],
-        Math.sin(5 * j),
-        3.1 + j * 0.32,
-        Math.cos(5 * j),
-        1.52,
-      );
-      leaf.scale.y = 0.72;
+
+  // Satellite gardens float beyond the balustrade, under the horizon.
+  radial(land, 9, (g, i) => {
+    const island = group(g, 0, 1 + Math.sin(i * 53) * 2.7, 49 + (i % 3) * 9);
+    drum(island, grey, 0, -0.26, 0, 4.8, 0.76, 20);
+    drum(island, ivory, 0, 0.17, 0, 5.22, 0.39, 20);
+    drum(island, amber, 0, -0.43, 0, 4.91, 0.08, 20);
+    part(
+      island,
+      new T.CylinderGeometry(4.74, 1.17, 3.72, 16),
+      ink,
+      0,
+      -2.41,
+      0,
+    );
+    drum(island, glass, 0, 1.42, 0, 3.46, 2.25, 16);
+    drum(island, ivory, 0, 2.63, 0, 3.71, 0.32, 16);
+    for (let j = 0; j < 3; j++) {
+      const tower = group(island, (j - 1) * 1.69, 2.8, 0);
+      const height = 2 + ((i + j) % 3) * 1.89;
+      box(tower, ivory, 0, height / 2, 0, 1.34, height, 2.1);
+      box(tower, grey, 0, height / 2, -1.058, 0.62, height - 0.34, 0.07);
+      box(tower, orange, 0, height - 0.73, -1.1, 0.26, 0.69, 0.04);
     }
   });
+  deck(land);
+  const { tree, crown } = garden(land, ivory, copper, ink, orange);
+  const brass = metal(0xe8a55c, 0.68, 0.28);
+  const white = lit(0xfff4bf);
+  const cyan = lit(0x73f5ff);
+  const pane = new T.MeshStandardMaterial({
+    color: 0x68daff,
+    roughness: 0.14,
+    metalness: 0.26,
+    transparent: true,
+    opacity: 0.32,
+    depthWrite: false,
+    side: T.DoubleSide,
+  });
+  const glowMap = surface(128, (c) => {
+    const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, "#fffad4");
+    g.addColorStop(0.28, "#ff9c24aa");
+    g.addColorStop(1, "#ff690000");
+    c.fillStyle = g;
+    c.fillRect(0, 0, 128, 128);
+  });
+  const halo = new T.MeshBasicMaterial({
+    map: glowMap,
+    blending: T.AdditiveBlending,
+    transparent: true,
+    depthWrite: false,
+  });
+  const bloom = part(scene, new T.PlaneGeometry(5, 8), halo, 0, 3.47, 0);
+  const rotor = group(scene);
+  function engine(p: T.Group) {
+    // Open motor, visible through a glass guard rail at player height.
+    drum(p, ink, 0, 0.28, 0, 4.82, 0.62, 72);
+    drum(p, ivory, 0, 0.55, 0, 4.85, 0.27, 72);
+    drum(p, glass, 0, 0.68, 0, 4.47, 0.12, 72);
+    ring(p, amber, 4.84, 0.33, 0.037);
+    ring(p, copper, 4.46, 0.76, 0.046);
+    ring(p, cyan, 3.95, 0.76, 0.036);
+    drum(p, pane, 0, 1.06, 0, 4.73, 0.77, 72);
+    ring(p, brass, 4.74, 1.46, 0.046);
+    ring(p, ink, 4.74, 1.34, 0.026);
+    radial(p, 24, (arm, i) => {
+      box(arm, grey, 0, 1.02, 4.74, 0.085, 0.9, 0.09);
+      box(arm, brass, 0, 1.33, 4.74, 0.14, 0.17, 0.13);
+      box(arm, ink, 0, 0.5, 4.84, 0.42, 0.32, 0.09);
+      box(arm, i % 3 ? white : orange, 0, 0.51, 4.89, 0.28, 0.061, 0.018);
+      box(arm, ink, 0, 0.86, 3.37, 0.51, 0.22, 0.78);
+      box(arm, brass, 0, 0.97, 3.36, 0.48, 0.041, 0.54);
+    });
+    for (const top of [false, true]) {
+      const end = group(p, 0, top ? 6.49 : 0.75, 0);
+      if (top) end.rotation.x = Math.PI;
+      drum(end, ink, 0, 0.28, 0, 2.92, 0.56, 48);
+      ring(end, copper, 2.94, 0.35, 0.081);
+      ring(end, white, 2.93, 0.52, 0.035);
+      drum(end, grey, 0, 0.68, 0, 2.25, 0.27);
+      ring(end, brass, 2.29, 0.79, 0.066);
+      drum(end, ink, 0, 0.96, 0, 1.52, 0.33);
+      ring(end, amber, 1.54, 1, 0.068);
+      radial(end, 24, (a, i) => {
+        const block = group(a, 0, 0.72, 2.53);
+        box(block, i % 4 === 0 ? orange : ivory, 0, 0, 0, 0.51, 0.36, 0.56);
+        box(block, ink, 0, 0, 0.28, 0.36, 0.19, 0.041);
+        box(block, amber, 0, 0, 0.31, 0.19, 0.053, 0.02);
+        box(a, brass, 0, 1.14, 1.14, 0.18, 0.37, 0.25);
+      });
+    }
+    drum(p, white, 0, 3.6, 0, 0.32, 4.67, 24);
+    radial(p, 12, (a, i) => {
+      drum(a, amber, 0, 3.6, 0.39, 0.049, 4.67, 6);
+      drum(a, brass, 0, 3.6, 1.17, 0.043, 4.58, 6);
+      box(a, i % 3 ? amber : white, 0, 3.6, 0.6, 0.051, 3.1, 0.051);
+    });
+    for (let i = 0; i < 6; i++) {
+      const y = 2.14 + i * 0.56;
+      ring(p, i % 2 ? brass : ink, 1.25, y, 0.081);
+      ring(p, white, 1.26, y + 0.078, 0.019);
+    }
+    for (const sign of [-1, 1]) {
+      const axis = group(rotor, 0, 3.6, 0);
+      axis.rotation.z = 0.32 * sign;
+      const orbit = sign === 1 ? 2.45 : 1.96;
+      ring(axis, copper, orbit, 0, 0.071);
+      ring(axis, amber, orbit - 0.11, 0, 0.032);
+      radial(axis, 8, (a) => {
+        box(a, ink, 0, 0, orbit, 0.46, 0.21, 0.22);
+        box(a, white, 0, 0, orbit + 0.13, 0.31, 0.084, 0.047);
+      });
+    }
+    // Swept structural fins, socketed into the back half of the plinth.
+    const blade = new T.Shape();
+    blade.moveTo(-1.37, 0);
+    blade.bezierCurveTo(0.46, 2.8, -0.86, 8.99, 1.48, 11.32);
+    blade.bezierCurveTo(0.43, 7.5, 1.36, 1.95, 1.04, 0);
+    blade.closePath();
+    for (const s of [-1, 1]) {
+      const f = group(p, 3.03 * s, 0.7, -1.55);
+      f.rotation.y = s * 0.17;
+      f.scale.y = s < 0 ? 0.83 : 1;
+      for (const [material, depth, width] of [
+        [ivory, 0.94, 1.12],
+        [brass, 1, 1.054],
+        [ink, 1.07, 1],
+      ] as const) {
+        const shell = part(
+          f,
+          new T.ExtrudeGeometry(blade, {
+            depth,
+            curveSegments: 10,
+            bevelEnabled: false,
+          }),
+          material,
+          -depth / 2,
+          0,
+          0,
+        );
+        shell.rotation.y = Math.PI / 2;
+        shell.scale.x = width;
+      }
+      for (let j = 0; j < 3; j++)
+        box(f, orange, (j - 1) * 0.24, 2.3, 0.54, 0.14, 0.87, 0.09).rotation.z =
+          -0.32;
+      box(f, ink, 0, 0.8, 1, 1.12, 1.57, 0.4);
+      box(f, amber, 0, 0.77, 1.21, 0.081, 1.28, 0.04);
+    }
+  }
   for (const { id, x, z, radius } of zones) {
     const p = group(land, x, 0, z);
     p.rotation.y = Math.atan2(-x, 10 - z);
-    drum(p, grey, 0, 0.12, 0, radius - 0.3, 0.38);
-    ring(p, orange, radius - 0.15, -0.065, 0.056);
     if (id === "core") {
-      drum(p, amber, 0, 4, 0, 0.52, 8);
-      for (let i = 0; i < 4; i++) {
-        const y = 1 + i * 1.57;
-        drum(p, ink, 0, y, 0, 3.7, 0.24);
-        ring(p, copper, 3.73, y, 0.08);
-        ring(p, amber, 3.76, y + 0.12, 0.025);
-        if (i < 3)
-          radial(p, 36, (g) => {
-            box(g, glass, 0, y + 0.78, 3.23, 0.5, 1.22, 0.64);
-            box(g, orange, 0, y + 0.43, 3.6, 0.19, 0.17, 0.09);
-            box(g, copper, 0, y + 0.88, 1.3, 0.12, 1.5, 0.12);
-          });
-      }
-      for (let i = 0; i < 3; i++) {
-        const f = box(p, ivory, (i - 1) * 1.24, 8.85 + i, 0, 1, 7 + 2 * i, 2.4);
-        f.rotation.x = -0.22;
-        box(
-          p,
-          orange,
-          (i - 1) * 1.24,
-          10 + i,
-          0.93,
-          0.16,
-          1.3,
-          0.2,
-        ).rotation.z = -0.3;
-      }
-    } else if (id === "sky") {
+      engine(p);
+      continue;
+    }
+    drum(p, ink, 0, 0.07, 0, radius - 0.22, 0.34);
+    drum(p, ivory, 0, 0.31, 0, 3.54, 0.19);
+    ring(p, copper, 3.56, 0.21, 0.052);
+    if (id === "sky") {
       part(
         p,
-        new T.SphereGeometry(3.4, 32, 14, 0, Math.PI * 2, 0, Math.PI / 2),
-        glass,
+        new T.SphereGeometry(3.45, 32, 14, 0, Math.PI * 2, 0, Math.PI / 2),
+        pane,
         0,
-        0.52,
+        0.42,
         0,
       );
-      radial(p, 8, (g) => {
+      radial(p, 8, (g) =>
         part(
           g,
-          new T.TorusGeometry(3.42, 0.052, 5, 24, Math.PI),
-          ivory,
+          new T.TorusGeometry(3.48, 0.044, 5, 24, Math.PI),
+          brass,
           0,
-          0.52,
+          0.42,
           0,
-        );
-      });
-      const tube = group(p, 0, 2.7, 1.12);
-      tube.rotation.x = 0.96;
-      drum(tube, ivory, 0, 1, 0, 0.62, 5.5);
-      drum(tube, ink, 0, 3.7, 0, 0.7, 0.38);
-    } else {
-      drum(p, glass, 0, 1.72, 0, 3.15, 3.12, 16);
-      drum(p, ivory, 0, 3.32, 0, 3.56, 0.4, 16);
-      radial(p, 16, (g) => box(g, ivory, 0, 1.74, 3.09, 0.13, 3.3, 0.18));
-      box(p, orange, 0, 1.49, 3, 1.65, 2.5, 0.43);
-      box(p, ink, 0, 1.55, 3.26, 1.29, 2.46, 0.12);
-      if (id === "plaza")
-        for (let i = 0; i < 7; i++)
-          ball(p, green[i % 3], Math.sin(i) * 2, 3.8, Math.cos(i) * 2, 1.4);
-      if (id === "lab")
-        for (let i = 0; i < 3; i++) {
-          drum(p, ivory, (i - 1) * 1.58, 4.1, 0, 0.71, 1.5 + i);
-          drum(p, orange, (i - 1) * 1.58, 4.75 + i * 0.5, 0, 0.74, 0.21);
-        }
-      if (id === "desk")
-        part(p, new T.ConeGeometry(3.72, 1.75, 16), copper, 0, 4.31, 0);
+        ),
+      );
+      for (const y of [0.54, 1.38, 2.62, 3.25])
+        ring(p, ink, Math.sqrt(3.48 ** 2 - (y - 0.42) ** 2), y, 0.032);
+      drum(p, ink, 0, 0.84, 0, 1.45, 0.92);
+      drum(p, grey, 0, 1.8, 0, 0.62, 1.6);
+      ring(p, orange, 0.62, 1.67, 0.083);
+      const scope = group(p, 0, 2.73, 0);
+      scope.rotation.y = 0.49;
+      scope.rotation.x = 0.89;
+      drum(scope, ivory, 0, 0, 0, 0.54, 6.3);
+      for (const y of [-2.91, -1.84, 0.1, 0.48, 2.73, 3.1]) {
+        drum(scope, ink, 0, y, 0, 0.62, 0.22, 24);
+        ring(scope, brass, 0.62, y, 0.048);
+      }
+      drum(scope, glass, 0, 3.22, 0, 0.51, 0.038);
+      ring(scope, cyan, 0.48, 3.25, 0.035);
+      continue;
     }
-    radial(p, 4, (g) => {
-      for (let j = 0; j < 4; j++)
+    drum(p, glass, 0, 1.91, 0, 2.76, 3, 24);
+    drum(p, pane, 0, 1.91, 0, 3.18, 3, 24);
+    drum(p, ink, 0, 3.46, 0, 3.52, 0.26);
+    drum(p, ivory, 0, 3.73, 0, 3.53, 0.32);
+    ring(p, amber, 3.51, 3.45, 0.041);
+    for (const y of [0.76, 2.91, 3.19]) ring(p, brass, 3.17, y, 0.045);
+    radial(p, 24, (a, i) => {
+      box(
+        a,
+        i % 3 ? grey : ivory,
+        0,
+        1.88,
+        3.19,
+        i % 3 ? 0.064 : 0.21,
+        3,
+        0.16,
+      );
+      if (i % 3 === 0) {
+        box(a, copper, 0, 3.07, 3.31, 0.2, 0.51, 0.28);
+        box(a, white, 0, 2.72, 3.28, 0.094, 0.26, 0.063);
+      }
+      for (let j = 0; j < 4; j++) {
         box(
-          g,
-          j ? tile : orange,
+          a,
+          (j + i) % 5 === 0 ? amber : ink,
           0,
-          -0.06,
-          radius + 0.4 + j * 0.47,
-          0.64,
-          0.03,
-          0.17,
+          0.93 + j * 0.49,
+          2.78,
+          0.51,
+          0.26,
+          0.061,
         );
+      }
     });
+    box(p, ivory, 0, 1.79, 3, 2.2, 2.82, 0.51);
+    box(p, ink, 0, 1.73, 3.26, 1.73, 2.7, 0.17);
+    for (const s of [-1, 1]) {
+      box(p, glass, s * 0.38, 1.69, 3.36, 0.704, 2.61, 0.08);
+      box(p, orange, s * 0.96, 1.74, 3.31, 0.11, 2.63, 0.11);
+      box(p, cyan, s * 0.67, 1.72, 3.41, 0.042, 1.41, 0.048);
+    }
+    box(p, ink, 0, 3.11, 3.31, 1.89, 0.37, 0.26);
+    for (let j = 0; j < 3; j++)
+      box(p, orange, (j - 1) * 0.19, 3.1, 3.46, 0.112, 0.25, 0.025).rotation.z =
+        -0.41;
+    if (id === "plaza") {
+      const roof = group(p, 0, 3.85, 0);
+      const bonsai = group(roof);
+      bonsai.scale.setScalar(0.47);
+      tree(bonsai, 1);
+      part(
+        roof,
+        new T.SphereGeometry(2.95, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+        pane,
+        0,
+        0,
+        0,
+      );
+      radial(roof, 7, (g) =>
+        part(
+          g,
+          new T.TorusGeometry(2.96, 0.034, 4, 20, Math.PI),
+          brass,
+          0,
+          0,
+          0,
+        ),
+      );
+      ring(roof, grey, 2.35, 1.78, 0.039);
+      radial(roof, 14, (a, i) =>
+        crown(a, 0, 0.34, 2.63, 0.96, i % 4 === 0 ? 1 : 0),
+      );
+    } else if (id === "lab") {
+      for (let j = 0; j < 3; j++) {
+        const a = group(p, (j - 1) * 1.65, 3.9, 0);
+        const h = 1.8 + j * 0.91;
+        drum(a, grey, 0, h / 2, 0, 0.69, h, 16);
+        for (const y of [0.21, h - 0.42, h - 0.21])
+          drum(a, ink, 0, y, 0, 0.76, 0.14, 16);
+        drum(a, orange, 0, h, 0, 0.76, 0.27, 16);
+        ring(a, cyan, 0.71, h - 0.61, 0.039);
+        drum(a, brass, 0, h + 0.38, 0, 0.21, 0.61, 12);
+      }
+    } else {
+      part(p, new T.ConeGeometry(3.5, 1.81, 16), copper, 0, 4.78, 0);
+      drum(p, ink, 0, 5.53, 0, 0.93, 0.44, 16);
+      drum(p, amber, 0, 5.87, 0, 0.78, 0.24, 16);
+      drum(p, ivory, 0, 6.11, 0, 0.91, 0.25, 16);
+      drum(p, brass, 0, 6.64, 0, 0.059, 1.4, 8);
+      radial(p, 12, (a, i) =>
+        crown(a, 0, 0.63, 3.11, 0.44, i % 3 === 0 ? 1 : 0),
+      );
+    }
   }
+
+  bake(rotor);
   bake(land);
 
   const walker = new Walker(pose);
@@ -195,15 +373,32 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
   let pitch = 0.38,
     desiredPitch = pitch,
     desiredYaw = pose.yaw;
-  let boost = 0;
+  let boost = 0,
+    following = false;
+  function followRoute() {
+    following = true;
+  }
   function steer(x: number, z: number) {
     walker.walkTo({ x, z });
   }
   function rotate(dx: number, dy: number) {
+    following = false;
     desiredYaw -= dx * 0.0035;
     desiredPitch = T.MathUtils.clamp(desiredPitch + dy * 0.0035, 0.04, 1.18);
   }
   function render(dt: number, now: number, reduce: boolean) {
+    if (!walker.goal || walker.keys.size || walker.stick.x || walker.stick.z)
+      following = false;
+    if (following && walker.goal && !reduce) {
+      const dx = walker.pose.x - walker.goal.x,
+        dz = walker.pose.z - walker.goal.z;
+      if (dx * dx + dz * dz > 0.09) {
+        const turn = Math.atan2(dx, dz) - desiredYaw;
+        desiredYaw +=
+          Math.atan2(Math.sin(turn), Math.cos(turn)) *
+          (1 - Math.exp(-dt * 5.5));
+      }
+    }
     const aim = reduce ? 1 : 1 - Math.exp(-dt * 52);
     walker.pose.yaw += (desiredYaw - walker.pose.yaw) * aim;
     pitch += (desiredPitch - pitch) * aim;
@@ -255,16 +450,26 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
     );
     camera.position.copy(target).add(offset);
     camera.lookAt(target);
+    bloom.rotation.y = Math.atan2(camera.position.x, camera.position.z);
+    bloom.position.set(
+      Math.sin(bloom.rotation.y) * 1.08,
+      3.47,
+      Math.cos(bloom.rotation.y) * 1.08,
+    );
+    if (!reduce) rotor.rotation.y += dt * 0.36;
     camera.updateMatrixWorld();
     return walker.active;
   }
-  function reset() {
+  function arrive(pose: Pose) {
     walker.stop();
-    walker.pose = { ...spawn };
-    desiredYaw = spawn.yaw;
+    walker.pose = { ...pose };
+    desiredYaw = pose.yaw;
     pitch = desiredPitch = 0.38;
     boost = 0;
     distance = 6;
   }
-  return { walker, rotate, steer, render, reset };
+  function reset() {
+    arrive(spawn);
+  }
+  return { walker, rotate, steer, render, reset, arrive, followRoute };
 }

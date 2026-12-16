@@ -108,7 +108,7 @@ export default function Station({
       if (document.querySelector(".st-overlay")) return;
       if (
         e instanceof KeyboardEvent &&
-        e.code === "KeyM" &&
+        e.code === "KeyN" &&
         !e.ctrlKey &&
         !e.metaKey &&
         !e.altKey &&
@@ -188,7 +188,14 @@ export default function Station({
   useEffect(() => {
     if (menu) search.current?.focus();
     function key(e: KeyboardEvent) {
-      if (e.key !== "Escape") return;
+      if (
+        e.key !== "Escape" ||
+        e.defaultPrevented ||
+        e.repeat ||
+        document.querySelector(".st-atlas") ||
+        e.composedPath().some((item) => item instanceof HTMLDialogElement)
+      )
+        return;
       if (menu) setMenu(false);
       else if (lab) setLab(false);
       else open(view === "machine" ? "core" : "home");
@@ -243,7 +250,7 @@ export default function Station({
               type="button"
               onClick={toggleSound}
               aria-label={muted ? "Bật âm thanh" : "Tắt âm thanh"}
-              title={muted ? "Bật âm thanh (M)" : "Tắt âm thanh (M)"}
+              title={muted ? "Bật âm thanh (N)" : "Tắt âm thanh (N)"}
             >
               <svg
                 width="20"

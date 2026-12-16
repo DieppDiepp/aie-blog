@@ -124,3 +124,47 @@ test("interaction remains steady at the edge of reach and clears on departure", 
     assert.equal(w.active, active);
   }
 });
+
+const { landing, itinerary, origin, magnify } = require("./.compiled/atlas.js");
+test("all map landings are reachable, face their buildings and allow F", () => {
+  for (const target of zones) {
+    const end = landing(target);
+    valid(end);
+    const c = new Walker(end);
+    c.step(1 / 60);
+    assert.equal(c.active, target.id);
+    assert.ok(
+      Math.abs(Math.atan2(end.x - target.x, end.z - target.z) - end.yaw) < 1e-6,
+    );
+    for (const start of [spawn, ...zones.map(landing)]) {
+      const { length, points } = itinerary(start, target);
+      assert.ok(Number.isFinite(length) && length >= 0);
+      points.forEach(valid);
+      const w = new Walker(start);
+      w.walkTo(end);
+      for (let i = 0; i < 240; i++) {
+        w.step(1 / 30);
+        valid(w.pose);
+      }
+      assert.equal(w.active, target.id);
+      assert.ok(Math.hypot(w.pose.x - end.x, w.pose.z - end.z) < 0.2);
+    }
+  }
+});
+test("map zoom keeps the pointer anchored and resets within bounds", () => {
+  const a = magnify(origin, 1.5, 70, -80, 800);
+  assert.deepEqual(a, { x: -35, y: 40, zoom: 1.5 });
+  assert.equal(magnify(a, 20, 0, 0, 800).zoom, 3.4);
+  assert.deepEqual(magnify(a, 0.5, 70, -80, 800), origin);
+});
+test("holding right mouse maintains sprint after one dash, release returns to running", () => {
+  const w = new Walker(spawn);
+  w.keys.add("d");
+  w.keys.add("rmb");
+  w.dash();
+  for (let i = 0; i < 40; i++) w.step(1 / 60);
+  assert.ok(Math.abs(w.speed - SPRINT) < 0.01);
+  w.keys.delete("rmb");
+  for (let i = 0; i < 25; i++) w.step(1 / 60);
+  assert.ok(Math.abs(w.speed - RUN) < 0.01);
+});
