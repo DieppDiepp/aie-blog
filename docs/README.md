@@ -28,3 +28,5 @@ Không xoá ADR cũ, chỉ đánh dấu "Superseded" khi thay bằng quyết đ�
 
 Ngắn, cô đọng, trọng tâm. Một file `.md` không nên dài dòng.
 Đổi code thì cập nhật `.md` liên quan ngay trong cùng commit.
+
+- [Trạm tri thức và bài cộng tác](decisions/0008-knowledge-station.md)

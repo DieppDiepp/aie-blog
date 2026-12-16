@@ -1,0 +1,181 @@
+.auth-layout {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  min-height: 85svh;
+}
+.auth-photo {
+  background: url(/station/5-1672.webp) 52% center/cover;
+}
+.workshop {
+  padding: 4vw;
+  overflow-wrap: anywhere;
+}
+.auth-layout form {
+  max-width: 560px;
+  width: 100%;
+  align-self: center;
+  justify-self: center;
+}
+.workshop h1 {
+  font-size: clamp(36px, 4vw, 58px);
+  line-height: 1.14;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  margin: 18px 0;
+}
+.workshop h2 {
+  font-size: 25px;
+  margin-top: 10px;
+  font-weight: 600;
+}
+.workshop h3 {
+  font-weight: 700;
+  font-size: 18px;
+  margin: 30px 0 10px;
+}
+.workshop label {
+  display: block;
+  margin-top: 24px;
+  font-weight: 600;
+}
+.workshop input,
+.workshop textarea {
+  display: block;
+  width: 100%;
+  padding: 14px 0;
+  border-bottom: 1px solid #282422;
+  font-size: 17px;
+  font-weight: 400;
+}
+.workshop label input {
+  background: #fff8;
+  margin-top: 8px;
+  padding: 10px;
+}
+.workshop .hint {
+  color: #695e55;
+  font-size: 14px;
+  margin-top: 14px;
+}
+.workshop button {
+  padding: 12px 15px;
+  border: 1px solid #201d1a;
+  cursor: pointer;
+  margin: 10px 8px 0 0;
+  font-weight: 500;
+  text-align: left;
+}
+.workshop button.primary {
+  color: white;
+  background: #211d19;
+}
+.workshop button:hover {
+  background: #ff7937;
+  color: #211d19;
+}
+.workshop button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.workshop [role="status"] {
+  color: #a43307;
+  margin-top: 14px;
+}
+.studio-grid {
+  display: grid;
+  grid-template-columns: 26% 1fr;
+  gap: 5%;
+  min-height: 75svh;
+}
+.studio-grid > * {
+  min-width: 0;
+}
+.studio-grid h3 ~ button {
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  display: block;
+  padding: 12px 0;
+  width: 100%;
+}
+.studio-grid h3 ~ button:hover {
+  background: transparent;
+  color: var(--accent-deep);
+}
+.studio-grid button span {
+  font-size: 13px;
+  color: var(--accent-deep);
+  display: block;
+}
+.studio-tools {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.workshop input.subject {
+  font-weight: 700;
+  font-size: clamp(26px, 3.3vw, 44px);
+  letter-spacing: -0.04em;
+}
+.workshop textarea {
+  resize: vertical;
+  min-height: 42vh;
+  font: 16px/1.7 var(--font-geist-mono);
+}
+.community {
+  min-height: 34vh;
+  padding: 18px 0;
+}
+.community :is(h1, h2, h3) {
+  margin: 1.2em 0 0.6em;
+  font-weight: 700;
+}
+.community p {
+  margin: 1em 0;
+}
+.community ul,
+.community ol {
+  list-style: revert;
+  padding-left: 1.5em;
+}
+.community blockquote {
+  padding-left: 18px;
+  border-left: 3px solid var(--accent);
+}
+.community pre {
+  background: #171c1e;
+  color: white;
+  overflow: auto;
+  padding: 20px;
+}
+.community a {
+  color: var(--accent-deep);
+  text-decoration: underline;
+}
+.community table {
+  display: block;
+  overflow: auto;
+}
+.community :is(th, td) {
+  padding: 10px;
+  border: 1px solid var(--hairline);
+}
+@media (max-width: 800px) {
+  .auth-layout,
+  .studio-grid {
+    display: flex;
+    flex-direction: column;
+  }
+  .auth-photo {
+    height: 26svh;
+    background-image: url(/station/5-900.webp);
+  }
+  .workshop {
+    padding: 24px 5vw;
+  }
+  .studio-grid aside {
+    order: 2;
+    margin-top: 28px;
+  }
+}

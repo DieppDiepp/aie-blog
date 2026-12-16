@@ -130,3 +130,37 @@ Ghi chú: `rclone lsd r2:` báo 403 là BÌNH THƯỜNG (token scope hẹp khôn
   - Ra Internet bằng Cloudflare quick tunnel (`cloudflared tunnel --url http://web:3000`),
     không token, không domain. URL ngẫu nhiên `*.trycloudflare.com`, đọc trong log
     cloudflared (job deploy tự in ra). Muốn URL ổn định thì đổi sang named tunnel + domain.
+
+## Trạm tri thức và Studio
+
+Xem ADR 0008, frontend/components/station/README.md và backend/app/modules/studio/README.md.
+
+Chạy trong hai terminal tại gốc repo WSL. Cấu hình bên dưới chỉ dành cho preview cục bộ với SQLite riêng trong .venv. Khi xóa .venv, dữ liệu thử cũng mất.
+
+```bash
+cd backend
+uv sync --frozen
+DATABASE_URL=sqlite:///./.venv/station-preview.sqlite3 FRONTEND_ORIGIN=http://127.0.0.1:3420 uv run uvicorn app.main:app --host 127.0.0.1 --port 8418
+```
+
+```bash
+cd frontend
+npm ci
+npm run test:walk
+API_URL=http://127.0.0.1:8418 npm run dev -- --hostname 127.0.0.1 --port 3420
+```
+
+Dùng /#walk, /#core, /#machine, /studio và /blog. Tạo tài khoản qua /studio rồi cấp vai trò theo tên tài khoản đã xác minh. Ví dụ trong backend của bản thử, thay USERNAME bằng tên thật đã đăng ký.
+
+```bash
+DATABASE_URL=sqlite:///./.venv/station-preview.sqlite3 uv run python -m app.modules.studio.role USERNAME editor
+uv run python -m pytest -q
+```
+
+Trước triển khai, sao lưu DB, kiểm thử với PostgreSQL, kiểm tra FRONTEND_ORIGIN HTTPS và API_URL nội bộ, chạy CI và kiểm tra trên thiết bị thật. Dùng npm ci trong môi trường sạch, không dùng lẫn với node_modules do pnpm quản lý. Ảnh Docker standalone cần cả content, public và .next/static. Không mở cổng API công khai. Không cấp quyền tự động cho tài khoản đầu tiên.
+
+Trong container API, lệnh quản lý sau chỉ áp dụng cho tài khoản đã xác minh.
+
+```bash
+/app/.venv/bin/python -m app.modules.studio.role USERNAME author
+```

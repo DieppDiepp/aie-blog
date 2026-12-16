@@ -1,0 +1,217 @@
+body {
+  --bg: #faf7ef;
+  --surface: #faf7ef;
+  --accent: #e95115;
+  --accent-deep: #a53307;
+  --rule: #2b2724;
+}
+body:has(.station) .site-end {
+  display: none;
+}
+.reader-bar,
+.reader-brand,
+.reader-bar nav,
+.read-meta {
+  display: flex;
+  align-items: center;
+}
+.reader-bar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  justify-content: space-between;
+  padding: 19px 4vw;
+  border-bottom: 1px solid #2e241c80;
+  background: var(--bg);
+  font-size: 15px;
+  font-weight: 600;
+}
+.reader-brand {
+  gap: 12px;
+  font-weight: 800;
+  font-size: clamp(16px, 1.65vw, 25px);
+  letter-spacing: -0.04em;
+}
+.reader-brand i {
+  display: inline-block;
+  background: repeating-linear-gradient(
+    90deg,
+    #f06015 0 24%,
+    transparent 24% 38%
+  );
+  width: 1.45em;
+  height: 0.84em;
+  transform: skew(-32deg);
+  margin-left: 4px;
+}
+.reader-bar nav {
+  gap: 2vw;
+}
+.reader-bar a:hover,
+.reader-bar a[aria-current] {
+  color: var(--accent-deep);
+}
+.reader-bar button {
+  display: none;
+}
+.read-head,
+.library {
+  padding: 4vw;
+  max-width: 1600px;
+  margin: auto;
+}
+.read-head {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 4vw;
+  align-items: center;
+  border-bottom: 1px solid #211c16;
+}
+.read-head h1,
+.library h1 {
+  font-size: clamp(38px, 4.65vw, 86px);
+  font-weight: 800;
+  letter-spacing: -0.052em;
+  line-height: 1.055;
+  margin: 20px 0;
+  text-wrap: balance;
+}
+.read-head small,
+.library small,
+.community small,
+.workshop small {
+  color: var(--accent-deep);
+  font: 600 14px var(--font-geist-mono);
+}
+.read-meta {
+  gap: 1.6em;
+  flex-wrap: wrap;
+  font-family: var(--font-newsreader), serif;
+  font-size: 19px;
+}
+.read-graphic {
+  aspect-ratio: 16/9;
+  position: relative;
+  background: #f3f2f2;
+}
+.read-book {
+  aspect-ratio: 1.06;
+  background: url(/station/book.webp) 94% 20%/302% auto no-repeat;
+  mix-blend-mode: multiply;
+  mask-image:
+    linear-gradient(90deg, transparent, black 11%, black 94%, transparent),
+    linear-gradient(0deg, transparent, black 10%, black 94%, transparent);
+  mask-composite: intersect;
+}
+.read-text h2,
+.community h2 {
+  font:
+    600 clamp(28px, 3vw, 44px) / 1.15 var(--font-newsreader),
+    serif;
+  text-transform: none;
+  letter-spacing: -0.03em;
+  border-top: 0;
+}
+.read-text p,
+.read-text li,
+.community p,
+.community li {
+  font-family: var(--font-newsreader), serif;
+  font-size: clamp(19px, 1.56vw, 22px);
+  line-height: 1.66;
+}
+.read-text,
+.community {
+  overflow-wrap: anywhere;
+}
+.library .shelf {
+  display: grid;
+  grid-template-columns: 50px 1fr auto;
+  gap: 20px;
+  padding: 28px 0;
+  border-top: 1px solid var(--hairline);
+  align-items: baseline;
+}
+.shelf h2,
+.writer-card h2 {
+  font-size: clamp(21px, 2.1vw, 36px);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.16;
+}
+.shelf:hover h2,
+.writer-card a:hover {
+  color: var(--accent-deep);
+}
+.shelf p {
+  margin-top: 10px;
+  font:
+    400 18px/1.45 var(--font-newsreader),
+    serif;
+  max-width: 68ch;
+}
+.shelf time {
+  color: var(--muted);
+  font-size: 14px;
+}
+@media (max-width: 930px) {
+  .reader-bar {
+    padding: 16px 4vw;
+    gap: 14px;
+    font-size: 14px;
+  }
+  .reader-bar button {
+    display: block;
+    font-size: 20px;
+  }
+  .reader-return {
+    margin-left: auto;
+  }
+  .reader-bar nav {
+    display: none;
+  }
+  .reader-bar nav[data-open="true"] {
+    display: grid;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    background: var(--bg);
+    padding: 16px 4vw;
+    gap: 20px;
+    border-bottom: 1px solid;
+  }
+  .read-head {
+    grid-template-columns: 1fr;
+    padding-block: 28px;
+  }
+  .read-book,
+  .read-graphic {
+    width: 100%;
+    max-width: 340px;
+    margin: auto;
+  }
+  .read-meta {
+    gap: 12px;
+    font-size: 16px;
+  }
+  .library .shelf {
+    grid-template-columns: 26px 1fr;
+    gap: 8px;
+  }
+  .shelf time {
+    grid-column: 2;
+  }
+  .site-end footer {
+    padding-inline: 5vw;
+  }
+  main:not(.station) .px-14 {
+    padding-inline: 5vw;
+  }
+  main:not(.station) nav {
+    overflow-x: auto;
+  }
+  main:not(.station) {
+    overflow-x: clip;
+  }
+}

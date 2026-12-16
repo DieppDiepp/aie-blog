@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test:walk": "tsc --skipLibCheck --target ES2022 --module commonjs --outDir tests/.compiled components/station/movement.ts && node --test tests/movement.cjs"
   },
   "dependencies": {
     "@shikijs/rehype": "^4.4.3",
@@ -14,14 +15,17 @@
     "next-mdx-remote": "^6.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "react-markdown": "10.1.0",
     "remark-gfm": "^4.0.1",
-    "shiki": "^4.4.3"
+    "shiki": "^4.4.3",
+    "three": "0.180.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.0.0",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "@types/three": "0.180.0",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.6.0"
   }

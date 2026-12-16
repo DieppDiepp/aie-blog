@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import { Newsreader, Archivo, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import { Header } from "@/components/site/Header";
+import Bar from "@/components/station/Bar";
 import { Footer } from "@/components/site/Footer";
-import { getAllPosts } from "@/lib/posts";
 import { SITE_URL, SITE_NAME } from "@/lib/site";
 
 // Archivo carries display and UI (wordmark, headings, nav, labels); Newsreader
@@ -58,18 +57,13 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  // Pass a light post list (slug + title) to the Header so its Blog dropdown
-  // lists real, recent content rather than placeholder links.
-  const posts = await getAllPosts();
-  const navPosts = posts.map((p) => ({ slug: p.slug, title: p.title }));
-
   return (
     <html lang="vi" className={`${serif.variable} ${sans.variable} ${mono.variable}`}>
       <body>
         <div className="flex min-h-screen flex-col">
-          <Header posts={navPosts} />
-          <div className="flex-1">{children}</div>
-          <Footer />
+          <Bar />
+          <div className="flex-1 min-w-0">{children}</div>
+          <div className="site-end"><Footer /></div>
         </div>
       </body>
     </html>

@@ -1,0 +1,135 @@
+import secrets
+import time
+from typing import Literal
+
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.database import get_db
+from . import service
+from .models import Login, Story, Writer
+
+
+def same_site(request: Request, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    if request.method != "GET" and request.headers.get("x-aie-studio") != "1":
+        raise HTTPException(403, "Yêu cầu không hợp lệ")
+
+
+router = APIRouter(prefix="/studio", dependencies=[Depends(same_site)])
+
+
+class Account(BaseModel):
+    username: str = Field(pattern=r"^[a-z0-9_]{3,32}$")
+    password: str = Field(min_length=12, max_length=128)
+
+
+class Edit(BaseModel):
+    id: int | None = None
+    title: str = Field(min_length=1, max_length=180)
+    body: str = Field(min_length=1, max_length=50000)
+    action: Literal["save", "submit", "publish"]
+
+
+def who(db: Session = Depends(get_db), aie_session: str = Cookie("")) -> Writer:
+    user = service.identify(db, aie_session)
+    if not user:
+        raise HTTPException(401, "Vui lòng đăng nhập lại")
+    return user
+
+
+@router.post("/account/{mode}")
+def account(mode: Literal["register", "login"], data: Account, response: Response,
+            db: Session = Depends(get_db)):
+    if mode == "register":
+        user = Writer(username=data.username, password_hash=service.password_hash(data.password))
+        db.add(user)
+        try:
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "Tên tài khoản đã được sử dụng")
+    else:
+        user = db.scalar(select(Writer).where(Writer.username == data.username))
+        salt = user.password_hash.split(".")[0] if user else None
+        result = service.password_hash(data.password, salt)
+        if not user or not secrets.compare_digest(result, user.password_hash):
+            raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu chưa đúng")
+    response.set_cookie("aie_session", service.login(db, user), max_age=service.TTL,
+                        secure=settings.frontend_origin.startswith("https://"),
+                        httponly=True, samesite="lax", path="/api/studio")
+    return {"username": user.username}
+
+
+@router.post("/logout")
+def logout(response: Response, aie_session: str = Cookie(""), db: Session = Depends(get_db)):
+    db.execute(delete(Login).where(Login.digest == service.digest(aie_session)))
+    db.commit()
+    response.delete_cookie("aie_session", path="/api/studio")
+    return {"ok": True}
+
+
+@router.get("/me")
+def me(user: Writer = Depends(who), db: Session = Depends(get_db)):
+    own = select(Story).where(Story.writer_id == user.id).order_by(Story.updated.desc())
+    queue = select(Story).where(Story.status == "pending").order_by(Story.updated)
+    return dict(username=user.username, role=user.role,
+                stories=[service.serialize(s) for s in db.scalars(own.limit(100))],
+                queue=[service.serialize(s) for s in db.scalars(queue.limit(30))]
+                if user.role == "editor" else [])
+
+
+@router.post("/stories")
+def update(data: Edit, user: Writer = Depends(who), db: Session = Depends(get_db)):
+    if not data.title.strip() or not data.body.strip():
+        raise HTTPException(422, "Cần tiêu đề và nội dung")
+    story = db.get(Story, data.id, with_for_update={"of": Story}) if data.id is not None else None
+    if data.id is not None and not story:
+        raise HTTPException(404, "Không tìm thấy bài")
+    status = service.next_status(user, story, data.action)
+    if not status:
+        raise HTTPException(403, "Bạn chưa có quyền thực hiện thao tác này")
+    if not story:
+        story = Story(writer_id=user.id)
+        db.add(story)
+    story.title, story.body = data.title.strip(), data.body.strip()
+    story.status, story.updated = status, time.time_ns() // 1000000
+    db.commit()
+    return service.serialize(story)
+
+
+class Decision(BaseModel):
+    id: int
+    updated: int
+    approve: bool
+
+
+@router.post("/review")
+def review(data: Decision, user: Writer = Depends(who), db: Session = Depends(get_db)):
+    if user.role != "editor":
+        raise HTTPException(403, "Cần quyền biên tập")
+    story = db.get(Story, data.id, with_for_update={"of": Story})
+    if not story or story.status != "pending" or data.updated != story.updated:
+        raise HTTPException(409, "Bản thảo đã thay đổi. Hãy tải lại trước khi duyệt.")
+    story.status = "published" if data.approve else "draft"
+    story.updated = time.time_ns() // 1000000
+    db.commit()
+    return service.serialize(story)
+
+
+@router.get("/public")
+def feed(db: Session = Depends(get_db)):
+    query = select(Story).where(Story.status == "published").order_by(Story.updated.desc())
+    return [service.serialize(s, False) for s in db.scalars(query.limit(100))]
+
+
+@router.get("/public/{story_id}")
+def public_story(story_id: int, db: Session = Depends(get_db)):
+    story = db.get(Story, story_id)
+    if not story or story.status != "published":
+        raise HTTPException(404, "Không tìm thấy bài")
+    return service.serialize(story)

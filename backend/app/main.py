@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.core.database import Base, engine
+from app.modules.studio.router import router as studio_router
 from app.modules.posts.router import router as posts_router
 
 # Import models so their tables register on Base before create_all runs.
@@ -30,6 +31,7 @@ app.add_middleware(
 )
 
 app.include_router(posts_router)
+app.include_router(studio_router)
 
 
 @app.get("/health")

@@ -1,17 +1,14 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import Link from "next/link";
-import Image from "next/image";
 import { MDXRemote } from "next-mdx-remote/rsc";
 import remarkGfm from "remark-gfm";
 import rehypeShiki from "@shikijs/rehype";
 import type { ShikiTransformer } from "shiki";
 import { getAllPosts, getPostBySlug } from "@/lib/posts";
-import { TagList } from "@/components/ui/Tag";
 import { Thumbnail } from "@/components/post/Thumbnail";
 import { Toc } from "@/components/post/Toc";
 import { Suggested, PrevNext } from "@/components/post/Suggested";
-import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { mdxComponents } from "@/components/mdx/mdx-components";
 import { formatLongDate, readingTimeMinutes } from "@/lib/format";
 import { extractToc } from "@/lib/toc";
@@ -93,7 +90,6 @@ export default async function ArticlePage({ params }: Params) {
   const next = index >= 0 && index < allPosts.length - 1 ? allPosts[index + 1] : null;
 
   const minutes = readingTimeMinutes(post.body);
-  const tags = post.tags ?? [];
   const toc = extractToc(post.body);
   // Post frontmatter has no author field yet, so every post resolves to the
   // default author (see lib/authors.ts). The byline links to that author page.
@@ -122,64 +118,21 @@ export default async function ArticlePage({ params }: Params) {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
 
-      <Breadcrumb trail={[{ href: "/blog", label: "Blog" }]} current={post.title} />
-
-      {/* Title block. The chips sit above the h1 because they are a
-          classification control, not a text eyebrow. */}
-      <header className="border-b-2 border-rule px-14 pb-[34px] pt-[52px]">
-        <TagList tags={tags} className="mb-5" />
-        <h1 className="max-w-[900px] text-[62px] font-extrabold leading-[0.96] tracking-[-0.04em] text-ink [text-wrap:balance]">
-          {post.title}
-        </h1>
-        {post.summary && (
-          <p className="mt-5 max-w-[660px] font-serif text-[22px] font-light italic leading-[1.5] text-muted">
-            {post.summary}
-          </p>
-        )}
-        <div className="mt-7 flex flex-wrap items-center border-t border-hairline pt-4">
-          <Link
-            href={authorHref}
-            className="group flex items-center gap-2 pr-5"
-            aria-label={`Trang tác giả ${author?.name ?? SITE_AUTHOR}`}
-          >
-            <span className="relative block h-[22px] w-[22px] shrink-0 overflow-hidden border border-hairline bg-ink">
-              {author?.avatar && (
-                <Image src={author.avatar} alt="" fill sizes="22px" className="object-cover" />
-              )}
-            </span>
-            <span className="text-[11px] font-bold uppercase leading-none tracking-[0.12em] text-ink transition-colors group-hover:text-accent-deep">
-              {author?.name ?? SITE_AUTHOR}
-            </span>
-          </Link>
-          <span className="border-l border-hairline px-5 text-[11px] font-medium uppercase leading-none tracking-[0.12em] text-muted">
-            {formatLongDate(post.created_at)}
-          </span>
-          <span className="border-l border-hairline px-5 text-[11px] font-medium uppercase leading-none tracking-[0.12em] text-muted">
-            {minutes} phút đọc
-          </span>
-          {index >= 0 && (
-            <span className="border-l border-hairline px-5 text-[11px] font-bold uppercase leading-none tracking-[0.12em] text-accent-deep">
-              Bài {String(allPosts.length - index).padStart(2, "0")} / {String(allPosts.length).padStart(2, "0")}
-            </span>
-          )}
-        </div>
-      </header>
-
-      {/* Full-bleed cover, with the summary repeated as a caption strip. */}
-      {post.cover && (
-        <>
-          <div className="h-[500px] border-b-2 border-rule bg-ink">
-            <Thumbnail src={post.cover} alt={post.title} fit="cover" priority />
+      <header className="read-head">
+        <div>
+          <small>AIE / {String(allPosts.length-index).padStart(2,"0")}</small>
+          <h1>{post.title}</h1>
+          <div className="read-meta">
+            <Link href={authorHref}>{author?.name ?? SITE_AUTHOR}</Link>
+            <time>{formatLongDate(post.created_at)}</time>
+            <span>{minutes} phút đọc</span>
           </div>
-          {post.summary && (
-            <p className="border-b-2 border-rule px-14 py-2.5 font-serif text-[12px] font-medium italic leading-relaxed text-muted">
-              {post.summary}
-            </p>
-          )}
-        </>
-      )}
-
-      <div className="grid lg:grid-cols-[320px_1fr]">
+        </div>
+        {slug==="hoc-docker-qua-du-an-web-that"
+          ? <div className="read-book" role="img" aria-label="Hộp dữ liệu Docker" />
+          : post.cover && <div className="read-graphic"><Thumbnail src={post.cover} alt={post.title} fit="contain" priority /></div>}
+      </header>
+      <div className="grid max-w-[1440px] mx-auto lg:grid-cols-[300px_minmax(0,1fr)]">
         {/* Rail: sticky table of contents and read-next (desktop only). */}
         <aside className="hidden border-r border-hairline py-9 pl-14 pr-8 lg:block">
           <div className="sticky top-[136px] flex flex-col gap-6">
@@ -188,7 +141,7 @@ export default async function ArticlePage({ params }: Params) {
           </div>
         </aside>
 
-        <article className="max-w-[920px] px-14 pb-14 pt-10 lg:pl-12">
+        <article className="read-text min-w-0 max-w-[920px] px-14 pb-14 pt-10 lg:pl-12">
           {/* Compact TOC for narrow screens, where the rail is hidden. */}
           {toc.length >= 2 && (
             <div className="mb-8 border-2 border-rule p-5 lg:hidden">
