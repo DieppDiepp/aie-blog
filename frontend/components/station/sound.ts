@@ -7,6 +7,8 @@ export type Cue =
   | "rack"
   | "slide"
   | "open"
+  | "toss"
+  | "bounce"
   | "ready";
 
 // One small synthesizer per station. No network requests, loops or audio
@@ -136,6 +138,15 @@ export class StationSound {
       case "open":
         this.voice(2400, 640, 0.25, 0.32, "air");
         this.voice(185, 80, 0.15, 0.18, "triangle");
+        break;
+      case "toss":
+        this.voice(410, 940, 0.26, 0.11, "sine", 0, 0.05);
+        this.voice(850, 1800, 0.19, 0.23, "air");
+        break;
+      case "bounce":
+        this.voice(290, 82, 0.16, 0.22, "triangle");
+        this.voice(1670, 530, 0.12, 0.23, "air");
+        this.voice(720, 705, 0.29, 0.086, "sine", 0.046);
         break;
       case "ready":
         this.voice(494, 494, 0.45, 0.12);

@@ -186,3 +186,9 @@ Lệnh `npm run test:browser` chạy cả `frontend/tests/studio-check.cjs` vớ
 ### Kiểm tra đài quan sát
 
 Bộ npm run test:browser chạy frontend/tests/observatory-check.cjs trên Chrome. Từ /#sky dùng F để mở /graph. Kiểm tra chọn chủ đề bằng phím và kéo, khôi phục chủ đề sau khi tải lại, vùng bấm và nhãn ở 320, 390, 870 px, tắt tiếng, mất WebGL và Esc để quay về. Khi kiểm tra tay, thử thêm /graph#he-thong và /graph#machine-learning rồi mở bài từ quỹ đạo và danh sách.
+
+### Kiểm tra thí nghiệm ném xiên
+
+Lệnh npm run test:walk trong frontend chạy cả tests/physics.cjs để kiểm tra điểm đầu và cuối, đỉnh, bảo toàn cơ năng, hai góc phụ nhau, tỉ lệ và biên hiển thị. Bộ npm run test:browser chạy tests/lab-check.cjs để kiểm tra F, N, Esc, tua thời gian, xoay bàn, so sánh, GPU khi tạm dừng, đổi cửa sổ, mất WebGL và bố cục dọc ngang.
+
+Để thử tay, mở /#lab, bấm F, giữ quỹ đạo 38° ở 25 m/s và thử 52°. Cả hai có cùng tầm xa 61,82 m. Độ cao cực đại lần lượt là 12,07 m và 19,78 m. So sánh kết quả khi đổi qua lại giữa bàn 3D và đồ thị.

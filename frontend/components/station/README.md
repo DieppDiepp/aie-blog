@@ -11,7 +11,7 @@
 - atlas.ts dùng chung zones và route với nhân vật, mỗi đơn vị thế giới ứng với 17 đơn vị trên bản vẽ 1000 × 1000. AtlasArt chỉ nạp khi mở bản đồ lớn. Vòng vẽ 3D tạm ngừng trong khi mở bản đồ. Khi dẫn đường, camera tự xoay theo lối đi, dừng tự xoay khi người dùng nhìn hướng khác.
 - plaza-deck và plaza-garden dựng nền, bóng tĩnh và cây. visitorModel gom các phần cùng khớp của nhân vật và bạn đồng hành, visitor điều khiển tư thế theo vận tốc và nhịp chân.
 - Hạn chế số pixel mỗi khung, giảm độ phân giải khi dựng chậm, tạm dừng khi ẩn trang và ngừng vẽ khi kho đã mở xong. Vị trí chỉ nằm trong sessionStorage.
-- Ảnh trạm WebP lấy từ concept đã duyệt. Mỗi khu dùng một ảnh nền 900 hoặc 1672 px. Quảng trường, kho cơ khí và mô hình tại đài quan sát có hình học 3D. Bàn vật lý là mô phỏng cục bộ.
+- Ảnh trạm WebP lấy từ concept đã duyệt. Mỗi khu dùng một ảnh nền 900 hoặc 1672 px. Quảng trường, kho cơ khí, đài quan sát và bàn vật lý có hình học 3D. Các mô phỏng chạy cục bộ.
 
 Sau khi sửa điều khiển, chạy npm run test:walk và npm run test:browser từ frontend theo runbook. Khi test tay, kiểm tra mất focus, chạm, menu, quay lại sau khi đọc, màn hình dọc, WebGL bị tắt và thiết lập giảm chuyển động.
 
@@ -37,3 +37,12 @@ Trang /studio dùng ảnh 05 của trạm, tải bản nhỏ từ 850 px trở x
 Sau khi rời chế độ đi bộ để vào một phòng, F kích hoạt thao tác chính hiện trên màn hình. Trong kho máy, F mở bài đang chọn. Khi đang tìm kiếm hoặc thử mô phỏng, F không kích hoạt đường dẫn nền. Esc đóng bảng đang mở, từ kho máy về danh sách và từ phòng vừa vào bằng nhân vật về vị trí đi bộ.
 
 Từ Đài quan sát dùng F để mở mô hình 3D tại /graph. Xem thêm frontend/components/graph/README.md.
+
+## Bàn thí nghiệm Physics QA
+
+Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném bóng, tạm dừng hoặc tiếp tục. Bấm N để bật tắt tiếng và Esc để đóng. Khi đổi cửa sổ, thí nghiệm tạm dừng. Kéo ngang trên bàn để xoay, dùng thanh thời gian để xem từng thời điểm và Tới đỉnh để kiểm tra độ cao cực đại. Thay đổi góc hoặc vận tốc đưa đồng hồ về 0.
+
+- physics.ts là mô hình chất điểm theo giây và mét, giả định độ cao ban đầu và cuối bằng nhau, bỏ qua lực cản, g = 9,81 m/s². Mẫu lấy từ thời gian mô phỏng nên không tích lũy sai số theo số khung hình. Trên bàn, hai chấm liên tiếp trên một đường cách nhau 1/16 thời gian bay của chính đường đó.
+- PhysicsLab quản lý điều khiển, âm thanh, thời gian và quỹ đạo dùng để so sánh. Chọn Giữ quỹ đạo để so sánh rồi thay tham số hoặc thử góc phụ. Chỉ lưu một quỹ đạo trong bộ nhớ đến khi đóng bàn.
+- PhysicsStage vẽ đồ thị SVG trước, sau đó nạp lab-scene và lab-table khi có WebGL. Có thể chuyển sang đồ thị kể cả khi 3D hoạt động. Hai chế độ dùng cùng thời điểm, cùng thông số và cùng tỉ lệ trên cả hai trục trước khi chiếu. Bàn tự thu phóng để cả hai đường vừa khung. Mất WebGL chuyển về đồ thị.
+- Hình học bàn được gộp theo vật liệu. Chỉ dựng lại đường và chấm khi đổi thông số hoặc đường so sánh. Dừng gửi lệnh vẽ khi bàn đứng yên. Máy chủ không chạy mô phỏng hay mô hình AI cho thí nghiệm minh họa này.

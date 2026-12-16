@@ -8,7 +8,7 @@ Trạng thái thử nghiệm trên nhánh feat/knowledge-station.
 
 ## Quyết định
 
-Giữ Next.js, FastAPI, PostgreSQL và các slug có sẵn. Phần đọc MDX tin cậy tiếp tục theo ADR 0004. Trang chủ là bản đồ ảnh WebP tĩnh có điều hướng bằng fragment. Tải động Three.js khi vào chế độ đi bộ, mở kho cơ khí hoặc xem mô hình ở đài quan sát. Thư viện vẫn là đường đi ngắn đến bài cũ. Giao diện trạm và đọc thay thế một phần ADR 0006.
+Giữ Next.js, FastAPI, PostgreSQL và các slug có sẵn. Phần đọc MDX tin cậy tiếp tục theo ADR 0004. Trang chủ là bản đồ ảnh WebP tĩnh có điều hướng bằng fragment. Tải động Three.js khi vào chế độ đi bộ, mở kho cơ khí, xem mô hình ở đài quan sát hoặc mở bàn thí nghiệm. Thư viện vẫn là đường đi ngắn đến bài cũ. Giao diện trạm và đọc thay thế một phần ADR 0006.
 
 Vòng lặp chạy hoàn toàn trên thiết bị người đọc. Mô phỏng di chuyển thuần TypeScript tách khỏi hình học, renderer và giao diện. Chọn Three.js trực tiếp để có thể hủy scene và điều khiển lịch render. Không cần server vật lý, đồng bộ multiplayer hay xử lý GPU trên VPS. Tải một cảnh tại một thời điểm.
 

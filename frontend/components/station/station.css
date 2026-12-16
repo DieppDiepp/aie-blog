@@ -320,19 +320,6 @@
   right: 24px;
   font-size: 28px;
 }
-.st-experiment > * {
-  display: block;
-  margin-bottom: 22px;
-}
-.st-experiment input {
-  width: 100%;
-  accent-color: var(--signal);
-  margin-top: 12px;
-}
-.st-experiment output,
-.st-experiment a {
-  color: #ffaa77;
-}
 .st-world,
 .st-loading {
   background: #14191c;

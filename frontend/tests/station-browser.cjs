@@ -58,6 +58,12 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
     args: ["--enable-unsafe-swiftshader"],
   });
   t.after(() => browser.close());
+  await t.test(
+    "physics lab playback, shared scale, touch layout and WebGL fallback",
+    async (t) => {
+      await require("./lab-check.cjs")(t, browser, base);
+    },
+  );
   await t.test("observatory projection, navigation and fallback", async (t) => {
     await require("./observatory-check.cjs")(t, browser, base);
   });

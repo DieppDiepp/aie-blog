@@ -25,58 +25,10 @@ function Art({ id }: { id: number }) {
   );
 }
 
-function Experiment() {
-  const [angle, setAngle] = useState(38),
-    [speed, setSpeed] = useState(25);
-  const theta = (angle * Math.PI) / 180;
-  const height = (speed ** 2 * Math.sin(theta) ** 2) / 19.62;
-  const distance = (speed ** 2 * Math.sin(2 * theta)) / 9.81;
-  const path = `M10 193 Q${10 + distance * 1.5} ${193 - height * 6} ${10 + distance * 3} 193`;
-  return (
-    <div className="st-experiment">
-      <h2>Physics QA</h2>
-      <p>Ném xiên trên mặt phẳng, bỏ qua sức cản không khí.</p>
-      <svg viewBox="0 0 400 206" role="img" aria-label="Quỹ đạo ném xiên">
-        <defs>
-          <pattern id="sq" width="15" height="15" patternUnits="userSpaceOnUse">
-            <path d="M0 15V0H15" fill="none" stroke="#ffffff29" />
-          </pattern>
-        </defs>
-        <rect width="400" height="193" fill="url(#sq)" />
-        <path d="M0 193H400" stroke="#fff8" />
-        <path d={path} stroke="#ff9c42" strokeWidth="2" fill="none" />
-        <circle r="6" fill="white" cx={10 + distance * 3} cy="193" />
-        <circle key={path} r="5" fill="#ff8035">
-          <animateMotion dur="1.5s" path={path} fill="freeze" />
-        </circle>
-      </svg>
-      <output>
-        Tầm xa {distance.toFixed(1)} m / Cao {height.toFixed(1)} m
-      </output>
-      <label>
-        Góc ném {angle}°
-        <input
-          type="range"
-          min="10"
-          max="80"
-          value={angle}
-          onChange={(e) => setAngle(+e.target.value)}
-        />
-      </label>
-      <label>
-        Vận tốc {speed} m/s
-        <input
-          type="range"
-          min="10"
-          max="35"
-          value={speed}
-          onChange={(e) => setSpeed(+e.target.value)}
-        />
-      </label>
-      <Link href="/projects">Xem các dự án ↗</Link>
-    </div>
-  );
-}
+const PhysicsLab = dynamic(() => import("./PhysicsLab"), {
+  ssr: false,
+  loading: () => <div className="st-loading">Đang mở bàn thí nghiệm…</div>,
+});
 
 export default function Station({
   articles,
@@ -457,72 +409,64 @@ export default function Station({
           </div>
         </>
       )}
-      {(menu || lab) && (
+      {lab && (
+        <PhysicsLab
+          sound={sound}
+          muted={muted}
+          toggleSound={toggleSound}
+          close={() => setLab(false)}
+        />
+      )}
+      {menu && (
         <div
           className="st-overlay"
           onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setMenu(false);
-              setLab(false);
-            }
+            if (e.target === e.currentTarget) setMenu(false);
           }}
         >
-          <section
-            className="st-drawer"
-            aria-label={menu ? "Danh mục" : "Thí nghiệm"}
-          >
+          <section className="st-drawer" aria-label="Danh mục">
             <button
               className="st-close"
               aria-label="Đóng"
-              onClick={() => {
-                setLab(false);
-                setMenu(false);
-              }}
+              onClick={() => setMenu(false)}
             >
               ×
             </button>
-            {menu ? (
-              <>
-                <h2>Thư viện</h2>
-                <input
-                  type="search"
-                  placeholder="Tìm trong kho bài viết"
-                  ref={search}
-                  value={label}
-                  onChange={(e) => setLabel(e.target.value)}
-                  aria-label="Tìm bài viết"
-                />
-                <div className="st-articles">
-                  {articles
-                    .filter((a) =>
-                      a.title
-                        .toLowerCase()
-                        .includes(label.trim().toLowerCase()),
-                    )
-                    .map((a, i) => (
-                      <Link key={a.slug} href={"/blog/" + a.slug}>
-                        <span>{i + 1}</span>
-                        {a.title}
-                      </Link>
-                    ))}
-                  <p>Không tìm thấy bài viết.</p>
-                </div>
-                <div className="st-links">
-                  <Link href="/blog">Tất cả bài viết</Link>
-                  <Link href="/projects">Dự án</Link>
-                  <Link href="/authors/nguyen">Tác giả</Link>
-                  <Link href="/studio">Đăng nhập / Viết bài</Link>
-                  <button onClick={() => open("home")}>Toàn cảnh trạm</button>
-                  {destinations.map((id) => (
-                    <button key={id} onClick={() => open(id)}>
-                      {rooms[id].name}
-                    </button>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <Experiment />
-            )}
+
+            <h2>Thư viện</h2>
+            <input
+              type="search"
+              placeholder="Tìm trong kho bài viết"
+              ref={search}
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              aria-label="Tìm bài viết"
+            />
+            <div className="st-articles">
+              {articles
+                .filter((a) =>
+                  a.title.toLowerCase().includes(label.trim().toLowerCase()),
+                )
+                .map((a, i) => (
+                  <Link key={a.slug} href={"/blog/" + a.slug}>
+                    <span>{i + 1}</span>
+                    {a.title}
+                  </Link>
+                ))}
+              <p>Không tìm thấy bài viết.</p>
+            </div>
+            <div className="st-links">
+              <Link href="/blog">Tất cả bài viết</Link>
+              <Link href="/projects">Dự án</Link>
+              <Link href="/authors/nguyen">Tác giả</Link>
+              <Link href="/studio">Đăng nhập / Viết bài</Link>
+              <button onClick={() => open("home")}>Toàn cảnh trạm</button>
+              {destinations.map((id) => (
+                <button key={id} onClick={() => open(id)}>
+                  {rooms[id].name}
+                </button>
+              ))}
+            </div>
           </section>
         </div>
       )}
