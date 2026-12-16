@@ -23,6 +23,7 @@ import type { Look } from "./look";
 import { bindInput } from "./input";
 import { Cadence, RenderBudget } from "./cadence";
 import ArchiveControls, { type ArchiveDisplay } from "./ArchiveControls";
+import { foundryProbe } from "./foundry-light";
 import { archive } from "./core";
 import { plaza } from "./plaza";
 import { rooms, zones, type Room, type Entry } from "./zones";
@@ -66,6 +67,8 @@ export default function World({
   const jump = useRef(() => {});
   const jumpKey = useRef<HTMLButtonElement>(null);
   const dash = useRef(() => {});
+  const archiveZoom = useRef<(factor: number) => void>(() => {});
+  const percentage = useRef<HTMLSpanElement>(null);
   const zoomReadout = useRef<HTMLOutputElement>(null);
   const dashKey = useRef<HTMLButtonElement>(null);
   const joystick = useRef<HTMLDivElement>(null);
@@ -89,6 +92,14 @@ export default function World({
   useLayoutEffect(() => {
     rack.current = articles;
   }, [articles]);
+  // The drawer can request a different slot while the existing scene is
+  // suspended. Keep the WebGL context, view and arm pose for the handoff.
+  useLayoutEffect(() => {
+    if (initial === selection.current) return;
+    selection.current = initial;
+    setIndex(initial);
+    replay.current();
+  }, [initial]);
   const entry = articles[index];
   const walking = mode === "walk";
   function interact(room: Room, option: number) {
@@ -132,8 +143,7 @@ export default function World({
     const budget = new RenderBudget();
     let last = 0,
       frame = 0;
-    let offset = 0,
-      dirty = true,
+    let dirty = true,
       current: Room | null = null;
     const labels = Array.from(
       pins.current?.children || [],
@@ -143,14 +153,17 @@ export default function World({
     let labelsDirty = true,
       lastLift = 0,
       lastFov = 0;
-    const gen = new T.PMREMGenerator(renderer),
-      env = new RoomEnvironment();
-    const light = gen.fromScene(env, 0.04);
+    const gen = new T.PMREMGenerator(renderer);
+    const env = walking ? new RoomEnvironment() : foundryProbe();
+    const light =
+      env instanceof T.DataTexture
+        ? gen.fromEquirectangular(env)
+        : gen.fromScene(env, 0.04);
     scene.environment = light.texture;
-    scene.environmentIntensity = walking ? 0.52 : 1.4;
+    scene.environmentIntensity = walking ? 0.52 : 1.05;
     env.dispose();
     gen.dispose();
-    scene.add(new T.HemisphereLight(0xfff7ef, 0x8597ac, walking ? 0.94 : 0.78));
+    scene.add(new T.HemisphereLight(0xfff7ef, 0x8597ac, walking ? 0.94 : 0.55));
     const city = walking ? plaza(scene, camera, restorePose()) : null;
     function preserve() {
       if (city)
@@ -167,6 +180,12 @@ export default function World({
       wake();
     };
     reset.current = () => {
+      if (machine) {
+        machine.view.reset();
+        if (percentage.current) percentage.current.textContent = "100%";
+        wake();
+        return;
+      }
       city?.reset();
       if (zoomReadout.current) zoomReadout.current.hidden = true;
       stopRoute.current();
@@ -312,11 +331,16 @@ export default function World({
         }
       }
       if (machine) {
-        const stage = machine.render(now, offset);
+        const stage = machine.render(now, elapsed, reduce);
+        if (stage !== "ready" && el.hasAttribute("data-card"))
+          el.removeAttribute("data-card");
         display.current?.update(stage, machine.cycle);
       }
       renderer.render(scene, camera);
-      if (!frame && (city || machine?.cycle.playing || dirty))
+      if (
+        !frame &&
+        (city || machine?.cycle.playing || machine?.view.lens.moving || dirty)
+      )
         frame = requestAnimationFrame(draw);
     }
     function updateLabels({ x, z, yaw }: Pose) {
@@ -384,7 +408,16 @@ export default function World({
     }
     let hideZoom = 0;
     function zoom(factor: number) {
-      if (!city || atlasOpen || paused) return;
+      if (atlasOpen || paused) return;
+      if (machine) {
+        machine.view.lens.change(factor);
+        if (percentage.current)
+          percentage.current.textContent =
+            Math.round(machine.view.lens.zoom * 100) + "%";
+        wake();
+        return;
+      }
+      if (!city) return;
       city.lens.change(factor);
       const readout = zoomReadout.current;
       if (readout) {
@@ -397,6 +430,7 @@ export default function World({
       }
       wake();
     }
+    archiveZoom.current = zoom;
     const input = bindInput(el, joystick.current, city, camera, {
       onFailure,
       zoom,
@@ -416,8 +450,17 @@ export default function World({
       flip: (delta) => choose(selection.current + delta),
       playback: (restart) =>
         restart ? replay.current(true) : toggle.current(),
-      rotate: (dx) => {
-        offset = T.MathUtils.clamp(offset - dx * 0.006, -1, 1);
+      inspect: (ray, read) => {
+        if (!machine || paused || !machine.hit(ray, selection.current))
+          return false;
+        if (read) {
+          sound.play("confirm");
+          display.current?.read();
+        }
+        return true;
+      },
+      rotate: (dx, dy) => {
+        machine?.view.rotate(dx, dy);
         wake();
       },
       reset: () => reset.current(),
@@ -463,9 +506,18 @@ export default function World({
       if (restoreMouse) input.restore();
       wake();
     };
-    let paused = false;
+    // The menu and atlas are available before the lazy WebGL chunk.
+    // An observer alone misses a dialog that opened while it loaded.
+    const root = el.closest("main")!;
+    const blocked = () =>
+      !!root.querySelector(
+        machine ? ".st-overlay,.st-atlas,.st-atlas-pending" : ".st-overlay",
+      );
+    let paused = blocked();
     const panels = new MutationObserver(() => {
-      paused = !!el.closest("main")?.querySelector(".st-overlay");
+      const next = blocked();
+      if (next === paused) return;
+      paused = next;
       machine?.cycle.suspend();
       if (paused) {
         input.pause();
@@ -474,7 +526,7 @@ export default function World({
       last = 0;
       wake();
     });
-    panels.observe(el.closest("main")!, { childList: true });
+    panels.observe(root, { childList: true });
     const observer = new ResizeObserver((entries) => {
       if (entries.some((entry) => entry.target === el)) resize();
       else measureRadar();
@@ -539,6 +591,36 @@ export default function World({
             : "Tay máy mở bài viết đã chọn"
         }
       />
+      {!walking && (
+        <div role="group" aria-label="Góc nhìn kho 3D" className="archive-view">
+          <button
+            aria-label="Thu nhỏ kho"
+            aria-keyshortcuts="-"
+            onClick={() => archiveZoom.current(1 / 1.15)}
+          >
+            −
+          </button>
+          <button
+            aria-label="Đặt lại góc nhìn"
+            aria-keyshortcuts="0"
+            title="Đặt lại góc nhìn (0)"
+            onClick={() => reset.current()}
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4" />
+              <circle cx="10" cy="10" r="3" />
+            </svg>
+            <span ref={percentage}>100%</span>
+          </button>
+          <button
+            aria-label="Phóng to kho"
+            aria-keyshortcuts="+"
+            onClick={() => archiveZoom.current(1.15)}
+          >
+            +
+          </button>
+        </div>
+      )}
       {walking && (
         <div ref={pins}>
           {zones.map((z) => (
@@ -662,7 +744,7 @@ export default function World({
                 ) : (
                   <>· {entry?.minutes} phút đọc</>
                 )}{" "}
-                · Kéo để xoay
+                · Kéo để xoay · Chạm thẻ để đọc
               </p>
             </div>
           </div>

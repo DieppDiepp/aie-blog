@@ -1,0 +1,51 @@
+import * as T from "three";
+
+// A single panoramic light probe for the rotating archive. The glass roof,
+// rows of tungsten lamps and tall side windows produce long highlights in
+// the brass and enamel without another render of the scene or a download.
+// Linear radiance, packed as half floats for filtered WebGL2 sampling.
+export function foundryProbe() {
+  const w = 512,
+    h = 256,
+    data = new Uint16Array(w * h * 4);
+  const half = T.DataUtils.toHalfFloat;
+  let i = 0;
+  for (let y = 0; y < h; y++) {
+    const elevation = (y + 0.5) / h - 0.5;
+    const roof = elevation > 0.21 && elevation < 0.42;
+    const balcony = Math.abs(elevation) < 0.29 && y % 19 < 2;
+    const strip = y === 115 || y === 116 || y === 151;
+    for (let x = 0; x < w; x++) {
+      const sector = x % 64;
+      const panes = roof && sector % 16 > 1 && y % 15 > 1;
+      const window =
+        ((x > 277 && x < 311) || (x > 67 && x < 89)) &&
+        y > 93 &&
+        y < 181 &&
+        x % 14 > 1;
+      const cool =
+        (panes ? (x < 247 ? 1.25 : 2.6) : 0) +
+        (window ? 2.65 : 0) +
+        (x === 303 && y > 87 && y < 180 ? 19 : 0);
+      const warm =
+        (balcony && sector < 46 ? 1.1 : 0) +
+        (strip && sector < 37 ? 5.6 : 0) +
+        (Math.abs(elevation) < 0.26 && (sector === 8 || sector === 9)
+          ? 4.8
+          : 0) +
+        (((x > 414 && x < 434) || (x > 166 && x < 175)) && y > 60 && y < 162
+          ? 2.9
+          : 0);
+      const ambient = roof ? 0.2 : elevation > 0 ? 0.056 : 0.022;
+      data[i++] = half(ambient + cool * 0.76 + warm);
+      data[i++] = half(ambient + cool * 0.89 + warm * 0.48);
+      data[i++] = half(ambient * 1.22 + cool + warm * 0.155);
+      data[i++] = half(1);
+    }
+  }
+  const hdr = new T.DataTexture(data, w, h, T.RGBAFormat, T.HalfFloatType);
+  hdr.mapping = T.EquirectangularReflectionMapping;
+  hdr.minFilter = hdr.magFilter = T.LinearFilter;
+  hdr.needsUpdate = true;
+  return hdr;
+}

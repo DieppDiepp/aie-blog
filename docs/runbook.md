@@ -183,6 +183,8 @@ Khi đo chi phí bộ đệm WebGL trên trang mới mở, cộng số byte củ
 
 Trong frontend, bộ `npm run test:walk` chạy cả `tests/extraction.cjs` để kiểm tra thời điểm mở cửa, thẻ nằm đúng khay, độ dài tay máy, đổi bài liên tiếp và tạm dừng đồng hồ. Bộ `npm run test:browser` chạy `tests/machine-check.cjs` trên Chrome với các phím Space, R, mũi tên, Esc và F. Kiểm tra cả vòng vẽ khi tạm dừng, tua bằng chuột, phát lại khi bật giảm chuyển động, bố cục cảm ứng từ 320 px đến 844 px và liên kết từng bài trước và sau khi mất WebGL. Đặt `STATION_SCREENSHOTS=1` để lưu ảnh toàn cảnh, lúc kéo khay, khi mở thẻ và sau khi xoay điện thoại.
 
+Bộ `tests/inspection-check.cjs` kiểm tra mở danh sách trước khi tải xong cảnh 3D trên mạng chậm, M, /, tìm kiếm và F trong kho, phóng to bằng hai ngón, chạm đúng mặt thẻ và đổi bài mà vẫn giữ canvas. Kiểm tra thêm khi xoay màn hình 320 × 480 và 568 × 320. Kiểm thử camera và chuyển động giữa các cửa nằm trong `tests/extraction.cjs`. Khi sửa hình học, `tests/machine-check.cjs` đếm lệnh vẽ và tam giác của một khung hình thẻ đã mở ở 1366 × 820. Giới hạn hồi quy là 116 lệnh và 170.000 tam giác sau khởi tạo. Đo riêng tốc độ trên thiết bị thực khi cần đánh giá trải nghiệm chơi.
+
 ### Kiểm thử trang tổng quan
 
 Bộ `npm run test:browser` chạy `tests/overview-check.cjs` để kiểm tra năm nút trên ảnh ở màn hình dọc và ngang, tìm bài tiếng Việt không dấu và trả tiêu điểm khi đóng danh mục. Kiểm tra thêm ←, →, F, mở bản đồ bằng M khi chưa tạo WebGL, dẫn đường từ phòng và dịch chuyển bằng cảm ứng từ trang chủ. Khi bật `STATION_SCREENSHOTS=1`, ảnh lưu có tiền tố `overview-`. Bộ `npm run test:walk` kiểm tra vị trí khôi phục khi dữ liệu lưu bị hỏng, bị chặn hoặc nằm trong vật cản.

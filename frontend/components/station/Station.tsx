@@ -188,8 +188,9 @@ export default function Station({
       if (e.target instanceof HTMLInputElement && e.target.type === "search")
         return;
       if (
-        e.code === "KeyM" &&
-        !world &&
+        (e.code === "KeyM" ||
+          (e.key === "/" && view === "machine" && !failed)) &&
+        view !== "walk" &&
         !mapped &&
         !chart &&
         !menu &&
@@ -202,7 +203,8 @@ export default function Station({
         !e.isComposing
       ) {
         e.preventDefault();
-        showChart(mapSite);
+        if (e.key === "/") setMenu(true);
+        else showChart(mapSite);
         return;
       }
       if (chart && e.key === "Escape" && !document.querySelector(".st-atlas")) {
@@ -258,7 +260,7 @@ export default function Station({
     }
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
-  }, [menu, lab, open, view, returning, chart, world, mapped, mapSite]);
+  }, [menu, lab, open, view, returning, chart, failed, mapped, mapSite]);
 
   const visit = useCallback(
     (next: Room | "machine") => {
@@ -272,10 +274,12 @@ export default function Station({
   }, []);
   const core =
     view === "core" || (view === "machine" && (failed || !articles.length));
+  const browsing = view === "machine" && !failed && articles.length > 0;
   return (
     <main
       className="station"
       data-overview={mapped}
+      data-archive={browsing}
       data-room-action={!mapped && view !== "walk"}
       aria-label="AIE Knowledge Station"
     >
@@ -311,7 +315,7 @@ export default function Station({
           <Link href="/studio">Viết bài</Link>
         </nav>
         <div className="st-tools">
-          {!world && !failed && (
+          {view !== "walk" && !failed && (
             <button
               className="ov-chart"
               aria-label="Mở bản đồ trạm"
@@ -357,9 +361,12 @@ export default function Station({
           <button
             className="st-menu"
             aria-expanded={menu}
+            aria-keyshortcuts={browsing ? "/" : undefined}
+            title={browsing ? "Chọn bài ngay trong kho (/)" : undefined}
             onClick={() => setMenu(!menu)}
           >
-            {menu ? "Đóng" : "Danh mục"} <span>{menu ? "×" : "☰"}</span>
+            {menu ? "Đóng" : browsing ? "Chọn bài" : "Danh mục"}{" "}
+            <span>{menu ? "×" : "☰"}</span>
           </button>
         </div>
       </header>
@@ -505,6 +512,18 @@ export default function Station({
       {menu && (
         <LibraryDrawer
           articles={articles}
+          machine={
+            browsing
+              ? {
+                  selected,
+                  extract: (index, query) => {
+                    rememberSearch(query);
+                    setSelected(index);
+                    setMenu(false);
+                  },
+                }
+              : undefined
+          }
           close={() => setMenu(false)}
           open={open}
         />

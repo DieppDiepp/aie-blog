@@ -52,7 +52,6 @@ export function vault(scene: T.Scene) {
     sill = metal(0x605755, 0.57, 0.35),
     copper = metal(0xbc743d, 0.7, 0.34),
     dark = metal(0x0e131e, 0.36, 0.55),
-    cold = lit(0x9ebada),
     warm = lit(0xffac46),
     light = lit(0xffffe2);
   arch(gallery, steel, copper, dark, light);
@@ -80,30 +79,33 @@ export function vault(scene: T.Scene) {
       box(g, copper, 0, y - 0.51, 25.35, 6.7, 0.058, 0.05);
       for (let j = 0; j < 8; j++) {
         const x = (j - 3.5) * 0.84;
-        box(g, steel, x, y - 0.84, 25.35, 0.039, 0.71, 0.048);
+        // Thin posts face inwards. Their backs never face the visitor.
+        part(
+          g,
+          new T.PlaneGeometry(0.043, 0.71),
+          steel,
+          x,
+          y - 0.84,
+          25.32,
+        ).rotation.y = Math.PI;
       }
     }
     repeatAround(scene, 24, g);
   }
-  // Each gallery has its own pattern of lit windows.
+  // Window lights are baked into the bookcase atlas. Keep only the
+  // pin lights on the balcony rail in front of those panes.
   radial(gallery, 24, (g, bay) => {
     for (let deck = -3; deck <= 2; deck++) {
-      const y = deck * 4.6;
       for (let j = 0; j < 8; j++) {
-        const x = (j - 3.5) * 0.84;
-        const id = Math.abs(bay * 91 + deck * 43 + j * 19);
-        if (id % 6 !== 0)
-          box(
-            g,
-            id % 4 ? warm : cold,
-            x,
-            y + 0.96,
-            27.25,
-            id % 2 ? 0.23 : 0.43,
-            0.09,
-            0.11,
-          );
-        if (id % 3 === 0) box(g, light, x, y - 0.49, 25.31, 0.06, 0.055, 0.12);
+        if ((bay * 91 + deck * 43 + j * 19) % 3) continue;
+        part(
+          g,
+          new T.PlaneGeometry(0.069, 0.067),
+          light,
+          (j - 3.5) * 0.84,
+          deck * 4.6 - 0.49,
+          25.25,
+        ).rotation.y = Math.PI;
       }
     }
   });

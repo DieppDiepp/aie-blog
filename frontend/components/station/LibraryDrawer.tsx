@@ -10,12 +10,18 @@ export default function LibraryDrawer({
   articles,
   close,
   open,
+  machine,
 }: {
   articles: Entry[];
+  machine?: {
+    selected: number;
+    extract: (index: number, query: string) => void;
+  };
   close: () => void;
   open: (id: Room) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const { term, results } = matchingArticles(articles, query);
@@ -42,15 +48,51 @@ export default function LibraryDrawer({
         if (event.key === "Escape" && !event.nativeEvent.isComposing) {
           event.preventDefault();
           close();
+          return;
+        }
+        if (
+          !machine ||
+          event.nativeEvent.isComposing ||
+          event.metaKey ||
+          event.altKey ||
+          event.ctrlKey
+        )
+          return;
+        const target = event.target;
+        if (target === search.current) {
+          const first = list.current?.querySelector("a");
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            first?.focus();
+          } else if (event.key === "Enter" && !event.repeat) {
+            event.preventDefault();
+            first?.click();
+          }
+        } else if (
+          target instanceof HTMLAnchorElement &&
+          list.current?.contains(target)
+        ) {
+          if (event.code === "KeyF") {
+            event.preventDefault();
+            if (!event.repeat) target.click();
+          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const next =
+              event.key === "ArrowDown"
+                ? target.nextElementSibling
+                : target.previousElementSibling;
+            if (next instanceof HTMLAnchorElement) next.focus();
+            else if (event.key === "ArrowUp") search.current?.focus();
+          }
         }
       }}
       onClick={(event) => {
         if (event.target === event.currentTarget) close();
       }}
     >
-      <section className="st-drawer">
+      <section className="st-drawer" data-machine={!!machine}>
         <header>
-          <h2 id="st-library-heading">Thư viện</h2>
+          <h2 id="st-library-heading">{machine ? "Chọn thẻ" : "Thư viện"}</h2>
           <button className="st-close" aria-label="Đóng" onClick={close}>
             ×
           </button>
@@ -78,11 +120,29 @@ export default function LibraryDrawer({
             Tất cả bài viết <span aria-hidden="true">↗</span>
           </Link>
         </div>
-        <div className="st-articles" key={term}>
+        {machine && (
+          <p className="drawer-tip">
+            Chọn bài để tay máy trích xuất ngay tại đây.
+          </p>
+        )}
+        <div className="st-articles" key={term} ref={list}>
           {results.map(({ article, number }) => (
             <Link
               prefetch={false}
               key={article.slug}
+              aria-current={
+                machine?.selected === number - 1 ? "true" : undefined
+              }
+              onClick={
+                machine
+                  ? (e) => {
+                      if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey)
+                        return;
+                      e.preventDefault();
+                      machine.extract(number - 1, query);
+                    }
+                  : undefined
+              }
               href={articlePath(article)}
             >
               <span>{String(number).padStart(2, "0")}</span>
@@ -92,7 +152,13 @@ export default function LibraryDrawer({
                   <small className="contributor">@{article.author}</small>
                 )}
               </div>
-              {article.minutes && <small>{article.minutes} phút</small>}
+              {machine ? (
+                <small>
+                  {machine.selected === number - 1 ? "Đang chọn" : "Lấy thẻ →"}
+                </small>
+              ) : (
+                article.minutes && <small>{article.minutes} phút</small>
+              )}
             </Link>
           ))}
           {!results.length && <p>Không tìm thấy bài viết.</p>}

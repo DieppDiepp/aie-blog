@@ -8,8 +8,15 @@ module.exports = async function checkMachine(t, browser, base) {
   p.on("pageerror", (error) => errors.push(error.message));
   await p.addInitScript(() => {
     window.draws = 0;
-    window.instances = 0;
+    window.batches = new Set();
+    window.frame = { calls: 0, triangles: 0 };
     const proto = WebGL2RenderingContext.prototype;
+    const clear = proto.clear;
+    proto.clear = function (mask) {
+      if (this.canvas.closest(".st-world") && mask & this.COLOR_BUFFER_BIT)
+        window.frame = { calls: 0, triangles: 0 };
+      return clear.call(this, mask);
+    };
     for (const method of [
       "drawArrays",
       "drawElements",
@@ -20,8 +27,13 @@ module.exports = async function checkMachine(t, browser, base) {
       proto[method] = function (...args) {
         if (this.canvas.closest(".st-world")) {
           window.draws++;
-          if (method.endsWith("Instanced"))
-            window.instances = Math.max(window.instances, args.at(-1));
+          const instanced = method.endsWith("Instanced");
+          const copies = instanced ? args.at(-1) : 1;
+          if (instanced) window.batches.add(copies);
+          window.frame.calls++;
+          if (args[0] === this.TRIANGLES)
+            window.frame.triangles +=
+              (copies * (method.includes("Elements") ? args[1] : args[2])) / 3;
         }
         return draw.apply(this, args);
       };
@@ -56,7 +68,7 @@ module.exports = async function checkMachine(t, browser, base) {
   );
   await take("overview");
   assert.ok(
-    await p.evaluate(() => window.instances >= 95),
+    await p.evaluate(() => window.batches.has(80)),
     "archive bays should share a draw call",
   );
   const first = await link.getAttribute("href");
@@ -82,6 +94,13 @@ module.exports = async function checkMachine(t, browser, base) {
   await waitAction("Xem lại");
   await still();
   await take("ready");
+  // Count one fully opened frame, excluding the initial lighting passes.
+  const { calls, triangles } = await p.evaluate(() => window.frame);
+  assert.ok(calls > 0 && calls <= 116, "archive calls " + calls);
+  assert.ok(
+    triangles > 0 && triangles <= 170000,
+    "archive triangles " + triangles,
+  );
   // R must put the current plate back before the next selection is engraved.
   await p.keyboard.press("r");
   await p.getByText("Thu thẻ", { exact: true }).waitFor();

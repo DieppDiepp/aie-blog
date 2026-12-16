@@ -1,3 +1,8 @@
+import { reserved, bays, perQuadrant, quadrants } from "./extraction";
+import { powerColumns } from "./bus";
+import { galleryDetail } from "./gallery";
+import { spineFaces } from "./spines";
+import { ArchiveView } from "./archive-view";
 import { repeatAround } from "./bays";
 import { vault } from "./vault";
 import type { StationSound } from "./sound";
@@ -33,8 +38,9 @@ export function archive(
     amber = lit(0xffa32e),
     strip = lit(0xffe3a7);
   scene.background = new T.Color(0x1c222c);
-  scene.fog = new T.FogExp2(0x344354, 0.021);
+  scene.fog = new T.FogExp2(0x48596e, 0.0178);
   vault(scene);
+  galleryDetail(scene);
   const base = group(scene);
   drum(base, amber, 0, 0, 0, 0.54, 26);
   const harness = new T.Group();
@@ -66,7 +72,7 @@ export function archive(
       );
       part(
         g,
-        new T.TubeGeometry(path, 32, 0.105, 7, false),
+        new T.TubeGeometry(path, 24, 0.105, 6, false),
         k % 4 ? gold : dark,
         0,
         0,
@@ -116,11 +122,11 @@ export function archive(
       ring(rack, copper, 4.44, y, 0.065);
       ring(rack, strip, 4.43, y + s * 0.1, 0.018);
     }
-    radial(rack, 32, (g, i) => {
-      if (tier === 0 && i === 0) return;
+    radial(rack, bays, (g, i) => {
+      if (reserved(i, tier)) return;
       box(
         g,
-        i % 3 === 0 ? strip : amber,
+        (i % perQuadrant) % 3 === 0 ? strip : amber,
         0,
         tier + 0.57,
         4.42,
@@ -130,14 +136,32 @@ export function archive(
       );
     });
   }
-  // Lined opening behind the sliding gate, visible once the volume clears.
-  box(rack, dark, 0, 0, 3.12, 0.85, 1.88, 0.12);
-  for (const side of [-1, 1]) {
-    box(rack, steel, side * 0.39, 0, 3.72, 0.055, 1.86, 1.21);
-    box(rack, strip, side * 0.345, 0, 3.26, 0.026, 1.6, 0.06);
-    for (let i = 0; i < 5; i++)
-      box(rack, copper, side * 0.35, 0, 3.38 + i * 0.2, 0.027, 1.68, 0.043);
-  }
+  const shutters: T.Group[] = [];
+  radial(rack, quadrants, (gate, i) => {
+    // All quadrants have identical doors. Only the pair at the active
+    // feed needs separate transforms, the others bake into the drum.
+    box(gate, dark, 0, 0, 3.12, 0.85, 1.88, 0.12);
+    for (const side of [-1, 1]) {
+      box(gate, steel, side * 0.39, 0, 3.72, 0.055, 1.86, 1.21);
+      box(gate, strip, side * 0.345, 0, 3.26, 0.026, 1.6, 0.06);
+      for (let i = 0; i < 5; i++)
+        box(gate, copper, side * 0.35, 0, 3.38 + i * 0.2, 0.027, 1.68, 0.043);
+    }
+
+    for (const sign of [-1, 1]) {
+      const leaf = new T.Group();
+      leaf.position.set(sign * 0.176, 0, 4.365);
+      if (i) gate.add(leaf);
+      box(leaf, shield, 0, 0, 0, 0.35, 1.72, 0.09);
+      box(leaf, gold, -sign * 0.161, 0, 0.05, 0.02, 1.69, 0.02);
+      for (const y of [-0.71, 0.71])
+        box(leaf, strip, 0, y, 0.05, 0.24, 0.023, 0.018);
+      if (!i) {
+        bake(leaf, "compact");
+        shutters.push(leaf);
+      }
+    }
+  });
   bake(rack, "compact");
   {
     const g = new T.Group();
@@ -153,41 +177,16 @@ export function archive(
       box(g, gold, 0, sign * 0.817, 4.42, 0.6, 0.021, 0.02);
     }
     box(g, glint, 0, -0.76, 4.444, 0.238, 0.028, 0.033);
-    // Recessed vents and edges catch the light as the cylinder turns.
-    for (const sign of [-1, 1]) {
-      box(g, steel, sign * 0.265, 0, 4.39, 0.018, 1.43, 0.082);
-      box(g, gold, sign * 0.22, -0.52, 4.39, 0.064, 0.052, 0.12);
-    }
-    for (let k = 0; k < 4; k++)
-      box(g, dark, 0, 0.275 + 0.056 * k, 4.411, 0.285, 0.026, 0.02);
+    // The atlas supplies the recessed vents and inscriptions. Keep
+    // the latch raised so that its edges catch the moving highlights.
     box(g, dark, 0, -0.543, 4.53, 0.16, 0.121, 0.04);
     box(g, amber, 0, -0.53, 4.556, 0.064, 0.024, 0.01);
-    box(g, steel, 0, 0.18, 4.38, 0.58, 1.17, 0.06);
     box(g, orange, 0, -0.53, 4.43, 0.26, 0.305, 0.15);
-    for (let j = 0; j < 3; j++)
-      box(
-        g,
-        copper,
-        -0.062 + j * 0.062,
-        0.08,
-        4.42,
-        0.038,
-        0.119,
-        0.03,
-      ).rotation.z = -0.38;
-    repeatAround(rack, 32, g, levels, (i, y) => i === 0 && y === 0);
+    repeatAround(rack, bays, g, levels, reserved);
   }
-
-  // A pair of sliding leaves hides the inscription until the rack locks.
-  const shutters = [-1, 1].map((sign) => {
-    const leaf = group(rack);
-    box(leaf, shield, 0, 0, 0, 0.35, 1.72, 0.09);
-    box(leaf, gold, -sign * 0.161, 0, 0.05, 0.02, 1.69, 0.02);
-    for (const y of [-0.71, 0.71])
-      box(leaf, strip, 0, y, 0.05, 0.24, 0.023, 0.018);
-    bake(leaf, "compact");
-    return leaf;
-  });
+  rack.add(...shutters);
+  spineFaces(rack, levels);
+  const power = powerColumns(rack, levels);
   const frame = group(scene);
   for (const x of [-0.41, 0.41])
     box(frame, amber, x, 0, 4.47, 0.052, 1.98, 0.055);
@@ -202,15 +201,34 @@ export function archive(
     box(frame, strip, sign * 0.376, 0, 4.509, 0.012, 1.85, 0.024);
     box(frame, strip, 0, sign * 0.935, 4.509, 0.768, 0.011, 0.024);
   }
-  const { carriage, volume, covers, links, joints, write } = mechanism(scene);
+  const { syncArm, carriage, volume, covers, links, joints, write, face } =
+    mechanism(scene);
   bake(frame, "compact");
-  const rails = [-0.28, 0.28].map((x) => {
-    const rail = group(frame, x, -0.82, 4.54);
+  // A single depth-tested rectangular aureole around the docking gate.
+  const aperture = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    uniforms: { power: { value: 0 } },
+    vertexShader: `varying vec2 p; void main(){p=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader: `varying vec2 p;uniform float power;
+    void main(){
+      vec2 d=abs(p)*vec2(1.6,2.6)-vec2(.376,.936);
+      float r=length(max(d,0.))+min(0.,max(d.x,d.y));
+      float a=abs(r);
+      float light=exp(-a*95.)+.52*exp(-a*13.);
+      gl_FragColor=vec4(1.,.39,.035,light*power);
+    }`,
+  });
+  part(frame, new T.PlaneGeometry(1.6, 2.6), aperture, 0, 0, 4.575);
+  const rails = group(frame, 0, -0.82, 4.54);
+  for (const x of [-0.28, 0.28]) {
+    const rail = group(rails, x, 0, 0);
     box(rail, steel, 0, 0, 0, 0.12, 0.1, 1);
     box(rail, gold, 0, 0.046, 0, 0.094, 0.025, 1);
     box(rail, strip, 0, 0.066, 0, 0.018, 0.01, 1);
-    return rail;
-  });
+  }
+  bake(rails, "compact");
   const mount = group(scene, ...shoulderPosition);
   mount.rotation.y = Math.PI / 4;
   box(mount, steel, 0, 0, -0.31, 0.86, 0.74, 0.61);
@@ -221,21 +239,22 @@ export function archive(
       box(mount, gold, side * 0.32, y, 0.012, 0.05, 0.05, 0.03);
   }
   bake(mount, "compact");
-  const lamp = new T.PointLight(0xff922b, 9, 8);
-  lamp.position.set(-2, 2, 6);
+  const lamp = new T.PointLight(0xff8016, 14, 9);
+  lamp.position.set(-1.72, 0.6, 5.94);
   scene.add(lamp);
-  const rim = new T.DirectionalLight(0xffd998, 2.4);
+  const rim = new T.DirectionalLight(0xffbe79, 2.6);
   rim.position.set(-4, 10, -4);
   scene.add(rim);
-  const key = new T.DirectionalLight(0xffe4bd, 1.48);
-  key.position.set(-6, 8, 3);
+  const key = new T.DirectionalLight(0xffe6c5, 1.3);
+  key.position.set(-6, 3, 4);
   scene.add(key);
-  const back = new T.DirectionalLight(0xc5e2ff, 2.8);
+  const back = new T.DirectionalLight(0xc5e2ff, 2.4);
   back.position.set(3, 7, -3);
   scene.add(back);
   const trayLight = new T.PointLight(0xff9219, 1.6, 2.42);
   trayLight.position.set(0, -0.4, 0.43);
   carriage.add(trayLight);
+  let lastTray = -1;
   const solve = armSolver();
   const jointAxis = new T.Vector3(1, 0, 0);
   const linkBasis = new T.Matrix4();
@@ -249,11 +268,21 @@ export function archive(
     cycle.select(index, instant);
     audible = null;
   }
-  function render(now: number, offset: number) {
+  const view = new ArchiveView();
+  let readyIndex = -1;
+  const intersections: T.Intersection[] = [];
+  function hit(ray: T.Raycaster, selected: number) {
+    if (readyIndex !== selected || cycle.returning || cycle.index !== selected)
+      return false;
+    intersections.length = 0;
+    ray.intersectObject(face, false, intersections);
+    return intersections.length > 0;
+  }
+  function render(now: number, elapsed: number, reduce: boolean) {
     cycle.tick(now);
-    const pose = poseAt(cycle.time, cycle.index);
+    const pose = poseAt(cycle.time);
     const stage = cycle.returning ? "return" : pose.stage;
-    if (engraved !== cycle.index) {
+    if (stage !== "rack" && engraved !== cycle.index) {
       write(entryAt(cycle.index), cycle.index);
       engraved = cycle.index;
     }
@@ -262,6 +291,8 @@ export function archive(
         sound.play(stage === "return" ? "retract" : stage);
       audible = stage;
     }
+    power(cycle.time);
+    aperture.uniforms.power.value = 0.09 + 0.82 * pose.shutter;
     rack.rotation.y = pose.rack;
     shutters.forEach((leaf, i) => {
       leaf.position.x = (i ? 1 : -1) * (0.176 + 0.39 * pose.shutter);
@@ -271,49 +302,38 @@ export function archive(
     carriage.position.z = pose.tray;
     volume.position.z = pose.card - pose.tray;
     volume.visible = pose.stage !== "rack";
-    rails.forEach((r) => {
-      r.scale.z = pose.tray - 4.38;
-      r.position.z = (4.38 + pose.tray) / 2;
-    });
-    trayLight.intensity = 0.26 + 1.15 * pose.pull;
-    const wide = T.MathUtils.smoothstep(camera.aspect, 0.55, 1.5);
-    const yaw = 0.14 + 0.48 * wide;
+    rails.scale.z = pose.tray - 4.38;
+    rails.position.z = (4.38 + pose.tray) / 2;
+    trayLight.intensity = 0.36 + 1.62 * pose.pull;
+    const yaw = view.frame(camera, pose.display, elapsed, reduce);
+    readyIndex = stage === "ready" ? cycle.index : -1;
     volume.rotation.y = T.MathUtils.lerp(Math.PI / 2, -yaw * 0.58, pose.pivot);
     covers.forEach((c, i) => {
       c.rotation.y = (i ? 1 : -1) * 2.43 * pose.covers;
     });
-    const normal = solve(
-      joints[0].position,
-      joints[1].position,
-      joints[2].position,
-      pose.tray,
-    );
-    for (const joint of joints)
-      joint.quaternion.setFromUnitVectors(jointAxis, normal);
-    links.forEach((l, i) => {
-      const p = joints[i].position,
-        q = joints[i + 1].position;
-      along.subVectors(q, p).normalize();
-      up.crossVectors(along, normal);
-      l.position.lerpVectors(p, q, 0.5);
-      l.quaternion.setFromRotationMatrix(
-        linkBasis.makeBasis(normal, up, along),
+    if (lastTray !== pose.tray) {
+      lastTray = pose.tray;
+      const normal = solve(
+        joints[0].position,
+        joints[1].position,
+        joints[2].position,
+        pose.tray,
       );
-    });
-    const { display } = pose;
-    const angle = yaw - offset * 0.4;
-    const range = 4.68 + Math.max(0, 1 - camera.aspect) * 5.65;
-    camera.position.set(
-      T.MathUtils.lerp(-4.5 + offset * 1.9, -Math.sin(angle) * range, display),
-      1.54 - 0.94 * display,
-      T.MathUtils.lerp(23, 7.54 + Math.cos(angle) * range, display),
-    );
-    camera.lookAt(
-      0.15 * display * wide,
-      -0.26 - (1 - wide) * 0.31,
-      display * 7.54,
-    );
+      for (const joint of joints)
+        joint.quaternion.setFromUnitVectors(jointAxis, normal);
+      links.forEach((l, i) => {
+        const p = joints[i].position,
+          q = joints[i + 1].position;
+        along.subVectors(q, p).normalize();
+        up.crossVectors(along, normal);
+        l.position.lerpVectors(p, q, 0.5);
+        l.quaternion.setFromRotationMatrix(
+          linkBasis.makeBasis(normal, up, along),
+        );
+      });
+      syncArm();
+    }
     return stage;
   }
-  return { render, select, cycle };
+  return { render, select, cycle, view, hit };
 }

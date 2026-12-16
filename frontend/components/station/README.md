@@ -78,12 +78,15 @@ Từ Đài quan sát dùng F để mở mô hình 3D tại /graph. Xem thêm fro
 
 ## Kho trích xuất
 
-Mở /#machine hoặc vào Lõi tri thức rồi chọn một bài. Bấm ← hoặc → để đổi bài, kéo ngang trên cảnh để xoay, F để đọc ngay. Kho nhớ bài đang chọn khi quay về danh sách trong cùng phiên mở trạm. Từ chế độ đi bộ có thể quay về đúng vị trí qua Danh sách bài rồi Esc.
+Mở /#machine hoặc vào Lõi tri thức rồi chọn một bài. Bấm ← hoặc → để đổi bài, kéo ngang và dọc để đổi góc nhìn, F để đọc ngay. Khi tay máy mở xong, có thể nhấn trực tiếp lên mặt thẻ để đọc. Kho nhớ bài đang chọn khi quay về danh sách trong cùng phiên mở trạm. Từ chế độ đi bộ có thể quay về đúng vị trí qua Danh sách bài rồi Esc.
 
+- Chọn bài hoặc phím / mở tìm kiếm ngay trong kho. Gõ tiêu đề không dấu hoặc @tác giả. Enter chọn kết quả đầu tiên, ↓ và ↑ chuyển tiêu điểm, F chọn thẻ đang trỏ tới. Danh sách giữ nguyên số thứ tự. Khi đổi bài, cảnh tiếp tục dùng canvas, camera và tay máy hiện tại. M mở bản đồ từ Lõi tri thức và tạm dừng quá trình trích xuất.
+- Cuộn chuột, chụm hai ngón hoặc dùng + và − để thu phóng. Bấm 0 hoặc phần trăm để đặt lại cả góc và độ phóng đại. ArchiveView điều khiển camera độc lập với đồng hồ, giữ giới hạn quang học của Lens. OrbitGesture tách nhấn khỏi kéo và chụm. Tia chọn chỉ kiểm tra mặt kính của đúng bài khi cửa bìa đã mở.
 - Space tạm dừng hoặc tiếp tục khi đang xem cảnh. Khi đã mở xong, bấm Xem lại hoặc R để chạy lại. Kéo thanh thời gian hoặc đưa tiêu điểm vào thanh rồi dùng các phím mũi tên, Home và End để xem từng mốc. Trong chế độ giảm chuyển động, bài mở ngay và chỉ chạy hoạt cảnh khi người đọc chủ động yêu cầu.
 - extraction.ts quản lý một đồng hồ theo mili giây cho giá, cửa, khay, thẻ, camera và các mốc âm thanh. Đổi bài sẽ thu thẻ cũ rồi mới khắc thẻ mới. Nếu đổi liên tục khi đang thu, chỉ bài cuối được đưa ra. arm.ts tính khớp khuỷu từ hai đầu cố định trên giá và khay, giữ nguyên chiều dài hai thanh.
 - ArchiveControls chỉ cập nhật React khi đổi giai đoạn, thao tác hoặc bài. Khi tua hay đổi góc nhìn trong lúc dừng, World vẽ lại theo yêu cầu. Mở danh mục hoặc ẩn tab sẽ ngắt âm thanh và tạm dừng đồng hồ. Khi trở lại, đồng hồ tiếp tục từ khung đã xem.
-- bays.ts gộp một cụm theo vật liệu rồi dùng InstancedMesh cho 95 ngăn cố định, các bó ống và hành lang. Ngăn thứ 96 là cửa trượt. engraving.ts vẽ sơ đồ theo slug trên một texture dùng lại khi đổi bài.
+- Mỗi tầng có 32 vị trí. Cả ba tầng có 80 ngăn kính, 12 đoạn ống sáng và bốn cửa xuất thẻ ở tầng giữa. Bốn phần có cấu trúc giống nhau, mỗi lần đổi quay một phần tư vòng. Đổi lựa chọn trong lúc quay chỉ thay mục đích của lượt lấy bài. Các số trên ngăn kính chỉ vị trí cơ khí trong từng phần. Số bài lấy theo danh sách của phiên hiện tại.
+- bays.ts và rig.ts dùng InstancedMesh cho hình học giống nhau. Chỉ tải lại ma trận tay máy khi khay di chuyển. spines.ts dùng chung một ảnh 1024 × 960 cho bốn phần. gallery.ts tạo một ảnh 512 × 512 cho giá sách và thang máy. foundry-light.ts tạo ảnh HDR 512 × 256 để tính phản xạ kim loại khi khởi tạo rồi giải phóng ảnh nguồn. engraving.ts dùng lại texture khi đổi bài. Mọi vật liệu đều được dựng cục bộ.
 
 ## Bàn thí nghiệm Physics QA
 

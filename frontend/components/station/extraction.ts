@@ -1,22 +1,31 @@
 // Milliseconds on the same timeline drive the mechanism, camera, audio and scrubber.
 export const duration = 3000;
-const align = 760;
+export const align = 760;
+// Four matching gates are registered a quarter-turn apart. The next
+// closed quadrant can replace the current one without a visible jump.
+export const quadrants = 4;
+export const perQuadrant = 8;
+export const bays = quadrants * perQuadrant;
+export const powerSlot = (i: number) => i % perQuadrant === perQuadrant - 2;
+export const reserved = (i: number, y: number) =>
+  powerSlot(i) || (!y && i % perQuadrant === 0);
+
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 function ease(t: number, start: number, end: number) {
   const x = clamp((t - start) / (end - start));
   return x * x * x * (x * (x * 6 - 15) + 10);
 }
-export function poseAt(ms: number, index: number) {
+export function poseAt(ms: number) {
   const feed = ease(ms, 910, 1480);
   const slide = ease(ms, 1260, 2030);
   const tray = 5.24 + 2.3 * slide;
   const display = ease(ms, 1430, 2620);
   return {
-    rack: (((9 + (index % 8)) * Math.PI) / 16) * (1 - ease(ms, 0, align)),
+    rack: ((Math.PI * 2) / quadrants) * (1 - ease(ms, 0, align)),
     shutter: ease(ms, align, 1070),
     pull: slide,
     tray,
-    card: tray - 1.37 * (1 - feed),
+    card: tray - 1.7 * (1 - feed),
     pivot: ease(ms, 1510, 2280),
     covers: ease(ms, 2070, 2790),
     display,
@@ -50,7 +59,10 @@ export class Extraction {
     this.returning = !instant && this.time > align;
     if (!this.returning) {
       this.index = index;
-      this.time = instant ? duration : 0;
+      // A new request while the closed rack is still moving only
+      // replaces the inscription. Never teleport it back to frame zero.
+      if (instant) this.time = duration;
+      else if (this.time === align) this.time = 0;
     }
     this.playing = !instant;
   }

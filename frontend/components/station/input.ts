@@ -21,7 +21,8 @@ export function bindInput(
     look: (mode: Look) => void;
     flip: (delta: number) => void;
     playback: (replay: boolean) => void;
-    rotate: (dx: number) => void;
+    rotate: (dx: number, dy: number) => void;
+    inspect: (ray: T.Raycaster, read: boolean) => boolean;
     reset: () => void;
     cancel: () => void;
   },
@@ -41,7 +42,7 @@ export function bindInput(
       e.ctrlKey ||
       e.metaKey ||
       e.altKey ||
-      document.querySelector(".st-overlay,.st-atlas")
+      document.querySelector(".st-overlay,.st-atlas,.st-atlas-pending")
     )
       return;
     const key = control(e);
@@ -99,6 +100,10 @@ export function bindInput(
         if (key !== "shift") look?.startMoving();
         city.walker.keys.add(key, e.timeStamp);
       }
+    } else if (key === "+" || key === "=" || key === "-" || key === "0") {
+      e.preventDefault();
+      if (key === "0") actions.reset();
+      else actions.zoom(key === "-" ? 1 / 1.15 : 1.15);
     } else if (key === "r") actions.playback(true);
     else if (e.code === "Space") {
       if (e.target instanceof Element && e.target.closest("button,a")) return;
@@ -112,17 +117,17 @@ export function bindInput(
   let lastScroll = -Infinity;
   function wheel(e: WheelEvent) {
     if (
-      !city ||
+      (!city && e.target !== el) ||
       e.metaKey ||
       e.altKey ||
       look?.pointing ||
       e.ctrlKey ||
       !e.deltaY ||
-      document.querySelector(".st-overlay,.st-atlas")
+      document.querySelector(".st-overlay,.st-atlas,.st-atlas-pending")
     )
       return;
     e.preventDefault();
-    if (!city.walker.active) {
+    if (!city?.walker.active) {
       actions.zoom(wheelFactor(e.deltaY, e.deltaMode));
       return;
     }
@@ -150,21 +155,25 @@ export function bindInput(
   function menu(e: MouseEvent) {
     if (!e.altKey && !look?.pointing) e.preventDefault();
   }
+  const pointerPoint = new T.Vector2();
+  function aim(px: number, py: number) {
+    const box = el.getBoundingClientRect();
+    pointerPoint.set(
+      ((px - box.x) / box.width) * 2 - 1,
+      1 - ((py - box.y) / box.height) * 2,
+    );
+    ray.setFromCamera(pointerPoint, camera);
+    return ray;
+  }
   const gesture = new OrbitGesture(
-    (dx, dy) => (city ? city.rotate(dx, dy) : actions.rotate(dx)),
-    (factor) => {
-      if (city) actions.zoom(factor);
-    },
+    (dx, dy) => (city ? city.rotate(dx, dy) : actions.rotate(dx, dy)),
+    actions.zoom,
     (px, py) => {
-      if (!city) return;
-      const box = el.getBoundingClientRect();
-      ray.setFromCamera(
-        new T.Vector2(
-          ((px - box.x) / box.width) * 2 - 1,
-          1 - ((py - box.y) / box.height) * 2,
-        ),
-        camera,
-      );
+      aim(px, py);
+      if (!city) {
+        actions.inspect(ray, true);
+        return;
+      }
       if (ray.ray.intersectPlane(floor, projector)) {
         actions.cancel();
         city.steer(projector.x, projector.z);
@@ -178,12 +187,19 @@ export function bindInput(
     gesture.cancel();
   };
   function pointer(e: PointerEvent) {
-    if (city && e.pointerType === "mouse") return;
+    if (e.pointerType === "mouse" && (city || e.button !== 0)) return;
     if (city) e.preventDefault();
     el.setPointerCapture(e.pointerId);
     gesture.begin(e.pointerId, e.clientX, e.clientY);
   }
   function drag(e: PointerEvent) {
+    if (!city && e.pointerType === "mouse" && !e.buttons) {
+      el.toggleAttribute(
+        "data-card",
+        actions.inspect(aim(e.clientX, e.clientY), false),
+      );
+      return;
+    }
     gesture.move(e.pointerId, e.clientX, e.clientY);
   }
   function up(e: PointerEvent) {
@@ -225,8 +241,8 @@ export function bindInput(
     el.addEventListener("mousedown", mouse);
     el.addEventListener("contextmenu", menu);
     window.addEventListener("mouseup", buttonUp);
-    window.addEventListener("wheel", wheel, { passive: false });
   }
+  window.addEventListener("wheel", wheel, { passive: false });
   el.addEventListener("pointerdown", pointer);
   el.addEventListener("pointermove", drag);
   el.addEventListener("pointerup", up);

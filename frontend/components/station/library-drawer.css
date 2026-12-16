@@ -168,3 +168,30 @@ dialog.st-overlay::backdrop {
     }
   }
 }
+
+.st-drawer .drawer-tip {
+  font-size: 14px;
+  color: #f6cc9a;
+  padding: 2px 0 13px;
+}
+.st-drawer[data-machine="true"] .st-articles a[aria-current] {
+  background: #f98c2e18;
+  box-shadow: inset 2px 0 #ff8b33;
+}
+.st-drawer[data-machine="true"] .st-articles a {
+  padding-inline: 9px;
+}
+.st-drawer[data-machine="true"]
+  .st-articles
+  small:last-child:not(.contributor) {
+  color: #ffc984;
+}
+@media (max-width: 360px) {
+  .st-drawer[data-machine="true"] .st-articles a {
+    padding-inline: 4px;
+    grid-template-columns: auto 1fr;
+  }
+  .st-drawer[data-machine="true"] .st-articles a > small {
+    grid-column: 2;
+  }
+}

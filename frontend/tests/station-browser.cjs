@@ -71,6 +71,12 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
     },
   );
   await t.test(
+    "Archive card, pinch, map and live selection reuse the active scene",
+    async (t) => {
+      await require("./inspection-check.cjs")(t, browser, base);
+    },
+  );
+  await t.test(
     "camera zoom, contextual wheel and simultaneous touch controls",
     async (t) => {
       await require("./lens-check.cjs")(t, browser, base);

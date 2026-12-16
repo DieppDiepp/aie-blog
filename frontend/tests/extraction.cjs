@@ -5,9 +5,9 @@ const { Extraction, poseAt, duration } = require("./.compiled/extraction.js");
 const { armLength, armSolver } = require("./.compiled/arm.js");
 
 test("rack locks before withdrawal, carriage stops before covers deploy", () => {
-  let previous = poseAt(0, 0);
+  let previous = poseAt(0);
   for (let ms = 0; ms <= duration; ms += 5) {
-    const p = poseAt(ms, 0);
+    const p = poseAt(ms);
     assert.ok(p.tray >= previous.tray && p.card >= previous.card);
     if (p.shutter > 0) assert.equal(p.rack, 0);
     if (p.covers > 0) {
@@ -28,7 +28,7 @@ test("arm links keep constant length and a common hinge axis across the stroke",
   const wrist = new Vector3(),
     link = new Vector3();
   for (let ms = 0; ms <= duration; ms += 7) {
-    const n = solve(shoulder, elbow, wrist, poseAt(ms, 2).tray);
+    const n = solve(shoulder, elbow, wrist, poseAt(ms).tray);
     assert.ok(Math.abs(n.length() - 1) < 1e-9);
     for (const end of [shoulder, wrist]) {
       link.subVectors(end, elbow);
@@ -84,5 +84,113 @@ test("seeking, pause and background suspension do not accumulate stale time", ()
     assert.equal(c.time, 0);
     c.seek(duration * 2);
     assert.equal(c.time, duration);
+  }
+});
+
+const { ArchiveView } = require("./.compiled/archive-view.js");
+const { rigidCopies } = require("./.compiled/rig.js");
+const { foundryProbe } = require("./.compiled/foundry-light.js");
+const T = require("three");
+test("archive inspection stays facing the glass, bounded and reversible on every aspect", () => {
+  for (const aspect of [320 / 844, 390 / 844, 1, 16 / 9, 21 / 9]) {
+    const c = new T.PerspectiveCamera(39, aspect, 0.1, 200);
+    const view = new ArchiveView();
+    view.frame(c, 1, 0, true);
+    const initial = c.position.clone();
+    for (const [dx, dy] of [
+      [0, 0],
+      [3000, -4000],
+      [-6000, 8000],
+      [0, NaN],
+    ]) {
+      view.rotate(dx, dy);
+      view.lens.change(20);
+      const yaw = view.frame(c, 1, 50000, true);
+      c.updateMatrixWorld();
+      const centre = new T.Vector3(0, 0, 7.54);
+      const normal = new T.Vector3(0, 0, 1).applyAxisAngle(
+        new T.Vector3(0, 1, 0),
+        -yaw * 0.58,
+      );
+      assert.ok(c.position.clone().sub(centre).normalize().dot(normal) > 0.49);
+      const ndc = centre.project(c);
+      assert.ok(Math.abs(ndc.x) < 0.15 && Math.abs(ndc.y) < 0.5 && ndc.z < 1);
+      assert.equal(c.zoom, 1.46);
+    }
+    view.reset();
+    view.frame(c, 1, 16, false);
+    assert.equal(c.zoom, 1);
+    assert.ok(c.position.equals(initial));
+    assert.equal(view.lens.moving, false);
+  }
+});
+test("moving hub batches submit one geometry per material and follow every rigid transform", () => {
+  const scene = new T.Scene();
+  const rig = rigidCopies(scene, 3, (model) => {
+    const mat = new T.MeshStandardMaterial();
+    for (let i = 0; i < 2; i++) model.add(new T.Mesh(new T.BoxGeometry(), mat));
+  });
+  assert.equal(scene.children.length, 1);
+  const mesh = scene.children[0];
+  assert.equal(mesh.count, 3);
+  const m = new T.Matrix4();
+  for (let frame = 0; frame < 10; frame++) {
+    rig.pivots.forEach((o, i) => {
+      o.position.set(3 + i, Math.sin(frame), 7);
+      o.rotation.z = i + frame;
+      o.scale.z = 1.3;
+    });
+    rig.update();
+    rig.pivots.forEach((o, i) => {
+      mesh.getMatrixAt(i, m);
+      assert.ok(
+        m.elements.every((v, j) => Math.abs(v - o.matrix.elements[j]) < 1e-6),
+      );
+    });
+  }
+});
+test("the local HDR light probe has finite half-float values and a bounded upload", () => {
+  const texture = foundryProbe();
+  const data = texture.image.data;
+  assert.ok(data.byteLength <= 1024 * 1024);
+  let peak = 0;
+  for (const channel of data) {
+    const value = T.DataUtils.fromHalfFloat(channel);
+    assert.ok(value >= 0 && Number.isFinite(value));
+    peak = Math.max(peak, value);
+  }
+  assert.ok(peak > 2);
+  texture.dispose();
+});
+
+test("carousel switches between identical closed sectors without snapping on rapid input", () => {
+  const {
+    align,
+    reserved,
+    perQuadrant,
+    quadrants,
+    bays,
+  } = require("./.compiled/extraction.js");
+  assert.equal(bays, 32);
+  for (const y of [-2.42, 0, 2.42])
+    for (let i = 0; i < bays; i++) {
+      assert.equal(reserved(i, y), reserved(i + perQuadrant, y));
+    }
+  assert.equal(poseAt(0).rack * quadrants, Math.PI * 2);
+  assert.equal(poseAt(align).rack, 0);
+  const cycle = new Extraction();
+  cycle.select(0);
+  cycle.tick(0);
+  cycle.tick(310);
+  const before = poseAt(cycle.time);
+  cycle.select(2);
+  cycle.select(4);
+  assert.deepEqual(poseAt(cycle.time), before);
+  assert.equal(cycle.index, 4);
+  for (let ms = 0; ms < align + 310; ms += 3) {
+    const frame = poseAt(ms);
+    // The folded book extends 0.6m along its local X before it pivots.
+    if (frame.shutter < 0.7)
+      assert.ok(frame.card + 0.6 < 4.365 - 0.24 * frame.shutter - 0.045);
   }
 });

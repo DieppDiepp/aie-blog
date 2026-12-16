@@ -1,3 +1,5 @@
+import { enamelMap, doorPlate } from "./finish";
+import { rigidCopies } from "./rig";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import {
@@ -26,6 +28,7 @@ export function mechanism(scene: T.Scene) {
     black = metal(0x110f10, 0.13, 0.5),
     lamp = lit(0xffd990),
     edge = lit(0xffad2c);
+  ceramic.map = enamelMap();
   function shell(
     g: T.Group,
     m: T.Material,
@@ -43,6 +46,15 @@ export function mechanism(scene: T.Scene) {
     drum(g, black, x, y, z, r, 0.013, 8).rotation.x = Math.PI / 2;
     drum(g, plate, x, y, z + 0.007, r * 0.6, 0.014, 6).rotation.x = Math.PI / 2;
   }
+  const halo = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    vertexShader:
+      "varying vec2 loc;void main(){loc=uv-0.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+    fragmentShader:
+      "varying vec2 loc;void main(){float a=max(0.,1.-2.*length(loc));gl_FragColor=vec4(1.,.44,.07,.58*a*a);}",
+  });
   function glow(
     g: T.Group,
     x: number,
@@ -51,16 +63,7 @@ export function mechanism(scene: T.Scene) {
     w: number,
     h: number,
   ) {
-    const material = new T.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      blending: T.AdditiveBlending,
-      vertexShader:
-        "varying vec2 loc;void main(){loc=uv-0.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-      fragmentShader:
-        "varying vec2 loc;void main(){float a=max(0.,1.-2.*length(loc));gl_FragColor=vec4(1.,.44,.07,.58*a*a);}",
-    });
-    return part(g, new T.PlaneGeometry(w, h), material, x, y, z);
+    return part(g, new T.PlaneGeometry(w, h), halo, x, y, z);
   }
   const carriage = group(scene),
     base = group(carriage);
@@ -107,6 +110,32 @@ export function mechanism(scene: T.Scene) {
       drum(base, brass, s * 0.744, -0.835, z, 0.051, 0.023, 10).rotation.z =
         Math.PI / 2;
   }
+  // Twin clamps, stop plates and a light well underneath the book.
+  for (const s of [-1, 1]) {
+    shell(base, ceramic, 0.675 * s, -0.842, 0.252, 0.172, 0.275, 0.56, 0.032);
+    box(base, black, 0.675 * s, -0.697, 0.354, 0.146, 0.021, 0.266);
+    box(base, plate, 0.675 * s, -0.678, 0.338, 0.109, 0.022, 0.27);
+    for (let j = 0; j < 5; j++)
+      box(
+        base,
+        black,
+        0.675 * s,
+        -0.666,
+        0.274 + j * 0.028,
+        0.095,
+        0.008,
+        0.009,
+      );
+    box(base, black, 0.675 * s, -0.834, 0.657, 0.06, 0.094, 0.008);
+    bolt(base, 0.675 * s, -0.83, 0.662, 0.019);
+    for (const y of [-0.77, -0.935]) {
+      box(base, brass, 0.23 * s, y, 0.635, 0.325, 0.006, 0.004);
+    }
+    bolt(base, s * 0.49, -0.91, 0.635, 0.014);
+    box(base, lamp, s * 0.344, -0.675, 0.463, 0.248, 0.02, 0.02);
+  }
+  box(base, brass, 0, -0.691, 0.407, 0.915, 0.018, 0.09);
+  box(base, lamp, 0, -0.677, 0.417, 0.709, 0.014, 0.033);
   bake(base, "compact");
   const volume = group(carriage);
   const { texture, write } = engraving();
@@ -132,7 +161,7 @@ export function mechanism(scene: T.Scene) {
       box(pane, edge, 0.519 * s, 0, 0, 0.013, 1.382, 0.024);
   }
   bake(sheets, "compact");
-  part(
+  const face = part(
     volume,
     new T.PlaneGeometry(1.022, 1.392),
     new T.MeshBasicMaterial({ map: texture, toneMapped: false }),
@@ -140,16 +169,50 @@ export function mechanism(scene: T.Scene) {
     0,
     0.024,
   );
-  glow(volume, 0, 0.68, 0.04, 1.48, 0.21);
-  glow(volume, 0, -0.65, 0.075, 1.96, 0.45);
+  const gleam = group(volume);
+  glow(gleam, 0, 0.68, 0.04, 1.48, 0.21);
+  glow(gleam, 0, -0.65, 0.075, 1.96, 0.45);
   glow(carriage, 0, -0.638, 0.66, 1.53, 0.23);
-  for (const side of [-1, 1])
-    glow(volume, side * 0.49, 0.01, 0.032, 0.13, 1.73);
+  for (const side of [-1, 1]) glow(gleam, side * 0.49, 0.01, 0.032, 0.13, 1.73);
+  bake(gleam, "compact");
   const covers = [-1, 1].map((s) => {
     const flap = group(volume, s * 0.535, 0, 0.079);
-    shell(flap, gunmetal, -s * 0.258, 0, 0, 0.512, 1.4, 0.102, 0.041);
+    part(flap, doorPlate(s, 0.493, 1.392, 0.102), gunmetal, -s * 0.258, 0, 0);
     for (const f of [-1, 1]) {
-      shell(flap, ceramic, -s * 0.28, 0, f * 0.058, 0.446, 1.365, 0.048, 0.021);
+      part(
+        flap,
+        doorPlate(s, 0.421, 1.34, 0.047),
+        ceramic,
+        -s * 0.272,
+        0,
+        f * 0.058,
+      );
+      // Thin recessed seams on the enamel, with a small safety catch.
+      for (const y of [-0.21, 0.21]) {
+        box(flap, plate, -s * 0.39, y, f * 0.083, 0.17, 0.005, 0.003);
+        box(
+          flap,
+          plate,
+          -s * 0.27,
+          y * 0.87,
+          f * 0.083,
+          0.077,
+          0.005,
+          0.003,
+        ).rotation.z = -s * Math.sign(y) * 0.38;
+      }
+      box(flap, black, -s * 0.256, -0.492, f * 0.094, 0.147, 0.045, 0.006);
+      for (let i = 0; i < 6; i++)
+        box(
+          flap,
+          brass,
+          -s * (0.205 + i * 0.021),
+          -0.492,
+          f * 0.099,
+          0.009,
+          0.027,
+          0.003,
+        ).rotation.z = -0.2;
       shell(
         flap,
         plate,
@@ -173,7 +236,7 @@ export function mechanism(scene: T.Scene) {
           0.007,
         ).rotation.z = -0.42;
       for (const y of [-0.57, 0.57])
-        for (const x of [0.12, 0.445])
+        for (const x of [0.12, 0.387])
           drum(
             flap,
             gunmetal,
@@ -186,8 +249,8 @@ export function mechanism(scene: T.Scene) {
           ).rotation.x = Math.PI / 2;
     }
     for (const sign of [-1, 1]) {
-      for (const x of [0.08, 0.476])
-        box(flap, copper, -s * x, 0, sign * 0.083, 0.009, 1.22, 0.008);
+      for (const x of [0.08, 0.465])
+        box(flap, copper, -s * x, 0, sign * 0.083, 0.009, 1.012, 0.008);
       for (const y of [-0.39, 0.39])
         box(flap, brass, -s * 0.278, y, sign * 0.083, 0.29, 0.007, 0.006);
       for (let k = 0; k < 5; k++)
@@ -210,9 +273,7 @@ export function mechanism(scene: T.Scene) {
     bake(flap, "compact");
     return flap;
   });
-  const links = [0, 1].map(() => {
-    const g = group(scene);
-    g.scale.z = armLength / 2.45;
+  const arms = rigidCopies(scene, 2, (g) => {
     shell(g, black, 0, 0, 0, 0.346, 0.378, 2.45, 0.08);
     for (const side of [-1, 1]) {
       shell(g, ceramic, side * 0.19, 0, 0, 0.096, 0.424, 2.16, 0.046);
@@ -238,17 +299,37 @@ export function mechanism(scene: T.Scene) {
         ].map(([z, y]) => new T.Vector3(0.076 * side, y, z)),
       );
       part(g, new T.TubeGeometry(hose, 18, 0.046, 8, false), black, 0, 0, 0);
+      for (const z of [-0.74, 0.74]) {
+        for (const edge of [-1, 1]) {
+          const pin = drum(
+            g,
+            gunmetal,
+            side * 0.242,
+            edge * 0.122,
+            z,
+            0.021,
+            0.016,
+            8,
+          );
+          pin.rotation.z = Math.PI / 2;
+        }
+        box(g, enamel, 0.244 * side, 0, z, 0.009, 0.155, 0.038);
+        box(g, gunmetal, 0.242 * side, 0, z * 0.87, 0.008, 0.367, 0.009);
+      }
       for (const z of [-0.68, 0.68])
         drum(g, brass, side * 0.076, 0.318, z, 0.057, 0.125, 10).rotation.x =
           Math.PI / 2;
     }
-    bake(g, "compact");
-    return g;
   });
-  const joints = [0, 1, 2].map(() => {
-    const g = group(scene);
+  for (const pivot of arms.pivots) pivot.scale.z = armLength / 2.45;
+  const bearings = rigidCopies(scene, 3, (g) => {
     drum(g, gunmetal, 0, 0, 0, 0.335, 0.5, 32).rotation.z = Math.PI / 2;
     for (const s of [-1, 1]) {
+      for (const band of [0.066, 0.194]) {
+        const belt = group(g, band * s, 0, 0);
+        belt.rotation.z = Math.PI / 2;
+        ring(belt, brass, 0.335, 0, 0.011);
+      }
       const hub = group(g, s * 0.26, 0, 0);
       hub.rotation.z = (-s * Math.PI) / 2;
       drum(hub, ceramic, 0, 0, 0, 0.324, 0.066, 32);
@@ -259,8 +340,19 @@ export function mechanism(scene: T.Scene) {
       radial(hub, 10, (o) => drum(o, black, 0, 0.036, 0.295, 0.018, 0.02, 6));
       ring(hub, brass, 0.23, 0.094, 0.012);
     }
-    bake(g, "compact");
-    return g;
   });
-  return { carriage, write, volume, covers, links, joints };
+  function syncArm() {
+    arms.update();
+    bearings.update();
+  }
+  return {
+    carriage,
+    write,
+    volume,
+    covers,
+    links: arms.pivots,
+    joints: bearings.pivots,
+    face,
+    syncArm,
+  };
 }

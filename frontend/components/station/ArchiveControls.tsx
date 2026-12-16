@@ -7,6 +7,7 @@ import type { Entry } from "./zones";
 import "./archive.css";
 
 export type ArchiveDisplay = {
+  read: () => void;
   update: (stage: Step, clock: Readonly<Extraction>) => void;
 };
 type Props = {
@@ -26,6 +27,7 @@ export default function ArchiveControls({
   toggle,
   seek,
 }: Props) {
+  const reader = useRef<HTMLAnchorElement>(null);
   const scrubber = useRef<HTMLInputElement>(null);
   const [state, setState] = useState<{ stage: Step; action: string }>({
     stage: "rack",
@@ -36,6 +38,7 @@ export default function ArchiveControls({
       lastAction = "",
       lastMs = -1;
     return {
+      read: () => reader.current?.click(),
       update(stage, { time, playing }) {
         const action = playing
           ? "Tạm dừng"
@@ -97,7 +100,7 @@ export default function ArchiveControls({
       >
         {state.action}
       </button>
-      <a className="st-main" href={articlePath(entry)}>
+      <a ref={reader} className="st-main" href={articlePath(entry)}>
         Đọc bài →
       </a>
     </>
