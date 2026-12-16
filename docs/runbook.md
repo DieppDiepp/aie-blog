@@ -177,6 +177,10 @@ CI dựng bản standalone, khởi động trên loopback và chạy bộ test t
 
 Trong frontend, bộ `npm run test:walk` chạy cả `tests/extraction.cjs` để kiểm tra thời điểm mở cửa, thẻ nằm đúng khay, độ dài tay máy, đổi bài liên tiếp và tạm dừng đồng hồ. Bộ `npm run test:browser` chạy `tests/machine-check.cjs` trên Chrome với các phím Space, R, mũi tên, Esc và F. Kiểm tra cả vòng vẽ khi tạm dừng, tua bằng chuột, phát lại khi bật giảm chuyển động, bố cục cảm ứng từ 320 px đến 844 px và liên kết từng bài trước và sau khi mất WebGL. Đặt `STATION_SCREENSHOTS=1` để lưu ảnh toàn cảnh, lúc kéo khay, khi mở thẻ và sau khi xoay điện thoại.
 
+### Kiểm thử trang tổng quan
+
+Bộ `npm run test:browser` chạy `tests/overview-check.cjs` để kiểm tra năm nút trên ảnh ở màn hình dọc và ngang, tìm bài tiếng Việt không dấu và trả tiêu điểm khi đóng danh mục. Kiểm tra thêm ←, →, F, mở bản đồ bằng M khi chưa tạo WebGL, dẫn đường từ phòng và dịch chuyển bằng cảm ứng từ trang chủ. Khi bật `STATION_SCREENSHOTS=1`, ảnh lưu có tiền tố `overview-`. Bộ `npm run test:walk` kiểm tra vị trí khôi phục khi dữ liệu lưu bị hỏng, bị chặn hoặc nằm trong vật cản.
+
 ### Kiểm thử trình đọc
 
 Lệnh `npm run test:browser` cũng chạy `frontend/tests/reader-check.cjs`. Kiểm thử dùng Chrome với bộ nhớ cục bộ riêng, chặn mạng ngoài loopback khi đọc và kiểm tra tiêu đề, số mục, neo liên kết trên năm bài. Luồng tương tác kiểm tra lưu, lọc và bỏ lưu, dữ liệu hỏng, quyền lưu bị chặn, nhảy đến đề mục và bố cục ở chiều rộng 1280, 390 và 320 px. Ảnh nội dung trên CDN cần kiểm tra riêng nếu thay URL trong MDX.

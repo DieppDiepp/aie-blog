@@ -2,10 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as T from "three";
-import dynamic from "next/dynamic";
-import { landing, type Site, type Landmark } from "./atlas";
-import type { Journey } from "./Atlas";
-import { spawn, type Pose } from "./movement";
+import Atlas from "./AtlasDialog";
+import { restorePose } from "./position";
+import {
+  landing,
+  type Site,
+  type Landmark,
+  type Journey,
+  type Trip,
+} from "./atlas";
+import type { Pose } from "./movement";
 
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { disposeScene } from "./parts";
@@ -18,10 +24,6 @@ import { archive } from "./core";
 import { plaza } from "./plaza";
 import { rooms, zones, type Room, type Entry } from "./zones";
 
-const Atlas = dynamic(() => import("./Atlas"), {
-  ssr: false,
-  loading: () => <div className="st-atlas-pending">Đang mở bản đồ…</div>,
-});
 const actions = {
   core: ["Chọn bài viết", "Mở kho 3D", "#machine"],
   desk: ["Vào phòng tác giả", "Viết bài", "/studio"],
@@ -35,6 +37,7 @@ type Props = {
   mode: "walk" | "machine";
   articles: Entry[];
   initial: number;
+  trip: Trip | null;
   onFailure: () => void;
   onSelect: (index: number) => void;
   onVisit: (room: Room | "machine") => void;
@@ -44,6 +47,7 @@ export default function World({
   mode,
   articles,
   initial,
+  trip,
   onSelect,
   onFailure,
   onVisit,
@@ -134,18 +138,7 @@ export default function World({
     env.dispose();
     gen.dispose();
     scene.add(new T.HemisphereLight(0xfff7ef, 0x8597ac, walking ? 0.94 : 0.78));
-    let pose: Pose = spawn;
-    try {
-      const saved = JSON.parse(sessionStorage.getItem("aie.pose") ?? "null");
-      if (
-        saved &&
-        ["x", "z", "yaw", "heading"].every(
-          (k) => Number.isFinite(saved[k]) && Math.abs(saved[k]) < 10000,
-        )
-      )
-        pose = saved;
-    } catch {}
-    const city = walking ? plaza(scene, camera, pose) : null;
+    const city = walking ? plaza(scene, camera, restorePose()) : null;
     function preserve() {
       if (city)
         try {
@@ -384,22 +377,28 @@ export default function World({
         zones.find((z) => z.id === (requested ?? current))?.id ?? "core";
       setMap({ pose: { ...city.walker.pose }, start });
     };
+    // The overview and the in-world atlas enter via the same route.
+    function travel({ mode, zone }: Trip) {
+      if (!city) return;
+      const end = landing(zone);
+      city.walker.stop();
+      if (mode === "jump") {
+        city.arrive(end);
+        city.walker.active = zone.id;
+        requested = null;
+        preserve();
+      } else {
+        city.walker.walkTo(end);
+        city.followRoute();
+        requested = zone.id;
+      }
+      targetRoom(requested);
+    }
+    if (trip && city) travel(trip);
     closeMap.current = (mode, zone) => {
       if (!city || !atlasOpen) return;
       if (zone && mode) {
-        const end = landing(zone);
-        city.walker.stop();
-        if (mode === "jump") {
-          city.arrive(end);
-          city.walker.active = zone.id;
-          requested = null;
-          preserve();
-        } else {
-          city.walker.walkTo(end);
-          city.followRoute();
-          requested = zone.id;
-        }
-        targetRoom(requested);
+        travel({ mode, zone });
         sound.play("confirm");
       }
       setMap(null);
@@ -465,7 +464,7 @@ export default function World({
       light.dispose();
       renderer.dispose();
     };
-  }, [walking, articles, onVisit, onSelect, onFailure, sound]);
+  }, [walking, articles, onVisit, onSelect, onFailure, sound, trip]);
   return (
     <div className="st-world" data-look={look}>
       {map && (

@@ -8,6 +8,7 @@ const {
   RUN,
   SPRINT,
 } = require("./.compiled/movement.js");
+const { restorePose } = require("./.compiled/position.js");
 const { zones } = require("./.compiled/zones.js");
 const { route } = require("./.compiled/path.js");
 function valid({ x, z }) {
@@ -15,6 +16,53 @@ function valid({ x, z }) {
   for (const zone of zones)
     assert.ok(Math.hypot(x - zone.x, z - zone.z) >= zone.radius - 1e-6);
 }
+test("map and walker restore a safe deck position even if storage is corrupt or denied", (t) => {
+  const original = Object.getOwnPropertyDescriptor(
+    globalThis,
+    "sessionStorage",
+  );
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "sessionStorage", original);
+    else delete globalThis.sessionStorage;
+  });
+  let raw;
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: {
+      getItem(key) {
+        if (key === "aie.pose") return raw;
+        return null;
+      },
+    },
+  });
+  for (raw of [
+    null,
+    "null",
+    "{",
+    "{}",
+    JSON.stringify({ ...spawn, z: "2" }),
+    JSON.stringify({ ...spawn, yaw: 1e8 }),
+  ]) {
+    assert.deepEqual(restorePose(), spawn);
+    assert.notEqual(restorePose(), spawn);
+  }
+  const expected = { ...spawn, heading: 0.84, yaw: 1.2 };
+  raw = JSON.stringify({ ...expected, unknown: 1 });
+  assert.deepEqual(restorePose(), expected);
+  for (const { x, z } of [...zones, { x: 300, z: 100 }]) {
+    raw = JSON.stringify({ ...expected, x, z });
+    const pose = restorePose();
+    valid(pose);
+    assert.equal(pose.heading, expected.heading);
+  }
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    get() {
+      throw new Error("denied");
+    },
+  });
+  assert.deepEqual(restorePose(), spawn);
+});
 test("wall contact, movement at 30/60/120 Hz and sprint", () => {
   for (const rate of [30, 60, 120]) {
     const w = new Walker(spawn);

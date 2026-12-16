@@ -3,6 +3,8 @@ import type { Pose, Position } from "./movement";
 import { route } from "./path";
 
 export type Landmark = (typeof zones)[number];
+export type Journey = "walk" | "jump";
+export type Trip = { mode: Journey; zone: Landmark };
 export type Site = Landmark["id"];
 export type MapView = { zoom: number; x: number; y: number };
 export const origin: MapView = { zoom: 1, x: 0, y: 0 };

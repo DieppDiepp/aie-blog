@@ -7,7 +7,9 @@ import {
   useState,
   type PointerEvent,
 } from "react";
-import { rooms, zones } from "./zones";
+import { rooms, zones, destinations } from "./zones";
+import { symbols } from "./landmarks";
+import { restorePose } from "./position";
 import type { Pose } from "./movement";
 import {
   constrain,
@@ -15,6 +17,7 @@ import {
   magnify,
   origin,
   toAtlas,
+  type Journey,
   type Landmark,
   type Site,
 } from "./atlas";
@@ -28,13 +31,6 @@ const notes = {
   desk: "Gặp người viết đứng sau các bài kỹ thuật, hoặc mở bàn viết để bắt đầu một bản thảo.",
   sky: "Từ mái vòm kính, khám phá các mối liên hệ giữa những chủ đề trong thư viện.",
   plaza: "Ghé khu vườn trên mây và tìm đường vào thư viện của trạm.",
-};
-const symbols = {
-  core: "M12 2 2 7l10 5 10-5z M2 12l10 5 10-5 M2 17l10 5 10-5",
-  lab: "M9 3h6 M10 3v7L4 20h16l-6-10V3 M8 14h8",
-  sky: "M2 8l15-5 3 8-15 4z M17 2l4 10 M12 13l-5 8 M12 13l5 8",
-  desk: "M4 20l5-1L21 7l-4-4L5 15z M14 6l4 4 M4 21h16",
-  plaza: "M12 21V10 M12 16Q3 16 3 5q9 1 9 8 M12 15Q12 4 21 3q0 11-9 12",
 };
 function Icon({ d }: { d: string }) {
   return (
@@ -54,9 +50,8 @@ function Icon({ d }: { d: string }) {
   );
 }
 
-export type Journey = "walk" | "jump";
 type Props = {
-  pose: Pose;
+  pose?: Pose;
   start: Site;
   close: (mode?: Journey, zone?: Landmark) => void;
   tick: () => void;
@@ -73,7 +68,13 @@ function savedPins(): Site[] {
   }
 }
 
-export default function Atlas({ pose, start, close, tick }: Props) {
+export default function Atlas({
+  pose: initialPose,
+  start,
+  close,
+  tick,
+}: Props) {
+  const [pose] = useState(() => initialPose ?? restorePose());
   const dialog = useRef<HTMLDialogElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(640);
@@ -212,8 +213,10 @@ export default function Atlas({ pose, start, close, tick }: Props) {
           e.preventDefault();
           const delta = e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1;
           change(
-            zones[(zones.indexOf(chosen) + zones.length + delta) % zones.length]
-              .id,
+            destinations[
+              (destinations.indexOf(site) + destinations.length + delta) %
+                destinations.length
+            ],
           );
           move(origin);
         }
@@ -344,7 +347,7 @@ export default function Atlas({ pose, start, close, tick }: Props) {
         />
         <div className="at-text">
           <div className="at-meta">
-            <span>ĐIỂM ĐẾN &nbsp; 0{zones.indexOf(chosen) + 1}</span>
+            <span>ĐIỂM ĐẾN &nbsp; 0{destinations.indexOf(site) + 1}</span>
             <button
               className="at-fave"
               aria-label={saved.includes(site) ? "Bỏ ghim" : "Ghim địa điểm"}

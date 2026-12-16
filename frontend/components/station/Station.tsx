@@ -6,6 +6,10 @@ import dynamic from "next/dynamic";
 import { rooms, destinations, type Room, type Entry } from "./zones";
 import { StationSound } from "./sound";
 import "./station.css";
+import Overview from "./Overview";
+import LibraryDrawer from "./LibraryDrawer";
+import type { Trip, Site } from "./atlas";
+import AtlasDialog from "./AtlasDialog";
 
 const World = dynamic(() => import("./World"), {
   ssr: false,
@@ -71,6 +75,10 @@ export default function Station({
         return;
       }
       if (
+        (e instanceof KeyboardEvent &&
+          (e.code === "KeyM" || e.code === "KeyF")) ||
+        (e.target instanceof Element &&
+          e.target.closest(".ov-chart,.st-atlas")) ||
         location.hash === "#walk" ||
         location.hash === "#machine" ||
         (e.target instanceof Element &&
@@ -101,10 +109,12 @@ export default function Station({
   const [lab, setLab] = useState(false);
   const [selected, setSelected] = useState(0);
   const [failed, setFailed] = useState(false);
-  const [label, setLabel] = useState("");
-  const search = useRef<HTMLInputElement>(null);
+  const [chart, showChart] = useState<Site | null>(null);
+  const [trip, startTrip] = useState<Trip | null>(null);
   const world = view === "walk" || (view === "machine" && articles.length > 0);
   const mapped = view === "home" || (view === "walk" && failed);
+  const mapSite: Site =
+    view === "walk" || view === "machine" || view === "home" ? "core" : view;
   const room =
     rooms[
       mapped
@@ -115,35 +125,69 @@ export default function Station({
             ? "core"
             : view
     ];
+  // An internal navigation sets the view synchronously. Its later hashchange
+  // must not dismiss an Atlas or drawer opened immediately on arrival.
+  const internalHash = useRef<string | null>(null);
   const open = useCallback((next: View) => {
     if (next === "home") fromWalk(false);
     setView(next);
     setMenu(false);
     setLab(false);
-    setLabel("");
+    showChart(null);
+    if (next !== "walk") startTrip(null);
     setFailed(false);
-    if (location.hash !== "#" + next) location.hash = next;
+    if (location.hash !== "#" + next) {
+      internalHash.current = next;
+      location.hash = next;
+    }
   }, []);
   useEffect(() => {
     const sync = () => {
       const key = location.hash.slice(1);
+      const handled = internalHash.current === key;
+      internalHash.current = null;
+      if (handled) return;
       setView(isView(key) ? key : "home");
       setLab(false);
       setMenu(false);
       setFailed(false);
-      setLabel("");
+      showChart(null);
+      if (key !== "walk") startTrip(null);
+      if (key === "home" || !isView(key)) fromWalk(false);
     };
     sync();
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
   }, []);
   useEffect(() => {
-    if (menu) search.current?.focus();
     function key(e: KeyboardEvent) {
+      if (
+        e.code === "KeyM" &&
+        !world &&
+        !mapped &&
+        !chart &&
+        !menu &&
+        !lab &&
+        !e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.repeat &&
+        !e.defaultPrevented &&
+        !e.isComposing
+      ) {
+        e.preventDefault();
+        showChart(mapSite);
+        return;
+      }
+      if (chart && e.key === "Escape" && !document.querySelector(".st-atlas")) {
+        showChart(null);
+        return;
+      }
       if (
         (e.key !== "Escape" && e.code !== "KeyF") ||
         e.defaultPrevented ||
         e.repeat ||
+        chart ||
         document.querySelector(".st-atlas") ||
         e.composedPath().some((item) => item instanceof HTMLDialogElement)
       )
@@ -184,7 +228,7 @@ export default function Station({
     }
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
-  }, [menu, lab, open, view, returning]);
+  }, [menu, lab, open, view, returning, chart, world, mapped, mapSite]);
 
   const visit = useCallback(
     (next: Room | "machine") => {
@@ -198,21 +242,19 @@ export default function Station({
   }, []);
   const core =
     view === "core" || (view === "machine" && (failed || !articles.length));
-  const pins: [Room, number, number][] = [
-    ["desk", 22, 47],
-    ["plaza", 47, 25],
-    ["sky", 78, 22],
-    ["core", 51, 45],
-    ["lab", 84, 53],
-  ];
   return (
     <main
       className="station"
+      data-overview={mapped}
       data-room-action={!mapped && view !== "walk"}
       aria-label="AIE Knowledge Station"
     >
-      <Art id={room.art} />
-      <div className="st-shade" />
+      {!mapped && (
+        <>
+          <Art id={room.art} />
+          <div className="st-shade" />
+        </>
+      )}
       <header className="st-top">
         <a
           className="st-logo"
@@ -230,6 +272,21 @@ export default function Station({
           <Link href="/studio">Viết bài</Link>
         </nav>
         <div className="st-tools">
+          {!world && !failed && (
+            <button
+              className="ov-chart"
+              aria-label="Mở bản đồ trạm"
+              aria-keyshortcuts="M"
+              title="Bản đồ trạm (M)"
+              onClick={() => showChart(mapSite)}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3z M9 2v17 M15 5v17" />
+              </svg>
+              <span>Bản đồ</span>
+              <kbd>M</kbd>
+            </button>
+          )}
           {world && !failed && (
             <button
               className="st-sound"
@@ -274,141 +331,135 @@ export default function Station({
           sound={sound}
           articles={articles}
           initial={selected}
+          trip={trip}
           onSelect={setSelected}
           onVisit={visit}
           onFailure={unavailable}
         />
       )}
-      {(!world || failed) && (
-        <>
-          {mapped && (
-            <div className="st-map">
-              {pins.map(([id, x, y]) => (
-                <button
-                  key={id}
-                  className="st-pin"
-                  onClick={() => open(id)}
-                  style={{ left: x + "%", top: y + "%" }}
-                >
-                  <b>{rooms[id].name}</b>
-                  <i />
-                </button>
-              ))}
-            </div>
+      {mapped && (
+        <Overview
+          articles={articles}
+          projectCount={projectCount}
+          failed={failed}
+          open={open}
+          chart={!!chart}
+          showChart={showChart}
+        />
+      )}
+      {!mapped && (!world || failed) && (
+        <div className="st-bottom">
+          {failed && (
+            <p role="status">
+              Không tải được 3D. Bạn vẫn có thể mở từng khu và đọc bài trực
+              tiếp.
+            </p>
           )}
-          <div className="st-bottom">
-            {failed && (
-              <p role="status">
-                Không tải được 3D. Bạn vẫn có thể mở từng khu và đọc bài trực
-                tiếp.
-              </p>
-            )}
-            {!mapped && (
-              <button
-                className="st-back"
-                onClick={() => open(returning ? "walk" : "home")}
-              >
-                ← {returning ? "Tiếp tục đi bộ" : "Toàn cảnh"}
-              </button>
-            )}
-            <div className="st-title">
-              <div>
-                {mapped && (
-                  <div className="st-index">
-                    <i /> AIE &nbsp; / &nbsp; KNOWLEDGE STATION
-                  </div>
-                )}
-                <h1>{room.name}</h1>
-                <div className="st-actions">
-                  {(mapped || view === "plaza") && (
-                    <>
-                      <button className="st-main" onClick={() => open("walk")}>
-                        Khám phá 3D <span>↗</span>
-                      </button>
-                      <button onClick={() => open("core")}>
-                        Chọn bài viết →
-                      </button>
-                    </>
-                  )}
-                  {core && !failed && articles.length > 0 && (
-                    <button className="st-main" onClick={() => open("machine")}>
-                      Mở kho 3D ↗
+          <button
+            className="st-back"
+            onClick={() => open(returning ? "walk" : "home")}
+          >
+            ← {returning ? "Tiếp tục đi bộ" : "Toàn cảnh"}
+          </button>
+          <div className="st-title">
+            <div>
+              <h1>{room.name}</h1>
+              <div className="st-actions">
+                {view === "plaza" && (
+                  <>
+                    <button className="st-main" onClick={() => open("walk")}>
+                      Khám phá 3D <span>↗</span>
                     </button>
-                  )}
-                  {core && <Link href="/blog">Đến thư viện →</Link>}
-                  {view === "desk" && (
-                    <>
-                      <Link className="st-main" href="/authors/nguyen">
-                        Gặp Nguyên ↗
-                      </Link>
-                      <Link href="/studio">Viết bài →</Link>
-                    </>
-                  )}
-                  {view === "sky" && (
-                    <>
-                      <Link className="st-main" href="/graph">
-                        Mở bản đồ tri thức ↗
-                      </Link>
-                      <Link href="/topics">Chủ đề →</Link>
-                    </>
-                  )}
-                  {view === "lab" && (
-                    <>
-                      <button className="st-main" onClick={() => setLab(true)}>
-                        Thử Physics QA ↗
-                      </button>
-                      <Link href="/projects">Các dự án →</Link>
-                    </>
-                  )}
-                </div>
+                    <button onClick={() => open("core")}>
+                      Chọn bài viết →
+                    </button>
+                  </>
+                )}
+                {core && !failed && articles.length > 0 && (
+                  <button className="st-main" onClick={() => open("machine")}>
+                    Mở kho 3D ↗
+                  </button>
+                )}
+                {core && <Link href="/blog">Đến thư viện →</Link>}
+                {view === "desk" && (
+                  <>
+                    <Link className="st-main" href="/authors/nguyen">
+                      Gặp Nguyên ↗
+                    </Link>
+                    <Link href="/studio">Viết bài →</Link>
+                  </>
+                )}
+                {view === "sky" && (
+                  <>
+                    <Link className="st-main" href="/graph">
+                      Mở bản đồ tri thức ↗
+                    </Link>
+                    <Link href="/topics">Chủ đề →</Link>
+                  </>
+                )}
+                {view === "lab" && (
+                  <>
+                    <button className="st-main" onClick={() => setLab(true)}>
+                      Thử Physics QA ↗
+                    </button>
+                    <Link href="/projects">Các dự án →</Link>
+                  </>
+                )}
               </div>
-              {core && (
-                <div className="st-articles">
-                  {articles.map((a, i) => (
-                    <a
-                      key={a.slug}
-                      href={"/blog/" + a.slug}
-                      onClick={(e) => {
-                        if (
-                          !failed &&
-                          !e.ctrlKey &&
-                          !e.metaKey &&
-                          !matchMedia("(prefers-reduced-motion: reduce)")
-                            .matches
-                        ) {
-                          e.preventDefault();
-                          setSelected(i);
-                          open("machine");
-                        }
-                      }}
-                    >
-                      <span>{String(i + 1).padStart(2, "0")}</span>
-                      {a.title}
-                    </a>
-                  ))}
-                </div>
-              )}
-              {mapped && (
-                <div className="st-count">
-                  <b>{String(articles.length).padStart(2, "0")}</b> bài kỹ thuật
-                  &nbsp; / &nbsp; {String(projectCount).padStart(2, "0")} dự án
-                </div>
-              )}
             </div>
-            <nav className="st-strip" aria-label="Chuyển khu vực">
-              {destinations.map((id, i) => (
-                <button
-                  key={id}
-                  aria-pressed={id === view}
-                  onClick={() => open(id)}
-                >
-                  <span>0{i + 1}</span>
-                  {rooms[id].name}
-                </button>
-              ))}
-            </nav>
+            {core && (
+              <div className="st-articles">
+                {articles.map((a, i) => (
+                  <a
+                    key={a.slug}
+                    href={"/blog/" + a.slug}
+                    onClick={(e) => {
+                      if (
+                        !failed &&
+                        !e.ctrlKey &&
+                        !e.metaKey &&
+                        !matchMedia("(prefers-reduced-motion: reduce)").matches
+                      ) {
+                        e.preventDefault();
+                        setSelected(i);
+                        open("machine");
+                      }
+                    }}
+                  >
+                    <span>{String(i + 1).padStart(2, "0")}</span>
+                    {a.title}
+                  </a>
+                ))}
+              </div>
+            )}
           </div>
-        </>
+          <nav className="st-strip" aria-label="Chuyển khu vực">
+            {destinations.map((id, i) => (
+              <button
+                key={id}
+                aria-pressed={id === view}
+                onClick={() => open(id)}
+              >
+                <span>0{i + 1}</span>
+                {rooms[id].name}
+              </button>
+            ))}
+          </nav>
+        </div>
+      )}
+      {chart && (
+        <AtlasDialog
+          start={chart}
+          tick={() => sound.play("pick")}
+          close={(mode, zone) => {
+            showChart(null);
+            if (mode && zone) {
+              sound.play("confirm");
+              startTrip({ mode, zone });
+              open("walk");
+            }
+          }}
+        />
       )}
       {lab && (
         <PhysicsLab
@@ -419,57 +470,11 @@ export default function Station({
         />
       )}
       {menu && (
-        <div
-          className="st-overlay"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setMenu(false);
-          }}
-        >
-          <section className="st-drawer" aria-label="Danh mục">
-            <button
-              className="st-close"
-              aria-label="Đóng"
-              onClick={() => setMenu(false)}
-            >
-              ×
-            </button>
-
-            <h2>Thư viện</h2>
-            <input
-              type="search"
-              placeholder="Tìm trong kho bài viết"
-              ref={search}
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              aria-label="Tìm bài viết"
-            />
-            <div className="st-articles">
-              {articles
-                .filter((a) =>
-                  a.title.toLowerCase().includes(label.trim().toLowerCase()),
-                )
-                .map((a, i) => (
-                  <Link key={a.slug} href={"/blog/" + a.slug}>
-                    <span>{i + 1}</span>
-                    {a.title}
-                  </Link>
-                ))}
-              <p>Không tìm thấy bài viết.</p>
-            </div>
-            <div className="st-links">
-              <Link href="/blog">Tất cả bài viết</Link>
-              <Link href="/projects">Dự án</Link>
-              <Link href="/authors/nguyen">Tác giả</Link>
-              <Link href="/studio">Đăng nhập / Viết bài</Link>
-              <button onClick={() => open("home")}>Toàn cảnh trạm</button>
-              {destinations.map((id) => (
-                <button key={id} onClick={() => open(id)}>
-                  {rooms[id].name}
-                </button>
-              ))}
-            </div>
-          </section>
-        </div>
+        <LibraryDrawer
+          articles={articles}
+          close={() => setMenu(false)}
+          open={open}
+        />
       )}
     </main>
   );

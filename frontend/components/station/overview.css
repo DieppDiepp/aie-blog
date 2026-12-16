@@ -1,0 +1,634 @@
+/* The picture and hit targets share one fixed aspect ratio. Above and
+   below the scene extend the sky, keeping all five sites in view. */
+.station[data-overview="true"] {
+  background: #0d1a26;
+  min-height: min(480px, 100svh);
+}
+.ov-sky {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  background: linear-gradient(
+    #67829a,
+    #b3c1c9 30%,
+    #e7b39c 46%,
+    #2f4255 69%,
+    #0d1824
+  );
+}
+.ov-sky::before,
+.ov-sky::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.ov-sky::after {
+  background: linear-gradient(
+    180deg,
+    #06172cbb,
+    transparent 22%,
+    transparent 51%,
+    #08132272 69%,
+    #09141feb
+  );
+  z-index: 1;
+}
+.ov-scene {
+  --width: clamp(min(124vw, 177.69svh), 100vw, 212svh);
+  --height: calc(var(--width) * 0.5628);
+  width: var(--width);
+  height: var(--height);
+  position: absolute;
+  left: 50%;
+  margin-left: calc(var(--width) * -0.5);
+  top: calc(35svh - var(--height) * 0.35);
+}
+.ov-scene picture,
+.ov-scene picture img,
+.ov-pins {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.ov-scene picture {
+  user-select: none;
+  pointer-events: none;
+}
+.ov-scene picture img {
+  object-fit: cover;
+}
+.ov-pins {
+  z-index: 2;
+}
+.ov-sky .station-airship {
+  top: 15%;
+}
+.ov-chart {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  font-weight: 620;
+  font-size: 14px;
+  padding: 0 18px 0 10px;
+  border-right: 1px solid #fff5;
+}
+.ov-chart svg,
+.ov-sign svg,
+.ov-bottom svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  width: 20px;
+  height: 20px;
+}
+.ov-chart kbd,
+.ov-bottom kbd,
+.ov-sign kbd {
+  font: 600 12px/1 var(--mono);
+  width: 21px;
+  height: 21px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #fffa;
+  border-radius: 4px;
+}
+.st-pin {
+  --stem: clamp(18px, 2.9svh, 34px);
+  --sign: #101f2dfa;
+  position: absolute;
+  transform: translate(-50%, -100%) translateY(6px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  touch-action: manipulation;
+  filter: drop-shadow(0 2px 5px #05122055);
+}
+.ov-sign {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: var(--sign);
+  border: 1px solid #ffffff8c;
+  color: #fff9ea;
+  border-radius: 7px;
+  min-height: 38px;
+  padding: 5px 13px 5px 10px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ov-sign svg {
+  color: #ffc28a;
+  width: 18px;
+  height: 18px;
+}
+.ov-sign kbd {
+  display: none;
+}
+.st-pin::after {
+  order: 1;
+  content: "";
+  width: 1.5px;
+  height: var(--stem);
+  background: #fff9e0;
+}
+.st-pin i {
+  order: 2;
+  position: relative;
+  width: 13px;
+  height: 13px;
+  border: 2px solid #fff9e0;
+  border-radius: 50%;
+  background: #ff7637;
+  box-shadow:
+    0 0 0 4px #14283988,
+    0 0 0 5px #fff9e098;
+}
+.st-pin[data-site="core"] i {
+  box-shadow:
+    0 0 0 5px #ff841696,
+    0 0 0 6px #fff9e0,
+    0 0 18px 9px #ff812b;
+}
+.st-pin[data-active="true"] .ov-sign {
+  color: #14212e;
+  background: #fff8e8;
+  border-color: white;
+}
+.st-pin[data-active="true"] svg {
+  color: #ac4c1d;
+}
+.st-pin[data-active="true"] i {
+  background: #fe6409;
+  box-shadow:
+    0 0 0 5px #ff7424ab,
+    0 0 0 6px #fff7d2;
+}
+@media (pointer: fine) and (min-width: 970px) and (min-height: 655px) {
+  .st-pin[data-active="true"] kbd {
+    display: grid;
+    position: absolute;
+    right: -26px;
+    top: 8px;
+    background: #162331;
+    color: #fff;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ov-sign {
+    transition:
+      color 0.16s,
+      background-color 0.16s;
+  }
+  .st-pin[data-active="true"] i:after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+    border: 1px solid #fff0d9;
+    border-radius: 50%;
+    animation: ov-signal 1.65s ease-out infinite;
+  }
+  @keyframes ov-signal {
+    from {
+      transform: scale(0.9);
+      opacity: 1;
+    }
+    to {
+      transform: scale(2.4);
+      opacity: 0;
+    }
+  }
+}
+.ov-bottom {
+  z-index: 3;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 3vw;
+  margin-bottom: clamp(30px, 6.4svh, 82px);
+  color: #fffaf0;
+  pointer-events: none;
+}
+.ov-bottom :is(a, button) {
+  pointer-events: auto;
+}
+.ov-intro {
+  min-width: 0;
+}
+.ov-code {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: 600 12px/1.4 var(--mono);
+  letter-spacing: 0.14em;
+  text-shadow: 0 1px 9px #08131d;
+}
+.ov-code i {
+  width: 34px;
+  height: 3px;
+  background: var(--signal);
+}
+.ov-intro h1 {
+  display: flex;
+  align-items: baseline;
+  gap: 0.17em;
+  font:
+    680 clamp(55px, min(7.35vw, 12svh), 144px) / 1.05 var(--font-archivo),
+    sans-serif;
+  letter-spacing: -0.061em;
+  text-shadow: 0 2px 17px #0716294f;
+  margin: 12px 0 18px;
+}
+.ov-intro em {
+  font:
+    420 italic 1.11em/1 var(--font-newsreader),
+    Georgia,
+    serif;
+  letter-spacing: -0.047em;
+  color: #ffefd1;
+}
+.ov-intro .st-main {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 50px;
+}
+.ov-intro .st-main svg {
+  width: 17px;
+  height: 17px;
+  margin-left: 4px;
+  stroke-width: 2.2;
+}
+.ov-intro .st-main kbd {
+  border: 1px solid #0b1521a1;
+}
+.ov-intro [role="status"] {
+  margin: 0 0 12px;
+  max-width: 44ch;
+  font-size: 14px;
+}
+.ov-reading {
+  width: min(31vw, 400px);
+  text-shadow: 0 1px 6px #071421;
+}
+.ov-latest {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 15px;
+  border-bottom: 1px solid #fff5;
+  padding-bottom: 15px;
+}
+.ov-latest small,
+.ov-reading > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  line-height: 1.4;
+}
+.ov-latest small {
+  grid-column: 1/-1;
+  margin-bottom: 7px;
+  font-size: 13px;
+  font-weight: 550;
+  color: #ffe1c1;
+}
+.ov-latest i,
+.ov-reading i {
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--signal);
+}
+.ov-latest strong {
+  font-size: clamp(17px, 1.5vw, 22px);
+  line-height: 1.26;
+  letter-spacing: -0.024em;
+  text-wrap: pretty;
+  font-weight: 600;
+}
+.ov-latest svg {
+  width: 23px;
+  height: 23px;
+  color: var(--signal);
+}
+.ov-reading > div {
+  margin-top: 13px;
+  font-size: 13px;
+}
+.ov-reading > div i {
+  background: #fff9;
+  width: 3px;
+  height: 3px;
+}
+@media (min-aspect-ratio: 212/100) {
+  .ov-sky:before {
+    background:
+      linear-gradient(90deg, #0d1a26, transparent 45%, #0d1a26),
+      url("/station/1-1672.webp") center/cover;
+    filter: blur(24px);
+  }
+  .ov-scene picture {
+    mask-image: linear-gradient(90deg, transparent, #000 11% 89%, transparent);
+  }
+}
+@media (max-width: 1080px) {
+  .station:has(.ov-chart) .st-top nav {
+    display: none;
+  }
+}
+@media (max-width: 960px), (max-height: 690px) {
+  .ov-sign {
+    min-height: 32px;
+    font-size: 12px;
+    padding: 5px 9px;
+    gap: 6px;
+  }
+  .ov-sign svg {
+    width: 16px;
+    height: 16px;
+  }
+  .st-pin {
+    --stem: 17px;
+  }
+  .ov-reading {
+    width: 35vw;
+  }
+  .ov-latest strong {
+    font-size: 16px;
+  }
+  .ov-intro h1 {
+    margin: 8px 0 13px;
+  }
+  .ov-intro .st-main {
+    min-height: 44px;
+  }
+  .ov-bottom {
+    margin-bottom: 4.5svh;
+  }
+  .ov-intro .st-actions {
+    gap: 17px;
+    font-size: 14px;
+  }
+}
+@media (pointer: coarse), (max-width: 850px) {
+  .ov-intro .st-main kbd,
+  .ov-chart kbd {
+    display: none;
+  }
+}
+@media (max-aspect-ratio: 143/100) {
+  .ov-scene picture {
+    mask-image: linear-gradient(
+      transparent,
+      black 10%,
+      black 80%,
+      transparent 100%
+    );
+  }
+  .ov-sky {
+    --cloudscape: url("/station/1-1672.webp");
+    background: linear-gradient(#7a9ab9, #edcec1 33%, #9ca9b8 47%, #0e1e2c 86%);
+  }
+  .ov-sky::before {
+    inset: 0 0 auto;
+    height: 36svh;
+    background: var(--cloudscape) 10% top/auto 155svh no-repeat;
+    mask-image: linear-gradient(black 48%, transparent 86%);
+  }
+  .ov-scene::before {
+    content: "";
+    position: absolute;
+    top: 70%;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 100vw;
+    height: 62svh;
+    background: var(--cloudscape) right bottom/auto max(180svh, 170vw) no-repeat;
+    mask-image: linear-gradient(transparent, #000 18%);
+  }
+  .ov-sky:after {
+    background: linear-gradient(
+      #0a213c99,
+      transparent 20%,
+      transparent 45%,
+      #101b28aa 69%,
+      #09141ffc 95%
+    );
+  }
+}
+@media (max-aspect-ratio: 10/11) {
+  .ov-scene {
+    --width: 119vw;
+    top: calc(34svh - var(--height) * 0.42);
+  }
+  .ov-bottom {
+    flex-direction: column;
+    align-items: stretch;
+    gap: clamp(18px, 4svh, 38px);
+    margin: 0 6vw max(4.2svh, env(safe-area-inset-bottom));
+  }
+  .ov-intro h1 {
+    font-size: clamp(45px, min(12.7vw, 8.5svh), 83px);
+    margin: 9px 0 12px;
+  }
+  .ov-reading {
+    width: 100%;
+    border-top: 1px solid #ffffff50;
+    padding-top: 15px;
+  }
+  .ov-latest {
+    border: none;
+    padding: 0;
+  }
+  .ov-latest small {
+    margin-bottom: 4px;
+  }
+  .ov-reading > div {
+    display: none;
+  }
+  .ov-code {
+    font-size: 10px;
+  }
+  .ov-code i {
+    width: 24px;
+  }
+  .ov-sky .station-airship {
+    width: 11%;
+    left: 13%;
+  }
+  .st-pin:is([data-site="desk"], [data-site="lab"], [data-site="core"]) {
+    flex-direction: column-reverse;
+    transform: translate(-50%, -6px);
+  }
+  .st-pin[data-site="core"] {
+    --stem: 9px;
+  }
+  .st-pin[data-site="lab"],
+  .st-pin[data-site="desk"] {
+    --stem: 32px;
+  }
+}
+@media (max-width: 700px) {
+  .st-pin[data-site="lab"] {
+    margin-left: -7.6vw;
+  }
+  .st-pin[data-site="desk"] {
+    margin-left: 3vw;
+  }
+  .station[data-overview="true"] .st-top {
+    padding-block: 12px;
+  }
+  .ov-chart {
+    padding: 0 10px 0 5px;
+  }
+  .ov-chart span {
+    display: none;
+  }
+  .ov-sign {
+    font-size: 12px;
+    padding: 6px 9px;
+    min-height: 32px;
+  }
+  .ov-sign svg {
+    display: none;
+  }
+  .ov-intro .st-main {
+    padding: 11px 15px;
+    gap: 4px;
+  }
+  .ov-intro .st-actions {
+    gap: 18px;
+  }
+  .ov-intro .st-actions span {
+    margin-left: 3px;
+  }
+  .ov-intro [role="status"] {
+    font-size: 12px;
+  }
+}
+@media (max-width: 415px) {
+  .station:has(.ov-chart) .st-logo {
+    font-size: clamp(12px, 3.88vw, 16px);
+    gap: 7px;
+  }
+  .station:has(.ov-chart) .st-menu {
+    gap: 6px;
+    font-size: 12px;
+  }
+  .ov-chart {
+    padding-right: 8px;
+  }
+}
+@media (max-height: 710px) and (max-aspect-ratio: 10/11) {
+  .ov-reading {
+    padding-top: 9px;
+  }
+  .ov-latest strong {
+    font-size: 14px;
+  }
+  .ov-latest small {
+    font-size: 11px;
+  }
+  .ov-intro h1 {
+    font-size: clamp(39px, 12vw, 60px);
+    margin: 7px 0;
+  }
+  .ov-bottom {
+    gap: 14px;
+    margin: 0 4vw 3svh;
+  }
+  .ov-intro .st-actions {
+    gap: 14px;
+    font-size: 13px;
+  }
+  .ov-code {
+    display: none;
+  }
+  .ov-scene {
+    top: calc(31svh - var(--height) * 0.42);
+  }
+}
+@media (max-height: 500px), (min-aspect-ratio: 10/11) and (max-width: 800px) {
+  .ov-reading,
+  .ov-code {
+    display: none;
+  }
+  .ov-bottom {
+    margin-bottom: 4svh;
+  }
+  .ov-intro h1 {
+    font-size: clamp(31px, min(9.7svh, 7vw), 48px);
+    margin: 0 0 7px;
+  }
+  .ov-intro .st-actions > * {
+    padding-block: 8px;
+  }
+  .ov-intro .st-main {
+    min-height: 36px;
+  }
+  .ov-sign {
+    font-size: 12px;
+    padding: 4px 7px;
+    min-height: 27px;
+  }
+  .ov-sign svg {
+    display: none;
+  }
+  .st-pin {
+    --stem: 9px;
+  }
+  .ov-chart {
+    min-height: 32px;
+  }
+  .station[data-overview="true"] .st-top {
+    padding-block: 7px;
+  }
+  .ov-sky .station-airship {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .ov-sky {
+    --cloudscape: url("/station/1-900.webp");
+  }
+}
+@media (max-height: 500px) and (min-aspect-ratio: 10/11) {
+  .ov-scene {
+    top: calc(36svh - var(--height) * 0.35 + 23px);
+  }
+  .st-pin {
+    --stem: 7px;
+  }
+  .ov-scene picture img {
+    mask-image: linear-gradient(transparent, black 11%);
+  }
+  .st-pin[data-site="core"] {
+    margin-top: 10px;
+  }
+}
+@media (min-height: 501px) and (max-height: 650px) and (min-aspect-ratio: 3/2) {
+  .ov-scene {
+    top: calc(35svh - var(--height) * 0.35 + 17px);
+  }
+  .ov-scene picture img {
+    mask-image: linear-gradient(transparent, black 8%);
+  }
+}
+@media (max-width: 350px) {
+  .ov-sign {
+    font-size: 11px;
+    padding-inline: 6px;
+  }
+}
+.ov-intro .st-main:not([aria-keyshortcuts]) kbd {
+  visibility: hidden;
+}

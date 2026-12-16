@@ -17,6 +17,13 @@
 
 Sau khi sửa điều khiển, chạy npm run test:walk và npm run test:browser từ frontend theo runbook. Khi test tay, kiểm tra mất focus, chạm, menu, quay lại sau khi đọc, màn hình dọc, WebGL bị tắt và thiết lập giảm chuyển động.
 
+## Tổng quan và thư viện
+
+- Overview đặt năm nút theo tọa độ của ảnh trạm. Trên màn hình dọc, vùng trời và mây mở rộng theo chiều cao màn hình. SkyTraffic chỉ dùng SVG và CSS, dừng chuyển động khi người dùng yêu cầu.
+- Chạm tên khu để vào thẳng phòng. Dùng ← và → chọn khu rồi F để vào. Khi chưa chọn khu, F mở quảng trường 3D. M mở Atlas ở khu đang chọn hoặc trong phòng đang xem. Bản đồ và trang tổng quan chưa khởi tạo WebGL.
+- Station chuyển lựa chọn dẫn đường hoặc dịch chuyển sang World khi vào #walk. Cả Atlas và World dùng restorePose để đọc aie.pose, kiểm tra dữ liệu và đưa vị trí về mặt sàn hợp lệ.
+- Danh mục mở hộp thoại tìm bài, bỏ qua chữ hoa và dấu tiếng Việt. Số thứ tự bài giữ nguyên khi lọc. Esc trả tiêu điểm về nút mở. Bài mới nhất liên kết trực tiếp đến trình đọc.
+
 ## Đọc và lưu bài
 
 Trang /blog/[slug] giữ MDX tĩnh, ID đề mục và metadata gốc. Mã thẻ dùng cùng thứ tự với kho 3D. Docker dùng khung ảnh book.webp, bốn bài còn lại dùng ReaderPlate dựng SVG tại lúc build. Giữ ảnh bìa gốc trong metadata và sơ đồ trong nội dung. Bài mới ngoài danh sách spines sẽ dùng ảnh từ frontmatter. Phần đọc không cần tải Three.js.

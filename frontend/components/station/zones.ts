@@ -8,7 +8,13 @@ export const rooms = {
 } as const;
 
 export type Room = keyof typeof rooms;
-export const destinations: Room[] = ["plaza", "core", "lab", "desk", "sky"];
+export const destinations: Exclude<Room, "home">[] = [
+  "plaza",
+  "core",
+  "lab",
+  "desk",
+  "sky",
+];
 export type Entry = { slug: string; title: string; minutes: number };
 export const zones = [
   { id: "core", x: 0, z: 0, radius: 5.2 },

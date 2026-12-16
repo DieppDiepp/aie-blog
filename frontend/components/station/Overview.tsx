@@ -1,0 +1,180 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { rooms, type Entry, type Room } from "./zones";
+import type { Site } from "./atlas";
+import { symbols } from "./landmarks";
+import SkyTraffic from "./SkyTraffic";
+import "./overview.css";
+
+// Anchor every callout to the image plane, not to the viewport. The same
+// coordinates work when the art is letterboxed on a phone or wide monitor.
+const markers: readonly [Site, number, number][] = [
+  ["desk", 21, 48],
+  ["plaza", 44, 28],
+  ["core", 50, 42],
+  ["sky", 77, 24],
+  ["lab", 81, 50],
+];
+
+type Props = {
+  articles: Entry[];
+  projectCount: number;
+  failed: boolean;
+  open: (id: Room | "walk") => void;
+  chart: boolean;
+  showChart: (site: Site) => void;
+};
+
+export default function Overview({
+  articles,
+  projectCount,
+  failed,
+  open,
+  chart,
+  showChart,
+}: Props) {
+  const [hover, setHover] = useState<Site | null>(null);
+  const markerRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const latest = articles.at(-1);
+  const primary = failed ? "core" : "walk";
+  useEffect(() => {
+    function press(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        chart ||
+        document.querySelector(".st-overlay,dialog[open]")
+      )
+        return;
+      if (e.code === "KeyM" && !failed) {
+        e.preventDefault();
+        if (!e.repeat) showChart(hover ?? "core");
+      } else if (e.code === "KeyF") {
+        e.preventDefault();
+        if (!e.repeat) open(hover ?? primary);
+      } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        const dir = e.key === "ArrowRight" ? 1 : -1;
+        const current = markers.findIndex(([id]) => id === hover);
+        const target =
+          current === -1
+            ? 2
+            : (current + dir + markers.length) % markers.length;
+        markerRefs.current[target]?.focus({ preventScroll: true });
+      }
+    }
+    document.addEventListener("keydown", press);
+    return () => document.removeEventListener("keydown", press);
+  }, [open, chart, showChart, hover, primary, failed]);
+  return (
+    <>
+      <div className="ov-sky">
+        <div className="ov-scene">
+          <picture>
+            <source media="(max-width: 600px)" srcSet="/station/1-900.webp" />
+            <img alt="" src="/station/1-1672.webp" fetchPriority="high" />
+          </picture>
+          <SkyTraffic />
+          <nav aria-label="Các khu trên trạm" className="ov-pins">
+            {markers.map(([id, x, y], i) => (
+              <button
+                key={id}
+                className="st-pin"
+                type="button"
+                ref={(el) => {
+                  markerRefs.current[i] = el;
+                }}
+                data-site={id}
+                data-active={hover === id}
+                aria-label={rooms[id].name}
+                aria-keyshortcuts={hover === id ? "F" : undefined}
+                style={{ left: x + "%", top: y + "%" }}
+                onClick={() => open(id)}
+                onFocus={() => setHover(id)}
+                onBlur={() => setHover(null)}
+                onPointerEnter={(e) => {
+                  if (e.pointerType === "mouse") setHover(id);
+                }}
+                onPointerLeave={() =>
+                  setHover(
+                    markers.find(
+                      (_, j) =>
+                        markerRefs.current[j] === document.activeElement,
+                    )?.[0] ?? null,
+                  )
+                }
+              >
+                <span className="ov-sign">
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <path d={symbols[id]} />
+                  </svg>
+                  {rooms[id].name}
+                  <kbd aria-hidden="true">F</kbd>
+                </span>
+                <i aria-hidden="true" />
+              </button>
+            ))}
+          </nav>
+        </div>
+      </div>
+      <div className="st-bottom ov-bottom">
+        <div className="ov-intro">
+          <div className="ov-code">
+            <i /> KNOWLEDGE STATION
+          </div>
+          <h1>
+            Trạm <em>tri thức</em>
+          </h1>
+          {failed && (
+            <p role="status">
+              Không tải được 3D. Bạn vẫn có thể mở từng khu và đọc bài trực
+              tiếp.
+            </p>
+          )}
+          <div className="st-actions">
+            <button
+              className="st-main"
+              aria-keyshortcuts={hover ? undefined : "F"}
+              onClick={() => open(primary)}
+            >
+              <kbd aria-hidden="true">F</kbd>
+              {failed ? "Chọn bài viết" : "Khám phá 3D"}
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M5 19 19 5 M6 5h13v13" />
+              </svg>
+            </button>
+            {failed ? (
+              <a href="/blog">Đến thư viện →</a>
+            ) : (
+              <button onClick={() => open("core")}>
+                Chọn bài viết <span aria-hidden="true">→</span>
+              </button>
+            )}
+          </div>
+        </div>
+        {latest && (
+          <aside className="ov-reading">
+            <a href={"/blog/" + latest.slug} className="ov-latest">
+              <small>
+                Bài mới nhất <i /> {latest.minutes} phút đọc
+              </small>
+              <strong>{latest.title}</strong>
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M4 12h16m-7-7 7 7-7 7" />
+              </svg>
+            </a>
+            <div>
+              <a href="/blog">{articles.length} bài kỹ thuật</a>
+              <i />
+              <a href="/projects">{projectCount} dự án</a>
+            </div>
+          </aside>
+        )}
+      </div>
+    </>
+  );
+}

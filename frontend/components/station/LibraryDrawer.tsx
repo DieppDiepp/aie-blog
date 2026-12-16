@@ -1,0 +1,122 @@
+"use client";
+
+import Link from "next/link";
+import { useLayoutEffect, useRef, useState } from "react";
+import { destinations, rooms, type Entry, type Room } from "./zones";
+import "./library-drawer.css";
+
+function fold(text: string) {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/đ/g, "d");
+}
+
+export default function LibraryDrawer({
+  articles,
+  close,
+  open,
+}: {
+  articles: Entry[];
+  close: () => void;
+  open: (id: Room) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const term = fold(query.trim());
+  const results = articles
+    .map((article, index) => ({ article, number: index + 1 }))
+    .filter(({ article }) => fold(article.title).includes(term));
+
+  useLayoutEffect(() => {
+    const modal = dialog.current!;
+    const previous = document.activeElement;
+    modal.showModal();
+    search.current?.focus({ preventScroll: true });
+    return () => {
+      modal.close();
+      if (previous instanceof HTMLElement && previous.isConnected)
+        previous.focus({ preventScroll: true });
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={dialog}
+      className="st-overlay"
+      aria-labelledby="st-library-heading"
+      onCancel={close}
+      onKeyDown={(event) => {
+        // Search inputs can consume Escape to clear the query.
+        if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          close();
+        }
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) close();
+      }}
+    >
+      <section className="st-drawer">
+        <header>
+          <h2 id="st-library-heading">Thư viện</h2>
+          <button className="st-close" aria-label="Đóng" onClick={close}>
+            ×
+          </button>
+        </header>
+        <label className="st-search">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="10" cy="10" r="7" />
+            <path d="m15 15 6 6" />
+          </svg>
+          <input
+            type="search"
+            placeholder="Tìm theo tiêu đề…"
+            ref={search}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            aria-label="Tìm bài viết"
+          />
+        </label>
+        <div className="st-catalog">
+          <span role="status">
+            {term ? results.length + " / " : ""}
+            {articles.length} bài viết
+          </span>
+          <Link href="/blog">
+            Tất cả bài viết <span aria-hidden="true">↗</span>
+          </Link>
+        </div>
+        <div className="st-articles" key={term}>
+          {results.map(({ article, number }) => (
+            <Link key={article.slug} href={"/blog/" + article.slug}>
+              <span>{String(number).padStart(2, "0")}</span>
+              {article.title}
+              <small>{article.minutes} phút</small>
+            </Link>
+          ))}
+          {!results.length && <p>Không tìm thấy bài viết.</p>}
+        </div>
+        <nav className="st-links" aria-label="Danh mục">
+          <div>
+            <Link href="/projects">Dự án</Link>
+            <Link href="/authors/nguyen">Tác giả</Link>
+            <Link href="/studio">
+              Viết bài <span aria-hidden="true">↗</span>
+            </Link>
+          </div>
+          <div>
+            <button onClick={() => open("home")}>Toàn cảnh trạm</button>
+            {destinations.map((id) => (
+              <button key={id} onClick={() => open(id)}>
+                {rooms[id].name}
+              </button>
+            ))}
+          </div>
+        </nav>
+      </section>
+    </dialog>
+  );
+}
