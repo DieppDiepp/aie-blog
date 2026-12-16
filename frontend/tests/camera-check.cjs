@@ -156,6 +156,33 @@ module.exports = async function cameraCheck(t, browser, base) {
     () => document.querySelector(".st-world").dataset.look === "free",
   );
   assert.equal(await p.evaluate(() => !!document.pointerLockElement), false);
+  // Composing a photograph freezes navigation, even if changing the sky
+  // schedules another WebGL frame. Closing should resume the same trip.
+  await p.keyboard.press("m");
+  await p.locator(".at-pin").filter({ hasText: "Đài quan sát" }).click();
+  await p.keyboard.press("f");
+  await p.locator(".st-guidance").waitFor();
+  await p.keyboard.press("p");
+  await panel.waitFor();
+  const track = () => p.locator(".st-compass polyline").getAttribute("points");
+  const path = await track();
+  assert.ok(path);
+  await p.keyboard.press("h");
+  await p.keyboard.press("t");
+  await p.keyboard.press("f");
+  await preview.waitFor();
+  assert.equal(await track(), path);
+  await p.keyboard.press("p");
+  await panel.waitFor({ state: "detached" });
+  await p.waitForFunction(
+    (path) =>
+      document.querySelector(".st-compass polyline")?.getAttribute("points") !==
+      path,
+    path,
+  );
+  await p.locator('.st-interact[aria-label="Đài quan sát"]').waitFor();
+  await p.locator(".st-guidance").waitFor({ state: "detached" });
+  await p.waitForFunction(() => window.handles === 0);
   await p.close();
 
   const phone = await open(true);

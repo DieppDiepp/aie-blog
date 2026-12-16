@@ -257,6 +257,7 @@ export default function World({
       : archive(scene, camera, sound, (i) => rack.current[i]);
     let lastStep = 0;
     let photo: PhotoSession | null = null;
+    let queuedPhoto = false;
     let shutter: ((blob: Blob | null) => void) | null = null;
     function resizeBuffer() {
       const ratio = photo
@@ -417,6 +418,10 @@ export default function World({
         display.current?.update(stage, machine.cycle);
       }
       renderer.render(scene, camera);
+      if (queuedPhoto) {
+        queuedPhoto = false;
+        cameraKey.current();
+      }
       if (
         !frame &&
         (city || machine?.cycle.playing || machine?.view.lens.moving || dirty)
@@ -555,7 +560,14 @@ export default function World({
       },
     );
     cameraKey.current = () => {
-      if (!city || paused || atlasOpen || photo || !last) return;
+      if (!city || paused || atlasOpen || photo) return;
+      // Closing Atlas resets the timestamp before the next frame. Keep a
+      // fast P press, but wait for the landing pose and lens to be current.
+      if (!last) {
+        queuedPhoto = true;
+        wake();
+        return;
+      }
       restoreMouse = input.suspend();
       sound.silence();
       const session: PhotoSession = {
@@ -585,6 +597,7 @@ export default function World({
     };
     showMap.current = () => {
       if (!city || atlasOpen || paused || photo) return;
+      queuedPhoto = false;
       atlasOpen = true;
       restoreMouse = input.suspend();
       sound.play("confirm");
@@ -643,6 +656,7 @@ export default function World({
       paused = next;
       machine?.cycle.suspend();
       if (paused) {
+        queuedPhoto = false;
         input.pause();
         sound.silence();
       }
@@ -675,6 +689,7 @@ export default function World({
     resize();
     replay.current();
     function cancelRestore() {
+      queuedPhoto = false;
       restoreMouse = false;
     }
     window.addEventListener("blur", cancelRestore);
