@@ -26,6 +26,9 @@ import { Cadence, RenderBudget } from "./cadence";
 import ArchiveControls, { type ArchiveDisplay } from "./ArchiveControls";
 import { foundryProbe } from "./foundry-light";
 import { archive } from "./core";
+import type { PhotoSession } from "./viewfinder";
+import { PhotoControls } from "./PhotoControls";
+import type { Period } from "./daylight";
 import { plaza } from "./plaza";
 import { rooms, zones, type Room, type Entry } from "./zones";
 
@@ -39,6 +42,9 @@ const actions = {
 
 type Props = {
   sound: StationSound;
+  period: Period;
+  cameraKey: React.RefObject<() => void>;
+  cycleLight: () => void;
   mode: "walk" | "machine";
   articles: Entry[];
   initial: number;
@@ -49,6 +55,9 @@ type Props = {
 };
 export default function World({
   sound,
+  period,
+  cameraKey,
+  cycleLight,
   mode,
   articles,
   initial,
@@ -57,6 +66,7 @@ export default function World({
   onFailure,
   onVisit,
 }: Props) {
+  const [framing, setFraming] = useState<PhotoSession | null>(null);
   const [map, setMap] = useState<{ pose: Pose; start: Site | Waypoint } | null>(
     null,
   );
@@ -64,6 +74,12 @@ export default function World({
   const closeMap = useRef<(mode?: Journey, site?: Destination) => void>(
     () => {},
   );
+  const lastPeriod = useRef(period);
+  const illuminate = useRef<(value: Period) => void>(() => {});
+  useLayoutEffect(() => {
+    lastPeriod.current = period;
+    illuminate.current(period);
+  }, [period]);
   const [index, setIndex] = useState(initial);
   const [near, setNear] = useState<Room | null>(null);
   const [look, setLook] = useState<Look>("free");
@@ -169,8 +185,15 @@ export default function World({
     scene.environmentIntensity = walking ? 0.52 : 1.05;
     env.dispose();
     gen.dispose();
-    scene.add(new T.HemisphereLight(0xfff7ef, 0x8597ac, walking ? 0.94 : 0.55));
-    const city = walking ? plaza(scene, camera, restorePose()) : null;
+    if (!walking) scene.add(new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.55));
+    const city = walking
+      ? plaza(scene, camera, restorePose(), lastPeriod.current)
+      : null;
+    illuminate.current = (value) => {
+      if (!city) return;
+      city.daylight.choose(value);
+      wake();
+    };
     function preserve() {
       if (city)
         try {
@@ -233,15 +256,29 @@ export default function World({
       ? null
       : archive(scene, camera, sound, (i) => rack.current[i]);
     let lastStep = 0;
+    let photo: PhotoSession | null = null;
+    let shutter: ((blob: Blob | null) => void) | null = null;
     function resizeBuffer() {
-      const ratio = budget.ratio(
-        width,
-        height,
-        devicePixelRatio,
-        cap,
-        walking ? 2000000 : 2400000,
-      );
-      renderer.setDrawingBufferSize(width, height, ratio);
+      const ratio = photo
+        ? Math.min(
+            1.75,
+            devicePixelRatio,
+            Math.sqrt(2200000 / (width * height)),
+          )
+        : budget.ratio(
+            width,
+            height,
+            devicePixelRatio,
+            cap,
+            walking ? 2000000 : 2400000,
+          );
+      // Resizing clears the drawing buffer, even when the size is unchanged.
+      if (
+        el.width !== Math.floor(width * ratio) ||
+        el.height !== Math.floor(height * ratio) ||
+        renderer.getPixelRatio() !== ratio
+      )
+        renderer.setDrawingBufferSize(width, height, ratio);
     }
     function resize() {
       labelsDirty = true;
@@ -269,6 +306,25 @@ export default function World({
       // second or third frame on 90/144 Hz screens.
       const elapsed = last ? now - last : 0;
       last = now;
+      if (photo && city) {
+        // Freeze the pose, transit and navigation. Only redraw on a request
+        // or while lighting is fading. Capture the current back buffer
+        // synchronously before WebGL releases it to the compositor.
+        city.daylight.advance(Math.min(0.1, elapsed * 0.001), reduce);
+        renderer.render(scene, city.compose(photo.view));
+        if (shutter && !city.daylight.moving) {
+          const done = shutter;
+          shutter = null;
+          sound.play("confirm");
+          try {
+            el.toBlob(done, "image/png");
+          } catch {
+            done(null);
+          }
+        }
+        if (city.daylight.moving) frame = requestAnimationFrame(draw);
+        return;
+      }
       const active = city ? city.moving() : !!machine?.cycle.playing;
       const dt = city ? cadence.tick(now, elapsed, dirty || active, reduce) : 0;
       if (dt < 0) {
@@ -465,6 +521,7 @@ export default function World({
         onFailure,
         zoom,
         atlas: () => showMap.current(),
+        photo: () => cameraKey.current(),
         visit: () => {
           if (current) interact(current, selectedAction.current);
         },
@@ -497,8 +554,37 @@ export default function World({
         cancel: () => stopRoute.current(),
       },
     );
+    cameraKey.current = () => {
+      if (!city || paused || atlasOpen || photo || !last) return;
+      restoreMouse = input.suspend();
+      sound.silence();
+      const session: PhotoSession = {
+        view: city.frame(),
+        refresh: wake,
+        capture(done) {
+          if (photo !== session || shutter) return;
+          shutter = done;
+          wake();
+        },
+        close() {
+          if (photo !== session) return;
+          photo = shutter = null;
+          setFraming(null);
+          city.compose(null);
+          last = 0;
+          labelsDirty = true;
+          resizeBuffer();
+          if (restoreMouse && document.hasFocus()) input.restore();
+          wake();
+        },
+      };
+      photo = session;
+      setFraming(session);
+      resizeBuffer();
+      wake();
+    };
     showMap.current = () => {
-      if (!city || atlasOpen || paused) return;
+      if (!city || atlasOpen || paused || photo) return;
       atlasOpen = true;
       restoreMouse = input.suspend();
       sound.play("confirm");
@@ -588,16 +674,26 @@ export default function World({
     };
     resize();
     replay.current();
+    function cancelRestore() {
+      restoreMouse = false;
+    }
+    window.addEventListener("blur", cancelRestore);
     function visibility() {
       machine?.cycle.suspend();
-      if (document.hidden) input.pause();
+      if (document.hidden) {
+        cancelRestore();
+        input.pause();
+      }
       last = 0;
       wake();
     }
     document.addEventListener("visibilitychange", visibility);
     return () => {
+      cameraKey.current = () => {};
+      illuminate.current = () => {};
       preserve();
       window.removeEventListener("pagehide", preserve);
+      window.removeEventListener("blur", cancelRestore);
       panels.disconnect();
       observer.disconnect();
       window.clearTimeout(hideZoom);
@@ -609,9 +705,12 @@ export default function World({
       light.dispose();
       renderer.dispose();
     };
-  }, [walking, onVisit, onSelect, onFailure, sound, trip]);
+  }, [walking, onVisit, onSelect, onFailure, sound, trip, cameraKey]);
   return (
     <div className="st-world" data-look={look}>
+      {framing && (
+        <PhotoControls session={framing} period={period} light={cycleLight} />
+      )}
       {map && (
         <Atlas
           {...map}

@@ -16,6 +16,7 @@ const waterVertex = /* glsl */ `
 const waterFragment = /* glsl */ `
   varying vec3 vWorld;
   uniform float phase;
+  uniform vec2 lighting;
   void main() {
     vec2 p = vWorld.xz;
     float r = length(p);
@@ -41,16 +42,19 @@ const waterFragment = /* glsl */ `
     float depth = smoothstep(3., 3.55, r) * (1. - smoothstep(4.19, 4.65, r));
     vec3 water = mix(vec3(.003, .077, .13), vec3(.01, .49, .52),
                      depth * (.78 + .22 * swell.y));
-    water = mix(water, sky, .07 + .42 * fresnel);
+    vec3 shade = vec3(1.) - vec3(.28,.49,.34)*lighting.x - vec3(.91,.82,.6)*lighting.y;
+    sky = sky * (1. - lighting.x - lighting.y)
+        + vec3(1., .34, .12)*lighting.x + vec3(.021,.07,.17)*lighting.y;
+    water = mix(water*shade, sky, .07 + .42 * fresnel);
     vec3 cells = cos(vec3(q.x, dot(q, vec2(.5, .866)), dot(q, vec2(.5, -.866)))
                      * 20. + .64 * wave.xyx);
     float field = cells.x + cells.y + cells.z + .48 + .2 * swell.x;
     float line = 1. - smoothstep(.01, .125 + .42 * fwidth(field), abs(field));
-    water += vec3(.39, .55, .42) * line * detail * (.3 + .7 * depth);
+    water += vec3(.39, .55, .42) * shade * line * detail * (.3 + .7 * depth);
     float sparkle = smoothstep(1.59, 1.98, wave.x - wave.y);
     vec3 sun = normalize(vec3(-16., 24., -9.));
     float shine = pow(clamp(dot(ray, sun), 0., 1.), 86.);
-    water += vec3(1., .92, .69) * (shine + sparkle * (.14 + .87 * detail));
+    water += vec3(1., .92, .69) * shade * (shine + sparkle * (.14 + .87 * detail));
     water = mix(water, vec3(1.22, .56, .083), beam * (.54 + .29 * wave.y));
     water += vec3(1., .76, .28) * beam * sparkle;
     gl_FragColor = vec4(water, 1.);
@@ -187,22 +191,33 @@ function basin(land: T.Group) {
     side: T.DoubleSide,
   });
   land.add(new T.Mesh(geo, paint));
+  return paint;
 }
 
 export function reflectingPool(scene: T.Scene, land: T.Group) {
-  basin(land);
+  const flowers = basin(land);
+  const lighting = { value: new T.Vector2() };
   const phase = { value: 0 };
   const water = new T.Mesh(
     new T.RingGeometry(3.01, 4.62, 96).rotateX(-Math.PI / 2),
     new T.ShaderMaterial({
-      uniforms: { phase },
+      uniforms: { phase, lighting },
       vertexShader: waterVertex,
       fragmentShader: waterFragment,
     }),
   );
   water.position.y = level;
   scene.add(water);
-  return (dt: number, reduce: boolean) => {
+  function advance(dt: number, reduce: boolean) {
     if (!reduce) phase.value = (phase.value + dt * 0.56) % tau;
-  };
+  }
+  function illuminate(d: number, n: number) {
+    lighting.value.set(d, n);
+    flowers.color.setRGB(
+      1 - 0.08 * d - 0.52 * n,
+      1 - 0.21 * d - 0.44 * n,
+      1 - 0.35 * d - 0.22 * n,
+    );
+  }
+  return Object.assign(advance, { illuminate });
 }

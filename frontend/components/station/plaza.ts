@@ -1,3 +1,7 @@
+import { Viewfinder } from "./viewfinder";
+import { Daylight, type Period } from "./daylight";
+import { plazaLighting } from "./gloaming";
+import { lanterns } from "./lanterns";
 import { beacon } from "./beacon";
 import { entranceYaw, type Destination } from "./atlas";
 import { thresholds } from "./threshold";
@@ -28,7 +32,12 @@ import {
 } from "./parts";
 import { zones } from "./zones";
 
-export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
+export function plaza(
+  scene: T.Scene,
+  camera: T.PerspectiveCamera,
+  pose: Pose,
+  initialLight: Period,
+) {
   const ivory = metal(0xd7c9b3, 0.12),
     orange = metal(0xf45b18),
     ink = metal(0x253244),
@@ -48,7 +57,9 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
   source.position.set(0, 3.2, 0);
   scene.add(source);
   const land = group(scene);
-  addSky(scene);
+  const sky = addSky(scene);
+  const ambient = new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.94);
+  scene.add(ambient);
   // Satellite gardens float beyond the balustrade, under the horizon.
   radial(land, 9, (g, i) => {
     const island = group(g, 0, 1 + Math.sin(i * 53) * 2.7, 49 + (i % 3) * 9);
@@ -73,9 +84,15 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
       box(tower, orange, 0, height - 0.73, -1.1, 0.26, 0.69, 0.04);
     }
   });
-  deck(land);
-  thresholds(scene);
-  const { tree, crown } = garden(land, ivory, copper, ink, orange);
+  const floor = deck(land);
+  const inlay = thresholds(scene);
+  const { tree, crown, foliage, lampGlass } = garden(
+    land,
+    ivory,
+    copper,
+    ink,
+    orange,
+  );
   const brass = metal(0xe8a55c, 0.68, 0.28);
   const white = lit(0xfff4bf);
   const cyan = lit(0x73f5ff);
@@ -361,14 +378,37 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
   bake(land, "compact");
 
   const walker = new Walker(pose);
-  const dashTrail = dashEffects(scene);
-  const showPath = guide(scene);
-  const showBeacon = beacon(scene);
-  const update = visitor(scene, sun.position);
+  const subject = group(scene),
+    directions = group(scene);
+  const dashTrail = dashEffects(subject);
+  const showPath = guide(directions);
+  const showBeacon = beacon(directions);
+  const update = visitor(subject, sun.position);
+  const glow = lanterns(scene);
+  const daylight = new Daylight(
+    initialLight,
+    plazaLighting({
+      scene,
+      ambient,
+      sun,
+      fill,
+      source,
+      floor,
+      pane,
+      glass,
+      inlay,
+      foliage,
+      lamp: lampGlass,
+      sky,
+      lanterns: glow,
+      traveller: update.illuminate,
+      water: pool.illuminate,
+    }),
+  );
   const target = new T.Vector3();
   const offset = new T.Vector3();
   const marker = part(
-    scene,
+    directions,
     new T.RingGeometry(0.19, 0.245, 24),
     lit(0xff6516),
     0,
@@ -406,6 +446,7 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
   }
   function moving() {
     return !!(
+      daylight.moving ||
       lens.moving ||
       walker.airborne ||
       walker.compression > 0 ||
@@ -425,7 +466,9 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
     walker.pose.yaw += (desiredYaw - walker.pose.yaw) * aim;
     pitch += (desiredPitch - pitch) * aim;
     walker.step(dt);
+    daylight.advance(dt, reduce);
     transit(dt, reduce);
+    glow.advance(dt, reduce);
     petals(dt, reduce);
     pool(dt, reduce);
     gates.update(walker.active, dt, reduce);
@@ -474,15 +517,36 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
     );
     camera.position.copy(target).add(offset);
     camera.lookAt(target);
-    bloom.rotation.y = Math.atan2(camera.position.x, camera.position.z);
+    faceLight(camera);
+    if (!reduce) rotor.rotation.y += dt * 0.36;
+    camera.updateMatrixWorld();
+    return walker.active;
+  }
+  function faceLight(view: T.PerspectiveCamera) {
+    bloom.rotation.y = Math.atan2(view.position.x, view.position.z);
     bloom.position.set(
       Math.sin(bloom.rotation.y) * 1.08,
       3.47,
       Math.cos(bloom.rotation.y) * 1.08,
     );
-    if (!reduce) rotor.rotation.y += dt * 0.36;
-    camera.updateMatrixWorld();
-    return walker.active;
+  }
+  function compose(view: Viewfinder | null) {
+    subject.visible = view?.subject ?? true;
+    directions.visible = !view;
+    if (view) {
+      const lens = view.place(camera.aspect);
+      faceLight(lens);
+      return lens;
+    }
+    return camera;
+  }
+  function frame() {
+    return new Viewfinder(
+      camera,
+      target,
+      (camera.aspect < 1 ? 7.55 : 6.95) / lens.value,
+      pitch,
+    );
   }
   function arrive(pose: Pose) {
     guideCamera.release();
@@ -499,6 +563,9 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
   }
   return {
     walker,
+    daylight,
+    compose,
+    frame,
     lens,
     rotate,
     steer,

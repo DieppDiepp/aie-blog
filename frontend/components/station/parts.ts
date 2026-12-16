@@ -160,6 +160,7 @@ export function disposeScene(scene: T.Scene) {
   });
   mats.forEach((mat) => {
     if ("map" in mat && mat.map instanceof T.Texture) mat.map.dispose();
+    if (mat instanceof T.MeshStandardMaterial) mat.emissiveMap?.dispose();
     mat.dispose();
   });
 }

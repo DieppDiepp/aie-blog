@@ -213,6 +213,12 @@ Trong frontend, `npm run test:walk` kiểm tra lọc chỉ mục và tìm bài k
 
 Thư viện và bộ lọc Đã lưu chỉ liệt kê bài cộng tác trong 100 bài công khai cập nhật gần nhất. Bài cũ hơn vẫn đọc được qua đường dẫn trực tiếp nếu còn công khai. Sau khi duyệt hoặc gỡ bài, tải lại trang để làm mới chỉ mục.
 
+### Kiểm thử ánh sáng và máy ảnh
+
+Chạy `npm run test:walk` và `npm run test:browser` trong frontend. Các phép thử ở `tests/daylight.cjs` kiểm tra chuyển màu ở tần số khác nhau, bộ nhớ bị chặn, giải phóng texture và giới hạn camera quanh các cửa. `tests/sundial-check.cjs` theo dõi các lần tải texture và trọng số trên WebGL thật, kiểm tra chuyển sáng khi đang khóa chuột và dùng cảm ứng. `tests/camera-check.cjs` kiểm tra khung ngắm ngừng vẽ, khôi phục chuột, mất tiêu điểm, vùng chạm khi đổi hướng màn hình, kích thước PNG và giải phóng URL tạm.
+
+Để thử tay, mở /#walk, chọn T hai lần rồi bấm P. Chụm, xoay, thử ẩn nhân vật và bật lưới. Nhấn F để xem trước rồi lưu PNG. Ảnh phải có cảnh 3D, không lẫn nút điều khiển hay đường dẫn trên sàn. Nhấn P để tiếp tục hành trình. Chọn `STATION_SCREENSHOTS=1` khi chạy bộ thử trình duyệt cục bộ để giữ ảnh đối chiếu cho cả ba điều kiện sáng.
+
 ### Kiểm thử trình đọc
 
 Lệnh `npm run test:browser` cũng chạy `frontend/tests/reader-check.cjs`. Kiểm thử dùng Chrome với bộ nhớ cục bộ riêng, chặn mạng ngoài loopback khi đọc và kiểm tra tiêu đề, số mục, neo liên kết trên năm bài. Luồng tương tác kiểm tra lưu, lọc và bỏ lưu, dữ liệu hỏng, quyền lưu bị chặn, nhảy đến đề mục và bố cục ở chiều rộng 1280, 390 và 320 px. Ảnh nội dung trên CDN cần kiểm tra riêng nếu thay URL trong MDX.

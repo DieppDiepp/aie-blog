@@ -10,6 +10,7 @@ export function garden(
   orange: T.Material,
 ) {
   const rand = scatter(523);
+  const lampGlass = metal(0xffe9bc, 0.08, 0.54);
   const bark = metal(0x674331, 0.02, 0.86);
   const foliage = [
     ["#103634", "#226041", "#438439", "#78a83e", "#bed45b"],
@@ -119,7 +120,7 @@ export function garden(
     const lamp = group(arm, 2.82, 0, 21);
     drum(lamp, ink, 0, 1.39, 0, 0.056, 2.92, 6);
     drum(lamp, copper, 0, 2.94, 0, 0.19, 0.13, 8);
-    drum(lamp, ivory, 0, 3.21, 0, 0.14, 0.44, 8);
+    drum(lamp, lampGlass, 0, 3.21, 0, 0.14, 0.44, 8);
     drum(lamp, ink, 0, 3.45, 0, 0.19, 0.07, 8);
     if (i % 3 === 0) {
       box(lamp, copper, 0.46, 2.84, 0, 1, 0.07, 0.09);
@@ -139,5 +140,5 @@ export function garden(
   });
   for (const y of [0.42, 1.08]) ring(land, copper, 23.86, y, 0.05);
   radial(land, 72, (p) => box(p, ink, 0, 0.48, 23.87, 0.09, 1.16, 0.09));
-  return { tree, crown };
+  return { tree, crown, foliage, lampGlass };
 }

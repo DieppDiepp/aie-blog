@@ -79,7 +79,7 @@ function inlay(c: CanvasRenderingContext2D, site: Site) {
   c.stroke(new Path2D(symbols[site]));
 }
 
-export function thresholds(scene: THREE.Scene): void {
+export function thresholds(scene: THREE.Scene) {
   const canvas = document.createElement("canvas");
   canvas.width = tile * zones.length;
   canvas.height = tile;
@@ -132,4 +132,5 @@ export function thresholds(scene: THREE.Scene): void {
     polygonOffsetUnits: -1,
   });
   scene.add(new THREE.Mesh(geometry, material));
+  return material;
 }

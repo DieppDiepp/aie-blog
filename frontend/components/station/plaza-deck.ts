@@ -157,4 +157,5 @@ export function deck(parent: T.Group) {
     -0.078,
     0,
   ).rotation.x = -Math.PI / 2;
+  return material;
 }

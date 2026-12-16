@@ -3,7 +3,7 @@ import type { Walker } from "./movement";
 
 // Draw a single set of inlaid chevrons for the remaining route. Place them
 // from the destination back so they stay fixed on the floor as we advance.
-export function guide(scene: T.Scene) {
+export function guide(scene: T.Object3D) {
   const geometry = new T.BufferGeometry();
   const positions: number[] = [],
     colors: number[] = [];

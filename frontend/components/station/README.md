@@ -38,6 +38,14 @@ Sau khi sửa điều khiển, chạy npm run test:walk và npm run test:browser
 
 - Khi camera bị ép vào tường, boomHeight nâng camera theo khoảng trống còn lại. Vành cây nghiêng ra ngoài để tán lá không che nhân vật khi nhìn từ trên xuống. Màu của nhân vật và robot dùng ba thành phần 16 bit chuẩn hóa. Mũi tên chỉ cập nhật vùng ma trận được dùng trong khung hình hiện tại.
 
+## Ánh sáng và máy ảnh
+
+- Trong /#walk, T hoặc nút mặt trời chuyển giữa Ban ngày, Hoàng hôn và Đêm sao. Lựa chọn lưu ở aie.plaza.light.v1 trong localStorage. Hoạt động cả khi trình duyệt chặn lưu trữ. Nút đổi ánh sáng trong máy ảnh dùng cùng tùy chọn.
+- Daylight nhận thời gian từ vòng vẽ của World. Nếu đổi nhiều lần liên tiếp, lần tiếp theo bắt đầu từ màu đang hiển thị. Chế độ giảm chuyển động áp dụng ánh sáng ngay. Ba dải trời dùng chung một texture, chỉ thay trọng số khi chuyển cảnh. Bản đồ sáng dưới sàn dùng lại UV nền. Đèn và đom đóm dùng một lệnh vẽ instanced, ẩn cả cụm ban ngày. Mặt nước và nhân vật nhận cùng pha sáng.
+- P hoặc biểu tượng máy ảnh dừng tại khung hình hiện tại, nhả chuột và ẩn giao diện đi bộ. Kéo hoặc bấm mũi tên để xoay, chụm hai ngón, cuộn hoặc bấm + và − để phóng. Nút mắt ẩn nhân vật cùng bạn đồng hành. Bật lưới để căn khung. Chạm cảnh hoặc nhấn H để ẩn và hiện các nút.
+- Bấm F hoặc nút chụp để xem trước. Lưu ảnh PNG tạo tệp trên máy. Esc trở lại khung ngắm từ màn hình xem trước. P thoát máy ảnh. Nếu trước đó đang khóa chuột và cửa sổ không mất tiêu điểm, chế độ xoay camera được khôi phục.
+- Viewfinder dùng camera riêng trong cùng WebGL context, áp dụng giới hạn tường và mép sàn của boom.ts. Không thay đổi vị trí, hướng đi, lộ trình hoặc mức thu phóng khi đi bộ. Vòng vẽ dừng khi ảnh đứng yên, chỉ chạy lại khi điều chỉnh máy, thay đổi ánh sáng, đổi kích thước hoặc chụp. Độ phân giải giới hạn ở 2,2 triệu pixel, không cần preserveDrawingBuffer. Lấy PNG trực tiếp sau khi render, thu hồi URL blob khi bỏ ảnh hoặc đóng máy ảnh. Không dùng webcam, không tải ảnh lên máy chủ.
+
 ## Quảng trường nổi
 
 - Cảnh tĩnh sau khi ghép có tùy chọn compact. UV của vật liệu có texture và thuộc tính shader riêng luôn được giữ. Với các lô cố định đã chọn, bỏ UV không dùng, nén pháp tuyến chiếu sáng về số nguyên 16 bit chuẩn hóa. Chỉ bật sau khi chốt toàn bộ texture và phép biến đổi hình học.

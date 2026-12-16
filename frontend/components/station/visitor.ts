@@ -18,7 +18,7 @@ const gait = [
   [1, 0.37, 0.012, -0.16],
 ];
 
-export function visitor(scene: T.Scene, sun: T.Vector3) {
+export function visitor(scene: T.Object3D, sun: T.Vector3) {
   const rig = explorer(scene);
   const { body, torso, head, bag, limbs, bot } = rig;
   const shadow = visitorShadow(scene, rig, sun);
@@ -27,7 +27,7 @@ export function visitor(scene: T.Scene, sun: T.Vector3) {
     dash = 0,
     bank = 0,
     previousHeading: number | undefined;
-  return (walker: Walker, now: number, dt: number, reduce: boolean) => {
+  function advance(walker: Walker, now: number, dt: number, reduce: boolean) {
     const { x, z, heading, yaw } = walker.pose;
     const ease = (rate: number) => 1 - Math.exp(-rate * dt);
     const difference = heading - (previousHeading ?? heading);
@@ -153,5 +153,15 @@ export function visitor(scene: T.Scene, sun: T.Vector3) {
       -0.23 * lean - 0.124 * dash,
     );
     shadow();
-  };
+  }
+  // Slightly warmer bounce on the visitor keeps dark fabrics readable
+  // against the cool deck without adding lights to every plaza material.
+  function illuminate(d: number, n: number) {
+    rig.fabric.color.setRGB(
+      1 + 0.08 * d + 0.51 * n,
+      1 + 0.08 * d + 0.31 * n,
+      1 + 0.12 * d + 0.14 * n,
+    );
+  }
+  return Object.assign(advance, { illuminate });
 }

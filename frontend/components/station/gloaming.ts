@@ -1,0 +1,145 @@
+import * as T from "three";
+import { entranceYaw } from "./atlas";
+import { zones } from "./zones";
+import { surface } from "./plaza-deck";
+
+// One small light map in the deck's existing UV space. Walkway lighting
+// does not introduce point lights or duplicate the ground geometry.
+export function nightDeck() {
+  return surface(512, (c) => {
+    c.translate(256, 256);
+    c.scale(512 / 48, 512 / 48);
+    c.fillStyle = "#000";
+    c.fillRect(-24, -24, 48, 48);
+    c.globalCompositeOperation = "lighter";
+    function pool(x: number, z: number, rx: number, rz: number, color: string) {
+      c.save();
+      c.translate(x, z);
+      c.scale(rx, rz);
+      const gradient = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+      gradient.addColorStop(0, color + "d6");
+      gradient.addColorStop(0.3, color + "97");
+      gradient.addColorStop(0.68, color + "41");
+      gradient.addColorStop(1, color + "00");
+      c.fillStyle = gradient;
+      c.fillRect(-1, -1, 2, 2);
+      c.restore();
+    }
+    function arc(r: number, width: number, color: string) {
+      c.strokeStyle = color;
+      c.lineWidth = width;
+      c.beginPath();
+      c.arc(0, 0, r, 0, 2 * Math.PI);
+      c.stroke();
+    }
+    for (let i = 0; i < 24; i++) {
+      c.save();
+      c.rotate((-i * Math.PI) / 12);
+      pool(2.82, 20.56, 3.15, 4.5, "#ffac50");
+      pool(2.82, 20.3, 0.44, 2.25, "#ffd57c");
+      c.restore();
+    }
+    for (const zone of zones) {
+      c.save();
+      c.translate(zone.x, zone.z);
+      const warm = zone.id !== "sky" && zone.id !== "lab";
+      const color = warm ? "#ff943b" : "#53dcff";
+      c.rotate(-entranceYaw(zone));
+      const r = zone.radius;
+      for (let j = 0; j < 18; j++) {
+        const t = (j * Math.PI) / 9;
+        pool(
+          Math.sin(t) * (r - 0.18),
+          Math.cos(t) * (r - 0.18),
+          2.3,
+          2.3,
+          warm ? "#693611" : "#125568",
+        );
+      }
+      if (zone.id !== "core") {
+        pool(0, r, 1.75, 4.8, color);
+        pool(0, r, 0.82, 3.1, warm ? "#ffdb93" : "#83e6fc");
+      } else {
+        for (let i = 0; i < 12; i++) {
+          c.rotate(Math.PI / 6);
+          pool(0, r, 0.39, 2.54, "#ff9c32");
+        }
+      }
+      arc(r, 0.18, color);
+      c.restore();
+    }
+    for (const r of [9.45, 18.6]) {
+      arc(r, 0.38, "#733206");
+      c.setLineDash([0.7, 0.19]);
+      arc(r, 0.125, "#ffb542");
+      c.setLineDash([]);
+    }
+  });
+}
+
+// Keep references to the existing materials, including the leaf cutouts,
+// so a change of light never needs another pass or a scene traversal.
+export function plazaLighting(s: {
+  scene: T.Scene;
+  sun: T.DirectionalLight;
+  fill: T.DirectionalLight;
+  source: T.PointLight;
+  ambient: T.HemisphereLight;
+  floor: T.MeshStandardMaterial;
+  lamp: T.MeshStandardMaterial;
+  foliage: T.MeshBasicMaterial[];
+  pane: T.MeshStandardMaterial;
+  glass: T.MeshStandardMaterial;
+  inlay: T.MeshBasicMaterial;
+  sky: (d: number, n: number) => void;
+  lanterns: (d: number, n: number) => void;
+  water: (d: number, n: number) => void;
+  traveller: (d: number, n: number) => void;
+}) {
+  const { sun, fill, ambient, source, scene } = s;
+  const fog = scene.fog as T.FogExp2;
+  const palettes: Array<(day: number, dusk: number, night: number) => void> =
+    [];
+  function tint(target: T.Color, sunset: number, stars: number) {
+    const a = target.clone(),
+      b = new T.Color(sunset),
+      c = new T.Color(stars);
+    palettes.push((day, dusk, night) => {
+      target.setRGB(
+        a.r * day + b.r * dusk + c.r * night,
+        a.g * day + b.g * dusk + c.g * night,
+        a.b * day + b.b * dusk + c.b * night,
+      );
+    });
+  }
+  tint(fog.color, 0xffb783, 0x283569);
+  tint(sun.color, 0xffa654, 0x94cfff);
+  tint(fill.color, 0xffc4b2, 0xa4cfff);
+  tint(ambient.color, 0xffd8d2, 0xa2adff);
+  tint(ambient.groundColor, 0xa05855, 0x5f5c96);
+  tint(s.inlay.color, 0xffcca6, 0xcba582);
+  tint(s.floor.color, 0xffddc8, 0x879fce);
+  tint(s.pane.color, 0xfebc93, 0x457cbd);
+  tint(s.glass.emissive, 0x6f391d, 0x124573);
+  tint(s.lamp.emissive, 0xffa445, 0xffbf72);
+  for (const leaf of s.foliage) tint(leaf.color, 0xffb479, 0x637bb0);
+  s.floor.emissiveMap = nightDeck();
+  s.floor.emissive.setRGB(1, 1, 1);
+  return (d: number, n: number) => {
+    const day = 1 - d - n;
+    for (const apply of palettes) apply(day, d, n);
+    sun.intensity = day * 1.69 + d * 2.18 + n * 0.76;
+    fill.intensity = day * 0.65 + d * 0.48 + n * 0.71;
+    ambient.intensity = day * 0.94 + d * 0.76 + n * 0.52;
+    source.intensity = day * 18 + d * 24 + n * 32;
+    scene.environmentIntensity = day * 0.52 + d * 0.27 + n * 0.085;
+    fog.density = day * 0.009 + d * 0.016 + n * 0.017;
+    s.floor.emissiveIntensity = d * 0.26 + n * 0.81;
+    s.lamp.emissiveIntensity = d * 1.6 + n * 2.15;
+    s.pane.opacity = 0.32 * day + 0.38 * d + 0.26 * n;
+    s.sky(d, n);
+    s.lanterns(d, n);
+    s.water(d, n);
+    s.traveller(d, n);
+  };
+}

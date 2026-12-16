@@ -6,6 +6,13 @@ import dynamic from "next/dynamic";
 import { rooms, destinations, type Room, type Entry } from "./zones";
 import { StationSound } from "./sound";
 import "./station.css";
+import SunDial, { CameraButton } from "./SunDial";
+import {
+  cyclePeriod,
+  recallPeriod,
+  rememberPeriod,
+  type Period,
+} from "./daylight";
 import RackList from "./RackList";
 import { usePublicShelf } from "./PublicShelf";
 import Overview from "./Overview";
@@ -58,6 +65,16 @@ export default function Station({
     [originals, items],
   );
   const [sound] = useState(() => new StationSound());
+  const cameraKey = useRef<() => void>(() => {});
+  const [period, setPeriod] = useState<Period>("day");
+  useEffect(() => setPeriod(recallPeriod()), []);
+  function cycleLight() {
+    const next = cyclePeriod(period);
+    setPeriod(next);
+    rememberPeriod(next);
+    sound.unlock();
+    sound.play("pick");
+  }
   const [muted, setMuted] = useState(false);
   const toggleSound = useCallback(() => {
     sound.muted = !sound.muted;
@@ -317,6 +334,9 @@ export default function Station({
           <Link href="/studio">Viết bài</Link>
         </nav>
         <div className="st-tools">
+          {view === "walk" && !failed && (
+            <CameraButton open={() => cameraKey.current()} />
+          )}
           {view !== "walk" && !failed && (
             <button
               className="ov-chart"
@@ -331,6 +351,9 @@ export default function Station({
               <span>Bản đồ</span>
               <kbd>M</kbd>
             </button>
+          )}
+          {view === "walk" && !failed && (
+            <SunDial period={period} change={cycleLight} />
           )}
           {world && !failed && (
             <button
@@ -376,6 +399,9 @@ export default function Station({
         <World
           key={view}
           mode={view}
+          period={period}
+          cameraKey={cameraKey}
+          cycleLight={cycleLight}
           sound={sound}
           articles={articles}
           initial={selected}

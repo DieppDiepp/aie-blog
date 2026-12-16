@@ -1,0 +1,145 @@
+import * as T from "three";
+import { entranceYaw } from "./atlas";
+import { zones } from "./zones";
+
+// One camera-facing quad per fixture. Offset the halo to the front of its
+// glass, not the centre inside the opaque housing. Keep normal depth testing
+// so the engine, visitors and closed doors still block the light.
+const vertexShader = /* glsl */ `
+  uniform float drift;
+  attribute vec4 fixture;
+  attribute vec4 radiance;
+  varying vec2 local;
+  varying vec3 tint;
+  void main() {
+    vec3 center = fixture.xyz;
+    float flicker = 1.;
+    if (radiance.w < 0.) {
+      float t = drift + 7. * center.x + center.y;
+      center += vec3(.32*sin(t),.26*cos(2.*t),.36*cos(t));
+      flicker = .64 + .36*sin(t*3.);
+    }
+    vec4 eye = modelViewMatrix * vec4(center, 1.);
+    float depth = -eye.z;
+    float gain = smoothstep(.42, 1.55, depth);
+    // A camera crossing the perimeter must never see a screen-sized flare.
+    if (depth <= .42) {
+      gl_Position = vec4(2., 2., 2., 1.);
+      return;
+    }
+    eye.xyz *= 1. - max(0.,radiance.w) / depth;
+    eye.xy += position.xy * min(fixture.w, depth * .32);
+    local = position.xy;
+    tint = radiance.rgb * gain * flicker;
+    gl_Position = projectionMatrix * eye;
+  }
+`;
+const fragmentShader = /* glsl */ `
+  uniform float power;
+  varying vec2 local;
+  varying vec3 tint;
+  void main() {
+    vec2 d = local * local;
+    float r = d.x + d.y;
+    float feather = max(0., 1. - r);
+    float haze = .23 * exp2(-4.2 * r) + .53 * exp2(-37. * r);
+    float glint = .24 * exp2(-9. * d.x - 490. * d.y);
+    // Display-referred tint for additive blending into the plaza canvas.
+    gl_FragColor = vec4(tint, power * (haze + glint) * feather);
+  }
+`;
+
+export function lanterns(scene: T.Scene) {
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const tau = Math.PI * 2;
+
+  for (let i = 0; i < 24; i++) {
+    const a = (i * tau) / 24;
+    const s = Math.sin(a),
+      c = Math.cos(a);
+    // Garden posts are offset along the tangent of each planted bed.
+    positions.push(21 * s + 2.82 * c, 3.21, 21 * c - 2.82 * s, 1.28);
+    colors.push(1, 0.58, 0.21, 0.21);
+    if (i % 3) {
+      // Only the lit white rail inserts on the central engine.
+      positions.push(4.89 * s, 0.51, 4.89 * c, 0.53);
+      colors.push(0.64, 0.41, 0.21, 0.055);
+    }
+  }
+
+  for (const zone of zones) {
+    if (zone.id === "sky" || zone.id === "core") continue;
+    const yaw = entranceYaw(zone);
+    // Seven narrow sconces. The eighth position is the entrance.
+    for (let i = 1; i < 8; i++) {
+      const a = yaw + (i * tau) / 8;
+      positions.push(
+        zone.x + 3.28 * Math.sin(a),
+        2.72,
+        zone.z + 3.28 * Math.cos(a),
+        0.8,
+      );
+      if (zone.id === "lab") colors.push(0.26, 0.71, 0.68, 0.115);
+      else colors.push(0.86, 0.55, 0.23, 0.115);
+    }
+  }
+
+  // A low scattering of fireflies above the pool and along the garden.
+  // The negative setback flags these instances as freely drifting.
+  for (let i = 0; i < 60; i++) {
+    const a = i * 2.39996;
+    const pool = i % 3 === 0;
+    const radius = pool ? 4.06 : 19.1 + Math.cos(i * 7.1) * 0.91;
+    const height = (pool ? 1.5 : 0.91) + 0.88 * (1 + Math.sin(i * 2.17));
+    positions.push(
+      radius * Math.sin(a),
+      height,
+      radius * Math.cos(a),
+      0.13 + 0.041 * Math.sin(6.98 * i),
+    );
+    colors.push(1.64, 1.18, 0.38, -1);
+  }
+  const drift = { value: 0 };
+  const geo = new T.InstancedBufferGeometry();
+  geo.setAttribute(
+    "position",
+    new T.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3),
+  );
+  geo.setIndex([0, 1, 2, 0, 2, 3]);
+  geo.setAttribute(
+    "fixture",
+    new T.InstancedBufferAttribute(new Float32Array(positions), 4),
+  );
+  geo.setAttribute(
+    "radiance",
+    new T.InstancedBufferAttribute(new Float32Array(colors), 4),
+  );
+  geo.instanceCount = positions.length / 4;
+  // The base quad alone cannot describe the bounds of billboard instances.
+  geo.boundingSphere = new T.Sphere(new T.Vector3(), 24);
+  const power = { value: 0 };
+  const mesh = new T.Mesh(
+    geo,
+    new T.ShaderMaterial({
+      uniforms: { power, drift },
+      vertexShader,
+      fragmentShader,
+      blending: T.AdditiveBlending,
+      transparent: true,
+      depthWrite: false,
+    }),
+  );
+  mesh.visible = false;
+  scene.add(mesh);
+  function illuminate(dusk: number, night: number) {
+    power.value = 0.42 * dusk + night;
+    mesh.visible = power.value > 0;
+  }
+  return Object.assign(illuminate, {
+    advance(dt: number, reduce: boolean) {
+      if (mesh.visible && !reduce)
+        drift.value = (drift.value + dt * 0.68) % tau;
+    },
+  });
+}

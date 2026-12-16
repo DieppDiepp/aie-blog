@@ -16,6 +16,7 @@ export function bindInput(
     onFailure: () => void;
     visit: () => void;
     atlas: () => void;
+    photo: () => void;
     dash: () => void;
     jump: () => void;
     cycle: () => void;
@@ -43,7 +44,9 @@ export function bindInput(
       e.ctrlKey ||
       e.metaKey ||
       e.altKey ||
-      document.querySelector(".st-overlay,.st-atlas,.st-atlas-pending")
+      document.querySelector(
+        ".st-overlay,.st-photo,.st-atlas,.st-atlas-pending",
+      )
     )
       return;
     const key = control(e);
@@ -73,6 +76,10 @@ export function bindInput(
       if (key === "+" || key === "=" || key === "-") {
         e.preventDefault();
         actions.zoom(key === "-" ? 1 / 1.15 : 1.15);
+      }
+      if (key === "p") {
+        e.preventDefault();
+        actions.photo();
       }
       if (key === "f") actions.visit();
       if (key === "m") {
@@ -124,7 +131,9 @@ export function bindInput(
       look?.pointing ||
       e.ctrlKey ||
       !e.deltaY ||
-      document.querySelector(".st-overlay,.st-atlas,.st-atlas-pending")
+      document.querySelector(
+        ".st-overlay,.st-photo,.st-atlas,.st-atlas-pending",
+      )
     )
       return;
     e.preventDefault();

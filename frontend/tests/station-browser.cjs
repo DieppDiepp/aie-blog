@@ -103,6 +103,18 @@ test("station interactions in Chrome", { timeout: 225000 }, async (t) => {
   await t.test("Space, landing and touch actions while steering", async (t) => {
     await require("./jump-check.cjs")(t, browser, base);
   });
+  await t.test(
+    "sun dial, scene continuity, touch and reduced motion",
+    async (t) => {
+      await require("./sundial-check.cjs")(t, browser, base);
+    },
+  );
+  await t.test(
+    "photo mode, PNG export, freeze and control restoration",
+    async (t) => {
+      await require("./camera-check.cjs")(t, browser, base);
+    },
+  );
   const published = process.env.STATION_PUBLIC_POST_ID;
   await t.test(
     "author directory, search and separate Studio and editorial profiles",

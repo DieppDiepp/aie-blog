@@ -3,7 +3,7 @@ import type { Walker } from "./movement";
 
 // The same amber diamond as on the chart. Draw the entire light column
 // on a single plane. The depth test keeps it behind buildings on bends.
-export function beacon(scene: T.Scene) {
+export function beacon(scene: T.Object3D) {
   const canvas = document.createElement("canvas");
   canvas.width = 128;
   canvas.height = 384;

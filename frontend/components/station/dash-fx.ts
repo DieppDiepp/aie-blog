@@ -12,7 +12,7 @@ const lanes = [
 const capacity = 64;
 const lifetime = lanes[0][3];
 
-export function dashEffects(scene: T.Scene) {
+export function dashEffects(scene: T.Object3D) {
   const levels = lanes.length * 2;
   const vertices = capacity * levels * 2;
   const positions = new T.BufferAttribute(new Float32Array(vertices * 3), 3);

@@ -21,7 +21,7 @@ const shell = 0xfff1da,
   rust = 0xa8340a,
   gold = 0xffb140;
 
-export function explorer(scene: T.Scene) {
+export function explorer(scene: T.Object3D) {
   // Keep the colour breaks across seams without adding a draw call per trim.
   const fabric = new T.MeshStandardMaterial({
     vertexColors: true,
@@ -477,5 +477,5 @@ export function explorer(scene: T.Scene) {
     -0.237,
     0,
   ).rotation.x = Math.PI;
-  return { body, torso, head, bag, limbs, bot };
+  return { body, torso, head, bag, limbs, bot, fabric };
 }

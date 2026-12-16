@@ -4,7 +4,7 @@ import type { explorer } from "./visitorModel";
 // A single ground patch avoids re-rendering the whole plaza into a shadow map.
 // Project the actual animated joints along the same ray as the afternoon sun.
 export function visitorShadow(
-  scene: T.Scene,
+  scene: T.Object3D,
   rig: ReturnType<typeof explorer>,
   sun: T.Vector3,
 ) {

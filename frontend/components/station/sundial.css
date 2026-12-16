@@ -1,0 +1,87 @@
+.st-sundial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 9px 0 8px;
+  border-radius: 20px;
+  background: #112434aa;
+  border: 1px solid #ffecc377;
+  color: #fff4df;
+  font-weight: 640;
+  font-size: 13px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.st-sundial svg {
+  color: #ffd584;
+}
+.st-sundial[data-period="dusk"] svg {
+  color: #ff9751;
+}
+.st-sundial[data-period="night"] svg {
+  color: #aee4ff;
+}
+.st-sundial span {
+  min-width: 66px;
+}
+.st-sundial kbd {
+  border: 1px solid #ffffff80;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font: 600 11px var(--mono);
+}
+.st-sundial:is(:hover, :focus-visible) {
+  background: #112434ed;
+  border-color: #ffd584;
+}
+@media (max-width: 1130px), (pointer: coarse) {
+  .st-sundial {
+    width: 36px;
+    padding: 0;
+  }
+  .st-sundial kbd,
+  .st-sundial span {
+    display: none;
+  }
+}
+
+.st-camera {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  background: #101d296e;
+  border: 1px solid #ffffff69;
+  border-radius: 50%;
+}
+.st-camera:is(:hover, :focus-visible) {
+  color: #ffcf7a;
+  border-color: currentColor;
+}
+@media (max-width: 468px) {
+  .station:has(.st-world) .st-top:has(.st-camera) .st-menu {
+    font-size: 0;
+    gap: 0;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+  }
+  .station:has(.st-world) .st-top:has(.st-camera) .st-logo {
+    font-size: clamp(12px, 3.8vw, 15px);
+    gap: 7px;
+  }
+  .station:has(.st-camera) .st-tools {
+    gap: 5px;
+  }
+}
+@media (max-width: 350px) {
+  .station:has(.st-world) .st-top:has(.st-camera) .st-logo {
+    font-size: 11px;
+    gap: 5px;
+  }
+  .station:has(.st-camera) .st-tools {
+    gap: 3px;
+  }
+}
