@@ -1,3 +1,7 @@
+import { addSky } from "./plaza-sky";
+import { dashEffects } from "./dash-fx";
+import { guide } from "./wayfinding";
+import { boomLimit, routeYaw } from "./boom";
 import { deck, surface } from "./plaza-deck";
 import { garden } from "./plaza-garden";
 import { spawn, Walker, type Pose } from "./movement";
@@ -36,32 +40,7 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
   source.position.set(0, 3.2, 0);
   scene.add(source);
   const land = group(scene);
-  const sky = new T.ShaderMaterial({
-    side: T.BackSide,
-    vertexShader:
-      "varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-    fragmentShader: `varying vec3 dir;
-    void main(){
-     vec3 d=normalize(dir);
-     vec3 col=mix(vec3(.84,.91,.94),vec3(.045,.36,.78),smoothstep(-.18,.085,d.y));
-     col+=vec3(.9,.64,.32)*pow(max(0.,dot(d,normalize(vec3(-.8,.24,-1.)))),30.);
-     gl_FragColor=vec4(col,1.);
-     #include <colorspace_fragment>
-    }`,
-  });
-  part(scene, new T.SphereGeometry(145, 32, 20), sky, 0, 0, 0);
-  const cloud = metal(0xe4eee9, 0, 1);
-  radial(land, 55, (g, i) => {
-    part(
-      g,
-      new T.IcosahedronGeometry(1, 1),
-      cloud,
-      0,
-      -12 + Math.sin(i * 11) * 3,
-      43 + (i % 6) * 5,
-    ).scale.set(12, 6 + (i % 7), 10);
-  });
-
+  addSky(scene);
   // Satellite gardens float beyond the balustrade, under the horizon.
   radial(land, 9, (g, i) => {
     const island = group(g, 0, 1 + Math.sin(i * 53) * 2.7, 49 + (i % 3) * 9);
@@ -357,6 +336,8 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
   bake(land);
 
   const walker = new Walker(pose);
+  const dashTrail = dashEffects(scene);
+  const showPath = guide(scene);
   const update = visitor(scene);
   const target = new T.Vector3();
   const offset = new T.Vector3();
@@ -370,7 +351,8 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
   );
   marker.rotation.x = -Math.PI / 2;
   let distance = 6;
-  let pitch = 0.38,
+  const startingPitch = 0.115;
+  let pitch = startingPitch,
     desiredPitch = pitch,
     desiredYaw = pose.yaw;
   let boost = 0,
@@ -386,23 +368,33 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
     desiredYaw -= dx * 0.0035;
     desiredPitch = T.MathUtils.clamp(desiredPitch + dy * 0.0035, 0.04, 1.18);
   }
+  function moving() {
+    return !!(
+      walker.goal ||
+      walker.keys.size ||
+      walker.stick.x ||
+      walker.stick.z ||
+      walker.cooldown > 0 ||
+      walker.speed > 0.01 ||
+      Math.abs(desiredYaw - walker.pose.yaw) > 0.0001 ||
+      Math.abs(desiredPitch - pitch) > 0.0001
+    );
+  }
   function render(dt: number, now: number, reduce: boolean) {
     if (!walker.goal || walker.keys.size || walker.stick.x || walker.stick.z)
       following = false;
     if (following && walker.goal && !reduce) {
-      const dx = walker.pose.x - walker.goal.x,
-        dz = walker.pose.z - walker.goal.z;
-      if (dx * dx + dz * dz > 0.09) {
-        const turn = Math.atan2(dx, dz) - desiredYaw;
-        desiredYaw +=
-          Math.atan2(Math.sin(turn), Math.cos(turn)) *
-          (1 - Math.exp(-dt * 5.5));
-      }
+      const turn =
+        routeYaw(walker.pose, walker.waypoints, desiredYaw) - desiredYaw;
+      desiredYaw +=
+        Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 5.5));
     }
     const aim = reduce ? 1 : 1 - Math.exp(-dt * 52);
     walker.pose.yaw += (desiredYaw - walker.pose.yaw) * aim;
     pitch += (desiredPitch - pitch) * aim;
     walker.step(dt);
+    dashTrail(walker, dt, reduce);
+    showPath(walker);
     const targetBoost = !reduce && walker.dashing && walker.speed > 1 ? 1 : 0;
     boost +=
       (targetBoost - boost) * (1 - Math.exp(-dt * (targetBoost ? 22 : 10)));
@@ -414,31 +406,19 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
     update(walker, now, dt, reduce);
     const { x, z, yaw } = walker.pose;
     marker.visible = !!walker.goal;
-    if (walker.goal) marker.position.set(walker.goal.x, -0.04, walker.goal.z);
+    const endpoint = walker.waypoints.at(-1);
+    if (endpoint) marker.position.set(endpoint.x, -0.04, endpoint.z);
     target.set(x, 1.66, z);
     const ux = Math.sin(yaw),
       uz = Math.cos(yaw);
     // Intersect the camera boom with inflated collider bounds. Shorten it
     // immediately on entry, ease back out once the obstruction clears.
-    let limit = (camera.aspect < 1 ? 7.25 : 6.4) * Math.cos(pitch);
-    const dot = x * ux + z * uz;
-    limit = Math.min(
-      limit,
-      -dot + Math.sqrt(dot * dot + 20.35 ** 2 - x * x - z * z),
+    const limit = boomLimit(
+      walker.pose,
+      ux,
+      uz,
+      (camera.aspect < 1 ? 7.25 : 6.4) * Math.cos(pitch),
     );
-    for (const zone of zones) {
-      const dx = zone.x - x,
-        dz = zone.z - z;
-      const along = dx * ux + dz * uz,
-        cross = dx * uz - dz * ux;
-      const radius = zone.radius - 0.12;
-      if (along > 0 && Math.abs(cross) < radius) {
-        limit = Math.min(
-          limit,
-          along - Math.sqrt(radius * radius - cross * cross),
-        );
-      }
-    }
     distance = Math.min(
       limit,
       distance + (limit - distance) * (1 - Math.exp(-dt * 6)),
@@ -464,12 +444,12 @@ export function plaza(scene: T.Scene, camera: T.PerspectiveCamera, pose: Pose) {
     walker.stop();
     walker.pose = { ...pose };
     desiredYaw = pose.yaw;
-    pitch = desiredPitch = 0.38;
+    pitch = desiredPitch = startingPitch;
     boost = 0;
     distance = 6;
   }
   function reset() {
     arrive(spawn);
   }
-  return { walker, rotate, steer, render, reset, arrive, followRoute };
+  return { walker, rotate, steer, render, reset, arrive, followRoute, moving };
 }

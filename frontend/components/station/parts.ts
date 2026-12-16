@@ -90,6 +90,7 @@ export function disposeScene(scene: T.Scene) {
   const mats = new Set<T.Material>();
   scene.traverse((o) => {
     if (o instanceof T.Mesh) {
+      if (o instanceof T.InstancedMesh) o.dispose();
       o.geometry.dispose();
       mats.add(o.material);
     }

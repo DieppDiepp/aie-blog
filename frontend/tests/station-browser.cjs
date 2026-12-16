@@ -58,6 +58,61 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
     args: ["--enable-unsafe-swiftshader"],
   });
   t.after(() => browser.close());
+  for (const mobile of [false, true]) {
+    await t.test(
+      "route guidance, radar and cancel on " + (mobile ? "touch" : "desktop"),
+      async (t) => {
+        const { page: p, errors } = await open(
+          browser,
+          mobile
+            ? {
+                viewport: { width: 360, height: 780 },
+                hasTouch: true,
+                isMobile: true,
+                reducedMotion: "reduce",
+              }
+            : { viewport: { width: 1280, height: 800 } },
+        );
+        t.after(() => p.close());
+        const radar = await p.locator(".st-radar").boundingBox();
+        const labels = p.locator(".st-marker:visible");
+        assert.ok((await labels.count()) > 0);
+        for (const marker of await labels.all()) {
+          const box = await marker.boundingBox();
+          assert.ok(
+            box.x + box.width <= radar.x || box.y >= radar.y + radar.height,
+            "overlap with radar: " + (await marker.textContent()),
+          );
+        }
+        const pin = p.locator(".at-pin").filter({ hasText: "Đài quan sát" });
+        if (mobile) {
+          await p.locator(".st-atlas-key").tap();
+          await pin.tap();
+          await p.locator(".at-guide").tap();
+        } else {
+          await p.keyboard.press("m");
+          await pin.click();
+          await p.keyboard.press("f");
+        }
+        const tracking = p.locator(".st-guidance");
+        await p.waitForSelector(".st-compass polyline[points]", {
+          state: "attached",
+        });
+        await tracking.getByText(/\d+ m/).waitFor();
+        assert.match(await tracking.innerText(), /Đài quan sát/);
+        await screenshot(p, mobile ? "nav-touch" : "nav-route");
+        if (mobile) await tracking.tap();
+        else await p.keyboard.press("x");
+        await tracking.waitFor({ state: "detached" });
+        await p.waitForSelector(".st-compass polyline[points]", {
+          state: "detached",
+        });
+        assert.ok(p.url().endsWith("#walk"));
+        assert.deepEqual(errors, []);
+      },
+    );
+  }
+
   await t.test(
     "physics lab playback, shared scale, touch layout and WebGL fallback",
     async (t) => {

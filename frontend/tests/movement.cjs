@@ -168,3 +168,151 @@ test("holding right mouse maintains sprint after one dash, release returns to ru
   for (let i = 0; i < 25; i++) w.step(1 / 60);
   assert.ok(Math.abs(w.speed - RUN) < 0.01);
 });
+
+const { boomLimit, routeYaw } = require("./.compiled/boom.js");
+const { Cadence } = require("./.compiled/cadence.js");
+
+test("every degree of the rim has a walkable exit to every station", () => {
+  for (let i = 0; i < 360; i++) {
+    const a = (i * Math.PI) / 180;
+    const start = { ...spawn, x: 25 * Math.cos(a), z: 25 * Math.sin(a) };
+    resolve(start);
+    valid(start);
+    for (const zone of zones) {
+      const end = landing(zone);
+      const w = new Walker(start);
+      w.walkTo(end);
+      const context = i + "° to " + zone.id;
+      assert.ok(w.goal, context);
+      for (let frame = 0; frame < 210 && w.goal; frame++) w.step(1 / 30);
+      assert.equal(w.goal, null, context);
+      assert.ok(Math.hypot(w.pose.x - end.x, w.pose.z - end.z) < 0.2, context);
+      valid(w.pose);
+    }
+  }
+});
+
+test("keep running through waypoints and clear all guidance when cancelled", () => {
+  for (const hz of [30, 60, 120]) {
+    const w = new Walker(spawn);
+    w.walkTo({ x: 0, z: -10 });
+    const initial = w.remaining;
+    assert.ok(initial > 21);
+    for (let i = 0; i < 4 * hz && w.remaining > 1.6; i++) {
+      w.step(1 / hz);
+      if (i > hz / 4) assert.ok(w.speed > 5);
+    }
+    assert.ok(w.remaining > 0 && w.remaining <= 1.6);
+    w.cancelRoute();
+    assert.equal(w.remaining, 0);
+    assert.equal(w.waypoints.length, 0);
+    assert.equal(w.goal, null);
+    for (let i = 0; i < hz / 2; i++) w.step(1 / hz);
+    assert.ok(w.speed < 0.001);
+  }
+});
+
+test("camera previews the next bend and clears the core tangent without snapping", () => {
+  const p = { x: 0, z: 6 };
+  const yaw = routeYaw(
+    p,
+    [
+      { x: 0, z: 5.5 },
+      { x: 5, z: 5.5 },
+    ],
+    0,
+  );
+  assert.ok(yaw < -1 && yaw > -Math.PI / 2);
+  assert.equal(routeYaw(p, [p], 0.4), 0.4);
+  let previous = 0;
+  for (let i = 0; i <= 1500; i++) {
+    const angle = i / 1000;
+    const ux = Math.sin(angle),
+      uz = -Math.cos(angle);
+    const limit = boomLimit(p, ux, uz, 6.2);
+    const radius = zones[0].radius - 0.12;
+    const inside = radius ** 2 - (p.z * ux) ** 2;
+    if (inside > 0) assert.ok(limit <= -p.z * uz - Math.sqrt(inside) + 1e-8);
+    if (i) assert.ok(Math.abs(limit - previous) < 0.25);
+    previous = limit;
+  }
+  assert.equal(previous, 6.2);
+});
+
+test("idle rendering is capped and input wakes the next frame at native cadence", () => {
+  for (const hz of [60, 90, 120, 144]) {
+    for (const reduce of [false, true]) {
+      const cadence = new Cadence();
+      const dt = 1000 / hz;
+      assert.equal(cadence.tick(0, 0, false, reduce), 0);
+      let paints = 0;
+      for (let i = 1; i <= 2 * hz; i++) {
+        const elapsed = cadence.tick(i * dt, dt, false, reduce);
+        if (i > hz && elapsed >= 0) paints++;
+      }
+      assert.equal(paints, reduce ? 0 : 24);
+      for (let i = 2 * hz + 1; i <= 3 * hz; i++)
+        assert.equal(cadence.tick(i * dt, dt, true, reduce), dt / 1000);
+    }
+  }
+});
+
+const { Scene, Matrix4 } = require("three");
+const { dashEffects } = require("./.compiled/dash-fx.js");
+const { guide } = require("./.compiled/wayfinding.js");
+
+test("dash ribbons follow the actual run and clear on expiry, reduced motion and relocation", () => {
+  const scene = new Scene();
+  const update = dashEffects(scene);
+  const [ribbon] = scene.children;
+  const w = new Walker(spawn);
+  update(w, 0, false);
+  for (const mode of ["expiry", "reduce", "relocate", "stop"]) {
+    w.stop();
+    w.pose = { ...spawn };
+    update(w, 0, false);
+    assert.equal(ribbon.visible, false);
+    w.dash();
+    for (let i = 0; i < 6; i++) {
+      w.step(1 / 60);
+      update(w, 1 / 60, false);
+    }
+    assert.ok(ribbon.visible);
+    const { geometry } = ribbon;
+    assert.ok(geometry.drawRange.count > 0);
+    const pos = geometry.getAttribute("position");
+    for (let i = 0; i < geometry.drawRange.count; i++) {
+      const z = pos.getZ(geometry.index.getX(i));
+      assert.ok(z >= w.pose.z - 0.001 && z <= spawn.z + 0.001);
+    }
+    if (mode === "relocate") w.pose = { ...spawn };
+    if (mode === "stop") w.stop();
+    for (let i = 0; i < (mode === "expiry" ? 22 : 1); i++) {
+      w.step(1 / 60);
+      update(w, 1 / 60, mode === "reduce");
+    }
+    assert.equal(ribbon.visible, false, mode);
+  }
+});
+
+test("a single set of ground arrows stays anchored at the destination", () => {
+  const scene = new Scene();
+  const update = guide(scene);
+  const [marks] = scene.children;
+  const w = new Walker(spawn);
+  w.walkTo({ x: 0, z: -10 });
+  update(w);
+  const before = new Matrix4(),
+    after = new Matrix4();
+  const initial = marks.count;
+  assert.ok(marks.visible && initial > 10);
+  marks.getMatrixAt(0, before);
+  for (let i = 0; i < 30; i++) w.step(1 / 60);
+  update(w);
+  marks.getMatrixAt(0, after);
+  assert.ok(after.equals(before));
+  assert.ok(marks.count < initial);
+  w.cancelRoute();
+  update(w);
+  assert.equal(marks.visible, false);
+});

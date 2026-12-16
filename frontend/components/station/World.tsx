@@ -12,6 +12,7 @@ import { disposeScene } from "./parts";
 import type { StationSound } from "./sound";
 import type { Look } from "./look";
 import { bindInput } from "./input";
+import { Cadence } from "./cadence";
 import { archive } from "./core";
 import { plaza } from "./plaza";
 import { rooms, zones, type Room, type Entry } from "./zones";
@@ -59,6 +60,9 @@ export default function World({
   const [destination, targetRoom] = useState<Room | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const marker = useRef<HTMLSpanElement>(null);
+  const distanceReadout = useRef<HTMLSpanElement>(null);
+  const radarPath = useRef<SVGPolylineElement>(null);
+  const stopRoute = useRef(() => {});
   const reset = useRef(() => {});
   const pins = useRef<HTMLDivElement>(null);
   const selection = useRef(initial);
@@ -139,10 +143,15 @@ export default function World({
     }
     window.addEventListener("pagehide", preserve);
     let requested: Room | null = null;
-    reset.current = () => {
-      city?.reset();
+    stopRoute.current = () => {
+      city?.walker.cancelRoute();
       requested = null;
       targetRoom(null);
+      wake();
+    };
+    reset.current = () => {
+      city?.reset();
+      stopRoute.current();
     };
     dash.current = () => {
       if (city?.walker.dash()) {
@@ -152,6 +161,16 @@ export default function World({
       }
     };
     const radar = marker.current;
+    const radarPanel = radar?.closest<HTMLElement>(".st-radar");
+    let radarLeft = Infinity,
+      radarBottom = 0;
+    function measureRadar() {
+      if (!radarPanel) return;
+      radarLeft = radarPanel.offsetLeft;
+      radarBottom = radarPanel.offsetTop + radarPanel.offsetHeight;
+      labelsDirty = true;
+      wake();
+    }
     approach.current = (id) => {
       if (!city) return;
       if (current === id) {
@@ -167,6 +186,7 @@ export default function World({
     let lastStep = 0;
     function resize() {
       labelsDirty = true;
+      measureRadar();
       const w = (width = el.clientWidth),
         h = (height = el.clientHeight);
       renderer.setPixelRatio(
@@ -182,6 +202,9 @@ export default function World({
     }
     let atlasOpen = false,
       restoreMouse = false;
+    const cadence = new Cadence();
+    let lastDistance = -1,
+      guiding = false;
     function draw(now: number) {
       frame = 0;
       if (document.hidden || atlasOpen) return;
@@ -192,6 +215,14 @@ export default function World({
       // Follow the display cadence. A millisecond cutoff would skip every
       // second or third frame on 90/144 Hz screens.
       const elapsed = last ? now - last : 0;
+      last = now;
+      const dt = city
+        ? cadence.tick(now, elapsed, dirty || city.moving(), reduce)
+        : 0;
+      if (dt < 0) {
+        frame = requestAnimationFrame(draw);
+        return;
+      }
       if (city && elapsed > 0 && elapsed < 180) {
         slow = Math.max(0, slow + (elapsed > 23 ? 1 : -1));
         if (slow > 22 && ratio > 0.7) {
@@ -200,10 +231,9 @@ export default function World({
           resize();
         }
       }
-      last = now;
       dirty = false;
       if (city) {
-        const zone = city.render(Math.min(elapsed / 1000, 0.1), now, reduce);
+        const zone = city.render(dt, now, reduce);
         const foot = Math.floor(city.walker.stride / Math.PI);
         if (
           foot !== lastStep &&
@@ -225,9 +255,20 @@ export default function World({
           if (current) sound.play("near");
           setNear(current);
         }
-        if (requested && (!city.walker.goal || current === requested)) {
+        if (guiding !== !!city.walker.goal) {
+          guiding = !!city.walker.goal;
+          labelsDirty = true;
+        }
+        if (requested && !city.walker.goal) {
           requested = null;
           targetRoom(null);
+        }
+        if (requested && distanceReadout.current) {
+          const meters = Math.ceil(city.walker.remaining);
+          if (meters !== lastDistance || !distanceReadout.current.textContent) {
+            lastDistance = meters;
+            distanceReadout.current.textContent = meters + " m";
+          }
         }
         if (
           labelsDirty ||
@@ -249,16 +290,28 @@ export default function World({
       if (radar)
         radar.style.transform =
           "translate(" + x * 2 + "px," + z * 2 + "px) rotate(" + -yaw + "rad)";
-      // Read dimensions once before writing transforms. Keep hotspots clear
-      // of the header, radar and any closer interaction label.
-
+      const points = city?.walker.waypoints;
+      if (radarPath.current) {
+        if (points?.length) {
+          let path = 50 + x * 2 + "," + (50 + z * 2);
+          for (const pt of points)
+            path += " " + (50 + pt.x * 2) + "," + (50 + pt.z * 2);
+          radarPath.current.setAttribute("points", path);
+        } else if (radarPath.current.hasAttribute("points"))
+          radarPath.current.removeAttribute("points");
+      }
+      // Keep labels clear of the header, radar and route controls.
       const occupied: [number, number][] = [];
       zones.forEach(({ x, z, id }, i) => {
         projector.set(x, id === "core" ? 2.9 : 3.2, z).project(camera);
         const label = labels[i];
         if (!label) return;
         const left = Math.round((1 + projector.x) * width * 0.5);
-        const top = Math.round((1 - projector.y) * height * 0.5);
+        const anchor = Math.round((1 - projector.y) * height * 0.5);
+        // The radar changes height when a touch interaction opens. Cache
+        // its bounds on resize so moving the camera never forces layout.
+        const underRadar = left > radarLeft - 78;
+        const top = underRadar ? Math.max(anchor, radarBottom + 42) : anchor;
         const hide =
           id === current ||
           projector.z > 1 ||
@@ -267,7 +320,10 @@ export default function World({
           left > width - 68 ||
           top < (width < 850 ? 104 : 116) ||
           top > height * 0.74 ||
-          (left > width * 0.96 - 176 && top < 275) ||
+          (underRadar && anchor < radarBottom - 38) ||
+          (requested &&
+            left < width * 0.04 + 300 &&
+            top < (height <= 500 ? 150 : 204)) ||
           occupied.some(
             ([lx, ly]) => Math.abs(left - lx) < 142 && Math.abs(top - ly) < 52,
           );
@@ -301,10 +357,7 @@ export default function World({
         offset = T.MathUtils.clamp(offset - dx * 0.006, -1, 1);
         wake();
       },
-      cancel: () => {
-        requested = null;
-        targetRoom(null);
-      },
+      cancel: () => stopRoute.current(),
     });
     showMap.current = () => {
       if (!city || atlasOpen || paused) return;
@@ -351,7 +404,11 @@ export default function World({
       wake();
     });
     panels.observe(el.closest("main")!, { childList: true });
-    const observer = new ResizeObserver(resize);
+    const observer = new ResizeObserver((entries) => {
+      if (entries.some((entry) => entry.target === el)) resize();
+      else measureRadar();
+    });
+    if (radarPanel) observer.observe(radarPanel);
     observer.observe(el);
     replay.current = () => {
       if (machine) {
@@ -492,6 +549,14 @@ export default function World({
                   strokeWidth="1.4"
                 />
               ))}
+              <polyline
+                ref={radarPath}
+                fill="none"
+                stroke="#dd5217"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
               <path d="M50 43l6 7-6 7-6-7z" fill="#ffbc4c" />
               <path d="M50 1l4 9-4-2-4 2z" fill="white" />
             </svg>
@@ -506,6 +571,18 @@ export default function World({
         <div className="st-stick" ref={joystick} aria-hidden="true">
           <i />
         </div>
+      )}
+      {walking && destination && (
+        <button
+          className="st-guidance"
+          onClick={() => stopRoute.current()}
+          aria-label="Dừng dẫn đường"
+          aria-keyshortcuts="X"
+        >
+          <span>{rooms[destination].name}</span>
+          <span ref={distanceReadout} />
+          <kbd>X</kbd>
+        </button>
       )}
       {walking && near && near !== "home" && (
         <section
@@ -565,12 +642,12 @@ export default function World({
         <div className="st-dock">
           {walking ? (
             <>
-              {!near && look === "free" && (
+              {!destination && !near && look === "free" && (
                 <button
                   className="st-control st-autowalk"
-                  onClick={() => approach.current(destination ?? "core")}
+                  onClick={() => approach.current("core")}
                 >
-                  {destination ? "Đang đi…" : "Đến lõi"}
+                  Đến lõi
                 </button>
               )}
               <button

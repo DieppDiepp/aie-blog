@@ -53,6 +53,7 @@ export function bindInput(
         actions.atlas();
       }
       if (key === "q") actions.cycle();
+      if (key === "x" && city.walker.goal) actions.cancel();
       if (key === "c") look?.toggle();
       if (key === "r") {
         city.reset();

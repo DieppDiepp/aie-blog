@@ -17,16 +17,30 @@ export const withinReach = (p: Position, current?: Room) =>
 // Walk on the deck plane. Character radius is included in the collision circles.
 // Project penetration onto the boundary, preserving tangential movement.
 export function resolve(p: Position) {
+  const radius = Math.hypot(p.x, p.z);
+  if (radius > edge) {
+    p.x *= edge / radius;
+    p.z *= edge / radius;
+  }
   for (const zone of zones) {
     const d = dist(p, zone);
     if (d >= zone.radius) continue;
     p.x = zone.x + (d ? (p.x - zone.x) / d : 0) * zone.radius;
     p.z = zone.z + (d ? (p.z - zone.z) / d : 1) * zone.radius;
-  }
-  const radius = Math.hypot(p.x, p.z);
-  if (radius > edge) {
-    p.x *= edge / radius;
-    p.z *= edge / radius;
+    if (p.x * p.x + p.z * p.z <= edge * edge) return;
+    // Behind a pavilion both constraints can be active. Clamping back to
+    // the rim would put the walker inside the building and strand routing.
+    // The station footprints are disjoint, so one circle intersection suffices.
+    const length = Math.hypot(zone.x, zone.z);
+    const along =
+      (edge * edge + length * length - zone.radius * zone.radius) /
+      (2 * length);
+    const side =
+      (zone.x * p.z - zone.z * p.x < 0 ? -1 : 1) *
+      Math.sqrt(Math.max(0, edge * edge - along * along));
+    p.x = (along * zone.x - side * zone.z) / length;
+    p.z = (along * zone.z + side * zone.x) / length;
+    return;
   }
 }
 
@@ -39,6 +53,22 @@ export class Walker {
   get goal() {
     return this.path[0] ?? null;
   }
+  // Consumers share the remaining route without copying it every frame.
+  get waypoints(): readonly Position[] {
+    return this.path;
+  }
+  get remaining() {
+    let from: Position = this.pose,
+      length = 0;
+    for (const to of this.path) {
+      length += dist(from, to);
+      from = to;
+    }
+    return length;
+  }
+  cancelRoute() {
+    this.path.length = 0;
+  }
   walkTo(point: Position) {
     this.burst = 0;
     const end = { x: point.x, z: point.z };
@@ -49,7 +79,7 @@ export class Walker {
     const zone = zones.find((o) => o.id === id);
     if (!zone) return;
     const d = dist(zone, this.pose);
-    const k = (zone.radius + 0.85) / d;
+    const k = (zone.radius + 0.85) / (d || 1);
     this.walkTo({
       x: zone.x + (this.pose.x - zone.x) * k,
       z: zone.z + (this.pose.z - zone.z) * k,
@@ -126,18 +156,19 @@ export class Walker {
       z = this.axisZ;
     let pace = this.keys.has("shift") || this.keys.has("rmb") ? SPRINT : RUN;
     if (x || z) this.path.length = 0;
+    // Coast through intermediate points instead of braking at every
+    // segment. The velocity response rounds off each bend.
+    while (this.path.length > 1 && dist(p, this.path[0]) < 0.34)
+      this.path.shift();
     if (this.goal) {
       x = this.goal.x - p.x;
       z = this.goal.z - p.z;
       const distance = Math.hypot(x, z);
-      if (this.path.length > 1 && distance < 0.27) {
-        this.path.shift();
-      }
       if (distance < 0.12) {
-        if (this.goal && dist(p, this.goal) < 0.12) this.path.shift();
+        this.path.shift();
         x = z = 0;
       } else {
-        pace = Math.min(pace, distance * 6);
+        if (this.path.length === 1) pace = Math.min(pace, distance * 6);
         x /= distance;
         z /= distance;
       }
