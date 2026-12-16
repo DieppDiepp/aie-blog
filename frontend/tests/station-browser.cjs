@@ -58,6 +58,12 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
     args: ["--enable-unsafe-swiftshader"],
   });
   t.after(() => browser.close());
+  await t.test(
+    "archive extraction, scrubbing, quiet GPU, selection and touch",
+    async (t) => {
+      await require("./machine-check.cjs")(t, browser, base);
+    },
+  );
   for (const mobile of [false, true]) {
     await t.test(
       "route guidance, radar and cancel on " + (mobile ? "touch" : "desktop"),
@@ -267,7 +273,7 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
       await p.waitForURL("**/#machine");
       await p.waitForSelector(".st-dock a");
       await lock(p, false);
-      await p.locator(".st-control").last().click();
+      await p.keyboard.press("r");
       await p.evaluate(() => (window.peaks.length = 0));
       await p.waitForFunction(() => window.peaks.length > 2);
       assert.deepEqual(errors, []);

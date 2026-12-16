@@ -1,0 +1,104 @@
+"use client";
+
+import { useImperativeHandle, useRef, useState, type Ref } from "react";
+import { duration, steps, type Step, type Extraction } from "./extraction";
+import type { Entry } from "./zones";
+import "./archive.css";
+
+export type ArchiveDisplay = {
+  update: (stage: Step, clock: Readonly<Extraction>) => void;
+};
+type Props = {
+  ref: Ref<ArchiveDisplay>;
+  entry: Entry;
+  flip: (delta: number) => void;
+  toggle: () => void;
+  seek: (ms: number) => void;
+};
+
+// The scene owns the clock. Update only the native range on animation
+// frames, keeping React renders limited to stage and playback changes.
+export default function ArchiveControls({
+  ref,
+  entry,
+  flip,
+  toggle,
+  seek,
+}: Props) {
+  const scrubber = useRef<HTMLInputElement>(null);
+  const [state, setState] = useState<{ stage: Step; action: string }>({
+    stage: "rack",
+    action: "Tạm dừng",
+  });
+  useImperativeHandle(ref, () => {
+    let lastStage: Step | undefined,
+      lastAction = "",
+      lastMs = -1;
+    return {
+      update(stage, { time, playing }) {
+        const action = playing
+          ? "Tạm dừng"
+          : time === duration
+            ? "Xem lại"
+            : "Tiếp tục";
+        const slider = scrubber.current;
+        const ms = Math.round(time / 10) * 10;
+        if (slider && lastMs !== ms) {
+          slider.value = String(ms);
+          slider.style.setProperty("--elapsed", (ms / duration) * 100 + "%");
+          lastMs = ms;
+        }
+        if (stage !== lastStage || action !== lastAction) {
+          lastStage = stage;
+          lastAction = action;
+          setState({ stage, action });
+        }
+      },
+    };
+  }, []);
+  return (
+    <>
+      <label className="st-timeline">
+        <span>{steps[state.stage]}</span>
+        <input
+          type="range"
+          aria-label="Tiến trình trích xuất"
+          aria-valuetext={steps[state.stage]}
+          ref={scrubber}
+          min={0}
+          max={duration}
+          step={10}
+          defaultValue={0}
+          onChange={(e) => seek(e.currentTarget.valueAsNumber)}
+        />
+      </label>
+      <button
+        className="st-control"
+        aria-label="Bài trước"
+        aria-keyshortcuts="ArrowLeft"
+        onClick={() => flip(-1)}
+      >
+        ←
+      </button>
+      <button
+        className="st-control"
+        aria-label="Bài sau"
+        aria-keyshortcuts="ArrowRight"
+        onClick={() => flip(1)}
+      >
+        →
+      </button>
+      <button
+        className="st-control st-transport"
+        onClick={toggle}
+        aria-keyshortcuts="Space"
+        title="Dừng hoặc tiếp tục (Space) · Xem lại (R)"
+      >
+        {state.action}
+      </button>
+      <a className="st-main" href={"/blog/" + entry.slug}>
+        Đọc bài →
+      </a>
+    </>
+  );
+}

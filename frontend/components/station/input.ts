@@ -17,6 +17,7 @@ export function bindInput(
     cycle: () => void;
     look: (mode: Look) => void;
     flip: (delta: number) => void;
+    playback: (replay: boolean) => void;
     rotate: (dx: number) => void;
     cancel: () => void;
   },
@@ -44,6 +45,14 @@ export function bindInput(
     )
       return;
     const key = control(e);
+    // Preserve native keyboard seeking on the extraction timeline.
+    if (
+      !city &&
+      e.target instanceof HTMLInputElement &&
+      e.target.type === "range" &&
+      key.startsWith("arrow")
+    )
+      return;
     if (key.startsWith("arrow")) e.preventDefault();
     if (e.repeat) return;
     if (city) {
@@ -75,6 +84,11 @@ export function bindInput(
         if (key !== "shift") look?.startMoving();
         city.walker.keys.add(key);
       }
+    } else if (key === "r") actions.playback(true);
+    else if (e.code === "Space") {
+      if (e.target instanceof Element && e.target.closest("button,a")) return;
+      e.preventDefault();
+      actions.playback(false);
     } else if (key === "arrowleft" || key === "arrowright")
       actions.flip(key === "arrowright" ? 1 : -1);
   }

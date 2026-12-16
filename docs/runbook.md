@@ -173,6 +173,10 @@ Với Chrome đã cài trên cùng hệ điều hành với Node, mở bản dev
 
 CI dựng bản standalone, khởi động trên loopback và chạy bộ test trình duyệt với Chrome của runner. Font Archivo, Newsreader và Geist Mono được đóng gói từ các phiên bản Fontsource trong lockfile. Bước build không cần truy cập Google Fonts.
 
+### Kiểm thử kho trích xuất
+
+Trong frontend, bộ `npm run test:walk` chạy cả `tests/extraction.cjs` để kiểm tra thời điểm mở cửa, thẻ nằm đúng khay, độ dài tay máy, đổi bài liên tiếp và tạm dừng đồng hồ. Bộ `npm run test:browser` chạy `tests/machine-check.cjs` trên Chrome với các phím Space, R, mũi tên, Esc và F. Kiểm tra cả vòng vẽ khi tạm dừng, tua bằng chuột, phát lại khi bật giảm chuyển động, bố cục cảm ứng từ 320 px đến 844 px và liên kết từng bài trước và sau khi mất WebGL. Đặt `STATION_SCREENSHOTS=1` để lưu ảnh toàn cảnh, lúc kéo khay, khi mở thẻ và sau khi xoay điện thoại.
+
 ### Kiểm thử trình đọc
 
 Lệnh `npm run test:browser` cũng chạy `frontend/tests/reader-check.cjs`. Kiểm thử dùng Chrome với bộ nhớ cục bộ riêng, chặn mạng ngoài loopback khi đọc và kiểm tra tiêu đề, số mục, neo liên kết trên năm bài. Luồng tương tác kiểm tra lưu, lọc và bỏ lưu, dữ liệu hỏng, quyền lưu bị chặn, nhảy đến đề mục và bố cục ở chiều rộng 1280, 390 và 320 px. Ảnh nội dung trên CDN cần kiểm tra riêng nếu thay URL trong MDX.

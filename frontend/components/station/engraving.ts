@@ -1,169 +1,273 @@
 import * as T from "three";
 import { spines, type Entry } from "./zones";
 
-// The title and schematic live on the glass, not in a screen-space overlay.
-// Paint only on selection. All coordinates below use a 512 × 680 design grid.
+// Repaint the glass only on selection. Coordinates use a 512 × 680 design grid.
 export function engraving() {
   const canvas = document.createElement("canvas");
   canvas.width = 1024;
   canvas.height = 1360;
-  const c = canvas.getContext("2d")!;
+  const c = canvas.getContext("2d", { alpha: false })!;
   c.scale(2, 2);
+  c.lineJoin = c.lineCap = "round";
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace;
   texture.anisotropy = 4;
-  const line = (...xy: number[]) => {
+  const white = "#fffbe9", gold = "#ffdc94", dark = "#542503";
+  const tau = Math.PI * 2;
+
+  function line(...xy: number[]) {
     c.beginPath();
     c.moveTo(xy[0], xy[1]);
     for (let i = 2; i < xy.length; i += 2) c.lineTo(xy[i], xy[i + 1]);
     c.stroke();
-  };
-  function container(x: number, y: number, w: number, h: number) {
+  }
+
+  function oval(x: number, y: number, rx: number, ry = rx, fill?: string) {
+    c.beginPath();
+    c.ellipse(x, y, rx, ry, 0, 0, tau);
+    if (fill) {
+      c.fillStyle = fill;
+      c.fill();
+    }
+    c.stroke();
+  }
+
+  function panel(x: number, y: number, w: number, h: number, radius: number) {
+    c.beginPath();
+    c.roundRect(x, y, w, h, radius);
+    c.fillStyle = dark;
+    c.fill();
+    c.stroke();
+  }
+
+  function stripes(x: number, y: number) {
+    c.save();
+    c.lineWidth = 7;
+    c.lineCap = "butt";
+    for (let i = 0; i < 3; i++) line(x + i * 13, y, x + 13 + i * 13, y - 26);
+    c.restore();
+  }
+
+  // Draw the roof, long wall and double doors in their own projected planes.
+  function container(x: number, y: number) {
     c.save();
     c.translate(x, y);
-    const b = w * 0.4;
-    c.fillStyle = "#783502";
-    c.beginPath();
-    c.moveTo(-w, 0);
-    for (const [u, v] of [
-      [0, -b],
-      [w, 0],
-      [w, h],
-      [0, h + b],
-      [-w, h],
-      [-w, 0],
-    ])
-      c.lineTo(u, v);
-    c.fill();
-    c.stroke();
-    line(-w, 0, 0, b, w, 0);
-    line(0, b, 0, h + b);
-    for (let i = 0; i < 16; i++) {
-      const u = (i + 0.5) / 16;
-      line(-w * u, b * (1 - u) + 6, -w * u, b * (1 - u) + h - 6);
-    }
-    for (const k of [0.08, 0.17, 0.49, 0.53, 0.85, 0.94])
-      line(k * w, b * (1 - k) + 4, k * w, b * (1 - k) + h - 4);
-    c.restore();
-  }
-  function node(x: number, y: number, r: number) {
-    c.beginPath();
-    c.arc(x, y, r, 0, Math.PI * 2);
-    c.stroke();
-    c.beginPath();
-    c.arc(x, y, 3, 0, Math.PI * 2);
-    c.fill();
-  }
-  function diagram(title: string) {
     c.save();
-    c.translate(256, 384);
-    c.lineWidth = 1.5;
-    c.strokeStyle = "#ffefc8";
-    c.fillStyle = "#ffefc8";
-    if (title === "DOCKER") {
-      container(0, 33, 140, 60);
-      container(0, -34, 140, 60);
-      container(0, -101, 140, 60);
-    } else if (title === "STORAGE") {
-      for (let i = 0; i < 3; i++) {
-        const y = -102 + i * 86;
-        for (const v of [0, 51]) {
-          c.beginPath();
-          c.ellipse(0, y + v, 126, 34, 0, 0, Math.PI * 2);
-          c.stroke();
-        }
-        for (const x of [-126, 126]) line(x, y, x, y + 51);
-        for (let j = 0; j < 6; j++)
-          line(-12 + j * 6, y + 43, -12 + j * 6, y + 58);
-      }
-    } else if (title === "CI / CD") {
-      line(-106, -130, -106, 65, 0, 130, 106, 65, 106, -130);
-      line(-106, -80, 0, -16, 106, -80);
-      line(0, -16, 0, 130);
-      for (const [x, y] of [
-        [-106, -80],
-        [0, -16],
-        [106, -80],
-        [0, 130],
-        [-106, 65],
-        [106, 65],
-      ])
-        node(x, y, 17);
-    } else if (title === "TUNNEL") {
-      for (let i = -4; i <= 4; i++) {
-        c.beginPath();
-        c.ellipse(i * 23, -i * 11, 65, 105, -0.42, 0, Math.PI * 2);
-        c.stroke();
-      }
-      line(-180, 86, 180, -86);
-    } else {
-      node(0, 0, 128);
-      line(-128, 0, 128, 0);
-      for (const w of [46, 92, 122]) {
-        c.beginPath();
-        c.ellipse(0, 0, w, 128, 0, 0, Math.PI * 2);
-        c.stroke();
-      }
-      for (const y of [-62, 62]) line(-111, y, 111, y);
-      for (let i = 0; i < 5; i++) {
-        const a = 1.2566 * i;
-        node(128 * Math.sin(a), 128 * Math.cos(a), 13);
-      }
+    c.transform(1, 0.4, 1, -0.4, 0, 0);
+    c.fillStyle = "#864410";
+    c.fillRect(0, 0, 86, 168);
+    c.strokeRect(0, 0, 86, 168);
+    c.lineWidth = 1.6;
+    for (let i = 8; i < 168; i += 10) line(6, i, 80, i);
+    c.restore();
+    c.save();
+    c.transform(1, -0.4, 0, 1, 86, 86 * 0.4);
+    c.fillStyle = "#612904";
+    c.fillRect(0, 0, 168, 100);
+    c.strokeRect(0, 0, 168, 100);
+    c.lineWidth = 1.6;
+    c.strokeStyle = gold;
+    c.strokeRect(4, 6, 160, 88);
+    for (let i = 10; i < 164; i += 10) line(i, 7, i, 93);
+    c.strokeStyle = white;
+    stripes(94, 60);
+    c.restore();
+    c.transform(1, 0.4, 0, 1, 0, 0);
+    c.fillStyle = dark;
+    c.fillRect(0, 0, 86, 100);
+    c.strokeRect(0, 0, 86, 100);
+    c.lineWidth = 1.6;
+    for (const u of [4, 44]) {
+      c.strokeRect(u, 6, 38, 88);
+      for (const v of [24, 48, 72]) line(u, v, u + 38, v);
+      c.fillStyle = white;
+      c.fillRect(u + 13, 30, 12, 6);
+    }
+    c.lineWidth = 3;
+    for (const u of [11, 34, 52, 75]) {
+      line(u, 4, u, 96);
+      line(u - 4, 68, u + 4, 68);
+    }
+    for (const u of [0, 86])
+      for (const v of [0, 100]) panel(u - 5, v - 5, 10, 10, 2);
+    c.restore();
+  }
+
+  function docker() {
+    c.lineWidth = 2;
+    line(-211, 110, -5, 28, 211, 114, 5, 196, -211, 110);
+    c.lineWidth = 4;
+    container(-186, -6);
+    container(-66, 42);
+    container(-126, -86);
+  }
+
+  function storage() {
+    for (const y of [68, -6, -80]) {
+      c.fillStyle = dark;
+      c.fillRect(-136, y, 272, 57);
+      oval(0, y + 57, 136, 39, dark);
+      c.fillRect(-134, y, 268, 57);
+      for (const x of [-136, 136]) line(x, y, x, y + 57);
+      oval(0, y, 136, 39, "#854310");
+      c.save();
+      c.lineWidth = 2;
+      oval(0, y, 120, 30);
+      for (let i = -90; i < -30; i += 8)
+        line(i, 54 + y - i * i / 900, i, 78 + y - i * i / 900);
+      for (const x of [49, 73, 97])
+        oval(x, y + 67 - x * x / 800, 5, 5, x === 97 ? white : dark);
+      c.restore();
+    }
+    // A single object above the storage tiers.
+    line(-40, -139, 0, -158, 40, -139, 40, -94, 0, -75, -40, -94, -40, -139);
+    c.fillStyle = dark;
+    c.fill();
+    line(-40, -139, 0, -120, 40, -139);
+    line(0, -120, 0, -75);
+  }
+
+  function pipeline() {
+    // Source, parallel checks, merge and deployment target.
+    for (const s of [-1, 1]) {
+      line(0, -114, s * 103, -67, s * 103, 5, 0, 52);
+      line(s * 103 - 11, -57, s * 103, -45, s * 103 + 11, -57);
+      oval(s * 103, -4, 35, 35, dark);
+      line(s * 103 - 16, -4, s * 103 - 4, 8, s * 103 + 17, -16);
+    }
+    oval(0, -114, 41, 41, dark);
+    line(-13, -127, -27, -114, -13, -101);
+    line(13, -127, 27, -114, 13, -101);
+    line(5, -132, -5, -96);
+    line(0, 52, 0, 96);
+    oval(0, 52, 10, 10, white);
+    line(-12, 76, 0, 88, 12, 76);
+    for (const y of [97, 142]) {
+      panel(-119, y, 238, 38, 8);
+      for (let i = -98; i < 24; i += 10) line(i, y + 12, i, y + 26);
+      for (const x of [53, 75, 97]) oval(x, y + 19, 4, 4, white);
+    }
+  }
+
+  function tunnel() {
+    c.save();
+    c.rotate(-0.47);
+    c.lineWidth = 2;
+    c.strokeStyle = gold;
+    for (const y of [-110, -83, 83, 110]) line(-125, y, 125, y);
+    for (let i = -5; i <= 5; i++) {
+      c.lineWidth = Math.abs(i) === 5 ? 5 : 2;
+      oval(i * 25, 0, 55, 110);
+    }
+    c.strokeStyle = white;
+    for (const x of [-125, 125]) {
+      oval(x, 0, 63, 119);
+      for (const y of [-110, 110]) oval(x, y, 5, 5, white);
+    }
+    c.lineWidth = 5;
+    line(-197, 0, 197, 0);
+    line(177, -16, 197, 0, 177, 16);
+    for (const x of [-103, -12, 79]) {
+      panel(x - 26, -20, 52, 40, 5);
+      line(x - 12, -8, x - 3, 0, x - 12, 8);
+      line(x + 3, -8, x + 12, 0, x + 3, 8);
     }
     c.restore();
   }
+
+  function domain() {
+    oval(-16, 4, 149);
+    c.save();
+    c.lineWidth = 2.5;
+    for (const w of [57, 108]) oval(-16, 4, w, 149);
+    oval(-16, 4, 149, 34);
+    for (const y of [-80, 88]) oval(-16, y, 123, 23);
+    c.restore();
+    line(-139, 88, -73, 4, -16, -145, 92, 4);
+    for (const [x, y] of [[-139, 88], [-73, 4], [-16, -145], [92, 4]])
+      oval(x, y, 10, 10, white);
+    c.lineWidth = 9;
+    panel(44, 14, 90, 110, 45);
+    c.lineWidth = 5;
+    panel(13, 72, 152, 106, 14);
+    oval(89, 115, 13, 13, white);
+    c.lineWidth = 10;
+    line(89, 115, 89, 145);
+  }
+
   function write(entry: Entry, index: number) {
     const title = spines[entry.slug] || "AIE";
-    const fill = c.createLinearGradient(0, 0, 310, 680);
-    ["#ffbb3e", "#a24e06", "#4b2107", "#723103", "#eb8f0c"].forEach((v, i) =>
-      fill.addColorStop(i / 4, v),
-    );
+    c.save();
+    const fill = c.createLinearGradient(0, 0, 0, 680);
+    fill.addColorStop(0, "#f89e17");
+    fill.addColorStop(0.1, "#8f4006");
+    fill.addColorStop(0.55, "#482004");
+    fill.addColorStop(0.87, "#783206");
+    fill.addColorStop(1, "#ffae18");
     c.fillStyle = fill;
     c.fillRect(0, 0, 512, 680);
-    c.fillStyle = "#fff09d33";
-    for (let x = 21; x < 500; x += 14)
-      for (let y = 22; y < 665; y += 14) c.fillRect(x, y, 1.1, 1.1);
+    const edge = c.createLinearGradient(0, 0, 512, 0);
+    for (const s of [0, 1]) {
+      edge.addColorStop(s, "#ffba28");
+      edge.addColorStop(s ? 0.97 : 0.03, "#ff94004d");
+      edge.addColorStop(s ? 0.83 : 0.17, "#ff940000");
+    }
+    c.fillStyle = edge;
+    c.fillRect(0, 0, 512, 680);
     c.save();
+    c.transform(1, -0.28, -0.22, 1, 0, 0);
+    c.fillStyle = "#ffdb8020";
+    c.fillRect(0, 112, 760, 56);
+    c.fillRect(0, 181, 760, 7);
+    c.fillRect(492, 0, 67, 920);
+    c.fillRect(571, 0, 6, 920);
+    c.restore();
+
+    c.lineWidth = 3;
+    c.strokeStyle = "#ffe997";
+    c.shadowBlur = 20;
+    c.shadowColor = "#ff9100";
+    line(13, 45, 45, 13, 467, 13, 499, 45, 499, 635, 467, 667, 45, 667, 13, 635, 13, 45);
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.roundRect(22, 22, 468, 636, 31);
+    c.stroke();
+    for (const x of [39, 473])
+      for (const y of [39, 641]) oval(x, y, 6);
+
+    c.shadowBlur = 0;
+    c.strokeStyle = white;
+    c.fillStyle = white;
+    c.font = "bold 31px Arial, sans-serif";
+    c.fillText("AIE / " + String(index + 1).padStart(2, "0"), 56, 79);
+    stripes(414, 78);
     c.lineWidth = 2;
-    c.strokeStyle = "#ffc35c";
-    c.shadowBlur = 24;
-    c.shadowColor = "#ff9500";
-    line(
-      12,
-      43,
-      43,
-      12,
-      470,
-      12,
-      500,
-      42,
-      500,
-      638,
-      470,
-      668,
-      42,
-      668,
-      12,
-      638,
-      12,
-      43,
-    );
-    for (const i of [23, 488])
-      for (let j = 0; j < 19; j++) line(i, 185 + j * 16, i + 3, 185 + j * 16);
-    c.strokeStyle = "#ffdb87";
-    line(44, 181, 463, 181);
-    line(44, 567, 463, 567);
-    c.fillStyle = "#fff9da";
-    c.font = "bold 22px monospace";
-    c.fillText("AIE / " + String(index + 1).padStart(2, "0"), 45, 77);
-    c.font = "bold 65px Arial,sans-serif";
-    c.fillText(title, 42, 150, 420);
-    c.font = "bold 18px monospace";
-    c.fillText("///   KNOWLEDGE STATION", 45, 621);
-    for (let i = 0; i < 24; i++)
-      c.fillRect(370 + i * 4, 601, i % 3 ? 1 : 3, 21);
-    c.shadowBlur = 8;
-    diagram(title);
+    line(55, 95, 457, 95);
+    c.font = "bold 78px Arial, sans-serif";
+    c.fillText(title, 51, 178, 409);
+
+    c.translate(256, 405);
+    c.strokeStyle = gold;
+    for (const side of [-1, 1]) {
+      c.save();
+      c.scale(side, 1);
+      c.beginPath();
+      c.moveTo(-231, -63);
+      c.arcTo(-211, -63, -211, -129, 10);
+      c.arcTo(-211, -129, -154, -129, 15);
+      c.lineTo(-154, -129);
+      c.stroke();
+      oval(-231, -63, 4, 4, white);
+      oval(-154, -129, 5, 5, dark);
+      c.restore();
+    }
+    c.strokeStyle = white;
+    c.lineWidth = 4;
+    if (title === "DOCKER") docker();
+    else if (title === "STORAGE") storage();
+    else if (title === "CI / CD") pipeline();
+    else if (title === "TUNNEL") tunnel();
+    else domain();
     c.restore();
     texture.needsUpdate = true;
   }

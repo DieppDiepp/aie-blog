@@ -5,6 +5,7 @@ export type Cue =
   | "pick"
   | "confirm"
   | "rack"
+  | "retract"
   | "slide"
   | "open"
   | "toss"
@@ -129,6 +130,10 @@ export class StationSound {
       case "rack":
         this.voice(80, 230, 0.61, 0.22, "triangle", 0, 0.16);
         this.voice(380, 1400, 0.6, 0.38, "air", 0, 0.21);
+        break;
+      case "retract":
+        this.voice(175, 55, 0.45, 0.16, "triangle", 0, 0.08);
+        this.voice(1900, 260, 0.49, 0.33, "air", 0.015, 0.09);
         break;
       case "slide":
         this.voice(180, 68, 0.16, 0.32);

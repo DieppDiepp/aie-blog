@@ -188,7 +188,7 @@ export default function Station({
 
   const visit = useCallback(
     (next: Room | "machine") => {
-      fromWalk(location.hash === "#walk" && next !== "home");
+      if (location.hash === "#walk") fromWalk(next !== "home");
       open(next);
     },
     [open],
@@ -274,6 +274,7 @@ export default function Station({
           sound={sound}
           articles={articles}
           initial={selected}
+          onSelect={setSelected}
           onVisit={visit}
           onFailure={unavailable}
         />

@@ -11,12 +11,13 @@ import {
   radial,
   ring,
 } from "./parts";
+import { armLength } from "./arm";
 import { engraving } from "./engraving";
 
 // Subassemblies are baked independently. Only the two covers, tray, links
 // and bearings need separate transforms during extraction.
 export function mechanism(scene: T.Scene) {
-  const ceramic = metal(0xffe9c7, 0.36, 0.29),
+  const ceramic = metal(0xe0cdb4, 0.46, 0.38),
     gunmetal = metal(0x2b2522, 0.78, 0.28),
     copper = metal(0xb26530, 0.84, 0.24),
     brass = metal(0xf1ac54, 0.82, 0.22),
@@ -97,24 +98,44 @@ export function mechanism(scene: T.Scene) {
     box(base, brass, 0, -0.703, s * 0.23, 1.14, 0.05, 0.062);
   }
   box(base, lamp, 0, -0.679, 0.21, 1.08, 0.028, 0.044);
-  shell(base, plate, 1.04, -0.82, 0, 0.86, 0.185, 0.18);
+  shell(base, plate, 1.12, -0.82, 0.18, 1.06, 0.185, 0.2);
+  shell(base, ceramic, 1.042, -0.82, 0.293, 0.475, 0.16, 0.084);
+  for (const s of [-1, 1]) {
+    bolt(base, 1.04 + s * 0.18, -0.82, 0.335);
+    shell(base, black, s * 0.585, -0.96, 0, 0.075, 0.14, 0.94);
+    for (const z of [-0.34, 0, 0.34])
+      drum(base, brass, s * 0.744, -0.835, z, 0.051, 0.023, 10).rotation.z =
+        Math.PI / 2;
+  }
   bake(base);
   const volume = group(carriage);
   const { texture, write } = engraving();
   const sheets = group(volume);
+  const glass = new T.MeshStandardMaterial({
+    color: 0xf6870f,
+    metalness: 0.42,
+    roughness: 0.22,
+    emissive: 0x8a3f05,
+    transparent: true,
+    opacity: 0.67,
+    depthWrite: false,
+  });
   for (let i = 0; i < 3; i++) {
     const y = i * 0.059,
       z = -i * 0.075;
-    shell(sheets, copper, 0, y, z, 1.056, 1.43, 0.045, 0.016);
-    box(sheets, edge, 0, y + 0.707, z + 0.018, 1.01, 0.012, 0.014);
+    const pane = group(sheets);
+    pane.rotation.z = i * 0.052;
+    pane.position.set(-0.033 * i, y, z);
+    shell(pane, i ? glass : copper, 0, 0, 0, 1.056, 1.43, 0.045, 0.016);
+    box(pane, edge, 0, 0.707, 0.018, 1.01, 0.012, 0.014);
     for (const s of [-1, 1])
-      box(sheets, edge, 0.519 * s, y, z, 0.013, 1.382, 0.024);
+      box(pane, edge, 0.519 * s, 0, 0, 0.013, 1.382, 0.024);
   }
   bake(sheets);
   part(
     volume,
     new T.PlaneGeometry(1.022, 1.392),
-    new T.MeshBasicMaterial({ map: texture }),
+    new T.MeshBasicMaterial({ map: texture, toneMapped: false }),
     0,
     0,
     0.024,
@@ -122,6 +143,8 @@ export function mechanism(scene: T.Scene) {
   glow(volume, 0, 0.68, 0.04, 1.48, 0.21);
   glow(volume, 0, -0.65, 0.075, 1.96, 0.45);
   glow(carriage, 0, -0.638, 0.66, 1.53, 0.23);
+  for (const side of [-1, 1])
+    glow(volume, side * 0.49, 0.01, 0.032, 0.13, 1.73);
   const covers = [-1, 1].map((s) => {
     const flap = group(volume, s * 0.535, 0, 0.079);
     shell(flap, gunmetal, -s * 0.258, 0, 0, 0.512, 1.4, 0.102, 0.041);
@@ -162,6 +185,23 @@ export function mechanism(scene: T.Scene) {
             6,
           ).rotation.x = Math.PI / 2;
     }
+    for (const sign of [-1, 1]) {
+      for (const x of [0.08, 0.476])
+        box(flap, copper, -s * x, 0, sign * 0.083, 0.009, 1.22, 0.008);
+      for (const y of [-0.39, 0.39])
+        box(flap, brass, -s * 0.278, y, sign * 0.083, 0.29, 0.007, 0.006);
+      for (let k = 0; k < 5; k++)
+        box(
+          flap,
+          gunmetal,
+          -s * (0.19 + 0.042 * k),
+          0.49,
+          sign * 0.084,
+          0.017,
+          0.065,
+          0.007,
+        ).rotation.z = -0.46;
+    }
     drum(flap, brass, 0, 0, 0, 0.044, 1.42, 16);
     for (let k = -2; k <= 2; k++) {
       drum(flap, k % 2 ? plate : copper, 0, k * 0.256, 0, 0.058, 0.203, 12);
@@ -172,6 +212,7 @@ export function mechanism(scene: T.Scene) {
   });
   const links = [0, 1].map(() => {
     const g = group(scene);
+    g.scale.z = armLength / 2.45;
     shell(g, black, 0, 0, 0, 0.346, 0.378, 2.45, 0.08);
     for (const side of [-1, 1]) {
       shell(g, ceramic, side * 0.19, 0, 0, 0.096, 0.424, 2.16, 0.046);

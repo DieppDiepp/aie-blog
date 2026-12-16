@@ -40,6 +40,15 @@ Sau khi rời chế độ đi bộ để vào một phòng, F kích hoạt thao 
 
 Từ Đài quan sát dùng F để mở mô hình 3D tại /graph. Xem thêm frontend/components/graph/README.md.
 
+## Kho trích xuất
+
+Mở /#machine hoặc vào Lõi tri thức rồi chọn một bài. Bấm ← hoặc → để đổi bài, kéo ngang trên cảnh để xoay, F để đọc ngay. Kho nhớ bài đang chọn khi quay về danh sách trong cùng phiên mở trạm. Từ chế độ đi bộ có thể quay về đúng vị trí qua Danh sách bài rồi Esc.
+
+- Space tạm dừng hoặc tiếp tục khi đang xem cảnh. Khi đã mở xong, bấm Xem lại hoặc R để chạy lại. Kéo thanh thời gian hoặc đưa tiêu điểm vào thanh rồi dùng các phím mũi tên, Home và End để xem từng mốc. Trong chế độ giảm chuyển động, bài mở ngay và chỉ chạy hoạt cảnh khi người đọc chủ động yêu cầu.
+- extraction.ts quản lý một đồng hồ theo mili giây cho giá, cửa, khay, thẻ, camera và các mốc âm thanh. Đổi bài sẽ thu thẻ cũ rồi mới khắc thẻ mới. Nếu đổi liên tục khi đang thu, chỉ bài cuối được đưa ra. arm.ts tính khớp khuỷu từ hai đầu cố định trên giá và khay, giữ nguyên chiều dài hai thanh.
+- ArchiveControls chỉ cập nhật React khi đổi giai đoạn, thao tác hoặc bài. Khi tua hay đổi góc nhìn trong lúc dừng, World vẽ lại theo yêu cầu. Mở danh mục hoặc ẩn tab sẽ ngắt âm thanh và tạm dừng đồng hồ. Khi trở lại, đồng hồ tiếp tục từ khung đã xem.
+- bays.ts gộp một cụm theo vật liệu rồi dùng InstancedMesh cho 95 ngăn cố định, các bó ống và hành lang. Ngăn thứ 96 là cửa trượt. engraving.ts vẽ sơ đồ theo slug trên một texture dùng lại khi đổi bài.
+
 ## Bàn thí nghiệm Physics QA
 
 Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném bóng, tạm dừng hoặc tiếp tục. Bấm N để bật tắt tiếng và Esc để đóng. Khi đổi cửa sổ, thí nghiệm tạm dừng. Kéo ngang trên bàn để xoay, dùng thanh thời gian để xem từng thời điểm và Tới đỉnh để kiểm tra độ cao cực đại. Thay đổi góc hoặc vận tốc đưa đồng hồ về 0.

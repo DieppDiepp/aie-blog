@@ -1,8 +1,51 @@
+import { repeatAround } from "./bays";
 import * as T from "three";
 import { bake, box, group, lit, metal, part, radial, ring } from "./parts";
 
-// A distant gallery, gantries and shafts from the high clerestory.
-// All lighting here is unlit geometry or vertex shading. No postprocess pass.
+// Curved enamel panels on a recessed steel frame. Leave the crown and
+// foot open for the vertical pipework and the shaft below the archive.
+function arch(
+  gallery: T.Group,
+  steel: T.Material,
+  copper: T.Material,
+  dark: T.Material,
+  light: T.Material,
+) {
+  const frame = group(gallery, -1.1, 0, 6.4);
+  frame.rotation.y = -0.17;
+  const enamel = metal(0xeadbc8, 0.22, 0.36);
+  const step = Math.PI / 12;
+  const half = step / 2 - 0.005;
+  const plate = new T.Shape();
+  plate.absarc(0, 0, 9.93, -half, half, false);
+  plate.absarc(0, 0, 8.8, half, -half, true);
+  plate.closePath();
+  const panel = new T.ExtrudeGeometry(plate, {
+    depth: 0.93,
+    bevelThickness: 0.038,
+    bevelSize: 0.035,
+    bevelSegments: 1,
+    curveSegments: 3,
+  });
+  for (const side of [0, Math.PI]) {
+    for (let i = -4; i <= 4; i++) {
+      const bay = group(frame);
+      bay.rotation.z = side + i * step;
+      part(bay, panel.clone(), enamel, 0, 0, -0.45);
+      box(bay, steel, 9.73, 0, -0.61, 1.49, 2.58, 0.41);
+      box(bay, copper, 10.16, 0, -0.12, 0.12, 2.7, 0.17);
+      box(bay, steel, 10.46, 0, 0, 0.36, 2.75, 0.93);
+      box(bay, dark, 9.35, 0, 0.54, 0.31, 1.34, 0.08);
+      box(bay, i % 2 ? light : copper, 9.35, 0, 0.6, 0.15, 1.13, 0.06);
+      for (const y of [-1, 1]) {
+        box(bay, steel, 9.1, y, 0.52, 0.057, 0.057, 0.042);
+        box(bay, steel, 9.65, y, 0.52, 0.057, 0.057, 0.042);
+      }
+    }
+  }
+  panel.dispose();
+}
+
 export function vault(scene: T.Scene) {
   const gallery = group(scene);
   const steel = metal(0x242932, 0.7, 0.39),
@@ -12,20 +55,43 @@ export function vault(scene: T.Scene) {
     cold = lit(0x9ebada),
     warm = lit(0xffac46),
     light = lit(0xffffe2);
-  radial(gallery, 24, (g, bay) => {
+  arch(gallery, steel, copper, dark, light);
+  // Skylight above the galleries. Keep the panes bright through distant fog.
+  const glass = lit(0xd9ecff);
+  glass.fog = false;
+  const roof = group(gallery, 0, 12.8, 0);
+  part(roof, new T.RingGeometry(6, 21, 96), glass, 0, 0, 0).rotation.x =
+    Math.PI / 2;
+  radial(roof, 72, (g, i) => {
+    box(g, steel, 0, -0.14, 13.5, i % 6 ? 0.09 : 0.42, 0.29, 15);
+  });
+  for (const radius of [6, 11, 16, 21])
+    ring(roof, steel, radius, -0.25, radius === 21 ? 0.44 : 0.11);
+  {
+    const g = new T.Group();
     box(g, steel, 0, 0, 28, 7.42, 36, 0.65);
     box(g, sill, 3.4, 0, 26.52, 0.51, 34, 1.26);
     box(g, copper, 3.2, 0, 25.87, 0.06, 34, 0.05);
-    for (let deck = -3; deck <= 3; deck++) {
+    for (let deck = -3; deck <= 2; deck++) {
       const y = deck * 4.6;
       box(g, dark, 0, y, 27.53, 6.4, 3.32, 0.32);
       box(g, steel, 0, y - 1.24, 26.4, 7.08, 0.22, 2.33);
-      box(g, warm, 0, y - 1.24, 25.19, 4.42, 0.034, 0.05);
+      box(g, warm, 0, y - 1.24, 25.19, 1.42, 0.034, 0.05);
       box(g, copper, 0, y - 0.51, 25.35, 6.7, 0.058, 0.05);
       for (let j = 0; j < 8; j++) {
         const x = (j - 3.5) * 0.84;
-        const id = Math.abs(bay * 91 + deck * 43 + j * 19);
         box(g, steel, x, y - 0.84, 25.35, 0.039, 0.71, 0.048);
+      }
+    }
+    repeatAround(scene, 24, g);
+  }
+  // Each gallery has its own pattern of lit windows.
+  radial(gallery, 24, (g, bay) => {
+    for (let deck = -3; deck <= 2; deck++) {
+      const y = deck * 4.6;
+      for (let j = 0; j < 8; j++) {
+        const x = (j - 3.5) * 0.84;
+        const id = Math.abs(bay * 91 + deck * 43 + j * 19);
         if (id % 6 !== 0)
           box(
             g,
@@ -41,19 +107,9 @@ export function vault(scene: T.Scene) {
       }
     }
   });
-  for (let i = -3; i <= 3; i++) {
+  for (let i = -3; i <= 2; i++) {
     ring(gallery, steel, 25.31, i * 4.6 - 1.64, 0.34);
     ring(gallery, copper, 25.04, i * 4.6 - 1.57, 0.09);
-  }
-  for (const side of [-1, 1]) {
-    const girder = group(gallery, side * 8.8, 0, 1);
-    girder.rotation.z = side * 0.16;
-    for (let k = -4; k <= 4; k++) {
-      box(girder, sill, 0, k * 3, 0, 0.86, 2.98, 1.14);
-      box(girder, steel, 0, k * 3, 0.58, 0.52, 2.66, 0.08);
-      box(girder, k % 2 ? light : warm, 0, k * 3, 0.632, 0.064, 1.27, 0.04);
-      box(girder, copper, 0, k * 3 - 1.4, 0, 0.97, 0.086, 1.25);
-    }
   }
   bake(gallery);
   // Transparency is depth tested against the mechanism. Noise-free falloff
@@ -64,21 +120,22 @@ export function vault(scene: T.Scene) {
     depthWrite: false,
     blending: T.AdditiveBlending,
     side: T.DoubleSide,
+    forceSinglePass: true,
     vertexShader:
       "varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
     fragmentShader: `varying vec2 v; void main(){
       float x=abs(v.x-.5)*2.;
-      float a=pow(1.-smoothstep(.0,1.,x),1.6)*smoothstep(.0,.84,v.y);
-      gl_FragColor=vec4(.68,.82,1.,.23*a);
+      float a=pow(1.-smoothstep(.0,1.,x),1.6)*smoothstep(.05,.92,v.y);
+      gl_FragColor=vec4(.76,.86,1.,.27*a);
     }`,
   });
   for (const [x, z, w] of [
-    [-6, 2, 4.5],
-    [-7, 2, 0.9],
-    [-9, 2, 1.5],
-    [7, -2, 5.5],
-    [9, -4, 1.4],
-    [12, -4, 3.5],
+    [-6, -4, 7.5],
+    [-6.3, -4, 0.9],
+    [-7.8, -4, 1.5],
+    [11, -9, 8],
+    [10, -9, 1.4],
+    [13, -9, 2.5],
   ]) {
     const ray = part(rays, new T.PlaneGeometry(w, 24), material, x, 3, z);
     ray.rotation.z = -0.34;

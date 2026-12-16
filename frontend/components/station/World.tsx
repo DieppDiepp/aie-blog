@@ -13,6 +13,7 @@ import type { StationSound } from "./sound";
 import type { Look } from "./look";
 import { bindInput } from "./input";
 import { Cadence } from "./cadence";
+import ArchiveControls, { type ArchiveDisplay } from "./ArchiveControls";
 import { archive } from "./core";
 import { plaza } from "./plaza";
 import { rooms, zones, type Room, type Entry } from "./zones";
@@ -35,6 +36,7 @@ type Props = {
   articles: Entry[];
   initial: number;
   onFailure: () => void;
+  onSelect: (index: number) => void;
   onVisit: (room: Room | "machine") => void;
 };
 export default function World({
@@ -42,6 +44,7 @@ export default function World({
   mode,
   articles,
   initial,
+  onSelect,
   onFailure,
   onVisit,
 }: Props) {
@@ -66,7 +69,10 @@ export default function World({
   const reset = useRef(() => {});
   const pins = useRef<HTMLDivElement>(null);
   const selection = useRef(initial);
-  const replay = useRef(() => {});
+  const replay = useRef<(userReplay?: boolean) => void>(() => {});
+  const seek = useRef<(ms: number) => void>(() => {});
+  const toggle = useRef(() => {});
+  const display = useRef<ArchiveDisplay>(null);
   const entry = articles[index];
   const walking = mode === "walk";
   function interact(room: Room, option: number) {
@@ -78,6 +84,7 @@ export default function World({
   function choose(i: number) {
     selection.current = (i + articles.length) % articles.length;
     setIndex(selection.current);
+    onSelect(selection.current);
     replay.current();
   }
   useEffect(() => {
@@ -92,6 +99,10 @@ export default function World({
     } catch {
       onFailure();
       return;
+    }
+    if (!walking) {
+      renderer.toneMapping = T.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.18;
     }
     const scene = new T.Scene(),
       camera = new T.PerspectiveCamera(walking ? 53 : 39, 1, 0.1, 200);
@@ -182,7 +193,7 @@ export default function World({
       city.walker.approach(id);
       city.followRoute();
     };
-    const machine = walking ? null : archive(scene, camera, sound);
+    const machine = walking ? null : archive(scene, camera, sound, articles);
     let lastStep = 0;
     function resize() {
       labelsDirty = true;
@@ -223,7 +234,7 @@ export default function World({
         frame = requestAnimationFrame(draw);
         return;
       }
-      if (city && elapsed > 0 && elapsed < 180) {
+      if ((city || machine?.cycle.playing) && elapsed > 0 && elapsed < 180) {
         slow = Math.max(0, slow + (elapsed > 23 ? 1 : -1));
         if (slow > 22 && ratio > 0.7) {
           ratio = Math.max(0.7, ratio - 0.18);
@@ -281,9 +292,12 @@ export default function World({
           updateLabels(city.walker.pose);
         }
       }
-      const playing = machine?.render(now, offset, reduce);
+      if (machine) {
+        const stage = machine.render(now, offset);
+        display.current?.update(stage, machine.cycle);
+      }
       renderer.render(scene, camera);
-      if (!frame && (city || playing || dirty))
+      if (!frame && (city || machine?.cycle.playing || dirty))
         frame = requestAnimationFrame(draw);
     }
     function updateLabels({ x, z, yaw }: Pose) {
@@ -353,6 +367,8 @@ export default function World({
         setChoice(selectedAction.current);
       },
       flip: (delta) => choose(selection.current + delta),
+      playback: (restart) =>
+        restart ? replay.current(true) : toggle.current(),
       rotate: (dx) => {
         offset = T.MathUtils.clamp(offset - dx * 0.006, -1, 1);
         wake();
@@ -396,6 +412,7 @@ export default function World({
     let paused = false;
     const panels = new MutationObserver(() => {
       paused = !!el.closest("main")?.querySelector(".st-overlay");
+      machine?.cycle.suspend();
       if (paused) {
         input.pause();
         sound.silence();
@@ -410,16 +427,26 @@ export default function World({
     });
     if (radarPanel) observer.observe(radarPanel);
     observer.observe(el);
-    replay.current = () => {
+    seek.current = (value) => {
+      sound.silence();
+      machine?.cycle.seek(value);
+      wake();
+    };
+    toggle.current = () => {
+      if (machine?.cycle.playing) sound.silence();
+      machine?.cycle.toggle();
+      wake();
+    };
+    replay.current = (userReplay = false) => {
       if (machine) {
-        offset = 0;
-        machine.select(articles[selection.current], selection.current);
+        machine.select(selection.current, reduce && !userReplay);
       }
       wake();
     };
     resize();
     replay.current();
     function visibility() {
+      machine?.cycle.suspend();
       if (document.hidden) input.pause();
       last = 0;
       wake();
@@ -438,7 +465,7 @@ export default function World({
       light.dispose();
       renderer.dispose();
     };
-  }, [walking, articles, onVisit, onFailure, sound]);
+  }, [walking, articles, onVisit, onSelect, onFailure, sound]);
   return (
     <div className="st-world" data-look={look}>
       {map && (
@@ -608,7 +635,7 @@ export default function World({
           ))}
         </section>
       )}
-      <div className={"st-hud" + (walking ? " st-walking" : "")}>
+      <div className={"st-hud" + (walking ? " st-walking" : " st-extraction")}>
         <div>
           <button
             className="st-back"
@@ -634,7 +661,13 @@ export default function World({
                   </span>
                 </>
               ) : (
-                `0${index + 1} / ${articles.length}  •  ${entry?.minutes} phút đọc  •  Kéo để xoay`
+                <>
+                  <b>
+                    {String(index + 1).padStart(2, "0")} /{" "}
+                    {String(articles.length).padStart(2, "0")}
+                  </b>{" "}
+                  · {entry?.minutes} phút đọc · Kéo để xoay
+                </>
               )}
             </p>
           </div>
@@ -660,30 +693,13 @@ export default function World({
               </button>
             </>
           ) : (
-            <>
-              <button
-                className="st-control"
-                aria-label="Bài trước"
-                onClick={() => choose(index - 1)}
-              >
-                ←
-              </button>
-              <button
-                className="st-control"
-                aria-label="Bài sau"
-                onClick={() => choose(index + 1)}
-              >
-                →
-              </button>
-              <button className="st-control" onClick={() => replay.current()}>
-                Xem lại
-              </button>
-              {entry && (
-                <a className="st-main" href={"/blog/" + entry.slug}>
-                  Đọc bài →
-                </a>
-              )}
-            </>
+            <ArchiveControls
+              ref={display}
+              entry={entry}
+              flip={(delta) => choose(selection.current + delta)}
+              toggle={() => toggle.current()}
+              seek={(value) => seek.current(value)}
+            />
           )}
         </div>
       </div>

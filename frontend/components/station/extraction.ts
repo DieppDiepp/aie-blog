@@ -1,0 +1,91 @@
+// Milliseconds on the same timeline drive the mechanism, camera, audio and scrubber.
+export const duration = 3000;
+const align = 760;
+const clamp = (x: number) => Math.max(0, Math.min(1, x));
+function ease(t: number, start: number, end: number) {
+  const x = clamp((t - start) / (end - start));
+  return x * x * x * (x * (x * 6 - 15) + 10);
+}
+export function poseAt(ms: number, index: number) {
+  const feed = ease(ms, 910, 1480);
+  const slide = ease(ms, 1260, 2030);
+  const tray = 5.24 + 2.3 * slide;
+  const display = ease(ms, 1430, 2620);
+  return {
+    rack: (((9 + (index % 8)) * Math.PI) / 16) * (1 - ease(ms, 0, align)),
+    shutter: ease(ms, align, 1070),
+    pull: slide,
+    tray,
+    card: tray - 1.37 * (1 - feed),
+    pivot: ease(ms, 1510, 2280),
+    covers: ease(ms, 2070, 2790),
+    display,
+    stage:
+      ms < align ? "rack" : ms < 2070 ? "slide" : ms < 2790 ? "open" : "ready",
+  } as const;
+}
+export type Step = "rack" | "slide" | "open" | "ready" | "return";
+export const steps: Record<Step, string> = {
+  rack: "Chọn ngăn",
+  slide: "Kéo khay",
+  open: "Mở thẻ",
+  ready: "Đã mở",
+  return: "Thu thẻ",
+};
+
+// On a selection change, first retract the exposed card. While the slot
+// is shut every bay looks the same and we can replace its inscription.
+// Repeated clicks during retraction only replace the pending destination.
+export class Extraction {
+  time = 0;
+  playing = false;
+  returning = false;
+  index = 0;
+  private next = 0;
+  private previous: number | null = null;
+
+  select(index: number, instant = false) {
+    this.next = index;
+    this.previous = null;
+    this.returning = !instant && this.time > align;
+    if (!this.returning) {
+      this.index = index;
+      this.time = instant ? duration : 0;
+    }
+    this.playing = !instant;
+  }
+  seek(ms: number) {
+    this.index = this.next;
+    this.time = Math.max(0, Math.min(ms, duration));
+    this.returning = false;
+    this.playing = false;
+    this.previous = null;
+  }
+  toggle() {
+    if (!this.playing && this.time === duration && !this.returning)
+      this.select(this.next);
+    else this.playing = !this.playing;
+    this.previous = null;
+  }
+  suspend() {
+    this.previous = null;
+  }
+  tick(now: number) {
+    if (!this.playing) return;
+    let dt = this.previous === null ? 0 : Math.max(0, now - this.previous);
+    this.previous = now;
+    if (this.returning) {
+      const wait = (this.time - align) / 3.6;
+      if (dt < wait) {
+        this.time -= dt * 3.6;
+        return;
+      }
+      dt -= wait;
+      this.returning = false;
+      this.index = this.next;
+      this.time = 0;
+    }
+    this.time = Math.min(duration, this.time + dt);
+    if (this.time === duration) this.playing = false;
+  }
+}

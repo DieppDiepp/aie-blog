@@ -1,3 +1,4 @@
+import { repeatAround } from "./bays";
 import { vault } from "./vault";
 import type { StationSound } from "./sound";
 import * as T from "three";
@@ -15,11 +16,13 @@ import {
 import { mechanism } from "./mechanism";
 import { type Entry } from "./zones";
 
-const ease = (x: number) => T.MathUtils.smootherstep(x, 0, 1);
+import { Extraction, poseAt, type Step } from "./extraction";
+import { armSolver, shoulderPosition } from "./arm";
 export function archive(
   scene: T.Scene,
   camera: T.PerspectiveCamera,
   sound: StationSound,
+  articles: Entry[],
 ) {
   const steel = metal(0x393636, 0.82),
     ivory = metal(0xffefd6),
@@ -34,6 +37,7 @@ export function archive(
   vault(scene);
   const base = group(scene);
   drum(base, amber, 0, 0, 0, 0.54, 26);
+  const harness = new T.Group();
   for (const s of [-1, 1]) {
     for (let i = 0; i < 6; i++) {
       const r = 3.22 - i * 0.46;
@@ -44,7 +48,9 @@ export function archive(
     drum(base, steel, 0, s * 8.7, 0, 2.85, 1.4);
     ring(base, ivory, 2.89, 8.65 * s, 0.47);
     ring(base, amber, 2.91, 8.08 * s, 0.08);
-    radial(base, 32, (g, k) => {
+    for (let k = 0; k < 4; k++) {
+      const g = group(harness);
+      g.rotation.y = (k * Math.PI) / 16;
       const r = 3.34 + (k % 3) * 0.16;
       const path = new T.CatmullRomCurve3(
         [
@@ -67,10 +73,14 @@ export function archive(
         0,
       );
       drum(g, copper, 0, 0, 1, 0.04, 8, 6);
-    });
+    }
   }
+  repeatAround(scene, 8, harness);
   // Copper feed lines bridge the cylinder and its suspended drive.
-  radial(base, 20, (g, i) => {
+  const lines = new T.Group();
+  for (let i = 0; i < 4; i++) {
+    const g = group(lines);
+    g.rotation.y = (i * Math.PI) / 10;
     for (const sign of [-1, 1]) {
       const pipe = new T.CatmullRomCurve3(
         [
@@ -92,12 +102,14 @@ export function archive(
       drum(g, steel, 0, 3.79 * sign, 4.05, 0.11, 0.23, 10);
       drum(g, gold, 0, 3.87 * sign, 4.05, 0.119, 0.025, 10);
     }
-  });
+  }
+  repeatAround(scene, 5, lines);
   bake(base);
   const rack = group(scene);
-  const shield = metal(0x463a30, 0.63, 0.19);
+  const shield = metal(0x28252a, 0.58, 0.26);
   const glint = lit(0xffbd68);
-  for (const tier of [-2.42, 0, 2.42]) {
+  const levels = [-2.42, 0, 2.42];
+  for (const tier of levels) {
     for (const s of [-1, 1]) {
       const y = tier + s * 1.05;
       drum(rack, steel, 0, y, 0, 4.45, 0.21, 80);
@@ -106,39 +118,6 @@ export function archive(
     }
     radial(rack, 32, (g, i) => {
       if (tier === 0 && i === 0) return;
-      box(g, dark, 0, tier, 3.8, 0.74, 1.77, 1);
-      box(g, shield, 0, tier, 4.32, 0.69, 1.72, 0.08);
-      for (const sign of [-1, 1]) {
-        box(g, copper, sign * 0.34, tier, 4.41, 0.025, 1.69, 0.083);
-        box(g, ivory, sign * 0.29, tier, 4.427, 0.011, 1.58, 0.03);
-        for (const end of [-1, 1]) {
-          box(
-            g,
-            steel,
-            sign * 0.31,
-            tier + end * 0.73,
-            4.44,
-            0.09,
-            0.16,
-            0.055,
-          );
-          box(
-            g,
-            gold,
-            sign * 0.31,
-            tier + end * 0.73,
-            4.472,
-            0.042,
-            0.042,
-            0.008,
-          );
-        }
-        box(g, gold, 0, tier + sign * 0.817, 4.42, 0.6, 0.021, 0.02);
-      }
-      box(g, glint, 0, tier - 0.76, 4.444, 0.238, 0.028, 0.033);
-      box(g, dark, 0, tier - 0.543, 4.53, 0.16, 0.121, 0.04);
-      box(g, amber, 0, tier - 0.53, 4.556, 0.064, 0.024, 0.01);
-      box(g, steel, 0, tier + 0.18, 4.38, 0.58, 1.17, 0.06);
       box(
         g,
         i % 3 === 0 ? strip : amber,
@@ -149,32 +128,100 @@ export function archive(
         0.042,
         0.03,
       );
-      box(g, orange, 0, tier - 0.53, 4.43, 0.26, 0.305, 0.15);
-      for (let j = 0; j < 3; j++)
-        box(
-          g,
-          copper,
-          -0.062 + j * 0.062,
-          tier + 0.08,
-          4.42,
-          0.038,
-          0.119,
-          0.03,
-        ).rotation.z = -0.38;
     });
   }
+  // Lined opening behind the sliding gate, visible once the volume clears.
+  box(rack, dark, 0, 0, 3.12, 0.85, 1.88, 0.12);
+  for (const side of [-1, 1]) {
+    box(rack, steel, side * 0.39, 0, 3.72, 0.055, 1.86, 1.21);
+    box(rack, strip, side * 0.345, 0, 3.26, 0.026, 1.6, 0.06);
+    for (let i = 0; i < 5; i++)
+      box(rack, copper, side * 0.35, 0, 3.38 + i * 0.2, 0.027, 1.68, 0.043);
+  }
   bake(rack);
+  {
+    const g = new T.Group();
+    box(g, dark, 0, 0, 3.8, 0.74, 1.77, 1);
+    box(g, shield, 0, 0, 4.32, 0.69, 1.72, 0.08);
+    for (const sign of [-1, 1]) {
+      box(g, copper, sign * 0.34, 0, 4.41, 0.025, 1.69, 0.083);
+      box(g, ivory, sign * 0.29, 0, 4.427, 0.011, 1.58, 0.03);
+      for (const end of [-1, 1]) {
+        box(g, steel, sign * 0.31, end * 0.73, 4.44, 0.09, 0.16, 0.055);
+        box(g, gold, sign * 0.31, end * 0.73, 4.472, 0.042, 0.042, 0.008);
+      }
+      box(g, gold, 0, sign * 0.817, 4.42, 0.6, 0.021, 0.02);
+    }
+    box(g, glint, 0, -0.76, 4.444, 0.238, 0.028, 0.033);
+    // Recessed vents and edges catch the light as the cylinder turns.
+    for (const sign of [-1, 1]) {
+      box(g, steel, sign * 0.265, 0, 4.39, 0.018, 1.43, 0.082);
+      box(g, gold, sign * 0.22, -0.52, 4.39, 0.064, 0.052, 0.12);
+    }
+    for (let k = 0; k < 4; k++)
+      box(g, dark, 0, 0.275 + 0.056 * k, 4.411, 0.285, 0.026, 0.02);
+    box(g, dark, 0, -0.543, 4.53, 0.16, 0.121, 0.04);
+    box(g, amber, 0, -0.53, 4.556, 0.064, 0.024, 0.01);
+    box(g, steel, 0, 0.18, 4.38, 0.58, 1.17, 0.06);
+    box(g, orange, 0, -0.53, 4.43, 0.26, 0.305, 0.15);
+    for (let j = 0; j < 3; j++)
+      box(
+        g,
+        copper,
+        -0.062 + j * 0.062,
+        0.08,
+        4.42,
+        0.038,
+        0.119,
+        0.03,
+      ).rotation.z = -0.38;
+    repeatAround(rack, 32, g, levels, (i, y) => i === 0 && y === 0);
+  }
+
+  // A pair of sliding leaves hides the inscription until the rack locks.
+  const shutters = [-1, 1].map((sign) => {
+    const leaf = group(rack);
+    box(leaf, shield, 0, 0, 0, 0.35, 1.72, 0.09);
+    box(leaf, gold, -sign * 0.161, 0, 0.05, 0.02, 1.69, 0.02);
+    for (const y of [-0.71, 0.71])
+      box(leaf, strip, 0, y, 0.05, 0.24, 0.023, 0.018);
+    bake(leaf);
+    return leaf;
+  });
   const frame = group(scene);
   for (const x of [-0.41, 0.41])
     box(frame, amber, x, 0, 4.47, 0.052, 1.98, 0.055);
   for (const y of [-0.97, 0.97])
     box(frame, amber, 0, y, 4.47, 0.84, 0.055, 0.055);
+  for (const sign of [-1, 1]) {
+    box(frame, steel, sign * 0.438, 0, 4.495, 0.052, 1.87, 0.17);
+    for (const y of [-0.71, 0.71]) {
+      box(frame, copper, sign * 0.436, y, 4.588, 0.12, 0.16, 0.044);
+      box(frame, strip, sign * 0.436, y, 4.619, 0.058, 0.067, 0.017);
+    }
+    box(frame, strip, sign * 0.376, 0, 4.509, 0.012, 1.85, 0.024);
+    box(frame, strip, 0, sign * 0.935, 4.509, 0.768, 0.011, 0.024);
+  }
   const { carriage, volume, covers, links, joints, write } = mechanism(scene);
-  const rails = [-0.28, 0.28].map((x) =>
-    box(frame, gold, x, -0.82, 4.54, 0.075, 0.095, 1),
-  );
-  box(frame, dark, 1.52, -1.17, 4.22, 0.75, 0.51, 0.85);
-  const lamp = new T.PointLight(0xff922b, 12, 8);
+  bake(frame);
+  const rails = [-0.28, 0.28].map((x) => {
+    const rail = group(frame, x, -0.82, 4.54);
+    box(rail, steel, 0, 0, 0, 0.12, 0.1, 1);
+    box(rail, gold, 0, 0.046, 0, 0.094, 0.025, 1);
+    box(rail, strip, 0, 0.066, 0, 0.018, 0.01, 1);
+    return rail;
+  });
+  const mount = group(scene, ...shoulderPosition);
+  mount.rotation.y = Math.PI / 4;
+  box(mount, steel, 0, 0, -0.31, 0.86, 0.74, 0.61);
+  box(mount, ivory, 0, 0, -0.075, 0.9, 0.58, 0.14);
+  for (const side of [-1, 1]) {
+    box(mount, orange, side * 0.395, 0, 0.01, 0.04, 0.42, 0.034);
+    for (const y of [-0.17, 0.17])
+      box(mount, gold, side * 0.32, y, 0.012, 0.05, 0.05, 0.03);
+  }
+  bake(mount);
+  const lamp = new T.PointLight(0xff922b, 9, 8);
   lamp.position.set(-2, 2, 6);
   scene.add(lamp);
   const rim = new T.DirectionalLight(0xffd998, 2.4);
@@ -189,63 +236,84 @@ export function archive(
   const trayLight = new T.PointLight(0xff9219, 1.6, 2.42);
   trayLight.position.set(0, -0.4, 0.43);
   carriage.add(trayLight);
-  let start = 0,
-    phase = 0,
-    rotation = 0;
-  let audibleStage = -1;
-  function select(entry: Entry, index: number) {
-    audibleStage = -1;
+  const solve = armSolver();
+  const jointAxis = new T.Vector3(1, 0, 0);
+  const linkBasis = new T.Matrix4();
+  const along = new T.Vector3(),
+    up = new T.Vector3();
+  const cycle = new Extraction();
+  let engraved = -1;
+  let audible: Step | null = null;
+  function select(index: number, instant: boolean) {
     sound.silence();
-    write(entry, index);
-    rotation = (index * Math.PI) / 16;
-    phase = 0;
-    start = performance.now();
+    cycle.select(index, instant);
+    audible = null;
   }
-  function render(now: number, offset: number, reduce: boolean) {
-    const t = reduce ? 3 : Math.max(0, (now - start) / 1000);
-    // Tie effects to the animation clock. A suspended tab won't replay stale cues.
-    const stage = t >= 2.38 ? 3 : t >= 1.79 ? 2 : t >= 0.6 ? 1 : 0;
-    if (stage !== audibleStage) {
-      audibleStage = stage;
-      if (t < 2.7 || reduce)
-        sound.play((["rack", "slide", "open", "ready"] as const)[stage]);
+  function render(now: number, offset: number) {
+    cycle.tick(now);
+    const pose = poseAt(cycle.time, cycle.index);
+    const stage = cycle.returning ? "return" : pose.stage;
+    if (engraved !== cycle.index) {
+      write(articles[cycle.index], cycle.index);
+      engraved = cycle.index;
     }
-    phase = ease((t - 0.6) / 1.12);
-    const seen = ease((t - 1.37) / 0.95);
-    rack.rotation.y = (rotation + Math.PI * 0.52) * (1 - ease(t / 0.62));
-    const end = 4 + phase * 3.54;
-    // Keep the selected cartridge inside the rotating rack until aligned.
-    volume.visible = t >= 0.56;
-    carriage.position.z = end;
+    if (stage !== audible) {
+      if (cycle.playing || (stage === "ready" && audible === null))
+        sound.play(stage === "return" ? "retract" : stage);
+      audible = stage;
+    }
+    rack.rotation.y = pose.rack;
+    shutters.forEach((leaf, i) => {
+      leaf.position.x = (i ? 1 : -1) * (0.176 + 0.39 * pose.shutter);
+      leaf.position.z = 4.365 - 0.24 * pose.shutter;
+      leaf.visible = pose.shutter < 1;
+    });
+    carriage.position.z = pose.tray;
+    volume.position.z = pose.card - pose.tray;
+    volume.visible = pose.stage !== "rack";
     rails.forEach((r) => {
-      r.scale.z = Math.max(0.15, end - 4.13);
-      r.position.z = (4.13 + end) / 2;
+      r.scale.z = pose.tray - 4.38;
+      r.position.z = (4.38 + pose.tray) / 2;
     });
-    volume.rotation.y =
-      1.57 * (1 - seen) - (camera.aspect > 1 ? 0.19 : 0.05) * seen;
+    trayLight.intensity = 0.26 + 1.15 * pose.pull;
+    const wide = T.MathUtils.smoothstep(camera.aspect, 0.55, 1.5);
+    const yaw = 0.14 + 0.48 * wide;
+    volume.rotation.y = T.MathUtils.lerp(Math.PI / 2, -yaw * 0.58, pose.pivot);
     covers.forEach((c, i) => {
-      c.rotation.y = (i ? 1 : -1) * 2.55 * ease((t - 1.79) / 0.65);
+      c.rotation.y = (i ? 1 : -1) * 2.43 * pose.covers;
     });
-    const a = joints[0].position.set(1.52, -1, 4.38),
-      b = joints[2].position.set(1.52, -0.82, end);
-    const elbow = joints[1].position.lerpVectors(a, b, 0.5);
-    elbow.y += Math.sqrt(2.45 ** 2 - ((end - a.z) * 0.5) ** 2);
+    const normal = solve(
+      joints[0].position,
+      joints[1].position,
+      joints[2].position,
+      pose.tray,
+    );
+    for (const joint of joints)
+      joint.quaternion.setFromUnitVectors(jointAxis, normal);
     links.forEach((l, i) => {
       const p = joints[i].position,
         q = joints[i + 1].position;
+      along.subVectors(q, p).normalize();
+      up.crossVectors(along, normal);
       l.position.lerpVectors(p, q, 0.5);
-      l.lookAt(q);
+      l.quaternion.setFromRotationMatrix(
+        linkBasis.makeBasis(normal, up, along),
+      );
     });
-    const narrow = camera.aspect < 1;
-    const oblique = T.MathUtils.smoothstep(camera.aspect, 0.55, 1.57);
-    const z = 12.28 - 0.44 * oblique + Math.max(0, 1 - camera.aspect) * 5.6;
+    const { display } = pose;
+    const angle = yaw - offset * 0.4;
+    const range = 4.68 + Math.max(0, 1 - camera.aspect) * 5.65;
     camera.position.set(
-      -5 + (4.25 - 2.0 * oblique) * seen + offset * 2.5,
-      1.9 - seen * 1.11,
-      23 + (z - 23) * seen,
+      T.MathUtils.lerp(-4.5 + offset * 1.9, -Math.sin(angle) * range, display),
+      1.54 - 0.94 * display,
+      T.MathUtils.lerp(23, 7.54 + Math.cos(angle) * range, display),
     );
-    camera.lookAt(0, -0.33 - (narrow ? 0.09 : 0), seen * 7.54);
-    return t < 2.6;
+    camera.lookAt(
+      0.15 * display * wide,
+      -0.26 - (1 - wide) * 0.31,
+      display * 7.54,
+    );
+    return stage;
   }
-  return { render, select };
+  return { render, select, cycle };
 }
