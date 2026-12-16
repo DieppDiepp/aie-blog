@@ -58,6 +58,9 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
     args: ["--enable-unsafe-swiftshader"],
   });
   t.after(() => browser.close());
+  await t.test("observatory projection, navigation and fallback", async (t) => {
+    await require("./observatory-check.cjs")(t, browser, base);
+  });
   await t.test(
     "Studio drafting, conflict recovery and review on mobile",
     async (t) => {
@@ -102,6 +105,9 @@ test("station interactions in Chrome", { timeout: 150000 }, async (t) => {
       assert.ok(p.url().endsWith("#walk"));
       await p.keyboard.press("f");
       await p.waitForURL("**/#desk");
+      await p.keyboard.press("Escape");
+      await p.waitForURL("**/#walk");
+      await p.waitForSelector('.st-interact[aria-label="Phòng tác giả"]');
       assert.deepEqual(errors, []);
     },
   );

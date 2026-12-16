@@ -44,7 +44,7 @@ export const TOPICS: Topic[] = [
   },
   {
     slug: "other",
-    name: "Other",
+    name: "Khác",
     labels: ["Other", "Khác"],
     blurb: "Những ghi chép chưa xếp vào nhóm nào.",
   },
@@ -54,8 +54,17 @@ export function getTopic(slug: string): Topic | undefined {
   return TOPICS.find((t) => t.slug === slug);
 }
 
+// One source of truth for the topic pages and the observatory, including
+// posts with no recognized tag.
+export function topicsForPost(post: Post): Topic[] {
+  const matches = TOPICS.filter((topic) =>
+    post.tags?.some((tag) => topic.labels.includes(tag.label)),
+  );
+  return matches.length ? matches : TOPICS.filter((t) => t.slug === "other");
+}
+
 export function postsForTopic(posts: Post[], topic: Topic): Post[] {
   return posts.filter((post) =>
-    post.tags?.some((tag) => topic.labels.includes(tag.label)),
+    topicsForPost(post).some((t) => t.slug === topic.slug),
   );
 }

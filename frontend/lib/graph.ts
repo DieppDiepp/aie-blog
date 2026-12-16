@@ -1,5 +1,5 @@
 import type { Post } from "@/lib/types";
-import { TOPICS } from "@/lib/topics";
+import { TOPICS, topicsForPost } from "@/lib/topics";
 
 // The knowledge graph is derived, never authored: topics are hubs, each post is
 // a node wired to every topic its tags belong to. Topics with no posts still
@@ -11,6 +11,7 @@ export type GraphNode = {
   label: string;
   href: string;
   degree: number;
+  blurb?: string;
 };
 export type GraphEdge = { source: string; target: string };
 export type GraphData = { nodes: GraphNode[]; edges: GraphEdge[] };
@@ -26,6 +27,7 @@ export function buildGraph(posts: Post[]): GraphData {
       id: `topic:${topic.slug}`,
       kind: "topic",
       label: topic.name,
+      blurb: topic.blurb,
       href: `/topics/${topic.slug}`,
       degree: 0,
     });
@@ -40,20 +42,8 @@ export function buildGraph(posts: Post[]): GraphData {
       href: `/blog/${post.slug}`,
       degree: 0,
     });
-    let matched = 0;
-    for (const topic of TOPICS) {
-      if (post.tags?.some((tag) => topic.labels.includes(tag.label))) {
-        const tid = `topic:${topic.slug}`;
-        edges.push({ source: id, target: tid });
-        bump(id);
-        bump(tid);
-        matched++;
-      }
-    }
-    // Anything that doesn't fit an existing field lands in "Other" so no post is
-    // ever an orphan on the graph.
-    if (matched === 0) {
-      const tid = "topic:other";
+    for (const topic of topicsForPost(post)) {
+      const tid = "topic:" + topic.slug;
       edges.push({ source: id, target: tid });
       bump(id);
       bump(tid);

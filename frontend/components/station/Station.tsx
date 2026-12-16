@@ -189,20 +189,50 @@ export default function Station({
     if (menu) search.current?.focus();
     function key(e: KeyboardEvent) {
       if (
-        e.key !== "Escape" ||
+        (e.key !== "Escape" && e.code !== "KeyF") ||
         e.defaultPrevented ||
         e.repeat ||
         document.querySelector(".st-atlas") ||
         e.composedPath().some((item) => item instanceof HTMLDialogElement)
       )
         return;
+      if (e.code === "KeyF") {
+        // Walking has its own proximity action. In a room, use the same
+        // primary link/button that pointer and touch users see.
+        if (
+          menu ||
+          lab ||
+          view === "walk" ||
+          view === "home" ||
+          e.ctrlKey ||
+          e.altKey ||
+          e.metaKey ||
+          e.isComposing
+        )
+          return;
+        const primary = document.querySelector<HTMLElement>(
+          ".st-actions .st-main, .st-dock a.st-main",
+        );
+        if (primary) {
+          e.preventDefault();
+          primary.click();
+        }
+        return;
+      }
       if (menu) setMenu(false);
       else if (lab) setLab(false);
-      else open(view === "machine" ? "core" : "home");
+      else
+        open(
+          view === "machine"
+            ? "core"
+            : returning && view !== "walk"
+              ? "walk"
+              : "home",
+        );
     }
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
-  }, [menu, lab, open, view]);
+  }, [menu, lab, open, view, returning]);
 
   const visit = useCallback(
     (next: Room | "machine") => {
@@ -224,7 +254,11 @@ export default function Station({
     ["lab", 84, 53],
   ];
   return (
-    <main className="station" aria-label="AIE Knowledge Station">
+    <main
+      className="station"
+      data-room-action={!mapped && view !== "walk"}
+      aria-label="AIE Knowledge Station"
+    >
       <Art id={room.art} />
       <div className="st-shade" />
       <header className="st-top">

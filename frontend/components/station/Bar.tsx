@@ -9,7 +9,7 @@ export default function Bar() {
   const path = usePathname();
   const [open, set] = useState(false);
   useEffect(() => set(false), [path]);
-  if (path === "/" || path === "/studio") return null;
+  if (path === "/" || path === "/studio" || path === "/graph") return null;
   const slug = path.match(/^\/blog\/([^/]+)$/)?.[1];
   if (slug)
     return (

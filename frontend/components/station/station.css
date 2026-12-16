@@ -978,3 +978,16 @@
     display: none;
   }
 }
+
+@media (pointer: fine) and (min-width: 851px) {
+  .station[data-room-action="true"] :is(.st-actions .st-main, .st-dock a.st-main)::before {
+    content: "F";
+    display: inline-block;
+    border: 1px solid currentColor;
+    border-radius: 3px;
+    padding: 1px 5px;
+    margin-right: 9px;
+    vertical-align: 1px;
+    font: 600 13px/1.2 var(--mono);
+  }
+}

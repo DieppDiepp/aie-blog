@@ -11,7 +11,7 @@
 - atlas.ts dùng chung zones và route với nhân vật, mỗi đơn vị thế giới ứng với 17 đơn vị trên bản vẽ 1000 × 1000. AtlasArt chỉ nạp khi mở bản đồ lớn. Vòng vẽ 3D tạm ngừng trong khi mở bản đồ. Khi dẫn đường, camera tự xoay theo lối đi, dừng tự xoay khi người dùng nhìn hướng khác.
 - plaza-deck và plaza-garden dựng nền, bóng tĩnh và cây. visitorModel gom các phần cùng khớp của nhân vật và bạn đồng hành, visitor điều khiển tư thế theo vận tốc và nhịp chân.
 - Hạn chế số pixel mỗi khung, giảm độ phân giải khi dựng chậm, tạm dừng khi ẩn trang và ngừng vẽ khi kho đã mở xong. Vị trí chỉ nằm trong sessionStorage.
-- Ảnh trạm WebP lấy từ concept đã duyệt. Mỗi khu dùng một ảnh nền 900 hoặc 1672 px. Chỉ quảng trường và kho cơ khí có hình học 3D. Bàn vật lý là mô phỏng cục bộ.
+- Ảnh trạm WebP lấy từ concept đã duyệt. Mỗi khu dùng một ảnh nền 900 hoặc 1672 px. Quảng trường, kho cơ khí và mô hình tại đài quan sát có hình học 3D. Bàn vật lý là mô phỏng cục bộ.
 
 Sau khi sửa điều khiển, chạy npm run test:walk và npm run test:browser từ frontend theo runbook. Khi test tay, kiểm tra mất focus, chạm, menu, quay lại sau khi đọc, màn hình dọc, WebGL bị tắt và thiết lập giảm chuyển động.
 
@@ -31,3 +31,9 @@ Trang /studio dùng ảnh 05 của trạm, tải bản nhỏ từ 850 px trở x
 - Ctrl hoặc Cmd kết hợp S lưu bài mới hoặc nháp. Phím này không rút bài chờ duyệt hay gỡ bài đã đăng. Đổi bài hoặc đăng xuất khi có sửa đổi sẽ hỏi lại. Khi rời trang, cảnh báo phụ thuộc vào trình duyệt.
 - Khi hai tab sửa cùng bài, API kiểm tra updated và trả 409 cho bản cũ. Giữ thành bản sao tách nội dung đang sửa thành bài mới chưa lưu. Làm mới cập nhật danh sách, không thay nội dung trên bàn viết. Trên màn hình nhỏ, Bài của tôi mở danh sách, Esc đóng.
 - Chạy cả test trình duyệt và pytest backend nếu sửa luồng ghi hoặc duyệt. API và giao diện cần cập nhật cùng nhau để gửi đúng phiên bản bài.
+
+## Điều khiển trong phòng
+
+Sau khi rời chế độ đi bộ để vào một phòng, F kích hoạt thao tác chính hiện trên màn hình. Trong kho máy, F mở bài đang chọn. Khi đang tìm kiếm hoặc thử mô phỏng, F không kích hoạt đường dẫn nền. Esc đóng bảng đang mở, từ kho máy về danh sách và từ phòng vừa vào bằng nhân vật về vị trí đi bộ.
+
+Từ Đài quan sát dùng F để mở mô hình 3D tại /graph. Xem thêm frontend/components/graph/README.md.

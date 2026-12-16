@@ -182,3 +182,7 @@ Lệnh `npm run test:browser` cũng chạy `frontend/tests/reader-check.cjs`. Ki
 Lệnh `npm run test:browser` chạy cả `frontend/tests/studio-check.cjs` với phản hồi API giả lập trong Chrome. Kiểm tra đăng ký, soạn Markdown, hoàn tác, lưu bằng bàn phím, tải tệp, mất mạng, xung đột giữa tab, bài đã khóa và duyệt bài trên màn hình nhỏ. Không dùng tài khoản thật. Từ backend chạy `uv run --frozen python -m pytest -q tests/test_studio.py` để kiểm tra quyền, cập nhật đồng thời và phiên bản trong SQLite tạm.
 
 Để kiểm tra thủ công qua proxy thật, dùng tài khoản thử trên bản local. Lưu nháp, mở cùng bài trong tab thứ hai rồi lưu nội dung khác từ tab đầu. Khi lưu tab thứ hai, phải có cảnh báo xung đột. Thử Giữ thành bản sao rồi Lưu nháp và kiểm tra cả hai bài sau khi tải lại.
+
+### Kiểm tra đài quan sát
+
+Bộ npm run test:browser chạy frontend/tests/observatory-check.cjs trên Chrome. Từ /#sky dùng F để mở /graph. Kiểm tra chọn chủ đề bằng phím và kéo, khôi phục chủ đề sau khi tải lại, vùng bấm và nhãn ở 320, 390, 870 px, tắt tiếng, mất WebGL và Esc để quay về. Khi kiểm tra tay, thử thêm /graph#he-thong và /graph#machine-learning rồi mở bài từ quỹ đạo và danh sách.
