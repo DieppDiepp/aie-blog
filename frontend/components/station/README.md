@@ -36,6 +36,10 @@ Sau khi sửa điều khiển, chạy npm run test:walk và npm run test:browser
 - Thả hướng trên sàn phẳng, từ tốc độ chạy tối đa 7,4 m/s đến khi dừng đi thêm khoảng 15 cm. Từ 10,6 m/s đi thêm khoảng 18 cm. Tính quãng đường theo lực cản tuyến tính và bậc hai theo tốc độ. Trên không giữ quán tính cũ.
 - Vuốt trên tên khu hoặc biểu tượng người hướng dẫn cũng xoay camera. Chỉ một lần chạm ngắn trong phạm vi dưới 4 px và tối đa 320 ms mới ra lệnh đi. Chạm sàn có thể tắt riêng trong phần điều khiển.
 
+- Khi đảo hướng trên sàn, `pivot` bỏ phần vận tốc ngược hướng yêu cầu ngay ở bước mô phỏng tiếp theo. Nếu đang trượt sát công trình hoặc vành trạm thì xét hướng theo tiếp tuyến được phép đi. Nhảy và lướt giữ quy tắc quán tính riêng.
+- Khi bộ gõ bắt đầu soạn chữ, hệ điều hành nhận tổ hợp Ctrl hoặc Meta, hoặc sự kiện nhả phím mất cả mã và tên, bỏ các hướng bàn phím còn giữ. Cần ảo và tăng tốc bằng chuột vẫn độc lập. Nhấn lại hướng để tiếp tục.
+- `gait.ts` tính chu kỳ bước theo quãng đường đã đi sau va chạm. Lúc chống chân, cổ chân lùi cùng tốc độ tiến của người. Lúc nhấc chân, đường cong Hermite đưa chân về trước. Khi dừng, thu chân đang nhấc trước rồi mới thu chân trụ. Âm thanh bước chân dùng chung pha với hình ảnh. `companion.ts` điều chỉnh vị trí robot khi vai trái sát tường. Cả hai chỉ thay đổi tư thế, không điều khiển nhân vật.
+
 ## Camera và hiển thị quảng trường
 
 - Cuộn chuột ở khoảng trống hoặc bấm + / − để đổi độ gần của camera. Ở vùng tương tác, cuộn chuột đổi lựa chọn, Q và F vẫn hoạt động. R trả nhân vật và camera về điểm đầu. Atlas dùng bộ thu phóng riêng.

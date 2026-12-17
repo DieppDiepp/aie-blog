@@ -1,0 +1,148 @@
+// Distance in metres per complete left/right cycle. Scale the cycle down
+// for light stick input and the last few steps of a route. Cap cadence
+// at 17 rad/s when sprinting by extending the aerial part of the stride.
+export function cycleLength(speed: number) {
+  return Math.max(
+    Math.min((2 * Math.PI) / 1.94, 0.38 + speed * 0.68),
+    speed * ((2 * Math.PI) / 17),
+  );
+}
+
+export function supportFraction(speed: number) {
+  return Math.min(
+    0.565,
+    (0.59 + 0.24 * Math.min(1, speed / 4.5)) / cycleLength(speed),
+  );
+}
+
+// Same pose keys at every pace. Map the first 26% to the full support
+// interval and use the rest for toe-off, knee recovery and heel strike.
+// Columns are phase, longitudinal position, sole clearance and toe pitch.
+const keys = [
+  [0, 0.37, 0, -0.16],
+  [0.105, 0.37 - (0.82 * 0.105) / 0.26, 0, 0],
+  [0.19, 0.37 - (0.82 * 0.19) / 0.26, 0, 0.26],
+  [0.26, -0.45, 0, 0.67],
+  [0.43, -0.64, 0.19, 1.26],
+  [0.55, -0.52, 0.39, 1.51],
+  [0.69, -0.091, 0.28, 1.06],
+  [0.815, 0.31, 0.19, 0.29],
+  [0.938, 0.465, 0.08, -0.19],
+  [1, 0.37, 0, -0.16],
+];
+
+// Periodic monotone Hermite interpolation. Never let the boot overshoot
+// a heel strike or let the knee snap at an extremum of the swing.
+const slopes = keys.map((b, i) => {
+  const a = keys[i - 1] ?? keys[keys.length - 2],
+    c = keys[i + 1] ?? keys[1];
+  return b.map((value, j) => {
+    const left = (value - a[j]) / (b[0] - a[0] + Number(i === 0));
+    const right =
+      (c[j] - value) / (c[0] - b[0] + Number(i === keys.length - 1));
+    return left * right > 0 ? (2 * left * right) / (left + right) : 0;
+  });
+});
+function sample(i: number, t: number, j: number) {
+  const a = keys[i - 1],
+    b = keys[i];
+  const h = b[0] - a[0],
+    f = (t - a[0]) / h;
+  return (
+    a[j] +
+    (b[j] - a[j]) * f * f * (3 - 2 * f) +
+    h * f * (1 - f) * ((1 - f) * slopes[i - 1][j] - f * slopes[i][j])
+  );
+}
+
+export type Foot = { forward: number; lift: number; pitch: number };
+export function strideFoot(foot: Foot, phase: number, speed: number) {
+  const support = supportFraction(speed);
+  const t =
+    phase <= support
+      ? (0.26 * phase) / support
+      : 0.26 + (0.74 * (phase - support)) / (1 - support);
+  let i = 1;
+  while (i < keys.length - 1 && t > keys[i][0]) i++;
+  const weight = Math.min(1, speed / 4.5);
+  foot.forward =
+    ((phase <= support ? 0.37 - (0.82 * phase) / support : sample(i, t, 1)) *
+      support *
+      cycleLength(speed)) /
+    0.82;
+  foot.pitch = sample(i, t, 3) * (0.32 + 0.68 * weight);
+  foot.lift = sample(i, t, 2) * (0.12 + 0.88 * weight * weight);
+}
+
+// Project the segmented tread and the wider rim of the sole onto the
+// deck normal. The ankle rises as the boot rolls from heel to toe.
+export function ankleHeight(pitch: number) {
+  const sin = Math.sin(pitch),
+    cos = Math.cos(pitch);
+  return Math.max(
+    0.112 * cos + (sin < 0 ? -0.078 : 0.182) * sin,
+    0.105 * cos + (sin < 0 ? -0.099 : 0.213) * sin,
+    0.076 * cos + 0.221 * sin,
+  );
+}
+
+// Remember the contact pose when movement ends. Smoothly changing gait
+// speed all the way to zero would rewind the swing and drag both boots
+// along the ground. Recover the unloaded foot first, then lift and
+// gather the planted one. Never feed this visual correction into physics.
+export class Footstep implements Foot {
+  forward: number;
+  lift = 0;
+  pitch = 0;
+  private readonly rest: number;
+  private driving = false;
+  private age = 1;
+  private delay = 0;
+  private start = { forward: 0, lift: 0, pitch: 0 };
+
+  constructor(side: number) {
+    this.forward = this.rest = 0.04 * side;
+  }
+
+  reset() {
+    this.driving = false;
+    this.age = 1;
+    this.forward = this.rest;
+    this.lift = this.pitch = 0;
+  }
+
+  step(
+    phase: number,
+    speed: number,
+    driving: boolean,
+    travel: number,
+    dt: number,
+  ) {
+    if (this.driving !== driving) {
+      this.driving = driving;
+      this.age = 0;
+      this.delay = !driving && this.lift < 0.018 ? 0.055 : 0;
+      this.start.forward = this.forward;
+      this.start.lift = this.lift;
+      this.start.pitch = this.pitch;
+    }
+    if (driving) strideFoot(this, phase, speed);
+    else {
+      this.forward = this.rest;
+      this.lift = this.pitch = 0;
+    }
+    const duration = driving ? 0.082 : 0.154;
+    this.age += dt;
+    if (this.age >= duration + this.delay) return;
+    const t = Math.max(0, (this.age - this.delay) / duration);
+    const f = t * t * (3 - 2 * t);
+    if (!driving) this.start.forward -= travel;
+    const distance = Math.abs(this.start.forward - this.forward);
+    this.forward = this.start.forward + (this.forward - this.start.forward) * f;
+    this.pitch = this.start.pitch + (this.pitch - this.start.pitch) * f;
+    this.lift =
+      this.start.lift +
+      (this.lift - this.start.lift) * f +
+      Math.min(0.054, distance * 0.21) * 16 * t * t * (1 - t) * (1 - t);
+  }
+}

@@ -57,12 +57,24 @@ export function bindInput(
     if (e.code.startsWith("Key")) return e.code.slice(3).toLowerCase();
     return e.key.toLowerCase();
   }
+  // Input methods and OS shortcuts can take ownership of the keyboard
+  // without blurring the page. Don't synthesize a tap or drop an
+  // independent mouse/touch sprint when the keyboard is interrupted.
+  function releaseKeyboard() {
+    if (!city || !pressed.size) return;
+    for (const key of pressed.values()) city.walker.keys.delete(key);
+    pressed.clear();
+    city.walker.keys.cancelTaps();
+  }
   function press(e: KeyboardEvent) {
-    // Some OS shortcuts swallow the keyup while Meta is down.
-    if (city && (e.key === "Meta" || e.metaKey) && pressed.size) {
-      pressed.clear();
-      city.walker.keys.clear();
-    }
+    if (
+      e.key === "Meta" ||
+      e.metaKey ||
+      e.key === "Control" ||
+      e.ctrlKey ||
+      e.isComposing
+    )
+      releaseKeyboard();
     if (e.defaultPrevented || e.isComposing) return;
     if (
       e.ctrlKey ||
@@ -171,6 +183,10 @@ export function bindInput(
   function release(e: KeyboardEvent) {
     const code = physical(e);
     const label = control(e);
+    if (!code && (!label || label === "unidentified" || label === "process")) {
+      releaseKeyboard();
+      return;
+    }
     const key = pressed.get(code) || label;
     if (!pressed.delete(code)) {
       // Virtual keyboards may omit the physical code on just one event.
@@ -391,6 +407,7 @@ export function bindInput(
   pad?.addEventListener("lostpointercapture", center);
   window.addEventListener("pointerdown", sharedTouch, true);
   window.addEventListener("keydown", press);
+  window.addEventListener("compositionstart", releaseKeyboard, true);
   window.addEventListener("keyup", release, true);
   window.addEventListener("blur", blur);
   window.addEventListener("pagehide", blur);
@@ -430,6 +447,7 @@ export function bindInput(
       window.removeEventListener("wheel", wheel);
       window.removeEventListener("pointerdown", sharedTouch, true);
       window.removeEventListener("keydown", press);
+      window.removeEventListener("compositionstart", releaseKeyboard, true);
       window.removeEventListener("keyup", release, true);
       window.removeEventListener("blur", blur);
       window.removeEventListener("pagehide", blur);

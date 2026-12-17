@@ -12,6 +12,76 @@ const {
 const { restorePose } = require("./.compiled/position.js");
 const { zones } = require("./.compiled/zones.js");
 const { route } = require("./.compiled/path.js");
+
+test("a grounded reversal takes effect on the first tick beside every facade", () => {
+  for (const hz of [15, 30, 60, 120, 144, 240]) {
+    for (const zone of zones) {
+      for (const speed of [RUN, SPRINT]) {
+        for (const side of [-1, 1]) {
+          // Walk tangent to the building, then reverse, with and without
+          // an extra component pushing into the wall.
+          for (const inward of [false, true]) {
+            const w = new Walker({
+              ...spawn,
+              x: zone.x,
+              z: zone.z + zone.radius,
+            });
+            w.velocity.x = side * speed;
+            if (speed === SPRINT) w.keys.add("shift");
+            w.keys.add(side > 0 ? "a" : "d");
+            if (inward) w.keys.add("w");
+            w.step(1 / hz);
+            valid(w.pose);
+            assert.ok((w.pose.x - zone.x) * side < 0, [
+              zone.id,
+              hz,
+              speed,
+              side,
+              inward,
+              w.pose.x,
+            ]);
+          }
+        }
+      }
+    }
+  }
+});
+test("a diagonal reversal also releases a slide along the outer railing", () => {
+  for (const hz of [15, 30, 60, 144, 240]) {
+    for (const side of [-1, 1]) {
+      const w = new Walker({ ...spawn, z: edge });
+      w.velocity.x = side * SPRINT;
+      w.stick.x = -side;
+      w.stick.z = 1;
+      w.step(1 / hz);
+      valid(w.pose);
+      assert.ok(w.pose.x * side < 0);
+    }
+  }
+});
+test("pivot handles camera-relative sticks but preserves lateral, airborne and dash motion", () => {
+  for (const yaw of [0, 0.3, 1.2, 2.6, -1.8]) {
+    const dx = Math.cos(yaw),
+      dz = -Math.sin(yaw);
+    for (const kind of ["ground", "jump", "dash", "lateral"]) {
+      const w = new Walker({ ...spawn, yaw });
+      w.velocity.x = dx * RUN;
+      w.velocity.z = dz * RUN;
+      if (kind === "jump") w.jump();
+      if (kind === "dash") {
+        w.stick.x = 1;
+        w.dash();
+      }
+      if (kind === "lateral") w.stick.z = 1;
+      else w.stick.x = -0.45;
+      w.step(1 / 120);
+      const along = w.pose.x * dx + (w.pose.z - spawn.z) * dz;
+      if (kind === "ground") assert.ok(along < 0);
+      else assert.ok(along > 0.05, kind + " " + along);
+    }
+  }
+});
+
 function valid({ x, z }) {
   assert.ok(Math.hypot(x, z) <= edge + 1e-6);
   for (const zone of zones)

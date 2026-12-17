@@ -176,6 +176,51 @@ module.exports = async (t, b, base) => {
     assert.equal(await controls.getAttribute("data-drive"), null);
     await k.up(key);
   }
+  // A composition or system shortcut can consume keyup entirely. In
+  // other cases neither the physical code nor the label survives.
+  for (const kind of ["unknown", "compositionstart", "Control"]) {
+    await k.down("d");
+    await driving("d");
+    if (kind === "Control") await k.press("Control");
+    else
+      await p.evaluate((kind) => {
+        window.dispatchEvent(
+          kind === "unknown"
+            ? new KeyboardEvent("keyup", {
+                key: "Unidentified",
+                code: "Unidentified",
+              })
+            : new CompositionEvent("compositionstart"),
+        );
+      }, kind);
+    await p.waitForFunction(
+      () => !document.querySelector(".st-world canvas")?.dataset.drive,
+      null,
+      { timeout: 3000 },
+    );
+    await w(300);
+    const point = await position();
+    await k.down("d");
+    await w(300);
+    assert.deepEqual(await position(), point, kind);
+    await k.up("d");
+    if (kind === "compositionstart")
+      await p.evaluate(() =>
+        window.dispatchEvent(new CompositionEvent("compositionend")),
+      );
+  }
+  // A *known* unrelated release must not stop the user.
+  await k.down("w");
+  await driving("w");
+  await p.evaluate(() =>
+    window.dispatchEvent(
+      new KeyboardEvent("keyup", { code: "F8", key: "Unidentified" }),
+    ),
+  );
+  await w(180);
+  assert.equal(await controls.getAttribute("data-drive"), "w");
+  await k.up("w");
+  await driving("");
   await k.down("s");
   await driving("s");
   await p.evaluate(() => window.dispatchEvent(new Event("pagehide")));

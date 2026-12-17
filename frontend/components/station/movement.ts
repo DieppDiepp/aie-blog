@@ -1,5 +1,6 @@
 import { landing } from "./atlas";
 import { DriveKeys } from "./drive-keys";
+import { cycleLength } from "./gait";
 import { perimeter as edge, route } from "./path";
 import { zones, type Room } from "./zones";
 
@@ -93,6 +94,35 @@ function sweepDash(p: Position, x: number, z: number, ux: number, uz: number) {
   }
 }
 
+// A runner can plant a foot and push back immediately. Remove only
+// momentum opposing the requested direction. On a facade, compare with
+// the direction the wall actually permits, so reversing a diagonal slide
+// doesn't first push the traveller farther along the original tangent.
+function pivot(p: Position, velocity: Position, x: number, z: number) {
+  if (velocity.x * x + velocity.z * z >= 0) return;
+  const r2 = p.x * p.x + p.z * p.z;
+  if (r2 >= edge * edge - 1e-6) {
+    const out = Math.max(0, (p.x * x + p.z * z) / r2);
+    x -= out * p.x;
+    z -= out * p.z;
+  }
+  for (const zone of zones) {
+    const nx = p.x - zone.x,
+      nz = p.z - zone.z;
+    const d2 = nx * nx + nz * nz;
+    if (d2 > zone.radius * zone.radius + 1e-6) continue;
+    const into = Math.min(0, (nx * x + nz * z) / d2);
+    x -= into * nx;
+    z -= into * nz;
+    break;
+  }
+  const length2 = x * x + z * z;
+  if (length2 < 1e-12) return;
+  const against = Math.min(0, (velocity.x * x + velocity.z * z) / length2);
+  velocity.x -= against * x;
+  velocity.z -= against * z;
+}
+
 export class Walker {
   pose: Pose;
   velocity = { x: 0, z: 0 };
@@ -184,6 +214,13 @@ export class Walker {
     this.burst = DASH_SECONDS;
     this.cooldown = COOLDOWN;
     return true;
+  }
+  // The render rig needs to distinguish a driven step from braking.
+  get striding() {
+    return (
+      this.speed > 0.04 &&
+      !!(this.goal || this.axisX || this.axisZ || this.dashing)
+    );
   }
   stride = 0;
   speed = 0;
@@ -285,6 +322,7 @@ export class Walker {
       const m = pace / Math.max(1, Math.hypot(x, z));
       // In free flight the walker carries momentum but can still steer.
       // Assisted routes keep their braking model to avoid overshooting.
+      if (!this.airborne && !this.goal) pivot(p, this.velocity, x, z);
       const response = this.airborne && !this.goal ? 9 : 23;
       blend = 1 - Math.exp(-dt * response);
       const ax = x * m - this.velocity.x,
@@ -353,7 +391,8 @@ export class Walker {
         (1 - Math.exp(-dt * (bursting ? 45 : 23)));
       if (!this.airborne)
         this.stride +=
-          Math.min(distance * 1.94, dt * 17) * (bursting ? 0.3 : 1);
+          ((distance * 2 * Math.PI) / cycleLength(this.speed)) *
+          (bursting ? 0.3 : 1);
     }
     this.settling = Math.max(0, this.settling - dt);
     if (this.airborne) {
