@@ -1,6 +1,6 @@
 // Run against the local standalone server. Chrome includes WebGL via SwiftShader
 // for headless CI. This checks the actual input and sound APIs, not mock UI state.
-const { chromium } = require("playwright-core");
+const { launchStationBrowser } = require("./station-chrome.cjs");
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const port = Number(process.env.STATION_PORT || 3418);
@@ -52,11 +52,7 @@ async function screenshot(page, name) {
 }
 
 test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
-  const browser = await chromium.launch({
-    channel: "chrome",
-    headless: true,
-    args: ["--enable-unsafe-swiftshader"],
-  });
+  const browser = await launchStationBrowser();
   t.after(() => browser.close());
   await t.test(
     "Choose a character, preview another, cancel and persist without moving",

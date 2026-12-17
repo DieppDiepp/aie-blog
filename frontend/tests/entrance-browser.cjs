@@ -1,16 +1,12 @@
 // Run separately from the general Chrome suite to keep its timeout independent.
-const { chromium } = require("playwright-core");
+const { launchStationBrowser } = require("./station-chrome.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const base =
   "http://127.0.0.1:" + Number(process.env.STATION_PORT || 3418) + "/";
 
 test("pavilion camera journeys in Chrome", { timeout: 235000 }, async (t) => {
-  const b = await chromium.launch({
-    channel: "chrome",
-    headless: true,
-    args: ["--enable-unsafe-swiftshader"],
-  });
+  const b = await launchStationBrowser();
   t.after(() => b.close());
   await t.test(
     "unroll the published posts on the same sheet, scrub, restore and retry",

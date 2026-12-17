@@ -1,18 +1,14 @@
 // Run with node tests/whale-browser.cjs against the local preview.
 // Inspect the active WebGL program, not instance counts. The lamps and
 // the clouds both use instanced quads in the same frame after sunset.
-const { chromium } = require("playwright-core");
+const { launchStationBrowser } = require("./station-chrome.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const base =
   "http://127.0.0.1:" + Number(process.env.STATION_PORT || 3418) + "/";
 
 test("cloud sea in Chrome", { timeout: 135000 }, async (t) => {
-  const browser = await chromium.launch({
-    channel: "chrome",
-    headless: true,
-    args: ["--enable-unsafe-swiftshader"],
-  });
+  const browser = await launchStationBrowser();
   t.after(() => browser.close());
   for (const [name, phone, reduced, light] of [
     ["daylight", false, false, "day"],

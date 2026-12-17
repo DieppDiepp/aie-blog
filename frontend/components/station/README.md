@@ -25,7 +25,7 @@
 - Hạn chế số pixel mỗi khung, giảm độ phân giải khi dựng chậm, tạm dừng khi ẩn trang và ngừng vẽ khi kho đã mở xong. Vị trí chỉ nằm trong sessionStorage.
 - Ảnh trạm WebP lấy từ concept đã duyệt. Mỗi khu dùng một ảnh nền 900 hoặc 1672 px. Quảng trường, kho cơ khí, đài quan sát và bàn vật lý có hình học 3D. Các mô phỏng chạy cục bộ.
 
-Sau khi sửa điều khiển, chạy npm run test:walk và npm run test:browser từ frontend theo runbook. Khi test tay, kiểm tra mất focus, chạm, menu, quay lại sau khi đọc, màn hình dọc, WebGL bị tắt và thiết lập giảm chuyển động.
+Sau khi sửa điều khiển, chạy `npm run test:walk` trong frontend. Chạy `npm run test:browser` trên Linux cô lập theo runbook vì khóa chuột trong Chrome ẩn có thể di chuyển con trỏ Windows. Khi test tay, kiểm tra mất focus, chạm, menu, quay lại sau khi đọc, màn hình dọc, WebGL bị tắt và thiết lập giảm chuyển động.
 
 ## Đặt mốc và đến cửa
 
