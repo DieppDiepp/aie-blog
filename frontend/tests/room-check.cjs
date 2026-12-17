@@ -12,8 +12,15 @@ module.exports = async function room(t, browser, base) {
   await p.route("**/*", (r) =>
     r.request().url().startsWith(base) ? r.continue() : r.abort(),
   );
+  // Exercise the lightweight, illustrated author desk when WebGL is unavailable.
+  await p.addInitScript(() => {
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+      return type.startsWith("webgl") ? null : get.call(this, type, ...args);
+    };
+  });
   await p.goto(base + "#desk", { waitUntil: "domcontentloaded" });
-  await p.locator(".desk-source").waitFor();
+  await p.locator(".author-room .desk-source").waitFor();
   await p.evaluate(() => document.fonts.ready);
   assert.equal(
     await p
@@ -112,7 +119,7 @@ module.exports = async function room(t, browser, base) {
   await p.keyboard.press("f");
   await p.waitForURL("**/#machine");
   await p.goBack({ waitUntil: "domcontentloaded" });
-  await p.locator(".desk-source").waitFor();
+  await p.locator(".author-room .desk-source").waitFor();
   await p.setViewportSize({ width: 390, height: 844 });
   await p.locator(".desk-source").tap();
   await p.waitForURL("**/projects");

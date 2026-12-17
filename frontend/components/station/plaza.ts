@@ -17,7 +17,8 @@ import { plazaLighting } from "./gloaming";
 import { lanterns } from "./lanterns";
 import { beacon } from "./beacon";
 import { landing, entranceYaw, type Destination } from "./atlas";
-import { entryLens, type Pavilion } from "./entry-lens";
+import { instrument } from "./instrument";
+import { entryLens, socket, type Pavilion } from "./entry-lens";
 import { thresholds } from "./threshold";
 import { portals } from "./portals";
 import { skyway } from "./skyway";
@@ -46,7 +47,7 @@ import {
   radial,
   ring,
 } from "./parts";
-import { zones } from "./zones";
+import { zones, type Entry } from "./zones";
 
 export function plaza(
   scene: T.Scene,
@@ -525,20 +526,46 @@ export function plaza(
     subject.visible = directions.visible = false;
     return (specimen ??= relic(scene));
   }
-  function enter(id: Pavilion) {
+  function enter(id: Pavilion, entry?: Entry) {
     const site = zones.find((zone) => zone.id === id)!;
     const lens = entryLens(camera, site);
+    const device = instrument(id, entry);
+    const { base, axis } = socket(site);
+    device.root.position.copy(base);
+    device.root.quaternion.copy(axis);
+    scene.add(device.root);
     directions.visible = false;
-    return (progress: number, dt: number) => {
-      const view = lens(progress);
-      subject.visible =
-        progress < 0.4 &&
-        view.position.distanceToSquared(update.body.position) > 5.9;
-      gates.update(id, dt, false);
-      glow.advance(dt, false);
-      petals(dt, false);
-      people.show(view, undefined, progress > 0.4);
-      return view;
+    let seconds = 0;
+    return {
+      rotate: device.rotate,
+      hit(x: number, y: number) {
+        const ray = new T.Raycaster();
+        ray.setFromCamera(new T.Vector2(x, y), lens(1));
+        const hit = ray.intersectObject(device.model, true)[0];
+        if (!hit) return;
+        return hit.object.parent?.name === "journal-article"
+          ? "article"
+          : "primary";
+      },
+      render(progress: number, dt: number, still: boolean) {
+        const view = lens(progress);
+        subject.visible =
+          progress < 0.37 &&
+          view.position.distanceToSquared(update.body.position) > 5.9;
+        gates.update(id, dt, still || progress >= 0.41);
+        if (progress < 1) {
+          glow.advance(dt, still);
+          petals(dt, still);
+        } else if (!still) seconds += dt;
+        device.update(progress, seconds);
+        people.show(view, undefined, progress > 0.37);
+        return view;
+      },
+      dispose() {
+        scene.remove(device.root);
+        disposeScene(device.root);
+        compose(null);
+      },
     };
   }
   function portrait(host: Host, height: number) {

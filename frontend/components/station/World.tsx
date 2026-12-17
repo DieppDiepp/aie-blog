@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import * as T from "three";
 import {
   loadOptions,
@@ -70,6 +71,7 @@ type Props = {
   cameraKey: React.RefObject<() => void>;
   cycleLight: () => void;
   mode: "walk" | "machine";
+  pavilion?: Pavilion;
   articles: Entry[];
   initial: number;
   trip: Trip | null;
@@ -84,6 +86,7 @@ export default function World({
   cameraKey,
   cycleLight,
   mode,
+  pavilion,
   articles,
   initial,
   trip,
@@ -164,6 +167,22 @@ export default function World({
   }, [initial]);
   const entry = articles[index];
   const walking = mode === "walk";
+  const displayRoom = useRef(pavilion);
+  const instrument = useRef<{
+    show: (room?: Pavilion) => void;
+    rotate: (dx: number, dy: number) => void;
+    hit: (x: number, y: number) => void;
+  } | null>(null);
+  useLayoutEffect(() => {
+    displayRoom.current = pavilion;
+    instrument.current?.show(pavilion);
+  }, [pavilion]);
+  const drag = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    distance: number;
+  } | null>(null);
   const cross = useRef<(id: Pavilion) => void>(() => {});
   function interact(room: Target, option: number) {
     if (room === "grove")
@@ -399,37 +418,112 @@ export default function World({
       lastBearing = lastProgress = -1;
     }
     let crossing: ReturnType<typeof passage> | null = null;
-    let paintEntry: ((now: number, dt: number) => void) | null = null;
+    let exhibit: ReturnType<ReturnType<typeof plaza>["enter"]> | null = null;
+    let shown: Pavilion | undefined;
+    let rackCue = false;
+    let caseFrame = 0;
+    function retract() {
+      crossing?.dispose();
+      crossing = null;
+      exhibit?.dispose();
+      exhibit = null;
+      shown = undefined;
+      last = caseFrame = 0;
+      labelsDirty = true;
+    }
     cross.current = (id) => {
-      if (!city || crossing || !canAct()) return;
-      if (reduce) return onVisit(id);
+      if (!city || exhibit || !canAct()) return;
       const captured = input.suspend();
-      const lens = city.enter(id);
+      city.walker.stop();
+      preserve();
+      exhibit = city.enter(id, rack.current[0]);
+      shown = id;
+      rackCue = false;
+      if (reduce) {
+        renderer.render(scene, exhibit.render(1, 0, true));
+        onVisit(id);
+        return;
+      }
       sound.play("slide");
-      const flight = passage(el, id, () => {
-        flight.dispose();
+      crossing = passage(el, id, () => {
+        retract();
         sound.silence();
-        crossing = null;
-        paintEntry = null;
-        city.compose(null);
-        last = 0;
-        labelsDirty = true;
         if (captured && document.hasFocus()) input.restore();
         wake();
       });
-      crossing = flight;
-      paintEntry = (now, dt) => {
-        const t = flight.step(now);
-        if (t >= 1) {
-          paintEntry = null;
-          onVisit(id);
-          return;
-        }
-        renderer.render(scene, lens(t, dt));
-        frame = requestAnimationFrame(draw);
-      };
       wake();
     };
+    const controller = {
+      show(id?: Pavilion) {
+        if (!city) return;
+        if (id !== shown) {
+          retract();
+          if (id) {
+            input.suspend();
+            city.walker.stop();
+            exhibit = city.enter(id, rack.current[0]);
+            shown = id;
+          }
+        }
+        wake();
+      },
+      rotate(dx: number, dy: number) {
+        if (!exhibit || crossing || paused) return;
+        exhibit.rotate(dx, dy);
+        wake();
+      },
+      hit(x: number, y: number) {
+        if (!exhibit || crossing || paused) return;
+        const bounds = el.getBoundingClientRect();
+        const action = exhibit.hit(
+          ((x - bounds.left) * 2) / bounds.width - 1,
+          1 - ((y - bounds.top) * 2) / bounds.height,
+        );
+        if (action)
+          root
+            .querySelector<HTMLElement>(
+              action === "article"
+                ? ".st-journal-page"
+                : ".st-actions .st-main",
+            )
+            ?.click();
+      },
+    };
+    function project(now: number, elapsed: number) {
+      if (!exhibit || !shown) return;
+      if (crossing) {
+        const t = crossing.step(now);
+        if (!rackCue && t > 0.35 && t < 1) {
+          sound.play("rack");
+          rackCue = true;
+        }
+        renderer.render(
+          scene,
+          exhibit.render(t, Math.min(0.1, elapsed * 0.001), false),
+        );
+        if (t === 1) {
+          crossing.dispose();
+          crossing = null;
+          caseFrame = now;
+          sound.play("ready");
+          // Commit the controls in this animation frame. Otherwise Escape
+          // immediately after the hash update can still reach the walk handler.
+          const destination = shown;
+          flushSync(() => onVisit(destination));
+        } else frame = requestAnimationFrame(draw);
+        return;
+      }
+      // No idle render loop for the journal, reduced motion or open panels.
+      if (dirty || !caseFrame || now - caseFrame >= 40) {
+        const dt = caseFrame
+          ? Math.min(0.1, Math.max(0, now - caseFrame) * 0.001)
+          : 0;
+        renderer.render(scene, exhibit.render(1, dt, reduce));
+        dirty = false;
+        caseFrame = now;
+      }
+      if (!reduce && shown !== "desk") frame = requestAnimationFrame(draw);
+    }
     function draw(now: number) {
       frame = 0;
       if (document.hidden || atlasOpen) return;
@@ -441,7 +535,7 @@ export default function World({
       // second or third frame on 90/144 Hz screens.
       const elapsed = last ? now - last : 0;
       last = now;
-      if (paintEntry) return paintEntry(now, Math.min(0.1, elapsed * 0.001));
+      if (exhibit) return project(now, elapsed);
       if (tuning && city) {
         if (fitting) {
           if (fitting(renderer, elapsed * 0.001))
@@ -1167,7 +1261,9 @@ export default function World({
     const root = el.closest("main")!;
     const blocked = () =>
       !!root.querySelector(
-        machine ? ".st-overlay,.st-atlas,.st-atlas-pending" : ".st-overlay",
+        machine || displayRoom.current
+          ? ".st-overlay,.st-atlas,.st-atlas-pending,.lab-window,.st-loading"
+          : ".st-overlay",
       );
     let paused = blocked();
     tuneKey.current = () => {
@@ -1275,7 +1371,9 @@ export default function World({
         },
       });
     };
-    if (trip && city) travel(trip);
+    if (trip && city && !displayRoom.current) travel(trip);
+    instrument.current = controller;
+    if (displayRoom.current) controller.show(displayRoom.current);
     const panels = new MutationObserver(() => {
       const next = blocked();
       if (next === paused) return;
@@ -1345,7 +1443,8 @@ export default function World({
       window.clearTimeout(hideZoom);
       cancelAnimationFrame(frame);
       document.removeEventListener("visibilitychange", visibility);
-      crossing?.dispose();
+      instrument.current = null;
+      retract();
       cross.current = () => {};
       input.dispose();
       if (machine || excursion || specimen) sound.silence();
@@ -1355,7 +1454,61 @@ export default function World({
     };
   }, [walking, onVisit, onSelect, onFailure, sound, trip, cameraKey, tuneKey]);
   return (
-    <div className="st-world" data-look={look}>
+    <div
+      className={pavilion ? "st-exhibit" : "st-world"}
+      data-instrument={pavilion}
+      data-look={look}
+    >
+      {pavilion && (
+        <div
+          className="st-spin"
+          role="group"
+          tabIndex={0}
+          aria-label={
+            rooms[pavilion].name +
+            " · Kéo hoặc dùng phím mũi tên để xoay mô hình, nhấn F để mở"
+          }
+          onKeyDown={(e) => {
+            if (e.key.startsWith("Arrow")) {
+              e.preventDefault();
+              instrument.current?.rotate(
+                e.key === "ArrowLeft" ? -16 : e.key === "ArrowRight" ? 16 : 0,
+                e.key === "ArrowUp" ? -12 : e.key === "ArrowDown" ? 12 : 0,
+              );
+            }
+          }}
+          onPointerDown={(e) => {
+            if (e.button !== 0 || !e.isPrimary) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            drag.current = {
+              id: e.pointerId,
+              x: e.clientX,
+              y: e.clientY,
+              distance: 0,
+            };
+          }}
+          onPointerMove={(e) => {
+            const d = drag.current;
+            if (!d || d.id !== e.pointerId) return;
+            const dx = e.clientX - d.x,
+              dy = e.clientY - d.y;
+            d.distance += Math.hypot(dx, dy);
+            d.x = e.clientX;
+            d.y = e.clientY;
+            if (d.distance > 5) instrument.current?.rotate(dx, dy);
+          }}
+          onLostPointerCapture={() => {
+            drag.current = null;
+          }}
+          onPointerUp={(e) => {
+            const d = drag.current;
+            if (!d || d.id !== e.pointerId) return;
+            drag.current = null;
+            if (d.distance <= 5) instrument.current?.hit(e.clientX, e.clientY);
+          }}
+        />
+      )}
+
       {adjust && <WalkOptionsPanel session={adjust} />}
       {unsaved && (
         <div className="st-options-note" role="status">
@@ -1390,6 +1543,7 @@ export default function World({
       <canvas
         ref={canvas}
         tabIndex={-1}
+        aria-hidden={pavilion ? true : undefined}
         aria-label={
           walking
             ? "Điều khiển nhân vật trong quảng trường"

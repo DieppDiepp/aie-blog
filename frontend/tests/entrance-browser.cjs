@@ -46,6 +46,9 @@ test("pavilion camera journeys in Chrome", { timeout: 155000 }, async (t) => {
         await p.waitForFunction(
           () => !!document.querySelector(".st-compass span")?.style.transform,
         );
+        await p.evaluate(() => {
+          window.walkSurface = document.querySelector(".st-world canvas");
+        });
         for (const [id, name] of [
           ["desk", "Phòng tác giả"],
           ["sky", "Đài quan sát"],
@@ -93,7 +96,38 @@ test("pavilion camera journeys in Chrome", { timeout: 155000 }, async (t) => {
             await p.locator(".st-world,.st-atlas,.st-photo").count(),
             0,
           );
-          if (phone) await p.locator(".st-back").first().tap();
+          assert.equal(
+            await p.evaluate(
+              () =>
+                document.querySelector(".st-exhibit canvas") ===
+                window.walkSurface,
+            ),
+            true,
+          );
+          assert.equal(await p.locator(".st-art,.st-passage").count(), 0);
+          if (id === "desk") {
+            const point = phone ? [235, 346] : [720, 308];
+            const spin = p.locator(".st-spin");
+            const beforeTurn = await spin.screenshot();
+            await p.mouse.move(...point);
+            await p.mouse.down();
+            await p.mouse.move(point[0] - 60, point[1] + 20, { steps: 6 });
+            await p.mouse.up();
+            await p.waitForTimeout(130);
+            assert.ok(p.url().endsWith("#desk"));
+            assert.equal(
+              await p.evaluate(() => !!document.pointerLockElement),
+              false,
+            );
+            assert.notDeepEqual(await spin.screenshot(), beforeTurn);
+          }
+          if (id === "lab") {
+            await p.keyboard.press("f");
+            await p.waitForSelector(".lab-window[open]");
+            await p.keyboard.press("Escape");
+            await p.waitForSelector(".lab-window", { state: "detached" });
+          }
+          if (phone) await p.locator(".st-bottom .st-back").tap();
           else await p.keyboard.press("Escape");
           await p.waitForURL("**/#walk");
           await talk.waitFor();
@@ -101,6 +135,170 @@ test("pavilion camera journeys in Chrome", { timeout: 155000 }, async (t) => {
         }
         await p.close();
       }
+      assert.deepEqual(errors, []);
+    },
+  );
+  await t.test(
+    "pick either journal leaf, use browser Back and recover the walk",
+    async (t) => {
+      const p = await b.newPage({
+        viewport: { width: 1190, height: 734 },
+        reducedMotion: "reduce",
+      });
+      t.after(() => p.close());
+      p.setDefaultTimeout(11000);
+      const errors = [];
+      p.on("pageerror", (e) => errors.push(e.message));
+      await p.route("**/*", (r) =>
+        r.request().url().startsWith(base) ? r.continue() : r.abort(),
+      );
+      await p.goto(base + "#walk", { waitUntil: "domcontentloaded" });
+      await p.waitForFunction(
+        () => !!document.querySelector(".st-compass span")?.style.transform,
+      );
+      await p.keyboard.press("m");
+      await p.locator(".at-pin").filter({ hasText: "Phòng tác giả" }).click();
+      await p.locator(".at-jump").click();
+      const target = p.locator('.st-interact[aria-label="Phòng tác giả"]');
+      await target.waitFor();
+      await p.keyboard.press("f");
+      await p.waitForSelector('[data-instrument="desk"] canvas');
+      const pose = await p.evaluate(() => sessionStorage.getItem("aie.pose"));
+      for (const [x, url] of [
+        [696, "**/blog/*"],
+        [495, "**/authors/nguyen"],
+      ]) {
+        await p.waitForSelector('[data-instrument="desk"] canvas');
+        await p.waitForFunction(
+          () => document.querySelector(".st-exhibit canvas")?.width > 300,
+        );
+        await p.mouse.click(x, 304);
+        await p.waitForURL(url);
+        await p.goBack({ waitUntil: "domcontentloaded" });
+        await p.waitForURL("**/#desk");
+        await p
+          .locator(".st-bottom .st-back")
+          .filter({ hasText: "Tiếp tục đi bộ" })
+          .waitFor();
+      }
+      await p.keyboard.press("Escape");
+      await p.waitForURL("**/#walk");
+      await target.waitFor();
+      assert.equal(
+        await p.evaluate(() => sessionStorage.getItem("aie.pose")),
+        pose,
+      );
+      assert.deepEqual(errors, []);
+    },
+  );
+  await t.test(
+    "journal links and page picking on a narrow and rotated screen",
+    async (t) => {
+      const p = await b.newPage({
+        viewport: { width: 1190, height: 734 },
+        hasTouch: true,
+        reducedMotion: "reduce",
+      });
+      t.after(() => p.close());
+      p.setDefaultTimeout(15000);
+      const errors = [];
+      p.on("pageerror", (e) => errors.push(e.message));
+      await p.route("**/*", (r) =>
+        r.request().url().startsWith(base) ? r.continue() : r.abort(),
+      );
+      await p.goto(base + "#desk", { waitUntil: "domcontentloaded" });
+      await p.waitForSelector(".st-exhibit canvas");
+      await p.evaluate(() => document.fonts.ready);
+      for (const [width, height] of [
+        [1600, 900],
+        [1190, 734],
+        [860, 614],
+        [850, 616],
+        [750, 465],
+        [667, 375],
+        [568, 320],
+        [480, 320],
+        [320, 480],
+        [320, 640],
+        [375, 640],
+        [390, 844],
+        [430, 932],
+        [820, 1180],
+      ]) {
+        await p.setViewportSize({ width, height });
+        await p.waitForFunction(
+          ([w, h]) => innerWidth === w && innerHeight === h,
+          [width, height],
+        );
+        await p.evaluate(
+          () =>
+            new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve)),
+            ),
+        );
+        const issue = await p.evaluate(() => {
+          const bad = [];
+          const all = [
+            ...document.querySelectorAll(
+              ".st-actions > *, .st-bottom .st-back, .st-exhibit-tools :is(button,a)",
+            ),
+          ];
+          for (const el of all) {
+            const { x, y, width, height, right, bottom } =
+              el.getBoundingClientRect();
+            if (el.matches(".st-journal-page") && width <= 1) continue;
+            const top = document.elementFromPoint(
+              x + width / 2,
+              y + height / 2,
+            );
+            if (
+              x < 0 ||
+              y < 0 ||
+              right > innerWidth + 0.1 ||
+              bottom > innerHeight + 0.1 ||
+              !el.contains(top)
+            )
+              bad.push([
+                el.className,
+                el.textContent,
+                x,
+                y,
+                width,
+                height,
+                top?.className,
+              ]);
+          }
+          return bad;
+        });
+        if (
+          process.env.STATION_SCREENSHOTS &&
+          (issue.length || [320, 390, 568, 1190].includes(width))
+        )
+          await p.screenshot({
+            path: "device-" + width + "x" + height + ".png",
+          });
+        assert.deepEqual(
+          issue,
+          [],
+          width + "x" + height + " " + JSON.stringify(issue),
+        );
+      }
+      await p.setViewportSize({ width: 390, height: 844 });
+      await p.waitForFunction(
+        () => document.querySelector(".st-exhibit canvas")?.clientWidth === 390,
+      );
+      await p.evaluate(
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          ),
+      );
+      await p.touchscreen.tap(246, 353);
+      await p.waitForURL("**/blog/*");
+      await p.goBack({ waitUntil: "domcontentloaded" });
+      await p.waitForSelector(".st-exhibit canvas");
+      await p.keyboard.press("Escape");
+      await p.waitForURL("**/#home");
       assert.deepEqual(errors, []);
     },
   );

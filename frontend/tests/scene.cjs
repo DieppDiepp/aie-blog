@@ -473,7 +473,7 @@ test("approaching the archive raises the sun independently of frame rate and red
   assert.ok(Math.max(...heights) - Math.min(...heights) < 1e-6);
 });
 
-test("entrance cameras start on the walk lens and finish on each doorway or telescope without moving the player", () => {
+test("entrance cameras start on the walk lens and frame the extended instrument without moving the player", () => {
   const { entryLens } = require("./.compiled/entry-lens.js");
   const { entranceYaw } = require("./.compiled/atlas.js");
   const { zones } = require("./.compiled/zones.js");
@@ -499,16 +499,94 @@ test("entrance cameras start on the walk lens and finish on each doorway or tele
         assert.equal(view.aspect, aspect);
       }
       const eye = shot(1);
-      const d = site.id === "sky" ? 3.22 * Math.sin(0.89) : 2.84;
-      const center = new T.Vector3(
-        site.x + d * Math.sin(a),
-        site.id === "sky" ? 2.73 + 3.22 * Math.cos(0.89) : 1.66,
-        site.z + d * Math.cos(a),
-      ).project(eye);
+      const { axis, base } = require("./.compiled/entry-lens.js").socket(site);
+      const center = new T.Vector3(0, 0, 1.57)
+        .applyQuaternion(axis)
+        .add(base)
+        .project(eye);
       assert.ok(
-        Math.hypot(center.x, center.y) < 1e-5 && center.z > 0 && center.z < 1,
+        Math.abs(center.x) < 1e-5 &&
+          Math.abs(center.y - 0.172) < 1e-5 &&
+          center.z > 0 &&
+          center.z < 1,
       );
+      // The full radial envelope remains tappable on portrait and landscape.
+      for (const side of [-1, 1]) {
+        const rim = new T.Vector3(side * 0.8, 0, 1.57)
+          .applyQuaternion(axis)
+          .add(base)
+          .project(eye);
+        assert.ok(Math.abs(rim.x) < 0.96 && Math.abs(rim.y) < 0.94);
+      }
       assert.deepEqual(camera.position, pos);
       assert.ok(camera.quaternion.equals(orientation));
     }
+});
+
+test("deployed devices stay within their draw budget and rotate without moving the socket", () => {
+  const { instrument } = require("./.compiled/instrument.js");
+  const { disposeScene } = require("./.compiled/parts.js");
+  for (const id of ["sky", "plaza"]) {
+    const device = instrument(id);
+    const { model, root } = device;
+    device.update(0, 0);
+    assert.equal(root.visible, false);
+    device.update(0.8, 0);
+    root.updateMatrixWorld(true);
+    const mid = model.getWorldPosition(new T.Vector3());
+    device.update(1, 0);
+    root.updateMatrixWorld(true);
+    const end = model.getWorldPosition(new T.Vector3());
+    assert.ok(mid.z < end.z);
+    assert.ok(Math.abs(end.z - 1.57) < 1e-6);
+    const turn = model.quaternion.clone();
+    device.rotate(62, -11);
+    device.update(1, 0.2);
+    root.updateMatrixWorld(true);
+    assert.ok(turn.angleTo(model.quaternion) > 0.3);
+    assert.ok(model.getWorldPosition(new T.Vector3()).distanceTo(end) < 1e-8);
+    let draws = 0,
+      faces = 0;
+    root.traverseVisible((obj) => {
+      if (!obj.isMesh) return;
+      draws++;
+      faces +=
+        (obj.geometry.index ?? obj.geometry.attributes.position).count / 3;
+      assert.ok(obj.matrixWorld.elements.every(Number.isFinite));
+    });
+    assert.ok(
+      draws > 4 && draws <= 64 && faces <= 60000,
+      id + " " + draws + " calls and " + faces + " faces",
+    );
+    disposeScene(root);
+  }
+});
+
+test("a rear or oblique approach never crosses the building or the instrument", () => {
+  const { entryLens, socket } = require("./.compiled/entry-lens.js");
+  const { entranceYaw } = require("./.compiled/atlas.js");
+  const { zones } = require("./.compiled/zones.js");
+  for (const site of zones.filter((z) => z.id !== "core")) {
+    const { base, axis } = socket(site);
+    const end = new T.Vector3(0, 0, 1.57).applyQuaternion(axis).add(base);
+    for (const offset of [-3.14, -2.2, 0, 1.7, 2.9]) {
+      const a = entranceYaw(site) + offset;
+      const camera = new T.PerspectiveCamera(53, 1.4, 0.1, 200);
+      camera.position.set(
+        site.x + 6 * Math.sin(a),
+        2.9,
+        site.z + 6 * Math.cos(a),
+      );
+      camera.lookAt(site.x, 1.6, site.z);
+      const shot = entryLens(camera, site);
+      let prior = camera.position.clone();
+      for (let i = 1; i <= 180; i++) {
+        const eye = shot(i / 180).position;
+        assert.ok(Math.hypot(eye.x - site.x, eye.z - site.z) > site.radius);
+        assert.ok(eye.distanceTo(end) > 1.4);
+        assert.ok(eye.distanceTo(prior) < 0.26);
+        prior.copy(eye);
+      }
+    }
+  }
 });

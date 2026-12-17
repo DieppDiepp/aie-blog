@@ -60,7 +60,7 @@ export function bindLook(
       e.ctrlKey ||
       e.metaKey ||
       document.querySelector(
-        ".st-overlay,.st-tune,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas",
+        ".st-exhibit,.st-overlay,.st-tune,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas",
       )
     )
       return;
@@ -81,7 +81,7 @@ export function bindLook(
       restoreLook &&
       document.hasFocus() &&
       !document.querySelector(
-        ".st-overlay,.st-tune,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas",
+        ".st-exhibit,.st-overlay,.st-tune,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas",
       )
     )
       enter();

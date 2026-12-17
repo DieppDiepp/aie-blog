@@ -182,7 +182,7 @@ module.exports = async function overview(t, browser, base) {
   await phone.setViewportSize({ width: 390, height: 844 });
   await phone.locator('.st-pin[data-site="desk"]').tap();
   await phone.waitForURL("**/#desk");
-  await phone.locator(".st-back").tap();
+  await phone.locator(".st-bottom .st-back").tap();
   await phone.waitForURL("**/#home");
   await phone.locator(".ov-chart").tap();
   await phone.locator(".at-pin").filter({ hasText: "Phòng tác giả" }).tap();

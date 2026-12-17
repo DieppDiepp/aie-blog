@@ -82,7 +82,7 @@ export function bindInput(
       e.metaKey ||
       e.altKey ||
       document.querySelector(
-        ".st-overlay,.st-tune,.st-cutaway,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
+        ".st-exhibit,.st-overlay,.st-tune,.st-cutaway,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
       )
     )
       return;
@@ -210,7 +210,7 @@ export function bindInput(
       e.ctrlKey ||
       !e.deltaY ||
       document.querySelector(
-        ".st-overlay,.st-tune,.st-cutaway,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
+        ".st-exhibit,.st-overlay,.st-tune,.st-cutaway,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
       )
     )
       return;
@@ -315,7 +315,7 @@ export function bindInput(
   // canvas like a floor touch and let the same recognizer decide once.
   const markers = city
     ? el
-        .closest(".st-world")
+        .closest(".st-world,.st-exhibit")
         ?.querySelectorAll<HTMLButtonElement>(".st-marker,.st-speech")
     : null;
   function labelClick(e: MouseEvent) {

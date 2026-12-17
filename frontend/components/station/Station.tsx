@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { articlePath } from "./catalog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { rooms, destinations, type Room, type Entry } from "./zones";
@@ -26,6 +27,9 @@ const World = dynamic(() => import("./World"), {
   loading: () => <div className="st-loading">Đang dựng trạm…</div>,
 });
 type View = Room | "walk" | "machine";
+function isPavilion(key: string) {
+  return key === "desk" || key === "lab" || key === "sky" || key === "plaza";
+}
 function isView(key: string): key is View {
   return Object.hasOwn(rooms, key) || key === "walk" || key === "machine";
 }
@@ -186,6 +190,7 @@ export default function Station({
   const [failed, setFailed] = useState(false);
   const [chart, showChart] = useState<Site | null>(null);
   const [trip, startTrip] = useState<Trip | null>(null);
+  const pavilion = isPavilion(view) && !failed ? view : undefined;
   const world = view === "walk" || (view === "machine" && articles.length > 0);
   useEffect(() => {
     sound.music(world && !failed && music);
@@ -222,11 +227,25 @@ export default function Station({
     setMenu(false);
     setLab(false);
     showChart(null);
-    if (next !== "walk") startTrip(null);
+    if (next !== "walk" && !isPavilion(next)) startTrip(null);
     setFailed(false);
     if (location.hash !== "#" + next) {
       internalHash.current = next;
+      // A bare fragment push discards the App Router's history state.
+      // Keep it with this entry so Back from an article restores the exact
+      // room and remembers which exits should lead to the walk.
+      const previous = history.state;
+      const walked =
+        next !== "home" &&
+        next !== "walk" &&
+        (location.hash === "#walk" || previous?.stationWalk === location.hash);
       location.hash = next;
+      try {
+        history.replaceState(
+          { ...previous, stationWalk: walked ? "#" + next : null },
+          "",
+        );
+      } catch {}
     }
   }, []);
   useEffect(() => {
@@ -240,8 +259,8 @@ export default function Station({
       setMenu(false);
       setFailed(false);
       showChart(null);
-      if (key !== "walk") startTrip(null);
-      if (key === "home" || !isView(key)) fromWalk(false);
+      if (key !== "walk" && !isPavilion(key)) startTrip(null);
+      fromWalk(isView(key) && history.state?.stationWalk === location.hash);
     };
     sync();
     window.addEventListener("hashchange", sync);
@@ -307,7 +326,7 @@ export default function Station({
           return;
         const primary =
           document.querySelector<HTMLElement>(
-            ".rack-list a:focus,.desk-hotspots > :focus",
+            ".rack-list a:focus,.desk-hotspots > :focus,.st-actions > :focus,.st-journal-page:focus",
           ) ??
           document.querySelector<HTMLElement>(
             ".st-actions .st-main, .st-dock a.st-main",
@@ -352,10 +371,10 @@ export default function Station({
       data-overview={mapped}
       data-archive={browsing}
       data-room-action={!mapped && view !== "walk"}
-      data-arrival={returning && !mapped && !world && !core ? view : undefined}
+      data-arrival={pavilion}
       aria-label="AIE Knowledge Station"
     >
-      {!mapped && (
+      {!mapped && !pavilion && (
         <>
           {view === "desk" ? (
             <AuthorRoom
@@ -496,10 +515,11 @@ export default function Station({
           </button>
         </div>
       </header>
-      {world && !failed && (
+      {(world || pavilion) && !failed && (
         <World
-          key={view}
-          mode={view}
+          key={view === "machine" ? "machine" : "walk"}
+          mode={view === "machine" ? "machine" : "walk"}
+          pavilion={pavilion}
           period={period}
           tuneKey={tuneKey}
           cameraKey={cameraKey}
@@ -530,6 +550,45 @@ export default function Station({
               Không tải được 3D. Bạn vẫn có thể mở từng khu và đọc bài trực
               tiếp.
             </p>
+          )}
+          {pavilion && (
+            <div className="st-exhibit-tools">
+              {pavilion === "desk" && articles[0] && (
+                <Link
+                  className="st-journal-page"
+                  href={articlePath(articles[0])}
+                  prefetch={false}
+                >
+                  Đọc bài trong sổ ↗
+                </Link>
+              )}
+              <span>Kéo để xoay</span>
+              {pavilion === "desk" && (
+                <nav
+                  className="desk-hotspots"
+                  aria-label="Thiết bị trong phòng"
+                  onClick={() => sound.play("confirm")}
+                >
+                  <button
+                    type="button"
+                    className="desk-rack"
+                    onClick={() => open("machine")}
+                  >
+                    Kho 3D
+                  </button>
+                  <Link
+                    className="desk-source"
+                    href="/projects"
+                    prefetch={false}
+                  >
+                    Dự án
+                  </Link>
+                  <Link className="desk-graph" href="/graph" prefetch={false}>
+                    Đồ thị
+                  </Link>
+                </nav>
+              )}
+            </div>
           )}
           <button
             className="st-back"
