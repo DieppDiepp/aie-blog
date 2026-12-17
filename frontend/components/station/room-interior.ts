@@ -21,6 +21,7 @@ const half = Math.PI / 2;
 export function roomInterior(id: Interior, atlas: T.Texture = roomSheet(id)) {
   const {
     frame,
+    slide,
     box,
     metal,
     glow,
@@ -187,20 +188,36 @@ export function roomInterior(id: Interior, atlas: T.Texture = roomSheet(id)) {
         );
       box(brass, 0, 1.547, -2.556, 1.72, 1.044, 0.092);
       box(black, 0, 1.547, -2.502, 1.67, 1, 0.026);
-      panel("board", 0, 1.547, -2.485, 1.63, 0.96);
+      panel(lab ? "graph" : "board", 0, 1.547, -2.485, 1.63, 0.96);
       for (const s of [-1, 1]) {
         box(ivory, s * 0.454, 0.4, -2.52, 0.897, 0.786, 0.373);
         metal(brass, s * 0.454, 0.594, -2.318, 0.206, 0.037, 0.042);
-        drum(clay, s * 0.75, 1.95, -2.475, 0.02, 0.017, half);
+        drum(
+          clay,
+          s * (lab ? 0.83 : 0.75),
+          1.95,
+          -2.475,
+          lab ? 0.012 : 0.02,
+          0.017,
+          half,
+        );
       }
       for (const y of [0.84, 2.186]) {
         box(oak, 0, y, -2.494, 1.91, 0.072, 0.405);
         glow(milk, 0, y - 0.045, -2.341, 1.69, 0.014, 0.023);
       }
       books(-0.808, 2.225, -2.49, 15);
-      books(0.442, 0.877, -2.46, 7);
+      if (lab) {
+        // Store manuals flat below the readout for both flight times.
+        for (let i = 0; i < 3; i++) {
+          const x = 0.61 + i * 0.013,
+            y = 0.898 + i * 0.043;
+          box(bindings[i], x, y, -2.405, 0.33, 0.042, 0.21);
+          box(ivory, x + 0.009, y, -2.295, 0.304, 0.023, 0.011);
+        }
+      } else books(0.442, 0.877, -2.46, 7);
       plant(0.635, 2.225, -2.505, 0.195);
-      plant(-0.652, 0.878, -2.46, 0.126);
+      plant(-0.652, 0.878, lab ? -2.378 : -2.46, lab ? 0.063 : 0.126);
       for (const j of [-1, 0, 1]) {
         ring(brass, 0.274, 2.435, -2.46, 0.136, half + 0.32 * j);
       }
@@ -446,39 +463,51 @@ export function roomInterior(id: Interior, atlas: T.Texture = roomSheet(id)) {
     lamp();
   }
   function physics() {
-    // A tabletop trajectory and its calibrated screen share the same arc.
-    for (const x of [-0.64, 0.64])
-      metal(ink, x, 1.301, -1.573, 0.062, 0.873, 0.056);
-    box(ink, 0, 1.843, -1.573, 1.486, 0.844, 0.094);
-    metal(brass, 0, 1.843, -1.521, 1.413, 0.794, 0.018);
-    panel("board", 0, 1.843, -1.508, 1.386, 0.759);
-    box(ink, 0, 0.874, -1.22, 1.832, 0.027, 0.436);
-    for (let j = 0; j < 29; j++) {
-      const t = j / 28;
-      const x = 0.816 * (2 * t - 1),
-        y = 0.944 + 1.424 * t * (1 - t);
-      sphere(
-        j === 14 ? clay : honey,
-        x,
-        y,
-        -1.247,
-        j === 14 ? 0.048 : 0.012,
-        j !== 14,
-      );
-      glow(cyan, x, 0.891, -1.058, 0.003, 0.005, j % 4 ? 0.029 : 0.063);
+    // The monitor runs on a pair of guides in front of a dark sight screen.
+    box(black, 0, 1.625, -1.686, 1.599, 1.534, 0.048);
+    for (let n = -5; n <= 5; n++) {
+      metal(ink, n * 0.114, 1.517, -1.658, 0.008, 1.249, 0.011);
+      for (let j = 0; j < 3; j++)
+        glow(
+          0x436073,
+          n * 0.114,
+          1.18 + j * 0.317,
+          -1.651,
+          0.025,
+          0.003,
+          0.005,
+        );
     }
-    for (const s of [-1, 1]) {
-      drum(brass, s * 0.812, 0.924, -1.247, 0.084, 0.075);
-      ring(honey, s * 0.812, 0.969, -1.247, 0.106);
-      drum(ink, s * 1.11, 1.056, -1.355, 0.088, 0.407);
-      for (let j = 0; j < 4; j++) {
-        drum(brass, s * 1.11, 0.919 + j * 0.093, -1.355, 0.095, 0.026);
+    for (const side of [-1, 1]) {
+      const x = 0.748 * side;
+      metal(ink, x, 1.623, -1.615, 0.091, 1.534, 0.084);
+      metal(brass, x, 1.628, -1.559, 0.029, 1.535, 0.029);
+      for (const y of [0.896, 2.361]) {
+        box(ink, x, y, -1.577, 0.13, 0.085, 0.18);
+        glow(honey, x, y, -1.484, 0.071, 0.012, 0.008);
       }
     }
-    for (let j = 0; j < 4; j++) {
-      const x = -0.38 + 0.159 * j;
-      box(black, x, 0.864, -0.907, 0.033, 0.011, 0.146);
-      box(clay, x, 0.883, -0.96 + 0.031 * j, 0.087, 0.034, 0.033);
+    slide(() => {
+      box(ink, 0, 1.843, -1.573, 1.486, 0.844, 0.094);
+      metal(brass, 0, 1.843, -1.521, 1.413, 0.794, 0.018);
+      panel("board", 0, 1.843, -1.508, 1.386, 0.759);
+      for (const side of [-1, 1]) {
+        box(clay, side * 0.748, 1.767, -1.548, 0.095, 0.252, 0.087);
+        for (const y of [1.69, 1.84])
+          metal(ink, side * 0.748, y, -1.502, 0.059, 0.039, 0.012);
+        glow(milk, side * 0.418, 1.42, -1.565, 0.434, 0.008, 0.054);
+      }
+    });
+    // The live lift, glass and trajectory are installed by visitRoom.
+    for (const s of [-1, 1]) {
+      const x = s * 1.11;
+      drum(ink, x, 0.874, -1.355, 0.114, 0.036);
+      drum(copper, x, 0.982, -1.355, 0.08, 0.18);
+      for (let j = 0; j < 4; j++)
+        drum(brass, x, 0.9 + j * 0.054, -1.355, 0.094, 0.013);
+      drum(ink, x, 1.077, -1.355, 0.087, 0.022);
+      drum(brass, x, 1.105, -1.355, 0.029, 0.037);
+      glow(honey, x, 0.982, -1.272, 0.01, 0.145, 0.008);
     }
   }
   function orrery() {

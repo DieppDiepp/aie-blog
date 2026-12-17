@@ -828,6 +828,9 @@ test("lab reuses one backing texture, resizes with the viewport and releases it 
     light = new T.DirectionalLight();
   scene.add(model, light);
   const camera = new T.PerspectiveCamera(42, 1, 0.1, 80);
+  const part = new T.Group();
+  part.layers.enable(1);
+  model.add(part);
   const layer = instrumentLayer(scene, model);
   let copies = 0,
     released = 0,
@@ -866,6 +869,8 @@ test("lab reuses one backing texture, resizes with the viewport and releases it 
   assert.equal(scene.children.length, 2);
   assert.equal(camera.layers.mask, 1);
   assert.equal(light.layers.mask, 1);
+  assert.equal(model.layers.mask, 1);
+  assert.equal(part.layers.mask, 3);
 });
 
 test("the telescope's six original meshes meet their topic labels on desktop and touch", () => {

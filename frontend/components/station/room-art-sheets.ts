@@ -1,3 +1,4 @@
+import { labChart, labComparison } from "./lab-chart";
 import { paintAttention, surfaces, type Surface } from "./attention-desk";
 import * as T from "three";
 import type { Room } from "./zones";
@@ -174,13 +175,15 @@ export function roomSheet(id: Interior, detail?: Surface, row = 0) {
       }
     c.restore();
   }
-  if (!desk)
-    print("board", lab || sky ? "#132636" : "#f3dec0", () => {
+  if (lab) {
+    print("board", "#132636", () => labChart(c));
+    print("graph", "#132636", () => labComparison(c));
+  } else if (!desk)
+    print("board", sky ? "#132636" : "#f3dec0", () => {
       c.fillStyle = ink;
       c.font = "bold 18px monospace";
       c.fillText(
         {
-          lab: "02    PHYSICS QA",
           sky: "03    ORBITS",
           plaza: "04    FIELD NOTES",
         }[id],
@@ -196,20 +199,14 @@ export function roomSheet(id: Interior, detail?: Surface, row = 0) {
       for (let j = 0; j <= 38; j++) {
         const t = j / 38;
         const x = 280 + 190 * t,
-          y =
-            193 -
-            104 * (lab ? 4 * t * (1 - t) : Math.exp(-20 * (t - 0.5) ** 2));
+          y = 193 - 104 * Math.exp(-20 * (t - 0.5) ** 2);
         curve.push(x, y);
         if (j % 4 === 0) dot(x, y, 3, ink);
       }
-      path(curve, lab ? "#ffc773" : "#cd622c", 3);
+      path(curve, "#cd622c", 3);
       c.fillStyle = ink;
       c.font = "19px monospace";
-      c.fillText(
-        lab ? "y = v₀ sin(θ)t − ½gt²" : sky ? "T² = 4π²a³ / GM" : "f(x) = e⁻ˣ²",
-        27,
-        238,
-      );
+      c.fillText(sky ? "T² = 4π²a³ / GM" : "f(x) = e⁻ˣ²", 27, 238);
       spill(246, 0, 260, 100, "#ffbf7044");
     });
   print("name", "#dbae70", () => {

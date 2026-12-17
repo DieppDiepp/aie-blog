@@ -6,6 +6,339 @@ const { roomInterior } = require("./.compiled/room-interior.js");
 const { disposeScene } = require("./.compiled/parts.js");
 const { entranceYaw } = require("./.compiled/atlas.js");
 const { zones } = require("./.compiled/zones.js");
+const { installLab } = require("./.compiled/instrument.js");
+const { benchLens, liftPose } = require("./.compiled/lab-lift.js");
+const {
+  entryLens,
+  readingLens,
+  socket,
+  deployedReach,
+  focusDepth,
+} = require("./.compiled/entry-lens.js");
+const { flight, layout } = require("./.compiled/physics.js");
+
+function mountLab() {
+  const site = zones.find((z) => z.id === "lab");
+  const room = roomInterior("lab", new T.Texture());
+  const { axis, base } = socket(site);
+  room.position.set(site.x, 0.42, site.z);
+  room.quaternion.copy(axis);
+  const previous = global.document;
+  let device;
+  try {
+    global.document = {
+      createElement: () => ({
+        getContext: () => ({ fillRect() {}, fillText() {} }),
+      }),
+    };
+    device = installLab(room);
+  } finally {
+    if (previous === undefined) delete global.document;
+    else global.document = previous;
+  }
+  room.updateMatrixWorld(true);
+  const world = (x, y, z) => room.localToWorld(new T.Vector3(x, y, z));
+  const seat = new T.PerspectiveCamera(68, 1, 0.08, 200);
+  const view = entryLens(seat, site),
+    focusOn = readingLens(site);
+  function start(aspect, x, z, yaw = 0, origin = seat) {
+    seat.aspect = aspect;
+    seat.position.copy(world(x, 1.655, z));
+    seat.rotation.set(-0.14, yaw, 0, "YXZ");
+    seat.quaternion.premultiply(axis);
+    seat.updateProjectionMatrix();
+    seat.updateMatrixWorld();
+    const optics = benchLens(
+      origin,
+      device.model,
+      base,
+      axis,
+      deployedReach,
+      focusDepth.lab,
+    );
+    return {
+      rotate: optics.rotate,
+      frame(t, focus = 0, pane, sample) {
+        device.update(t, 0, focus, false, sample);
+        room.updateMatrixWorld(true);
+        return optics.align(focusOn(view(1), focus, pane), t, focus);
+      },
+    };
+  }
+  return { seat, room, device, start };
+}
+
+test("the laboratory rises on rigid crossed links and the same display returns to its printed atlas slot", () => {
+  const { room, device, start, seat } = mountLab();
+  const { root, model } = device;
+  const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, a + " vs " + b);
+  const bars = root.children.filter((o) => o.name === "Cross link");
+  const nuts = root.children.filter((o) => o.name === "Slider nut");
+  assert.equal(bars.length, 2);
+  assert.equal(nuts.length, 2);
+  const shaft = root.getObjectByName("Lead screw");
+  const print = room.getObjectByName("print");
+  const panels = print.userData.panels;
+  assert.deepEqual(panels.map((p) => p.tile).sort(), ["board", "graph"]);
+  const board = panels.find((p) => p.tile === "board");
+  const y = board.transform.elements[13];
+  const strips = room.children.filter((o) => o.userData.slide);
+  assert.equal(strips.length, 4);
+  const stored = strips.map((m) =>
+    m.geometry.attributes.position.array.slice(),
+  );
+  const { frame } = start(16 / 9, 0, 1.54);
+  const glass = model.getObjectByName("Flight marker");
+  const first = glass.getWorldPosition(new T.Vector3());
+  const detail = roomDetail(room, "lab", seat);
+  const target = first.clone().project(seat);
+  assert.equal(detail.pick(new T.Vector2(target.x, target.y)), "instrument");
+  const budgets = [];
+  for (const t of [
+    0, 0.15, 0.39, 0.65, 0.84, 1, 0.54, 0.98, 0.18, 0.43, 0, 1, 0,
+  ]) {
+    frame(t);
+    const p = liftPose(t);
+    close(model.position.y, p.height + 0.374);
+    close(model.position.z, p.extension);
+    close(
+      (shaft.rotation.x * 0.036) / (2 * Math.PI),
+      (liftPose(0).span - p.span) / 2,
+    );
+    close(board.transform.elements[13], y + p.display);
+    for (const [i, o] of strips.entries()) {
+      const a = o.geometry.attributes.position.array;
+      const { start, count } = o.userData.slide;
+      close(a[start + 1], stored[i][start + 1] + p.display);
+      close(a[start + count - 2], stored[i][start + count - 2] + p.display);
+      if (!t) assert.deepEqual(a, stored[i]);
+    }
+    for (let i = 0; i < bars.length; i++) {
+      const side = i ? 1 : -1;
+      const low = new T.Vector3(-side * 0.53, 0, 0).applyMatrix4(
+        bars[i].matrix,
+      );
+      const high = new T.Vector3(side * 0.53, 0, 0).applyMatrix4(
+        bars[i].matrix,
+      );
+      close(low.y, 0);
+      close(high.y, p.height);
+      close(high.x, nuts[i].position.x);
+      close(low.x, nuts[1 - i].position.x);
+    }
+    let calls = 0,
+      faces = 0;
+    root.traverseVisible((o) => {
+      if (o.isMesh) {
+        calls++;
+        faces +=
+          ((o.count ?? 1) *
+            (o.geometry.index?.count ?? o.geometry.attributes.position.count)) /
+          3;
+      }
+    });
+    budgets.push([calls, faces]);
+    assert.equal(model.getObjectByName("Flight marker"), glass);
+  }
+  assert.ok(budgets.every(([calls, faces]) => calls <= 37 && faces < 20000));
+  assert.ok(first.distanceTo(glass.getWorldPosition(new T.Vector3())) < 1e-7);
+  let released = 0;
+  glass.children[0].geometry.addEventListener("dispose", () => released++);
+  disposeScene(room);
+  assert.equal(released, 1);
+});
+
+test("the eye returns to its exact place and keeps all four corners after turning from the door", () => {
+  const { room, start, seat, device } = mountLab();
+  for (const aspect of [320 / 844, 390 / 844, 1, 16 / 9, 844 / 390]) {
+    for (const [x, z, yaw] of [
+      [0, 1.54, 0],
+      [1.68, -0.39, Math.PI],
+      [-1.68, 0.6, -1.37],
+      [0, 2.22, 0],
+    ]) {
+      const { frame, rotate } = start(aspect, x, z, yaw);
+      const original = seat.matrixWorld.clone();
+      const before = frame(0);
+      const same = (c) =>
+        assert.ok(
+          c.matrixWorld.elements.every(
+            (v, i) => Math.abs(v - original.elements[i]) < 1e-7,
+          ),
+        );
+      same(before);
+      rotate(x * 200, x * 150);
+      for (let i = 16; i <= 50; i++) {
+        const lens = frame(i / 50);
+        const eye = room.worldToLocal(lens.position.clone());
+        assert.ok(eye.y < 2.8 && Math.hypot(eye.x, eye.z) < 2.34);
+        for (const u of [-1, 1])
+          for (const v of [-1, 1]) {
+            const point = new T.Vector3(u * 0.762, -0.255, v * 0.26)
+              .applyMatrix4(device.model.matrixWorld)
+              .project(lens);
+            assert.ok(
+              Math.abs(point.x) < 0.95 &&
+                Math.abs(point.y) < 0.9 &&
+                Math.abs(point.z) < 1,
+            );
+          }
+      }
+      same(frame(0));
+      same(seat);
+    }
+  }
+  disposeScene(room);
+});
+
+test("the bronze pointer tracks launch angle and the ball stays inside the control pane at both drag stops", () => {
+  const { room, device, start } = mountLab();
+  const ball = device.model.getObjectByName("Flight marker");
+  const pointer = device.model.getObjectByName("Launch angle");
+  const ray = new T.Raycaster();
+  for (const [w, h, x, y, fw, fh] of [
+    [1366, 800, 27, 145, 902, 479],
+    [390, 844, 10, 99, 370, 230],
+    [568, 320, 8, 84, 345, 125],
+    [844, 390, 8, 84, 544, 195],
+  ]) {
+    const pane = {
+      x: (x + fw / 2) / w,
+      y: (y + fh / 2) / h,
+      width: fw / w,
+      height: fh / h,
+    };
+    const { frame, rotate } = start(w / h, -1.32, 0.31, Math.PI / 3);
+    rotate(200, 345);
+    for (const angle of [10, 38, 80])
+      for (const yaw of [-0.48, 0.48])
+        for (const at of [0, 0.5, 1]) {
+          const f = flight(angle, 25),
+            fit = layout(f);
+          const lens = frame(1, 1, pane, {
+            f,
+            fit,
+            time: f.duration * at,
+            yaw,
+          });
+          assert.equal(pointer.parent.position.x, fit.left);
+          assert.ok(
+            Math.abs(Math.tan(pointer.rotation.z) - f.vy / f.vx) < 1e-6,
+          );
+          const center = device.model
+            .getWorldPosition(new T.Vector3())
+            .project(lens);
+          assert.ok(
+            Math.abs(center.x - (2 * pane.x - 1)) < 1e-6 &&
+              Math.abs(center.y - (1 - 2 * pane.y)) < 1e-6,
+          );
+          const target = ball.getWorldPosition(new T.Vector3()).project(lens);
+          assert.ok(
+            Math.abs(target.x - center.x) < pane.width &&
+              Math.abs(target.y - center.y) < pane.height,
+          );
+          ray.setFromCamera(new T.Vector2(target.x, target.y), lens);
+          const solids = [];
+          room.traverseVisible((o) => {
+            if (o.isMesh && !o.material.transparent) solids.push(o);
+          });
+          assert.equal(
+            ray.intersectObjects(solids, false)[0]?.object.parent === ball,
+            true,
+          );
+        }
+  }
+  disposeScene(room);
+});
+
+test("both laboratory displays can hand the view to the working bench and receive it back with their same high resolution print", () => {
+  const { room, device, start, seat } = mountLab();
+  const {
+    labPair,
+    labExample,
+    returnSample,
+  } = require("./.compiled/lab-scene.js");
+  const print = room.getObjectByName("print");
+  const detail = roomDetail(room, "lab", seat, () => new T.Texture());
+  assert.equal(labPair.angle + labExample.angle, 90);
+  assert.ok(Math.abs(labPair.distance - labExample.distance) < 1e-7);
+  assert.ok(labPair.height > labExample.height);
+  for (const aspect of [320 / 844, 390 / 844, 16 / 9, 844 / 390]) {
+    for (const panel of print.userData.panels) {
+      start(aspect, 0, 1.54);
+      detail.open(panel);
+      detail.render(0.2, aspect, false);
+      assert.equal(detail.panelView, undefined);
+      detail.render(0, aspect, true);
+      const { tile, camera } = detail.panelView;
+      // Check the labels, not just the centre. Tall books, plants or the
+      // front damper used to cover one duration on the comparison chart.
+      const ray = new T.Raycaster();
+      for (const eye of [seat, camera]) {
+        for (const x of [-0.424, -0.337, -0.27, 0.15, 0.32, 0.41]) {
+          for (const y of [-0.45, -0.405, 0.43]) {
+            const target = new T.Vector3(x, y, 0)
+              .applyMatrix4(panel.transform)
+              .applyMatrix4(room.matrixWorld);
+            ray.set(eye.position, target.sub(eye.position).normalize());
+            const hit = ray.intersectObject(room, true)[0];
+            assert.ok(
+              hit.object === print && Math.abs(hit.faceIndex - panel.face) <= 1,
+            );
+          }
+        }
+      }
+      const origin = camera.matrixWorld.clone();
+      const ink = print.material[1];
+      const { frame } = start(aspect, 0, 1.54, 0, camera.clone());
+      const other = tile === "graph" ? labPair : undefined;
+      device.compare(other);
+      function traces() {
+        let count = 0;
+        device.model.traverseVisible((o) => {
+          if (o.isInstancedMesh) count++;
+        });
+        return count;
+      }
+      for (const t of [0, 0.38, 0.57, 0.75, 1, 0.64, 0.39, 0]) {
+        const c = frame(t);
+        if (t === 0) {
+          assert.equal(traces(), 1);
+          assert.ok(
+            origin.elements.every(
+              (n, i) => Math.abs(n - c.matrixWorld.elements[i]) < 1e-6,
+            ),
+          );
+        } else {
+          const p = device.model.getWorldPosition(new T.Vector3()).project(c);
+          assert.ok(Math.max(Math.abs(p.x), Math.abs(p.y)) < 0.25);
+        }
+        if (t === 1) {
+          assert.equal(traces(), other ? 2 : 1);
+          const f = flight(63, 19);
+          const back = returnSample(
+            { f, fit: layout(f), time: 0, yaw: 0.21 },
+            0,
+            0.5,
+            other,
+          );
+          assert.deepEqual(back.other, other);
+          assert.deepEqual(back.f, labExample);
+          frame(1, 1, undefined, back);
+          assert.equal(traces(), other ? 2 : 1);
+        }
+        assert.equal(ink === print.material[1], true);
+      }
+      device.compare();
+      detail.close();
+      assert.equal(detail.panelView, undefined);
+      detail.render(0, aspect, true);
+      assert.equal(print.geometry.groups.length, 0);
+    }
+  }
+  disposeScene(room);
+});
+
 for (const site of zones.filter((s) => s.id !== "core")) {
   test(
     site.id +

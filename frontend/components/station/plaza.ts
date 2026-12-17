@@ -26,10 +26,19 @@ import { lanterns } from "./lanterns";
 import { beacon } from "./beacon";
 import { landing, entranceYaw, type Destination } from "./atlas";
 import { instrumentLayer } from "./instrument-layer";
-import { instrument } from "./instrument";
+import { installLab, instrument } from "./instrument";
+import { labPair } from "./lab-scene";
+import { benchLens } from "./lab-lift";
 import type { InstrumentFrame, InstrumentSample } from "./instrument-frame";
 import type { Leaf } from "./journal";
-import { entryLens, readingLens, socket, type Pavilion } from "./entry-lens";
+import {
+  deployedReach,
+  focusDepth,
+  entryLens,
+  readingLens,
+  socket,
+  type Pavilion,
+} from "./entry-lens";
 import { thresholds } from "./threshold";
 import { portals } from "./portals";
 import { cloudSea } from "./cloud-sea";
@@ -431,6 +440,12 @@ export function plaza(
     walker.walkTo({ x, z });
   }
   let indoors: ReturnType<typeof indoorWalk> | undefined;
+  let laboratory:
+    | {
+        table: ReturnType<typeof installLab>;
+        detail: ReturnType<typeof roomDetail>;
+      }
+    | undefined;
   function visitRoom(id: Pavilion) {
     const site = zones.find((z) => z.id === id)!;
     const interior = roomInterior(id);
@@ -442,6 +457,7 @@ export function plaza(
     const detail = roomDetail(interior, id, path.view, (tile, row) =>
       roomSheet(id, tile, row),
     );
+    if (id === "lab") laboratory = { table: installLab(interior), detail };
     const lamp = new T.PointLight(0xffdea6, 3.6, 5.5, 1.65);
     lamp.position.set(0, 2.44, 0.1);
     interior.add(lamp);
@@ -470,6 +486,7 @@ export function plaza(
         disposeScene(interior);
         subject.position.y = 0;
         indoors = undefined;
+        laboratory = undefined;
         compose(null);
       },
     };
@@ -656,13 +673,35 @@ export function plaza(
   function enter(id: Pavilion, entry?: Leaf, topicCount?: number) {
     const site = zones.find((zone) => zone.id === id)!;
     const outsideLens = entryLens(camera, site);
-    const seat = indoors?.site.id === id ? indoors.view.clone() : undefined;
+    const lab =
+      id === "lab" && indoors?.site.id === id ? laboratory : undefined;
+    const detail = lab?.detail.panelView;
+    const reference = detail?.tile === "graph" ? labPair : undefined;
+    const seat =
+      indoors?.site.id === id
+        ? (detail?.camera ?? indoors.view).clone()
+        : undefined;
     const lens = (t: number) => outsideLens(seat ? 1 : t);
-    const device = instrument(id, entry, topicCount);
+    const table = lab?.table;
+    table?.compare(reference);
+    const device = table ?? instrument(id, entry, topicCount);
     const focusOn = readingLens(site);
     const { base, axis } = socket(site);
-    device.root.position.copy(base);
-    device.root.quaternion.copy(axis);
+    const optics =
+      table && seat
+        ? benchLens(
+            seat,
+            table.model,
+            base,
+            axis,
+            deployedReach,
+            focusDepth.lab,
+          )
+        : undefined;
+    if (!table) {
+      device.root.position.copy(base);
+      device.root.quaternion.copy(axis);
+    }
     // The same mechanism can dock at the interior worktop. Transform its
     // camera and model together, keeping the journal and sky overlays aligned.
     const dock = new T.Vector3(0, 1.84, -0.88);
@@ -673,13 +712,14 @@ export function plaza(
     dock.applyQuaternion(orientation).add(new T.Vector3(site.x, 0, site.z));
     const turn = orientation.clone().multiply(axis.clone().invert());
     const scale = 0.48;
-    if (seat) {
+    if (seat && !table) {
       device.root.position.copy(dock);
       device.root.quaternion.copy(orientation);
       device.root.scale.setScalar(scale);
     }
-    function alignLens(view: T.PerspectiveCamera, progress: number) {
+    function alignLens(view: T.PerspectiveCamera, progress: number, focus = 0) {
       if (!seat) return view;
+      if (optics) return optics.align(view, progress, focus);
       const t = T.MathUtils.smoothstep(progress, 0, 1);
       view.position
         .sub(base)
@@ -705,7 +745,7 @@ export function plaza(
       view.updateMatrixWorld();
       return view;
     }
-    scene.add(device.root);
+    if (!table) scene.add(device.root);
     const layer =
       id === "lab" || id === "sky" || id === "desk"
         ? instrumentLayer(scene, device.model)
@@ -714,7 +754,8 @@ export function plaza(
     let seconds = 0;
     return {
       layer,
-      rotate: device.rotate,
+      reference,
+      rotate: "rotate" in device ? device.rotate : optics!.rotate,
       imprint: device.book?.imprint,
       get turning() {
         return !!device.book?.turning;
@@ -776,7 +817,7 @@ export function plaza(
             : 1,
         );
         focusOn(view, focus, frame, article);
-        alignLens(view, progress);
+        alignLens(view, progress, focus);
         people.show(
           view,
           undefined,
@@ -787,8 +828,13 @@ export function plaza(
       },
       dispose() {
         layer?.dispose();
-        scene.remove(device.root);
-        disposeScene(device.root);
+        if (table) {
+          table.compare();
+          table.update(0, 0);
+        } else {
+          scene.remove(device.root);
+          disposeScene(device.root);
+        }
         compose(null);
       },
     };

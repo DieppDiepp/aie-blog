@@ -66,6 +66,13 @@ export function roomDetail(
     pointer.intersectObject(interior, true, hits);
     const hit = hits[0];
     if (!hit) return;
+    if (id === "lab") {
+      let parent: T.Object3D | null = hit.object;
+      while (parent && parent !== interior) {
+        if (parent.name === "Physics workbench") return "instrument";
+        parent = parent.parent;
+      }
+    }
     if (hit.object === print) {
       const face = hit.faceIndex!;
       const panel = panels.find((p) => p.face === face || p.face + 1 === face);
@@ -232,6 +239,12 @@ export function roomDetail(
     step,
     query,
     word,
+    // A mounted experiment may start from this exact close-up. Keep it
+    // alive for the reverse shot, including the sharpened print.
+    get panelView() {
+      if (direction === 1 && progress === 1 && focused)
+        return { tile: focused.tile, camera: view };
+    },
     get row() {
       return row;
     },

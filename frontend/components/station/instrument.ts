@@ -12,8 +12,9 @@ import {
   radial,
   ring,
 } from "./parts";
-import { flight, layout } from "./physics";
-import { labYaw, returnSample, type LabSample } from "./lab-scene";
+import { flight, layout, type Flight } from "./physics";
+import { labExample, labYaw, returnSample, type LabSample } from "./lab-scene";
+import { labLift } from "./lab-lift";
 import { labBench } from "./lab-bench";
 import type { InstrumentSample } from "./instrument-frame";
 import { journal, type Leaf } from "./journal";
@@ -189,6 +190,7 @@ function guides(head: T.Group, m: Palette, id: Pavilion) {
   };
 }
 function labModel(p: T.Group, m: Palette) {
+  const shot = labExample;
   const stage = group(p, 0, -0.195, 0);
   stage.scale.setScalar(0.112);
   const solve = labBench(stage);
@@ -199,9 +201,14 @@ function labModel(p: T.Group, m: Palette) {
     c.fillRect(0, 0, 768, 110);
     c.font = "bold 49px monospace";
     c.fillStyle = "#fdbe73";
-    c.fillText("38°   /   25 m/s   /   3,14 s", 14, 72, 739);
+    const seconds = shot.duration.toFixed(2).replace(".", ",");
+    c.fillText(
+      `${shot.angle}°   /   ${shot.speed} m/s   /   ${seconds} s`,
+      14,
+      72,
+      739,
+    );
   });
-  const shot = flight(38, 25);
   const fit = layout(shot);
   return (
     t: number,
@@ -209,18 +216,81 @@ function labModel(p: T.Group, m: Palette) {
     focus = 0,
     _article = false,
     sample?: LabSample,
+    reference?: Flight,
   ) => {
     const time = (t * 0.5 + s / shot.duration) % 1;
     const state =
-      sample && focus < 1 ? returnSample(sample, focus, time) : sample;
+      sample && focus < 1
+        ? returnSample(sample, focus, time, reference)
+        : sample;
     stage.rotation.y = state ? labYaw - state.yaw : 0;
     if (state) solve(state.f, state.other, state.fit, state.time);
-    else solve(shot, undefined, fit, time * shot.duration * (1 - focus));
+    else
+      solve(
+        shot,
+        reference,
+        reference ? layout(shot, reference) : fit,
+        time * shot.duration * (1 - focus),
+      );
     plaque.visible = focus < 0.93;
     plaque.rotation.x = -focus * Math.PI * 0.49;
     plaque.position.z = 0.25 - focus * 0.185;
   };
 }
+// Construct just one working instrument on entering the laboratory. It
+// belongs to the room and survives closing or cancelling the experiment.
+export function installLab(room: T.Group) {
+  const { root, model, set } = labLift(room);
+  const animate = labModel(model, finishes());
+  const duration = labExample.duration;
+  let reference: Flight | undefined;
+  function update(
+    t: number,
+    seconds: number,
+    focus = 0,
+    article = false,
+    sample?: InstrumentSample,
+  ) {
+    set(t);
+    // A parked board shows the ball at the vertex. On return, bring the
+    // live preview smoothly back to that same sample.
+    const fraction = (0.5 + seconds / duration) % 1;
+    const phase = T.MathUtils.lerp(
+      0.5,
+      fraction,
+      T.MathUtils.smoothstep(t, 0.38, 1),
+    );
+    const reveal = smooth(t, 0.31, 0.77);
+    const other =
+      !reference || !reveal
+        ? undefined
+        : reveal === 1
+          ? reference
+          : flight(
+              T.MathUtils.lerp(labExample.angle, reference.angle, reveal),
+              labExample.speed,
+            );
+    animate(
+      phase * 2,
+      0,
+      focus,
+      article,
+      typeof sample === "object" && "f" in sample ? sample : undefined,
+      other,
+    );
+  }
+  update(0, 0);
+  return {
+    root,
+    model,
+    book: null,
+    update,
+    compare(run?: Flight) {
+      reference = run;
+    },
+  };
+}
+
 function plazaModel(p: T.Group, m: Palette) {
   const deck = group(p);
   deck.rotation.x = 0.43;

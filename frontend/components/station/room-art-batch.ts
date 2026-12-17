@@ -200,6 +200,18 @@ export function furnishing(atlas: T.Texture) {
   ) {
     cast(hoop, "metal", hex, x, y, z, r, r, r, rx, ry, rz);
   }
+  // A display can share its surroundings' four draw calls. Mark only the
+  // contiguous vertices that move with its mounting plate.
+  const slides = new Map<Finish, { start: number; count: number }>();
+  function slide(draw: () => void) {
+    const finishes = Object.keys(pieces) as Finish[];
+    const starts = finishes.map((f) => pieces[f].position.length);
+    draw();
+    for (const [i, f] of finishes.entries()) {
+      const count = pieces[f].position.length - starts[i];
+      if (count) slides.set(f, { start: starts[i], count });
+    }
+  }
   function build(name: string) {
     const result = new T.Group();
     result.name = name;
@@ -242,6 +254,12 @@ export function furnishing(atlas: T.Texture) {
       g.setIndex(data.index);
       const mesh = part(result, g, materials[finish], 0, 0, 0);
       mesh.name = finish;
+      if (slides.has(finish)) {
+        mesh.userData.slide = slides.get(finish);
+        (g.attributes.position as T.BufferAttribute).setUsage(
+          T.DynamicDrawUsage,
+        );
+      }
       if (finish === "print") mesh.userData.panels = panels;
     }
     return result;
@@ -249,6 +267,7 @@ export function furnishing(atlas: T.Texture) {
   return {
     floor,
     frame,
+    slide,
     panel,
     drum,
     sphere,

@@ -167,7 +167,14 @@ export default function World({
   const [inRoom, setInRoom] = useState(false);
   const [atDoor, setAtDoor] = useState(false);
   const [detailTile, setDetailTile] = useState<Surface | null>(null);
-  const detailLabel = detailTile ? panelNames[detailTile] : "";
+  const detailLabel =
+    indoor === "lab" && detailTile
+      ? detailTile === "board"
+        ? "Mẫu ném xiên"
+        : "Góc ném và tầm xa"
+      : detailTile
+        ? panelNames[detailTile]
+        : "";
   const [studyRow, setStudyRow] = useState(0);
   const entryway = useRef({
     go: (_id: Pavilion) => {},
@@ -604,6 +611,9 @@ export default function World({
       },
     };
     const bench: LabPort = {
+      get reference() {
+        return exhibit?.reference;
+      },
       draw(next) {
         if (shown !== "lab" || !el.isConnected) return;
         sample = next;
@@ -712,8 +722,12 @@ export default function World({
       },
       use(i) {
         if (!room?.path.inside || exhibit || !canAct()) return;
-        if (room.detail.active) return entryway.current.leave();
         const id = room.path.site.id;
+        if (room.detail.active) {
+          if (id !== "lab") return entryway.current.leave();
+          if (room.detail.panelView) cross.current(id);
+          return;
+        }
         if (id === "desk" && i === 1 && !door) return inspectPanel();
         if (Boolean(i) !== door) return entryway.current.leave();
         if (id !== "core") cross.current(id);
@@ -1702,7 +1716,10 @@ export default function World({
           e.stopImmediatePropagation();
           e.preventDefault();
           if (e.repeat) return;
-          if (e.key === "Escape" || e.code === "KeyF") entryway.current.leave();
+          if (e.code === "KeyF" && room.path.site.id === "lab")
+            entryway.current.use(0);
+          else if (e.key === "Escape" || e.code === "KeyF")
+            entryway.current.leave();
           else if (e.code === "ArrowLeft" || e.code === "ArrowRight")
             entryway.current.step(e.code === "ArrowLeft" ? -1 : 1);
           else if (e.code === "KeyQ")
@@ -2582,16 +2599,39 @@ export default function World({
           hit={(x, y) => entryway.current.hit(x, y)}
         />
       )}
-      {indoor && indoor !== "desk" && !pavilion && detailLabel && (
-        <button
-          className="room-detail-close"
-          onClick={() => entryway.current.leave()}
-          aria-keyshortcuts="F Escape"
-        >
-          <span>{detailLabel}</span>
-          <b>← Về phòng</b> <kbd>F</kbd>
-        </button>
+      {indoor === "lab" && !pavilion && detailLabel && (
+        <div className="room-lab-actions" role="group" aria-label={detailLabel}>
+          <button
+            type="button"
+            aria-keyshortcuts="Escape"
+            onClick={() => entryway.current.leave()}
+          >
+            ← Về phòng
+          </button>
+          <button
+            type="button"
+            aria-keyshortcuts="F"
+            onClick={() => entryway.current.use(0)}
+          >
+            <kbd>F</kbd>{" "}
+            {detailTile === "graph" ? "So sánh hai góc" : "Thử trên bàn"}
+          </button>
+        </div>
       )}
+      {indoor &&
+        indoor !== "desk" &&
+        indoor !== "lab" &&
+        !pavilion &&
+        detailLabel && (
+          <button
+            className="room-detail-close"
+            onClick={() => entryway.current.leave()}
+            aria-keyshortcuts="F Escape"
+          >
+            <span>{detailLabel}</span>
+            <b>← Về phòng</b> <kbd>F</kbd>
+          </button>
+        )}
       {indoor && !pavilion && !detailLabel && (
         <>
           <button

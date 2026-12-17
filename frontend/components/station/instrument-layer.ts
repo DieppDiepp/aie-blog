@@ -5,14 +5,18 @@ import * as T from "three";
 // budget. No readback, second WebGL context, or per-frame texture uploads.
 export function instrumentLayer(scene: T.Scene, model: T.Group) {
   const layer = 1;
-  const lights: T.Light[] = [];
+  const added: T.Object3D[] = [];
   scene.traverse((o) => {
     if (o instanceof T.Light && !o.layers.isEnabled(layer)) {
-      lights.push(o);
+      added.push(o);
       o.layers.enable(layer);
     }
   });
-  model.traverse((o) => o.layers.enable(layer));
+  model.traverse((o) => {
+    if (o.layers.isEnabled(layer)) return;
+    added.push(o);
+    o.layers.enable(layer);
+  });
   const projection = new T.Matrix4(),
     view = new T.Matrix4();
   let plate: T.FramebufferTexture | undefined;
@@ -48,7 +52,7 @@ export function instrumentLayer(scene: T.Scene, model: T.Group) {
       screen.removeFromParent();
       screen.material.dispose();
       screen.geometry.dispose();
-      for (const light of lights) light.layers.disable(layer);
+      for (const item of added) item.layers.disable(layer);
     },
     draw(renderer: T.WebGLRenderer, camera: T.Camera) {
       const { width, height } = renderer.domElement;

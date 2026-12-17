@@ -2,11 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { flight, sample, type Flight } from "./physics";
 import { PhysicsStage, metric } from "./PhysicsStage";
-import type { LabPort } from "./lab-scene";
+import { labExample as initial, type LabPort } from "./lab-scene";
 import type { StationSound } from "./sound";
 import "./physics.css";
 
-const initial = flight(38, 25);
 type Props = {
   port: LabPort | null;
   failed: boolean;
@@ -157,7 +156,7 @@ export default function PhysicsLab({
   const modal = useRef<HTMLDialogElement>(null);
   const control = useRef<Controls | null>(null);
   const [f, adjust] = useState(initial);
-  const [saved, pin] = useState<Flight>();
+  const [saved, pin] = useState<Flight | undefined>(port?.reference);
   const other =
     saved && (saved.angle !== f.angle || saved.speed !== f.speed)
       ? saved

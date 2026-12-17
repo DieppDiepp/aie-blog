@@ -1,6 +1,7 @@
 import * as T from "three";
 import { createTable } from "./lab-table";
-import { drum, group, lit, part, ring } from "./parts";
+import { alloy } from "./metalwork";
+import { box, drum, group, lit, part, ring } from "./parts";
 import { point, type Flight, type Layout } from "./physics";
 
 const altitude = 0.175;
@@ -104,13 +105,79 @@ function trace(scene: T.Object3D, color: number, primary: boolean) {
   };
 }
 
+// The graduated quadrant shares the launch point with the trajectory.
+// Its pointer follows the tangent at time zero, including comparisons
+// where the fit changes and the launch point moves along the glass.
+function quadrant(parent: T.Object3D) {
+  const { m, weld } = alloy();
+  const stand = group(parent, 0, altitude, -0.68);
+  const plate = group(stand);
+  box(plate, m.carbon, 0.304, -0.133, 0, 1.054, 0.084, 0.367);
+  for (const x of [-0.132, 0.744])
+    for (const z of [-0.12, 0.12])
+      drum(plate, m.copper, x, -0.084, z, 0.04, 0.022, 8);
+  box(plate, m.iron, 0, 0.31, 0, 0.075, 0.799, 0.062);
+  box(plate, m.iron, 0.36, 0, 0, 0.776, 0.062, 0.063);
+  part(
+    plate,
+    new T.RingGeometry(0.556, 0.768, 42, 1, 0, Math.PI / 2),
+    m.carbon,
+    0,
+    0,
+    0.034,
+  );
+  for (const r of [0.552, 0.77])
+    part(
+      plate,
+      new T.TorusGeometry(r, 0.021, 6, 42, Math.PI / 2),
+      m.copper,
+      0,
+      0,
+      0.034,
+    );
+  for (let i = 0; i <= 18; i++) {
+    const g = group(plate);
+    g.rotation.z = (i * Math.PI) / 36;
+    const width = i % 3 ? 0.063 : 0.139;
+    box(
+      g,
+      i % 3 ? m.chrome : m.lamp,
+      0.729 - width * 0.5,
+      0,
+      0.038,
+      width,
+      0.019,
+      0.01,
+    );
+  }
+  weld(plate);
+  const pointer = group(stand, 0, 0, 0.084);
+  pointer.name = "Launch angle";
+  box(pointer, m.copper, 0.35, 0, 0, 0.72, 0.066, 0.047);
+  box(pointer, m.fire, 0.42, 0, 0.026, 0.53, 0.015, 0.01);
+  box(pointer, m.red, 0.715, 0, 0, 0.086, 0.089, 0.05).rotation.z = Math.PI / 4;
+  for (const [r, z, material] of [
+    [0.131, -0.044, m.void],
+    [0.1, 0.018, m.copper],
+    [0.058, 0.067, m.chrome],
+  ] as const)
+    drum(pointer, material, 0, 0, z, r, 0.075, 16).rotation.x = Math.PI / 2;
+  weld(pointer);
+  return (angle: number, left: number) => {
+    stand.position.x = left;
+    pointer.rotation.z = T.MathUtils.degToRad(angle);
+  };
+}
+
 // One rig for the miniature and the solver. The caller owns the parent and
 // releases it with disposeScene. Scrubbing never rebuilds the trajectory.
 export function labBench(scene: T.Object3D) {
   scene.add(createTable());
+  const calibrate = quadrant(scene);
   const main = trace(scene, amber, true),
     reference = trace(scene, mint, false);
   const ball = group(scene);
+  ball.name = "Flight marker";
   part(
     ball,
     new T.SphereGeometry(altitude, 32, 20),
@@ -154,6 +221,7 @@ export function labBench(scene: T.Object3D) {
       main.update(f, fit);
       reference.update(other, fit);
       origin.position.x = fit.left;
+      calibrate(f.angle, fit.left);
     }
     const { x, y } = point(f, fit, time);
     marker.position.x = x;

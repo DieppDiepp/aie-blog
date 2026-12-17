@@ -10,7 +10,10 @@ export type LabSample = {
   yaw: number;
 };
 export const labYaw = -0.115;
+export const labExample = flight(38, 25);
+export const labPair = flight(90 - labExample.angle, labExample.speed);
 export type LabPort = {
+  readonly reference?: Flight;
   draw: (sample: LabSample) => void;
 };
 // On release keep the ball's relative time while the launch angle returns
@@ -19,16 +22,19 @@ export function returnSample(
   last: LabSample,
   focus: number,
   preview: number,
+  reference?: Flight,
 ): LabSample {
   const f = flight(
-    38 + (last.f.angle - 38) * focus,
-    25 + (last.f.speed - 25) * focus,
+    labExample.angle + (last.f.angle - labExample.angle) * focus,
+    labExample.speed + (last.f.speed - labExample.speed) * focus,
   );
+  const start = reference ?? f,
+    end = last.other ?? f;
   const other =
-    last.other && focus > 0
+    (focus > 0 && last.other) || (focus < 1 && reference)
       ? flight(
-          f.angle + (last.other.angle - f.angle) * focus,
-          f.speed + (last.other.speed - f.speed) * focus,
+          start.angle + (end.angle - start.angle) * focus,
+          start.speed + (end.speed - start.speed) * focus,
         )
       : undefined;
   const fraction = last.time / last.f.duration;
