@@ -1,0 +1,134 @@
+import type { Position } from "./movement";
+import { hosts, type Host } from "./crew";
+import { crewModel } from "./crew-model";
+import * as T from "three";
+
+const radius = 11.18;
+const speed = 1.23;
+const turn = Math.PI * 2;
+const offsets = [0.68, 0.79, 2.84, 5.52];
+
+// A pair and two solitary commuters share the clear lane between the
+// rail and the pavilions. The stride is tied to arc length, not frame count.
+export function commuter(i: number, seconds: number, out: Position) {
+  const a = offsets[i] + (seconds * speed) / radius;
+  out.x = radius * Math.sin(a);
+  out.z = radius * Math.cos(a);
+  return a + Math.PI / 2;
+}
+
+export function promenade(scene: T.Scene) {
+  const count = hosts.length + offsets.length;
+  const model = crewModel(scene, count);
+  const actors = Array.from({ length: count }, (_, i) => ({
+    x: 0,
+    z: 0,
+    side: 0,
+    yaw: Number(hosts[i]?.yaw ?? 0),
+    attention: 0,
+    dx: 0,
+    dz: 0,
+  }));
+  let time = 0;
+  const strideRate = (speed * turn) / 1.42;
+  function advance(p: Position, dt: number, reduced: boolean) {
+    if (!reduced) time += dt;
+    const weight = reduced || dt === 0 ? 1 : 1 - Math.exp(-dt * 8);
+    for (let i = 0; i < count; i++) {
+      const actor = actors[i];
+      const host = hosts[i];
+      let facing: number;
+      if (host) {
+        actor.x = host.x;
+        actor.z = host.z;
+        facing = host.yaw;
+      } else facing = commuter(i - hosts.length, time, actor);
+      const x = p.x - actor.x,
+        z = p.z - actor.z;
+      const d = Math.hypot(x, z);
+      // No extra blockers in the navigation graph. Yield to an approaching
+      // player, keeping the chosen side until they have passed.
+      if (d < 1.9 && !actor.side) {
+        // Pick a lateral direction once per encounter. Retain it while
+        // crossing the centre so a head-on pass won't flip between sides.
+        actor.side = 1;
+        const dir = d > 0.001 ? Math.atan2(x, z) : facing;
+        actor.dx = -Math.cos(dir);
+        actor.dz = Math.sin(dir);
+      }
+      if (d < 1.9) {
+        const t = T.MathUtils.smoothstep(d, 0.48, 1.9);
+        const distance = (1 - t) * 0.92;
+        actor.x += actor.dx * distance;
+        actor.z += actor.dz * distance;
+      } else actor.side = 0;
+      if (host) {
+        if (d < 3.8) facing = Math.atan2(p.x - actor.x, p.z - actor.z);
+        const delta = facing - actor.yaw;
+        actor.yaw += Math.atan2(Math.sin(delta), Math.cos(delta)) * weight;
+        actor.attention += ((d < 3.8 ? 1 : 0) - actor.attention) * weight;
+      } else actor.yaw = facing;
+    }
+  }
+  const frustum = new T.Frustum();
+  const projection = new T.Matrix4();
+  const body = new T.Sphere(new T.Vector3(), 1.21);
+  function show(camera: T.Camera, speaker?: Host) {
+    frustum.setFromProjectionMatrix(
+      projection.multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      ),
+    );
+    for (let i = 0; i < count; i++) {
+      const actor = actors[i],
+        host = hosts[i];
+      const x = actor.x - camera.position.x,
+        z = actor.z - camera.position.z;
+      body.center.set(actor.x, 0.9, actor.z);
+      if (
+        (speaker && speaker !== host) ||
+        !frustum.intersectsSphere(body) ||
+        (x * x + z * z < 0.95 && camera.position.y < 2.58)
+      ) {
+        model.hide(i);
+        continue;
+      }
+      model.pose(
+        i,
+        actor.x,
+        actor.z,
+        speaker ? speaker.yaw : actor.yaw,
+        time * strideRate + i,
+        host ? 0 : 1,
+        speaker ? 1 : actor.attention,
+        time + i,
+      );
+    }
+    model.commit();
+  }
+  // Render a static shot with its own lens. Do not move the walk camera,
+  // simulation, or avatar in order to frame the conversation.
+  const portrait = new T.PerspectiveCamera(34, 1, 0.05, 200);
+  function frame(host: Host, aspect: number, height = 820) {
+    const actor = actors[hosts.indexOf(host)];
+    portrait.aspect = aspect;
+    const reach = aspect < 0.65 ? 3.2 : 2.66;
+    const yaw = host.yaw + 0.19;
+    portrait.position.set(
+      actor.x + Math.sin(yaw) * reach,
+      1.63,
+      actor.z + Math.cos(yaw) * reach,
+    );
+    portrait.lookAt(
+      actor.x,
+      height <= 560 && aspect < 1 ? 1.18 : height <= 400 ? 1.16 : 1.24,
+      actor.z,
+    );
+    portrait.updateProjectionMatrix();
+    portrait.updateMatrixWorld();
+    show(portrait, host);
+    return portrait;
+  }
+  return { advance, show, frame };
+}

@@ -190,6 +190,9 @@ module.exports = async function cameraCheck(t, browser, base) {
   await key.tap();
   const screen = phone.locator(".ph-screen");
   await screen.waitFor();
+  // Wait for the modal styles as well as the markup. The header and
+  // viewfinder both expose an independent lighting control.
+  await phone.locator(".st-top").waitFor({ state: "hidden" });
   await phone.getByRole("button", { name: /Đổi ánh sáng/ }).tap();
   await phone.getByRole("button", { name: /Đổi ánh sáng/ }).tap();
   await phone.getByRole("button", { name: "Phóng to cảnh" }).tap();

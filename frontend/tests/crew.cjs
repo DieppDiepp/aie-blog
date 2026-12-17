@@ -1,0 +1,159 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const T = require("three");
+const {
+  hosts,
+  meeting,
+  hostInReach,
+  suggestions,
+} = require("./.compiled/crew.js");
+const { commuter, promenade } = require("./.compiled/promenade.js");
+const { Walker, withinReach, spawn } = require("./.compiled/movement.js");
+const { landing } = require("./.compiled/atlas.js");
+const { zones } = require("./.compiled/zones.js");
+const { RouteCamera } = require("./.compiled/boom.js");
+
+test("the three meetings finish away from doors and face the right host at 30, 60 and 144 Hz", () => {
+  assert.equal(hostInReach(spawn), undefined);
+  for (const host of hosts) {
+    const point = meeting(host);
+    const pose = landing(point);
+    assert.equal(hostInReach(pose), host);
+    assert.equal(withinReach(pose), undefined);
+    assert.equal(hostInReach({ ...host, z: host.z + 2.68 }), undefined);
+    assert.equal(hostInReach({ ...host, z: host.z + 2.68 }, host), host);
+    assert.equal(hostInReach({ ...host, z: host.z + 3 }, host), undefined);
+    assert.ok(Math.abs(pose.x + Math.sin(pose.heading) * 1.65 - host.x) < 1e-9);
+    assert.ok(Math.abs(pose.z + Math.cos(pose.heading) * 1.65 - host.z) < 1e-9);
+    for (const start of [
+      spawn,
+      ...zones.map(landing),
+      ...hosts.map((h) => landing(meeting(h))),
+    ]) {
+      for (const hz of [30, 60, 144]) {
+        const walker = new Walker(start);
+        walker.walkTo(point);
+        const cam = new RouteCamera();
+        cam.begin(pose);
+        let yaw = start.yaw;
+        for (let i = 0; i < hz * 10; i++) {
+          yaw = cam.step(walker, yaw, 1 / hz, false);
+          walker.step(1 / hz);
+          if (!walker.goal && Math.abs(Math.cos(yaw - pose.yaw) - 1) < 1e-6)
+            break;
+        }
+        assert.equal(walker.goal, null);
+        assert.equal(walker.active, undefined);
+        assert.equal(hostInReach(walker.pose), host);
+        assert.ok(Math.cos(yaw - pose.yaw) > 0.99999);
+      }
+    }
+  }
+});
+
+test("commuters keep a steady stride and clear every pavilion and guide for a full orbit", () => {
+  const p = {},
+    q = {};
+  for (let i = 0; i < 4; i++) {
+    for (let frame = 0; frame < 3600; frame += 4) {
+      const t = frame / 60;
+      const yaw = commuter(i, t, p);
+      commuter(i, t + 1 / 60, q);
+      const d = Math.hypot(q.x - p.x, q.z - p.z);
+      assert.ok(Math.abs(d * 60 - 1.23) < 0.001);
+      assert.ok(
+        ((q.x - p.x) * Math.sin(yaw) + (q.z - p.z) * Math.cos(yaw)) / d > 0.999,
+      );
+      for (const z of zones)
+        assert.ok(Math.hypot(p.x - z.x, p.z - z.z) > z.radius + 0.5);
+      for (const h of hosts) assert.ok(Math.hypot(p.x - h.x, p.z - h.z) > 1.1);
+    }
+  }
+});
+
+test("freezing pedestrians for photos or dialogue keeps transforms stable and does not move the walk camera", () => {
+  const scene = new T.Scene();
+  const camera = new T.PerspectiveCamera();
+  camera.position.set(0, 2, 18);
+  camera.updateMatrixWorld();
+  const people = promenade(scene);
+  function matrices() {
+    return scene.children.map((m) =>
+      Array.from(m.instanceMatrix.array.subarray(0, m.count * 16)),
+    );
+  }
+  people.advance(spawn, 0, true);
+  people.show(camera);
+  const a = matrices();
+  people.advance(spawn, 1, true);
+  people.show(camera);
+  assert.deepEqual(matrices(), a);
+  for (const h of hosts) {
+    const view = people.frame(h, 0.45);
+    const v = new T.Vector3(h.x, 1.62, h.z).project(view);
+    assert.ok(
+      Math.abs(v.x) < 0.001 && v.y < 0.8 && v.y > 0.2 && v.z > 0 && v.z < 1,
+    );
+    assert.notDeepEqual(matrices(), a);
+  }
+  people.show(camera);
+  assert.deepEqual(matrices(), a);
+  people.advance(spawn, 0.06, false);
+  people.show(camera);
+  assert.notDeepEqual(matrices(), a);
+  assert.deepEqual(camera.position.toArray(), [0, 2, 18]);
+});
+
+test("each guide points to real posts by slug and the observatory follows the public feed without reordering it", () => {
+  const { existsSync } = require("node:fs");
+  const articles = hosts
+    .flatMap((h) => h.topics)
+    .map((slug) => ({ slug }))
+    .reverse();
+  for (const a of articles)
+    assert.ok(existsSync("content/posts/" + a.slug + "/index.mdx"), a.slug);
+  const news = [1, 3, 2].map((i) => ({
+    storyId: i,
+    updated: i,
+    slug: "community:" + i,
+  }));
+  const combined = Object.freeze([...news, ...articles]);
+  for (const host of hosts) {
+    const result = suggestions(host, combined);
+    assert.deepEqual(
+      result.map((a) => a.slug),
+      [
+        ...host.topics,
+        ...(host.id === "sao" ? ["community:3", "community:2"] : []),
+      ],
+    );
+    assert.deepEqual(suggestions(host, []), []);
+    assert.deepEqual(suggestions(host, [{ slug: "other" }]), [
+      { slug: "other" },
+    ]);
+  }
+});
+
+test("the phone portrait, overview and a view turned away submit different visible batches", () => {
+  const scene = new T.Scene();
+  const people = promenade(scene);
+  people.advance(spawn, 0, true);
+  const camera = new T.PerspectiveCamera(53, 1.7, 0.1, 200);
+  const count = () => scene.children.reduce((sum, m) => sum + m.count, 0);
+  camera.position.set(0, 2, 18);
+  camera.lookAt(0, 1.66, 11);
+  camera.updateMatrixWorld();
+  people.show(camera);
+  const wide = count();
+  people.frame(hosts[1], 0.5);
+  const portrait = count();
+  assert.ok(portrait > 0 && wide > portrait * 2);
+  camera.lookAt(0, 2, 21);
+  camera.updateMatrixWorld();
+  people.show(camera);
+  assert.equal(count(), 0);
+  camera.lookAt(0, 1.66, 11);
+  camera.updateMatrixWorld();
+  people.show(camera);
+  assert.equal(count(), wide);
+});

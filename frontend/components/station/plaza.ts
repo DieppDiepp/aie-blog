@@ -1,9 +1,11 @@
+import { promenade } from "./promenade";
+import type { Host } from "./crew";
 import { Viewfinder } from "./viewfinder";
 import { Daylight, type Period } from "./daylight";
 import { plazaLighting } from "./gloaming";
 import { lanterns } from "./lanterns";
 import { beacon } from "./beacon";
-import { entranceYaw, type Destination } from "./atlas";
+import { landing, entranceYaw, type Destination } from "./atlas";
 import { thresholds } from "./threshold";
 import { portals } from "./portals";
 import { skyway } from "./skyway";
@@ -384,6 +386,7 @@ export function plaza(
   const showPath = guide(directions);
   const showBeacon = beacon(directions);
   const update = visitor(subject, sun.position);
+  const people = promenade(scene);
   const glow = lanterns(scene);
   const daylight = new Daylight(
     initialLight,
@@ -429,7 +432,7 @@ export function plaza(
     freePoint = zone.id === "pin";
     if (zone.id === "pin") {
       walker.walkTo(zone);
-      guideCamera.begin();
+      guideCamera.begin(zone.host ? landing(zone) : undefined);
     } else {
       guideCamera.begin(walker.approach(zone.id));
     }
@@ -517,9 +520,11 @@ export function plaza(
     );
     camera.position.copy(target).add(offset);
     camera.lookAt(target);
+    camera.updateMatrixWorld();
+    people.advance(walker.pose, dt, reduce);
+    people.show(camera);
     faceLight(camera);
     if (!reduce) rotor.rotation.y += dt * 0.36;
-    camera.updateMatrixWorld();
     return walker.active;
   }
   function faceLight(view: T.PerspectiveCamera) {
@@ -535,10 +540,17 @@ export function plaza(
     directions.visible = !view;
     if (view) {
       const lens = view.place(camera.aspect);
+      people.show(lens);
       faceLight(lens);
       return lens;
     }
     return camera;
+  }
+  function portrait(host: Host, height: number) {
+    subject.visible = directions.visible = false;
+    const view = people.frame(host, camera.aspect, height);
+    faceLight(view);
+    return view;
   }
   function frame() {
     return new Viewfinder(
@@ -565,6 +577,7 @@ export function plaza(
     walker,
     daylight,
     compose,
+    portrait,
     frame,
     lens,
     rotate,

@@ -68,7 +68,7 @@ module.exports = async function checkpoints(t, browser, base) {
       const r = await pin.boundingBox();
       assert.ok(
         Math.hypot(r.x + r.width / 2 - target.x, r.y + 40 - target.y) < 1.9,
-        "marker anchor",
+        "marker anchor " + JSON.stringify({ phone, x, z, target, r }),
       );
       assert.equal(await p.locator(".at-pin[aria-pressed=true]").count(), 0);
       assert.equal(await atlas.locator("h2").textContent(), "Mốc tự đặt");
@@ -108,6 +108,24 @@ module.exports = async function checkpoints(t, browser, base) {
     await p.waitForFunction(
       () => !document.querySelector(".at-zoom button:nth-child(2)").disabled,
     );
+    // Both fingers send pointermove. Let the second anchored zoom reach
+    // layout before measuring the exact coordinates for the next tap.
+    await paper.evaluate(
+      (el) =>
+        new Promise((resolve) => {
+          let last = "";
+          const stable = () => {
+            const bounds = el.getBoundingClientRect();
+            const key = [bounds.width, bounds.x, bounds.y].join(",");
+            if (last === key) resolve();
+            else {
+              last = key;
+              requestAnimationFrame(stable);
+            }
+          };
+          requestAnimationFrame(stable);
+        }),
+    );
     await pick(-7, -10);
     await verify(-7, -10);
     const poly = await atlas
@@ -130,13 +148,22 @@ module.exports = async function checkpoints(t, browser, base) {
     await verify(-7, -10);
     await act(p.locator(".at-jump"));
     await track.waitFor({ state: "detached" });
+    // The React travel panel unmounts before the render loop applies
+    // the landing to the radar. Read only once that same loop has erased
+    // the previous polyline, not on the last approach frame.
+    await p
+      .locator(".st-compass polyline[points]")
+      .waitFor({ state: "detached" });
     const pose = async () =>
       radar.evaluate((e) => {
         const m = new DOMMatrix(getComputedStyle(e).transform);
         return [m.m41 / 2, m.m42 / 2, Math.atan2(-m.b, m.a)];
       });
     let [x, z] = await pose();
-    assert.ok(Math.hypot(x + 7, z + 10) < 0.28, "teleport to dropped marker");
+    assert.ok(
+      Math.hypot(x + 7, z + 10) < 0.28,
+      "teleport to dropped marker " + JSON.stringify({ x, z, phone }),
+    );
     await show();
     await act(atlas.locator(".at-pin").filter({ hasText: "Phòng tác giả" }));
     if (phone) await p.locator(".at-jump").tap();

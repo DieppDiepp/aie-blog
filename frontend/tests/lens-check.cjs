@@ -95,6 +95,30 @@ module.exports = async function lensCheck(t, browser, base) {
       .locator(".st-marker")
       .filter({ hasText: "Lõi tri thức" })
       .waitFor();
+    // The viewport updates before ResizeObserver and the next projected
+    // frame. A visible label may still be from the preceding orientation.
+    await phone.waitForFunction(
+      ([width, height]) => {
+        const marker = document
+          .querySelector(".st-marker")
+          .getBoundingClientRect();
+        const canvas = document.querySelector(".st-world canvas");
+        return (
+          canvas.clientWidth === width &&
+          canvas.clientHeight === height &&
+          canvas.width === width &&
+          canvas.height === height &&
+          Math.abs(marker.left + marker.width / 2 - width / 2) < 1.5
+        );
+      },
+      [width, height],
+    );
+    await phone.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    );
     const top = await phone.locator(".st-top").boundingBox();
     const radar = await phone.locator(".st-radar").boundingBox();
     const marker = await phone.locator(".st-marker").first().boundingBox();
@@ -108,7 +132,8 @@ module.exports = async function lensCheck(t, browser, base) {
     );
     assert.ok(
       marker.y + marker.height < height * 0.45,
-      "core marker obscures player",
+      "core marker obscures player " +
+        JSON.stringify({ marker, width, height }),
     );
   }
   const session = await phone.context().newCDPSession(phone);

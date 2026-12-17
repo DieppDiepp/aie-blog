@@ -121,3 +121,13 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 - PhysicsLab quản lý điều khiển, âm thanh, thời gian và quỹ đạo dùng để so sánh. Chọn Giữ quỹ đạo để so sánh rồi thay tham số hoặc thử góc phụ. Chỉ lưu một quỹ đạo trong bộ nhớ đến khi đóng bàn.
 - PhysicsStage vẽ đồ thị SVG trước, sau đó nạp lab-scene và lab-table khi có WebGL. Có thể chuyển sang đồ thị kể cả khi 3D hoạt động. Hai chế độ dùng cùng thời điểm, cùng thông số và cùng tỉ lệ trên cả hai trục trước khi chiếu. Bàn tự thu phóng để cả hai đường vừa khung. Mất WebGL chuyển về đồ thị.
 - Hình học bàn được gộp theo vật liệu. Chỉ dựng lại đường và chấm khi đổi thông số hoặc đường so sánh. Dừng gửi lệnh vẽ khi bàn đứng yên. Máy chủ không chạy mô phỏng hay mô hình AI cho thí nghiệm minh họa này.
+
+## Gặp gỡ trên quảng trường
+
+- Trong quảng trường, tiến lại gần người có biểu tượng hội thoại. Bấm F để trò chuyện, hoặc dùng Q hay con lăn rồi F để được dẫn tới phòng liên quan. Khi đang trỏ hoặc dùng cảm ứng, chạm biểu tượng trên đầu để tự đi đến trước mặt người đó.
+- Trên bản đồ M, nút Gặp gỡ hoặc G chuyển giữa địa điểm và ba người hướng dẫn. Dùng mũi tên để chọn người, F để dẫn đường hoặc chạm Dịch chuyển. Chạm vào phần khác của bản đồ vẫn đặt mốc tự do. Người đang gặp hoặc đang được dẫn đến sẽ hiện lại khi mở M.
+- Mai giới thiệu Docker và tên miền. Khoa nói về triển khai và Tunnel. An giới thiệu lưu trữ cùng hai bài công khai mới nhất của cộng tác viên, nếu có. Đây là nhân vật hư cấu với lời thoại viết sẵn. Không gửi câu hỏi hay thông tin người đọc tới máy chủ.
+- Trong hội thoại, chọn bài bằng Q, ↑ hoặc ↓. Nhấn F hoặc nút gửi để xem máy trích xuất thẻ tương ứng. Esc đóng hội thoại. Nếu trước đó đang xoay camera và trang vẫn giữ tiêu điểm, chuột sẽ khóa lại. Từ máy, Esc trở về Lõi tri thức rồi Esc lần nữa để tiếp tục ở vị trí vừa gặp.
+- crew.ts khai báo ba vị trí, hướng đứng và chủ đề theo slug. meeting đặt điểm hẹn cách người hướng dẫn 1,65 m. Camera nhìn lệch sang bên để thấy cả hai người. Cửa phòng được ưu tiên khi hai vùng tương tác giao nhau. Đi ngang qua trong lúc dẫn đường không tự mở hội thoại.
+- World giữ nguyên danh sách gợi ý trong suốt hội thoại. Khi chọn, World tìm lại vị trí bài theo slug trong danh sách hiện tại. Camera chân dung dùng cùng renderer, chỉ vẽ khi mở hoặc đổi kích thước. Khi đóng, nhân vật tiếp tục từ khung hình trước.
+- promenade điều khiển bốn khách đi quanh trạm, tính bước chân theo quãng đường. Cả bảy người dùng chung năm lô InstancedMesh gồm cả bóng tiếp xúc. Chỉ cập nhật khớp cho người có thể nhìn thấy. Khi số người hoặc thứ tự trong khung hình thay đổi, crew-model ghép lại màu và ma trận theo cùng thứ tự. Mỗi khung hình chỉ gửi phần ma trận đang dùng. Chế độ giảm chuyển động dừng khách đi dạo.

@@ -571,3 +571,129 @@
     font-size: 13px;
   }
 }
+
+.at-layer {
+  position: absolute;
+  right: 3vw;
+  bottom: calc(5vh + 32px);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 14px;
+  background: #102f3df5;
+  border: 1px solid #ffe3ad99;
+  color: #fff6de;
+  border-radius: 22px;
+  font-size: 14px;
+  font-weight: 650;
+  box-shadow: 0 3px 10px #1334444d;
+}
+.at-layer svg {
+  width: 17px;
+  color: #ffcd82;
+}
+.at-layer kbd {
+  font: 600 12px var(--mono);
+  border: 1px solid #fff3d27d;
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+.station .at-layer:is(:hover, [aria-pressed="true"]) {
+  background: #ffe0a3;
+  color: #112e3b;
+  border-color: white;
+}
+.at-layer:is(:hover, [aria-pressed="true"]) svg {
+  color: #112e3b;
+}
+.at-person i {
+  border-radius: 50%;
+}
+.at-person span {
+  padding-inline: 11px;
+}
+.at-host-art {
+  transition: none;
+  display: grid;
+  place-items: center;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    repeating-radial-gradient(
+      circle at center,
+      transparent 0 21px,
+      #cde7ff26 22px,
+      transparent 23px 32px
+    ),
+    radial-gradient(circle, #226177, #0e2536 76%);
+}
+.at-host-art:before,
+.at-host-art:after {
+  position: absolute;
+  content: "";
+  height: 45%;
+  aspect-ratio: 2.4;
+  transform: rotate(-21deg);
+  border-radius: 100%;
+  border: 1px solid #ffcc817a;
+  z-index: -1;
+}
+.at-host-art:after {
+  transform: rotate(21deg);
+}
+.at-host-art svg {
+  transition: none;
+  height: clamp(44px, 13vh, 115px);
+  width: auto;
+  aspect-ratio: 1;
+  background: #123243;
+  border-radius: 100%;
+  padding: 8%;
+  box-shadow:
+    0 0 0 1px currentColor,
+    0 0 0 5px #092735,
+    0 0 0 6px #ffcf7999;
+}
+.at-text h2 small {
+  display: none;
+}
+@media (max-width: 760px) and (orientation: portrait),
+  (max-height: 580px) and (orientation: landscape) {
+  .at-layer {
+    right: 12px;
+    bottom: 8px;
+    min-height: 35px;
+    gap: 5px;
+    font-size: 13px;
+    padding: 0 12px;
+  }
+  .at-layer kbd {
+    display: none;
+  }
+  .at-text h2 small {
+    display: inline;
+    font-size: 14px;
+    font-weight: 550;
+    letter-spacing: 0;
+  }
+  .at-host-art svg {
+    height: 44px;
+  }
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  .at-text:has(h2 small) {
+    padding-right: 0;
+  }
+}
+@media (max-width: 520px) and (orientation: landscape) {
+  .at-layer {
+    right: 6px;
+    padding: 0 8px;
+  }
+  .at-layer svg {
+    display: none;
+  }
+}

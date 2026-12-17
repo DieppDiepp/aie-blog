@@ -8,6 +8,7 @@ import {
   type PointerEvent,
 } from "react";
 import { rooms, zones, destinations } from "./zones";
+import { hosts, meeting } from "./crew";
 import { symbols } from "./landmarks";
 import { restorePose } from "./position";
 import Bearing from "./Bearing";
@@ -79,6 +80,7 @@ export default function Atlas({
 }: Props) {
   const [pose] = useState(() => initialPose ?? restorePose());
   const dialog = useRef<HTMLDialogElement>(null);
+  const switchLayer = useRef<HTMLButtonElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(640);
   const [view, move] = useState(origin);
@@ -91,6 +93,18 @@ export default function Atlas({
   const paper = useRef<HTMLDivElement>(null);
   const [saved, pin] = useState<Site[]>(savedPins);
   const chosen = point ?? zones.find((z) => z.id === site)!;
+  const person = point?.host;
+  function keepFocus() {
+    // A layer switch removes its pins. Native dialog key events must not
+    // fall through to the walking world while focus is between buttons.
+    if (document.activeElement?.closest(".at-pin"))
+      switchLayer.current?.focus();
+  }
+  function layer() {
+    if (person) change(site);
+    else place(meeting(hosts[0]));
+    move(origin);
+  }
   const walk = useMemo(() => itinerary(pose, chosen), [pose, chosen]);
   const room = rooms[site];
   const contacts = useRef(new Map<number, { x: number; y: number }>());
@@ -101,12 +115,14 @@ export default function Atlas({
     : 0;
   function change(id: Site) {
     if (point || id !== site) {
+      if (person) keepFocus();
       drop(null);
       tick();
       select(id);
     }
   }
   function place(next: Waypoint) {
+    if (Boolean(next.host) !== Boolean(person)) keepFocus();
     drop(next);
     tick();
   }
@@ -210,7 +226,7 @@ export default function Atlas({
     <dialog
       className="st-atlas"
       aria-label="Bản đồ trạm"
-      aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Shift+ArrowDown Shift+ArrowUp"
+      aria-keyshortcuts="G Shift+ArrowLeft Shift+ArrowRight Shift+ArrowDown Shift+ArrowUp"
       ref={dialog}
       onCancel={(e) => {
         e.preventDefault();
@@ -222,6 +238,9 @@ export default function Atlas({
           e.stopPropagation();
           e.preventDefault();
           if (!e.repeat) close();
+        } else if (e.code === "KeyG") {
+          e.preventDefault();
+          if (!e.repeat) layer();
         } else if (e.key === "+" || e.key === "=") zoom(1.3);
         else if (e.key === "-") zoom(1 / 1.3);
         else if (e.code === "KeyF" && !e.repeat) {
@@ -239,6 +258,17 @@ export default function Atlas({
             else next.z += delta;
             resolve(next);
             place(next);
+            move(origin);
+            return;
+          }
+          if (person) {
+            place(
+              meeting(
+                hosts[
+                  (hosts.indexOf(person) + hosts.length + delta) % hosts.length
+                ],
+              ),
+            );
             move(origin);
             return;
           }
@@ -318,26 +348,45 @@ export default function Atlas({
                 vectorEffect="non-scaling-stroke"
               />
             </svg>
-            {zones.map((z) => (
-              <button
-                type="button"
-                key={z.id}
-                className="at-pin"
-                style={where(z)}
-                aria-pressed={!point && site === z.id}
-                aria-label={rooms[z.id].name}
-                onClick={(e) => {
-                  if (!dragged.current || !e.detail) change(z.id);
-                }}
-              >
-                <i>
-                  <Icon d={symbols[z.id]} />
-                </i>
-                {saved.includes(z.id) && <b aria-label="Đã ghim">★</b>}
-                <span>{rooms[z.id].name}</span>
-              </button>
-            ))}
-            {point && (
+            {person
+              ? hosts.map((h) => (
+                  <button
+                    type="button"
+                    key={h.id}
+                    className="at-pin at-person"
+                    style={where(h)}
+                    aria-pressed={h === person}
+                    aria-label={h.name + " · " + h.role}
+                    onClick={(e) => {
+                      if (!dragged.current || !e.detail) place(meeting(h));
+                    }}
+                  >
+                    <i>
+                      <Icon d={h.icon} />
+                    </i>
+                    <span>{h.name}</span>
+                  </button>
+                ))
+              : zones.map((z) => (
+                  <button
+                    type="button"
+                    key={z.id}
+                    className="at-pin"
+                    style={where(z)}
+                    aria-pressed={!point && site === z.id}
+                    aria-label={rooms[z.id].name}
+                    onClick={(e) => {
+                      if (!dragged.current || !e.detail) change(z.id);
+                    }}
+                  >
+                    <i>
+                      <Icon d={symbols[z.id]} />
+                    </i>
+                    {saved.includes(z.id) && <b aria-label="Đã ghim">★</b>}
+                    <span>{rooms[z.id].name}</span>
+                  </button>
+                ))}
+            {point && !person && (
               <span
                 className="at-waypoint"
                 style={where(point)}
@@ -381,7 +430,11 @@ export default function Atlas({
         </div>
         <header className="at-title">
           <strong>Bản đồ trạm</strong>
-          <small>Chạm vào lối đi để đặt mốc</small>
+          <small>
+            {person
+              ? "Chọn một người để hỏi về bài viết"
+              : "Chạm vào lối đi để đặt mốc"}
+          </small>
         </header>
         <div className="at-north" aria-hidden="true">
           B<i />
@@ -416,12 +469,37 @@ export default function Atlas({
             <Icon d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6" />
           </button>
         </div>
+        <button
+          type="button"
+          ref={switchLayer}
+          className="at-layer"
+          aria-pressed={!!person}
+          aria-keyshortcuts="G"
+          onClick={layer}
+        >
+          <Icon
+            d={
+              person
+                ? "M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15"
+                : "M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM4 21v-2a8 6 0 0 1 16 0v2z"
+            }
+          />
+          {person ? "Địa điểm" : "Gặp gỡ"}
+          <kbd>G</kbd>
+        </button>
         <div className="at-legend">
           <i /> Bạn đang ở đây
         </div>
       </div>
       <aside className="at-info">
-        {point ? (
+        {person ? (
+          <div
+            className="at-preview at-host-art"
+            style={{ color: person.color }}
+          >
+            <Icon d={person.icon} />
+          </div>
+        ) : point ? (
           <div className="at-preview at-bearing">
             <Bearing angle={angle} />
           </div>
@@ -435,7 +513,9 @@ export default function Atlas({
         )}
         <div className="at-text">
           <div className="at-meta">
-            {point ? (
+            {person ? (
+              <span>{person.role.toLocaleUpperCase("vi")}</span>
+            ) : point ? (
               <>
                 <span>
                   HƯỚNG &nbsp;{" "}
@@ -465,11 +545,24 @@ export default function Atlas({
               </>
             )}
           </div>
-          <h2 aria-live="polite">{point ? "Mốc tự đặt" : room.name}</h2>
+          <h2 aria-live="polite">
+            {person ? (
+              <>
+                {person.name}
+                <small> · {person.role}</small>
+              </>
+            ) : point ? (
+              "Mốc tự đặt"
+            ) : (
+              room.name
+            )}
+          </h2>
           <p>
-            {point
-              ? "Chọn một chỗ khác trên lối đi hoặc giữ Shift và nhấn phím mũi tên để dịch mốc từng mét."
-              : notes[site]}
+            {person
+              ? person.note
+              : point
+                ? "Chọn một chỗ khác trên lối đi hoặc giữ Shift và nhấn phím mũi tên để dịch mốc từng mét."
+                : notes[site]}
           </p>
           <div className="at-distance">
             <Icon d="M4 17a2 2 0 1 0 0 4 2 2 0 1 0 0-4M6 19h9a4 4 0 0 0 0-8H9a3 3 0 0 1 0-6h8m-1-3 4 3-4 3" />{" "}

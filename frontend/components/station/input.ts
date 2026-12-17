@@ -15,6 +15,7 @@ export function bindInput(
     zoom: (factor: number) => void;
     onFailure: () => void;
     visit: () => void;
+    hasChoices: () => boolean;
     atlas: () => void;
     photo: () => void;
     dash: () => void;
@@ -45,7 +46,7 @@ export function bindInput(
       e.metaKey ||
       e.altKey ||
       document.querySelector(
-        ".st-overlay,.st-photo,.st-atlas,.st-atlas-pending",
+        ".st-overlay,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
       )
     )
       return;
@@ -132,12 +133,12 @@ export function bindInput(
       e.ctrlKey ||
       !e.deltaY ||
       document.querySelector(
-        ".st-overlay,.st-photo,.st-atlas,.st-atlas-pending",
+        ".st-overlay,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
       )
     )
       return;
     e.preventDefault();
-    if (!city?.walker.active) {
+    if (!actions.hasChoices()) {
       actions.zoom(wheelFactor(e.deltaY, e.deltaMode));
       return;
     }

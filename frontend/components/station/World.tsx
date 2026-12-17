@@ -2,6 +2,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as T from "three";
+import CrewTalk from "./CrewTalk";
+import { hosts, meeting, suggestions, hostInReach, type Host } from "./crew";
+import "./encounters.css";
 import RadarPlate from "./RadarPlate";
 import WalkControls from "./WalkControls";
 import { symbols } from "./landmarks";
@@ -40,6 +43,13 @@ const actions = {
   plaza: ["Vào quảng trường", "Mở thư viện", "/blog"],
 } as const;
 
+type Target = Room | Host;
+type Conversation = {
+  host: Host;
+  picks: Entry[];
+  close: () => void;
+  extract: (article: Entry) => void;
+};
 type Props = {
   sound: StationSound;
   period: Period;
@@ -81,7 +91,18 @@ export default function World({
     illuminate.current(period);
   }, [period]);
   const [index, setIndex] = useState(initial);
-  const [near, setNear] = useState<Room | null>(null);
+  const [near, setNear] = useState<Target | null>(null);
+  const [talk, setTalk] = useState<Conversation | null>(null);
+  const meet = useRef<(host: Host, option: number) => void>(() => {});
+  const title =
+    near &&
+    (typeof near === "string"
+      ? rooms[near].name
+      : near.name + " · " + near.role);
+  const options =
+    near &&
+    near !== "home" &&
+    (typeof near === "string" ? actions[near] : ["Trò chuyện", near.action]);
   const [look, setLook] = useState<Look>("free");
   const [choice, setChoice] = useState(0);
   const selectedAction = useRef(0);
@@ -123,7 +144,8 @@ export default function World({
   }, [initial]);
   const entry = articles[index];
   const walking = mode === "walk";
-  function interact(room: Room, option: number) {
+  function interact(room: Target, option: number) {
+    if (typeof room !== "string") return meet.current(room, option);
     sound.play("confirm");
     if (option === 0 || room === "home") return onVisit(room);
     if (room === "core") return onVisit("machine");
@@ -166,10 +188,14 @@ export default function World({
     let last = 0,
       frame = 0;
     let dirty = true,
-      current: Room | null = null;
+      current: Target | null = null;
+    let talking: Host | null = null;
     const labels = Array.from(
       pins.current?.children || [],
     ) as HTMLButtonElement[];
+    const speech = Array.from(
+      el.parentElement!.querySelectorAll<HTMLButtonElement>(".st-speech"),
+    );
     const projector = new T.Vector3();
     const previousView = new T.Matrix4();
     let labelsDirty = true,
@@ -307,6 +333,10 @@ export default function World({
       // second or third frame on 90/144 Hz screens.
       const elapsed = last ? now - last : 0;
       last = now;
+      if (talking && city) {
+        renderer.render(scene, city.portrait(talking, height));
+        return;
+      }
       if (photo && city) {
         // Freeze the pose, transit and navigation. Only redraw on a request
         // or while lighting is fading. Capture the current back buffer
@@ -367,8 +397,17 @@ export default function World({
           dashKey.current.toggleAttribute("data-sprint", fast);
           boosted = fast;
         }
-        if ((zone ?? null) !== current) {
-          current = zone ?? null;
+        // Doors have priority, including their wider exit band. Passing a
+        // host on the way to another stop must not steal the F interaction.
+        const previousHost =
+          current && typeof current !== "string" ? current : undefined;
+        const target =
+          zone ??
+          (city.walker.goal
+            ? null
+            : (hostInReach(city.walker.pose, previousHost) ?? null));
+        if (target !== current) {
+          current = target;
           labelsDirty = true;
           selectedAction.current = 0;
           setChoice(0);
@@ -486,6 +525,35 @@ export default function World({
         label.style.transform =
           "translate(-50%,-100%) translate(" + left + "px," + top + "px)";
       });
+      for (let i = 0; i < speech.length; i++) {
+        const host = hosts[i];
+        const label = speech[i];
+        const distance = (x - host.x) ** 2 + (z - host.z) ** 2;
+        let visible = !current && !requested && distance < 9.5 ** 2;
+        if (visible) {
+          projector.set(host.x, 1.945, host.z).project(camera);
+          const left = Math.round((1 + projector.x) * width * 0.5);
+          const top = Math.round((1 - projector.y) * height * 0.5);
+          visible =
+            projector.z > 0 &&
+            projector.z < 1 &&
+            left >= 25 &&
+            left <= width - 25 &&
+            top > (width < 850 ? 110 : 143) &&
+            top < height * 0.73 &&
+            !(left > radarLeft - 26 && top < radarBottom + 50) &&
+            !(Math.abs(left - width / 2) < 55 && top > aboveHead - 5) &&
+            !occupied.some(
+              ([lx, ly]) =>
+                Math.abs(left - lx) < 96 &&
+                Math.abs(top - ly) < (Math.abs(left - lx) < 28 ? 57 : 42),
+            );
+          if (visible)
+            label.style.transform =
+              "translate(-50%,-100%) translate(" + left + "px," + top + "px)";
+        }
+        if (label.hidden === visible) label.hidden = !visible;
+      }
     }
     function wake() {
       dirty = true;
@@ -527,6 +595,7 @@ export default function World({
         zoom,
         atlas: () => showMap.current(),
         photo: () => cameraKey.current(),
+        hasChoices: () => !!current,
         visit: () => {
           if (current) interact(current, selectedAction.current);
         },
@@ -559,8 +628,48 @@ export default function World({
         cancel: () => stopRoute.current(),
       },
     );
+    meet.current = (host, option) => {
+      if (!city || paused || atlasOpen || photo || talking) return;
+      if (current !== host || option === 1) {
+        const zone =
+          option === 1 ? zones.find((z) => z.id === host.room) : meeting(host);
+        if (zone) {
+          sound.play("confirm");
+          travel({ mode: "walk", zone });
+        }
+        return;
+      }
+      queuedPhoto = false;
+      restoreMouse = input.suspend();
+      sound.silence();
+      sound.play("greet");
+      talking = host;
+      setTalk({
+        host,
+        picks: suggestions(host, rack.current),
+        close() {
+          if (talking !== host) return;
+          talking = null;
+          setTalk(null);
+          city.compose(null);
+          last = 0;
+          labelsDirty = true;
+          if (restoreMouse && document.hasFocus()) input.restore();
+          wake();
+        },
+        extract(article) {
+          if (talking !== host) return;
+          const index = rack.current.findIndex((a) => a.slug === article.slug);
+          if (index < 0) return;
+          sound.play("confirm");
+          onSelect(index);
+          onVisit("machine");
+        },
+      });
+      wake();
+    };
     cameraKey.current = () => {
-      if (!city || paused || atlasOpen || photo) return;
+      if (!city || paused || atlasOpen || photo || talking) return;
       // Closing Atlas resets the timestamp before the next frame. Keep a
       // fast P press, but wait for the landing pose and lens to be current.
       if (!last) {
@@ -596,7 +705,7 @@ export default function World({
       wake();
     };
     showMap.current = () => {
-      if (!city || atlasOpen || paused || photo) return;
+      if (!city || atlasOpen || paused || photo || talking) return;
       queuedPhoto = false;
       atlasOpen = true;
       restoreMouse = input.suspend();
@@ -604,9 +713,11 @@ export default function World({
       const start =
         requested?.id === "pin"
           ? requested
-          : (requested?.id ??
-            zones.find((z) => z.id === current)?.id ??
-            "core");
+          : current && typeof current !== "string" && !requested
+            ? meeting(current)
+            : (requested?.id ??
+              zones.find((z) => z.id === current)?.id ??
+              "core");
       setMap({ pose: { ...city.walker.pose }, start });
     };
     // The overview and the in-world atlas enter via the same route.
@@ -723,6 +834,15 @@ export default function World({
   }, [walking, onVisit, onSelect, onFailure, sound, trip, cameraKey]);
   return (
     <div className="st-world" data-look={look}>
+      {talk && (
+        <CrewTalk
+          guide={talk.host}
+          articles={talk.picks}
+          close={talk.close}
+          extract={talk.extract}
+          tick={() => sound.play("pick")}
+        />
+      )}
       {framing && (
         <PhotoControls session={framing} period={period} light={cycleLight} />
       )}
@@ -789,6 +909,40 @@ export default function World({
         </div>
       )}
       {walking && (
+        <div className="st-people">
+          {hosts.map((host) => (
+            <button
+              key={host.id}
+              hidden
+              className="st-speech"
+              aria-label={"Đến gặp " + host.name + " · " + host.role}
+              title={host.name + " · " + host.role}
+              onClick={() => meet.current(host, 0)}
+            >
+              <svg
+                viewBox="0 0 32 32"
+                width="32"
+                height="32"
+                aria-hidden="true"
+              >
+                <path
+                  d="M7 4H25Q30 4 30 9V19Q30 24 25 24H18L12 30V24H7Q2 24 2 19V9Q2 4 7 4Z"
+                  fill="#102c38"
+                  stroke={host.color}
+                  strokeWidth="1.7"
+                />
+                <path
+                  d="M9 14h.1m6.9 0h.1m6.9 0h.1"
+                  stroke="white"
+                  strokeWidth="3.6"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+          ))}
+        </div>
+      )}
+      {walking && (
         <div className="st-radar">
           <button
             className="st-atlas-key"
@@ -837,22 +991,24 @@ export default function World({
         >
           <span>
             {destination.id === "pin"
-              ? "Mốc tự đặt"
+              ? destination.host
+                ? "Gặp " + destination.host.name
+                : "Mốc tự đặt"
               : rooms[destination.id].name}
           </span>
           <span ref={distanceReadout} />
           <kbd>X</kbd>
         </button>
       )}
-      {walking && near && near !== "home" && (
+      {walking && near && options && title && (
         <section
-          key={near}
+          key={title}
           className="st-interact"
-          aria-label={rooms[near].name}
+          aria-label={title}
           aria-live="polite"
         >
           <div>
-            <strong>{rooms[near].name}</strong>
+            <strong>{title}</strong>
             <small>Q / Cuộn để chọn</small>
           </div>
           {[0, 1].map((option) => (
@@ -862,7 +1018,7 @@ export default function World({
               onClick={() => interact(near, option)}
             >
               <kbd>{choice === option ? "F" : ""}</kbd>
-              {actions[near][option]}
+              {options[option]}
               <span aria-hidden="true">›</span>
             </button>
           ))}

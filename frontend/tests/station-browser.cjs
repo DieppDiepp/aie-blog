@@ -59,6 +59,12 @@ test("station interactions in Chrome", { timeout: 225000 }, async (t) => {
   });
   t.after(() => browser.close());
   await t.test(
+    "crew meetups, conversations and handoff to the archive",
+    async (t) => {
+      await require("./crew-check.cjs")(t, browser, base);
+    },
+  );
+  await t.test(
     "overview, library, map transfer and room shortcuts",
     async (t) => {
       await require("./overview-check.cjs")(t, browser, base);
