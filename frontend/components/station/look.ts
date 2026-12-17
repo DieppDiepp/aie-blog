@@ -6,6 +6,7 @@ export function bindLook(
   el: HTMLCanvasElement,
   rotate: (dx: number, dy: number) => void,
   changed: (mode: Look) => void,
+  interrupted: () => void,
 ) {
   let mode: Look = "free";
   let altHeld = false,
@@ -23,6 +24,7 @@ export function bindLook(
       if (!requested) document.exitPointerLock();
       else setMode("locked");
     } else if (mode === "locked") {
+      interrupted();
       requested = false;
       setMode("free");
     }
@@ -58,7 +60,7 @@ export function bindLook(
       e.ctrlKey ||
       e.metaKey ||
       document.querySelector(
-        ".st-overlay,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas",
+        ".st-overlay,.st-tune,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas",
       )
     )
       return;
@@ -76,7 +78,7 @@ export function bindLook(
       restoreLook &&
       document.hasFocus() &&
       !document.querySelector(
-        ".st-overlay,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas",
+        ".st-overlay,.st-tune,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas",
       )
     )
       enter();
@@ -90,6 +92,7 @@ export function bindLook(
     if ((!requested && !altHeld) || e.key !== "Escape") return;
     // Let Esc release the mouse without also navigating out of the plaza.
     e.stopPropagation();
+    interrupted();
     pause();
   }
   document.addEventListener("pointerlockchange", lockChanged);

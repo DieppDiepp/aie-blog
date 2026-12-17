@@ -155,7 +155,8 @@ export function disposeScene(scene: T.Scene) {
     if (o instanceof T.Mesh) {
       if (o instanceof T.InstancedMesh) o.dispose();
       o.geometry.dispose();
-      mats.add(o.material);
+      if (Array.isArray(o.material)) for (const m of o.material) mats.add(m);
+      else mats.add(o.material);
     }
   });
   mats.forEach((mat) => {

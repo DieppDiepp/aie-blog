@@ -58,6 +58,9 @@ test("station interactions in Chrome", { timeout: 360000 }, async (t) => {
     args: ["--enable-unsafe-swiftshader"],
   });
   t.after(() => browser.close());
+  await t.test("walk settings and camera preview", async (t) =>
+    require("./walk-options-check.cjs")(t, browser, base),
+  );
   await t.test("interactive article models", async (t) =>
     require("./cutaway-check.cjs")(t, browser, base),
   );

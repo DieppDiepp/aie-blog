@@ -1,5 +1,6 @@
 import * as T from "three";
 import { entranceYaw } from "./atlas";
+import { deckRadius, lampRadius } from "./deck-bounds";
 import { zones } from "./zones";
 import { surface } from "./plaza-deck";
 
@@ -8,9 +9,9 @@ import { surface } from "./plaza-deck";
 export function nightDeck() {
   return surface(512, (c) => {
     c.translate(256, 256);
-    c.scale(512 / 48, 512 / 48);
+    c.scale(256 / deckRadius, 256 / deckRadius);
     c.fillStyle = "#000";
-    c.fillRect(-24, -24, 48, 48);
+    c.fillRect(-deckRadius, -deckRadius, 2 * deckRadius, 2 * deckRadius);
     c.globalCompositeOperation = "lighter";
     function pool(x: number, z: number, rx: number, rz: number, color: string) {
       c.save();
@@ -35,8 +36,8 @@ export function nightDeck() {
     for (let i = 0; i < 24; i++) {
       c.save();
       c.rotate((-i * Math.PI) / 12);
-      pool(2.82, 20.56, 3.15, 4.5, "#ffac50");
-      pool(2.82, 20.3, 0.44, 2.25, "#ffd57c");
+      pool(2.82, lampRadius, 3.15, 4.5, "#ffac50");
+      pool(2.82, lampRadius - 0.26, 0.44, 2.25, "#ffd57c");
       c.restore();
     }
     for (const zone of zones) {
@@ -128,12 +129,12 @@ export function plazaLighting(s: {
   return (d: number, n: number) => {
     const day = 1 - d - n;
     for (const apply of palettes) apply(day, d, n);
-    sun.intensity = day * 1.69 + d * 2.18 + n * 0.76;
-    fill.intensity = day * 0.65 + d * 0.48 + n * 0.71;
-    ambient.intensity = day * 0.94 + d * 0.76 + n * 0.52;
+    sun.intensity = day * 1.9 + d * 2.18 + n * 0.76;
+    fill.intensity = day * 0.57 + d * 0.48 + n * 0.71;
+    ambient.intensity = day * 0.85 + d * 0.76 + n * 0.52;
     source.intensity = day * 18 + d * 24 + n * 32;
     scene.environmentIntensity = day * 0.52 + d * 0.27 + n * 0.085;
-    fog.density = day * 0.009 + d * 0.016 + n * 0.017;
+    fog.density = day * 0.012 + d * 0.016 + n * 0.017;
     s.floor.emissiveIntensity = d * 0.26 + n * 0.81;
     s.lamp.emissiveIntensity = d * 1.6 + n * 2.15;
     s.pane.opacity = 0.32 * day + 0.38 * d + 0.26 * n;

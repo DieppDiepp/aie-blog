@@ -1,0 +1,168 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const T = require("three");
+const { partition, plazaBatches } = require("./.compiled/plaza-batches.js");
+const { shadeStructure } = require("./.compiled/plaza-shade.js");
+const { nightDeck } = require("./.compiled/gloaming.js");
+const { lampRadius, deckRadius } = require("./.compiled/deck-bounds.js");
+const {
+  group,
+  box,
+  metal,
+  bake,
+  disposeScene,
+} = require("./.compiled/parts.js");
+
+test("sort cells conservatively across the angle seam, wide floor triangles and moving sight lines", () => {
+  for (const indexed of [true, false]) {
+    const geo = new T.BufferGeometry();
+    const vertices = [];
+    function emit(x, y, z, d) {
+      vertices.push(x - d, y, z, x + d, y, z, x, y + 1, z + 0.1);
+    }
+    for (let i = 0; i < 150; i++) {
+      let a = (i * Math.PI) / 75;
+      for (const r of [4, 12, 25, 34])
+        emit(r * Math.sin(a), 0, r * Math.cos(a), 0.23);
+    }
+    emit(-1e-17, 0, 38, 0);
+    emit(9, 2, 2, 32);
+    geo.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+    if (indexed)
+      geo.setIndex(Array.from({ length: vertices.length / 3 }, (_, i) => i));
+    const show = partition(geo);
+    const idx = geo.index;
+    assert.deepEqual(
+      Array.from(idx.array).sort((a, b) => a - b),
+      Array.from({ length: idx.count }, (_, i) => i),
+    );
+    const camera = new T.PerspectiveCamera(53, 0.58, 0.1, 70);
+    const f = new T.Frustum();
+    const p = new T.Vector3();
+    for (let i = 0; i < 16; i++) {
+      camera.position.set(0, 1, 13);
+      camera.lookAt(Math.sin(i) * 6, 0.5, 13 + 6 * Math.cos(i));
+      camera.updateMatrixWorld();
+      f.setFromProjectionMatrix(
+        new T.Matrix4().multiplyMatrices(
+          camera.projectionMatrix,
+          camera.matrixWorldInverse,
+        ),
+      );
+      show(f);
+      assert.ok(geo.groups.length <= 3);
+      for (let n = 0; n < idx.count; n += 3) {
+        const id = idx.getX(n);
+        assert.equal(idx.getX(n + 1), id + 1);
+        assert.equal(idx.getX(n + 2), id + 2);
+        for (let k = 0; k < 3; k++) {
+          p.fromBufferAttribute(geo.attributes.position, id + k);
+          if (f.containsPoint(p))
+            assert.ok(
+              geo.groups.some((g) => n >= g.start && n < g.start + g.count),
+            );
+        }
+      }
+      assert.equal(idx.version, 0);
+    }
+  }
+});
+test("clustered static geometry shares immutable buffers, packs within 2mm and switches cameras without stale ranges", () => {
+  const scene = new T.Scene();
+  const root = group(scene);
+  const steel = metal(0xabcdee);
+  const glass = metal(0xffffff);
+  glass.transparent = true;
+  for (let i = 0; i < 480; i++) {
+    const a = (2 * Math.PI * i) / 480;
+    for (const finish of [steel, glass])
+      box(root, finish, 25 * Math.sin(a), 1, 25 * Math.cos(a), 0.12, 2, 0.11);
+  }
+  bake(root, "compact");
+  const [opaque, pane] = root.children;
+  const before = opaque.geometry.attributes.position;
+  const order = pane.geometry.index.array.slice();
+  const view = plazaBatches(root);
+  const after = opaque.geometry.attributes.position;
+  assert.equal(before.array.byteLength, 2 * after.array.byteLength);
+  root.updateMatrixWorld();
+  const v = new T.Vector3(),
+    w = new T.Vector3();
+  for (let i = 0; i < before.count; i++) {
+    v.fromBufferAttribute(before, i);
+    w.fromBufferAttribute(after, i).applyMatrix4(opaque.matrixWorld);
+    assert.ok(v.distanceTo(w) < 0.002);
+  }
+  assert.deepEqual(pane.geometry.index.array, order);
+  assert.equal(pane.material, glass);
+  const camera = new T.PerspectiveCamera(50, 0.5, 0.1, 200);
+  camera.position.set(0, 1, 0);
+  camera.updateMatrixWorld();
+  view(camera);
+  const groups = opaque.geometry.groups;
+  const count = () => groups.reduce((sum, g) => sum + g.count, 0);
+  assert.ok(count() > 0 && count() < order.length / 3);
+  const strip = groups[0];
+  view(camera);
+  assert.equal(groups[0], strip);
+  const zoomedOut = new T.PerspectiveCamera(75, 1, 0.1, 200);
+  zoomedOut.position.set(0, 60, 0);
+  zoomedOut.lookAt(0, 0, 0);
+  zoomedOut.updateMatrixWorld();
+  view(zoomedOut);
+  assert.equal(count(), order.length);
+  view(camera);
+  assert.ok(count() > 0 && count() < order.length / 3);
+  camera.position.z = -35;
+  camera.updateMatrixWorld();
+  view(camera);
+  assert.equal(count(), 0);
+  const disposed = [];
+  for (const m of [steel, glass])
+    m.addEventListener("dispose", () => disposed.push(m));
+  disposeScene(scene);
+  assert.equal(new Set(disposed).size, 2);
+});
+test("cooler shadows in recesses preserve unshadowed paint, luminous materials and the moving palette", () => {
+  const root = new T.Group();
+  const paint = metal(0xcccccc);
+  const lamp = metal(0xffeecc);
+  box(root, paint, 0, 1, 0, 3, 2, 3);
+  box(root, paint, 0, 2.42, 0, 4, 0.1, 4);
+  box(root, lamp, 0, 2.6, 0, 1, 0.1, 1);
+  bake(root, "compact");
+  shadeStructure(root, [lamp]);
+  const [mesh, bulb] = root.children;
+  const colors = mesh.geometry.attributes.color;
+  assert.ok(mesh.material.vertexColors);
+  assert.ok(!paint.vertexColors);
+  assert.equal(bulb.material, lamp);
+  assert.equal(bulb.geometry.attributes.color, undefined);
+  assert.ok(colors.normalized);
+  assert.ok(Math.min(...colors.array) < 185);
+  assert.ok(Math.max(...colors.array) > 245);
+});
+test("night illumination follows the current deck diameter and ring of lamps", (t) => {
+  const prev = Object.getOwnPropertyDescriptor(globalThis, "document");
+  t.after(() => {
+    if (prev) Object.defineProperty(globalThis, "document", prev);
+    else delete globalThis.document;
+  });
+  const scales = [],
+    origins = [];
+  const ctx = new Proxy(
+    {
+      scale: (x, y) => scales.push([x, y]),
+      translate: (x, y) => origins.push([x, y]),
+      createRadialGradient: () => ({ addColorStop() {} }),
+    },
+    { get: (o, k) => o[k] || (() => {}) },
+  );
+  globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
+  nightDeck().dispose();
+  assert.deepEqual(scales[0], [256 / deckRadius, 256 / deckRadius]);
+  assert.equal(
+    origins.filter(([x, y]) => x === 2.82 && y === lampRadius).length,
+    24,
+  );
+});

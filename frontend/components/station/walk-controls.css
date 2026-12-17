@@ -164,8 +164,10 @@
   font-weight: 600;
   padding: 6px 10px;
   line-height: 1.25;
-  border-radius: 6px;
-  background: #0e2233e8;
+  border-radius: 3px 10px 3px 10px;
+  border: 1px solid #e8d7b591;
+  background: linear-gradient(110deg, #0b2335f5, #112635e6);
+  box-shadow: 0 2px 10px #0e182c45;
 }
 .st-marker svg {
   display: inline-block;
@@ -180,7 +182,16 @@
   stroke-linejoin: round;
 }
 .st-marker:after {
-  transform: translateX(-50%);
+  transform: translateX(-50%) rotate(45deg);
+  border-radius: 1px;
+  top: calc(100% + 5px);
+  width: 8px;
+  height: 8px;
+  background: #ff8b3a;
+  box-shadow:
+    0 0 0 2px #fff6d8,
+    0 0 0 3px #0d2c43,
+    2px 2px 4px #07162366;
 }
 .st-world .st-compass {
   box-shadow:
@@ -359,5 +370,59 @@
   .st-walking .wc-actions {
     right: 0;
     bottom: 70px;
+  }
+}
+
+/* Keep the playable side clear of an offset character. */
+@media (min-width: 571px) {
+  .st-world[data-framing="right"] .st-interact {
+    left: 4vw;
+    right: auto;
+  }
+}
+@media (min-width: 1000px) and (min-height: 661px) {
+  .st-world[data-framing="right"] .st-interact {
+    left: auto;
+    right: 49%;
+  }
+}
+.wc-options-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #fff6df;
+  font-size: 13px;
+  font-weight: 600;
+}
+.wc-options-hint kbd {
+  font: 600 12px var(--mono);
+  color: #ffdfad;
+  padding: 2px 6px;
+  border: 1px solid #ffe5c799;
+  border-radius: 3px;
+  background: #092c3dc9;
+}
+.station:has(.st-world:not([data-look="free"]))
+  .st-top
+  :is(nav, .st-tools > :not(.st-sound, .st-score)),
+.st-world:not([data-look="free"]) .st-walking .st-back {
+  display: none;
+}
+.station:has(.st-world:not([data-look="free"])) .st-top {
+  border-color: transparent;
+}
+.st-world:not([data-look="free"]) .st-walking .st-back {
+  display: none;
+}
+.st-world:not([data-look="free"]) .st-walking .wc-actions {
+  align-self: center;
+}
+@media (max-width: 850px), (max-height: 500px) {
+  .st-world .wc-options-hint {
+    font-size: 12px;
+    color: #ffedc7;
+    background: #112837eb;
+    padding: 5px 8px;
+    border-radius: 4px;
   }
 }

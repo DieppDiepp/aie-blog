@@ -2,6 +2,15 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as T from "three";
+import {
+  loadOptions,
+  saveOptions,
+  displayLimit,
+  composeWalk,
+  type WalkOptions,
+  type AdjustSession,
+} from "./walk-options";
+import { WalkOptionsPanel } from "./WalkOptionsPanel";
 import { Cutaway, ModelButton, type BenchSession } from "./Cutaway";
 import { exhibitFor } from "./cutaway";
 import type { CutawayModel } from "./cutaway-model";
@@ -54,6 +63,7 @@ type Conversation = {
 type Props = {
   sound: StationSound;
   period: Period;
+  tuneKey: React.RefObject<() => void>;
   cameraKey: React.RefObject<() => void>;
   cycleLight: () => void;
   mode: "walk" | "machine";
@@ -67,6 +77,7 @@ type Props = {
 export default function World({
   sound,
   period,
+  tuneKey,
   cameraKey,
   cycleLight,
   mode,
@@ -98,6 +109,8 @@ export default function World({
   }, [period]);
   const [index, setIndex] = useState(initial);
   const [near, setNear] = useState<Target | null>(null);
+  const [adjust, setAdjust] = useState<AdjustSession | null>(null);
+  const [unsaved, showUnsaved] = useState(false);
   const [bench, setBench] = useState<BenchSession | null>(null);
   const openBench = useRef(() => {});
   const [leaf, setLeaf] = useState<LeafSession | null>(null);
@@ -182,7 +195,17 @@ export default function World({
       camera = new T.PerspectiveCamera(walking ? 53 : 39, 1, 0.1, 200);
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const low = matchMedia("(pointer:coarse)").matches;
-    const cap = low ? 1 : walking ? 1.25 : 1.5;
+    const prefs = loadOptions();
+    let limits = displayLimit(prefs.quality, low);
+    let tuning = false,
+      tapRoute = false,
+      notice = 0;
+    function showLabels() {
+      el.parentElement!.dataset.framing = prefs.framing;
+      el.parentElement!.dataset.tap = prefs.tap ? "on" : "off";
+      el.parentElement!.dataset.labels = prefs.labels ? "on" : "off";
+    }
+    if (walking) showLabels();
     let width = 1,
       height = 1,
       lastCooldown = 0,
@@ -216,7 +239,7 @@ export default function World({
     gen.dispose();
     if (!walking) scene.add(new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.55));
     const city = walking
-      ? plaza(scene, camera, restorePose(), lastPeriod.current)
+      ? plaza(scene, camera, restorePose(), lastPeriod.current, prefs)
       : null;
     illuminate.current = (value) => {
       if (!city) return;
@@ -304,8 +327,8 @@ export default function World({
             width,
             height,
             devicePixelRatio,
-            cap,
-            walking ? 2000000 : 2400000,
+            walking ? limits.cap : low ? 1 : 1.5,
+            walking ? limits.pixels : 2400000,
           );
       // Resizing clears the drawing buffer, even when the size is unchanged.
       if (
@@ -321,8 +344,11 @@ export default function World({
       const w = (width = Math.max(1, el.clientWidth));
       const h = (height = Math.max(1, el.clientHeight));
       resizeBuffer();
-      camera.aspect = w / Math.max(1, h);
-      camera.updateProjectionMatrix();
+      if (walking) composeWalk(camera, prefs.framing, w, h);
+      else {
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+      }
       wake();
     }
     let atlasOpen = false,
@@ -341,6 +367,11 @@ export default function World({
       // second or third frame on 90/144 Hz screens.
       const elapsed = last ? now - last : 0;
       last = now;
+      if (tuning && city) {
+        renderer.render(scene, camera);
+        updateLabels(city.walker.pose);
+        return;
+      }
       if (onBench) {
         if (study) {
           const active = study.advance(elapsed * 0.001, reduce);
@@ -520,6 +551,7 @@ export default function World({
       // Keep projected prompts above the avatar, including when the player
       // looks up at a tower or zooms in. Project the crown once per view.
       projector.set(x, 2.08 + lastLift, z).project(camera);
+      const actorX = (1 + projector.x) * width * 0.5;
       const aboveHead = Math.round((1 - projector.y) * height * 0.5) - 22;
       const occupied: [number, number][] = [];
       zones.forEach(({ x, z, id }, i) => {
@@ -532,7 +564,7 @@ export default function World({
         // its bounds on resize so moving the camera never forces layout.
         const halfWidth = id === "core" ? (width <= 850 ? 42 : 59) : 80;
         const underRadar = left > radarLeft - halfWidth;
-        const center = Math.abs(left - width * 0.5) < 80 + height * 0.082;
+        const center = Math.abs(left - actorX) < 80 + height * 0.082;
         const top = center
           ? Math.min(anchor, aboveHead)
           : underRadar
@@ -577,7 +609,7 @@ export default function World({
             top > (width < 850 ? 110 : 143) &&
             top < height * 0.73 &&
             !(left > radarLeft - 26 && top < radarBottom + 50) &&
-            !(Math.abs(left - width / 2) < 55 && top > aboveHead - 5) &&
+            !(Math.abs(left - actorX) < 55 && top > aboveHead - 5) &&
             !occupied.some(
               ([lx, ly]) =>
                 Math.abs(left - lx) < 96 &&
@@ -628,6 +660,7 @@ export default function World({
       {
         onFailure,
         study: () => openBench.current(),
+        tune: () => tuneKey.current(),
         zoom,
         atlas: () => showMap.current(),
         ride: () =>
@@ -681,6 +714,7 @@ export default function World({
             specimen
           )
             return;
+          tapRoute = true;
           city.steer(point.x, point.z);
           requested = point;
           labelsDirty = true;
@@ -933,6 +967,7 @@ export default function World({
     }
     // The overview and the in-world atlas enter via the same route.
     function travel({ mode, zone }: Trip) {
+      tapRoute = false;
       if (!city) return;
       if (mode === "ride") return board(zone.id === "pin" ? "core" : zone.id);
       if (mode === "jump") {
@@ -974,6 +1009,63 @@ export default function World({
         machine ? ".st-overlay,.st-atlas,.st-atlas-pending" : ".st-overlay",
       );
     let paused = blocked();
+    tuneKey.current = () => {
+      if (
+        !city ||
+        paused ||
+        blocked() ||
+        atlasOpen ||
+        tuning ||
+        excursion ||
+        photo ||
+        talking ||
+        specimen
+      )
+        return;
+      tuning = true;
+      queuedPhoto = false;
+      restoreMouse = input.suspend();
+      sound.silence();
+      sound.play("open");
+      const current = { ...prefs };
+      function apply(value: WalkOptions) {
+        const change =
+          value.quality !== prefs.quality || value.framing !== prefs.framing;
+        const flags =
+          value.labels !== prefs.labels ||
+          value.tap !== prefs.tap ||
+          value.framing !== prefs.framing;
+        Object.assign(prefs, value);
+        if (flags) showLabels();
+        if (change) {
+          limits = displayLimit(value.quality, low);
+          resize();
+        }
+      }
+      setAdjust({
+        current,
+        preview: apply,
+        close(value) {
+          if (!tuning) return;
+          apply(value ?? current);
+          if (value) {
+            const saved = saveOptions(value);
+            clearTimeout(notice);
+            showUnsaved(!saved);
+            if (!saved)
+              notice = window.setTimeout(() => showUnsaved(false), 3600);
+            if (!value.tap && tapRoute && city.walker.goal) stopRoute.current();
+          }
+          sound.play(value ? "confirm" : "retract");
+          setAdjust(null);
+          tuning = false;
+          labelsDirty = true;
+          last = 0;
+          if (restoreMouse && document.hasFocus()) input.restore();
+          wake();
+        },
+      });
+    };
     openBench.current = () => {
       const item = rack.current[selection.current];
       const exhibit = exhibitFor(item);
@@ -1063,6 +1155,8 @@ export default function World({
     }
     document.addEventListener("visibilitychange", visibility);
     return () => {
+      tuneKey.current = () => {};
+      clearTimeout(notice);
       openBench.current = () => {};
       cameraKey.current = () => {};
       illuminate.current = () => {};
@@ -1080,9 +1174,15 @@ export default function World({
       light.dispose();
       renderer.dispose();
     };
-  }, [walking, onVisit, onSelect, onFailure, sound, trip, cameraKey]);
+  }, [walking, onVisit, onSelect, onFailure, sound, trip, cameraKey, tuneKey]);
   return (
     <div className="st-world" data-look={look}>
+      {adjust && <WalkOptionsPanel session={adjust} />}
+      {unsaved && (
+        <div className="st-options-note" role="status">
+          Trình duyệt không cho lưu. Cài đặt chỉ dùng trong lần đi này.
+        </div>
+      )}
       {bench && <Cutaway session={bench} />}
       {!walking && exhibitFor(entry) && (
         <ModelButton open={() => openBench.current()} />

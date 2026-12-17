@@ -39,8 +39,9 @@ export function deck(parent: T.Group) {
       for (let j = -18; j < 18; j++) {
         const x = i * 1.5,
           z = j * 1.5;
-        c.fillStyle = "#fff9eb";
-        c.fillRect(x + 0.017, z + 0.017, 1.475, 1.475);
+        // Warm bevels face the sun on the northwest edges of each tile.
+        c.fillStyle = "#fff4d8";
+        c.fillRect(x + 0.017, z + 0.017, 1.463, 1.458);
         c.fillStyle = ["#ddd7ce", "#d2c9c0", "#dae0dd", "#dcccc0", "#dad5ce"][
           Math.floor(rand() * 5)
         ];
@@ -74,7 +75,7 @@ export function deck(parent: T.Group) {
       orbit(r, 0.12, "#d8d5c5");
       c.setLineDash([]);
     }
-    for (const { x, z, radius: r } of zones) {
+    for (const { x, z, radius: r, id } of zones) {
       c.save();
       c.translate(x, z);
       orbit(r, 0.38, "#55525a");
@@ -98,34 +99,35 @@ export function deck(parent: T.Group) {
           c.transform(1, 0, 0.32, 1, 0, 0);
         }
       }
-      shade(0, 0, r + 1.17, 0.72);
-      shade(2.45, 1.35, r + 1, 0.42);
-      c.save();
-      c.rotate(0.5124);
-      c.fillStyle = "rgba(28,44,76,.21)";
-      c.beginPath();
-      c.arc(0, 0, r - 0.23, Math.PI / 2, Math.PI * 1.5);
-      c.arc(r * 0.74, 0, r - 0.64, -Math.PI / 2, Math.PI / 2);
-      c.closePath();
-      c.fill();
-      c.restore();
+      // A tight contact gradient grounds each plinth independently of
+      // the directional shadows painted over the finished deck.
+      const base = id === "core" ? 4.82 : r - 0.22;
+      const contact = c.createRadialGradient(0, 0, base, 0, 0, base + 1.14);
+      contact.addColorStop(0, "rgba(23,31,48,0.53)");
+      contact.addColorStop(0.24, "rgba(23,31,48,0.24)");
+      contact.addColorStop(1, "rgba(23,31,48,0)");
+      c.fillStyle = contact;
+      const extent = base + 1.14;
+      c.fillRect(-extent, -extent, 2 * extent, 2 * extent);
       c.restore();
     }
     // Dappled canopy shadows cast inward from the edge of the station.
     for (let i = 0; i < 24; i++) {
-      const t = (i * Math.PI) / 12,
-        x = gardenRadius * Math.sin(t) + 3,
-        z = gardenRadius * Math.cos(t) + 1.65;
-      shade(x, z, 3.2, 0.36);
+      const t = (i * Math.PI) / 12;
+      const bed = gardenRadius + (i % 3 ? 0 : 0.39);
+      const u = bed * Math.sin(t);
+      const v = bed * Math.cos(t);
+      if (i !== 12) shade(u + 0.26, v + 0.15, i % 3 ? 2.25 : 2, 0.48);
+      const x = u + 3;
+      const z = v + 1.69;
+      // The elder has its own canopy. Avoid stacking two dense patches
+      // over the same roots, keeping the seed stable for the leaf scatter.
+      if (i !== 12) shade(x, z, 3.2, 0.26);
       for (let j = 0; j < 112; j++) {
         const a = rand() * 6.28,
-          d = Math.sqrt(rand()) * 2.84;
-        shade(
-          x + d * Math.cos(a),
-          z + d * Math.sin(a),
-          0.05 + rand() * 0.49,
-          0.24,
-        );
+          d = Math.sqrt(rand()) * 2.84,
+          r = 0.05 + rand() * 0.49;
+        if (i !== 12) shade(x + d * Math.cos(a), z + d * Math.sin(a), r, 0.155);
       }
     }
     for (let j = 0; j < 440; j++) {
@@ -145,7 +147,7 @@ export function deck(parent: T.Group) {
       c.fill();
     }
     shade(0, -elderRadius, 4.4, 0.6);
-    shade(3, -elderRadius + 3.8, 6.8, 0.37);
+    shade(3, -elderRadius + 3.8, 6.8, 0.29);
     for (let j = 0; j < 340; j++) {
       const a = rand() * Math.PI * 2,
         d = Math.sqrt(rand()) * 7;
@@ -153,7 +155,7 @@ export function deck(parent: T.Group) {
         3 + d * Math.cos(a),
         -elderRadius + 3.8 + d * 0.79 * Math.sin(a),
         0.08 + rand() * 0.61,
-        0.28,
+        0.19,
       );
     }
     deckLight(c, rand);

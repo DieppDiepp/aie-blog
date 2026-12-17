@@ -1,36 +1,153 @@
+import { lampRadius } from "./deck-bounds";
+import { zones } from "./zones";
+
+const tau = Math.PI * 2;
+// Project along the directional light at (-16, 24, -9) onto y = -0.078.
+const sunX = 16 / 24;
+const sunZ = 9 / 24;
+const shadeColor = "#1d3054";
+
+function structures(c: CanvasRenderingContext2D) {
+  // Sample a small disk in deck coordinates. The roof edges are softer
+  // than the feet. Reuse each silhouette, with no full-texture blur.
+  function cast(path: Path2D, opacity: number, spread: number) {
+    c.save();
+    c.fillStyle = shadeColor;
+    c.globalAlpha = 1 - (1 - opacity) ** (1 / 9);
+    for (let i = 0; i < 9; i++) {
+      const a = i * 2.4;
+      const r = spread * Math.sqrt(i / 8);
+      c.save();
+      c.translate(r * Math.cos(a), r * Math.sin(a));
+      c.fill(path);
+      c.restore();
+    }
+    c.restore();
+  }
+
+  function disk(path: Path2D, height: number, radius: number) {
+    const x = sunX * (height + 0.078);
+    const z = sunZ * (height + 0.078);
+    path.moveTo(x + radius, z);
+    path.arc(x, z, radius, 0, tau);
+  }
+
+  for (const { x, z, id } of zones) {
+    c.save();
+    c.translate(x, z);
+    const foot = new Path2D();
+    const roof = new Path2D();
+    if (id === "core") {
+      // The open motor admits sunlight between plinth and cap. Only the
+      // high sail on the right casts beyond the footprint or the cap.
+      disk(foot, 0.68, 4.85);
+      disk(roof, 6.49, 2.92);
+      roof.moveTo(3, -1.8);
+      roof.bezierCurveTo(6.3, -0.56, 9.4, 1.47, 11.84, 2.19);
+      roof.bezierCurveTo(9.33, 2.62, 6.91, 1.06, 3, 0.12);
+      roof.closePath();
+
+      // The guard rail admits most of the sun between the posts.
+      c.save();
+      c.strokeStyle = shadeColor;
+      c.globalAlpha = 0.28;
+      c.lineWidth = 0.086;
+      c.beginPath();
+      c.arc(1.54 * sunX, 1.54 * sunZ, 4.74, 0, tau);
+      for (let i = 0; i < 24; i++) {
+        const a = (i * tau) / 24;
+        const u = 4.74 * Math.sin(a);
+        const v = 4.74 * Math.cos(a);
+        c.moveTo(u + 0.76 * sunX, v + 0.76 * sunZ);
+        c.lineTo(u + 1.54 * sunX, v + 1.54 * sunZ);
+      }
+      c.stroke();
+      c.restore();
+    } else {
+      disk(foot, 0.41, 3.56);
+      if (id === "sky") {
+        // Oblique projection of the glass hemisphere.
+        const r = 3.48;
+        roof.ellipse(
+          sunX * 0.5,
+          sunZ * 0.5,
+          r * Math.hypot(1, sunX, sunZ),
+          r,
+          Math.atan2(sunZ, sunX),
+          0,
+          tau,
+        );
+      } else {
+        disk(roof, 3.89, 3.53);
+      }
+    }
+    cast(foot, 0.28, 0.048);
+    cast(roof, id === "sky" ? 0.17 : 0.35, 0.18);
+    c.restore();
+  }
+
+  // Lamp shadows in the planted strip. Keep the shafts in a single stroke.
+  c.save();
+  c.strokeStyle = shadeColor;
+  c.globalAlpha = 0.32;
+  c.lineWidth = 0.115;
+  c.lineCap = "round";
+  const lanterns = new Path2D();
+  c.beginPath();
+  for (let i = 0; i < 24; i++) {
+    const a = (i * tau) / 24;
+    const x = lampRadius * Math.sin(a) + 2.82 * Math.cos(a);
+    const z = lampRadius * Math.cos(a) - 2.82 * Math.sin(a);
+    c.moveTo(x, z);
+    const u = x + 3.5 * sunX;
+    const v = z + 3.5 * sunZ;
+    c.lineTo(u, v);
+    lanterns.moveTo(u + 0.19, v);
+    lanterns.arc(u, v, 0.19, 0, tau);
+  }
+  c.stroke();
+  c.fillStyle = shadeColor;
+  c.fill(lanterns);
+  c.restore();
+}
+
+function reflectedLight(c: CanvasRenderingContext2D) {
+  // Amber bounce from the motor skirt and narrow glints under the inserts.
+  // Leave the tile grain and the inlaid brass readable through the light.
+  const spill = c.createRadialGradient(0, 0, 4.8, 0, 0, 6.62);
+  spill.addColorStop(0, "rgba(255,164,66,0.32)");
+  spill.addColorStop(0.33, "rgba(255,184,98,0.16)");
+  spill.addColorStop(1, "rgba(255,211,137,0)");
+  c.fillStyle = spill;
+  c.fillRect(-6.62, -6.62, 13.24, 13.24);
+  c.save();
+  for (let i = 0; i < 24; i++) {
+    c.save();
+    c.translate(0, 5.24);
+    c.scale(0.35, 1.48);
+    const glint = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+    glint.addColorStop(0, i % 3 ? "#fff4bfbb" : "#ff983e92");
+    glint.addColorStop(0.37, "#ffd58f60");
+    glint.addColorStop(1, "#ffc56400");
+    c.fillStyle = glint;
+    c.fillRect(-1, -1, 2, 2);
+    c.restore();
+    c.rotate(tau / 24);
+  }
+  c.restore();
+}
+
 // Baked into the deck once. All positions and penumbra widths are in metres.
 export function deckLight(c: CanvasRenderingContext2D, rand: () => number) {
   c.save();
-  const tau = Math.PI * 2;
   const sun = c.createRadialGradient(-1, 9, 0, -1, 9, 8);
   sun.addColorStop(0, "rgba(255,224,169,0.22)");
   sun.addColorStop(1, "rgba(255,224,169,0)");
   c.fillStyle = sun;
   c.fillRect(-9, 1, 16, 16);
-  c.fillStyle = "#1d2c52";
-
-  // Match the plinth's shadow direction. A handful of offset impressions
-  // soften the edges without filtering the entire texture.
-  const engine = new Path2D();
-  engine.arc(5.8, 3.2, 2.94, 0, tau);
-  for (const side of [-1, 1]) {
-    const x = side * 3.03 + 0.63;
-    const length = side < 0 ? 8.45 : 10.2;
-    const tip = x + length;
-    const z = length * 0.55 - 2.75;
-    engine.moveTo(x, -2.5);
-    engine.bezierCurveTo(x + 2, -1.7, tip - 3, z - 0.3, tip, z);
-    engine.lineTo(tip + 0.74, z + 0.05);
-    engine.bezierCurveTo(tip - 2, z + 1.3, x + 3, -0.5, x, 0.35);
-    engine.closePath();
-  }
-  c.globalAlpha = 0.032;
-  for (let i = -3; i <= 3; i++) {
-    c.save();
-    c.translate(i * 0.035, ((i * 3) % 4) * 0.04);
-    c.fill(engine);
-    c.restore();
-  }
+  structures(c);
+  reflectedLight(c);
+  c.fillStyle = shadeColor;
 
   // Leave a ribbon of sunlight through the approach. Each spray has a
   // shared direction, with smaller, more dispersed leaves near its tip.

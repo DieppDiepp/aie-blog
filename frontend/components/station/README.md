@@ -152,3 +152,24 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 - Khi chạm cảnh, kiểm tra tia chọn với mặt sàn và từng khối nhà. Chạm vào nhà sẽ đưa người chơi đến phía gần mình. Chạm trời không đặt đích. Chạm nút chỉ dẫn hoặc nhấn X sẽ dừng ngay. Nếu đang tự đi, chỉ hiện lựa chọn tương tác khi tới nơi. Điều khiển thủ công vẫn hiện lựa chọn ngay khi vào vùng gần.
 - Khi mở bản đồ hoặc hộp thoại, bỏ lệnh chạy và lướt thủ công, giữ đường tự đi. Khi mất tiêu điểm, xóa cả đường đi. Lắng nghe nhả phím ở pha capture phòng trường hợp một phần tử con chặn sự kiện.
 - `tests/movement.cjs` kiểm tra đổi hướng tại tường, cử chỉ, thời gian hãm và góc camera. `tests/grove-check.cjs` kiểm tra hai thứ tự chạm cần và màn hình, giữ ngón lâu và nhả phím. `tests/leaf.cjs` xoay mô hình trọn vòng để kiểm tra khoảng cách giữa lá và mặt đồng hồ. `tests/leaf-check.cjs` kiểm tra đường đến cây, mở và đóng, xoay, giảm chuyển động, liên kết đọc tiếp và trích xuất đúng bài trên máy tính lẫn cảm ứng.
+
+## Tùy chỉnh cách đi trong quảng trường
+
+- Nhấn **O** hoặc chọn nút có ba thanh trượt. Khi đang khóa chuột, giữ Alt để hiện lại thanh công cụ. Đổi vị trí nhân vật hoặc chất lượng hình ảnh để xem trước. **Áp dụng** lưu lựa chọn trên thiết bị. **Esc** hoặc **O** bỏ thay đổi. **Mặc định** đưa các tùy chọn về trạng thái ban đầu để xem trước khi lưu.
+- Nếu hay chạm nhầm trên điện thoại, tắt **Chạm sàn để tự chạy**. Cần ảo, nhãn khu, bản đồ và các nút tương tác vẫn dùng được. Tắt nhãn khu chỉ ẩn các tên và dấu trò chuyện từ xa. Đến gần vẫn thấy hai lựa chọn dùng phím F.
+- Độ nhạy xoay áp dụng cho chuột và thao tác kéo khi đi bộ. **Giữ camera ổn định** bỏ hiệu ứng nâng máy khi nhảy và mở rộng góc nhìn khi lướt. Nhân vật vẫn thực hiện đủ quỹ đạo nhảy và lướt.
+- Chế độ **Nhẹ** giới hạn bộ đệm đi bộ ở một triệu điểm ảnh, **Tự động** ở hai triệu và **Sắc nét** ở 2,45 triệu. Mỗi chế độ vẫn tự giảm độ phân giải nếu máy xử lý chậm. Máy ảnh dùng giới hạn xuất ảnh riêng.
+- `walk-options.ts` kiểm tra dữ liệu đọc từ `aie.walk.options.v1`. Thay góc bố cục bằng phép chiếu lệch tâm để giữ nguyên tia chọn mặt sàn, hướng chạy và va chạm. `WalkOptionsPanel` dùng bản nháp. World chỉ ghi sau khi xác nhận, tạm ngưng mô phỏng khi chỉnh và giữ nguyên WebGL context.
+- Khi nhấn Esc để nhả chuột hoặc hệ thống thu hồi quyền điều khiển, bỏ các phím di chuyển và lệnh lướt đang giữ. Alt chỉ nhả chuột tạm thời. Khi nhấn phím hướng, hủy dẫn đường ngay trước khung hình kế tiếp. Lưu mã phím vật lý lúc nhấn và dùng tên phím khi bàn phím ảo bỏ qua mã lúc nhả.
+
+## Chi phí hiển thị quảng trường
+
+- Sau khi gom hình theo vật liệu, `plaza-shade.ts` dùng lưới tạm có ô 25 cm để đo độ che khuất gần bề mặt. Bóng râm được ghi vào màu đỉnh của cấu trúc cố định. Cây rủ dùng một bản đồ màu chung. Mặt sàn và vùng sáng đèn lấy cùng kích thước sàn từ `deck-bounds.ts`.
+- `plaza-batches.ts` dành cho các lưới đã gom về tọa độ thế giới, với phép biến đổi ban đầu là đơn vị. Không áp dụng cho tay máy hoặc khớp nhân vật. Tọa độ đỉnh tĩnh được lưu dưới dạng số nguyên có dấu 16 bit chuẩn hóa. Ma trận của lưới khôi phục tỉ lệ và tâm. Tọa độ UV giữ nguyên.
+- Các lưới đục lớn dùng một bộ chỉ mục cố định theo vành và góc. Mỗi vùng lưu hộp bao của cả các tam giác vượt biên. Khi đổi camera, bỏ phần ngoài khung nhìn và tối đa hai khoảng trống lớn nhất trong dãy. Mỗi vật liệu cần nhiều nhất ba lượt vẽ cho lưới đó. Giữ nguyên thứ tự các lớp kính trong suốt.
+- `tests/plaza-batches.cjs` kiểm tra đường nối giữa các vành, đổi camera, sai số tọa độ và vùng chiếu sáng. `tests/walk-options-check.cjs` đo số tam giác và lượt vẽ ở điểm đầu trên Chrome, kiểm tra góc nhìn, nhả chuột, điều khiển khi tắt chạm sàn và bố cục ngang dọc. Số tam giác là chỉ số tải hình học. Đo thời gian khung hình riêng khi đánh giá độ mượt trên thiết bị thực.
+
+## Mô hình bài viết trong kho
+
+- Trên năm bài gốc, chọn **Mô hình 3D** hoặc nhấn **I**. Kéo để xoay, chọn chi tiết hoặc dùng mũi tên trái và phải. Phím cách ghép hoặc tách lớp khi vùng mô hình có tiêu điểm. R đặt lại góc nhìn. F mở đúng đề mục của bài. Esc hoặc I trở về vị trí đang xem trên tay máy.
+- `cutaway.ts` ánh xạ slug cố định tới ba mục nội dung. Bài cộng tác không dùng mô hình của bài gốc. Hình học chỉ tải khi mở, dùng lại bộ dựng và ánh sáng môi trường của kho, ngừng vẽ sau khi chuyển động kết thúc. `tests/cutaway.cjs` kiểm tra liên kết tới các đề mục thật và giới hạn mô hình.

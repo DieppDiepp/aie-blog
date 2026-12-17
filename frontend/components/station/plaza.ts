@@ -1,3 +1,7 @@
+import type { WalkOptions } from "./walk-options";
+import { terraces } from "./plaza-vines";
+import { plazaBatches } from "./plaza-batches";
+import { shadeStructure } from "./plaza-shade";
 import { relic } from "./relic";
 import { elder } from "./elder";
 import { elderRadius } from "./deck-bounds";
@@ -47,6 +51,7 @@ export function plaza(
   camera: T.PerspectiveCamera,
   pose: Pose,
   initialLight: Period,
+  prefs: WalkOptions,
 ) {
   const ivory = metal(0xd7c9b3, 0.12),
     orange = metal(0xf45b18),
@@ -181,10 +186,13 @@ export function plaza(
     }
     crownAssembly(p, palette);
   }
+  const eaves = terraces();
+  foliage.push(eaves.material);
   for (const zone of zones) {
     const { id, x, z, radius } = zone;
     const p = group(land, x, 0, z);
     p.rotation.y = entranceYaw(zone);
+    eaves.plant(p, id);
     if (id === "core") {
       engine(p);
       continue;
@@ -340,6 +348,9 @@ export function plaza(
   elder(group(land, 0, 0, 23.4 - elderRadius), crown, palette);
   bake(rotor, "compact");
   bake(land, "compact");
+  shadeStructure(land, [lampGlass, glass]);
+  const cull = plazaBatches(land);
+  scene.onBeforeRender = (_renderer, _scene, view) => cull(view);
 
   const walker = new Walker(pose);
   const subject = group(scene),
@@ -406,8 +417,13 @@ export function plaza(
   }
   function rotate(dx: number, dy: number) {
     guideCamera.release();
-    desiredYaw -= dx * 0.0035;
-    desiredPitch = T.MathUtils.clamp(desiredPitch + dy * 0.0035, -0.13, 1.18);
+    const factor = (0.0035 * prefs.sensitivity) / 100;
+    desiredYaw -= dx * factor;
+    desiredPitch = T.MathUtils.clamp(
+      desiredPitch + dy * factor * (prefs.inverted ? -1 : 1),
+      -0.13,
+      1.18,
+    );
   }
   function moving() {
     return !!(
@@ -440,7 +456,8 @@ export function plaza(
     dashTrail(walker, dt, reduce);
     showPath(walker);
     showBeacon(walker, freePoint);
-    const targetBoost = !reduce && walker.dashing && walker.speed > 1 ? 1 : 0;
+    const targetBoost =
+      !reduce && !prefs.steady && walker.dashing && walker.speed > 1 ? 1 : 0;
     boost +=
       (targetBoost - boost) * (1 - Math.exp(-dt * (targetBoost ? 22 : 10)));
     const fov = 53 + 5 * boost;
@@ -460,7 +477,8 @@ export function plaza(
     const focus = Math.min(1.66, 0.308 * reach);
     // Ease camera lift to zero velocity at takeoff and contact. Keep the
     // horizon stable in reduced-motion mode.
-    const liftOff = reduce ? 0 : walker.altitude * walker.altitude * 0.34;
+    const liftOff =
+      reduce || prefs.steady ? 0 : walker.altitude * walker.altitude * 0.34;
     target.set(x, focus + liftOff, z);
     const ux = Math.sin(yaw),
       uz = Math.cos(yaw);
@@ -609,6 +627,7 @@ export function plaza(
     reset,
     arrive,
     navigate,
+    acceptTap: () => prefs.tap,
     releaseRoute: () => guideCamera.release(),
     moving,
   };

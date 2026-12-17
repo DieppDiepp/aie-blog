@@ -1,0 +1,190 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { defaults, type AdjustSession, type WalkOptions } from "./walk-options";
+import "./walk-options.css";
+
+function Toggle({
+  label,
+  on,
+  flip,
+}: {
+  label: string;
+  on: boolean;
+  flip: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="wo-switch"
+      role="switch"
+      aria-checked={on}
+      onClick={flip}
+    >
+      {label}
+      <span aria-hidden="true" />
+    </button>
+  );
+}
+const frameNames = { left: "Trái", center: "Giữa", right: "Phải" } as const;
+const modes = { light: "Nhẹ", auto: "Tự động", sharp: "Sắc nét" } as const;
+const hints = {
+  light: "Giảm độ phân giải để máy đỡ nóng khi di chuyển.",
+  auto: "Tự điều chỉnh theo tốc độ dựng hình của máy.",
+  sharp: "Tăng độ phân giải tối đa trên màn hình mật độ cao.",
+};
+export function WalkOptionsPanel({ session }: { session: AdjustSession }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [prefs, set] = useState(session.current);
+  const { close, preview } = session;
+  useLayoutEffect(() => {
+    const node = ref.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  function update(values: Partial<WalkOptions>) {
+    const next = { ...prefs, ...values };
+    set(next);
+    preview(next);
+  }
+  return (
+    <dialog
+      ref={ref}
+      className="st-tune"
+      aria-labelledby="wo-name"
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (
+          e.altKey ||
+          e.ctrlKey ||
+          e.metaKey ||
+          e.nativeEvent.isComposing ||
+          e.repeat
+        )
+          return;
+        if (e.code === "KeyO") {
+          e.preventDefault();
+          close();
+        }
+      }}
+    >
+      <header>
+        <div>
+          <span>
+            <i /> Quảng trường
+          </span>
+          <h2 id="wo-name">Điều khiển</h2>
+        </div>
+        <button
+          type="button"
+          aria-label="Thoát và bỏ thay đổi"
+          title="Bỏ thay đổi (Esc)"
+          onClick={() => close()}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m5 5 14 14M5 19 19 5" />
+          </svg>
+        </button>
+      </header>
+      <div className="wo-body">
+        <fieldset>
+          <legend>Vị trí nhân vật</legend>
+          <div className="wo-set">
+            {(Object.keys(frameNames) as Array<keyof typeof frameNames>).map(
+              (id, i) => (
+                <button
+                  type="button"
+                  key={id}
+                  aria-pressed={prefs.framing === id}
+                  onClick={() => update({ framing: id })}
+                >
+                  <svg viewBox="0 0 32 24" aria-hidden="true">
+                    <path d="M2 8V3h6m16 0h6v5M2 16v5h6m16 0h6v-5" />
+                    <g
+                      fill="currentColor"
+                      stroke="none"
+                      transform={"translate(" + (i * 7 - 7) + " 0)"}
+                    >
+                      <circle cx="16" cy="10" r="3.1" />
+                      <path d="M10 18v-1a6 4 0 0 1 12 0v1z" />
+                    </g>
+                  </svg>
+                  {frameNames[id]}
+                </button>
+              ),
+            )}
+          </div>
+        </fieldset>
+        <label className="wo-gain">
+          <span>Độ nhạy xoay camera</span>
+          <output>{prefs.sensitivity}%</output>
+          <input
+            type="range"
+            min="40"
+            max="180"
+            step="5"
+            value={prefs.sensitivity}
+            aria-label="Độ nhạy xoay camera"
+            aria-valuetext={prefs.sensitivity + "%"}
+            onChange={(e) => update({ sensitivity: e.target.valueAsNumber })}
+          />
+        </label>
+        <Toggle
+          label="Đảo chiều dọc"
+          on={prefs.inverted}
+          flip={() => update({ inverted: !prefs.inverted })}
+        />
+        <Toggle
+          label="Giữ camera ổn định khi nhảy và lướt"
+          on={prefs.steady}
+          flip={() => update({ steady: !prefs.steady })}
+        />
+        <Toggle
+          label="Chạm sàn để tự chạy"
+          on={prefs.tap}
+          flip={() => update({ tap: !prefs.tap })}
+        />
+        <Toggle
+          label="Hiện tên khu và dấu trò chuyện"
+          on={prefs.labels}
+          flip={() => update({ labels: !prefs.labels })}
+        />
+        <fieldset>
+          <legend>Hình ảnh</legend>
+          <div className="wo-set">
+            {(Object.keys(modes) as Array<keyof typeof modes>).map((id) => (
+              <button
+                type="button"
+                key={id}
+                aria-pressed={prefs.quality === id}
+                onClick={() => update({ quality: id })}
+              >
+                {modes[id]}
+              </button>
+            ))}
+          </div>
+          <p>{hints[prefs.quality]}</p>
+        </fieldset>
+      </div>
+      <footer>
+        <button
+          onClick={() => update(defaults)}
+          title="Khôi phục lựa chọn ban đầu"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 1 7" />
+          </svg>
+          Mặc định
+        </button>
+        <button onClick={() => close(prefs)}>
+          Áp dụng
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m4 13 5 5L20 6" />
+          </svg>
+        </button>
+      </footer>
+    </dialog>
+  );
+}

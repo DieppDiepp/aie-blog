@@ -54,6 +54,11 @@ export default function WalkControls({
       </output>
       <div className="st-hud st-walking">
         <div className="wc-actions">
+          {look !== "free" && (
+            <span className="wc-options-hint">
+              <kbd>O</kbd> Điều khiển
+            </span>
+          )}
           <button className="st-back" onClick={back}>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M20 12H4m7-7-7 7 7 7" />
@@ -131,7 +136,8 @@ export default function WalkControls({
         </div>
       </div>
       <div className="wc-tour" aria-hidden="true">
-        Chạm để đi · Kéo để xoay · Giữ Lướt để chạy nhanh
+        <span className="walk-tap">Chạm để đi · </span>Kéo để xoay · Giữ Lướt để
+        chạy nhanh
       </div>
     </>
   );

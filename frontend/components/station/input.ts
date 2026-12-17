@@ -17,6 +17,7 @@ export function bindInput(
     zoom: (factor: number) => void;
     onFailure: () => void;
     study: () => void;
+    tune: () => void;
     visit: () => void;
     hasChoices: () => boolean;
     atlas: () => void;
@@ -35,7 +36,15 @@ export function bindInput(
     steer: (point: Waypoint) => void;
   },
 ) {
-  const look = city ? bindLook(el, city.rotate, actions.look) : null;
+  const look = city
+    ? bindLook(el, city.rotate, actions.look, () => {
+        pressed.clear();
+        city.walker.suspendControls();
+        center();
+        releaseSprint();
+        gesture.cancel();
+      })
+    : null;
   let stickPointer: number | null = null;
   const ray = new T.Raycaster();
   // A numpad key can change meaning between down and up. Keep the
@@ -59,7 +68,7 @@ export function bindInput(
       e.metaKey ||
       e.altKey ||
       document.querySelector(
-        ".st-overlay,.st-cutaway,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
+        ".st-overlay,.st-tune,.st-cutaway,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
       )
     )
       return;
@@ -87,6 +96,11 @@ export function bindInput(
     if (key.startsWith("arrow")) e.preventDefault();
     if (e.repeat) return;
     if (city) {
+      if (key === "o") {
+        e.preventDefault();
+        actions.tune();
+        return;
+      }
       if (key === "+" || key === "=" || key === "-") {
         e.preventDefault();
         actions.zoom(key === "-" ? 1 / 1.15 : 1.15);
@@ -174,7 +188,7 @@ export function bindInput(
       e.ctrlKey ||
       !e.deltaY ||
       document.querySelector(
-        ".st-overlay,.st-cutaway,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
+        ".st-overlay,.st-tune,.st-cutaway,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
       )
     )
       return;
@@ -226,7 +240,8 @@ export function bindInput(
         actions.inspect(ray, true);
         return;
       }
-      if (stickPointer !== null || city.walker.keys.size) return;
+      if (!city.acceptTap() || stickPointer !== null || city.walker.keys.size)
+        return;
       const point = pickWalk(
         ray.ray.origin,
         ray.ray.direction,

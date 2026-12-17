@@ -65,6 +65,7 @@ export default function Station({
     [originals, items],
   );
   const [sound] = useState(() => new StationSound());
+  const tuneKey = useRef<() => void>(() => {});
   const cameraKey = useRef<() => void>(() => {});
   const [period, setPeriod] = useState<Period>("day");
   useEffect(() => setPeriod(recallPeriod()), []);
@@ -100,6 +101,11 @@ export default function Station({
     } catch {}
     setMuted(sound.muted);
     function activate(e: Event) {
+      if (
+        e instanceof KeyboardEvent &&
+        document.querySelector(".st-tune[open]")
+      )
+        return;
       if (
         e instanceof KeyboardEvent &&
         e.code === "KeyB" &&
@@ -243,7 +249,7 @@ export default function Station({
   useEffect(() => {
     function key(e: KeyboardEvent) {
       // This document listener can run before React delegates the key.
-      if (document.querySelector(".st-cutaway[open]")) return;
+      if (document.querySelector(".st-cutaway[open],.st-tune[open]")) return;
       if (e.target instanceof HTMLInputElement && e.target.type === "search")
         return;
       if (
@@ -453,6 +459,24 @@ export default function Station({
               </svg>
             </button>
           )}
+          {view === "walk" && !failed && (
+            <button
+              type="button"
+              aria-label="Tùy chỉnh điều khiển"
+              title="Điều khiển (O)"
+              aria-keyshortcuts="O"
+              aria-haspopup="dialog"
+              className="st-tune-key"
+              onClick={() => tuneKey.current()}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 5h4m5 0h9M3 12h10m5 0h3M3 19h3m5 0h10" />
+                <circle cx="9.5" cy="5" r="2.5" />
+                <circle cx="15.5" cy="12" r="2.5" />
+                <circle cx="8.5" cy="19" r="2.5" />
+              </svg>
+            </button>
+          )}
           <button
             className="st-menu"
             aria-expanded={menu}
@@ -470,6 +494,7 @@ export default function Station({
           key={view}
           mode={view}
           period={period}
+          tuneKey={tuneKey}
           cameraKey={cameraKey}
           cycleLight={cycleLight}
           sound={sound}
