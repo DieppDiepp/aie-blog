@@ -424,6 +424,93 @@ test("pavilion camera journeys in Chrome", { timeout: 155000 }, async (t) => {
     },
   );
   await t.test(
+    "reuse the plaza canvas for five lab visits, free every backdrop and support WebGL-free devices",
+    async (t) => {
+      for (const webgl of [false, true]) {
+        const p = await b.newPage({
+          viewport: { width: 390, height: 844 },
+          isMobile: true,
+          hasTouch: true,
+          reducedMotion: "reduce",
+        });
+        t.after(() => p.close());
+        const errors = [];
+        p.on("pageerror", (e) => errors.push(e.message));
+        p.setDefaultTimeout(12000);
+        await p.route("**/*", (r) =>
+          r.request().url().startsWith(base) ? r.continue() : r.abort(),
+        );
+        await p.addInitScript((webgl) => {
+          const get = HTMLCanvasElement.prototype.getContext;
+          // Track actual WebGL contexts and unique backing textures in Chrome.
+          window.glSurfaces = new Set();
+          window.counts = [0, 0];
+          HTMLCanvasElement.prototype.getContext = function (name, ...args) {
+            if (name.includes("webgl")) {
+              if (!webgl) return null;
+              window.glSurfaces.add(this);
+            }
+            return get.call(this, name, ...args);
+          };
+          const proto = WebGL2RenderingContext.prototype,
+            copy = proto.copyTexSubImage2D,
+            del = proto.deleteTexture,
+            used = new Set();
+          proto.copyTexSubImage2D = function (...args) {
+            const actual = this.getParameter(this.TEXTURE_BINDING_2D);
+            if (actual && this.canvas.closest(".st-exhibit")) {
+              window.counts[0]++;
+              used.add(actual);
+            }
+            return copy.apply(this, args);
+          };
+          proto.deleteTexture = function (tex) {
+            if (used.delete(tex)) window.counts[1]++;
+            return del.call(this, tex);
+          };
+        }, webgl);
+        await p.goto(base + "#lab", { waitUntil: "domcontentloaded" });
+        await p.waitForSelector(".st-actions .st-main");
+        if (webgl)
+          await p.waitForFunction(
+            () => document.querySelector(".st-exhibit canvas")?.width > 300,
+          );
+        else await p.waitForSelector(".st-art");
+
+        for (let i = 0; i < (webgl ? 5 : 1); i++) {
+          await p.keyboard.press("f");
+          await p.waitForSelector(
+            webgl ? ".lab-stage[data-mode='3d']" : ".lab-stage[data-mode='2d']",
+          );
+          assert.equal(await p.locator(".st-exhibit[data-opening]").count(), 0);
+          await p.getByLabel("Đến đỉnh quỹ đạo").tap();
+          assert.ok(
+            (await p.locator(".lab-telemetry").textContent()).includes("12,07"),
+          );
+          if (webgl)
+            await p.waitForFunction((n) => window.counts[0] >= n, i + 1);
+          if (i === 0 && process.env.STATION_SCREENSHOTS)
+            await p.screenshot({
+              path: "dock-mobile-" + (webgl ? "3d" : "fallback") + ".png",
+            });
+          await p.keyboard.press("Escape");
+          await p.waitForSelector(".lab-window", { state: "detached" });
+          if (webgl)
+            await p.waitForFunction((n) => window.counts[1] >= n, i + 1);
+        }
+        const data = await p.evaluate(() => ({
+          size: window.glSurfaces.size,
+          copies: window.counts,
+        }));
+
+        assert.equal(data.size, webgl ? 1 : 0);
+        assert.deepEqual(data.copies, webgl ? [5, 5] : [0, 0]);
+        assert.deepEqual(errors, []);
+        await p.close();
+      }
+    },
+  );
+  await t.test(
     "Space skips a shot and reduced motion goes straight to the room",
     async (t) => {
       const errors = [];

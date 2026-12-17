@@ -675,3 +675,143 @@ test("the lab carriage can scrub to launch without rebuilding the table or traje
     render(f, undefined, fit, (f.duration * i) / 60);
   assert.deepEqual(snapshot(), start);
 });
+
+test("when the controls open, the machine's table lands inside the interactive surface", () => {
+  const {
+    entryLens,
+    readingLens,
+    socket,
+    deployedReach,
+    focusDepth,
+  } = require("./.compiled/entry-lens.js");
+  const site = require("./.compiled/zones.js").zones.find(
+    (z) => z.id === "lab",
+  );
+  const { axis, base } = socket(site);
+  for (const [w, h, left, top, width, height] of [
+    [1366, 800, 27, 145, 902, 479],
+    [390, 844, 10, 99, 370, 230],
+    [568, 320, 8, 84, 345, 125],
+    [844, 390, 8, 84, 544, 195],
+  ]) {
+    const frame = {
+      x: (left + width / 2) / w,
+      y: (top + height / 2) / h,
+      width: width / w,
+      height: height / h,
+    };
+    const start = new T.PerspectiveCamera(53, w / h, 0.1, 200);
+    start.position.set(site.x, 2, site.z + 9);
+    const camera = readingLens(site)(entryLens(start, site)(1), 1, frame);
+    function xy(x, y, z) {
+      const ndc = new T.Vector3(x, y, z + deployedReach + focusDepth.lab)
+        .applyQuaternion(axis)
+        .add(base)
+        .project(camera);
+      return [((ndc.x + 1) * w) / 2, ((1 - ndc.y) * h) / 2];
+    }
+    const center = xy(0, 0, 0);
+    assert.ok(
+      Math.abs(center[0] - w * frame.x) < 0.001 &&
+        Math.abs(center[1] - h * frame.y) < 0.001,
+    );
+    for (const [x, y, z] of [
+      [0, 0.36, 0],
+      [-0.762, -0.25, 0.258],
+      [0.762, -0.25, 0.258],
+      [0.762, -0.195, -0.258],
+      [-0.762, -0.195, -0.258],
+    ]) {
+      const [u, v] = xy(x, y, z);
+      assert.ok(
+        u > left && u < left + width && v > top && v < top + height,
+        JSON.stringify({ w, u, v }),
+      );
+    }
+  }
+});
+test("lab scrub, comparison and reverse flight preserve all table buffers at both slider limits", () => {
+  const { labBench } = require("./.compiled/lab-bench.js");
+  const { returnSample, labYaw } = require("./.compiled/lab-scene.js");
+  const { flight, layout } = require("./.compiled/physics.js");
+  const scene = new T.Scene(),
+    draw = labBench(scene);
+  const f = flight(80, 35),
+    other = flight(10, 10);
+  const start = {
+    f,
+    other,
+    fit: layout(f, other),
+    time: f.duration / 2,
+    yaw: 0.48,
+  };
+  const buffers = () => {
+    const ids = [];
+    scene.traverse((o) => {
+      if (o.geometry) ids.push(o.geometry.uuid);
+    });
+    return ids;
+  };
+  const ids = buffers();
+  for (let i = 30; i >= 0; i--) {
+    const frame = returnSample(start, i / 30, 0.37);
+    draw(frame.f, frame.other, frame.fit, frame.time);
+    assert.deepEqual(buffers(), ids);
+    if (i === 30) {
+      assert.deepEqual(frame.f, f);
+      assert.ok(Math.abs(frame.time - start.time) < 1e-6);
+    }
+    if (i === 0) {
+      assert.deepEqual(frame.f, flight(38, 25));
+      assert.equal(frame.other, undefined);
+      assert.equal(frame.yaw, labYaw);
+      assert.ok(Math.abs(frame.time / frame.f.duration - 0.37) < 1e-6);
+    }
+  }
+});
+test("lab reuses one backing texture, resizes with the viewport and releases it when dismissed", () => {
+  const { labLayer } = require("./.compiled/lab-layer.js");
+  const scene = new T.Scene(),
+    model = new T.Group(),
+    light = new T.DirectionalLight();
+  scene.add(model, light);
+  const camera = new T.PerspectiveCamera(42, 1, 0.1, 80);
+  const layer = labLayer(scene, model);
+  let copies = 0,
+    released = 0,
+    frames = 0;
+  const renderer = {
+    domElement: { width: 800, height: 600 },
+    render(world, view) {
+      assert.equal(world, scene);
+      if (view.layers.mask === 2) {
+        assert.ok(
+          model.visible &&
+            model.layers.test(view.layers) &&
+            light.layers.test(view.layers),
+        );
+        frames++;
+      } else assert.equal(model.visible, false);
+    },
+    copyFramebufferToTexture(tex) {
+      copies++;
+      tex.addEventListener("dispose", () => released++);
+    },
+  };
+  for (let i = 0; i < 20; i++) layer.draw(renderer, camera);
+  assert.deepEqual([copies, frames, released], [1, 20, 0]);
+  renderer.domElement.width = 700;
+  layer.draw(renderer, camera);
+  camera.position.z = 1;
+  camera.updateMatrixWorld();
+  layer.draw(renderer, camera);
+  assert.deepEqual([copies, released], [3, 2]);
+  layer.clear();
+  assert.equal(released, 3);
+  layer.draw(renderer, camera);
+  layer.dispose();
+  assert.equal(copies, released);
+  assert.equal(scene.children.length, 2);
+  assert.equal(camera.layers.mask, 1);
+  assert.equal(light.layers.mask, 1);
+});

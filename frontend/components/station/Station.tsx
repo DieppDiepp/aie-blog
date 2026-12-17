@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import type { LabPort } from "./lab-scene";
 import type { Leaf } from "./journal";
 import type { OpenInstrument, RoomAction } from "./passage";
 import { articlePath } from "./catalog";
@@ -185,6 +186,7 @@ export default function Station({
   const [menu, setMenu] = useState(false);
   const [returning, fromWalk] = useState(false);
   const [lab, setLab] = useState(false);
+  const [labPort, onLabReady] = useState<LabPort | null>(null);
   const [selected, setSelected] = useState(0);
   const [rackSearch, rememberSearch] = useState<string | null>(null);
   useEffect(() => {
@@ -308,9 +310,7 @@ export default function Station({
     const show = () => setLab(true);
     if (!pavilion || !present.current?.(pavilion, "main", show)) return show();
     // Fetch the controls while the table moves out on its rails.
-    void Promise.all([import("./PhysicsLab"), import("./lab-scene")]).catch(
-      () => {},
-    );
+    void import("./PhysicsLab").catch(() => {});
   }
   useEffect(() => {
     const sync = () => {
@@ -629,6 +629,7 @@ export default function Station({
           mode={view === "machine" ? "machine" : "walk"}
           pavilion={pavilion}
           present={present}
+          onLabReady={onLabReady}
           leaf={leaf}
           period={period}
           tuneKey={tuneKey}
@@ -846,6 +847,8 @@ export default function Station({
       )}
       {lab && (
         <PhysicsLab
+          port={failed ? null : labPort}
+          failed={failed}
           sound={sound}
           muted={muted}
           toggleSound={toggleSound}

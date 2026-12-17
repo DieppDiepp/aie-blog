@@ -14,7 +14,7 @@
   position: absolute;
   inset: 0;
 }
-.st-exhibit > :not(canvas, .st-spin) {
+.st-exhibit > :not(canvas, .st-spin, .st-lab-view) {
   display: none !important;
 }
 .st-exhibit canvas {
@@ -26,6 +26,61 @@
   touch-action: none;
   cursor: grab;
 }
+
+/* The same bounds frame the camera before the instrument panel mounts and
+   position the transparent drag surface once it opens. */
+.station:is([data-arrival="lab"], :has(.lab-window)) {
+  --lab-pad: clamp(16px, 2vw, 38px);
+  --lab-rail: clamp(302px, 28vw, 392px);
+  --lab-top: 145px;
+  --lab-bottom: 176px;
+  --lab-right: calc(var(--lab-rail) + 2 * var(--lab-pad));
+  --lab-left: var(--lab-pad);
+  height: 100dvh;
+  min-height: 0;
+}
+.lab-frame {
+  position: absolute;
+  inset: var(--lab-top) var(--lab-right) var(--lab-bottom) var(--lab-left);
+}
+.st-lab-view {
+  visibility: hidden;
+  pointer-events: none;
+}
+.station:has(.lab-window) :is(.st-top, .st-bottom),
+.station:has(.lab-window) .st-exhibit::before {
+  visibility: hidden;
+}
+@media (max-height: 690px) {
+  .station:is([data-arrival="lab"], :has(.lab-window)) {
+    --lab-top: 103px;
+    --lab-bottom: 142px;
+  }
+}
+@media (max-width: 900px) {
+  .station:is([data-arrival="lab"], :has(.lab-window)) {
+    --lab-rail: min(34vw, 278px);
+    --lab-pad: 10px;
+  }
+}
+@media (max-width: 620px), (max-width: 810px) and (min-height: 531px) {
+  .station:is([data-arrival="lab"], :has(.lab-window)) {
+    --lab-top: 99px;
+    --lab-pad: 10px;
+    --lab-right: var(--lab-pad);
+    --lab-bottom: max(49dvh, calc(100dvh - var(--lab-top) - 59vw));
+  }
+}
+@media (max-height: 530px) and (min-width: 480px) {
+  .station:is([data-arrival="lab"], :has(.lab-window)) {
+    --lab-top: 84px;
+    --lab-bottom: 111px;
+    --lab-pad: 8px;
+    --lab-rail: min(35vw, 276px);
+    --lab-right: calc(var(--lab-rail) + 2 * var(--lab-pad));
+  }
+}
+
 .st-spin:active {
   cursor: grabbing;
 }

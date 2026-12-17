@@ -17,7 +17,9 @@ import { plazaLighting } from "./gloaming";
 import { lanterns } from "./lanterns";
 import { beacon } from "./beacon";
 import { landing, entranceYaw, type Destination } from "./atlas";
+import { labLayer } from "./lab-layer";
 import { instrument } from "./instrument";
+import type { LabFrame, LabSample } from "./lab-scene";
 import type { Leaf } from "./journal";
 import { entryLens, readingLens, socket, type Pavilion } from "./entry-lens";
 import { thresholds } from "./threshold";
@@ -536,9 +538,11 @@ export function plaza(
     device.root.position.copy(base);
     device.root.quaternion.copy(axis);
     scene.add(device.root);
+    const lab = id === "lab" ? labLayer(scene, device.model) : null;
     directions.visible = false;
     let seconds = 0;
     return {
+      lab,
       rotate: device.rotate,
       get turning() {
         return !!device.book?.turning;
@@ -561,6 +565,8 @@ export function plaza(
         still: boolean,
         focus = 0,
         article = false,
+        frame?: LabFrame,
+        sample?: LabSample,
       ) {
         const view = lens(progress);
         subject.visible =
@@ -571,12 +577,13 @@ export function plaza(
           glow.advance(dt, still);
           petals(dt, still);
         } else if (!still) seconds += dt;
-        device.update(progress, seconds, focus, article);
-        focusOn(view, focus);
+        device.update(progress, seconds, focus, article, sample);
+        focusOn(view, focus, frame);
         people.show(view, undefined, progress > 0.37);
         return view;
       },
       dispose() {
+        lab?.dispose();
         scene.remove(device.root);
         disposeScene(device.root);
         compose(null);

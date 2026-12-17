@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -7,7 +6,7 @@ import {
   type PointerEvent,
 } from "react";
 import { layout, point, type Flight, type Layout } from "./physics";
-import type { createLabScene } from "./lab-scene";
+import { labYaw, type LabPort } from "./lab-scene";
 
 export const metric = (n: number) => n.toFixed(2).replace(".", ",");
 
@@ -110,6 +109,8 @@ function Plot({
 }
 
 export function PhysicsStage({
+  port,
+  failed,
   f,
   other,
   time,
@@ -117,62 +118,24 @@ export function PhysicsStage({
   f: Flight;
   other?: Flight;
   time: number;
+  port: LabPort | null;
+  failed: boolean;
 }) {
   const fit = useMemo(() => layout(f, other), [f, other]);
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const scene = useRef<ReturnType<typeof createLabScene> | null>(null);
-  const [status, setStatus] = useState<"loading" | "ready" | "fallback">(
-    "loading",
-  );
+  const status = failed ? "fallback" : port ? "ready" : "loading";
   const [flat, setFlat] = useState(false);
-  const [yaw, rotate] = useState(-0.115);
+  const [yaw, rotate] = useState(labYaw);
   const drag = useRef<{ x: number; yaw: number; id: number } | null>(null);
-  const [size, resize] = useState(0);
   const model = status === "ready" && !flat;
-  useEffect(() => {
-    let live = true;
-    const el = canvas.current!;
-    function fallback() {
-      scene.current?.dispose();
-      scene.current = null;
-      setStatus("fallback");
-    }
-    el.addEventListener("webglcontextlost", fallback);
-    const ro = new ResizeObserver(() => resize(el.clientWidth));
-    ro.observe(el);
-    import("./lab-scene")
-      .then(({ createLabScene }) => {
-        if (!live) return;
-        scene.current = createLabScene(el);
-        setStatus("ready");
-      })
-      .catch(() => {
-        if (live) fallback();
-      });
-    return () => {
-      live = false;
-      ro.disconnect();
-      el.removeEventListener("webglcontextlost", fallback);
-      scene.current?.dispose();
-      scene.current = null;
-    };
-  }, []);
   useLayoutEffect(() => {
-    if (!model || !scene.current) return;
-    try {
-      scene.current.draw(f, other, fit, time, yaw);
-    } catch {
-      scene.current.dispose();
-      scene.current = null;
-      setStatus("fallback");
-    }
-  }, [f, other, fit, time, yaw, model, size]);
-  function start(e: PointerEvent<HTMLCanvasElement>) {
+    if (model) port?.draw({ f, other, fit, time, yaw });
+  }, [port, f, other, fit, time, yaw, model]);
+  function start(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0 || !e.isPrimary) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { id: e.pointerId, x: e.clientX, yaw };
   }
-  function move(e: PointerEvent<HTMLCanvasElement>) {
+  function move(e: PointerEvent<HTMLDivElement>) {
     const current = drag.current;
     if (!current || e.pointerId !== current.id) return;
     rotate(
@@ -192,16 +155,19 @@ export function PhysicsStage({
       data-mode={model ? "3d" : "2d"}
       data-angle={yaw.toFixed(3)}
     >
-      <div className="lab-display">
-        <canvas
-          ref={canvas}
-          aria-label="Quỹ đạo quả bóng trên bàn thí nghiệm"
-          onPointerDown={start}
-          onPointerMove={move}
-          onLostPointerCapture={() => {
-            drag.current = null;
-          }}
-        />
+      <div className="lab-display lab-frame">
+        {model && (
+          <div
+            className="lab-drag"
+            role="img"
+            aria-label="Quỹ đạo quả bóng trên bàn thí nghiệm"
+            onPointerDown={start}
+            onPointerMove={move}
+            onLostPointerCapture={() => {
+              drag.current = null;
+            }}
+          />
+        )}
         {!model && <Plot f={f} fit={fit} other={other} time={time} />}
       </div>
       {model && (
@@ -222,7 +188,7 @@ export function PhysicsStage({
         </span>
         {model && (
           <button
-            onClick={() => rotate(-0.115)}
+            onClick={() => rotate(labYaw)}
             aria-label="Đặt lại góc nhìn"
             title="Đặt lại góc nhìn"
           >

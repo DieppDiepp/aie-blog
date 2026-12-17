@@ -7,6 +7,13 @@ module.exports = async function checkLab(t, browser, base) {
   t.after(() => p.close());
   const errors = [];
   p.on("pageerror", (error) => errors.push(error.message));
+  let losingContext = false;
+  p.on("console", (msg) => {
+    if (losingContext && msg.text() === "THREE.WebGLRenderer: Context Lost.")
+      return;
+    if (/GL_INVALID|Shader Error|WebGLProgram|THREE\./.test(msg.text()))
+      errors.push(msg.text().slice(0, 260));
+  });
   p.setDefaultTimeout(12000);
   await p.route("**/*", (r) =>
     r.request().url().startsWith(base) ? r.continue() : r.abort(),
@@ -15,9 +22,19 @@ module.exports = async function checkLab(t, browser, base) {
   await p.addInitScript(() => {
     window.labDraws = 0;
     const proto = WebGL2RenderingContext.prototype;
+    window.plateCopies = 0;
+    const copy = proto.copyTexSubImage2D;
+    proto.copyTexSubImage2D = function (...args) {
+      if (this.canvas === window.stationSurface) window.plateCopies++;
+      return copy.apply(this, args);
+    };
     const draw = proto.drawElements;
     proto.drawElements = function (...args) {
-      if (this.canvas.closest?.(".lab-stage")) window.labDraws++;
+      if (
+        this.canvas === window.stationSurface &&
+        document.querySelector(".lab-window[open]")
+      )
+        window.labDraws++;
       return draw.apply(this, args);
     };
   });
@@ -26,6 +43,13 @@ module.exports = async function checkLab(t, browser, base) {
     .locator(".st-actions .st-main")
     .filter({ hasText: "Thử Physics QA" });
   await entry.waitFor();
+  await p.waitForFunction(
+    () => document.querySelector(".st-exhibit canvas")?.width > 300,
+  );
+  await p.evaluate(
+    () =>
+      (window.stationSurface = document.querySelector(".st-exhibit canvas")),
+  );
   await p.keyboard.press("f");
   const lab = p.locator(".lab-window[open]");
   await lab.waitFor();
@@ -59,7 +83,14 @@ module.exports = async function checkLab(t, browser, base) {
   await lab.getByLabel("Đến đỉnh quỹ đạo").click();
   assert.equal(await range.inputValue(), "500");
   assert.deepEqual(await read(), ["1,57", "30,91", "12,07"]);
-  const rect = await lab.locator("canvas").boundingBox();
+  assert.equal(await lab.locator("canvas").count(), 0);
+  assert.ok(
+    await p.evaluate(
+      () =>
+        window.stationSurface === document.querySelector(".st-exhibit canvas"),
+    ),
+  );
+  const rect = await lab.locator(".lab-drag").boundingBox();
   const start = await selected.getAttribute("data-angle");
   await p.mouse.move(rect.x + rect.width * 0.42, rect.y + rect.height * 0.5);
   await p.mouse.down();
@@ -81,6 +112,11 @@ module.exports = async function checkLab(t, browser, base) {
     return [initial, window.labDraws];
   });
   assert.ok(before > 0);
+  assert.equal(
+    await p.evaluate(() => window.plateCopies),
+    1,
+    "simulation and drag reuse the same background",
+  );
   assert.equal(after, before, "paused lab should not redraw");
   await lab.locator(".lab-pin").click();
   await lab.locator(".lab-pair").click();
@@ -111,8 +147,7 @@ module.exports = async function checkLab(t, browser, base) {
   await p.keyboard.press("f");
   await lab.getByText("Ném lại", { exact: false }).waitFor();
   assert.equal(await range.inputValue(), "1000");
-  await lab.locator("canvas").dispatchEvent("webglcontextlost");
-  await lab.getByText(/Không có WebGL/).waitFor();
+
   await lab.getByRole("button", { name: "Đặt lại", exact: true }).click();
   assert.equal(
     await lab.locator(".lab-pin").getAttribute("aria-pressed"),
@@ -143,12 +178,23 @@ module.exports = async function checkLab(t, browser, base) {
       const shell = dialog.querySelector(".lab-shell");
       const boxes = [
         ".lab-close",
-        ".lab-display canvas",
+        ".lab-drag",
         ".lab-run",
         ".lab-player input",
       ].map((s) => dialog.querySelector(s).getBoundingClientRect());
       return (
         shell.scrollWidth <= shell.clientWidth + 1 &&
+        document.querySelector(".st-exhibit canvas") ===
+          window.stationSurface &&
+        ["top", "left", "width", "height"].every(
+          (k) =>
+            Math.abs(
+              boxes[1][k] -
+                document.querySelector(".st-lab-view").getBoundingClientRect()[
+                  k
+                ],
+            ) < 1,
+        ) &&
         boxes.every(
           (b) =>
             b.top >= 0 &&
@@ -159,8 +205,14 @@ module.exports = async function checkLab(t, browser, base) {
         boxes[1].bottom <= boxes[3].top + 1
       );
     });
-    assert.ok(visible, "player and canvas must fit at " + width);
+    assert.ok(visible, "player and drag surface must fit at " + width);
   }
+  const previous = await read();
+  losingContext = true;
+  await p.locator(".st-exhibit canvas").dispatchEvent("webglcontextlost");
+  await lab.getByText(/Không có WebGL/).waitFor();
+  assert.deepEqual(await read(), previous);
+  assert.equal(await lab.locator(".lab-plot").count(), 1);
   await lab.getByLabel("Đóng thí nghiệm").tap();
   await lab.waitFor({ state: "detached" });
   assert.deepEqual(errors, []);

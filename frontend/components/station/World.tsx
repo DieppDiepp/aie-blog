@@ -45,6 +45,12 @@ import { disposeScene } from "./parts";
 import type { StationSound } from "./sound";
 import type { Look } from "./look";
 import type { Pavilion } from "./entry-lens";
+import {
+  measureLab,
+  type LabFrame,
+  type LabSample,
+  type LabPort,
+} from "./lab-scene";
 import type { Leaf } from "./journal";
 import { passage, contentShot, type OpenInstrument } from "./passage";
 import { bindInput } from "./input";
@@ -74,6 +80,7 @@ type Props = {
   mode: "walk" | "machine";
   pavilion?: Pavilion;
   present: React.RefObject<OpenInstrument | null>;
+  onLabReady: (port: LabPort | null) => void;
   leaf?: Leaf;
   articles: Entry[];
   initial: number;
@@ -91,6 +98,7 @@ export default function World({
   mode,
   pavilion,
   present,
+  onLabReady,
   leaf: page,
   articles,
   initial,
@@ -410,6 +418,7 @@ export default function World({
       const w = (width = Math.max(1, el.clientWidth));
       const h = (height = Math.max(1, el.clientHeight));
       resizeBuffer();
+      if (shown === "lab") labFrame = measureLab(el);
       if (walking) composeWalk(camera, prefs.framing, w, h);
       else {
         camera.aspect = w / h;
@@ -433,6 +442,16 @@ export default function World({
     let shown: Pavilion | undefined;
     let rackCue = false;
     let caseFrame = 0;
+    let labFrame: LabFrame | undefined;
+    let sample: LabSample | undefined;
+    let folding: { start: number; last: LabSample } | undefined;
+    const bench: LabPort = {
+      draw(next) {
+        if (shown !== "lab" || !el.isConnected) return;
+        sample = next;
+        wake();
+      },
+    };
     let fromPlaza = false;
     let showing: ReturnType<typeof contentShot> | null = null;
     function clearShot() {
@@ -448,6 +467,7 @@ export default function World({
     function retract() {
       clearShot();
       fromPlaza = false;
+      folding = sample = labFrame = undefined;
       crossing?.dispose();
       crossing = null;
       exhibit?.dispose();
@@ -490,6 +510,7 @@ export default function World({
         matchMedia("(prefers-reduced-motion: reduce)").matches
       )
         return false;
+      folding = undefined;
       sound.play(
         action === "return"
           ? "retract"
@@ -526,6 +547,8 @@ export default function World({
             shown = id;
           }
         }
+        labFrame = id === "lab" ? measureLab(el) : undefined;
+        onLabReady(id === "lab" ? bench : null);
         wake();
       },
       rotate(dx: number, dy: number) {
@@ -584,11 +607,26 @@ export default function World({
           true,
           focus,
           showing.action === "article",
+          labFrame,
         );
         renderer.render(scene, view);
         if (t === 1) showing.finish();
         else frame = requestAnimationFrame(draw);
         return;
+      }
+      if (folding) {
+        // This return is cosmetic. The usual room keys work immediately.
+        const focus = 1 - T.MathUtils.smoothstep(now - folding.start, 0, 540);
+        if (focus > 0) {
+          renderer.render(
+            scene,
+            exhibit.render(1, 0, true, focus, false, labFrame, folding.last),
+          );
+          frame = requestAnimationFrame(draw);
+          return;
+        }
+        folding = undefined;
+        caseFrame = 0;
       }
       // No idle render loop for the journal, reduced motion or open panels.
       if (dirty || exhibit.turning || !caseFrame || now - caseFrame >= 40) {
@@ -610,6 +648,11 @@ export default function World({
       if (document.hidden || atlasOpen) return;
       if (paused) {
         city?.walker.stop();
+        // Only an explicit sample, resize or reappearance wakes the instrument.
+        if (sample && shown === "lab" && exhibit?.lab) {
+          const view = exhibit.render(1, 0, true, 1, false, labFrame, sample);
+          exhibit.lab.draw(renderer, view);
+        }
         return;
       }
       // Follow the display cadence. A millisecond cutoff would skip every
@@ -1465,6 +1508,14 @@ export default function World({
         queuedPhoto = false;
         input.pause();
         sound.silence();
+      } else if (sample) {
+        exhibit?.lab?.clear();
+        if (
+          shown === "lab" &&
+          !matchMedia("(prefers-reduced-motion: reduce)").matches
+        )
+          folding = { last: sample, start: performance.now() };
+        sample = undefined;
       }
       last = 0;
       wake();
@@ -1528,6 +1579,7 @@ export default function World({
       document.removeEventListener("visibilitychange", visibility);
       instrument.current = null;
       present.current = null;
+      onLabReady(null);
       retract();
       cross.current = () => {};
       input.dispose();
@@ -1546,6 +1598,7 @@ export default function World({
     cameraKey,
     tuneKey,
     present,
+    onLabReady,
   ]);
   return (
     <div
@@ -1553,6 +1606,9 @@ export default function World({
       data-instrument={pavilion}
       data-look={look}
     >
+      {pavilion === "lab" && (
+        <div aria-hidden className="st-lab-view lab-frame" />
+      )}
       {pavilion && (
         <div
           className="st-spin"

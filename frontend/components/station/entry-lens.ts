@@ -1,4 +1,5 @@
 import * as T from "three";
+import { labYaw, type LabFrame } from "./lab-scene";
 import { entranceYaw, type Landmark } from "./atlas";
 
 export type Pavilion = Exclude<Landmark["id"], "core">;
@@ -97,17 +98,21 @@ export function readingLens(site: Landmark) {
   const angle = new T.Euler(0, 0, 0, "YXZ");
   const lab = site.id === "lab",
     desk = site.id === "desk";
-  return (camera: T.PerspectiveCamera, focus: number) => {
+  return (camera: T.PerspectiveCamera, focus: number, frame?: LabFrame) => {
     if (focus <= 0) return camera;
     const { aspect } = camera;
+    const pane = lab ? frame : undefined;
     const distance = desk ? 1.48 : lab ? 2.52 : 1.1;
     const halfHeight = desk
       ? Math.max(0.438, 0.336 / aspect)
       : lab
-        ? Math.max(0.45, 0.894 / aspect)
+        ? Math.max(
+            0.455 / (pane?.height ?? 1),
+            0.859 / (aspect * (pane?.width ?? 1)),
+          )
         : Math.max(0.42, 0.42 / aspect);
     const pitch = lab ? Math.atan(6.74 / 20) : 0;
-    const yaw = lab ? -0.115 : 0;
+    const yaw = lab ? labYaw : 0;
     const depth = site.id === "core" ? 0 : focusDepth[site.id];
     pose.setFromEuler(angle.set(-pitch, yaw, 0));
     eye.set(0, 0, distance).applyQuaternion(pose);
@@ -120,7 +125,14 @@ export function readingLens(site: Landmark) {
       (2 * Math.atan(halfHeight / distance) * 180) / Math.PI,
       focus,
     );
-    camera.setViewOffset(aspect, 1, 0, 0.086 * (1 - focus), aspect, 1);
+    camera.setViewOffset(
+      aspect,
+      1,
+      (0.5 - (pane?.x ?? 0.5)) * aspect * focus,
+      0.086 * (1 - focus) + (0.5 - (pane?.y ?? 0.5)) * focus,
+      aspect,
+      1,
+    );
     camera.updateMatrixWorld();
     return camera;
   };

@@ -6,13 +6,56 @@ import { point, type Flight, type Layout } from "./physics";
 const altitude = 0.175;
 const amber = 0xffaa23;
 const mint = 0x4de7d5;
+// A parabola lives in one plane, so the in-plane normal and Z axis
+// form an exact moving frame. Keep the index and vertex buffers alive
+// across slider changes, comparisons and the return to the preview.
+const segments = 80,
+  sides = 6;
+function tube() {
+  const geometry = new T.PlaneGeometry(1, 1, segments, sides);
+  (geometry.attributes.position as T.BufferAttribute).setUsage(
+    T.DynamicDrawUsage,
+  );
+  // All trajectories use the same physical bounds in table coordinates.
+  geometry.boundingSphere = new T.Sphere(new T.Vector3(0, 2.5, 0), 6.5);
+  return geometry;
+}
+function shape(
+  geometry: T.BufferGeometry,
+  left: number,
+  width: number,
+  height: number,
+  radius: number,
+) {
+  const pos = geometry.attributes.position;
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments,
+      dx = width,
+      dy = 4 * height * (1 - 2 * t);
+    const inv = 1 / Math.hypot(dx, dy);
+    const x = left + width * t,
+      y = altitude + 4 * height * t * (1 - t);
+    for (let j = 0; j <= sides; j++) {
+      const a = (j * 2 * Math.PI) / sides;
+      const r = Math.cos(a) * radius * inv;
+      pos.setXYZ(
+        i + j * (segments + 1),
+        x - dy * r,
+        y + dx * r,
+        Math.sin(a) * radius,
+      );
+    }
+  }
+  pos.needsUpdate = true;
+}
+
 function trace(scene: T.Object3D, color: number, primary: boolean) {
   const holder = group(scene);
   const bright = lit(color);
-  const curve = part(holder, new T.BufferGeometry(), bright, 0, 0, 0);
+  const curve = part(holder, tube(), bright, 0, 0, 0);
   const edge = part(
     holder,
-    new T.BufferGeometry(),
+    tube(),
     new T.MeshBasicMaterial({
       transparent: true,
       color,
@@ -40,30 +83,19 @@ function trace(scene: T.Object3D, color: number, primary: boolean) {
       if (!f) return;
       const end = fit.left + f.distance * fit.scale,
         top = f.height * fit.scale;
-      const path = new T.QuadraticBezierCurve3(
-        new T.Vector3(fit.left, altitude, 0),
-        new T.Vector3((fit.left + end) / 2, altitude + top * 2, 0),
-        new T.Vector3(end, altitude, 0),
-      );
-      curve.geometry.dispose();
-      edge.geometry.dispose();
-      curve.geometry = new T.TubeGeometry(
-        path,
-        80,
-        primary ? 0.023 : 0.014,
-        6,
-        false,
-      );
-      edge.geometry = new T.TubeGeometry(
-        path,
-        80,
-        primary ? 0.078 : 0.045,
-        6,
-        false,
-      );
+      const width = f.distance * fit.scale;
+      shape(curve.geometry, fit.left, width, top, primary ? 0.023 : 0.014);
+      shape(edge.geometry, fit.left, width, top, primary ? 0.078 : 0.045);
       for (let n = 0; n < dotCount; n++) {
-        const v = path.getPoint(n / (dotCount - 1));
-        beads.setMatrixAt(n, stamp.makeTranslation(v.x, v.y, v.z));
+        const u = n / (dotCount - 1);
+        beads.setMatrixAt(
+          n,
+          stamp.makeTranslation(
+            fit.left + u * width,
+            altitude + 4 * top * u * (1 - u),
+            0,
+          ),
+        );
       }
       beads.instanceMatrix.needsUpdate = true;
       beads.computeBoundingSphere();

@@ -2,11 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { flight, sample, type Flight } from "./physics";
 import { PhysicsStage, metric } from "./PhysicsStage";
+import type { LabPort } from "./lab-scene";
 import type { StationSound } from "./sound";
 import "./physics.css";
 
 const initial = flight(38, 25);
 type Props = {
+  port: LabPort | null;
+  failed: boolean;
   sound: StationSound;
   muted: boolean;
   toggleSound: () => void;
@@ -15,11 +18,13 @@ type Props = {
 
 type Controls = { toggle: () => void; pause: () => void };
 function Transport({
+  port,
+  failed,
   f,
   other,
   sound,
   control,
-}: {
+}: Pick<Props, "port" | "failed"> & {
   f: Flight;
   other?: Flight;
   sound: StationSound;
@@ -91,7 +96,13 @@ function Transport({
           y <b>{metric(y)}</b> m
         </span>
       </div>
-      <PhysicsStage f={f} other={other} time={time} />
+      <PhysicsStage
+        port={port}
+        failed={failed}
+        f={f}
+        other={other}
+        time={time}
+      />
       <div className="lab-player" data-playing={playing}>
         <input
           type="range"
@@ -136,6 +147,8 @@ function Transport({
   );
 }
 export default function PhysicsLab({
+  port,
+  failed,
   sound,
   muted,
   toggleSound,
@@ -242,7 +255,14 @@ export default function PhysicsLab({
           </div>
         </header>
         <div className="lab-layout">
-          <Transport f={f} other={other} sound={sound} control={control} />
+          <Transport
+            port={port}
+            failed={failed}
+            f={f}
+            other={other}
+            sound={sound}
+            control={control}
+          />
           <div className="lab-settings">
             <div className="lab-heading">
               <h3>Thông số</h3>
