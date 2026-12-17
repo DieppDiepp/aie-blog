@@ -64,7 +64,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 3px;
   padding: 8px;
 }
 .duel-head h2,
@@ -77,7 +77,9 @@
 }
 .duel-head button {
   font-size: 18px;
-  min-width: 38px;
+  min-width: 34px;
+  display: grid;
+  place-items: center;
   border: 0;
   background: none;
   padding: 6px;
@@ -170,6 +172,70 @@
   background: #edd19a;
   color: #152339;
 }
+.duel-field[data-turn] {
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+.duel-field[data-turn]:active {
+  cursor: grabbing;
+}
+.duel-head h2 {
+  flex: 1;
+  text-align: center;
+  line-height: 1.08;
+  font-size: clamp(16px, 1.4vw, 23px);
+}
+.duel-head .duel-loupe {
+  color: var(--foil);
+}
+.duel-head .duel-loupe[aria-pressed="true"] {
+  background: var(--foil);
+  color: #192634;
+}
+.duel-head button:enabled:hover,
+.duel-study button:enabled:hover {
+  box-shadow: inset 0 0 0 1px var(--foil);
+}
+.duel-study p {
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0 0 15px;
+  color: #e9e2d3;
+}
+.duel-study .duel-actions {
+  grid-template-columns: minmax(40px, 1fr) minmax(40px, 1fr) minmax(80px, 2fr);
+}
+.duel-study .duel-actions button:only-child {
+  grid-column: 1/-1;
+}
+.duel-study .duel-actions button:not(:last-child) {
+  font-size: 21px;
+  line-height: 1;
+}
+.duel-moves:has(.duel-inscription) {
+  overflow: auto;
+  justify-content: safe center;
+  background: linear-gradient(130deg, #111c29ef, #1d3442fa);
+  border-top-color: #edc580;
+}
+.duel-inscription {
+  font:
+    500 clamp(21px, 2.2vw, 34px) / 1.12 Georgia,
+    serif;
+  letter-spacing: -0.01em;
+  color: #fff1ce;
+  text-wrap: balance;
+}
+.duel-inscription::after {
+  content: "";
+  display: block;
+  width: 52px;
+  height: 2px;
+  margin: 18px 0 4px;
+  background: var(--foil);
+}
+
 .duel-shield {
   position: absolute;
   inset: 0;
@@ -225,6 +291,11 @@
   .duel-actions {
     grid-template-columns: 1.25fr 1fr 1fr;
   }
+  .duel-study p {
+    font-size: 13px;
+    margin: 0 0 7px;
+    line-height: 1.28;
+  }
   .duel-actions select {
     grid-column: auto;
     padding: 6px;
@@ -236,6 +307,15 @@
     gap: 4px;
     padding: 5px;
   }
+  .duel-study p {
+    font-size: 12px;
+    line-height: 1.28;
+    margin-bottom: 7px;
+  }
+  .duel-study .duel-actions {
+    grid-template-columns: 40px 40px 1fr;
+    gap: 4px;
+  }
   .duel-moves {
     visibility: hidden;
     overflow: hidden;
@@ -246,7 +326,7 @@
     padding: 6px;
   }
   .duel-head h2 {
-    font-size: 16px;
+    font-size: 15px;
   }
   .duel-head button {
     padding: 0;

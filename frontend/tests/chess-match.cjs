@@ -67,6 +67,24 @@ test("human move animates before the worker starts, then undo rolls back a full 
   assert.equal(positions.at(-1), positions[0]);
   assert.deepEqual(book.moves, []);
 });
+test("inspection locks across Stockfish search and both move animations", async () => {
+  const { match, calls } = setup("b");
+  assert.equal(match.canInspect(), false);
+  calls[0].resolve("e2e4");
+  await flush();
+  assert.equal(match.canInspect(), false);
+  match.tick(1, true);
+  assert.equal(match.canInspect(), true);
+  match.pick("c7");
+  match.pick("c5");
+  assert.equal(match.canInspect(), false);
+  match.tick(1, true);
+  assert.equal(match.canInspect(), false);
+  match.undo();
+  assert.equal(match.canInspect(), true);
+  match.close();
+  assert.equal(match.canInspect(), false);
+});
 test("cancel outdated replies on difficulty change, undo, exit and resume", async () => {
   const { match: m, state: s, calls, book } = setup();
   const move = () => {

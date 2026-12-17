@@ -3,6 +3,8 @@
 ## Bàn cờ phù thủy
 
 - Mở bản đồ bằng M, chọn biểu tượng xe phía tây nam và dịch chuyển. Nhấn Q đổi màu quân rồi F để ngồi vào bàn. Chạm quân và ô sáng hoặc gõ lần lượt hai ô, chẳng hạn `e2` rồi `e4`. Esc quay về vị trí cũ. Mỗi màu giữ một ván trong bộ nhớ đến khi rời cảnh đi bộ.
+- Kính lúp **Ngắm quân** nâng quân đang chọn lên ngay trên ô của nó. Nếu chưa chọn, chạm vào quân trắng hoặc đen bất kỳ hoặc gõ tên ô. Kéo ngang, nhấn ← / → hoặc dùng hai nút xoay. Esc hoặc **Đặt xuống** trả quân về đúng hướng và giữ nguyên nước đi đang chọn. Khi bật giảm chuyển động, góc nhìn đổi ngay. Không thể nâng quân trong lúc máy tính nước đi, quân đang di chuyển hoặc đang chọn phong cấp.
+- Các quân cờ do trạm dựng từ hình học Three.js, tham khảo dáng khiên và trang phục của [bộ cờ Lewis tại National Museums Scotland](https://www.nms.ac.uk/discover-catalogue/the-story-of-the-lewis-chess-pieces). `chess-study` nâng chính mô hình trên bàn, dùng chung một đĩa chia độ cho mọi quân. `chess-inlay` vẽ bóng tiếp xúc bằng một bản đồ 128 × 128 cập nhật khi quân đổi vị trí.
 - `chess-place` cung cấp vị trí cho bản đồ, chọn bằng chạm, tránh vật cản và dẫn đường. `chess-camera` chiếu bàn vào vùng trống bên cạnh bảng điều khiển. `wizard-chess` dùng chung hình học của từng loại quân và gom bóng dáng quân ở xa vào một lượt vẽ.
 - `chess-session` dùng lại canvas và chỉ nạp `chess-match` khi ngồi vào bàn. `chess.js` xác thực từng nước. `chess-engine` tạo Worker Stockfish khi tới lượt máy. Đổi độ khó trong khi máy tính, đi lại hoặc rời bàn sẽ hủy lượt tính cũ. Xem hướng dẫn đóng gói trong [runbook](../../../docs/runbook.md).
 

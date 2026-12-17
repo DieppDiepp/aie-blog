@@ -4,9 +4,13 @@ import { table } from "./chess-place";
 import { chessCamera, type Field } from "./chess-camera";
 import type { ChessState, Match, RecordBook } from "./chess-match";
 import { wizardChess } from "./wizard-chess";
+import { studyPiece, type Specimen } from "./chess-study";
 import type { StationSound } from "./sound";
 
 export type MatchControls = {
+  inspect: (point: Square | { x: number; y: number }) => Specimen | undefined;
+  turn: (angle: number) => void;
+  lower: () => void;
   leave: () => void;
   retry: () => void;
   resize: (field: Field) => void;
@@ -26,6 +30,8 @@ export function chessSession(
   failed: (failed: boolean) => void,
 ) {
   const model = wizardChess();
+  const study = studyPiece(model);
+  let leaveAfterStudy = false;
   model.root.position.set(table.x, 0, table.z);
   model.root.rotation.y = Math.PI / 2;
   scene.add(model.root);
@@ -43,6 +49,7 @@ export function chessSession(
   let player: Color = "w",
     ready = false;
   function enter(side: Color) {
+    leaveAfterStudy = false;
     player = side;
     lens = chessCamera(camera, side);
     progress = 0;
@@ -75,6 +82,7 @@ export function chessSession(
       });
   }
   function release() {
+    study.reset();
     generation++;
     loading = false;
     game?.close();
@@ -82,6 +90,12 @@ export function chessSession(
   }
   function leave() {
     if (!lens || returning) return;
+    if (study.active) {
+      leaveAfterStudy = true;
+      study.restore();
+      wake();
+      return;
+    }
     release();
     returning = true;
     ready = false;
@@ -90,33 +104,58 @@ export function chessSession(
   }
   const controls: MatchControls = {
     leave,
+    inspect(point) {
+      if (!ready || !lens || !game?.canInspect() || study.active) return;
+      const square =
+        typeof point === "string"
+          ? point
+          : lens.pick(model, point.x, point.y, []);
+      if (!square) return;
+      const selected = study.start(square, player === "w");
+      if (selected) {
+        sound.play("pawl");
+        wake();
+      }
+      return selected;
+    },
+    lower() {
+      if (!study.active) return;
+      study.restore();
+      wake();
+    },
+    turn(angle) {
+      if (!study.active) return;
+      study.rotate(angle);
+      wake();
+    },
     resize(bounds) {
       field = bounds;
       wake();
     },
     retry() {
+      if (study.active) return;
       if (game) game.retry();
       else load();
     },
     pick(x, y) {
-      if (!ready || !game || !lens) return;
+      if (!ready || !game || !lens || study.active) return;
       const square = lens.pick(model, x, y, game.targets());
       if (square) game.pick(square);
     },
     play(square) {
-      if (ready) game?.pick(square);
+      if (ready && !study.active) game?.pick(square);
     },
     undo() {
-      if (ready) game?.undo();
+      if (ready && !study.active) game?.undo();
     },
     restart() {
-      if (ready) game?.restart();
+      if (ready && !study.active) game?.restart();
     },
     level(n) {
-      game?.level(n);
+      if (!study.active) game?.level(n);
     },
     promote(piece) {
-      game?.promote(piece);
+      if (!study.active) game?.promote(piece);
     },
   };
   return {
@@ -144,12 +183,18 @@ export function chessSession(
           1,
         );
       ready = !returning && progress === 1;
-      const moving = ready && game?.tick(ms, reduce);
+      const focus = study.tick(ms, reduce);
+      if (!study.active && leaveAfterStudy) {
+        leaveAfterStudy = false;
+        leave();
+      }
+      const moving = ready && !study.active && game?.tick(ms, reduce);
       const view = lens.sample(
         progress,
         width,
         height,
         field ?? { x: 0, y: 0, width, height },
+        focus,
       );
       renderer.render(scene, view);
       if (returning && progress === 0) {
@@ -158,7 +203,7 @@ export function chessSession(
         failed(false);
         return false;
       }
-      return !ready || !!moving;
+      return !ready || !!moving || study.moving;
     },
     dispose: release,
   };

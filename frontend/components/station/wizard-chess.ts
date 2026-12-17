@@ -1,4 +1,5 @@
 import * as T from "three";
+import { boardShade, carvedStone, gilding } from "./chess-inlay";
 import { bake, group, part } from "./parts";
 
 const side = 0.36;
@@ -34,6 +35,11 @@ function atelier(parent: T.Group, material: T.Material) {
       rgb[i + 2] = Math.round(c.b * 255);
     }
     geometry.setAttribute("color", new T.BufferAttribute(rgb, 3, true));
+    geometry.setAttribute(
+      "polish",
+      new T.BufferAttribute(new Uint8Array(n).fill(gilding(color)), 1, true),
+    );
+    geometry.deleteAttribute("uv");
     geometry.scale(0.01, 0.01, 0.01);
     return part(parent, geometry, material, x * 0.01, y * 0.01, z * 0.01);
   }
@@ -116,20 +122,23 @@ function atelier(parent: T.Group, material: T.Material) {
       0,
       0,
     );
-  return { block, cone, oval, gem, wand, hoop, turned };
+  return { block, cone, oval, gem, wand, hoop, turned, shape };
 }
 type Point2 = [number, number];
 
 function miniature(code: string, enamel: T.Material) {
   const model = new T.Group();
-  const { block, cone, oval, gem, wand, hoop, turned } = atelier(model, enamel);
+  const { block, cone, oval, gem, wand, hoop, turned, shape } = atelier(
+    model,
+    enamel,
+  );
   const kind = code.toLowerCase();
   const light = code !== kind;
-  const body = light ? 0xfff0cb : 0x203751;
-  const relief = light ? 0xc79354 : 0x415375;
-  const trim = light ? 0xffcb56 : 0xcd804f;
-  const stone = light ? 0xed6726 : 0x46ebdd;
-  const ink = 0x131626;
+  const body = light ? 0xf4e5c6 : 0x253956;
+  const relief = light ? 0x9a4934 : 0x13213b;
+  const trim = light ? 0xe9b654 : 0xcf955b;
+  const stone = light ? 0xdc3816 : 0x4febda;
+  const ink = 0x0e1420;
   const pupil = kind === "p";
   const foot = pupil ? 10.8 : 13.6;
   turned(ink, [
@@ -173,7 +182,20 @@ function miniature(code: string, enamel: T.Material) {
     cone(trim, 0, 26.5, 0, 10.2, 12.2, 2.2, 8);
     cone(body, 0, 28.6, 0, 12.2, 12.2, 2.4, 8);
     cone(ink, 0, 29.9, 0, 8, 8, 0.5, 8);
-    gem(stone, 0, 31, 0, 4, 5);
+    // Stepped battlements and a portcullis beneath a kite escutcheon.
+    cone(trim, 0, 9.08, 0, 11.55, 11.45, 0.84, 8);
+    for (const s of [-1, 1]) {
+      block(ink, 0, 13, s * 10.21, 6.9, 10, 1.17);
+      for (const x of [-2, 0, 2])
+        block(trim, x, 12.64, s * 10.91, 0.43, 8.59, 0.5);
+      for (const y of [11, 15])
+        block(relief, 0, y, s * 11.14, 6.48, 0.47, 0.42);
+      gem(trim, 0, 21.7, s * 10.03, 6.45, 7.05, 2.25);
+      gem(ink, 0, 21.7, s * 10.61, 5.38, 5.98, 2.08);
+      gem(stone, 0, 21.7, s * 11.4, 2.35, 4.17, 1.83);
+    }
+    gem(trim, 0, 31, 0, 6, 3);
+    gem(stone, 0, 32, 0, 4, 4);
   } else if (kind === "n") {
     // Arched neck, cheek plates, reins, swept crest and flared muzzle.
     oval(body, 0, 17, -1, 7.1, 12, 8.2).rotation.x = -0.28;
@@ -199,68 +221,125 @@ function miniature(code: string, enamel: T.Material) {
       wand(trim, [s * 5.7, 33, 1], [s * 5.5, 23, 4], 0.75);
       wand(trim, [s * 5.5, 23, 4], [s * 4.6, 24, 12], 0.7);
       wand(trim, [s * 4.6, 24, 12], [s * 4.4, 28.5, 12], 0.75);
-      wand(relief, [s * 5.5, 23, 4], [s * 7, 10, 4], 0.65);
+      wand(relief, [s * 5.5, 23, 4], [s * 6.8, 11, 2.3], 0.65);
       gem(stone, s * 5.6, 23, 4, 1.8, 2.4);
       oval(ink, s * 2.1, 25, 16.5, 1, 1, 0.55);
     }
     wand(trim, [-4.4, 28.5, 12], [4.4, 28.5, 12], 0.8);
+    gem(trim, 0, 34.31, 5.94, 4.88, 1.41, 5.83).rotation.x = 0.52;
+    gem(stone, 0, 35.06, 6.73, 2.23, 1.16, 3.13).rotation.x = 0.52;
+    for (const s of [-1, 1]) {
+      wand(trim, [s * 4.4, 28.5, 12], [s * 6.44, 32.36, 3.6], 0.59, 0.86);
+      wand(relief, [s * 4.69, 23.3, 12.4], [s * 8.36, 14.6, 1.47], 0.52);
+      wand(trim, [s * 7.73, 14.8, 2.4], [s * 5.86, 8.1, -5.74], 0.41);
+    }
     for (const s of [-1, 1]) {
       gem(trim, s * 7.4, 15, 0, 1.9, 7, 5.5);
       gem(body, s * 7.98, 15, 0, 1.7, 5.8, 4.2);
       gem(stone, s * 8.88, 15, 0, 1.2, 3, 2);
+      wand(trim, [0, 10, 1.9], [s * 7.4, 12, 1.87], 0.71);
     }
   } else {
     const shoulders = pupil ? 15 : kind === "b" ? 23 : 26;
     const face = shoulders + 5;
     const waist = shoulders * 0.72;
-    turned(body, [
-      [0, 6],
-      [foot - 2, 6],
-      [foot - 2.5, 8],
-      [5, waist],
-      [7.4, shoulders],
-      [0, shoulders + 2],
-    ]);
-    if (!pupil) {
-      const folds = kind === "q" ? 12 : 7;
-      for (let i = 0; i < folds; i++) {
-        const t = (i * tau) / folds;
-        wand(
-          i % 2 ? relief : trim,
-          [10.9 * Math.sin(t), 7, 10.9 * Math.cos(t)],
-          [4.7 * Math.sin(t), waist, 4.7 * Math.cos(t)],
-          0.84,
-          0.29,
-        );
+    // A scalloped mantle falls over the shoulders. Alternate the raised
+    // ribs and the recesses all the way round to the player's side.
+    const facets = pupil ? 16 : 24;
+    const cloth: number[] = [],
+      folds: number[] = [];
+    for (const [y, radius, pleat] of [
+      [6.15, foot - 2.2, 1.1],
+      [8.6, foot - 2.6, 0.9],
+      [waist, 5.2, 0.32],
+      [shoulders - 2, 6.6, 0.24],
+      [shoulders, 7, 0.1],
+    ]) {
+      for (let i = 0; i < facets; i++) {
+        const a = (tau * i) / facets;
+        const r = radius + (i % 2 ? 0.1 : pleat);
+        const p = cloth.length / 3;
+        cloth.push(r * Math.sin(a), y, r * Math.cos(a));
+        if (p >= facets) {
+          const next = i === facets - 1 ? p - i : p + 1;
+          folds.push(p - facets, next - facets, p, next - facets, next, p);
+        }
       }
-      cone(trim, 0, waist, 0, 5.8, 5.6, 1.6);
-      gem(stone, 0, waist, 5.6, 1.55, 2);
-      oval(relief, 0, shoulders - 5, -4, 7.2, 9, 3.6).rotation.x = 0.15;
     }
-    cone(trim, 0, shoulders, 0, 8, 7, 2.3);
-    oval(body, 0, face, 0, 5.55, 6.2, 5.2);
+    const robe = new T.BufferGeometry();
+    robe.setAttribute("position", new T.Float32BufferAttribute(cloth, 3));
+    robe.setIndex(folds);
+    robe.computeVertexNormals();
+    shape(robe, body, 0, 0, 0);
+    cone(trim, 0, waist, 0, 5.87, 5.95, pupil ? 0.93 : 1.57, 10);
+    cone(relief, 0, shoulders - 1.11, 0, 8.4, 7.51, 2.1, 12);
+    cone(trim, 0, shoulders, 0, 7.62, 7.1, 0.63, 12);
+    // Blackened visors and narrow inlaid brows carry the colour of each side.
+    cone(ink, 0, face - 0.88, 0, 4.25, 5.41, 7.5, 10);
+    cone(body, 0, face + 0.99, 0, 5.81, 4.63, 4.2, 10);
+    cone(trim, 0, face - 0.95, 0, 5.95, 5.82, 0.64, 10);
     for (const s of [-1, 1]) {
-      oval(ink, s * 2.2, face + 0.45, 4.6, 0.72, 1.1, 0.62);
+      const cheek = gem(body, s * 4.51, face - 2, 0.79, 1.95, 4.89, 3.73);
+      cheek.rotation.z = -s * 0.18;
+      block(stone, s * 2.12, face - 2.01, 4.84, 2.72, 0.48, 0.55).rotation.y =
+        s * 0.32;
       wand(
         body,
         [s * 6, shoulders, 0],
-        [s * (pupil ? 6.6 : 8), shoulders - 3, 5],
-        2.1,
-        2.55,
+        [s * (pupil ? 6.1 : 8), shoulders - 3, 5],
+        2.38,
+        2.14,
       );
+      gem(trim, s * (pupil ? 6.1 : 8), shoulders - 3, 5.44, 1.91, 2.08, 2.18);
+      if (!pupil) {
+        gem(body, s * 7.1, shoulders - 0.24, 0.68, 3.5, 2.9, 4.72);
+        wand(trim, [s * 0.55, waist, 5.93], [s * 5.3, 8.6, 10.85], 0.43, 0.65);
+        wand(trim, [s * 5.3, 8.6, 10.85], [s * 5.67, 6.12, 11.03], 0.66, 0.78);
+      }
+    }
+    gem(trim, 0, face - 1.4, 5.35, 0.78, 3, 0.97);
+    if (!pupil) {
+      gem(stone, 0, waist, 6, 1.49, 2.06);
+      if (kind !== "q") {
+        // A tapered guard on the free arm, with a double inlaid star.
+        const y = shoulders - 5;
+        gem(trim, -8.68, y, 7.38, 5.19, 8.09, 2.39);
+        gem(relief, -8.68, y, 7.99, 4.54, 7.1, 2.24);
+        gem(trim, -8.68, y, 9.79, 1.25, 5.12, 1.41);
+        gem(trim, -8.68, y, 9.79, 3.49, 1.29, 1.39);
+        gem(stone, -8.68, y, 10.68, 1.41, 1.78, 0.98);
+      }
+      // The rear tabard and its inset lozenge read from the home rank.
+      const fall = gem(
+        relief,
+        0,
+        (shoulders + 8) / 2,
+        -8.04,
+        6,
+        (shoulders - 6) / 2,
+        2.48,
+      );
+      fall.rotation.x = 0.22;
+      gem(trim, 0, waist, -10.15, 2.76, 5.14, 1.09).rotation.x = 0.22;
+      gem(stone, 0, waist, -10.67, 1.39, 2.96, 0.87).rotation.x = 0.22;
     }
     if (pupil) {
-      // Apprentice with an open grimoire and a tasselled square cap.
-      cone(relief, 0, 23.5, 0, 5.95, 5.2, 3.1);
-      cone(trim, 0, 22, 0, 6.1, 6.1, 0.8);
-      block(trim, 0, 20, 5.2, 0.9, 4, 1.1);
-      block(body, 0, 25.5, 0, 11.6, 1.5, 11.6).rotation.y = Math.PI / 4;
-      wand(trim, [0, 26.5, 0], [8, 26.5, 0], 0.48);
-      wand(stone, [8, 26.5, 0], [8, 21, 0], 0.4, 0.9);
+      // The apprentices carry bound folios.
+      cone(relief, 0, 23.09, 0, 5.84, 4.59, 2.7, 8);
+      cone(trim, 0, 24.62, 0, 6.22, 6.22, 0.78, 8);
+      block(body, 0, 25.54, 0, 11.6, 1.25, 11.6).rotation.y = Math.PI / 4;
+      gem(trim, 0, 26.14, 0, 5.4, 0.91, 5.4);
+      gem(stone, 0, 26.96, 0, 1.42, 0.62, 1.42);
+      wand(trim, [0, 26.89, 0], [7.9, 26.14, 0], 0.36);
+      wand(stone, [7.9, 26.14, 0], [7.9, 21, 0], 0.32, 0.82);
       for (const s of [-1, 1]) {
-        block(ink, s * 3.25, 12.5, 7.1, 6.9, 6.4, 1).rotation.y = s * 0.26;
-        block(trim, s * 3.25, 12.6, 7.7, 5.8, 5.6, 0.7).rotation.y = s * 0.26;
+        block(relief, s * 3.25, 12.5, 7.1, 6.9, 6.65, 1).rotation.y = s * 0.26;
+        block(trim, s * 3.25, 12.6, 7.7, 6.02, 5.91, 0.67).rotation.y =
+          s * 0.26;
+        block(ink, s * 3.25, 12.6, 8.08, 5.11, 5, 0.45).rotation.y = s * 0.26;
+        gem(stone, s * 3.25, 12.6, 8.42, 1.19, 1.88, 0.58);
       }
+      block(trim, 0, 12.5, 8.24, 0.89, 6.7, 1.24);
     } else if (kind === "k") {
       // A bent star hat, forked beard and cross-tipped royal staff.
       cone(body, 0, 35, 0, 11.7, 8.4, 2.6, 18);
@@ -269,10 +348,18 @@ function miniature(code: string, enamel: T.Material) {
       wand(body, [-0.3, 45, -1], [4.7, 51, -2], 3.55, 0.1);
       cone(trim, 0, 38, -0.3, 6.75, 6.1, 1.9);
       gem(stone, 0, 38, 6.3, 2.1, 3);
-      for (const s of [-1, 1])
-        wand(body, [s * 2.3, 29, 4], [s, 18, 8], 3.25, 0.1);
-      wand(trim, [10, 6, 5], [10, 46, 5], 0.78);
+      for (const s of [-1, 1]) {
+        wand(body, [s * 2.3, 27, 5], [s * 1.61, 18.9, 9.1], 2.56, 0.14);
+        wand(trim, [s * 2.65, 26.96, 6.62], [s * 1.61, 19.4, 9.06], 0.54, 0.13);
+      }
+      cone(relief, 0, 44.07, -0.95, 3.96, 3.7, 1.05, 9);
+      cone(trim, 0, 44.8, -0.95, 3.71, 3.69, 0.43, 9);
+      gem(trim, 12.4, 6.4, 5, 1.05, 1.44);
+      wand(trim, [12.4, 6, 5], [10, 26, 5], 0.78);
+      wand(trim, [10, 26, 5], [10, 46, 5], 0.78);
       wand(trim, [6.5, 42.8, 5], [13.5, 42.8, 5], 0.81);
+      wand(body, [8, 23, 5], [10, 26, 5], 1.92, 1.42);
+      cone(trim, 10, 26.9, 5, 1.62, 1.62, 1.1);
       gem(stone, 10, 37.5, 5, 2.8, 3.3);
       gem(trim, 10, 46.7, 5, 1.7, 2.2);
     } else if (kind === "q") {
@@ -293,12 +380,21 @@ function miniature(code: string, enamel: T.Material) {
     } else {
       // A gold split down the mitre and an open crozier.
       gem(body, 0, 36, 0, 7.2, 10, 5);
+      for (const s of [-1, 1]) {
+        gem(relief, 0, 36, s * 4.34, 4.31, 5.41, 1.29);
+        gem(trim, 0, 36, s * 4.8, 2.57, 4.52, 1.14);
+        gem(stone, 0, 36, s * 5.26, 1.29, 2.82, 1.14);
+      }
       cone(trim, 0, 32, 0, 6, 6, 1.6);
-      wand(trim, [-2, 34, 3.7], [1, 38, 3.9], 0.77);
-      wand(trim, [1, 38, 3.9], [3.1, 42, 1.3], 0.72);
+      for (const s of [-1, 1])
+        wand(trim, [s * 5.79, 37.82, 0], [0, 46, 0], 0.54, 0.26);
       gem(stone, 0, 32, 5.7, 1.4, 2);
-      wand(trim, [10, 6, 4], [10, 36, 4], 0.78);
+      gem(trim, 12.4, 6.4, 4, 1.05, 1.44);
+      wand(trim, [12.4, 6, 4], [10, 22, 4], 0.78);
+      wand(trim, [10, 22, 4], [10, 36, 4], 0.78);
       hoop(trim, 10, 36, 4, 3.4, 0.75);
+      wand(body, [8, 20, 5], [10, 22, 4], 1.92, 1.62);
+      cone(trim, 10, 23, 4, 1.81, 1.62, 1.1);
       gem(stone, 10, 36, 4, 1.5, 2.2);
     }
   }
@@ -496,13 +592,10 @@ function indicators() {
 
 export function wizardChess() {
   const root = new T.Group();
-  const enamel = new T.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.53,
-    metalness: 0.19,
-  });
+  const enamel = carvedStone();
+  const shade = boardShade();
   const { dot, outline, highlight } = indicators();
-  root.add(lectern(enamel), dot, outline);
+  root.add(lectern(shade.material), dot, outline);
   const pieces: T.Group[] = [];
   const cells = new Map<string, T.Group>();
   const models = new Map<string, T.BufferGeometry>();
@@ -594,6 +687,7 @@ export function wizardChess() {
       }
     });
     while (pieces.length > index) root.remove(pieces.pop()!);
+    shade.update(pieces);
     if (silhouettes.visible) rebuildSilhouettes();
     // Keep all live geometries reachable by disposeScene(root).
     for (const [symbol, geo] of models)
@@ -633,7 +727,8 @@ export function wizardChess() {
           T.MathUtils.smoothstep(t, 0.12, 0.84),
         );
     }
+    shade.update(pieces);
   }
   setPosition(opening);
-  return { root, pieces, setPosition, move, highlight, detail };
+  return { root, pieces, setPosition, move, highlight, detail, shade };
 }

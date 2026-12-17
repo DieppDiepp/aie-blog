@@ -180,6 +180,7 @@ export function playChess(
   resume();
   return {
     pick,
+    canInspect: () => !closed && !moving && !thinking && !promotion,
     targets: () => moves.map((m) => m.to),
     tick(ms: number, reduce: boolean) {
       if (!moving) return false;
