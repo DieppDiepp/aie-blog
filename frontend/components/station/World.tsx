@@ -158,6 +158,7 @@ export default function World({
   const [indoor, setIndoor] = useState<Pavilion | null>(null);
   const [inRoom, setInRoom] = useState(false);
   const [atDoor, setAtDoor] = useState(false);
+  const [detailLabel, setDetailLabel] = useState("");
   const entryway = useRef({
     go: (_id: Pavilion) => {},
     leave: () => {},
@@ -610,6 +611,8 @@ export default function World({
     function undoRoom() {
       if (!room) return;
       room.dispose();
+      el.removeAttribute("data-detail");
+      setDetailLabel("");
       room = null;
       setIndoor(null);
       setInRoom(false);
@@ -635,6 +638,11 @@ export default function World({
       },
       leave() {
         if (!room || exhibit) return;
+        if (room.detail.active) {
+          room.detail.close();
+          wake();
+          return;
+        }
         input.suspend();
         room.path.exit();
         setInRoom(false);
@@ -644,6 +652,7 @@ export default function World({
       },
       use(i) {
         if (!room?.path.inside || exhibit || !canAct()) return;
+        if (room.detail.active) return entryway.current.leave();
         if (Boolean(i) !== door) return entryway.current.leave();
         const id = room.path.site.id;
         if (id !== "core") cross.current(id);
@@ -949,7 +958,10 @@ export default function World({
       }
       if (exhibit) return project(now, elapsed);
       if (room && city) {
-        const active = room.path.moving || city.daylight.moving;
+        const readingPanel = room.detail.active;
+        const active =
+          (readingPanel ? room.detail.moving : room.path.moving) ||
+          city.daylight.moving;
         const dt = cadence.tick(now, elapsed, dirty || active, reduce);
         if (dt < 0) {
           frame = requestAnimationFrame(draw);
@@ -959,6 +971,7 @@ export default function World({
         dirty = false;
         const view = room.render(now, Math.min(dt, 0.075), reduce);
         renderer.render(scene, view);
+        if (readingPanel && !room.detail.active) setDetailLabel("");
         if (room.path.finished) {
           undoRoom();
         } else if (room.path.inside) {
@@ -1358,7 +1371,7 @@ export default function World({
                 : "core",
             ),
           photo: () => !room && !lower && cameraKey.current(),
-          hasChoices: () => !lower && !!current,
+          hasChoices: () => !lower && (room ? !room.detail.active : !!current),
           visit: () => {
             if (room) return entryway.current.use(selectedAction.current);
             if (current) interact(current, selectedAction.current);
@@ -1368,7 +1381,7 @@ export default function World({
           dash: () => dash.current(),
           jump: () => jump.current(),
           cycle: () => {
-            if (!current) return;
+            if (room?.detail.active || (!room && !current)) return;
             sound.play("pick");
             selectedAction.current = 1 - selectedAction.current;
             setChoice(selectedAction.current);
@@ -1383,6 +1396,39 @@ export default function World({
               : restart
                 ? replay.current(true)
                 : toggle.current(),
+          furniture: (point, select) => {
+            if (
+              !room?.path.inside ||
+              !city ||
+              exhibit ||
+              room.detail.active ||
+              !canAct()
+            )
+              return false;
+            const hit = room.detail.pick(point);
+            if (!hit) return false;
+            if (!select) return true;
+            el.removeAttribute("data-detail");
+            if (hit === "instrument") {
+              const id = room.path.site.id;
+              if (id !== "core") cross.current(id);
+            } else {
+              input.suspend();
+              city.walker.stop();
+              room.detail.open(hit);
+              setDetailLabel(
+                {
+                  code: "Laptop",
+                  graph: "Sơ đồ mô hình",
+                  board: "Bảng ghi chú",
+                  notes: "Sổ tay",
+                }[hit.tile],
+              );
+              sound.play("slide");
+              wake();
+            }
+            return true;
+          },
           inspect: (ray, read) => {
             if (machine?.browsing && !paused) {
               const i = machine.pick(ray);
@@ -1498,6 +1544,19 @@ export default function World({
         !e.altKey &&
         !e.metaKey
       ) {
+        if (
+          room.detail.active &&
+          !e.isComposing &&
+          (e.key === "Escape" ||
+            e.code === "KeyF" ||
+            /^(Key[WASDCR]|Arrow(Left|Right|Up|Down)|Space|KeyQ)$/.test(e.code))
+        ) {
+          e.stopImmediatePropagation();
+          e.preventDefault();
+          if (!e.repeat && (e.key === "Escape" || e.code === "KeyF"))
+            entryway.current.leave();
+          return;
+        }
         if (e.key === "Escape" || !room.path.inside) {
           e.preventDefault();
           e.stopImmediatePropagation();
@@ -2093,6 +2152,7 @@ export default function World({
       data-depth={depth}
       data-inside={indoor ?? undefined}
       data-entered={indoor ? inRoom : undefined}
+      data-detail={detailLabel || undefined}
     >
       {pavilion === "desk" && (
         <>
@@ -2192,9 +2252,12 @@ export default function World({
         tabIndex={-1}
         aria-hidden={pavilion ? true : undefined}
         aria-label={
-          walking && depth === "deck"
-            ? "Điều khiển nhân vật trong quảng trường"
-            : "Tay máy mở bài viết đã chọn"
+          indoor
+            ? detailLabel ||
+              rooms[indoor].name + " · Chạm vào vật thể để xem gần"
+            : walking && depth === "deck"
+              ? "Điều khiển nhân vật trong quảng trường"
+              : "Tay máy mở bài viết đã chọn"
         }
       />
       {(!walking || depth === "book") && (
@@ -2338,7 +2401,17 @@ export default function World({
       {walking && near && !indoor && depth === "deck" && (
         <Proximity target={near} choice={choice} activate={interact} />
       )}
-      {indoor && !pavilion && (
+      {indoor && !pavilion && detailLabel && (
+        <button
+          className="room-detail-close"
+          onClick={() => entryway.current.leave()}
+          aria-keyshortcuts="F Escape"
+        >
+          <span>{detailLabel}</span>
+          <b>← Về phòng</b> <kbd>F</kbd>
+        </button>
+      )}
+      {indoor && !pavilion && !detailLabel && (
         <>
           <button
             className="room-back"

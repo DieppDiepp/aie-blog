@@ -1,4 +1,5 @@
 import * as T from "three";
+import type { Panel } from "./room-detail";
 import { part } from "./parts";
 import { tiles } from "./room-art-sheets";
 
@@ -18,6 +19,7 @@ function stock() {
   };
 }
 export function furnishing(atlas: T.Texture) {
+  const panels: Panel[] = [];
   const pieces = {
     paint: stock(),
     metal: stock(),
@@ -140,7 +142,15 @@ export function furnishing(atlas: T.Texture) {
     ry = 0,
     rz = 0,
   ) {
+    const face = pieces.print.index.length / 3;
     cast(plane, "print", 0, x, y, z, w, h, 1, rx, ry, rz, tile);
+    if (
+      tile === "code" ||
+      tile === "board" ||
+      tile === "graph" ||
+      tile === "notes"
+    )
+      panels.push({ face, tile, transform: transform.clone() });
   }
   function floor(r: number) {
     cast(disc, "print", 0, 0, 0, 0, r, r, 1, -Math.PI / 2, 0, 0, "floor");
@@ -230,7 +240,9 @@ export function furnishing(atlas: T.Texture) {
       if (data.uv.length)
         g.setAttribute("uv", new T.Float32BufferAttribute(data.uv, 2));
       g.setIndex(data.index);
-      part(result, g, materials[finish], 0, 0, 0).name = finish;
+      const mesh = part(result, g, materials[finish], 0, 0, 0);
+      mesh.name = finish;
+      if (finish === "print") mesh.userData.panels = panels;
     }
     return result;
   }

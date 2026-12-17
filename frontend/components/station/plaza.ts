@@ -9,6 +9,8 @@ import { elder } from "./elder";
 import { elderRadius } from "./deck-bounds";
 import { promenadeEdge, observatoryTrim } from "./balcony";
 import { roomShells } from "./room-shell";
+import { roomSheet } from "./room-art-sheets";
+import { roomDetail } from "./room-detail";
 import { roomInterior } from "./room-interior";
 import { indoorWalk } from "./room-walk";
 import { archiveWell } from "./archive-well";
@@ -452,13 +454,21 @@ export function plaza(
     interior.position.set(site.x, 0.42, site.z);
     interior.rotation.y = entranceYaw(site);
     scene.add(interior);
+    const detail = roomDetail(interior, id, path.view, (tile) =>
+      roomSheet(id, tile),
+    );
     const lamp = new T.PointLight(0xffdea6, 3.6, 5.5, 1.65);
     lamp.position.set(0, 2.44, 0.1);
     interior.add(lamp);
     directions.visible = false;
     return {
       path,
+      detail,
       render(now: number, dt: number, reduce: boolean) {
+        if (detail.active) {
+          daylight.advance(dt, reduce);
+          return detail.render(dt, camera.aspect, reduce);
+        }
         const view = path.tick(dt, reduce);
         gates.update(id, dt, reduce);
         subject.visible = path.visible;

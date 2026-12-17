@@ -15,10 +15,17 @@ export const tiles = {
   rack: [264, 828, 512, 184],
 } as const;
 
-export function roomSheet(id: Interior) {
+export function roomSheet(id: Interior, detail?: keyof typeof tiles) {
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 1024;
+  const [left, top, width, height] = detail
+    ? tiles[detail]
+    : [0, 0, 1024, 1024];
+  const scale = 1024 / width;
+  canvas.width = 1024;
+  canvas.height = height * scale;
   const c = canvas.getContext("2d")!;
+  c.scale(scale, scale);
+  c.translate(-left, -top);
   let seed = 391;
   const rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -26,6 +33,7 @@ export function roomSheet(id: Interior) {
     sky = id === "sky",
     desk = id === "desk";
   function print(tile: keyof typeof tiles, tint: string, paint: () => void) {
+    if (detail && tile !== detail) return;
     const [x, y, w, h] = tiles[tile];
     c.save();
     c.translate(x, y);
@@ -206,7 +214,7 @@ export function roomSheet(id: Interior) {
     c.font = "bold 9px monospace";
     const lines = [
       "import torch",
-      "from torch import nn",
+      "torch.manual_seed(42)",
       "",
       "def attention(q, k, v):",
       "    d = q.size(-1)",
@@ -214,16 +222,17 @@ export function roomSheet(id: Interior) {
       "    p = w.softmax(-1)",
       "    return p @ v",
       "",
+      "q, k, v = torch.randn(3, 4, 8)",
       "y = attention(q, k, v)",
-      "print(y.shape)",
+      "print(y.shape)  # [4, 8]",
     ];
     lines.forEach((line, i) => {
       c.fillStyle = ["#fcbd89", "#ac9fe2", "#7ecccc", "#f4e5b1"][i % 4];
-      c.fillText(line, 58, 27 + i * 11);
+      c.fillText(line, 58, 27 + i * 10.5);
       c.fillStyle = "#90c5d0";
-      c.fillRect(9, 23 + i * 11, 2, 3);
+      c.fillRect(9, 23 + i * 10.5, 2, 3);
       c.fillStyle = "#728490";
-      c.fillRect(14, 23 + i * 11, 8 + rand() * 20, 2);
+      c.fillRect(14, 23 + i * 10.5, 8 + ((i * 7) % 20), 2);
     });
   });
   print("name", "#dbae70", () => {
@@ -243,11 +252,26 @@ export function roomSheet(id: Interior) {
     for (let j = 0; j < 29; j++) path([j * 9, 0, j * 9, 184], "#7996aa56");
     path([128, 0, 128, 184], "#be9b77", 3);
     graph(16, 14, 0.49);
-    for (let i = 0; i < 11; i++) {
-      const y = 13 + i * 13;
-      path([147, y, 162 + rand() * 73, y], dark, 2);
-      if (i > 5) path([14, y, 39 + rand() * 72, y], dark, 2);
-    }
+    c.fillStyle = dark;
+    c.font = "bold 9px monospace";
+    c.fillText(desk ? "Q · K · V" : "INDEX", 16, 88);
+    c.fillText(desk ? "ATTENTION" : "AIE / 01", 141, 24);
+    c.font = "8px monospace";
+    const leftPage = desk
+      ? ["Q   truy vấn", "K   khóa", "V   giá trị"]
+      : ["01   Hạ tầng", "02   Dữ liệu", "03   Mô hình"];
+    const rightPage = desk
+      ? ["01   Q × Kᵀ", "02   chia cho √d", "03   softmax", "04   nhân với V"]
+      : [
+          "DNS / TLS",
+          "Cloudflare Tunnel",
+          "Docker",
+          "GitHub Actions",
+          "MinIO / R2",
+        ];
+    leftPage.forEach((line, i) => c.fillText(line, 16, 107 + i * 18));
+    rightPage.forEach((line, i) => c.fillText(line, 141, 43 + i * 18));
+    path([141, 29, 223, 29], "#be6737", 1);
   });
   print("rack", "#151d21", () => {
     for (let j = 0; j < 4; j++) {
@@ -266,6 +290,9 @@ export function roomSheet(id: Interior) {
     }
   });
   const texture = new T.CanvasTexture(canvas);
+  // Remap the existing atlas UVs to this single higher-resolution insert.
+  texture.repeat.set(1024 / width, 1024 / height);
+  texture.offset.set(-left / width, (top + height - 1024) / height);
   texture.colorSpace = T.SRGBColorSpace;
   texture.anisotropy = 4;
   return texture;

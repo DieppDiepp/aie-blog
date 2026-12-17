@@ -32,6 +32,7 @@ export function bindInput(
     playback: (replay: boolean) => void;
     rotate: (dx: number, dy: number) => void;
     inspect: (ray: T.Raycaster, read: boolean) => boolean;
+    furniture?: (point: T.Vector2, select: boolean) => boolean;
     reset: () => void;
     cancel: () => void;
     steer: (point: Waypoint) => void;
@@ -224,6 +225,19 @@ export function bindInput(
   }
   function mouse(e: MouseEvent) {
     if (
+      city &&
+      e.button === 0 &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.defaultPrevented &&
+      el.parentElement?.dataset?.inside &&
+      (!look?.captured || look.pointing) &&
+      actions.furniture?.(pointAt(e.clientX, e.clientY), true)
+    ) {
+      e.preventDefault();
+      return;
+    }
+    if (
       !city ||
       look?.pointing ||
       e.altKey ||
@@ -247,19 +261,28 @@ export function bindInput(
     if (!e.altKey && !look?.pointing) e.preventDefault();
   }
   const pointerPoint = new T.Vector2();
-  function aim(px: number, py: number) {
+  function pointAt(px: number, py: number) {
     const box = el.getBoundingClientRect();
     pointerPoint.set(
       ((px - box.x) / box.width) * 2 - 1,
       1 - ((py - box.y) / box.height) * 2,
     );
-    ray.setFromCamera(pointerPoint, camera);
+    return pointerPoint;
+  }
+  function aim(px: number, py: number) {
+    ray.setFromCamera(pointAt(px, py), camera);
     return ray;
   }
   const gesture = new OrbitGesture(
     (dx, dy) => (city ? city.rotate(dx, dy) : actions.rotate(dx, dy)),
     actions.zoom,
     (px, py) => {
+      if (
+        city &&
+        el.parentElement?.dataset?.inside &&
+        actions.furniture?.(pointAt(px, py), true)
+      )
+        return;
       aim(px, py);
       if (!city) {
         actions.inspect(ray, true);
@@ -351,7 +374,24 @@ export function bindInput(
     )
       gesture.suppressTap();
   }
+  let hoverTime = -Infinity;
   function drag(e: PointerEvent) {
+    if (
+      city &&
+      e.pointerType === "mouse" &&
+      !e.buttons &&
+      el.parentElement?.dataset?.inside
+    ) {
+      // Limit mesh picking on high-polling mice. Activation always samples afresh.
+      if (e.timeStamp - hoverTime < 32) return;
+      hoverTime = e.timeStamp;
+      if (!look?.captured || look.pointing)
+        el.toggleAttribute(
+          "data-detail",
+          !!actions.furniture?.(pointAt(e.clientX, e.clientY), false),
+        );
+      return;
+    }
     if (!city && e.pointerType === "mouse" && !e.buttons) {
       el.toggleAttribute(
         "data-card",
