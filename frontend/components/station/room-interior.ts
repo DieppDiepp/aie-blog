@@ -425,7 +425,7 @@ export function roomInterior(id: Interior, atlas: T.Texture = roomSheet(id)) {
       box(walnut, 0, 0.018, 0, 0.377, 0.032, 0.281);
       box(ivory, 0, 0.04, 0, 0.363, 0.026, 0.27);
       panel("notes", 0, 0.054, 0, 0.357, 0.262, -half);
-      drum(ink, 0.128, 0.063, 0, 0.008, 0.211, half, 0.12);
+      drum(ink, 0.155, 0.063, 0, 0.008, 0.211, half, 0.12);
     });
     drum(ink, -0.795, 0.946, -1.479, 0.082, 0.181);
     drum(brass, -0.795, 1.04, -1.479, 0.081, 0.01);

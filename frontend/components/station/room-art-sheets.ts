@@ -1,3 +1,4 @@
+import { paintAttention, surfaces, type Surface } from "./attention-desk";
 import * as T from "three";
 import type { Room } from "./zones";
 export type Interior = Exclude<Room, "home" | "core">;
@@ -15,7 +16,24 @@ export const tiles = {
   rack: [264, 828, 512, 184],
 } as const;
 
-export function roomSheet(id: Interior, detail?: keyof typeof tiles) {
+// Update the same canvases and GPU textures on a word change. The atlas
+// and the close-up must agree when the lens pulls back from the screen.
+export function writeStudy(texture: T.Texture, row: number, detail?: Surface) {
+  const c = (texture.image as HTMLCanvasElement)?.getContext?.("2d");
+  if (!c) return;
+  for (const tile of surfaces) {
+    if (detail && tile !== detail) continue;
+    c.save();
+    if (detail) {
+      const width = tiles[tile][2];
+      c.setTransform(1024 / width, 0, 0, 1024 / width, 0, 0);
+    } else c.setTransform(1, 0, 0, 1, tiles[tile][0], tiles[tile][1]);
+    paintAttention(c, tile, row);
+    c.restore();
+  }
+  texture.needsUpdate = true;
+}
+export function roomSheet(id: Interior, detail?: Surface, row = 0) {
   const canvas = document.createElement("canvas");
   const [left, top, width, height] = detail
     ? tiles[detail]
@@ -156,85 +174,44 @@ export function roomSheet(id: Interior, detail?: keyof typeof tiles) {
       }
     c.restore();
   }
-  print("board", lab || sky ? "#132636" : "#f3dec0", () => {
-    c.fillStyle = ink;
-    c.font = "bold 18px monospace";
-    c.fillText(
-      {
-        desk: "01    ATTENTION",
-        lab: "02    PHYSICS QA",
-        sky: "03    ORBITS",
-        plaza: "04    FIELD NOTES",
-      }[id],
-      25,
-      38,
-    );
-    for (let j = 0; j < 3; j++)
-      path([440 + j * 14, 38, 451 + j * 14, 19], "#e66c21", 7);
-    path([22, 52, 490, 52], ink);
-    graph(24, 68, 1.06);
-    path([280, 69, 280, 193, 475, 193], ink, 2);
-    const curve: number[] = [];
-    for (let j = 0; j <= 38; j++) {
-      const t = j / 38;
-      const x = 280 + 190 * t,
-        y =
-          193 - 104 * (lab ? 4 * t * (1 - t) : Math.exp(-20 * (t - 0.5) ** 2));
-      curve.push(x, y);
-      if (j % 4 === 0) dot(x, y, 3, ink);
-    }
-    path(curve, lab ? "#ffc773" : "#cd622c", 3);
-    c.fillStyle = ink;
-    c.font = "19px monospace";
-    c.fillText(
-      lab
-        ? "y = v₀ sin(θ)t − ½gt²"
-        : sky
-          ? "T² = 4π²a³ / GM"
-          : desk
-            ? "A = softmax(QKᵀ / √d) V"
-            : "f(x) = e⁻ˣ²",
-      27,
-      238,
-    );
-    spill(246, 0, 260, 100, "#ffbf7044");
-  });
-  print("graph", "#1c2231", () => {
-    c.fillStyle = "#e9d0ad";
-    c.font = "bold 11px monospace";
-    c.fillText("MODEL GRAPH", 14, 19);
-    graph(20, 24, 1);
-  });
-  print("code", "#16222e", () => {
-    c.fillStyle = "#415064";
-    c.fillRect(0, 0, 256, 14);
-    c.fillStyle = "#263142";
-    c.fillRect(0, 14, 49, 138);
-    for (const x of [9, 18, 27]) dot(x, 7, 2.5, x === 9 ? orange : "#d9dbb4");
-    c.font = "bold 9px monospace";
-    const lines = [
-      "import torch",
-      "torch.manual_seed(42)",
-      "",
-      "def attention(q, k, v):",
-      "    d = q.size(-1)",
-      "    w = q @ k.T / d**0.5",
-      "    p = w.softmax(-1)",
-      "    return p @ v",
-      "",
-      "q, k, v = torch.randn(3, 4, 8)",
-      "y = attention(q, k, v)",
-      "print(y.shape)  # [4, 8]",
-    ];
-    lines.forEach((line, i) => {
-      c.fillStyle = ["#fcbd89", "#ac9fe2", "#7ecccc", "#f4e5b1"][i % 4];
-      c.fillText(line, 58, 27 + i * 10.5);
-      c.fillStyle = "#90c5d0";
-      c.fillRect(9, 23 + i * 10.5, 2, 3);
-      c.fillStyle = "#728490";
-      c.fillRect(14, 23 + i * 10.5, 8 + ((i * 7) % 20), 2);
+  if (!desk)
+    print("board", lab || sky ? "#132636" : "#f3dec0", () => {
+      c.fillStyle = ink;
+      c.font = "bold 18px monospace";
+      c.fillText(
+        {
+          lab: "02    PHYSICS QA",
+          sky: "03    ORBITS",
+          plaza: "04    FIELD NOTES",
+        }[id],
+        25,
+        38,
+      );
+      for (let j = 0; j < 3; j++)
+        path([440 + j * 14, 38, 451 + j * 14, 19], "#e66c21", 7);
+      path([22, 52, 490, 52], ink);
+      graph(24, 68, 1.06);
+      path([280, 69, 280, 193, 475, 193], ink, 2);
+      const curve: number[] = [];
+      for (let j = 0; j <= 38; j++) {
+        const t = j / 38;
+        const x = 280 + 190 * t,
+          y =
+            193 -
+            104 * (lab ? 4 * t * (1 - t) : Math.exp(-20 * (t - 0.5) ** 2));
+        curve.push(x, y);
+        if (j % 4 === 0) dot(x, y, 3, ink);
+      }
+      path(curve, lab ? "#ffc773" : "#cd622c", 3);
+      c.fillStyle = ink;
+      c.font = "19px monospace";
+      c.fillText(
+        lab ? "y = v₀ sin(θ)t − ½gt²" : sky ? "T² = 4π²a³ / GM" : "f(x) = e⁻ˣ²",
+        27,
+        238,
+      );
+      spill(246, 0, 260, 100, "#ffbf7044");
     });
-  });
   print("name", "#dbae70", () => {
     c.strokeStyle = "#7f5437";
     c.strokeRect(9, 8, 232, 44);
@@ -247,32 +224,29 @@ export function roomSheet(id: Interior, detail?: keyof typeof tiles) {
       40,
     );
   });
-  print("notes", "#fff2d8", () => {
-    for (let j = 0; j < 24; j++) path([0, j * 9, 256, j * 9], "#7996aa56");
-    for (let j = 0; j < 29; j++) path([j * 9, 0, j * 9, 184], "#7996aa56");
-    path([128, 0, 128, 184], "#be9b77", 3);
-    graph(16, 14, 0.49);
-    c.fillStyle = dark;
-    c.font = "bold 9px monospace";
-    c.fillText(desk ? "Q · K · V" : "INDEX", 16, 88);
-    c.fillText(desk ? "ATTENTION" : "AIE / 01", 141, 24);
-    c.font = "8px monospace";
-    const leftPage = desk
-      ? ["Q   truy vấn", "K   khóa", "V   giá trị"]
-      : ["01   Hạ tầng", "02   Dữ liệu", "03   Mô hình"];
-    const rightPage = desk
-      ? ["01   Q × Kᵀ", "02   chia cho √d", "03   softmax", "04   nhân với V"]
-      : [
-          "DNS / TLS",
-          "Cloudflare Tunnel",
-          "Docker",
-          "GitHub Actions",
-          "MinIO / R2",
-        ];
-    leftPage.forEach((line, i) => c.fillText(line, 16, 107 + i * 18));
-    rightPage.forEach((line, i) => c.fillText(line, 141, 43 + i * 18));
-    path([141, 29, 223, 29], "#be6737", 1);
-  });
+  if (!desk)
+    print("notes", "#fff2d8", () => {
+      for (let j = 0; j < 24; j++) path([0, j * 9, 256, j * 9], "#7996aa56");
+      for (let j = 0; j < 29; j++) path([j * 9, 0, j * 9, 184], "#7996aa56");
+      path([128, 0, 128, 184], "#be9b77", 3);
+      graph(16, 14, 0.49);
+      c.fillStyle = dark;
+      c.font = "bold 9px monospace";
+      c.fillText("INDEX", 16, 88);
+      c.fillText("AIE / 01", 141, 24);
+      c.font = "8px monospace";
+      const leftPage = ["01   Hạ tầng", "02   Dữ liệu", "03   Mô hình"];
+      const rightPage = [
+        "DNS / TLS",
+        "Cloudflare Tunnel",
+        "Docker",
+        "GitHub Actions",
+        "MinIO / R2",
+      ];
+      leftPage.forEach((line, i) => c.fillText(line, 16, 107 + i * 18));
+      rightPage.forEach((line, i) => c.fillText(line, 141, 43 + i * 18));
+      path([141, 29, 223, 29], "#be6737", 1);
+    });
   print("rack", "#151d21", () => {
     for (let j = 0; j < 4; j++) {
       const y = 45 * j;
@@ -290,6 +264,7 @@ export function roomSheet(id: Interior, detail?: keyof typeof tiles) {
     }
   });
   const texture = new T.CanvasTexture(canvas);
+  if (desk) writeStudy(texture, row, detail);
   // Remap the existing atlas UVs to this single higher-resolution insert.
   texture.repeat.set(1024 / width, 1024 / height);
   texture.offset.set(-left / width, (top + height - 1024) / height);

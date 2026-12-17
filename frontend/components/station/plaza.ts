@@ -439,8 +439,8 @@ export function plaza(
     interior.position.set(site.x, 0.42, site.z);
     interior.rotation.y = entranceYaw(site);
     scene.add(interior);
-    const detail = roomDetail(interior, id, path.view, (tile) =>
-      roomSheet(id, tile),
+    const detail = roomDetail(interior, id, path.view, (tile, row) =>
+      roomSheet(id, tile, row),
     );
     const lamp = new T.PointLight(0xffdea6, 3.6, 5.5, 1.65);
     lamp.position.set(0, 2.44, 0.1);

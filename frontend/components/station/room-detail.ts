@@ -1,8 +1,9 @@
 import * as T from "three";
-import type { Interior } from "./room-art-sheets";
+import { writeStudy, tiles, type Interior } from "./room-art-sheets";
+import { surfaces, words, wordAt, type Surface } from "./attention-desk";
 
 export type Panel = {
-  tile: "board" | "code" | "graph" | "notes";
+  tile: Surface;
   face: number;
   transform: T.Matrix4;
 };
@@ -13,13 +14,15 @@ export function roomDetail(
   interior: T.Group,
   id: Interior,
   eye: T.PerspectiveCamera,
-  sharpen?: (tile: Panel["tile"]) => T.Texture,
+  sharpen?: (tile: Surface, row: number) => T.Texture,
 ) {
   const print = interior.getObjectByName("print") as T.Mesh<
     T.BufferGeometry,
     T.MeshBasicMaterial | T.MeshBasicMaterial[]
   >;
   const paper = print.material as T.MeshBasicMaterial;
+  let row = 0;
+  let focused: Panel | undefined;
   let insert: T.MeshBasicMaterial | undefined;
   // Keep the same two faces in the print batch. Only the selected rectangle
   // receives a denser texture while the lens is close to the work surface.
@@ -28,7 +31,7 @@ export function roomDetail(
     const g = print.geometry;
     const start = panel.face * 3,
       remaining = g.index!.count - start - 6;
-    insert = new T.MeshBasicMaterial({ map: sharpen(panel.tile) });
+    insert = new T.MeshBasicMaterial({ map: sharpen(panel.tile, row) });
     print.material = [paper, insert];
     if (start) g.addGroup(0, start, 0);
     g.addGroup(start, 6, 1);
@@ -88,43 +91,136 @@ export function roomDetail(
     )
       return "instrument";
   }
-  function open(panel: Panel) {
-    if (direction) return;
+  // Use the real panel transform, including the leaning laptop screen.
+  // Only the stationary close-up accepts touches. The texture has a
+  // three-pixel inset on all four sides to avoid sampling adjacent tiles.
+  const surface = new T.Plane(),
+    inverse = new T.Matrix4();
+  function word(point: T.Vector2) {
+    if (id !== "desk" || direction !== 1 || progress < 1 || !focused) return;
+    pointer.setFromCamera(point, view);
+    if (!pointer.ray.intersectPlane(surface, local)) return;
+    local.applyMatrix4(inverse);
+    const [, , w, h] = tiles[focused.tile];
+    return wordAt(
+      focused.tile,
+      3 + (local.x + 0.5) * (w - 6),
+      3 + (0.5 - local.y) * (h - 6),
+      row,
+    );
+  }
+  const stop = eye.clone();
+  const originTarget = new T.Vector3(),
+    back = new T.Vector3();
+  let travel = 0,
+    startRange = 0,
+    range = 0;
+  function focus(panel: Panel) {
+    if (focused === panel) return;
+    if (focused) {
+      // Keep the current optical axis during a pan. Before the first
+      // landing the visitor might still be looking out of the doorway.
+      startRange = progress === 1 ? center.distanceTo(end) : range;
+      view
+        .getWorldDirection(originTarget)
+        .multiplyScalar(startRange)
+        .add(view.position);
+      release();
+    } else startRange = range = 0;
+    focused = panel;
     magnify(panel);
-    from.copy(eye, false);
     const matrix = new T.Matrix4().multiplyMatrices(
       interior.matrixWorld,
       panel.transform,
     );
     matrix.decompose(center, rotation, span);
+    travel = startRange ? originTarget.distanceTo(center) : 0;
     normal.set(0, 0, 1).applyQuaternion(rotation);
+    surface.setFromNormalAndCoplanarPoint(normal, center);
+    inverse.copy(matrix).invert();
+    const distance = Math.max(0.49, span.x * 0.82, span.y * 1.25);
+    end.copy(center).addScaledVector(normal, distance);
+    // Even a second tap midway through a pan departs from this exact view.
+    from.copy(view, false);
     direction = 1;
     progress = 0;
   }
+  function open(panel: Panel) {
+    if (direction) return;
+    view.copy(eye, false);
+    focus(panel);
+  }
+  const laptop =
+    id === "desk" ? panels.find((p) => p.tile === "code") : undefined;
+  function step(delta: number) {
+    if (id !== "desk" || direction !== 1 || !focused) return;
+    const i = surfaces.indexOf(focused.tile);
+    const next = panels.find(
+      (p) =>
+        p.tile === surfaces[(i + delta + surfaces.length) % surfaces.length],
+    );
+    if (next) focus(next);
+    return next;
+  }
+  function query(index: number) {
+    if (
+      !focused ||
+      direction !== 1 ||
+      id !== "desk" ||
+      !words[index] ||
+      row === index
+    )
+      return;
+    row = index;
+    if (paper.map) writeStudy(paper.map, row);
+    if (insert?.map) writeStudy(insert.map, row, focused.tile);
+    return true;
+  }
+  const tangent = (deg: number) => Math.tan(T.MathUtils.degToRad(deg) / 2);
   function render(dt: number, aspect: number, reduced: boolean) {
-    progress = reduced
-      ? Number(direction > 0)
-      : T.MathUtils.clamp(
-          progress + (direction * dt) / (direction > 0 ? 0.86 : 0.6),
-          0,
-          1,
-        );
+    if (!direction) return eye;
+    const close = direction < 0;
+    const seconds = close ? 0.6 : 0.86;
+    progress = reduced ? 1 : T.MathUtils.clamp(progress + dt / seconds, 0, 1);
     const t = T.MathUtils.smootherstep(progress, 0, 1);
-    // A fixed physical stand-off keeps the camera clear of the desk and ceiling.
-    // Fit the print within the safe rectangle by changing focal length only.
-    const distance = Math.max(0.49, span.x * 0.82, span.y * 1.25);
-    const half = Math.max(span.x / (1.72 * aspect), span.y / 1.16);
-    const fov = (2 * Math.atan(half / distance) * 180) / Math.PI;
-    end.copy(center).addScaledVector(normal, distance);
-    view.position.lerpVectors(from.position, end, t);
+    if (close) stop.copy(eye, false);
+    else {
+      stop.position.copy(end);
+      stop.quaternion.copy(rotation);
+      const half = Math.max(span.x / (1.72 * aspect), span.y / 1.16);
+      stop.fov = T.MathUtils.radToDeg(
+        2 * Math.atan(half / center.distanceTo(end)),
+      );
+    }
+    view.position.lerpVectors(from.position, stop.position, t);
     view.position.y += 0.12 * Math.sin(t * Math.PI);
-    view.quaternion.slerpQuaternions(from.quaternion, rotation, t);
+    view.quaternion.slerpQuaternions(from.quaternion, stop.quaternion, t);
     view.aspect = aspect;
-    view.fov = T.MathUtils.lerp(from.fov, fov, t);
+    view.fov = T.MathUtils.lerp(from.fov, stop.fov, t);
+    if (!close && travel > 0) {
+      // Pull back while passing over the laptop and its keyboard. Frame
+      // the distance between the two focal points on the narrower axis.
+      const arc = Math.sin(t * Math.PI) ** 2 * travel;
+      range =
+        T.MathUtils.lerp(startRange, center.distanceTo(end), t) + arc * 0.46;
+      back.set(0, 0, 1).applyQuaternion(view.quaternion);
+      view.position
+        .lerpVectors(originTarget, center, t)
+        .addScaledVector(back, range);
+      const half =
+        T.MathUtils.lerp(
+          startRange * tangent(from.fov),
+          center.distanceTo(end) * tangent(stop.fov),
+          t,
+        ) +
+        (0.56 * arc) / Math.min(1, aspect);
+      view.fov = T.MathUtils.radToDeg(2 * Math.atan(half / range));
+    }
     view.clearViewOffset();
     view.updateMatrixWorld();
-    if (progress === 0 && direction < 0) {
+    if (progress === 1 && close) {
       direction = 0;
+      focused = undefined;
       release();
     }
     return view;
@@ -132,9 +228,20 @@ export function roomDetail(
   return {
     pick,
     open,
+    laptop,
+    step,
+    query,
+    word,
+    get row() {
+      return row;
+    },
     render,
     close() {
-      if (direction > 0) direction = -1;
+      if (direction > 0) {
+        from.copy(view, false);
+        progress = 0;
+        direction = -1;
+      }
     },
     get active() {
       return direction !== 0;

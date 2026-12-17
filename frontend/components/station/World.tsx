@@ -20,6 +20,9 @@ import { LeafBook } from "./LeafBook";
 import { byTable, chessSeat } from "./chess-place";
 import { chessSession, type MatchControls } from "./chess-session";
 import type { ChessState } from "./chess-match";
+import DeskStudy from "./DeskStudy";
+import { panelNames, words, type Surface } from "./attention-desk";
+import type { Panel } from "./room-detail";
 import { ChessPanel } from "./ChessPanel";
 import { grove, inGrove, leafOrder, type LeafSession } from "./grove";
 import { readingSnapshot } from "./reading-log";
@@ -162,11 +165,16 @@ export default function World({
   const [indoor, setIndoor] = useState<Pavilion | null>(null);
   const [inRoom, setInRoom] = useState(false);
   const [atDoor, setAtDoor] = useState(false);
-  const [detailLabel, setDetailLabel] = useState("");
+  const [detailTile, setDetailTile] = useState<Surface | null>(null);
+  const detailLabel = detailTile ? panelNames[detailTile] : "";
+  const [studyRow, setStudyRow] = useState(0);
   const entryway = useRef({
     go: (_id: Pavilion) => {},
     leave: () => {},
     use: (_i: number) => {},
+    step: (_delta: number) => {},
+    query: (_index: number) => {},
+    hit: (_x: number, _y: number): number | undefined => undefined,
   });
   const [chess, setChess] = useState<{
     side: "w" | "b";
@@ -628,7 +636,7 @@ export default function World({
       if (!room) return;
       room.dispose();
       el.removeAttribute("data-detail");
-      setDetailLabel("");
+      setDetailTile(null);
       room = null;
       setIndoor(null);
       setInRoom(false);
@@ -639,7 +647,40 @@ export default function World({
       setChoice(0);
       last = 0;
     }
+    function inspectPanel(panel?: Panel) {
+      if (!city || !room || room.detail.active) return;
+      const target = panel ?? room.detail.laptop;
+      if (!target) return;
+      input.suspend();
+      city.walker.stop();
+      el.removeAttribute("data-detail");
+      room.detail.open(target);
+      setDetailTile(target.tile);
+      setStudyRow(room.detail.row);
+      sound.play("slide");
+      wake();
+    }
+    const studyPoint = new T.Vector2();
     entryway.current = {
+      hit(x, y) {
+        return room?.detail.word(studyPoint.set(x, y));
+      },
+      step(delta) {
+        if (!room || exhibit || !canAct()) return;
+        const next = room.detail.step(delta);
+        if (!next) return;
+        setDetailTile(next.tile);
+        sound.play("slide");
+        wake();
+      },
+      query(index) {
+        if (!room || exhibit || !canAct() || room.detail.row === index) return;
+        if (room.detail.query(index)) {
+          setStudyRow(room.detail.row);
+          sound.play("pick");
+          wake();
+        }
+      },
       go(id) {
         if (!city || room || exhibit || lower || !canAct()) return;
         input.suspend();
@@ -669,8 +710,9 @@ export default function World({
       use(i) {
         if (!room?.path.inside || exhibit || !canAct()) return;
         if (room.detail.active) return entryway.current.leave();
-        if (Boolean(i) !== door) return entryway.current.leave();
         const id = room.path.site.id;
+        if (id === "desk" && i === 1 && !door) return inspectPanel();
+        if (Boolean(i) !== door) return entryway.current.leave();
         if (id !== "core") cross.current(id);
       },
     };
@@ -1006,7 +1048,20 @@ export default function World({
         dirty = false;
         const view = room.render(now, Math.min(dt, 0.075), reduce);
         renderer.render(scene, view);
-        if (readingPanel && !room.detail.active) setDetailLabel("");
+        if (readingPanel && !room.detail.active) {
+          setDetailTile(null);
+          el.focus({ preventScroll: true });
+        }
+        // A stationary close-up has no idle animation. Gestures, resize and
+        // daylight changes wake it through the normal invalidation path.
+        if (
+          room.detail.active &&
+          !room.detail.moving &&
+          !city.daylight.moving
+        ) {
+          last = 0;
+          return;
+        }
         if (room.path.finished) {
           undoRoom();
         } else if (room.path.inside) {
@@ -1451,21 +1506,7 @@ export default function World({
             if (hit === "instrument") {
               const id = room.path.site.id;
               if (id !== "core") cross.current(id);
-            } else {
-              input.suspend();
-              city.walker.stop();
-              room.detail.open(hit);
-              setDetailLabel(
-                {
-                  code: "Laptop",
-                  graph: "Sơ đồ mô hình",
-                  board: "Bảng ghi chú",
-                  notes: "Sổ tay",
-                }[hit.tile],
-              );
-              sound.play("slide");
-              wake();
-            }
+            } else inspectPanel(hit);
             return true;
           },
           inspect: (ray, read) => {
@@ -1610,10 +1651,16 @@ export default function World({
             e.code === "KeyF" ||
             /^(Key[WASDCR]|Arrow(Left|Right|Up|Down)|Space|KeyQ)$/.test(e.code))
         ) {
+          if (e.code === "Space" && e.target instanceof HTMLButtonElement)
+            return;
           e.stopImmediatePropagation();
           e.preventDefault();
-          if (!e.repeat && (e.key === "Escape" || e.code === "KeyF"))
-            entryway.current.leave();
+          if (e.repeat) return;
+          if (e.key === "Escape" || e.code === "KeyF") entryway.current.leave();
+          else if (e.code === "ArrowLeft" || e.code === "ArrowRight")
+            entryway.current.step(e.code === "ArrowLeft" ? -1 : 1);
+          else if (e.code === "KeyQ")
+            entryway.current.query((room.detail.row + 1) % words.length);
           return;
         }
         if (e.key === "Escape" || !room.path.inside) {
@@ -2468,7 +2515,17 @@ export default function World({
       {walking && !chess && near && !indoor && depth === "deck" && (
         <Proximity target={near} choice={choice} activate={interact} />
       )}
-      {indoor && !pavilion && detailLabel && (
+      {indoor === "desk" && !pavilion && detailTile && (
+        <DeskStudy
+          tile={detailTile}
+          row={studyRow}
+          leave={() => entryway.current.leave()}
+          step={(delta) => entryway.current.step(delta)}
+          choose={(i) => entryway.current.query(i)}
+          hit={(x, y) => entryway.current.hit(x, y)}
+        />
+      )}
+      {indoor && indoor !== "desk" && !pavilion && detailLabel && (
         <button
           className="room-detail-close"
           onClick={() => entryway.current.leave()}
@@ -2500,20 +2557,24 @@ export default function World({
                 <svg className="st-choice" viewBox="0 0 24 24">
                   <path
                     d={
-                      Boolean(i) !== atDoor
-                        ? "M20 12H4m7-7-7 7 7 7"
-                        : symbols[indoor]
+                      indoor === "desk" && i === 1 && !atDoor
+                        ? "M3 4h18v13H3zM1 20h22M9 8l-3 3 3 3m6-6 3 3-3 3"
+                        : Boolean(i) !== atDoor
+                          ? "M20 12H4m7-7-7 7 7 7"
+                          : symbols[indoor]
                     }
                   />
                 </svg>
-                {Boolean(i) !== atDoor
-                  ? "Ra ngoài"
-                  : {
-                      desk: "Mở sổ tác giả",
-                      plaza: "Xem thư viện",
-                      lab: "Dùng bàn thí nghiệm",
-                      sky: "Xem hệ sao",
-                    }[indoor]}
+                {indoor === "desk" && i === 1 && !atDoor
+                  ? "Xem bàn làm việc"
+                  : Boolean(i) !== atDoor
+                    ? "Ra ngoài"
+                    : {
+                        desk: "Mở sổ tác giả",
+                        plaza: "Xem thư viện",
+                        lab: "Dùng bàn thí nghiệm",
+                        sky: "Xem hệ sao",
+                      }[indoor]}
               </button>
             ))}
           </section>
