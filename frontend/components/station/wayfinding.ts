@@ -1,5 +1,12 @@
 import * as T from "three";
-import type { Walker } from "./movement";
+import type { Pose, Position, Walker } from "./movement";
+
+// The arrow points along the next clear leg, not through the building
+// between the player and the destination. CSS rotates clockwise from up.
+export function routeBearing(pose: Pose, next: Position) {
+  const a = pose.yaw + Math.atan2(next.x - pose.x, pose.z - next.z);
+  return ((Math.round((a * 180) / Math.PI) % 360) + 360) % 360;
+}
 
 // Draw a single set of inlaid chevrons for the remaining route. Place them
 // from the destination back so they stay fixed on the floor as we advance.

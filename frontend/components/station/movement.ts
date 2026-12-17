@@ -12,6 +12,25 @@ export const RUN = 7.4;
 export const SPRINT = 10.6;
 export const DASH_SECONDS = 0.22;
 const COOLDOWN = 0.65;
+// Ground drag increases with speed, so a short tap is still perceptible
+// while a sprint stops within 19 cm. Integrate dv/dt = -a*v - b*v²
+// exactly to keep the stopping point independent of the display rate.
+function brake(p: Position, v: Position, airborne: boolean, dt: number) {
+  if (!v.x && !v.z) return;
+  const speed = Math.hypot(v.x, v.z);
+  const a = airborne ? 18 : 32;
+  const drag = airborne ? 0 : 6 * speed;
+  let decay = Math.exp(-a * dt);
+  // Fold the sub-millimetre tail into the last step before wall resolution.
+  if (speed * decay < 0.015) decay = 0;
+  const elapsed = (1 - decay) / a;
+  const distancePerSpeed = drag ? Math.log1p(drag * elapsed) / drag : elapsed;
+  p.x += v.x * distancePerSpeed;
+  p.z += v.z * distancePerSpeed;
+  const keep = decay / (1 + drag * elapsed);
+  v.x = keep ? v.x * keep : 0;
+  v.z = keep ? v.z * keep : 0;
+}
 export const FLIGHT_TIME = 0.64;
 const PEAK = 1.08;
 const RECOVERY = 0.18;
@@ -32,7 +51,7 @@ export function resolve(p: Position) {
     if (d >= zone.radius) continue;
     p.x = zone.x + (d ? (p.x - zone.x) / d : 0) * zone.radius;
     p.z = zone.z + (d ? (p.z - zone.z) / d : 1) * zone.radius;
-    if (p.x * p.x + p.z * p.z <= edge * edge) return;
+    if (p.x * p.x + p.z * p.z <= edge * edge) return zone;
     // Behind a pavilion both constraints can be active. Clamping back to
     // the rim would put the walker inside the building and strand routing.
     // The station footprints are disjoint, so one circle intersection suffices.
@@ -235,12 +254,13 @@ export class Walker {
       this.burst = Math.max(0, this.burst - dt);
       this.velocity.x = this.dashX * RUN;
       this.velocity.z = this.dashZ * RUN;
+    } else if (!x && !z) {
+      brake(p, this.velocity, this.airborne, dt);
     } else {
       const m = pace / Math.max(1, Math.hypot(x, z));
       // In free flight the walker carries momentum but can still steer.
       // Assisted routes keep their braking model to avoid overshooting.
-      const response =
-        this.airborne && !this.goal ? (x || z ? 9 : 18) : x || z ? 23 : 32;
+      const response = this.airborne && !this.goal ? 9 : 23;
       blend = 1 - Math.exp(-dt * response);
       const ax = x * m - this.velocity.x,
         az = z * m - this.velocity.z;
@@ -248,22 +268,10 @@ export class Walker {
       p.z += z * m * dt - (az * blend) / response;
       this.velocity.x += ax * blend;
       this.velocity.z += az * blend;
-      // Integrate the remaining sub-millimetre tail exactly once before
-      // wall resolution. A hard cutoff loses a different distance at each
-      // refresh rate and continuous decay invalidates the idle camera.
-      if (
-        !x &&
-        !z &&
-        this.velocity.x ** 2 + this.velocity.z ** 2 < 0.015 ** 2
-      ) {
-        p.x += this.velocity.x / response;
-        p.z += this.velocity.z / response;
-        this.velocity.x = this.velocity.z = 0;
-      }
     }
     const bx = p.x,
       bz = p.z;
-    resolve(p);
+    const wall = resolve(p);
     // Project out only the velocity blocked by a wall. Retain tangential
     // motion so reversing or peeling off works on the very next step.
     const rx = p.x - bx,
@@ -274,25 +282,35 @@ export class Walker {
       const k = Math.min(0, (rx * v.x + rz * v.z) / r2);
       v.x -= rx * k;
       v.z -= rz * k;
+      // Do not reapply the latched dash heading into the wall for the
+      // rest of its 220 ms. Keep the projected velocity and cooldown, but
+      // let even a one-frame reverse or side step take over immediately.
+      if (bursting) this.burst = 0;
       // Assist shallow steering along facades, without picking a side
       // for a straight-on push, an automatic route or a dash.
       const input = Math.hypot(this.axisX, this.axisZ);
-      if (
-        input &&
-        !bursting &&
-        Math.hypot(p.x, p.z) < edge - 0.001 &&
-        this.axisX * rx + this.axisZ * rz < 0
-      ) {
+      if (input && !bursting && wall && this.axisX * rx + this.axisZ * rz < 0) {
         const r = Math.sqrt(r2);
         const turn = (rz * this.axisX - rx * this.axisZ) / (r * input);
-        if (Math.abs(turn) > 0.01 && Math.abs(turn) < 0.35) {
+        // A tiny change of camera yaw used to switch instantly from
+        // almost stationary to 35% speed. Ramp up over the first 2°.
+        const side = Math.abs(turn);
+        const centre = 0.008;
+        const gain = Math.min(1, Math.max(0, (side - centre) / 0.027));
+        const assist = 0.35 * gain * gain * (3 - 2 * gain) - side;
+        if (
+          side <= centre &&
+          v.x * v.x + v.z * v.z < 0.12 ** 2 &&
+          Math.hypot(oldX - wall.x, oldZ - wall.z) <= wall.radius + 1e-7
+        ) {
+          // A pixel of mouse jitter should not steer a resting player
+          // around a curved wall. Keep an existing slide free to coast.
+          p.x = oldX;
+          p.z = oldZ;
+          v.x = v.z = 0;
+        } else if (assist > 0) {
           const slide =
-            (Math.sign(turn) *
-              (0.35 - Math.abs(turn)) *
-              Math.min(1, input) *
-              pace *
-              blend) /
-            r;
+            (Math.sign(turn) * assist * Math.min(1, input) * pace * blend) / r;
           v.x += rz * slide;
           v.z -= rx * slide;
         }

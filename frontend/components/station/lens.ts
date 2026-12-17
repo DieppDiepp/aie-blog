@@ -29,7 +29,8 @@ export function wheelFactor(delta: number, unit: number) {
   return Math.exp(-Math.max(-280, Math.min(280, pixels)) * 0.00135);
 }
 
-type Contact = { x: number; y: number };
+type Tap = (x: number, y: number) => void;
+type Contact = { x: number; y: number; tap: Tap };
 // A two-finger gesture stays in pinch mode until BOTH fingers have left.
 // Otherwise releasing one finger can fling the camera or start a walk.
 export class OrbitGesture {
@@ -44,12 +45,12 @@ export class OrbitGesture {
   constructor(
     private rotate: (dx: number, dy: number) => void,
     private zoom: (factor: number) => void,
-    private tap: (x: number, y: number) => void,
+    private tap: Tap,
   ) {}
   suppressTap() {
     this.canTap = false;
   }
-  begin(id: number, x: number, y: number, time = 0) {
+  begin(id: number, x: number, y: number, time = 0, tap = this.tap) {
     if (!this.points.size) {
       this.started = time;
       this.tapRadius = time ? 4 : 6;
@@ -58,7 +59,7 @@ export class OrbitGesture {
       this.startY = y;
       this.pinching = this.dragged = false;
     } else this.pinching = true;
-    this.points.set(id, { x, y });
+    this.points.set(id, { x, y, tap });
   }
   move(id: number, x: number, y: number) {
     const old = this.points.get(id);
@@ -85,7 +86,9 @@ export class OrbitGesture {
     old.y = y;
   }
   end(id: number, x: number, y: number, time = 0) {
-    if (!this.points.delete(id)) return;
+    const contact = this.points.get(id);
+    if (!contact) return;
+    this.points.delete(id);
     if (
       this.canTap &&
       time >= this.started &&
@@ -94,7 +97,7 @@ export class OrbitGesture {
       !this.dragged &&
       Math.hypot(x - this.startX, y - this.startY) < this.tapRadius
     )
-      this.tap(this.startX, this.startY);
+      contact.tap(this.startX, this.startY);
   }
   cancel(id?: number) {
     if (id === undefined) this.points.clear();

@@ -68,6 +68,9 @@ export function bindLook(
     if (altHeld) return;
     altHeld = true;
     restoreLook = requested;
+    // Some window managers consume key releases during Alt shortcuts.
+    // Keep a planned trip but do not replay a held direction on return.
+    interrupted();
     leave();
   }
   function altUp(e: KeyboardEvent) {

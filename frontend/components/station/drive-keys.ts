@@ -10,6 +10,18 @@ export class DriveKeys {
   get size() {
     return this.held.size + this.taps.size;
   }
+  // The footer mirrors only physically held keys, never a buffered tap,
+  // an automatic route or the short braking tail.
+  get directions() {
+    const down = this.held;
+    if (!down.size) return "";
+    return (
+      (down.has("w") || down.has("arrowup") ? "w" : "") +
+      (down.has("a") || down.has("arrowleft") ? "a" : "") +
+      (down.has("s") || down.has("arrowdown") ? "s" : "") +
+      (down.has("d") || down.has("arrowright") ? "d" : "")
+    );
+  }
   has(key: string) {
     return this.held.has(key) || this.taps.has(key);
   }

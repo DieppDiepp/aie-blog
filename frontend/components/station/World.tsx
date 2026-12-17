@@ -44,6 +44,7 @@ import { disposeScene } from "./parts";
 import type { StationSound } from "./sound";
 import type { Look } from "./look";
 import { bindInput } from "./input";
+import { routeBearing } from "./wayfinding";
 import { Cadence, RenderBudget } from "./cadence";
 import ArchiveControls, { type ArchiveDisplay } from "./ArchiveControls";
 import { foundryProbe } from "./foundry-light";
@@ -132,6 +133,7 @@ export default function World({
   const [destination, setDestination] = useState<Destination | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const marker = useRef<HTMLSpanElement>(null);
+  const guidance = useRef<HTMLButtonElement>(null);
   const distanceReadout = useRef<HTMLSpanElement>(null);
   const radarPath = useRef<SVGPolylineElement>(null);
   const stopRoute = useRef(() => {});
@@ -308,6 +310,7 @@ export default function World({
       ? null
       : archive(scene, camera, sound, (i) => rack.current[i]);
     let lastStep = 0;
+    let held = "";
     let photo: PhotoSession | null = null;
     let excursion: Tour | null = null;
     let onBench = false;
@@ -354,8 +357,14 @@ export default function World({
     let atlasOpen = false,
       restoreMouse = false;
     const cadence = new Cadence();
-    let lastDistance = -1,
-      guiding = false;
+    let legLength = 0,
+      lastBearing = -1,
+      lastProgress = -1;
+    let guiding = false;
+    function trackRoute() {
+      legLength = city?.walker.remaining ?? 0;
+      lastBearing = lastProgress = -1;
+    }
     function draw(now: number) {
       frame = 0;
       if (document.hidden || atlasOpen) return;
@@ -429,6 +438,12 @@ export default function World({
       dirty = false;
       if (city) {
         const zone = city.render(dt, now, reduce);
+        const directions = city.walker.keys.directions;
+        if (directions !== held) {
+          held = directions;
+          if (held) el.dataset.drive = held;
+          else delete el.dataset.drive;
+        }
         const foot = Math.floor(city.walker.stride / Math.PI);
         if (
           jumpKey.current &&
@@ -496,11 +511,30 @@ export default function World({
           requested = null;
           setDestination(null);
         }
-        if (requested && distanceReadout.current) {
-          const meters = Math.ceil(city.walker.remaining);
-          if (meters !== lastDistance || !distanceReadout.current.textContent) {
-            lastDistance = meters;
-            distanceReadout.current.textContent = meters + " m";
+        if (
+          requested &&
+          city.walker.goal &&
+          guidance.current &&
+          distanceReadout.current
+        ) {
+          const remaining = city.walker.remaining;
+          const meters = Math.ceil(remaining) + " m";
+          if (distanceReadout.current.textContent !== meters)
+            distanceReadout.current.textContent = meters;
+          const angle = routeBearing(city.walker.pose, city.walker.goal);
+          const progress = Math.round(
+            100 * Math.max(0, 1 - remaining / (legLength || 1)),
+          );
+          if (angle !== lastBearing) {
+            guidance.current.style.setProperty("--course", angle + "deg");
+            lastBearing = angle;
+          }
+          if (progress !== lastProgress) {
+            guidance.current.style.setProperty(
+              "--progress",
+              String(progress / 100),
+            );
+            lastProgress = progress;
           }
         }
         if (
@@ -717,6 +751,7 @@ export default function World({
           tapRoute = true;
           city.steer(point.x, point.z);
           requested = point;
+          trackRoute();
           labelsDirty = true;
           setDestination(point);
           wake();
@@ -981,6 +1016,7 @@ export default function World({
         // The map and the floating labels use the same entrance.
         city.navigate(zone);
         requested = zone;
+        trackRoute();
       }
       labelsDirty = true;
       setDestination(requested);
@@ -1339,6 +1375,7 @@ export default function World({
       )}
       {walking && destination && (
         <button
+          ref={guidance}
           className="st-guidance"
           onClick={() => stopRoute.current()}
           aria-label="Dừng dẫn đường"
@@ -1346,6 +1383,7 @@ export default function World({
         >
           <span>{routeLabel(destination)}</span>
           <span ref={distanceReadout} />
+          <small>Đang tự chạy</small>
           <kbd>X</kbd>
         </button>
       )}

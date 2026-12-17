@@ -136,7 +136,8 @@ test("run, sprint and dash remain consistent across refresh rates", () => {
     assert.equal(w.dash(), true);
     assert.equal(w.dash(), false);
     for (let i = 0; i < hz; i++) w.step(1 / hz);
-    assert.ok(Math.abs(w.pose.z - (11 - 3.96 - RUN / 32)) < 0.001);
+    const coast = Math.log1p((6 * RUN) / 32) / 6;
+    assert.ok(Math.abs(w.pose.z - (11 - 3.96 - coast)) < 0.001);
     assert.equal(w.active, "core");
     assert.equal(w.dash(), true);
     for (let i = 0; i < hz; i++) {
@@ -851,12 +852,162 @@ test("explicit stop is immediate and normal braking becomes exactly stationary",
     w.keys.clear();
     const z = w.pose.z;
     for (let i = 0; i < hz / 4; i++) w.step(1 / hz);
-    assert.ok(w.pose.z - z < 0.335);
+    assert.ok(w.pose.z - z < 0.19);
     assert.equal(w.velocity.x, 0);
     assert.equal(w.velocity.z, 0);
     const stopped = { ...w.pose };
     for (let i = 0; i < hz; i++) w.step(1 / hz);
     assert.deepEqual(w.pose, stopped);
     assert.equal(w.speed, 0);
+  }
+});
+
+test("a blocked dash yields on contact before the first reverse step, even in mid-air", () => {
+  for (const hz of [10, 24, 30, 60, 120, 165, 240]) {
+    for (const wall of zones) {
+      for (const tilt of [-0.42, 0, 0.42]) {
+        const w = new Walker({
+          ...spawn,
+          x: wall.x,
+          z: wall.z + wall.radius,
+          yaw: tilt,
+        });
+        if (tilt < 0) w.jump();
+        w.keys.add("w");
+        assert.ok(w.dash());
+        w.step(1 / hz);
+        valid(w.pose);
+        assert.equal(w.dashing, false);
+        assert.ok(w.cooldown > 0.54);
+        assert.equal(w.dash(), false);
+        const d = Math.hypot(w.pose.x - wall.x, w.pose.z - wall.z);
+        w.keys.clear();
+        w.keys.add("s");
+        w.step(1 / hz);
+        assert.ok(Math.hypot(w.pose.x - wall.x, w.pose.z - wall.z) > d, [
+          wall.id,
+          hz,
+          tilt,
+        ]);
+        valid(w.pose);
+      }
+    }
+    const ring = new Walker({ ...spawn, z: edge, yaw: Math.PI });
+    ring.dash();
+    ring.step(1 / hz);
+    assert.equal(ring.dashing, false);
+    ring.stick.z = 1;
+    ring.step(1 / hz);
+    assert.ok(ring.pose.z < edge);
+    valid(ring.pose);
+  }
+});
+
+test("wall steering ignores subpixel jitter without losing a deliberate sideways input", () => {
+  for (const hz of [10, 30, 60, 144, 240]) {
+    for (const wall of zones) {
+      for (const sign of [-1, 1]) {
+        const w = new Walker({
+          ...spawn,
+          x: wall.x,
+          z: wall.z + wall.radius,
+          yaw: sign * 0.007,
+        });
+        w.keys.add("w");
+        for (let i = 0; i < 2 * hz; i++) w.step(1 / hz);
+        assert.ok(Math.abs(w.pose.x - wall.x) < 1e-6);
+        assert.ok(w.speed < 1e-6);
+        w.pose.yaw = sign * 0.018;
+        for (let i = 0; i < hz / 2; i++) w.step(1 / hz);
+        valid(w.pose);
+        assert.ok((wall.x - w.pose.x) * sign > 0.5);
+      }
+    }
+  }
+});
+
+test("release from full run or sprint has the same short braking distance on slow, fast and uneven frames", () => {
+  for (const speed of [RUN, SPRINT]) {
+    for (const times of [
+      [0.1],
+      [1 / 60],
+      [1 / 165],
+      [0.009, 0.054, 0.003, 0.098],
+    ]) {
+      const w = new Walker(spawn);
+      w.velocity.x = speed;
+      for (let i = 0; i < 200; i++) w.step(times[i % times.length]);
+      assert.equal(w.speed, 0);
+      assert.ok(Math.abs(w.pose.x - Math.log1p((6 * speed) / 32) / 6) < 1e-9);
+      assert.ok(w.pose.x < (speed === RUN ? 0.15 : 0.19));
+    }
+  }
+});
+
+test("drive hints distinguish physically held directions from buffered taps and auto travel", () => {
+  const w = new Walker(spawn);
+  w.keys.add("w", 100);
+  w.keys.add("arrowup", 108);
+  w.keys.add("arrowright", 110);
+  w.keys.add("shift", 112);
+  assert.equal(w.keys.directions, "wd");
+  w.keys.delete("w", 113);
+  assert.equal(w.keys.directions, "wd");
+  w.keys.delete("arrowup", 115);
+  w.keys.delete("arrowright", 117);
+  assert.equal(w.keys.directions, "");
+  assert.ok(w.keys.has("w"));
+  w.suspendControls();
+  w.approach("sky");
+  assert.equal(w.keys.directions, "");
+});
+
+test("dragging a projected label, a pinch, a cancelled contact or a long hold cannot schedule a walk", () => {
+  const { OrbitGesture } = require("./.compiled/lens.js");
+  const calls = [];
+  const label = () => calls.push("label");
+  const g = new OrbitGesture(
+    () => calls.push("turn"),
+    () => calls.push("zoom"),
+    () => calls.push("floor"),
+  );
+  g.begin(1, 10, 20, 100, label);
+  g.move(1, 16, 20);
+  g.end(1, 10, 20, 160);
+  g.begin(2, 10, 20, 170, label);
+  g.end(2, 10, 20, 500);
+  g.begin(3, 10, 20, 510, label);
+  g.begin(4, 40, 20, 520);
+  g.move(4, 70, 20);
+  g.end(4, 70, 20, 530);
+  g.end(3, 10, 20, 540);
+  g.begin(5, 10, 20, 550, label);
+  g.cancel(5);
+  g.end(5, 10, 20, 560);
+  assert.deepEqual(calls, ["turn", "zoom"]);
+  g.begin(6, 10, 20, 600, label);
+  g.end(6, 10, 20, 800);
+  g.begin(7, 10, 20, 840);
+  g.end(7, 10, 20, 900);
+  assert.deepEqual(calls, ["turn", "zoom", "label", "floor"]);
+});
+
+test("walking compass follows the current leg, relative to camera yaw even after several turns", () => {
+  const { routeBearing } = require("./.compiled/wayfinding.js");
+  for (const [x, z, bearing] of [
+    [0, -1, 0],
+    [1, 0, 90],
+    [0, 1, 180],
+    [-1, 0, 270],
+    [-1, -1, 315],
+  ]) {
+    const next = { x: spawn.x + x, z: spawn.z + z };
+    for (let turns = -8; turns <= 8; turns++) {
+      const pose = { ...spawn, yaw: (turns * Math.PI) / 2 };
+      assert.equal(
+        routeBearing(pose, next),
+        (bearing + 90 * turns + 720) % 360,
+      );
+    }
   }
 });

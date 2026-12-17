@@ -37,6 +37,39 @@ module.exports = async (t, browser, base) => {
         l(".st-compass span").evaluate((e) => e.style.transform);
       const initial = await pos(),
         floor = { x: 195, y: 390, id: 2 };
+      const core = l(".st-marker").filter({ hasText: "Lõi tri thức" });
+      const box = await core.boundingBox();
+      const pin = {
+        x: box.x + box.width / 2,
+        y: box.y + box.height / 2,
+        id: 3,
+      };
+      // Chromium dispatches a native click after both a short pan and
+      // a long press on this button. Neither should take over steering.
+      await touch("touchStart", pin);
+      await p.waitForTimeout(520);
+      await touch("touchEnd");
+      await p.waitForTimeout(240);
+      assert.equal(await pos(), initial);
+      assert.equal(await l(".st-guidance").count(), 0);
+      await touch("touchStart", pin);
+      await touch("touchMove", { ...pin, x: pin.x + 10 });
+      await touch("touchEnd");
+      await p.waitForFunction(
+        () =>
+          !document
+            .querySelector(".st-compass span")
+            .style.transform.endsWith("rotate(0rad)"),
+      );
+      await p.waitForTimeout(280);
+      assert.ok((await pos()).startsWith("translate(0px, 22px)"));
+      assert.equal(await l(".st-guidance").count(), 0);
+      await p.keyboard.press("r");
+      await p.waitForFunction(
+        (start) =>
+          document.querySelector(".st-compass span").style.transform === start,
+        initial,
+      );
       await touch("touchStart", floor);
       await p.waitForTimeout(1100);
       await touch("touchEnd");
@@ -67,6 +100,7 @@ module.exports = async (t, browser, base) => {
       assert.ok(!(await plot()));
       assert.equal(await pos(), initial);
       await touch("touchStart", right);
+      await l(".st-stick[data-steering]").waitFor();
       await p.waitForTimeout(400);
       await touch("touchStart", right, floor);
       await p.waitForTimeout(60);
@@ -74,6 +108,7 @@ module.exports = async (t, browser, base) => {
       await p.waitForTimeout(600);
       assert.ok(!(await plot()));
       assert.notEqual(await pos(), initial);
+      assert.equal(await l(".st-stick[data-steering]").count(), 0);
       await p.touchscreen.tap(210, 380);
       await p.waitForFunction(() =>
         document.querySelector(".st-compass polyline")?.getAttribute("points"),

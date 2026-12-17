@@ -4,7 +4,7 @@
     #06172bd1,
     transparent 17%,
     transparent 76%,
-    #07172aa6
+    #07172acc
   );
 }
 .st-walking.st-hud {
@@ -160,6 +160,11 @@
   content: "Zoom ";
   color: #fcf3dd;
 }
+.st-world :is(.st-marker, .st-speech) {
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
 .st-world .st-marker {
   font-weight: 600;
   padding: 6px 10px;
@@ -207,7 +212,56 @@
 .st-world .st-reset {
   background: #102432db;
 }
-@media (max-width: 1240px) {
+.wc-help .wc-drive {
+  gap: 3px;
+}
+.wc-drive > kbd {
+  text-align: center;
+  min-width: 20px;
+}
+.wc-drive b {
+  width: 65px;
+  margin-left: 4px;
+  font-weight: inherit;
+}
+.wc-drive b:last-child,
+canvas[data-drive] ~ .st-walking .wc-drive b:first-of-type {
+  display: none;
+}
+canvas[data-drive] ~ .st-walking .wc-drive b:last-child {
+  display: block;
+}
+canvas[data-drive*="w"] ~ .st-walking .wc-drive > kbd:nth-child(1),
+canvas[data-drive*="a"] ~ .st-walking .wc-drive > kbd:nth-child(2),
+canvas[data-drive*="s"] ~ .st-walking .wc-drive > kbd:nth-child(3),
+canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
+  background: #ffbc69;
+  border-color: #fff2c9 #ffc876 #b4572d;
+  text-shadow: none;
+  color: #10283a;
+  transform: translateY(1px);
+}
+.st-stick::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  width: 25px;
+  height: 14px;
+  top: -9px;
+  transform-origin: 50% 60px;
+  transform: rotate(var(--bearing, 0rad));
+  background: #ffb763;
+  clip-path: polygon(0 85%, 50% 0, 100% 85%, 50% 57%);
+  opacity: 0;
+}
+.st-stick[data-steering]::after {
+  opacity: 1;
+}
+.st-stick[data-steering] i {
+  background: radial-gradient(circle at 42% 32%, #fff4ce, #ff9b3c 70%);
+  border-color: #ffdfac;
+}
+@media (max-width: 1330px) {
   .wc-help {
     gap: 12px;
   }
@@ -215,12 +269,15 @@
     display: none;
   }
 }
-@media (max-width: 1070px) {
+@media (max-width: 1160px) {
   .wc-help span:last-child {
     display: none;
   }
 }
-@media (max-width: 930px) {
+@media (max-width: 985px) {
+  .wc-help {
+    left: 48%;
+  }
   .wc-help span:nth-child(4) {
     display: none;
   }
@@ -410,9 +467,6 @@
 }
 .station:has(.st-world:not([data-look="free"])) .st-top {
   border-color: transparent;
-}
-.st-world:not([data-look="free"]) .st-walking .st-back {
-  display: none;
 }
 .st-world:not([data-look="free"]) .st-walking .wc-actions {
   align-self: center;

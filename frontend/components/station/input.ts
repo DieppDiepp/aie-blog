@@ -36,14 +36,15 @@ export function bindInput(
     steer: (point: Waypoint) => void;
   },
 ) {
+  function releaseManual() {
+    pressed.clear();
+    city?.walker.suspendControls();
+    center();
+    releaseSprint();
+    gesture.cancel();
+  }
   const look = city
-    ? bindLook(el, city.rotate, actions.look, () => {
-        pressed.clear();
-        city.walker.suspendControls();
-        center();
-        releaseSprint();
-        gesture.cancel();
-      })
+    ? bindLook(el, city.rotate, actions.look, releaseManual)
     : null;
   let stickPointer: number | null = null;
   const ray = new T.Raycaster();
@@ -119,7 +120,11 @@ export function bindInput(
         actions.atlas();
       }
       if (key === "q") actions.cycle();
-      if (key === "x" && city.walker.goal) actions.cancel();
+      if (key === "x") {
+        // Always accept an explicit stop, including a lost keyup or dash.
+        actions.cancel();
+        releaseManual();
+      }
       if (key === "c") look?.toggle();
       if (key === "r") {
         actions.reset();
@@ -275,12 +280,9 @@ export function bindInput(
     city?.walker.keys.delete("touchSprint");
   }
   const blur = () => {
-    pressed.clear();
-    releaseSprint();
     look?.pause();
+    releaseManual();
     city?.walker.stop();
-    center();
-    gesture.cancel();
   };
   // A second finger can land on another control (jump, camera, etc.),
   // so the canvas itself might only receive one of the two contacts.
@@ -288,11 +290,41 @@ export function bindInput(
     if (city && e.pointerType === "touch" && !e.isPrimary)
       gesture.suppressTap();
   }
+  // A projected label is also part of the touch surface. The browser
+  // can dispatch a click even after a pan or long press. Capture to the
+  // canvas like a floor touch and let the same recognizer decide once.
+  const markers = city
+    ? el
+        .closest(".st-world")
+        ?.querySelectorAll<HTMLButtonElement>(".st-marker,.st-speech")
+    : null;
+  function labelClick(e: MouseEvent) {
+    if (
+      e.detail &&
+      e instanceof PointerEvent &&
+      (e.pointerType === "touch" || e.pointerType === "pen")
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }
   function pointer(e: PointerEvent) {
     if (e.pointerType === "mouse" && (city || e.button !== 0)) return;
     if (city) e.preventDefault();
     el.setPointerCapture(e.pointerId);
-    gesture.begin(e.pointerId, e.clientX, e.clientY, city ? e.timeStamp : 0);
+    const label =
+      e.currentTarget instanceof HTMLButtonElement ? e.currentTarget : null;
+    gesture.begin(
+      e.pointerId,
+      e.clientX,
+      e.clientY,
+      city ? e.timeStamp : 0,
+      label
+        ? () => {
+            if (!label.hidden && label.isConnected) label.click();
+          }
+        : undefined,
+    );
     if (
       city &&
       (!e.isPrimary || stickPointer !== null || city.walker.keys.size)
@@ -330,6 +362,9 @@ export function bindInput(
       z = e.clientY - rect.top - rect.height / 2;
     const norm = Math.max(31, Math.hypot(x, z));
     stickAxis(x, z, city.walker.stick);
+    const steering = !!(city.walker.stick.x || city.walker.stick.z);
+    pad.toggleAttribute("data-steering", steering);
+    if (steering) pad.style.setProperty("--bearing", Math.atan2(x, -z) + "rad");
     pad.style.setProperty("--dx", (x / norm) * 31 + "px");
     pad.style.setProperty("--dz", (z / norm) * 31 + "px");
   }
@@ -337,6 +372,8 @@ export function bindInput(
     if (event && event.pointerId !== stickPointer) return;
     stickPointer = null;
     if (city) city.walker.stick = { x: 0, z: 0 };
+    pad?.removeAttribute("data-steering");
+    pad?.style.removeProperty("--bearing");
     pad?.style.removeProperty("--dx");
     pad?.style.removeProperty("--dz");
   }
@@ -353,6 +390,12 @@ export function bindInput(
   window.addEventListener("keydown", press);
   window.addEventListener("keyup", release, true);
   window.addEventListener("blur", blur);
+  window.addEventListener("pagehide", blur);
+  markers?.forEach((button) => {
+    button.addEventListener("pointerdown", pointer);
+    button.addEventListener("click", labelClick);
+    button.addEventListener("contextmenu", menu);
+  });
   if (city) {
     el.addEventListener("mousedown", mouse);
     el.addEventListener("contextmenu", menu);
@@ -368,13 +411,9 @@ export function bindInput(
   return {
     pause: blur,
     suspend() {
-      pressed.clear();
       const captured = !!look?.captured;
       look?.pause();
-      releaseSprint();
-      city?.walker.suspendControls();
-      center();
-      gesture.cancel();
+      releaseManual();
       return captured;
     },
     restore() {
@@ -390,6 +429,12 @@ export function bindInput(
       window.removeEventListener("keydown", press);
       window.removeEventListener("keyup", release, true);
       window.removeEventListener("blur", blur);
+      window.removeEventListener("pagehide", blur);
+      markers?.forEach((button) => {
+        button.removeEventListener("pointerdown", pointer);
+        button.removeEventListener("click", labelClick);
+        button.removeEventListener("contextmenu", menu);
+      });
       el.removeEventListener("pointerdown", pointer);
       el.removeEventListener("pointermove", drag);
       el.removeEventListener("pointerup", up);

@@ -28,6 +28,14 @@ Sau khi sửa điều khiển, chạy npm run test:walk và npm run test:browser
 - entranceYaw và landing dùng chung giữa mô hình cửa, huy hiệu trên sàn, nhãn khu, bản đồ và dịch chuyển. RouteCamera nhìn qua góc cua rồi xoay dần về phía cửa ở đoạn cuối. Khi chủ động xoay camera hoặc điều khiển nhân vật, người chơi lấy lại quyền định hướng. Chế độ giảm chuyển động giữ nguyên hướng camera khi dẫn đường.
 - Giữ Lướt cùng lúc với cần ảo để tiếp tục chạy nhanh sau cú lướt. Vòng hồi của nút bám theo mô phỏng. Ngón giữ được bắt ở vùng chứa nút, nên có thể trượt ra khỏi nút trong lúc hồi. Thả tay, ngắt cử chỉ, mất tiêu điểm hoặc mở bản đồ đều nhả tăng tốc.
 
+## Dừng và thoát va chạm
+
+- Khi tự chạy, mũi tên trên bảng chỉ hướng của chặng kế tiếp so với camera. Thanh cam cho biết phần đường đã đi. Chạm tên đích hoặc nhấn X để dừng.
+- Bấm **X** để dừng ngay cả khi một phím hướng vẫn đang được giữ, kể cả lúc lướt. Nhả rồi nhấn lại phím để chạy tiếp. Bốn phím trên thanh hướng dẫn sáng theo phím đang giữ, kể cả khi dùng mũi tên. Cần ảo chỉ báo hướng khi ra khỏi vùng chết.
+- Khi va vào tường hoặc vành sàn, lướt trả quyền điều khiển ngay, giữ thành phần vận tốc dọc tường và thời gian hồi. Ở sát công trình, rung chuột nhẹ khi chạy thẳng vào tường không đẩy nhân vật sang bên. Nghiêng hướng để rẽ.
+- Thả hướng trên sàn phẳng, từ tốc độ chạy tối đa 7,4 m/s đến khi dừng đi thêm khoảng 15 cm. Từ 10,6 m/s đi thêm khoảng 18 cm. Tính quãng đường theo lực cản tuyến tính và bậc hai theo tốc độ. Trên không giữ quán tính cũ.
+- Vuốt trên tên khu hoặc biểu tượng người hướng dẫn cũng xoay camera. Chỉ một lần chạm ngắn trong phạm vi dưới 4 px và tối đa 320 ms mới ra lệnh đi. Chạm sàn có thể tắt riêng trong phần điều khiển.
+
 ## Camera và hiển thị quảng trường
 
 - Cuộn chuột ở khoảng trống hoặc bấm + / − để đổi độ gần của camera. Ở vùng tương tác, cuộn chuột đổi lựa chọn, Q và F vẫn hoạt động. R trả nhân vật và camera về điểm đầu. Atlas dùng bộ thu phóng riêng.
@@ -160,7 +168,7 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 - Độ nhạy xoay áp dụng cho chuột và thao tác kéo khi đi bộ. **Giữ camera ổn định** bỏ hiệu ứng nâng máy khi nhảy và mở rộng góc nhìn khi lướt. Nhân vật vẫn thực hiện đủ quỹ đạo nhảy và lướt.
 - Chế độ **Nhẹ** giới hạn bộ đệm đi bộ ở một triệu điểm ảnh, **Tự động** ở hai triệu và **Sắc nét** ở 2,45 triệu. Mỗi chế độ vẫn tự giảm độ phân giải nếu máy xử lý chậm. Máy ảnh dùng giới hạn xuất ảnh riêng.
 - `walk-options.ts` kiểm tra dữ liệu đọc từ `aie.walk.options.v1`. Thay góc bố cục bằng phép chiếu lệch tâm để giữ nguyên tia chọn mặt sàn, hướng chạy và va chạm. `WalkOptionsPanel` dùng bản nháp. World chỉ ghi sau khi xác nhận, tạm ngưng mô phỏng khi chỉnh và giữ nguyên WebGL context.
-- Khi nhấn Esc để nhả chuột hoặc hệ thống thu hồi quyền điều khiển, bỏ các phím di chuyển và lệnh lướt đang giữ. Alt chỉ nhả chuột tạm thời. Khi nhấn phím hướng, hủy dẫn đường ngay trước khung hình kế tiếp. Lưu mã phím vật lý lúc nhấn và dùng tên phím khi bàn phím ảo bỏ qua mã lúc nhả.
+- Khi nhấn Esc để nhả chuột hoặc hệ thống thu hồi quyền điều khiển, bỏ các phím di chuyển và lệnh lướt đang giữ. Alt cũng ngắt thao tác thủ công, giữ lộ trình đã chọn và trả lại chế độ xoay khi nhả. Khi nhấn phím hướng, hủy dẫn đường ngay trước khung hình kế tiếp. Lưu mã phím vật lý lúc nhấn và dùng tên phím khi bàn phím ảo bỏ qua mã lúc nhả.
 
 ## Chi phí hiển thị quảng trường
 

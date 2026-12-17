@@ -211,6 +211,18 @@ test("station interactions in Chrome", { timeout: 360000 }, async (t) => {
         });
         await tracking.getByText(/\d+ m/).waitFor();
         assert.match(await tracking.innerText(), /Đài quan sát/);
+        await tracking.getByText("Đang tự chạy").waitFor();
+        await p.waitForFunction(() => {
+          const style = document.querySelector(".st-guidance")?.style;
+          return (
+            style?.getPropertyValue("--course").endsWith("deg") &&
+            Number(style.getPropertyValue("--progress")) > 0
+          );
+        });
+        const panel = await tracking.boundingBox();
+        assert.ok(
+          panel.x + panel.width <= radar.x || panel.y >= radar.y + radar.height,
+        );
         await screenshot(p, mobile ? "nav-touch" : "nav-route");
         if (mobile) await tracking.tap();
         else await p.keyboard.press("x");

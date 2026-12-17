@@ -75,8 +75,15 @@ export default function WalkControls({
           )}
         </div>
         <div className="wc-help" aria-label="Điều khiển">
-          <span>
-            <kbd>WASD</kbd> Chạy
+          <span className="wc-drive">
+            <kbd>W</kbd>
+            <kbd>A</kbd>
+            <kbd>S</kbd>
+            <kbd>D</kbd>
+            <b>Chạy</b>
+            <b>
+              <kbd>X</kbd> Dừng
+            </b>
           </span>
           <span>
             <kbd>Shift</kbd> Tăng tốc
@@ -136,8 +143,14 @@ export default function WalkControls({
         </div>
       </div>
       <div className="wc-tour" aria-hidden="true">
-        <span className="walk-tap">Chạm để đi · </span>Kéo để xoay · Giữ Lướt để
-        chạy nhanh
+        {guiding ? (
+          "Chạm tên đích để dừng"
+        ) : (
+          <>
+            <span className="walk-tap">Chạm để đi · </span>Kéo để xoay · Giữ
+            Lướt để chạy nhanh
+          </>
+        )}
       </div>
     </>
   );

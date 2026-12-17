@@ -37,6 +37,22 @@ module.exports = async (t, b, base) => {
     await w(time);
     await k.up(key);
   };
+  // Keep the live key strip clear of the action buttons, especially
+  // where individual hints disappear on narrower laptop screens.
+  await p.evaluate(() => document.fonts.ready);
+  for (const width of [1360, 1331, 1161, 986, 851, 970]) {
+    await p.setViewportSize({ width, height: 720 });
+    await p.waitForFunction((w) => innerWidth === w, width);
+    const gap = await p.evaluate(() => {
+      const [left, hints, right] = [
+        ".wc-actions",
+        ".wc-help",
+        ".wc-dash-pad",
+      ].map((s) => document.querySelector(s).getBoundingClientRect());
+      return Math.min(hints.left - left.right, right.left - hints.right);
+    });
+    assert.ok(gap > 4, "drive hint spacing at " + width + "px: " + gap);
+  }
   await k.down("w");
   await p.waitForFunction(
     () =>
@@ -133,6 +149,41 @@ module.exports = async (t, b, base) => {
   await k.press("Meta");
   await settled("shortcut swallowing keyup");
   await k.up("d");
+  await k.press("r");
+  const controls = p.locator(".st-world canvas");
+  const driving = (keys) =>
+    p.waitForFunction(
+      (want) =>
+        (document.querySelector(".st-world canvas")?.dataset.drive ?? "") ===
+        want,
+      keys,
+    );
+  // Hold the physical key through the interruption. A repeat must not
+  // resurrect the stride if a window shortcut consumed the original up.
+  for (const [key, stop, held] of [
+    ["ArrowRight", "x", "d"],
+    ["w", "Alt", "w"],
+  ]) {
+    await k.down(key);
+    await driving(held);
+    await k.down(stop);
+    await driving("");
+    const pos = await position();
+    await k.up(stop);
+    await k.down(key);
+    await w(400);
+    assert.deepEqual(await position(), pos, stop);
+    assert.equal(await controls.getAttribute("data-drive"), null);
+    await k.up(key);
+  }
+  await k.down("s");
+  await driving("s");
+  await p.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  await driving("");
+  const cached = await position();
+  await k.up("s");
+  await w(360);
+  assert.deepEqual(await position(), cached);
   assert.deepEqual(errors, []);
   await p.close();
 };
