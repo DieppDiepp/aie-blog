@@ -37,11 +37,21 @@ export function bindInput(
   const look = city ? bindLook(el, city.rotate, actions.look) : null;
   let stickPointer: number | null = null;
   const ray = new T.Raycaster();
+  // A numpad key can change meaning between down and up. Keep the
+  // accepted direction by physical key, including left/right Shift.
+  const pressed = new Map<string, string>();
+  const physical = (e: KeyboardEvent) =>
+    e.code === "Unidentified" ? "" : e.code;
   function control(e: KeyboardEvent) {
     if (e.code.startsWith("Key")) return e.code.slice(3).toLowerCase();
     return e.key.toLowerCase();
   }
   function press(e: KeyboardEvent) {
+    // Some OS shortcuts swallow the keyup while Meta is down.
+    if (city && (e.key === "Meta" || e.metaKey) && pressed.size) {
+      pressed.clear();
+      city.walker.keys.clear();
+    }
     if (e.defaultPrevented || e.isComposing) return;
     if (
       e.ctrlKey ||
@@ -112,7 +122,13 @@ export function bindInput(
           "shift",
         ].includes(key)
       ) {
-        if (key !== "shift") look?.startMoving();
+        pressed.set(physical(e) || key, key);
+        gesture.suppressTap();
+        if (key !== "shift") {
+          // Take over now, even if a modal opens before the next physics step.
+          if (city.walker.goal) actions.cancel();
+          look?.startMoving();
+        }
         city.walker.keys.add(key, e.timeStamp);
       }
     } else if (key === "+" || key === "=" || key === "-" || key === "0") {
@@ -127,8 +143,24 @@ export function bindInput(
     } else if (key === "arrowleft" || key === "arrowright")
       actions.flip(key === "arrowright" ? 1 : -1);
   }
-  const release = (e: KeyboardEvent) =>
-    city?.walker.keys.delete(control(e), e.timeStamp);
+  function release(e: KeyboardEvent) {
+    const code = physical(e);
+    const label = control(e);
+    const key = pressed.get(code) || label;
+    if (!pressed.delete(code)) {
+      // Virtual keyboards may omit the physical code on just one event.
+      // Prefer a known key and only fall back to its original label when
+      // the browser has lost that identity.
+      if (code) {
+        if (!pressed.delete(label)) return;
+      } else {
+        for (const [id, held] of pressed)
+          if (held === label) pressed.delete(id);
+      }
+    }
+    for (const other of pressed.values()) if (other === key) return;
+    city?.walker.keys.delete(key, e.timeStamp);
+  }
   let lastScroll = -Infinity;
   function wheel(e: WheelEvent) {
     if (
@@ -225,6 +257,7 @@ export function bindInput(
     city?.walker.keys.delete("touchSprint");
   }
   const blur = () => {
+    pressed.clear();
     releaseSprint();
     look?.pause();
     city?.walker.stop();
@@ -242,7 +275,11 @@ export function bindInput(
     if (city) e.preventDefault();
     el.setPointerCapture(e.pointerId);
     gesture.begin(e.pointerId, e.clientX, e.clientY, city ? e.timeStamp : 0);
-    if (city && (!e.isPrimary || stickPointer !== null)) gesture.suppressTap();
+    if (
+      city &&
+      (!e.isPrimary || stickPointer !== null || city.walker.keys.size)
+    )
+      gesture.suppressTap();
   }
   function drag(e: PointerEvent) {
     if (!city && e.pointerType === "mouse" && !e.buttons) {
@@ -313,6 +350,7 @@ export function bindInput(
   return {
     pause: blur,
     suspend() {
+      pressed.clear();
       const captured = !!look?.captured;
       look?.pause();
       releaseSprint();

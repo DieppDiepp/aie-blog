@@ -644,6 +644,29 @@ test("wall contact frees reverse input on frame one without side drift", () => {
     assert.ok(Math.abs(w.pose.x) > 0.5);
   }
 });
+test("airborne wall assistance never accelerates a gentler turn more than a wider turn", () => {
+  for (const rate of [10, 30, 60, 120, 144, 240]) {
+    for (const sign of [-1, 1]) {
+      let previous = 0;
+      for (const angle of [1, 5, 10, 15, 20]) {
+        const w = new Walker({
+          ...spawn,
+          z: 5.2,
+          yaw: (sign * angle * Math.PI) / 180,
+        });
+        w.keys.add("w");
+        w.jump();
+        for (let i = 0; i < rate / 2; i++) w.step(1 / rate);
+        valid(w.pose);
+        assert.ok(-sign * w.pose.x >= previous, [rate, angle, w.pose.x]);
+        previous = -sign * w.pose.x;
+        w.keys.clear();
+        for (let i = 0; i < rate; i++) w.step(1 / rate);
+        assert.equal(w.speed, 0);
+      }
+    }
+  }
+});
 test("releasing direction mid jump brakes within half a metre", () => {
   const w = new Walker(spawn);
   w.keys.add("d");

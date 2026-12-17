@@ -84,6 +84,55 @@ module.exports = async (t, b, base) => {
     await press(dir, 165);
     await settled(dir);
   }
+  // The keyboard layout and Num Lock state can change during a stride.
+  for (const [code, key, up] of [
+    ["Numpad6", "ArrowRight", "6"],
+    ["ArrowLeft", "ArrowLeft", "Unidentified"],
+  ]) {
+    const before = await position();
+    await p.evaluate(
+      ([code, key]) =>
+        window.dispatchEvent(new KeyboardEvent("keydown", { code, key })),
+      [code, key],
+    );
+    await w(230);
+    await p.evaluate(
+      ([code, key]) =>
+        window.dispatchEvent(new KeyboardEvent("keyup", { code, key })),
+      [code, up],
+    );
+    await settled(code);
+    assert.notDeepEqual(await position(), before);
+  }
+  // Unknown codes must neither overwrite a second direction nor trap
+  // movement when the physical identifier vanishes on release.
+  for (const code of ["KeyD", "Unidentified"]) {
+    await p.evaluate((code) => {
+      for (const key of ["d", "s"])
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            code: code === "KeyD" && key === "s" ? "KeyS" : code,
+            key,
+          }),
+        );
+    }, code);
+    await w(180);
+    await p.evaluate(() => {
+      for (const key of ["s", "d"])
+        window.dispatchEvent(
+          new KeyboardEvent("keyup", {
+            code: key === "s" ? "" : "Unidentified",
+            key,
+          }),
+        );
+    });
+    await settled("missing code " + code);
+  }
+  await k.down("d");
+  await w(220);
+  await k.press("Meta");
+  await settled("shortcut swallowing keyup");
+  await k.up("d");
   assert.deepEqual(errors, []);
   await p.close();
 };

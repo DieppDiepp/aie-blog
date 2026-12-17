@@ -86,6 +86,41 @@ module.exports = async (t, browser, base) => {
       const stopped = await pos();
       await p.waitForTimeout(480);
       assert.equal(await pos(), stopped);
+      // Touch landing during manual movement cannot start an automatic walk
+      // when the key is released just before the finger.
+      await p.keyboard.down("d");
+      await touch("touchStart", floor);
+      await p.keyboard.up("d");
+      await touch("touchEnd");
+      await p.waitForTimeout(450);
+      assert.ok(!(await plot()));
+      await p.touchscreen.tap(210, 380);
+      await l(".st-guidance").waitFor();
+      // All three keys are dispatched before the next animation frame.
+      await p.evaluate(() => {
+        for (const [type, code, key] of [
+          ["keydown", "KeyA", "a"],
+          ["keydown", "KeyM", "m"],
+          ["keyup", "KeyA", "a"],
+        ]) {
+          document.body.dispatchEvent(
+            new KeyboardEvent(type, {
+              code,
+              key,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        }
+      });
+      await l(".st-atlas[open]").waitFor();
+      await p.keyboard.press("Escape");
+      await l(".st-atlas").waitFor({ state: "detached" });
+      await p.waitForTimeout(400);
+      assert.ok(!(await plot()));
+      const rest = await pos();
+      await p.waitForTimeout(460);
+      assert.equal(await pos(), rest);
     } else {
       const pos = () =>
         l(".st-compass span").evaluate((el) => el.style.transform);

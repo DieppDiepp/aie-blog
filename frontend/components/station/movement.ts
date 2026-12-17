@@ -225,6 +225,7 @@ export class Walker {
     const oldX = p.x,
       oldZ = p.z;
     const bursting = this.dashing;
+    let blend = 0;
     this.cooldown = Math.max(0, this.cooldown - dt);
     if (bursting) {
       // Integral of a 27 -> 9 m/s burst. Reuse the collision solver below.
@@ -240,7 +241,7 @@ export class Walker {
       // Assisted routes keep their braking model to avoid overshooting.
       const response =
         this.airborne && !this.goal ? (x || z ? 9 : 18) : x || z ? 23 : 32;
-      const blend = 1 - Math.exp(-dt * response);
+      blend = 1 - Math.exp(-dt * response);
       const ax = x * m - this.velocity.x,
         az = z * m - this.velocity.z;
       p.x += x * m * dt - (ax * blend) / response;
@@ -290,7 +291,7 @@ export class Walker {
               (0.35 - Math.abs(turn)) *
               Math.min(1, input) *
               pace *
-              (1 - Math.exp(-23 * dt))) /
+              blend) /
             r;
           v.x += rz * slide;
           v.z -= rx * slide;
