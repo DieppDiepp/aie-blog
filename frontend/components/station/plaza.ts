@@ -435,7 +435,7 @@ export function plaza(
     const site = zones.find((z) => z.id === id)!;
     const interior = roomInterior(id);
     const close = shells.open(id);
-    const path = (indoors = indoorWalk(site, walker, camera));
+    const path = (indoors = indoorWalk(site, walker, camera, target.y));
     interior.position.set(site.x, 0.42, site.z);
     interior.rotation.y = entranceYaw(site);
     scene.add(interior);

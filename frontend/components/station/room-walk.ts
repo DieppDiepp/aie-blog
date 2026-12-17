@@ -1,10 +1,22 @@
 import * as T from "three";
 import { entranceYaw, type Landmark } from "./atlas";
-import type { Pose, Position, Walker } from "./movement";
+import { boomLimit } from "./boom";
+import { cycleLength } from "./gait";
+import {
+  resolve,
+  SPRINT,
+  type Pose,
+  type Position,
+  type Walker,
+} from "./movement";
 
 const { clamp, lerp, smoothstep } = T.MathUtils;
 const wrap = (value: number) => Math.atan2(Math.sin(value), Math.cos(value));
 export const roomFloor = 0.42;
+const insideEye = roomFloor + 1.655;
+const shoulderHeight = 1.66;
+const followDistance = 2.28;
+const landingZ = 1.54;
 
 // Local +Z always points out of the door. Neither the outdoor collision
 // circles nor a saved deck pose should ever see interior coordinates.
@@ -31,108 +43,241 @@ export function roomSpace(site: Landmark) {
   return { yaw, place, local, confine };
 }
 
+// Sample the outdoor part once, with the same clearance rules as walking.
+// Use arc length for both the runner and the eye. A retracting boom can
+// move several metres along a tangent while the runner takes a single step.
+function approachCurve(
+  space: ReturnType<typeof roomSpace>,
+  outside: Pose,
+  camera: T.PerspectiveCamera,
+  focus: number,
+) {
+  const { yaw, local, place } = space;
+  const start = local(outside);
+  const angle = Math.atan2(start.x, start.z);
+  const radius = Math.hypot(start.x, start.z);
+  const origin = new T.Euler().setFromQuaternion(camera.quaternion, "YXZ");
+  // Measure yaw relative to the walker. Angles on either side of the
+  // +/- pi seam can be just a few degrees apart behind a building.
+  const relative = wrap(origin.y - yaw - angle);
+  const approach =
+    Math.abs(angle) > 2.58 && Math.abs(angle + relative) > Math.PI
+      ? angle - Math.sign(angle) * 2 * Math.PI
+      : angle;
+  const sweep = approach + relative;
+  const staging = lerp(
+    Math.min(4.82, radius),
+    4.82,
+    smoothstep(Math.abs(angle), 0, 1.2),
+  );
+  const eye = camera.position;
+  const rise = eye.y - focus;
+  // Preserve the sideways translation applied by clearEaves overhead.
+  const distance =
+    origin.x < -0.6
+      ? -rise / Math.tan(origin.x)
+      : Math.hypot(eye.x - outside.x, eye.z - outside.z);
+  const shiftX = eye.x - outside.x - Math.sin(origin.y) * distance;
+  const shiftZ = eye.z - outside.z - Math.cos(origin.y) * distance;
+  const tiltCorrection = origin.x + Math.atan2(rise, distance);
+  function point(t: number) {
+    const swing = approach * (1 - t);
+    const r = lerp(radius, staging, t);
+    const pos = place({ x: 0, z: 0 }, Math.sin(swing) * r, Math.cos(swing) * r);
+    resolve(pos);
+    const bearing = yaw + sweep * (1 - t);
+    const ux = Math.sin(bearing),
+      uz = Math.cos(bearing);
+    const arm = lerp(distance, followDistance, t);
+    // Ask for full clearance first. boomLimit softens the tangent as a
+    // function of reach, so reapplying it to a shortened arm causes a jump.
+    const length = t === 0 ? arm : Math.min(arm, boomLimit(pos, ux, uz, 11));
+    const height =
+      lerp(rise, insideEye - shoulderHeight, t) + (arm - length) * 0.62;
+    const lens = new T.Vector3(
+      pos.x + ux * length + shiftX * (1 - t),
+      lerp(focus, shoulderHeight, t) + height,
+      pos.z + uz * length + shiftZ * (1 - t),
+    );
+    const tilt = -Math.atan2(height, length) + tiltCorrection * (1 - t);
+    return { pos, lens, bearing, tilt, t, seconds: 0 };
+  }
+  const steps = 80;
+  const samples = [point(0)];
+  for (let i = 1; i <= steps; i++) {
+    const a = samples[i - 1],
+      b = point(i / steps);
+    const run = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
+    const pan = Math.hypot(b.bearing - a.bearing, b.tilt - a.tilt);
+    // smoothstep's maximum slope is 1.5.
+    b.seconds =
+      a.seconds +
+      1.5 *
+        Math.max(
+          run / SPRINT,
+          a.lens.distanceTo(b.lens) / 18,
+          pan / 4,
+          0.2 / steps,
+        );
+    samples.push(b);
+  }
+  const total = samples[steps].seconds;
+  const duration = Math.max(0.76, total);
+  function sample(time: number, p: Pose, view: T.PerspectiveCamera) {
+    const s = smoothstep(time, -duration, 0) * total;
+    let low = 0,
+      high = steps;
+    while (high - low > 1) {
+      const middle = (low + high) >> 1;
+      if (samples[middle].seconds < s) low = middle;
+      else high = middle;
+    }
+    const a = samples[low],
+      b = samples[high];
+    const k = (s - a.seconds) / (b.seconds - a.seconds);
+    p.x = lerp(a.pos.x, b.pos.x, k);
+    p.z = lerp(a.pos.z, b.pos.z, k);
+    p.yaw = lerp(a.bearing, b.bearing, k);
+    view.position.lerpVectors(a.lens, b.lens, k);
+    view.rotation.set(lerp(a.tilt, b.tilt, k), p.yaw, 0, "YXZ");
+    return lerp(a.t, b.t, k);
+  }
+  return { duration, staging, sample };
+}
+
 export function indoorWalk(
   site: Landmark,
   walker: Walker,
   exterior: T.PerspectiveCamera,
+  focus = shoulderHeight,
 ) {
-  const { yaw, place, local, confine } = roomSpace(site);
+  const space = roomSpace(site);
+  const { yaw, place, local, confine } = space;
   const outside = { ...walker.pose };
-  const start = local(outside),
-    eye = local(exterior.position);
-  const origin = exterior.clone(),
-    view = exterior.clone();
-  const doorway = place(new T.Vector3(), 0, 2.72);
-  doorway.y = 1.72;
-  const approach = Math.atan2(start.x, start.z),
-    radius = Math.hypot(start.x, start.z);
-  const angle = Math.atan2(eye.x, eye.z),
-    distance = Math.hypot(eye.x, eye.z);
+  const view = exterior.clone();
+  const curve = approachCurve(space, outside, exterior, focus);
+  const { duration: alignTime, staging } = curve;
+  const crossing = 1.28;
   const target: Pose = place(
     { x: 0, z: 0, yaw, heading: yaw + Math.PI },
     0,
-    1.54,
+    landingZ,
   );
-  const from = view.position.clone();
   let pitch = 0.14,
     desired = yaw;
-  let t = 0,
-    direction = 1;
+  let time = -alignTime,
+    direction = 1,
+    returnRate = 1;
+  let closingHeading: number | undefined;
+  let closingTime = 0;
+  let skipNext = false;
   const blend = T.MathUtils.damp;
   function exit() {
     if (direction < 0) return;
-    if (t === 1) {
+    if (time === crossing) {
       Object.assign(target, walker.pose);
-      desired = target.yaw;
+      pitch = -view.rotation.x;
+      // Allow the lens to turn back to the doorway before it emerges.
+      returnRate = lerp(1.32, 1.08, Math.abs(wrap(target.yaw - yaw)) / Math.PI);
     }
+    closingTime = Math.min(0.4, time + alignTime);
     direction = -1;
     walker.stop();
   }
   function rotate(dx: number, dy: number) {
-    if (t !== 1 || direction < 0) return;
+    if (time !== crossing || direction < 0) return;
     desired -= dx;
     pitch = clamp(pitch + dy, -0.84, 1.08);
   }
   function tick(dt: number, reduce: boolean) {
     const p = walker.pose;
-    const moving = t < 1 || direction < 0;
+    const moving = time < crossing || direction < 0;
     const beforeX = p.x,
       beforeZ = p.z;
     view.aspect = exterior.aspect;
-    view.clearViewOffset();
     if (moving) {
-      t = reduce
-        ? Number(direction > 0)
-        : clamp(t + (dt * direction) / (direction > 0 ? 2.12 : 1.62), 0, 1);
-      const align = smoothstep(t, 0, 0.47);
-      const pass = smoothstep(t, 0.32, 1);
-      const swing = approach * (1 - align);
-      const r = lerp(lerp(radius, 4.82, align), 1.54, pass);
-      const dest = local(target);
-      const settle = smoothstep(t, 0.81, 1);
-      place(
-        p,
-        Math.sin(swing) * r + dest.x * settle,
-        Math.cos(swing) * r + (dest.z - 1.54) * settle,
-      );
-      p.yaw =
-        outside.yaw +
-        wrap(yaw - outside.yaw) * align +
-        wrap(target.yaw - yaw) * settle;
+      const rate = time <= 0 ? 1 : returnRate;
+      time =
+        reduce || skipNext
+          ? direction > 0
+            ? crossing
+            : -alignTime
+          : clamp(
+              time + dt * (direction > 0 ? 1 : -rate),
+              -alignTime,
+              crossing,
+            );
+      skipNext = false;
+      let align = 1;
+      if (time < 0) {
+        align = curve.sample(time, p, view);
+      } else {
+        // Rise over the traveller and pass her before lowering the eye
+        // under the lintel. The guide and sword leave the frustum together.
+        const u = time / crossing;
+        const pass = 1 - (1 - u) ** 3 * (1 + 3 * u);
+        const walk = smoothstep(u, 0.34, 0.92);
+        const lift = smoothstep(u, 0, 0.28) * (1 - smoothstep(u, 0.34, 0.73));
+        const settle = smoothstep(u, 0.6, 1);
+        const dest = local(target);
+        const dz = (dest.z - landingZ) * settle;
+        place(p, dest.x * settle, lerp(staging, landingZ, walk) + dz);
+        place(
+          view.position,
+          dest.x * settle,
+          lerp(staging + followDistance, landingZ, pass) + dz,
+        );
+        view.position.y = insideEye + 0.65 * lift;
+        const turn = smoothstep(u, 0.42, 1);
+        p.yaw = yaw + wrap(target.yaw - yaw) * turn;
+        view.rotation.set(
+          lerp(
+            -Math.atan2(insideEye - shoulderHeight, followDistance) -
+              0.06 * lift,
+            -pitch,
+            turn,
+          ),
+          p.yaw,
+          0,
+          "YXZ",
+        );
+      }
       const dx = p.x - beforeX,
         dz = p.z - beforeZ;
-      walker.speed = dt > 0 && t > 0 && t < 1 ? Math.hypot(dx, dz) / dt : 0;
-      walker.stride += Math.hypot(dx, dz) * 3.2;
-      if (walker.speed > 0.05)
+      const travel = Math.hypot(dx, dz);
+      walker.speed =
+        dt > 0 && time > -alignTime && time < crossing ? travel / dt : 0;
+      if (walker.speed > 0.04)
+        walker.stride += (travel * 2 * Math.PI) / cycleLength(walker.speed);
+      const remaining = time + alignTime;
+      if (direction < 0 && remaining <= closingTime) {
+        closingHeading ??= p.heading;
+        p.heading =
+          outside.heading +
+          wrap(closingHeading - outside.heading) *
+            smoothstep(remaining, 0, closingTime);
+      } else if (walker.speed > 0.05) {
         p.heading +=
-          wrap(Math.atan2(dx, dz) - p.heading) * Math.min(1, 16 * dt);
-      p.heading += wrap(target.heading - p.heading) * settle;
-      const bearing = angle * (1 - align);
-      const boom = lerp(
-        lerp(distance, 7.1, align),
-        1.54,
-        smoothstep(t, 0.47, 1),
-      );
-      place(
-        view.position,
-        Math.sin(bearing) * boom + dest.x * settle,
-        Math.cos(bearing) * boom + (dest.z - 1.54) * settle,
-      );
-      view.position.y = lerp(from.y, 2.075, align);
-      view.lookAt(doorway);
-      view.quaternion.slerp(origin.quaternion, 1 - smoothstep(t, 0, 0.31));
-      view.quaternion.slerp(
-        new T.Quaternion().setFromEuler(
-          new T.Euler(-pitch, target.yaw, 0, "YXZ"),
-        ),
-        smoothstep(t, 0.53, 0.79),
-      );
-      view.fov = lerp(origin.fov, 68, smoothstep(t, 0.28, 0.96));
-      if (t === 0) {
-        view.copy(origin, false);
+          wrap(Math.atan2(dx, dz) - p.heading) * (1 - Math.exp(-16 * dt));
+      }
+
+      view.fov = lerp(exterior.fov, 68, smoothstep(time, -0.26, crossing));
+      const frame = exterior.view;
+      if (frame?.enabled && align < 1) {
+        view.setViewOffset(
+          frame.fullWidth,
+          frame.fullHeight,
+          frame.offsetX * (1 - align),
+          frame.offsetY * (1 - align),
+          frame.width,
+          frame.height,
+        );
+      } else if (view.view?.enabled) view.clearViewOffset();
+      if (time === -alignTime) {
+        view.copy(exterior, false);
         Object.assign(p, outside);
       }
-      if (t === 1) {
+      if (time === crossing) {
         Object.assign(p, target);
         walker.indoorBounds = confine;
       }
@@ -141,7 +286,7 @@ export function indoorWalk(
       walker.step(dt);
       view.position.set(
         p.x,
-        2.075 +
+        insideEye +
           (reduce
             ? 0
             : Math.sin(walker.stride * 2) * 0.009 * Math.min(1, walker.speed)),
@@ -162,11 +307,11 @@ export function indoorWalk(
     exit,
     tick,
     get inside() {
-      return t === 1 && direction > 0;
+      return time === crossing && direction > 0;
     },
     get moving() {
       return Boolean(
-        t !== 1 ||
+        time !== crossing ||
           direction < 0 ||
           walker.keys.size ||
           walker.stick.x ||
@@ -177,13 +322,17 @@ export function indoorWalk(
       );
     },
     get visible() {
-      return t < 0.73;
+      return time < crossing * 0.48;
     },
     get floor() {
-      return roomFloor * (1 - smoothstep(local(walker.pose).z, 3.49, 4.16));
+      return time < 0
+        ? 0
+        : roomFloor *
+            (1 -
+              smoothstep(local(walker.pose).z, 3.49, Math.min(staging, 4.16)));
     },
     get finished() {
-      return t === 0 && direction < 0;
+      return time === -alignTime && direction < 0;
     },
     get nearDoor() {
       return local(walker.pose).z > 1.86;
@@ -192,7 +341,7 @@ export function indoorWalk(
       return Math.cos(walker.pose.yaw - yaw) > 0.3;
     },
     skip() {
-      t = direction > 0 ? 0.99999 : 0.00001;
+      skipNext = true;
     },
     dispose() {
       walker.indoorBounds = undefined;

@@ -4,8 +4,12 @@ const T = require("three");
 const { roomSpace, indoorWalk } = require("./.compiled/room-walk.js");
 const { roomShells } = require("./.compiled/room-shell.js");
 const { zones } = require("./.compiled/zones.js");
-const { Walker, spawn } = require("./.compiled/movement.js");
+const { Walker, SPRINT, edge } = require("./.compiled/movement.js");
 const { landing } = require("./.compiled/atlas.js");
+const { composeWalk } = require("./.compiled/walk-options.js");
+const { boomLimit, boomHeight, clearEaves } = require("./.compiled/boom.js");
+const { cameraEdge } = require("./.compiled/deck-bounds.js");
+const { obstacles } = require("./.compiled/chess-place.js");
 const { group, bake, box, lit } = require("./.compiled/parts.js");
 const { plazaBatches } = require("./.compiled/plaza-batches.js");
 
@@ -68,6 +72,208 @@ for (const site of zones.filter((z) => z.id !== "core")) {
     },
   );
 }
+function approach(site, radius, bearing, turn, phone = false, pitch = 0.28) {
+  const space = roomSpace(site);
+  const angle = T.MathUtils.degToRad(bearing);
+  const yaw = space.yaw + angle + T.MathUtils.degToRad(turn);
+  const walker = new Walker(
+    space.place(
+      { yaw, heading: yaw + Math.PI },
+      radius * Math.sin(angle),
+      radius * Math.cos(angle),
+    ),
+  );
+  const lens = new T.PerspectiveCamera(53, 1, 0.05, 200);
+  composeWalk(
+    lens,
+    phone ? "left" : "right",
+    phone ? 390 : 1440,
+    phone ? 844 : 810,
+  );
+  const ux = Math.sin(yaw),
+    uz = Math.cos(yaw),
+    reach = phone ? 7.55 : 6.95;
+  const d = boomLimit(walker.pose, ux, uz, reach * Math.cos(pitch));
+  const h = boomHeight(d, reach, Math.sin(pitch) * Math.min(7.2, reach));
+  const { x, z } = walker.pose;
+  lens.position.set(x + ux * d, h + 1.66, z + uz * d);
+  lens.lookAt(x, 1.66, z);
+  clearEaves(lens.position, walker.pose, h, lens.aspect);
+  lens.updateMatrixWorld();
+  return { space, walker, lens, path: indoorWalk(site, walker, lens) };
+}
+
+test("the approach keeps the camera and runner together around the rear seam and a compressed boom", () => {
+  for (const site of zones.filter((z) => z.id !== "core"))
+    for (const [r, angle, turn, pitch] of [
+      [6.3, 0, -180, 0.28], // facing away from the opening
+      [5.26, 179, 24, 0.28], // eye and runner straddle +/- pi
+      [6.3, -179, -35, 0.28],
+      [3.8, -120, -135, 1.1], // eaves compress the boom
+      [6.3, -60, -24, 0.28], // pass the chess table
+    ])
+      for (const hz of [30, 144]) {
+        const { path, walker, lens, space } = approach(
+          site,
+          r,
+          angle,
+          turn,
+          hz === 30,
+          pitch,
+        );
+        const start = { ...walker.pose };
+        const last = lens.clone(),
+          face = new T.Vector3();
+        for (const leaving of [false, true]) {
+          if (leaving) {
+            space.place(walker.pose, 1.63, -0.06);
+            path.rotate(-Math.PI * 5, 0.48);
+            last.copy(path.tick(0, true));
+            // A pending gesture must not be applied as a jump on Esc.
+            path.rotate(0, 1.2);
+            path.exit();
+          }
+          for (let i = 0; i < hz * 6; i++) {
+            const stride = walker.stride;
+            const view = path.tick(1 / hz, false);
+            assert.ok(
+              last.quaternion.angleTo(view.quaternion) * hz <
+                (leaving ? 7.5 : 4.01),
+            );
+            assert.ok(last.position.distanceTo(view.position) * hz <= 18.001);
+            assert.ok(
+              Math.abs(
+                last.projectionMatrix.elements[8] -
+                  view.projectionMatrix.elements[8],
+              ) *
+                hz <
+                1.3,
+            );
+            assert.ok((walker.stride - stride) * hz <= 17.001);
+            if (path.visible) {
+              assert.ok(walker.speed <= SPRINT + 0.001);
+              assert.ok(
+                Math.hypot(walker.pose.x, walker.pose.z) <= edge + 1e-6,
+              );
+              assert.ok(
+                Math.hypot(view.position.x, view.position.z) <=
+                  cameraEdge + 0.001,
+              );
+              for (const wall of obstacles) {
+                if (wall.id === site.id) continue;
+                assert.ok(
+                  Math.hypot(
+                    view.position.x - wall.x,
+                    view.position.z - wall.z,
+                  ) >=
+                    wall.radius - 0.2,
+                  "boom cut through a neighbouring landmark",
+                );
+              }
+              const local = space.local(walker.pose);
+              if (Math.hypot(local.x, local.z) > 4.17)
+                assert.equal(path.floor, 0);
+              if (Math.hypot(local.x, local.z) > 4.83 || local.z < 3) {
+                face.set(walker.pose.x, 1.56, walker.pose.z).project(view);
+                assert.ok(
+                  Math.abs(face.x) < 1 &&
+                    Math.abs(face.y) < 1 &&
+                    Math.abs(face.z) < 1,
+                  "runner left the frame during the orbit",
+                );
+              }
+            }
+            const eye = space.local(view.position);
+            if (eye.z > 2.5 && eye.z < 3.45 && Math.abs(eye.x) < 1.1) {
+              assert.ok(view.position.y < 2.85 && Math.abs(eye.x) < 0.18);
+            }
+            last.copy(view);
+            if (leaving ? path.finished : path.inside) break;
+          }
+          assert.ok(leaving ? path.finished : path.inside);
+        }
+        assert.deepEqual(walker.pose, start);
+        assert.deepEqual(last.projectionMatrix, lens.projectionMatrix);
+        assert.deepEqual(last.position, lens.position);
+        assert.ok(last.quaternion.equals(lens.quaternion));
+        path.dispose();
+      }
+});
+
+test("reversing the approach retraces the shot and a skipped exit follows the resized deck framing", () => {
+  for (const at of [1, 16, 70, 116, 180]) {
+    const { path, walker, lens } = approach(zones[3], 5.26, 179, 24, true);
+    const start = { ...walker.pose };
+    const frames = [lens.clone()];
+    for (let i = 0; i < at; i++) frames.push(path.tick(1 / 60, false).clone());
+    assert.ok(!path.inside);
+    path.exit();
+    for (let i = at - 1; i >= 0; i--) {
+      const v = path.tick(1 / 60, false);
+      assert.ok(v.position.distanceTo(frames[i].position) < 1e-6);
+      assert.ok(v.quaternion.angleTo(frames[i].quaternion) < 1e-6);
+    }
+    path.tick(1 / 60, false);
+    assert.ok(path.finished);
+    assert.deepEqual(walker.pose, start);
+  }
+  const { path, walker, lens } = approach(zones[2], 5.26, 0, -180);
+  path.skip();
+  path.tick(0, false);
+  assert.ok(path.inside);
+  composeWalk(lens, "left", 390, 844);
+  path.exit();
+  path.skip();
+  const end = path.tick(0, false);
+  assert.ok(path.finished);
+  assert.equal(walker.stride, 0);
+  assert.deepEqual(end.projectionMatrix, lens.projectionMatrix);
+});
+
+test("the camera clears the swordswoman, sword and guide before switching to first person in both directions", () => {
+  const { explorer } = require("./.compiled/visitorModel.js");
+  const { animateVisitor } = require("./.compiled/visitor.js");
+  const root = new T.Group(),
+    rig = explorer(root),
+    animate = animateVisitor(rig);
+  const point = new T.Vector3(),
+    matrix = new T.Matrix4();
+  for (const radius of [3.8, 5.26]) {
+    const { path, walker } = approach(zones[2], radius, 0, 0);
+    let shown = true,
+      switches = 0;
+    for (let i = 0; i < 360 && !path.finished; i++) {
+      if (path.inside) path.exit();
+      const view = path.tick(1 / 60, false);
+      root.position.y = path.floor;
+      animate(walker, (i * 1000) / 60, 1 / 60, false);
+      if (path.visible === shown) continue;
+      shown = path.visible;
+      switches++;
+      const clip = view.projectionMatrix
+        .clone()
+        .multiply(view.matrixWorldInverse);
+      root.updateMatrixWorld(true);
+      let count = 0;
+      root.traverseVisible((node) => {
+        if (!node.isMesh) return;
+        matrix.multiplyMatrices(clip, node.matrixWorld);
+        const pos = node.geometry.getAttribute("position");
+        for (let j = 0; j < pos.count; j++) {
+          point.fromBufferAttribute(pos, j).applyMatrix4(matrix);
+          assert.ok(
+            Math.max(Math.abs(point.x), Math.abs(point.y), Math.abs(point.z)) >
+              1,
+          );
+        }
+        count += pos.count;
+      });
+      assert.ok(count > 1000);
+    }
+    assert.equal(switches, 2);
+  }
+});
+
 test("opening one pavilion removes only its scenery from shared deck buffers and restores every index", () => {
   const shell = roomShells(),
     site = new T.Group(),

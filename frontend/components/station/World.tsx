@@ -1078,10 +1078,15 @@ export default function World({
             selectedAction.current = 0;
             setChoice(0);
           }
-          const step = Math.floor(city.walker.stride / Math.PI);
-          if (step !== lastStep && city.walker.speed > 0.4) sound.play("step");
-          lastStep = step;
         }
+        const step = Math.floor(city.walker.stride / Math.PI);
+        if (
+          step !== lastStep &&
+          city.walker.speed > 0.4 &&
+          (room?.path.visible || room?.path.inside)
+        )
+          sound.play("step");
+        lastStep = step;
         if (!frame) frame = requestAnimationFrame(draw);
         return;
       }
