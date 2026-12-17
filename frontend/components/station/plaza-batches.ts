@@ -148,6 +148,65 @@ export function packPosition(mesh: T.Mesh) {
   mesh.updateMatrix();
 }
 
+// Three emits one coincident centre vertex for every wedge of a capped
+// cylinder. On unmapped static finishes these runs are identical after
+// lighting and packing. Reuse the first vertex without changing the index
+// order, facing, flat edges or the ranges selected by partition().
+export function shareCapCentres(geo: T.BufferGeometry) {
+  const { position, normal, color } = geo.attributes;
+  const index = geo.index;
+  if (
+    !index ||
+    !position ||
+    !normal ||
+    position.itemSize !== 3 ||
+    normal.itemSize !== 3 ||
+    !(position.array instanceof Int16Array) ||
+    !(normal.array instanceof Int16Array) ||
+    (color && color.itemSize !== 3) ||
+    Object.keys(geo.attributes).length !== (color ? 3 : 2)
+  )
+    return;
+  const p = position.array,
+    n = normal.array,
+    t = color?.array;
+  const remap = new Uint32Array(position.count);
+  let count = 0;
+  for (let i = 0; i < position.count; i++) {
+    const k = i * 3,
+      j = (count - 1) * 3;
+    if (
+      count === 0 ||
+      p[k] !== p[j] ||
+      p[k + 1] !== p[j + 1] ||
+      p[k + 2] !== p[j + 2] ||
+      n[k] !== n[j] ||
+      n[k + 1] !== n[j + 1] ||
+      n[k + 2] !== n[j + 2] ||
+      (t && (t[k] !== t[j] || t[k + 1] !== t[j + 1] || t[k + 2] !== t[j + 2]))
+    ) {
+      if (count !== i) {
+        const l = count * 3;
+        for (let a = 0; a < 3; a++) {
+          p[l + a] = p[k + a];
+          n[l + a] = n[k + a];
+          if (t) t[l + a] = t[k + a];
+        }
+      }
+      count++;
+    }
+    remap[i] = count - 1;
+  }
+  if (count === position.count) return;
+  for (let j = 0; j < index.count; j++) index.array[j] = remap[index.array[j]];
+  for (const [name, a] of Object.entries(geo.attributes)) {
+    geo.setAttribute(
+      name,
+      new T.BufferAttribute(a.array.subarray(0, count * 3), 3, a.normalized),
+    );
+  }
+}
+
 export function plazaBatches(land: T.Group) {
   const cull: Array<(view: T.Frustum) => void> = [];
   for (const mesh of land.children) {
@@ -169,6 +228,12 @@ export function plazaBatches(land: T.Group) {
       mat instanceof T.MeshStandardMaterial
     )
       packPosition(mesh);
+    if (
+      mat instanceof T.MeshStandardMaterial &&
+      !mat.transparent &&
+      geo.attributes.position.count >= 256
+    )
+      shareCapCentres(geo);
   }
   const frustum = new T.Frustum(),
     current = new T.Matrix4(),

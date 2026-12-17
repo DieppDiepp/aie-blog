@@ -26,17 +26,22 @@ module.exports = async function light(t, browser, base) {
     );
     await page.addInitScript(() => {
       const gl = WebGL2RenderingContext.prototype;
-      const weights = new WeakSet();
+      const weights = new WeakMap();
       const state = (window.exposure = {
         contexts: 0,
         samples: [],
+        layers: [],
         uploads: 0,
         draws: 0,
       });
       const get = gl.getUniformLocation;
       gl.getUniformLocation = function (p, name) {
         const result = get.call(this, p, name);
-        if (name === "weights" && result) weights.add(result);
+        if (name === "skyWeights" && result) {
+          const layer = [];
+          state.layers.push(layer);
+          weights.set(result, layer);
+        }
         return result;
       };
       const contexts = new WeakSet();
@@ -55,10 +60,12 @@ module.exports = async function light(t, browser, base) {
               contexts.add(this);
               state.contexts++;
             }
-            if (name.startsWith("uniform") && weights.has(args[0]))
-              state.samples.push(
-                name === "uniform3f" ? args.slice(1) : Array.from(args[1]),
-              );
+            if (name.startsWith("uniform") && weights.has(args[0])) {
+              const sample =
+                name === "uniform3f" ? args.slice(1) : Array.from(args[1]);
+              state.samples.push(sample);
+              weights.get(args[0]).push(sample);
+            }
             if (name.startsWith("tex")) state.uploads++;
             if (name === "drawElements") state.draws++;
           }
@@ -101,6 +108,18 @@ module.exports = async function light(t, browser, base) {
     locked: !!document.pointerLockElement,
   }));
   assert.equal(metrics.contexts, 1);
+  // Panorama, curved glazing and telescope use the same three daylight
+  // weights. A missing or stale reflection would otherwise go unnoticed.
+  const active = metrics.layers.filter((layer) => layer.length);
+  assert.ok(active.length >= 3, "expected sky, glazing and objective");
+  for (const layer of active) {
+    for (const step of [0, 1, 2])
+      assert.ok(
+        layer.some((row) => row[step] === 1),
+        "missing daylight phase " + step,
+      );
+    assert.deepEqual(layer.at(-1), [0, 0, 1]);
+  }
   assert.ok(metrics.locked);
   assert.equal(
     metrics.uploads,

@@ -166,3 +166,57 @@ test("night illumination follows the current deck diameter and ring of lamps", (
     24,
   );
 });
+
+test("packed end caps keep every corner, hard normal, shadow tint and culling span after sharing centre vertices", () => {
+  const {
+    packPosition,
+    shareCapCentres,
+    partition,
+  } = require("./.compiled/plaza-batches.js");
+  const { drum } = require("./.compiled/parts.js");
+  const root = new T.Group(),
+    paint = metal(0x958675);
+  for (let i = 0; i < 12; i++) {
+    const theta = (i * Math.PI) / 6;
+    drum(
+      root,
+      paint,
+      10 * Math.cos(theta),
+      2,
+      10 * Math.sin(theta),
+      0.45,
+      2,
+      24,
+    );
+  }
+  bake(root, "compact");
+  const mesh = root.children[0],
+    g = mesh.geometry;
+  partition(g);
+  packPosition(mesh);
+  const initial = g.attributes.position.count;
+  const c = new T.Uint8BufferAttribute(
+    new Uint8Array(initial * 3).fill(200),
+    3,
+    true,
+  );
+  // Break one run to ensure that two otherwise equal samples with
+  // different baked shadows still address distinct vertices.
+  c.setXYZ(57, 0.4, 0.5, 0.6);
+  g.setAttribute("color", c);
+  const expanded = g.toNonIndexed(),
+    n = g.index.count;
+  shareCapCentres(g);
+  assert.ok(g.attributes.position.count < initial * 0.75);
+  assert.equal(g.index.count, n);
+  const after = g.toNonIndexed();
+  for (const name of ["position", "normal", "color"])
+    assert.deepEqual(
+      after.attributes[name].array,
+      expanded.attributes[name].array,
+    );
+  const count = g.attributes.position.count;
+  shareCapCentres(g);
+  assert.equal(g.attributes.position.count, count);
+  disposeScene(root);
+});

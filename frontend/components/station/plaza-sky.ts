@@ -1,4 +1,5 @@
 import * as T from "three";
+import { sampleSky, skyLighting } from "./glazing";
 import { scatter } from "./plaza-deck";
 
 function paper(width: number, height: number) {
@@ -393,10 +394,11 @@ export function addSky(scene: T.Scene) {
   map.generateMipmaps = false;
   map.minFilter = T.LinearFilter;
   const weights = new T.Vector3(1, 0, 0);
+  const uniforms = skyLighting(map, weights);
   const material = new T.ShaderMaterial({
     side: T.BackSide,
     depthWrite: false,
-    uniforms: { atlas: { value: map }, weights: { value: weights } },
+    uniforms,
     vertexShader: `
       varying vec2 skyUV;
       void main(){
@@ -406,15 +408,9 @@ export function addSky(scene: T.Scene) {
     `,
     fragmentShader: `
       varying vec2 skyUV;
-      uniform sampler2D atlas;
-      uniform vec3 weights;
+      ${sampleSky}
       void main(){
-        float h=clamp(skyUV.y,0.002,0.998);
-        vec3 color=vec3(0.);
-        if(weights.x>0.) color+=weights.x*texture2D(atlas,vec2(skyUV.x,0.6+0.4*h)).rgb;
-        if(weights.y>0.) color+=weights.y*texture2D(atlas,vec2(skyUV.x,0.4+0.2*h)).rgb;
-        if(weights.z>0.) color+=weights.z*texture2D(atlas,vec2(skyUV.x,0.4*h)).rgb;
-        gl_FragColor=vec4(color,1.);
+        gl_FragColor=vec4(skyColor(skyUV),1.);
         #include <colorspace_fragment>
       }
     `,
@@ -427,7 +423,8 @@ export function addSky(scene: T.Scene) {
     dome.matrixWorld.copyPosition(camera.matrixWorld);
   };
   scene.add(dome);
-  return (dusk: number, night: number) => {
+  const advance = (dusk: number, night: number) => {
     weights.set(Math.max(0, 1 - dusk - night), dusk, night);
   };
+  return Object.assign(advance, { uniforms });
 }

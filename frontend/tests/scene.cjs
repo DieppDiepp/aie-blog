@@ -1260,3 +1260,110 @@ test("a curving limb keeps bark grain, lighting and colour continuous across the
   require("./.compiled/parts.js").disposeScene(tree);
   assert.equal(freed, 1);
 });
+
+test("the three galleries keep furniture behind clear glass, the full doorway open and all wall tiles on a single batch", () => {
+  const { windows } = require("./.compiled/windows.js");
+  const { disposeScene } = require("./.compiled/parts.js");
+  const map = new T.Texture();
+  const { gallery, finish, lookout } = windows(map);
+  const room = new T.Group();
+  const furniture = Object.fromEntries(
+    ["ink", "grey", "copper", "brass", "lampGlass", "cyan"].map((key) => [
+      key,
+      lit(0xffffff),
+    ]),
+  );
+  for (const id of ["lab", "desk", "plaza"]) {
+    const site = group(room);
+    gallery(site, id, furniture);
+    assert.equal(site.children.length, 8);
+    site.updateMatrixWorld(true);
+    const point = new T.Vector3();
+    for (const bay of site.children) {
+      let walls = 0;
+      bay.traverse((o) => {
+        if (!o.isMesh) return;
+        if (o.material === finish) {
+          walls++;
+          const { uv, position } = o.geometry.attributes;
+          for (let i = 0; i < uv.count; i++) {
+            assert.ok(
+              uv.getX(i) > 0 &&
+                uv.getX(i) < 1 &&
+                uv.getY(i) > 0 &&
+                uv.getY(i) < 1,
+            );
+            if (i < 4) assert.ok(Math.abs(position.getZ(i) - 1.97) < 1e-5);
+          }
+        }
+        const pos = o.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          point.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+          assert.ok(Math.hypot(point.x, point.z) < 3.18);
+          assert.ok(
+            Math.abs(Math.atan2(point.x, point.z)) >= Math.PI / 8 - 1e-6,
+          );
+        }
+      });
+      assert.equal(walls, 1);
+    }
+  }
+  lookout(group(room, 0, 0, 49), 3.39, 0.36, 16);
+  bake(room, "compact");
+  const sheets = room.children.filter((o) => o.material === finish);
+  assert.equal(sheets.length, 1);
+  assert.ok(sheets[0].geometry.attributes.uv.normalized);
+  let released = 0;
+  map.addEventListener("dispose", () => released++);
+  disposeScene(room);
+  assert.equal(released, 1);
+});
+test("raised brass reveals on adjacent sliding doors do not intersect when stacked", () => {
+  const g = require("./.compiled/portals.js").slidingLeaf();
+  g.computeBoundingBox();
+  const { min, max } = g.boundingBox;
+  assert.ok(max.z - min.z > 0.01);
+  assert.ok(3.115 + max.z < 3.145 + min.z);
+  assert.ok(3.145 + max.z < 3.18);
+  assert.ok(Math.abs(max.x - min.x - 0.505) < 1e-6);
+  assert.ok(Math.abs(max.y - min.y - 2.52) < 1e-6);
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) {
+    assert.ok(uv.getX(i) * 1024 >= 850 && uv.getX(i) * 1024 <= 1010);
+    assert.ok(uv.getY(i) * 512 >= 12 && uv.getY(i) * 512 <= 506);
+  }
+  g.dispose();
+});
+test("glass and telescope sample the same sky and preserve the optical centre through the world-space bake", () => {
+  const { glazing, skyLighting, objective } = require("./.compiled/glazing.js");
+  const map = new T.Texture(),
+    weights = new T.Vector3(1, 0, 0);
+  const light = skyLighting(map, weights);
+  const pane = glazing(light),
+    lens = objective(light);
+  const shader = {
+    uniforms: {},
+    fragmentShader: T.ShaderLib.standard.fragmentShader,
+  };
+  pane.onBeforeCompile(shader);
+  assert.ok(shader.fragmentShader.includes("skyColor(skyCoord)"));
+  weights.set(0.25, 0.6, 0.15);
+  for (const uniforms of [shader.uniforms, lens.material.uniforms]) {
+    assert.equal(uniforms.skyAtlas.value, map);
+    assert.equal(uniforms.skyWeights.value, weights);
+  }
+  const root = new T.Group();
+  root.add(lens);
+  lens.position.set(15, 4, -7);
+  lens.rotation.set(0.89, 0.49, 0);
+  const coords = lens.geometry.getAttribute("uv").array.slice();
+  bake(root, "compact");
+  assert.deepEqual(root.children[0].geometry.attributes.uv.array, coords);
+  let freed = 0;
+  map.addEventListener("dispose", () => freed++);
+  pane.dispose();
+  require("./.compiled/parts.js").disposeScene(root);
+  assert.equal(freed, 0);
+  map.dispose();
+  assert.equal(freed, 1);
+});

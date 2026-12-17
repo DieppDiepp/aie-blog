@@ -1,4 +1,5 @@
 import * as T from "three";
+import type { Outlook } from "./windows";
 import { group, part, radial } from "./parts";
 
 type Palette = Record<
@@ -95,23 +96,32 @@ function spire(p: T.Group, m: Palette, y: number) {
   );
 }
 
-function terrace(p: T.Group, m: Palette, radius: number, y: number) {
+function terrace(
+  p: T.Group,
+  m: Palette,
+  radius: number,
+  y: number,
+  lookout: Outlook,
+) {
   const sides = radius > 3 ? 16 : 12;
-  shell(p, m.glass, sides, [
-    [y, radius],
-    [y + 1.61, radius],
+  lookout(p, radius, y, sides);
+  shell(p, m.ink, sides, [
+    [y, radius + 0.081],
+    [y + 0.19, radius + 0.081],
+  ]);
+  shell(p, m.copper, sides, [
+    [y + 1.46, radius + 0.065],
+    [y + 1.62, radius + 0.065],
   ]);
   shell(
     p,
-    m.amber,
+    m.grey,
     sides,
     [
-      [y + 0.74, radius],
-      [y + 1.24, radius],
+      [y + 0.19, radius],
+      [y + 1.46, radius],
     ],
-    {
-      strip: [0.1, 0.9],
-    },
+    { strip: [0, 0.051] },
   );
   shell(
     p,
@@ -173,9 +183,9 @@ function conservatory(roof: T.Group, m: Palette) {
     16,
     [
       [0.29, 2.87],
-      [0.84, 2.86],
+      [0.53, 2.86],
     ],
-    { strip: [0.16, 0.92] },
+    { strip: [0.27, 0.88] },
   );
   shell(roof, m.ivory, 16, [
     [1.04, 2.9],
@@ -199,6 +209,7 @@ export function satellites(
     r: number,
     i: number,
   ) => void,
+  lookout: Outlook,
 ) {
   radial(land, 9, (arm, i) => {
     const p = group(arm, 0, 1 + Math.sin(i * 53) * 2.7, 49 + (i % 3) * 9);
@@ -236,7 +247,50 @@ export function satellites(
       ],
       { top: true },
     );
-    terrace(p, m, 3.39, 0.36);
+    // Vertical spars under the gardens expose the changing section of
+    // each hull, from the service hub up to the outer inspection deck.
+    shell(p, m.copper, 16, [
+      [-4.02, 1.2],
+      [-3.87, 1.27],
+    ]);
+    shell(p, m.grey, 16, [
+      [-3.38, 1.52],
+      [-3.14, 1.65],
+    ]);
+    shell(
+      p,
+      m.ivory,
+      16,
+      [
+        [-3.14, 1.65],
+        [-1.1, 4.39],
+        [-0.54, 4.99],
+      ],
+      { strip: [0.04, 0.16] },
+    );
+    shell(p, m.ink, 16, [
+      [0.11, 5.245],
+      [0.24, 5.245],
+    ]);
+    shell(p, m.copper, 16, [
+      [0.24, 5.237],
+      [0.32, 5.248],
+    ]);
+    shell(
+      p,
+      m.grey,
+      16,
+      [
+        [0.36, 5.062],
+        [0.94, 5.062],
+      ],
+      { strip: [0, 0.052] },
+    );
+    shell(p, m.ink, 16, [
+      [0.89, 5.13],
+      [0.98, 5.13],
+    ]);
+    terrace(p, m, 3.39, 0.36, lookout);
     for (const sign of [-1, 1]) {
       const tree = group(p, sign * 4.12, 0.36, -0.65);
       const height = 1.87 + 0.56 * sign * (i % 2 ? 1 : -1);
@@ -258,8 +312,8 @@ export function satellites(
     else if (style === 1) hotel(roof, m, district);
     else {
       const upper = group(roof, 0, 0, 0.45);
-      terrace(upper, m, 2.49, 0);
-      terrace(upper, m, 1.61, 2);
+      terrace(upper, m, 2.49, 0, lookout);
+      terrace(upper, m, 1.61, 2, lookout);
       spire(upper, m, 4);
       crown(upper, 1.62, 2.36, -1.65, 0.85, 1);
       crown(upper, -0.7, 4.41, 0.64, 0.97, 0);

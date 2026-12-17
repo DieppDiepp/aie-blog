@@ -1,4 +1,5 @@
 import * as T from "three";
+import { scatter } from "./plaza-deck";
 import { paintAlcove } from "./alcoves";
 import { box, part } from "./parts";
 import { symbols } from "./landmarks";
@@ -56,40 +57,146 @@ function prints() {
     c.restore();
   }
 
-  // Fluted blue enamel with polished edges, a luminous grip and tread.
+  // The brass reveals follow the bends in slidingLeaf. Cut through the
+  // centre so the real illuminated recess remains visible when closed.
+  c.save();
   c.translate(850, 6);
-  const enamel = c.createLinearGradient(0, 0, 0, 494);
-  enamel.addColorStop(0, "#1a4350");
-  enamel.addColorStop(0.22, "#4f91a0");
-  enamel.addColorStop(0.47, "#214d60");
-  enamel.addColorStop(1, "#0e2533");
-  c.fillStyle = enamel;
-  c.fillRect(0, 0, 160, 494);
-  c.fillStyle = "#beeef921";
-  for (const y of [72, 146]) {
+  type Paint = string | CanvasGradient;
+  function rect(fill: Paint, x: number, y: number, w: number, h: number) {
+    c.fillStyle = fill;
+    c.fillRect(x, y, w, h);
+  }
+  function inset(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    d: number,
+    fill: Paint,
+  ) {
     c.beginPath();
-    c.moveTo(0, y);
-    c.lineTo(160, y - 51);
-    c.lineTo(160, y - 34);
-    c.lineTo(0, y + 17);
+    c.moveTo(x + d, y);
+    c.lineTo(x + w - d, y);
+    c.lineTo(x + w, y + d);
+    c.lineTo(x + w, y + h - d);
+    c.lineTo(x + w - d, y + h);
+    c.lineTo(x + d, y + h);
+    c.lineTo(x, y + h - d);
+    c.lineTo(x, y + d);
+    c.closePath();
+    c.fillStyle = fill;
     c.fill();
   }
-  for (const x of [4, 145]) {
-    c.fillStyle = "#0c1723";
-    c.fillRect(x - 2, 0, 14, 494);
-    c.fillStyle = "#ecad63";
-    c.fillRect(x + 1, 0, 5, 494);
+  function bevel(from: number, to: number, ...colors: string[]) {
+    const g = c.createLinearGradient(0, from, 0, to);
+    colors.forEach((v, i) => g.addColorStop(i / (colors.length - 1), v));
+    return g;
   }
-  c.fillStyle = "#102332";
-  c.fillRect(62, 144, 36, 210);
-  c.fillStyle = "#92f9ff";
-  c.fillRect(74, 154, 12, 190);
-  c.fillStyle = "#cf8745";
-  for (let i = 0; i < 5; i++) c.fillRect(27, 440 + i * 9, 106, 4);
+  const bronze = bevel(
+    0,
+    494,
+    "#553a2c",
+    "#ad7548",
+    "#fee39d",
+    "#97572d",
+    "#e2a865",
+    "#83522d",
+    "#503322",
+  );
+  rect("#101c20", 0, 0, 160, 494);
+  rect(bronze, 7, 0, 146, 494);
+  rect("#463020", 13, 0, 134, 494);
+  rect(
+    bevel(0, 494, "#141f27", "#49727a", "#315663", "#102332", "#202c33"),
+    16,
+    0,
+    128,
+    494,
+  );
+  const rand = scatter(501);
+  for (let i = 0; i < 1120; i++) {
+    rect(
+      i % 2 ? "#fff2c715" : "#1a1b2133",
+      8 + rand() * 98,
+      rand() * 494,
+      8 + rand() * 38,
+      0.72,
+    );
+  }
+  for (const x of [8, 148]) {
+    rect("#ffe4ad", x, 0, 1.4, 494);
+    rect("#0b191d", x + 3, 0, 1.5, 494);
+  }
+  for (const y of [12, 320, 424]) {
+    for (const x of [25, 135]) {
+      for (const [r, color] of [
+        [5, "#152026"],
+        [3.5, "#d6a05f"],
+        [1.8, "#423431"],
+      ] as const) {
+        c.fillStyle = color;
+        c.beginPath();
+        c.arc(x, y, r, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+  }
+  inset(22, 31, 116, 268, 21, "#c9975e");
+  inset(24, 34, 112, 264, 19, "#0b151d");
+  inset(31, 45, 98, 245, 14, bronze);
+  inset(34, 48, 92, 239, 13, "#071419");
+  c.save();
+  inset(39, 54, 82, 226, 10, "#182129");
+  c.clip();
+  c.clearRect(36, 50, 90, 236);
+  for (const y of [103, 247]) {
+    rect("#372821", 34, y, 90, 6);
+    rect("#ffd286", 37, y, 87, 1.5);
+  }
+  c.restore();
+  inset(32, 313, 96, 92, 11, bronze);
+  inset(35, 315, 90, 88, 10, "#17232a");
+  inset(40, 320, 80, 78, 9, bevel(320, 398, "#15262e", "#345560", "#12232d"));
+  rect("#100f0e", 49, 340, 62, 24);
+  rect(bronze, 52, 342, 56, 20);
+  rect("#ffebba", 54, 345, 52, 2);
+  rect("#11232b", 58, 350, 44, 10);
+  rect("#b4fbff", 65, 380, 30, 3);
+  rect("#19171a", 17, 438, 127, 52);
+  for (let i = 0; i < 5; i++) {
+    const y = 441 + i * 10;
+    rect(bronze, 23, y, 114, 6);
+    rect("#ebba76", 23, y, 114, 1);
+  }
+  c.restore();
   const map = new T.CanvasTexture(canvas);
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 4;
-  return new T.MeshBasicMaterial({ map });
+  return new T.MeshBasicMaterial({ map, alphaTest: 0.42 });
+}
+
+// Stepped edges and recessed bronze threshold on a single instanced
+// surface. Keep both tracks clear even when two leaves fully overlap.
+export function slidingLeaf() {
+  const xs = [0, 7, 16, 144, 153, 160],
+    ys = [0, 30, 45, 288, 300, 423, 438, 494];
+  const edge = [0, 0.009, 0.005, 0.005, 0.009, 0],
+    ridge = [0, 0, -0.009, -0.009, 0, 0, 0.009, 0.009];
+  const g = new T.PlaneGeometry(1, 1, xs.length - 1, ys.length - 1);
+  const { position, uv } = g.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const u = i % xs.length,
+      v = Math.floor(i / xs.length);
+    position.setXYZ(
+      i,
+      0.505 * (xs[u] / 160 - 0.5),
+      2.52 * (0.5 - ys[v] / 494),
+      edge[u] + ridge[v],
+    );
+    uv.setXY(i, (850 + xs[u]) / 1024, 1 - (6 + ys[v]) / 512);
+  }
+  g.computeVertexNormals();
+  return g;
 }
 
 function tile(
@@ -128,11 +235,7 @@ export function gateTravel(
 
 export function portals(scene: T.Scene, trim: Trim) {
   const art = prints();
-  const slides = new T.InstancedMesh(
-    tile(0.505, 2.52, 850, 6, 160, 494),
-    art,
-    entrances.length * 4,
-  );
+  const slides = new T.InstancedMesh(slidingLeaf(), art, entrances.length * 4);
   slides.name = "Pavilion doors";
   slides.instanceMatrix.setUsage(T.DynamicDrawUsage);
   scene.add(slides);

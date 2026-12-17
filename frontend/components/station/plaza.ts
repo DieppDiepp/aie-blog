@@ -9,6 +9,7 @@ import { elderRadius } from "./deck-bounds";
 import { promenadeEdge, observatoryTrim } from "./balcony";
 import { archiveWell } from "./archive-well";
 import { canopies } from "./canopies";
+import { windows } from "./windows";
 import { satellites } from "./satellites";
 import { promenade } from "./promenade";
 import type { Host } from "./crew";
@@ -30,6 +31,7 @@ import { railRadius, railHeight, type Tour } from "./tour";
 import { reflectingPool } from "./well";
 import { fallenPetals } from "./petals";
 import { Lens } from "./lens";
+import { glazing, objective } from "./glazing";
 import { addSky } from "./plaza-sky";
 import { dashEffects } from "./dash-fx";
 import { guide } from "./wayfinding";
@@ -113,16 +115,10 @@ export function plaza(
   const pool = reflectingPool(scene, land);
   const gates = portals(scene, { ink, brass, ivory, orange, white, grey });
   const petals = fallenPetals(scene);
-  const pane = new T.MeshStandardMaterial({
-    color: 0x68daff,
-    roughness: 0.14,
-    metalness: 0.26,
-    transparent: true,
-    opacity: 0.32,
-    depthWrite: false,
-    side: T.DoubleSide,
-  });
+  const pane = glazing(sky.uniforms);
   const motor = archiveWell(scene, land, palette, pane);
+  const { gallery, lookout } = windows();
+  const furniture = { ink, copper, brass, grey, lampGlass, cyan };
   const eaves = terraces();
   foliage.push(eaves.material);
   for (const zone of zones) {
@@ -145,18 +141,21 @@ export function plaza(
         0.42,
         0,
       );
-      radial(p, 8, (g) =>
+      // Each arch spans a diameter. Rotating it through a second
+      // half turn would duplicate the same triangles in reverse order.
+      radial(p, 4, (g, i) => {
+        g.rotation.y = (i * Math.PI) / 4;
         part(
           g,
-          new T.TorusGeometry(3.48, 0.044, 5, 24, Math.PI),
+          new T.TorusGeometry(3.514, 0.044, 6, 32, Math.PI),
           brass,
           0,
           0.42,
           0,
-        ),
-      );
+        );
+      });
       for (const y of [0.54, 1.38, 2.62, 3.25])
-        ring(p, ink, Math.sqrt(3.48 ** 2 - (y - 0.42) ** 2), y, 0.032);
+        ring(p, ink, Math.sqrt(3.51 ** 2 - (y - 0.42) ** 2), y, 0.032);
       drum(p, ink, 0, 0.84, 0, 1.45, 0.92);
       drum(p, grey, 0, 1.8, 0, 0.62, 1.6);
       ring(p, orange, 0.62, 1.67, 0.083);
@@ -168,12 +167,15 @@ export function plaza(
         drum(scope, ink, 0, y, 0, 0.62, 0.22, 24);
         ring(scope, brass, 0.62, y, 0.048);
       }
-      drum(scope, glass, 0, 3.22, 0, 0.51, 0.038);
-      ring(scope, cyan, 0.48, 3.25, 0.035);
+      drum(scope, ink, 0, 3.222, 0, 0.546, 0.032, 32);
+      ring(scope, brass, 0.502, 3.244, 0.032);
+      const lensGlass = objective(sky.uniforms);
+      lensGlass.position.y = 3.244;
+      scope.add(lensGlass);
       observatoryTrim(p, scope, palette);
       continue;
     }
-    drum(p, glass, 0, 1.91, 0, 2.76, 3, 24);
+    gallery(p, id, furniture);
     // Leave the entry sector open. Continuous glazing and rails would
     // cut through the doors in their retracted position.
     const opening = Math.PI / 8;
@@ -190,7 +192,7 @@ export function plaza(
     drum(p, ivory, 0, 3.73, 0, 3.53, 0.32);
     ring(p, amber, 3.51, 3.45, 0.041);
     for (const y of [0.76, 2.91, 3.19]) {
-      const rail = new T.TorusGeometry(3.17, 0.045, 6, 56, sweep);
+      const rail = new T.TorusGeometry(3.219, 0.037, 5, 48, sweep);
       rail.rotateZ(Math.PI / 2 + opening).rotateX(Math.PI / 2);
       part(p, rail, brass, 0, y, 0);
     }
@@ -209,18 +211,6 @@ export function plaza(
       if (i % 3 === 0) {
         box(a, copper, 0, 3.07, 3.31, 0.2, 0.51, 0.28);
         box(a, white, 0, 2.72, 3.28, 0.094, 0.26, 0.063);
-      }
-      for (let j = 0; j < 4; j++) {
-        box(
-          a,
-          (j + i) % 5 === 0 ? amber : ink,
-          0,
-          0.93 + j * 0.49,
-          2.78,
-          0.51,
-          0.26,
-          0.061,
-        );
       }
     });
     gates.mount(p, id);
@@ -241,7 +231,7 @@ export function plaza(
       radial(roof, 7, (g) =>
         part(
           g,
-          new T.TorusGeometry(2.96, 0.034, 4, 20, Math.PI),
+          new T.TorusGeometry(3.009, 0.034, 4, 24, Math.PI),
           brass,
           0,
           0,
@@ -275,7 +265,7 @@ export function plaza(
     }
   }
 
-  satellites(land, palette, crown);
+  satellites(land, palette, crown, lookout);
   // Keep the entire trunk and planter outside the walking and camera limits.
   const roots = group(land, 0, 0, -elderRadius);
   drum(roots, ink, 0, 0.009, 0, 2.13, 0.18, 40);

@@ -186,6 +186,12 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 - Lịch sử đọc nằm cạnh các bộ lọc trong Thư viện. Có thể tắt lưu tiến độ, xóa một bài hoặc xóa hết mà vẫn giữ dấu trang. Trình duyệt lưu tối đa 48 mốc cục bộ gồm mã bài công khai, số thứ tự đoạn, mã kiểm tra, tỉ lệ, phần trăm và thời điểm. Không gửi lịch sử lên máy chủ, không ghi tiến độ xem trước bản nháp.
 - `tests/reading-data.cjs` kiểm tra dữ liệu hỏng, mốc cũ và vị trí đoạn. `tests/reading-place-check.cjs` kiểm tra thay cỡ chữ, đổi khung nhìn, đồng bộ giữa hai tab, chặn lưu và thao tác cảm ứng.
 
+## Qua lớp kính của các phòng
+
+- `windows.ts` dựng sàn, vách, trần và đèn treo phía sau cửa kính. Mỗi tiệm dùng chung một ảnh ghép do `atelier-atlas.ts` vẽ lúc khởi tạo. Các chi tiết nhỏ trên bàn nằm trên một mặt phẳng tách khỏi giá sách để tạo chiều sâu khi người xem đi ngang. Hai khoang sát cửa chỉ rộng một nửa để chừa chỗ cho ray trượt.
+- `glazing.ts` lấy màu của bầu trời đang hiển thị theo hướng phản xạ của mái vòm, kính chắn và thấu kính. Phần phản chiếu không bao gồm nhân vật hoặc tòa nhà đối diện. Chỉ `plaza-sky.ts` quản lý vòng đời của ảnh bầu trời.
+- Sau khi chia vùng hiển thị, `plaza-batches.ts` gộp những đỉnh trùng nhau liên tiếp trên đáy trụ đã đóng gói. Giữ nguyên thứ tự tam giác và các đường gấp của bề mặt. Bài kiểm tra so từng thuộc tính đỉnh trước và sau khi gộp.
+
 ## Dưới tán cây và trên tàu
 
 - `wood.ts` dùng chung một bản đồ màu và độ nổi của vỏ cây. Vân chạy dọc thân, rễ và các nhánh. `foliage.ts` ghép lá và hoa thành ba lớp trên từng cành. Gió dùng chung đồng hồ của cảnh, dừng khi bật giảm chuyển động. Khi thay dáng cây cần chừa khoảng trống cho camera và cả biên độ gió.

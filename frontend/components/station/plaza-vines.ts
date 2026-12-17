@@ -5,7 +5,8 @@ import { scatter, surface } from "./plaza-deck";
 // Two varieties on one cutout sheet. Reuse the same plant across the
 // curved eaves, varying the reach of the tendrils and the angle of the lip.
 function trailingFlowers() {
-  return surface(384, (c) => {
+  return surface(576, (c) => {
+    c.scale(1.5, 1.5);
     const rand = scatter(8877);
     function oval(
       x: number,
@@ -24,42 +25,45 @@ function trailingFlowers() {
       c.save();
       c.translate(0, row * 192);
       const colors = row
-        ? ["#14413f", "#13655a", "#508944", "#87b641", "#c3dd65"]
-        : ["#173331", "#325031", "#448142", "#7caf4e", "#d4d961"];
+        ? ["#0d261b", "#1f4121", "#51682a", "#819333", "#c4be69"]
+        : ["#0b2422", "#1a3828", "#39532d", "#668439", "#aabd66"];
       const flower = row
-        ? ["#ea7827", "#ffb839", "#ffe976"]
+        ? ["#ad561a", "#e8952a", "#ffdc79"]
         : ["#9c2857", "#e63a62", "#ff8290"];
       const buds = [];
-      for (let i = 0; i < 36; i++) {
+      for (let i = 0; i < 78; i++) {
         const base = 18 + rand() * 348;
         const depth = Math.min(1, (base - 6) * 0.035, (378 - base) * 0.035);
         const y = 19 + rand() * 23;
         const reach = (24 + 50 * rand() + 84 * Math.pow(rand(), 8)) * depth;
         let x = base;
-        const count = Math.ceil(reach / 6);
+        const count = Math.ceil(reach / 5);
         for (let j = 0; j < count; j++) {
           const v = y + (Math.min(135, reach) * j) / count;
           x = Math.max(17, Math.min(367, x + Math.sin(i + j * 0.7) * 2));
           const s = 1 - (0.52 * j) / count;
           const a = 0.48 + rand() * 0.61;
           for (const side of [-1, 1]) {
-            const px = x + side * 6 * s;
-            const shade = rand() + 0.68 * (1 - j / count) + (0.76 * i) / 36;
-            oval(px, v + 2, 12 * s, 6 * s, side * a, colors[0]);
+            const px = x + side * 4.5 * s;
+            const shade = rand() + 0.68 * (1 - j / count) + (0.77 * i) / 78;
+            oval(px, v + 2, 8 * s, 3.1 * s, side * a, colors[0]);
             oval(
               px,
               v,
-              11 * s,
-              5 * s,
+              7.5 * s,
+              2.9 * s,
               side * a,
               colors[Math.min(4, Math.floor(shade * 2))],
             );
-            if (i > 21 && rand() < 0.12) buds.push([px, v, s]);
+            if (i > 52 && rand() < 0.115) {
+              for (let f = 0; f < 3; f++)
+                buds.push([px + rand() * 12 - 6, v + rand() * 10 - 5, s]);
+            }
           }
         }
       }
       for (const [x, y, s] of buds) {
-        const size = 3.1 * s + 1.75;
+        const size = 2.4 * s + 0.69;
         for (let i = 0; i < 5; i++) {
           const a = i * Math.PI * 0.4;
           oval(
@@ -71,7 +75,7 @@ function trailingFlowers() {
             flower[i === 4 ? 2 : i > 1 ? 0 : 1],
           );
         }
-        oval(x, y, 2, 1.65, 0, "#ffefa0");
+        oval(x, y, 1.22, 1.02, 0, "#ffefa0");
       }
       c.restore();
     }
@@ -124,7 +128,7 @@ export function terraces() {
               3.55,
               3.91,
               2.63,
-              (i % 2 ? 1.03 : 1.5) * (id === "desk" ? 0.76 : 1),
+              (i % 2 ? 1.39 : 1.63) * (id === "desk" ? 0.91 : 1),
               (i + (sign < 0 ? 1 : 0)) % 2,
             );
           }
