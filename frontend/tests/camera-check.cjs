@@ -237,6 +237,16 @@ module.exports = async function cameraCheck(t, browser, base) {
     if (width === 320 || width === 390 || width === 568)
       await take(phone, "phone-" + width);
   }
+  const portrait = phone.getByRole("button", { name: "Chân dung" });
+  await portrait.tap();
+  assert.equal(await phone.locator(".ph-zoom output").textContent(), "100%");
+  await take(phone, "portrait");
+  await phone.getByRole("button", { name: "Đổi biểu cảm · Tự nhiên" }).tap();
+  await phone
+    .getByRole("button", { name: "Đổi biểu cảm · Nháy mắt" })
+    .waitFor();
+  await portrait.tap();
+  assert.equal(await phone.locator(".ph-zoom output").textContent(), "115%");
   await phone.getByRole("button", { name: "Chụp ảnh" }).tap();
   await phone.locator(".ph-review img").waitFor();
   await take(phone, "phone-preview");

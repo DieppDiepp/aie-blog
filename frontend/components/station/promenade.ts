@@ -73,7 +73,7 @@ export function promenade(scene: T.Scene) {
   const frustum = new T.Frustum();
   const projection = new T.Matrix4();
   const body = new T.Sphere(new T.Vector3(), 1.21);
-  function show(camera: T.Camera, speaker?: Host) {
+  function show(camera: T.Camera, speaker?: Host, hideCrowd = false) {
     frustum.setFromProjectionMatrix(
       projection.multiplyMatrices(
         camera.projectionMatrix,
@@ -87,6 +87,7 @@ export function promenade(scene: T.Scene) {
         z = actor.z - camera.position.z;
       body.center.set(actor.x, 0.9, actor.z);
       if (
+        hideCrowd ||
         (speaker && speaker !== host) ||
         !frustum.intersectsSphere(body) ||
         (x * x + z * z < 0.95 && camera.position.y < 2.58)

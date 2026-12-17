@@ -104,6 +104,32 @@
 .st-photo button:is(:hover, :focus-visible) {
   border-color: var(--ph-gold);
 }
+.ph-foot .ph-mode {
+  justify-self: end;
+  gap: 7px;
+  padding: 0 14px;
+}
+.ph-tools .ph-expression {
+  gap: 7px;
+  color: #ffdeaa;
+  padding-inline: 12px;
+}
+@media (max-width: 520px) {
+  .ph-tools .ph-expression {
+    font-size: 13px;
+    padding-inline: 9px;
+  }
+}
+@media (max-width: 360px) {
+  .ph-tools .ph-expression svg {
+    display: none;
+  }
+}
+.ph-foot[data-plaza="true"] .ph-hint {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  justify-self: center;
+}
 .ph-zoom {
   justify-self: start;
 }
@@ -208,13 +234,15 @@
     font-size: 12px;
   }
 }
-@media (max-width: 440px) {
+@media (max-width: 520px) {
   .ph-light span {
     display: none;
   }
   .ph-tools .ph-light {
     padding-inline: 0;
   }
+}
+@media (max-width: 440px) {
   .ph-foot {
     gap: 9px;
   }
@@ -232,6 +260,16 @@
   .ph-review button {
     font-size: 13px;
     padding-inline: 10px;
+  }
+}
+@media (max-width: 400px) {
+  .ph-foot .ph-mode {
+    font-size: 13px;
+    padding: 0 9px;
+    height: 40px;
+  }
+  .ph-mode svg {
+    display: none;
   }
 }
 @media (max-height: 480px) {

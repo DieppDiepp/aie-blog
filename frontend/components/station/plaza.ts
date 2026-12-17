@@ -533,12 +533,20 @@ export function plaza(
       Math.cos(bloom.rotation.y) * 1.08,
     );
   }
+  let sitter: T.Group | undefined;
   function compose(view: Viewfinder | null) {
-    subject.visible = view?.subject ?? true;
+    update.express(view?.portrait?.expression ?? "calm");
+    const snapshot = view?.portrait?.sitter;
+    if (snapshot !== sitter) {
+      sitter?.removeFromParent();
+      sitter = snapshot;
+      if (sitter) scene.add(sitter);
+    }
+    subject.visible = !sitter && (view?.subject ?? true);
     directions.visible = !view;
     if (view) {
       const lens = view.place(camera.aspect);
-      people.show(lens);
+      people.show(lens, undefined, !!sitter);
       faceLight(lens);
       return lens;
     }
@@ -612,6 +620,7 @@ export function plaza(
       target,
       (camera.aspect < 1 ? 7.55 : 6.95) / lens.value,
       pitch,
+      update,
     );
   }
   function arrive(pose: Pose) {

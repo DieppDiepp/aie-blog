@@ -108,7 +108,8 @@ function joinRigid(items: T.BufferGeometry[]) {
 
 // Only use this on finished rigid batches whose material maps are fixed.
 // Texture coordinates may carry values outside [0,1], so preserve them
-// verbatim when sampled. Custom shaders keep their entire vertex layout.
+// verbatim when sampled. Custom shaders retain their vertex layout unless
+// the caller explicitly opts into the painted (colour + normal) layout.
 function compact(geo: T.BufferGeometry, material: Paint) {
   const basic = material instanceof T.MeshBasicMaterial;
   if (!basic && !(material instanceof T.MeshStandardMaterial)) return;
@@ -118,6 +119,9 @@ function compact(geo: T.BufferGeometry, material: Paint) {
     geo.deleteAttribute("normal");
     return;
   }
+  packNormals(geo);
+}
+function packNormals(geo: T.BufferGeometry) {
   const normal = geo.getAttribute("normal");
   if (!normal || normal.itemSize !== 3 || normal.normalized) return;
   const packed = new Int16Array(normal.count * 3);
@@ -127,7 +131,10 @@ function compact(geo: T.BufferGeometry, material: Paint) {
 }
 
 // Bake all rigid parts sharing a material in local space into one draw call.
-export function bake(parent: T.Group, layout: "full" | "compact" = "full") {
+export function bake(
+  parent: T.Group,
+  layout: "full" | "compact" | "painted" = "full",
+) {
   parent.updateWorldMatrix(true, true);
   const inverse = parent.matrixWorld.clone().invert();
   const local = new T.Matrix4();
@@ -145,6 +152,10 @@ export function bake(parent: T.Group, layout: "full" | "compact" = "full") {
   for (const [mat, items] of batches) {
     const mesh = joinRigid(items);
     if (layout === "compact") compact(mesh, mat);
+    if (layout === "painted") {
+      mesh.deleteAttribute("uv");
+      packNormals(mesh);
+    }
     part(parent, mesh, mat, 0, 0, 0);
     if (items.length > 1) items.forEach((g) => g.dispose());
   }

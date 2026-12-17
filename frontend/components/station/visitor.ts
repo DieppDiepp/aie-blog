@@ -179,11 +179,17 @@ export function visitor(scene: T.Object3D, sun: T.Vector3, avatar?: Avatar) {
   // Slightly warmer bounce on the visitor keeps dark fabrics readable
   // against the cool deck without adding lights to every plaza material.
   function illuminate(d: number, n: number) {
-    rig.fabric.color.setRGB(
-      1 + 0.08 * d + 0.51 * n,
-      1 + 0.08 * d + 0.31 * n,
-      1 + 0.12 * d + 0.14 * n,
+    rig.face.material.color.setRGB(
+      1 - 0.19 * n,
+      1 - 0.17 * d - 0.17 * n,
+      1 - 0.27 * d + 0.1 * n,
     );
+    rig.illuminate(d, n);
   }
-  return Object.assign(advance, { illuminate });
+  return Object.assign(advance, {
+    illuminate,
+    body: rig.body,
+    head: rig.head,
+    express: rig.express,
+  });
 }

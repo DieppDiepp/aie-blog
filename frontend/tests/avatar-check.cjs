@@ -67,6 +67,38 @@ module.exports = async function avatar(t, browser, base) {
   await selected("female");
   await shot("start");
   const start = await pose();
+  await p.keyboard.press("p");
+  const portrait = btn("Chân dung");
+  await portrait.click();
+  assert.equal(await portrait.getAttribute("aria-pressed"), "true");
+  assert.equal(await btn("Hiện nhân vật").count(), 0);
+  await btn("Đổi biểu cảm · Tự nhiên").click();
+  await btn("Đổi biểu cảm · Nháy mắt").waitFor();
+  await p.keyboard.press("h");
+  await p.locator(".ph-foot").waitFor({ state: "hidden" });
+  await shot("wink");
+  await p.keyboard.press("e");
+  await shot("smile");
+  await p.keyboard.press("e");
+  await shot("portrait");
+  await p.keyboard.press("ArrowRight");
+  await p.keyboard.press("=");
+  await p.keyboard.press("f");
+  await p.locator(".ph-review img").evaluate((img) => img.decode());
+  assert.match(
+    await p.locator(".ph-review a").getAttribute("download"),
+    /^AIE-portrait-.*\.png$/,
+  );
+  await p.keyboard.press("Escape");
+  await portrait.waitFor();
+  await p.keyboard.press("v");
+  assert.equal(await p.locator(".ph-zoom output").textContent(), "100%");
+  assert.ok(await btn("Hiện nhân vật").isEnabled());
+  await p.keyboard.press("v");
+  assert.equal(await p.locator(".ph-zoom output").textContent(), "113%");
+  await p.keyboard.press("Escape");
+  await ready();
+  assert.equal(await pose(), start);
   await p.keyboard.press("o");
   await btn("Nam").click();
   await selected("male");
@@ -78,6 +110,14 @@ module.exports = async function avatar(t, browser, base) {
   await btn("Áp dụng").click();
   await selected("male");
   assert.equal(await pose(), start);
+  await p.keyboard.press("p");
+  await portrait.waitFor();
+  await p.keyboard.press("v");
+  await p.keyboard.press("h");
+  await p.locator(".ph-foot").waitFor({ state: "hidden" });
+  await shot("portrait-male");
+  await p.keyboard.press("p");
+  await ready();
   await p.reload({ waitUntil: "domcontentloaded" });
   await ready();
   await selected("male");

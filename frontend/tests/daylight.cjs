@@ -161,6 +161,109 @@ test("photo orbit keeps the original lens and gameplay camera intact", () => {
   assert.ok(original.quaternion.equals(camera.quaternion));
   assert.ok(original.projectionMatrix.equals(camera.projectionMatrix));
 });
+test("portrait starts facing the lens even for a half-turn, sharing art without turning the walker", () => {
+  const { explorer } = require("./.compiled/visitorModel.js");
+  for (const profile of ["female", "male"]) {
+    const rig = explorer(new T.Group(), profile);
+    rig.body.position.set(0, -0.069, 12);
+    rig.torso.position.y = 1;
+    const camera = new T.PerspectiveCamera(53, 1.5, 0.1, 200);
+    camera.position.set(0, 2, 19);
+    for (const yaw of [Math.PI, -Math.PI, 2, 0]) {
+      rig.body.rotation.y = yaw;
+      const before = rig.body.quaternion.clone();
+      const photo = new Viewfinder(
+        camera,
+        new T.Vector3(0, 1.66, 12),
+        7,
+        0.1,
+        rig,
+      );
+      photo.subject = false;
+      photo.zoom(1.5);
+      photo.rotate(42, 19);
+      const start = photo.place(1.5).position.clone();
+      photo.togglePortrait();
+      const { sitter } = photo.portrait;
+      assert.notEqual(sitter, rig.body);
+      const mesh = sitter.getObjectByProperty("geometry", rig.face.geometry);
+      assert.equal(mesh.material, rig.face.material);
+      assert.notEqual(mesh, rig.face);
+      for (const aspect of [1.5, 390 / 844]) {
+        const lens = photo.place(aspect);
+        const toCamera = lens.position
+          .clone()
+          .sub(sitter.position)
+          .setY(0)
+          .normalize();
+        const facing = sitter.getWorldDirection(new T.Vector3());
+        assert.ok(
+          facing.dot(toCamera) > 0.95,
+          "starting portrait must face viewer",
+        );
+        for (const y of [0.024, 0.38]) {
+          const point = mesh
+            .localToWorld(new T.Vector3(0, y, 0.09))
+            .project(lens);
+          assert.ok(
+            Math.abs(point.x) < 0.4 && Math.abs(point.y) < 0.94,
+            "chin and hair fit",
+          );
+        }
+      }
+      photo.rotate(177, 8);
+      photo.zoom(999);
+      photo.place(1.5);
+      assert.equal(photo.magnification, 1.75);
+      assert.ok(sitter.getWorldDirection(new T.Vector3()).x > 0.95);
+      assert.ok(rig.body.quaternion.equals(before));
+      photo.reset();
+      assert.equal(photo.magnification, 1);
+      photo.togglePortrait();
+      assert.equal(photo.subject, false);
+      assert.equal(photo.magnification, 1.5);
+      assert.deepEqual(photo.place(1.5).position, start);
+    }
+  }
+});
+
+test("portrait lens finds open space at walls and around the deck rim", () => {
+  const { cameraEdge, perimeter } = require("./.compiled/deck-bounds.js");
+  const camera = new T.PerspectiveCamera(53, 1.55, 0.1, 200);
+  const body = new T.Group(),
+    head = new T.Group();
+  body.add(head);
+  head.position.y = 1.56;
+  for (const zone of [...zones, { x: 0, z: 0, radius: perimeter }]) {
+    for (let i = 0; i < 16; i++) {
+      const a = (i * Math.PI) / 8;
+      const ux = Math.sin(a),
+        uz = Math.cos(a);
+      const radius = zone.radius;
+      const x = zone.x + ux * radius,
+        z = zone.z + uz * radius;
+      if (Math.hypot(x, z) > perimeter + 0.001) continue;
+      body.position.set(x, 0, z);
+      const sign = radius === perimeter ? 1 : -1;
+      camera.position.set(x + sign * ux, 2, z + sign * uz);
+      const photo = new Viewfinder(camera, new T.Vector3(x, 1.6, z), 7, 0.1, {
+        body,
+        head,
+      });
+      photo.togglePortrait();
+      for (let turn = 0; turn < 8; turn++) {
+        photo.rotate(88, 10);
+        const eye = photo.place(0.55).position;
+        assert.ok(Math.hypot(x - eye.x, z - eye.z) > 1.58);
+        assert.ok(Math.hypot(eye.x, eye.z) < cameraEdge + 0.001);
+        for (const other of zones)
+          assert.ok(
+            Math.hypot(eye.x - other.x, eye.z - other.z) > other.radius - 0.121,
+          );
+      }
+    }
+  }
+});
 test("photographs from each arrival pad stay above the floor and clear of every exterior", () => {
   const camera = new T.PerspectiveCamera(53, 1.55, 0.1, 200);
   for (const zone of zones) {

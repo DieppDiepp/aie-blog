@@ -6,9 +6,9 @@ import "./avatar.css";
 // bundle. The hair, clips, headset and eyes follow the two real rigs.
 function Portrait({ tied }: { tied: boolean }) {
   const outline = "#231c31",
-    coat = tied ? "#0a777f" : "#f26022",
-    hair = tied ? "#983549" : "#303353",
-    shine = tied ? "#eb8464" : "#726d9e";
+    coat = tied ? "#36547b" : "#f26022",
+    hair = tied ? "#eac277" : "#303353",
+    shine = tied ? "#fff1bc" : "#726d9e";
   return (
     <svg aria-hidden="true" viewBox="0 0 80 80">
       <g stroke={outline} strokeWidth="1.6" strokeLinejoin="round">
@@ -44,7 +44,7 @@ function Portrait({ tied }: { tied: boolean }) {
               d="M4 0Q9 -6 16 -4L14 3Q9 6 5 3Z"
             />
             <ellipse
-              fill={tied ? "#21b3b0" : "#ef9034"}
+              fill={tied ? "#439cce" : "#ef9034"}
               cx="10"
               rx="3.8"
               ry={tied ? 5 : 4}
@@ -76,7 +76,7 @@ function Portrait({ tied }: { tied: boolean }) {
           d="M18 23Q30 8 45 13L31 16 33 17 23 22 26 18ZM45 14Q55 13 61 25L53 20 55 24Z"
         />
         {tied && (
-          <path stroke="#ffdb89" strokeWidth="2.3" d="m49 25 10-6m-7 9 9-6" />
+          <path stroke="#36547b" strokeWidth="2.3" d="m49 25 10-6m-7 9 9-6" />
         )}
         <path fill={outline} d="m23 60 17 10 16-11-5 22H28Z" />
         <path

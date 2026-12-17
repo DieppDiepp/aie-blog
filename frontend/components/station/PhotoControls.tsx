@@ -5,7 +5,11 @@ import { lightName, type Period } from "./daylight";
 import { ArchiveFrames, shots } from "./ArchiveFrames";
 import "./viewfinder.css";
 
+const expressions = { calm: "Tự nhiên", wink: "Nháy mắt", smile: "Cười tươi" };
 const icons = {
+  smile:
+    "M22 12a10 10 0 1 1-20 0a10 10 0 0 1 20 0M8 14q4 5 8 0M8 9h.5M15.5 9h.5",
+  face: "M8 3H4v4M16 3h4v4M8 21H4v-4M16 21h4v-4M8 10a4 4 0 1 0 8 0a4 4 0 1 0-8 0M6 18q6-7 12 0",
   camera: "M3 7h4l2-3h6l2 3h4v13H3z M16 13a4 4 0 1 0-8 0 4 4 0 0 0 8 0",
   visible: "M2 12Q12-2 22 12 12 26 2 12Z M15 12a3 3 0 1 0-6 0 3 3 0 0 0 6 0",
   grid: "M3 3h18v18H3zM9 3v18m6-18v18M3 9h18M3 15h18",
@@ -42,6 +46,17 @@ export function PhotoControls({
 }) {
   const { view, refresh, close, capture } = session;
   const dialog = useRef<HTMLDialogElement>(null);
+  const [expression, setExpression] =
+    useState<keyof typeof expressions>("calm");
+  function changeExpression() {
+    if (!("subject" in view) || !view.portrait || pending || picture) return;
+    const next =
+      expression === "calm" ? "wink" : expression === "wink" ? "smile" : "calm";
+    view.portrait.expression = next;
+    setExpression(next);
+    refresh();
+  }
+  const [portrait, setPortrait] = useState(false);
   const [subject, showSubject] = useState(true);
   const [grid, showGrid] = useState(false);
   const [picture, review] = useState("");
@@ -87,8 +102,18 @@ export function PhotoControls({
   function zoom(factor: number) {
     view.zoom(factor);
     setScale(
-      Math.round(("camera" in view ? view.camera.zoom : view.lens.zoom) * 100),
+      Math.round(
+        ("camera" in view ? view.magnification : view.lens.zoom) * 100,
+      ),
     );
+    refresh();
+  }
+  function switchLens() {
+    if (!("subject" in view) || pending || picture) return;
+    gesture.cancel();
+    view.togglePortrait();
+    setPortrait(!!view.portrait);
+    setScale(Math.round(view.magnification * 100));
     refresh();
   }
   function shoot() {
@@ -116,6 +141,18 @@ export function PhotoControls({
   useLayoutEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      if (portrait && e.code === "KeyE") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) changeExpression();
+        return;
+      }
+      if (!machine && e.code === "KeyV") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) switchLens();
+        return;
+      }
       if (machine && /^Digit[1-4]$/.test(e.code)) {
         e.preventDefault();
         e.stopPropagation();
@@ -212,7 +249,7 @@ export function PhotoControls({
               download={
                 machine
                   ? "AIE-extraction-" + time + ".png"
-                  : "AIE-" + period + ".png"
+                  : (portrait ? "AIE-portrait-" : "AIE-") + period + ".png"
               }
             >
               Lưu ảnh PNG ↓
@@ -264,18 +301,31 @@ export function PhotoControls({
                   <Icon name="light" />
                   <span>{lightName[period]}</span>
                 </button>
-                <button
-                  aria-pressed={subject}
-                  aria-label="Hiện nhân vật"
-                  title="Hiện nhân vật"
-                  onClick={() => {
-                    view.subject = !view.subject;
-                    showSubject(view.subject);
-                    refresh();
-                  }}
-                >
-                  <Icon name="visible" />
-                </button>
+                {portrait ? (
+                  <button
+                    className="ph-expression"
+                    aria-keyshortcuts="E"
+                    aria-label={"Đổi biểu cảm · " + expressions[expression]}
+                    title="Đổi biểu cảm (E)"
+                    onClick={changeExpression}
+                  >
+                    <Icon name="smile" />
+                    {expressions[expression]}
+                  </button>
+                ) : (
+                  <button
+                    aria-pressed={subject}
+                    aria-label="Hiện nhân vật"
+                    title="Hiện nhân vật"
+                    onClick={() => {
+                      view.subject = !view.subject;
+                      showSubject(view.subject);
+                      refresh();
+                    }}
+                  >
+                    <Icon name="visible" />
+                  </button>
+                )}
               </>
             )}
             <button
@@ -301,18 +351,30 @@ export function PhotoControls({
           {machine && (
             <ArchiveFrames time={time} seek={seek} pending={pending} />
           )}
-          <div className="ph-foot">
+          <div className="ph-foot" data-plaza={!machine}>
+            {!machine && (
+              <button
+                type="button"
+                className="ph-mode"
+                aria-pressed={portrait}
+                aria-keyshortcuts="V"
+                title="Chân dung (V)"
+                disabled={pending}
+                onClick={switchLens}
+              >
+                <Icon name="face" />
+                Chân dung
+              </button>
+            )}
             <div className="ph-hint">
               {error ? (
                 "Chưa lưu được ảnh. Thử chụp lại."
-              ) : machine ? (
+              ) : (
                 <>
-                  Kéo để xoay ·{" "}
+                  {portrait ? "Kéo để xoay nhân vật" : "Kéo để xoay"} ·{" "}
                   <span className="ph-pointer-help">H ẩn nút · F chụp</span>
                   <span className="ph-touch-help">Chạm để ẩn nút</span>
                 </>
-              ) : (
-                "Kéo để xoay · Chạm để ẩn nút"
               )}
             </div>
             <button

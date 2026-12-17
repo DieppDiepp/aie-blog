@@ -343,6 +343,26 @@ test("both player profiles use the same skeleton, with a single extra joint for 
     b.limbs.map((l) => l.boot.position.toArray()),
   );
 });
+test("cloth keeps packed normals and only the continuous face samples UVs", () => {
+  const { explorer } = require("./.compiled/visitorModel.js");
+  for (const profile of ["female", "male"]) {
+    const { face, body, fabric } = explorer(new T.Group(), profile);
+    const { uv, position } = face.geometry.attributes;
+    assert.equal(uv.count, position.count);
+    assert.ok(uv.array.every((v) => v >= 0 && v <= 1));
+    let batches = 0;
+    body.traverse((node) => {
+      if (node.material !== fabric) return;
+      batches++;
+      const { normal, uv, position } = node.geometry.attributes;
+      assert.equal(uv, undefined);
+      assert.equal(normal.count, position.count);
+      assert.ok(normal.normalized && normal.array instanceof Int16Array);
+      assert.ok(position.array.every(Number.isFinite));
+    });
+    assert.ok(batches > 10);
+  }
+});
 test("rig colours stay linear with 16-bit normalized components", () => {
   const { explorer } = require("./.compiled/visitorModel.js");
   const scene = new T.Scene();
