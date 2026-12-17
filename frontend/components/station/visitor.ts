@@ -214,6 +214,8 @@ export function visitor(scene: T.Object3D, sun: T.Vector3, avatar?: Avatar) {
   }
   return Object.assign(advance, {
     illuminate,
+    fabric: rig.fabric,
+    portrait: rig.face.material,
     body: rig.body,
     head: rig.head,
     express: rig.express,

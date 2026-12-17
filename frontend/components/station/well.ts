@@ -46,11 +46,27 @@ const waterFragment = /* glsl */ `
     sky = sky * (1. - lighting.x - lighting.y)
         + vec3(1., .34, .12)*lighting.x + vec3(.021,.07,.17)*lighting.y;
     water = mix(water*shade, sky, .07 + .42 * fresnel);
-    vec3 cells = cos(vec3(q.x, dot(q, vec2(.5, .866)), dot(q, vec2(.5, -.866)))
-                     * 20. + .64 * wave.xyx);
-    float field = cells.x + cells.y + cells.z + .48 + .2 * swell.x;
-    float line = 1. - smoothstep(.01, .125 + .42 * fwidth(field), abs(field));
-    water += vec3(.39, .55, .42) * shade * line * detail * (.3 + .7 * depth);
+    // Interference of two short wave trains refracts the surface
+    // highlights onto the pool bed. Fade the fine lines in the distance.
+    vec2 bed=p+.42*normal.xz+.045*swell;
+    vec3 cells=sin(vec3(bed.x,bed.y,dot(bed,vec2(.72,.67)))*24.+wave.xyx-.56*phase);
+    vec3 crossWave=cos(vec3(bed.y,bed.x,dot(bed,vec2(-.81,.56)))*32.-wave.yxy+phase);
+    float field=cells.x+cells.y+.62*cells.z+.59*crossWave.z;
+    float ribbon=1.-smoothstep(.025,.17+.23*fwidth(field),abs(field));
+    float second=1.-smoothstep(.05,.32,abs(crossWave.x+crossWave.y-.71*cells.z));
+    water+=vec3(.31,.53,.43)*shade*detail*depth*(ribbon*(.62+.45*wave.x)+second*.43);
+    // Project the actual circular railing into the ripples.
+    float rr=max(.01,dot(ray.xz,ray.xz));
+    float pr=dot(p,ray.xz);
+    float rimDistance=(sqrt(max(0.,pr*pr+rr*(4.74*4.74-r*r)))-pr)/rr;
+    vec2 rim=p+ray.xz*rimDistance;
+    float azimuth=atan(rim.x,rim.y+.00001);
+    float railY=rimDistance*ray.y;
+    float rail=1.-smoothstep(.04,.14,abs(railY-1.13));
+    float post=1.-smoothstep(.08,.24,abs(sin(12.*azimuth)));
+    float reflection=smoothstep(.02,.22,railY)*(1.-smoothstep(1.08,1.24,railY));
+    water=mix(water,vec3(.018,.04,.066),reflection*post*(.23+.6*fresnel));
+    water=mix(water,vec3(.8,.42,.11)*shade,rail*(.29+.41*fresnel));
     float sparkle = smoothstep(1.59, 1.98, wave.x - wave.y);
     vec3 sun = normalize(vec3(-16., 24., -9.));
     float shine = pow(clamp(dot(ray, sun), 0., 1.), 86.);
@@ -219,5 +235,9 @@ export function reflectingPool(scene: T.Scene, land: T.Group) {
       1 - 0.35 * d - 0.22 * n,
     );
   }
-  return Object.assign(advance, { illuminate });
+  return Object.assign(advance, {
+    illuminate,
+    material: water.material,
+    flowers,
+  });
 }

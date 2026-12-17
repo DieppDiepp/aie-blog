@@ -310,7 +310,15 @@ export default function World({
     gen.dispose();
     if (!walking) scene.add(new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.55));
     const city = walking
-      ? plaza(scene, camera, restorePose(), lastPeriod.current, prefs)
+      ? plaza(
+          scene,
+          camera,
+          restorePose(),
+          lastPeriod.current,
+          prefs,
+          renderer,
+          low,
+        )
       : null;
     illuminate.current = (value) => {
       if (!city) return;
@@ -740,9 +748,15 @@ export default function World({
       if (exhibit.turning || (!reduce && shown !== "desk"))
         frame = requestAnimationFrame(draw);
     }
+    function restoreLight() {
+      city?.sunlight.invalidate();
+      wake();
+    }
+    el.addEventListener("webglcontextrestored", restoreLight);
     function draw(now: number) {
       frame = 0;
       if (document.hidden || atlasOpen) return;
+      city?.sunlight.prepare();
       if (paused) {
         city?.walker.stop();
         // Only an explicit sample, resize or reappearance wakes the instrument.
@@ -1715,6 +1729,7 @@ export default function World({
       observer.disconnect();
       window.clearTimeout(hideZoom);
       cancelAnimationFrame(frame);
+      el.removeEventListener("webglcontextrestored", restoreLight);
       document.removeEventListener("visibilitychange", visibility);
       instrument.current = null;
       present.current = null;

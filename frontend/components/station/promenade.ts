@@ -17,9 +17,9 @@ export function commuter(i: number, seconds: number, out: Position) {
   return a + Math.PI / 2;
 }
 
-export function promenade(scene: T.Scene) {
+export function promenade(scene: T.Scene, slope?: T.Vector2) {
   const count = hosts.length + offsets.length;
-  const model = crewModel(scene, count);
+  const model = crewModel(scene, count, slope);
   const actors = Array.from({ length: count }, (_, i) => ({
     x: 0,
     z: 0,
@@ -131,5 +131,5 @@ export function promenade(scene: T.Scene) {
     show(portrait, host);
     return portrait;
   }
-  return { advance, show, frame };
+  return { advance, show, frame, paints: model.paints };
 }

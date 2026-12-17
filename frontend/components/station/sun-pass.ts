@@ -1,0 +1,220 @@
+import * as T from "three";
+import { deckRadius } from "./deck-bounds";
+
+// Oblique orthographic projection. A point on the deck and any point
+// along its sun ray share the same texel. Leave a margin around the rim.
+export const span = deckRadius * 2 + 3;
+export const planeY = -0.078;
+const top = 19,
+  depth = 21;
+export function sunSlope(light: T.Vector3) {
+  return new T.Vector2(-light.x / light.y, -light.z / light.y);
+}
+
+const project = `
+uniform vec2 shadowSlope;
+vec3 projectPlaza(vec3 point){
+  vec2 ground=point.xz+(point.y+${(-planeY).toFixed(3)})*shadowSlope;
+  return vec3(ground/${span.toFixed(1)}+.5,(${top.toFixed(1)}-point.y)/${depth.toFixed(1)});
+}`;
+
+// Render every static batch once, before the walking camera clips the
+// draw ranges. A single material ignores Three's groups and reuses the
+// packed vertex and index buffers. No copies of geometry, no readback.
+export function sunPass(land: T.Group, floor: T.Material, slope: T.Vector2) {
+  const scene = new T.Scene();
+  const passes = new Map<T.Texture | null, T.ShaderMaterial>();
+  for (const mesh of land.children) {
+    if (!(mesh instanceof T.Mesh)) continue;
+    const paint = Array.isArray(mesh.material)
+      ? mesh.material[0]
+      : mesh.material;
+    const cut =
+      paint.alphaTest > 0 && paint.map ? (paint.map as T.Texture) : null;
+    if (
+      paint === floor ||
+      paint.transparent ||
+      (!cut && !(paint instanceof T.MeshStandardMaterial))
+    )
+      continue;
+    let pass = passes.get(cut);
+    if (!pass) {
+      pass = new T.ShaderMaterial({
+        uniforms: { shadowSlope: { value: slope }, leaf: { value: cut } },
+        side: T.DoubleSide,
+        colorWrite: false,
+        vertexShader:
+          project +
+          `
+       varying vec2 maskUv;
+       void main(){
+         maskUv=uv;
+         vec3 p=(modelMatrix*vec4(position,1.)).xyz;
+         gl_Position=vec4(2.*projectPlaza(p)-1.,1.);
+       }`,
+        fragmentShader: `
+       varying vec2 maskUv;
+       uniform sampler2D leaf;
+       void main(){
+         ${cut ? "if(texture2D(leaf,maskUv).a<.60)discard;" : ""}
+         gl_FragColor=vec4(0.);
+       }`,
+      });
+      passes.set(cut, pass);
+    }
+    const proxy = new T.Mesh(mesh.geometry, pass);
+    proxy.matrixAutoUpdate = false;
+    proxy.matrix.copy(mesh.matrix);
+    proxy.frustumCulled = false;
+    scene.add(proxy);
+  }
+  return {
+    scene,
+    release() {
+      for (const m of passes.values()) m.dispose();
+      scene.clear();
+    },
+  };
+}
+
+type Receiver = "ground" | "wall" | "person" | "leaf" | "pool" | "coat";
+export function plazaSun(
+  renderer: T.WebGLRenderer,
+  land: T.Group,
+  floor: T.Material,
+  light: T.Vector3,
+  coarse: boolean,
+) {
+  const size = coarse ? 1024 : 2048;
+  const slope = sunSlope(light);
+  const shadow = new T.DepthTexture(size, size, T.UnsignedShortType);
+  shadow.minFilter = shadow.magFilter = T.LinearFilter;
+  shadow.compareFunction = T.LessEqualCompare;
+  const buffer = new T.WebGLRenderTarget(size, size, {
+    format: T.RedFormat,
+    depthTexture: shadow,
+    stencilBuffer: false,
+  });
+  // Defer until a visible frame. A strict-mode mount can be disposed
+  // without ever drawing and must not upload the full plaza twice.
+  let ready = false;
+  function prepare() {
+    if (ready) return;
+    const pass = sunPass(land, floor, slope);
+    const previous = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(buffer);
+      renderer.render(pass.scene, new T.Camera());
+      ready = true;
+    } finally {
+      renderer.setRenderTarget(previous);
+      pass.release();
+    }
+  }
+  floor.addEventListener("dispose", () => buffer.dispose());
+  const strength = new T.Uniform(1);
+  const bound = new WeakSet<T.Material>();
+  function receive(material: T.Material, kind: Receiver) {
+    if (bound.has(material)) return;
+    bound.add(material);
+    const original = material.onBeforeCompile;
+    const soft = kind === "ground" && !coarse;
+    const cache = material.customProgramCacheKey() + "/sun/" + kind + size;
+    material.customProgramCacheKey = () => cache;
+    const direct = kind === "pool" || kind === "coat";
+    const opacity = {
+      ground: 1,
+      wall: 0.87,
+      leaf: 0.84,
+      person: 0.7,
+      pool: 0.91,
+      coat: 0.7,
+    }[kind];
+    const bias =
+      (kind === "wall" ? 0.134 : kind === "leaf" ? 0.19 : 0.047) *
+      (coarse ? 1.6 : 1);
+    material.onBeforeCompile = function (shader, renderer) {
+      original.call(this, shader, renderer);
+      shader.uniforms.shadowSlope = { value: slope };
+      shader.uniforms.plazaDepth = { value: shadow };
+      shader.uniforms.sunStrength = strength;
+      const vert = "varying vec3 plazaCoord;\n" + project + "\n";
+      // Reconstruct world coordinates after skin, instance, packing and
+      // wind transforms using the view-space position already in scope.
+      if (!direct)
+        shader.vertexShader =
+          vert +
+          shader.vertexShader.replace(
+            "#include <logdepthbuf_vertex>",
+            `
+       #include <logdepthbuf_vertex>
+       plazaCoord=projectPlaza(cameraPosition + mvPosition.xyz*mat3(viewMatrix));
+    `,
+          );
+      else
+        shader.vertexShader =
+          vert +
+          shader.vertexShader.replace(
+            /gl_Position\s*=/,
+            "plazaCoord=projectPlaza(" +
+              (kind === "pool" ? "vWorld" : "(modelMatrix*vec4(p,1.)).xyz") +
+              ");\ngl_Position=",
+          );
+      const target = direct ? "gl_FragColor.rgb" : "outgoingLight";
+      const anchor = direct
+        ? "#include <tonemapping_fragment>"
+        : "#include <opaque_fragment>";
+      shader.fragmentShader =
+        `
+      uniform highp sampler2DShadow plazaDepth;
+      uniform float sunStrength;
+      varying vec3 plazaCoord;
+      float plazaLight(){
+        vec3 at=plazaCoord;
+        at.z-=${(bias / depth).toFixed(6)};
+        float border=max(abs(at.x-.5),abs(at.y-.5));
+        // Linear sampling compares four neighbours in hardware. A second
+        // level of filtering is reserved for the large desktop ground.
+        ${
+          soft
+            ? `vec2 delta=vec2(.91,.41)/${size.toFixed(1)};
+        float fraction=.25*(
+           texture(plazaDepth,at+vec3(delta,0.))+
+           texture(plazaDepth,at-vec3(delta,0.))+
+           texture(plazaDepth,at+vec3(-delta.y,delta.x,0.))+
+           texture(plazaDepth,at+vec3(delta.y,-delta.x,0.)));`
+            : "float fraction=texture(plazaDepth,at);"
+        }
+        return (1.-fraction)*(1.-smoothstep(.47,.5,border));
+      }
+    ` +
+        shader.fragmentShader.replace(
+          anchor,
+          `
+      float blocked=plazaLight()*sunStrength*${opacity.toFixed(2)};
+      ${target}*=1.-vec3(.70,.61,.44)*blocked;
+      ${anchor}
+    `,
+        );
+    };
+  }
+  for (const mesh of land.children) {
+    if (!(mesh instanceof T.Mesh)) continue;
+    const m = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    if (m === floor) receive(m, "ground");
+    else if (!m.transparent && m instanceof T.MeshStandardMaterial)
+      receive(m, "wall");
+    else if (m.alphaTest > 0 && m.map) receive(m, "leaf");
+  }
+  return {
+    receive,
+    slope,
+    prepare,
+    invalidate() {
+      ready = false;
+    },
+    illuminate(dusk: number, night: number) {
+      strength.value = 1 - 0.11 * dusk - 0.93 * night;
+    },
+  };
+}

@@ -30,6 +30,36 @@ export function surface(
   return map;
 }
 
+// The stone resolves only the broad bands of the nearest facade. Trace
+// the reflection to its cylindrical plinth and let the local slope of
+// each slab break up vertical highlights. No mirror camera is needed.
+const facade = zones
+  .filter((z) => z.id !== "core")
+  .map(
+    (z) =>
+      `nearestWall=nearer(nearestWall,vec3(vec2(${z.x.toFixed(1)},${z.z.toFixed(1)})-slab,${z.id === "desk" || z.id === "plaza" ? "1." : "0."}));`,
+  )
+  .join("\n");
+const polishedStone = `
+vec3 nearer(vec3 a,vec3 b){return dot(a.xy,a.xy)<dot(b.xy,b.xy)?a:b;}
+vec3 galleryBounce(vec2 slab,vec3 ray,vec2 noise,float night,vec3 light){
+   vec3 nearestWall=vec3(80.);
+   ${facade}
+   vec2 dir=ray.xz*inversesqrt(max(.001,dot(ray.xz,ray.xz)));
+   vec2 delta=nearestWall.xy;
+   float along=dot(delta,dir);
+   float across=dot(delta,vec2(dir.y,-dir.x))+noise.x*.21;
+   float dist=along-sqrt(max(.0,11.83-across*across));
+   float y=dist*ray.y/max(.05,length(ray.xz))+.17*noise.y;
+   float wall=(1.-smoothstep(2.77,3.59,abs(across)))*smoothstep(-.07,.25,dist)
+             *(1.-smoothstep(2.58,3.77,y))*(1.-smoothstep(4.38,6.35,dist));
+   float arch=1.-smoothstep(.13,.98,abs(y-2.63));
+   float bars=smoothstep(.13,.9,cos(across*5.1+.24*noise.y));
+   float trim=1.-smoothstep(.02,.28,abs(y-.45));
+   vec3 tint=mix(vec3(.39,.75,1.),vec3(1.,.52,.19),nearestWall.z);
+   return wall*((.19+.45*night)*tint*(arch*(.45+bars)+trim*.62)-light*(.31+.11*bars));
+}`;
+
 // Paint in deck coordinates so every approach and contact shadow lines up
 // with the navigation circles. No dynamic shadow-map pass on mobile.
 export function deck(parent: T.Group, stone: T.DataTexture) {
@@ -116,7 +146,7 @@ export function deck(parent: T.Group, stone: T.DataTexture) {
       c.fillRect(-extent, -extent, 2 * extent, 2 * extent);
       c.restore();
     }
-    // Dappled canopy shadows cast inward from the edge of the station.
+    // Contact alone is painted here. Branches and posts cast from the actual meshes.
     for (let i = 0; i < 24; i++) {
       const t = (i * Math.PI) / 12;
       const bed = gardenRadius + (i % 3 ? 0 : 0.39);
@@ -134,17 +164,6 @@ export function deck(parent: T.Group, stone: T.DataTexture) {
         foot.addColorStop(1, "rgba(23,33,49,0)");
         c.fillStyle = foot;
         c.fillRect(u - r - 0.4, v - r - 0.4, 2 * r + 0.8, 2 * r + 0.8);
-      }
-      const x = u + 3;
-      const z = v + 1.69;
-      // The elder has its own canopy. Avoid stacking two dense patches
-      // over the same roots, keeping the seed stable for the leaf scatter.
-      if (i !== 12) shade(x, z, 3.2, 0.26);
-      for (let j = 0; j < 112; j++) {
-        const a = rand() * 6.28,
-          d = Math.sqrt(rand()) * 2.84,
-          r = 0.05 + rand() * 0.49;
-        if (i !== 12) shade(x + d * Math.cos(a), z + d * Math.sin(a), r, 0.155);
       }
     }
     for (let j = 0; j < 440; j++) {
@@ -164,17 +183,6 @@ export function deck(parent: T.Group, stone: T.DataTexture) {
       c.fill();
     }
     shade(0, -elderRadius, 4.4, 0.6);
-    shade(3, -elderRadius + 3.8, 6.8, 0.29);
-    for (let j = 0; j < 340; j++) {
-      const a = rand() * Math.PI * 2,
-        d = Math.sqrt(rand()) * 7;
-      shade(
-        3 + d * Math.cos(a),
-        -elderRadius + 3.8 + d * 0.79 * Math.sin(a),
-        0.08 + rand() * 0.61,
-        0.19,
-      );
-    }
     deckLight(c, rand);
   });
   const material = new T.MeshStandardMaterial({
@@ -189,6 +197,8 @@ export function deck(parent: T.Group, stone: T.DataTexture) {
     shader.uniforms.strata = { value: stone };
     shader.fragmentShader =
       "uniform sampler2D strata;\n" +
+      polishedStone +
+      "\n" +
       shader.fragmentShader
         .replace(
           "#include <color_fragment>",
@@ -249,6 +259,12 @@ export function deck(parent: T.Group, stone: T.DataTexture) {
       float gold=glint*face*(1.-smoothstep(1.,5.5,abs(height-2.65)));
       float sky=pow(1.-clamp(ray.y+slope,0.,1.),3.);
       float power=gloss*(.5+.4*grain+.22*detail*pore);
+      vec2 scatterLight=vec2(.55*chalk+1.14*flecks,sediment.a-.5+chalk);
+      outgoingLight+=galleryBounce(deckPoint,ray,scatterLight,emissive.r,outgoingLight)*gloss;
+      // Light from the west clerestory grazes the polished floor.
+      float windowRay=dot(ray,normalize(vec3(-.79,.315,-.51)));
+      float shine=smoothstep(.895,1.,windowRay+.021*pore);
+      outgoingLight+=vec3(.54,.39,.22)*shine*shine*power*(1.-emissive.r);
       outgoingLight+=vec3(.13,.22,.33)*sky*power*(1.-emissive.r);
       outgoingLight+=vec3(1.,.54,.15)*gold*power*(.35+.25*emissive.r);
       #include <opaque_fragment>

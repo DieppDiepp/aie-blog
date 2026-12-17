@@ -1,6 +1,7 @@
 import * as T from "three";
 import { uploadPanels } from "./crew-sheet";
 import { crewCloth } from "./crew-cloth";
+import { crewShadow } from "./crew-shadow";
 import { crewHeads } from "./crew-head";
 
 const ink = 0x252432,
@@ -27,22 +28,10 @@ function joint(parent: T.Object3D, x: number, y: number, z: number) {
 
 // Rigid joints live off scene. Group the parts by shape across the entire
 // crowd so a cuff costs one extra matrix, independent of its colour.
-export function crewModel(scene: T.Object3D, count: number) {
+export function crewModel(scene: T.Object3D, count: number, slope?: T.Vector2) {
   const fabric = new T.MeshStandardMaterial({ roughness: 0.82 });
-  const shade = new T.MeshBasicMaterial({
-    vertexColors: true,
-    transparent: true,
-    depthWrite: false,
-    color: 0x202137,
-  });
-  const patch = new T.CircleGeometry(0.5, 16).rotateX(-Math.PI / 2);
-  const gradient = new T.Float32BufferAttribute(
-    new Float32Array(patch.attributes.position.count * 4).fill(1),
-    4,
-  );
-  for (let i = 0; i < gradient.count; i++) gradient.setW(i, i === 0 ? 0.32 : 0);
-  patch.setAttribute("color", gradient);
-
+  const shade = crewShadow(count, slope),
+    patch = shade.geometry;
   // Soft shoulders, full through the upper sleeve and narrower at the wrist.
   const tailored = new T.LatheGeometry(
     [
@@ -113,7 +102,7 @@ export function crewModel(scene: T.Object3D, count: number) {
       band = primitive(2),
       cut = primitive(3),
       shadow = primitive(4);
-    shadow(root, 0xffffff, 0, -0.01, 0.04, 1.03, 1, 0.81);
+    shadow(root, 0xffffff, 0, 0, 0, 1, 1, 1);
     const fitted = i === 0 || i === 2 || i === 6;
     const width = fitted ? 0.414 : 0.48;
     const neck = fitted ? 0.135 : 0.153;
@@ -348,8 +337,6 @@ export function crewModel(scene: T.Object3D, count: number) {
       oval(shoe, ink, 0, -0.024, 0.053, 0.198, 0.166, 0.334);
       box(shoe, ink, 0, -0.079, 0.049, 0.157, 0.043, 0.291);
       box(shoe, trim, 0, -0.036, -0.104, 0.047, 0.053, 0.015);
-      const contact = joint(root, s * 0.108, -0.009, 0.05);
-      shadow(contact, 0xffffff, 0, 0, 0, 0.363, 1, 0.542);
       const arm = joint(chest, s * width * 0.486, 0.463, 0);
       const elbow = joint(arm, 0, -0.287, 0);
       const thick = fitted ? 0.158 : 0.183;
@@ -422,7 +409,7 @@ export function crewModel(scene: T.Object3D, count: number) {
           0.148,
           0.112,
         );
-      return { s, thigh, calf, shoe, arm, elbow, contact };
+      return { s, thigh, calf, shoe, arm, elbow };
     });
     return { root, hips, chest, head, parts, limbs, size, visible: false };
   }
@@ -433,7 +420,7 @@ export function crewModel(scene: T.Object3D, count: number) {
     const batch = new T.InstancedMesh(
       geometry,
       geometry === patch
-        ? shade
+        ? shade.material
         : geometry === heads.geometry
           ? heads.material
           : geometry === tailored
@@ -491,7 +478,7 @@ export function crewModel(scene: T.Object3D, count: number) {
       (index === 2 ? -0.063 : index === 0 ? 0.065 : 0) * attention,
     );
     for (let k = 0; k < limbs.length; k++) {
-      const { s, thigh, calf, shoe, arm, elbow, contact } = limbs[k];
+      const { s, thigh, calf, shoe, arm, elbow } = limbs[k];
       // A planted sole travels back by half a stride. Recover over a
       // smooth arc, solving the two equal leg segments for each ankle.
       const phase =
@@ -500,8 +487,6 @@ export function crewModel(scene: T.Object3D, count: number) {
       const reach = (0.355 * walk * forward) / size + s * 0.044 * (1 - walk);
       const lift =
         phase < 0 ? 0.134 * walk * Math.sin(Math.PI * phase) ** 2 : 0;
-      contact.position.z = reach + 0.05;
-      contact.scale.setScalar(1 - 4 * lift);
       const drop = hips.position.y - 0.1 - lift;
       const bend = Math.acos(Math.min(1, Math.hypot(drop, reach) / 0.85));
       thigh.rotation.x = -Math.atan2(reach, drop) - bend;
@@ -538,6 +523,7 @@ export function crewModel(scene: T.Object3D, count: number) {
         const batch = batches[shape];
         const slot = batch.count++;
         batch.setMatrixAt(slot, node.matrixWorld);
+        if (batch.geometry === patch) shade.place(slot, people[i]);
         if (paletteDirty) {
           batch.setColorAt(slot, paint.setHex(color));
           if (batch.geometry === heads.geometry) heads.select(slot, i);
@@ -549,6 +535,7 @@ export function crewModel(scene: T.Object3D, count: number) {
       const batch = batches[i];
       batch.visible = batch.count > 0;
       if (!batch.visible) continue;
+      if (batch.geometry === patch) shade.upload(batch.count);
       if (paletteDirty && batch.instanceColor) {
         batch.instanceColor.needsUpdate = true;
         if (batch.geometry === heads.geometry || batch.geometry === tailored)
@@ -561,5 +548,10 @@ export function crewModel(scene: T.Object3D, count: number) {
     }
     paletteDirty = false;
   }
-  return { pose, hide, commit };
+  return {
+    pose,
+    hide,
+    commit,
+    paints: [fabric, cloth.material, heads.material],
+  };
 }

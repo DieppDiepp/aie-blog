@@ -2,6 +2,7 @@ import type { WalkOptions, Avatar } from "./walk-options";
 import { terraces } from "./plaza-vines";
 import { plazaBatches } from "./plaza-batches";
 import { limestone, patina } from "./limestone";
+import { plazaSun } from "./sun-pass";
 import { shadeStructure } from "./plaza-shade";
 import { relic } from "./relic";
 import { elder } from "./elder";
@@ -61,6 +62,8 @@ export function plaza(
   pose: Pose,
   initialLight: Period,
   prefs: WalkOptions,
+  renderer: T.WebGLRenderer,
+  coarse: boolean,
 ) {
   const ivory = metal(0xd7c9b3, 0.12),
     orange = metal(0xd46022),
@@ -287,6 +290,10 @@ export function plaza(
   const cull = plazaBatches(land);
   scene.onBeforeRender = (_renderer, _scene, view) => cull(view);
 
+  const sunlight = plazaSun(renderer, land, floor, sun.position, coarse);
+  sunlight.receive(inlay, "ground");
+  sunlight.receive(pool.material, "pool");
+  sunlight.receive(pool.flowers, "ground");
   const walker = new Walker(pose);
   const subject = group(scene),
     directions = group(scene);
@@ -294,18 +301,25 @@ export function plaza(
   const showPath = guide(directions);
   const showBeacon = beacon(directions);
   let actor = group(subject);
-  let update = visitor(actor, sun.position, prefs.avatar);
+  function dress(avatar: Avatar) {
+    const animate = visitor(actor, sun.position, avatar);
+    sunlight.receive(animate.fabric, "coat");
+    sunlight.receive(animate.portrait, "person");
+    return animate;
+  }
+  let update = dress(prefs.avatar);
   let dusk = 0,
     night = 0;
   function changeAvatar(avatar: Avatar) {
     subject.remove(actor);
     disposeScene(actor);
     actor = group(subject);
-    update = visitor(actor, sun.position, avatar);
+    update = dress(avatar);
     update.illuminate(dusk, night);
     update(walker, 0, 0, true);
   }
-  const people = promenade(scene);
+  const people = promenade(scene, sunlight.slope);
+  for (const material of people.paints) sunlight.receive(material, "person");
   const glow = lanterns(scene);
   const daylight = new Daylight(
     initialLight,
@@ -326,6 +340,7 @@ export function plaza(
       traveller: (d, n) => {
         dusk = d;
         night = n;
+        sunlight.illuminate(d, n);
         update.illuminate(d, n);
       },
       water: pool.illuminate,
@@ -656,6 +671,7 @@ export function plaza(
   return {
     walker,
     daylight,
+    sunlight,
     changeAvatar,
     compose,
     ride,

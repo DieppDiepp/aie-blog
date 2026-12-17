@@ -193,3 +193,35 @@ test("portraits and jacket panels follow the speaker when visibility compacts th
     remaining.flatMap((t) => t.cut),
   );
 });
+
+test("a passerby's shadow follows the feet, stays on the sun axis and repacks with its owner", () => {
+  const scene = new T.Scene(),
+    crew = crewModel(scene, 7);
+  const shadow = scene.children.find((o) => o.material.transparent);
+  const attrs = shadow.geometry.attributes;
+  function pose(i, phase, x = 0, z = 0) {
+    crew.pose(i, x, z, 0.3, phase, 1, 0, 0);
+  }
+  pose(0, 0);
+  pose(1, Math.PI / 2);
+  crew.commit();
+  assert.equal(shadow.count, 2);
+  const ref = Array.from({ length: 7 }, (_, j) =>
+    Array.from(attrs["joint" + j].array.slice(4, 8)),
+  );
+  assert.ok(ref[0][2] > ref[0][0] && ref[0][3] > ref[0][1]);
+  assert.ok(Math.abs(ref[6][2] - ref[6][3]) > 0.9);
+  crew.hide(0);
+  pose(1, Math.PI / 2, 8, -12);
+  crew.commit();
+  assert.equal(shadow.count, 1);
+  for (let j = 0; j < 7; j++) {
+    const a = attrs["joint" + j];
+    for (let k = 0; k < 4; k++)
+      assert.ok(Math.abs(a.array[k] - ref[j][k]) < 1e-5);
+    assert.deepEqual(a.updateRanges, [{ start: 0, count: 4 }]);
+  }
+  pose(1, Math.PI * 1.5);
+  crew.commit();
+  assert.ok(Math.abs(attrs.joint6.getZ(0) - ref[6][2]) > 0.9);
+});

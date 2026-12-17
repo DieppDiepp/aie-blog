@@ -220,3 +220,108 @@ test("packed end caps keep every corner, hard normal, shadow tint and culling sp
   assert.equal(g.attributes.position.count, count);
   disposeScene(root);
 });
+
+test("sun visibility reuses packed caster buffers, even when the walk camera hides all their groups", () => {
+  const { sunSlope, sunPass } = require("./.compiled/sun-pass.js");
+  const land = new T.Group(),
+    floor = metal(0xf0f0f0);
+  const solid = box(land, metal(0x334455), 4, 2, -1, 1, 4, 2);
+  const glass = box(land, metal(0x345678), 1, 1, 1, 2, 2, 2);
+  glass.material.transparent = true;
+  box(land, floor, 0, 0, 0, 20, 0.03, 20);
+  const leaf = new T.MeshBasicMaterial({
+    map: new T.Texture(),
+    alphaTest: 0.39,
+  });
+  const spray = box(land, leaf, 3, 3, 1, 1, 0.1, 1);
+  land.updateMatrixWorld();
+  solid.material = [solid.material];
+  solid.geometry.clearGroups();
+  const sun = new T.Vector3(-16, 24, -9);
+  const slope = sunSlope(sun);
+  const ground = new T.Vector2(sun.x, sun.z).addScaledVector(slope, sun.y);
+  assert.ok(ground.length() < 1e-8);
+  const pass = sunPass(land, floor, slope);
+  const [wall, crown] = pass.scene.children;
+  assert.equal(pass.scene.children.length, 2);
+  assert.equal(wall.geometry, solid.geometry);
+  assert.ok(wall.matrix.equals(solid.matrix));
+  assert.equal(wall.frustumCulled, false);
+  assert.equal(Array.isArray(wall.material), false);
+  assert.equal(crown.geometry, spray.geometry);
+  assert.equal(crown.material.uniforms.leaf.value, leaf.map);
+  let freed = 0,
+    leaked = 0;
+  for (const o of [wall, crown]) {
+    o.material.addEventListener("dispose", () => freed++);
+    o.geometry.addEventListener("dispose", () => leaked++);
+  }
+  pass.release();
+  assert.equal(pass.scene.children.length, 0);
+  assert.equal(land.children.length, 4);
+  assert.equal(freed, 2);
+  assert.equal(leaked, 0);
+});
+test("the static depth pass is lazy, survives daylight changes, restores the framebuffer and rebuilds after context restore", () => {
+  const { plazaSun } = require("./.compiled/sun-pass.js");
+  for (const coarse of [true, false]) {
+    const land = new T.Group(),
+      floor = metal(0xffeee0);
+    box(land, floor, 0, 0, 0, 2, 0.01, 2);
+    const stone = metal(0xaabbcc);
+    box(land, stone, 1, 2, 1, 1, 4, 1);
+    const first = {};
+    let active = first,
+      renders = 0,
+      freed = 0,
+      broken = true,
+      target;
+    const renderer = {
+      getRenderTarget: () => active,
+      setRenderTarget: (next) => (active = next),
+      render(scene) {
+        assert.equal(scene.children.length, 1);
+        assert.notEqual(active, first);
+        if (broken) throw new Error("lost");
+        target = active;
+        renders++;
+      },
+    };
+    const light = plazaSun(
+      renderer,
+      land,
+      floor,
+      new T.Vector3(-16, 24, -9),
+      coarse,
+    );
+    assert.equal(renders, 0);
+    assert.throws(() => light.prepare(), /lost/);
+    assert.equal(active, first);
+    broken = false;
+    light.prepare();
+    assert.equal(active, first);
+    assert.equal(target.width, coarse ? 1024 : 2048);
+    assert.equal(target.depthTexture.type, T.UnsignedShortType);
+    assert.equal(target.depthTexture.compareFunction, T.LessEqualCompare);
+    target.addEventListener("dispose", () => freed++);
+    const shader = {
+      uniforms: {},
+      vertexShader: "#include <logdepthbuf_vertex>",
+      fragmentShader: "#include <opaque_fragment>",
+    };
+    floor.onBeforeCompile(shader, renderer);
+    assert.equal(shader.uniforms.plazaDepth.value, target.depthTexture);
+    for (let i = 0; i <= 40; i++) {
+      light.illuminate(0, i / 40);
+      light.prepare();
+    }
+    assert.equal(renders, 1);
+    assert.ok(shader.uniforms.sunStrength.value < 0.1);
+    light.invalidate();
+    light.prepare();
+    light.prepare();
+    assert.equal(renders, 2);
+    disposeScene(land);
+    assert.equal(freed, 1);
+  }
+});
