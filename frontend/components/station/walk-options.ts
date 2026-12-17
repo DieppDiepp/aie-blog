@@ -81,6 +81,7 @@ export function composeWalk(
 }
 
 export type AdjustSession = {
+  exhibit: import("./model-stand").StageHost;
   current: WalkOptions;
   preview: (value: WalkOptions) => void;
   close: (changes?: WalkOptions) => void;

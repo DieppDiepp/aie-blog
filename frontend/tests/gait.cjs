@@ -120,6 +120,188 @@ test("a teleport clears the prior running and dash pose on the very first frame"
   assert.ok(rig.limbs.every(({ boot }) => sole(boot) < 0.01));
 });
 
+test("hair reacts after the tie, then settles without driving the walker or the lens", () => {
+  const { Drape } = require("./.compiled/drape.js");
+  const poses = [];
+  for (const hz of [30, 60, 120]) {
+    const sim = new Drape();
+    const step = (motion, turn = 0) =>
+      sim.step(1 / hz, false, 0, turn / hz, motion, 0, 0, 0, 0);
+    for (let i = 0; i < hz / 10; i++) step(1, 3);
+    assert.ok(sim.pitch > 0.13 && sim.curl < 0);
+    assert.ok(sim.roll > 0 && sim.twist > 0);
+    for (let i = 0; i < hz * 0.4; i++) step(1, 3);
+    assert.ok(sim.curl > 0.1);
+    poses.push([sim.pitch, sim.curl, sim.roll, sim.sway, sim.lift, sim.twist]);
+    step(0);
+    assert.ok(sim.pitch > 0.15);
+    for (let i = 0; i < hz * 2; i++) step(0);
+    assert.ok(
+      Math.abs(sim.pitch) + Math.abs(sim.sway) + Math.abs(sim.twist) < 0.00001,
+    );
+  }
+  for (const pose of poses)
+    pose.forEach((value, i) => assert.ok(Math.abs(value - poses[0][i]) < 0.01));
+});
+test("drapery resets on arrival and reduced motion, never changes controls, and stays bounded during sudden turns", () => {
+  const rig = explorer(new T.Scene(), "female");
+  const animate = animateVisitor(rig);
+  const walker = steady(animate, RUN, false);
+  walker.jump();
+  walker.dash();
+  for (let i = 0; i < 50; i++) {
+    const dt = [1 / 120, 1 / 24, 0.1, 0.002][i % 4];
+    walker.step(dt);
+    walker.pose.heading += i % 3 === 0 ? -Math.PI : 1;
+    const pose = { ...walker.pose },
+      speed = walker.speed;
+    animate(walker, 0, dt, false);
+    assert.deepEqual(walker.pose, pose);
+    assert.equal(walker.speed, speed);
+    assert.ok(rig.bend.toArray().every((v) => Math.abs(v) <= 0.48));
+    assert.ok(rig.pony.rotation.x >= -0.062 && rig.pony.rotation.x <= 0.68);
+  }
+  assert.ok(rig.bend.length() > 0.03);
+  animate(walker, 0, 0.02, true);
+  assert.equal(rig.bend.length(), 0);
+  assert.equal(rig.pony.rotation.x, 0);
+  animate(walker, 0, 0.07, false);
+  walker.stop();
+  walker.pose = { ...spawn };
+  animate(walker, 0, 0, false);
+  assert.equal(rig.bend.length(), 0);
+  assert.equal(rig.pony.rotation.x, 0);
+});
+test("both explorers stay within the physical dimensions of the rig in every local mesh", () => {
+  for (const avatar of ["female", "male"]) {
+    const rig = explorer(new T.Group(), avatar);
+    rig.body.traverse((o) => {
+      if (!o.isMesh) return;
+      // Catch shifted cross-section fields (e.g. a tint used as a dip).
+      const p = o.geometry.getAttribute("position");
+      for (let i = 0; i < p.count; i++) {
+        assert.ok(
+          Math.hypot(p.getX(i), p.getY(i), p.getZ(i)) < 0.88,
+          avatar + " vertex " + i,
+        );
+      }
+    });
+    assert.ok(
+      rig.limbs.every(({ arm }) => {
+        const box = new T.Box3().setFromObject(arm);
+        return box.min.y > -0.4 && box.max.y < 0.64;
+      }),
+    );
+  }
+});
+test("strand and hem weights survive rigid batching, leaving the face and plain joints untouched", () => {
+  const rig = explorer(new T.Scene(), "female");
+  const flags = new Set();
+  rig.body.traverse((o) => {
+    if (!o.isMesh) return;
+    const a = o.geometry.getAttribute("tailoring");
+    if (!a) return;
+    assert.ok(a.array instanceof Int8Array);
+    assert.equal(a.count, o.geometry.getAttribute("position").count);
+    for (let i = 0; i < a.count; i++) flags.add(a.getZ(i));
+  });
+  assert.deepEqual([...flags].sort(), [0, 1, 2, 3]);
+  assert.equal(rig.face.geometry.getAttribute("tailoring"), undefined);
+  assert.equal(rig.fabric.uniforms.bend.value, rig.bend);
+});
+test("paused motion studies frame the actual rig at phone, landscape and desktop sizes", () => {
+  const { ModelStand } = require("./.compiled/model-stand.js");
+  const camera = new T.PerspectiveCamera(25, 1, 0.05, 30);
+  const mode = {
+    avatar: "male",
+    near: false,
+    action: "idle",
+    paused: true,
+    expression: "calm",
+  };
+  const stand = new ModelStand(mode);
+  const point = new T.Vector3();
+  for (const avatar of ["male", "female"]) {
+    for (const action of ["idle", "dash", "run", "jump"]) {
+      stand.apply({ ...mode, avatar, action });
+      for (const [width, height, area] of [
+        [1360, 820, { x: 435, y: 65, width: 667, height: 607 }],
+        [390, 844, { x: 20, y: 84, width: 350, height: 570 }],
+        [568, 320, { x: 170, y: 6, width: 301, height: 243 }],
+      ]) {
+        for (let i = 0; i < 4; i++) {
+          stand.turn(Math.PI / 2);
+          assert.equal(stand.place(camera, area, width, height, 0.1), false);
+          stand.root.updateMatrixWorld(true);
+          let left = width,
+            right = 0,
+            top = height,
+            bottom = 0;
+          stand.root.traverseVisible((node) => {
+            if (!node.isMesh) return;
+            const pos = node.geometry.attributes.position;
+            for (let j = 0; j < pos.count; j++) {
+              point
+                .fromBufferAttribute(pos, j)
+                .applyMatrix4(node.matrixWorld)
+                .project(camera);
+              const x = ((point.x + 1) * width) / 2,
+                y = ((1 - point.y) * height) / 2;
+              left = Math.min(left, x);
+              right = Math.max(right, x);
+              top = Math.min(top, y);
+              bottom = Math.max(bottom, y);
+            }
+          });
+          assert.ok(
+            left > 0 && right < width && top > 0 && bottom < height,
+            JSON.stringify({ avatar, action, width, left, right, top, bottom }),
+          );
+        }
+      }
+    }
+  }
+  stand.dispose();
+});
+test("changing profile releases the old preview meshes, pausing freezes the rig", () => {
+  const { ModelStand } = require("./.compiled/model-stand.js");
+  const camera = new T.PerspectiveCamera();
+  const area = { x: 0, y: 0, width: 450, height: 660 };
+  const mode = {
+    avatar: "female",
+    near: true,
+    action: "run",
+    paused: false,
+    expression: "calm",
+  };
+  const stand = new ModelStand(mode);
+  function paint(active) {
+    assert.equal(stand.place(camera, area, 450, 660, 0.08), active);
+    stand.root.updateMatrixWorld(true);
+    const matrices = [];
+    stand.root.traverseVisible((o) => {
+      if (o.isMesh) matrices.push(...o.matrixWorld.elements);
+    });
+    return matrices;
+  }
+  const first = paint(true);
+  const moving = paint(true);
+  assert.notDeepEqual(moving, first);
+  stand.apply({ ...mode, paused: true });
+  assert.deepEqual(paint(false), moving);
+  let old = 0;
+  stand.root.traverse((o) => {
+    if (o.isMesh) {
+      old++;
+      o.geometry.addEventListener("dispose", () => old--);
+    }
+  });
+  assert.ok(old > 0);
+  stand.apply({ ...mode, avatar: "male" });
+  assert.equal(old, 0);
+  assert.notDeepEqual(paint(true), moving);
+  stand.dispose();
+});
 test("the drone clears every facade continuously through a full orbit without moving the traveller", () => {
   for (const zone of zones)
     for (const height of [0, 1.08])

@@ -204,6 +204,7 @@ export default function World({
     const low = matchMedia("(pointer:coarse)").matches;
     const prefs = loadOptions();
     let limits = displayLimit(prefs.quality, low);
+    let fitting: import("./model-stand").StageFrame | null = null;
     let tuning = false,
       tapRoute = false,
       notice = 0;
@@ -380,6 +381,11 @@ export default function World({
       const elapsed = last ? now - last : 0;
       last = now;
       if (tuning && city) {
+        if (fitting) {
+          if (fitting(renderer, elapsed * 0.001))
+            frame = requestAnimationFrame(draw);
+          return;
+        }
         renderer.render(scene, camera);
         updateLabels(city.walker.pose);
         return;
@@ -1108,6 +1114,12 @@ export default function World({
       setAdjust({
         current,
         preview: apply,
+        exhibit(paint) {
+          if (!tuning) return;
+          if (!paint || !fitting) last = 0;
+          fitting = paint;
+          wake();
+        },
         close(value) {
           if (!tuning) return;
           apply(value ?? current);
@@ -1122,6 +1134,7 @@ export default function World({
           sound.play(value ? "confirm" : "retract");
           setAdjust(null);
           tuning = false;
+          fitting = null;
           labelsDirty = true;
           last = 0;
           if (restoreMouse && document.hasFocus()) input.restore();
@@ -1220,6 +1233,8 @@ export default function World({
     }
     document.addEventListener("visibilitychange", visibility);
     return () => {
+      tuning = false;
+      fitting = null;
       tuneKey.current = () => {};
       clearTimeout(notice);
       openBench.current = () => {};

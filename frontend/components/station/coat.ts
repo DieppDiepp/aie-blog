@@ -3,21 +3,42 @@ import * as T from "three";
 // Two broad tones, a soft penumbra and a thin edge light. Normals and the
 // light vector are both in view space. Keep the sun fixed as the lens turns.
 export function coatMaterial() {
+  const bend = new T.Vector4();
   const key = new T.Color(),
     shade = new T.Color(),
     rim = new T.Color();
   const fabric = new T.ShaderMaterial({
     vertexColors: true,
     uniforms: {
+      bend: { value: bend },
       keyTone: { value: key },
       shadowTone: { value: shade },
       edgeTone: { value: rim },
     },
     vertexShader: `
-     varying vec3 pigment, n, eye, sun;
+     uniform vec4 bend;
+     attribute vec4 tailoring;
+     varying vec3 pigment, n, eye, sun, strand, local;
      void main(){
-       vec4 v=modelViewMatrix*vec4(position,1.);
-       n=normalMatrix*normal;
+       vec3 p=position, normalLocal=normal;
+       strand=vec3(tailoring.xy,tailoring.w)*.01;
+       if(tailoring.z==2.||tailoring.z==3.){
+         bool lock=tailoring.z==2.;
+         float w=lock?strand.y:clamp(-p.y*1.85,0.,1.);
+         vec2 slope=lock?bend.xy:bend.zw;
+         // Rotate around a moving pivot below the pinned edge. The
+         // centre line bends gradually instead of hinging at a seam.
+         vec2 angle=slope*(w*w)*(lock?1.+.19*strand.z:1.);
+         vec2 c=vec2(1.)-.5*angle*angle;
+         p.yz=mat2(c.x,angle.x,-angle.x,c.x)*p.yz;
+         p.xy=mat2(c.y,angle.y,-angle.y,c.y)*p.xy;
+         normalLocal.yz=mat2(c.x,angle.x,-angle.x,c.x)*normalLocal.yz;
+         normalLocal.xy=mat2(c.y,angle.y,-angle.y,c.y)*normalLocal.xy;
+       }
+       if(tailoring.z==3.||tailoring.z==0.)strand.y=-1.;
+       vec4 v=modelViewMatrix*vec4(p,1.);
+       n=normalMatrix*normalLocal;
+       local=position;
        eye=-v.xyz;
        sun=mat3(viewMatrix)*normalize(vec3(-16.,24.,-9.));
        pigment=color;
@@ -26,17 +47,47 @@ export function coatMaterial() {
    `,
     fragmentShader: `
      uniform vec3 keyTone,shadowTone,edgeTone;
-     varying vec3 pigment, n, eye, sun;
+     varying vec3 pigment, n, eye, sun, strand, local;
      void main(){
        vec3 N=normalize(n);
        float d=dot(N,sun);
        float band=smoothstep(-.15,.01,d);
-       float ambient=0.8+0.2*smoothstep(-.7,.25,d);
-       float edge=1.-abs(dot(N,normalize(eye)));
-       vec3 light=mix(shadowTone*ambient,keyTone,band);
-       vec3 outColor=pigment*light;
-       outColor+=edgeTone*smoothstep(.59,.78,edge)*(.015+.11*band)*(.18+.82*smoothstep(.01,.29,max(pigment.r,pigment.b)));
-       gl_FragColor=vec4(outColor,1.);
+       float facing=abs(dot(N,normalize(eye)));
+       vec3 light=mix(shadowTone*(.78+.22*smoothstep(-.7,.25,d)),keyTone,band);
+       vec3 col=pigment*light;
+       // Filter thin strokes away on distant locks. Keep the broken
+       // highlight anchored to the same strands as the lens moves.
+       vec2 texel=fwidth(strand.xy);
+       float width=max(texel.x,texel.y*2.);
+       float detail=1.-smoothstep(.07,.30,width);
+       float edgeWidth=clamp(fwidth(facing),.018,.23);
+       vec3 fibre=fwidth(local);
+       if(strand.y>=0.){
+         float u=strand.x, t=strand.y, phase=strand.z;
+         float wave=u+.085*sin(6.*t+phase*3.);
+         float delta=abs(t-.563+.056*phase+.048*u*u+.018*u);
+         float stroke=abs(fract(wave*3.+phase)-.5);
+         float crest=.027+.017*sin(15.*wave+phase);
+         float feather=max(.009,texel.y);
+         float glint=(1.-smoothstep(crest-feather,crest+feather,delta))
+                  *(1.-smoothstep(.35,.89,abs(wave)));
+         float ink=1.-smoothstep(.75,.98,abs(u));
+         float mid=1.-smoothstep(.0,.105,stroke);
+         col*=mix(vec3(.56,.43,.42),vec3(1.),ink);
+         col*=1.-detail*(.18*mid+.09*smoothstep(.3,.42,stroke));
+         col+=edgeTone*(.07+.36*pigment)*glint*detail*(.28+.72*band);
+       }else{
+         // Fine woven lines follow each piece of cloth, fading before
+         // the threads become smaller than a pixel on a moving traveller.
+         float closeUp=1.-smoothstep(.0012,.004,max(fibre.x,max(fibre.y,fibre.z)));
+         float thread=sin((local.x+local.z)*1090.+local.y*1690.);
+         col*=1.+.047*thread*closeUp;
+       }
+       float ink=smoothstep(.14-edgeWidth,.14+edgeWidth,facing);
+       col*=.47+.53*ink;
+       col+=edgeTone*band*.074*smoothstep(.16,.31,facing)*(1.-smoothstep(.31,.51,facing))
+              *smoothstep(.01,.29,max(pigment.r,pigment.b));
+       gl_FragColor=vec4(col,1.);
        #include <tonemapping_fragment>
        #include <colorspace_fragment>
      }
@@ -56,6 +107,7 @@ export function coatMaterial() {
     );
     rim.setRGB(0.94 - 0.62 * n, 0.69 - 0.3 * d, 0.42 + 0.57 * n);
   }
+  Object.assign(fabric.defaultAttributeValues, { tailoring: [0, 0, 0, 0] });
   illuminate(0, 0);
-  return { fabric, illuminate };
+  return { fabric, illuminate, bend };
 }

@@ -21,6 +21,7 @@ export function hairstyle(avatar: Avatar, tail = false) {
   const ink = new T.Color(tied ? 0xa1653f : 0x121328),
     base = new T.Color(tied ? 0xffda8c : 0x2b2949),
     glint = new T.Color(tied ? 0xfff5cd : 0x777ba6);
+  const strands: number[] = [];
   const pos: number[] = [],
     indices: number[] = [],
     colors: number[] = [];
@@ -56,9 +57,16 @@ export function hairstyle(avatar: Avatar, tail = false) {
           .addScaledVector(lateral, width * x)
           .addScaledVector(normal, width * 0.55 * y);
         pos.push(v.x * 0.001, v.y * 0.001, v.z * 0.001);
+        // Width, distance from root, material/motion region and lock phase.
+        strands.push(
+          Math.round(x * 100),
+          Math.round(t * 100),
+          tail ? 2 : 1,
+          Math.round(offset * 100),
+        );
         // Dark separation at either edge, with a narrow broken crest of light.
         const highlight =
-          (j === 3 ? 0.91 : j === 4 ? 0.16 : 0) *
+          (j === 3 ? 0.32 : j === 4 ? 0.09 : 0) *
           Math.max(0, y) *
           (0.63 + 0.31 * offset);
         paint
@@ -273,6 +281,7 @@ export function hairstyle(avatar: Avatar, tail = false) {
     );
   }
   const geo = new T.BufferGeometry();
+  geo.setAttribute("tailoring", new T.Int8BufferAttribute(strands, 4));
   geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
   geo.setAttribute(
     "uv",

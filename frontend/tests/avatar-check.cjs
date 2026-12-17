@@ -45,7 +45,7 @@ module.exports = async function avatar(t, browser, base) {
       await p.evaluate(() =>
         [
           ...document.querySelectorAll(
-            ".avatar-picker button,.st-actions button,.st-pin",
+            ".avatar-picker button,.ft-open,.st-actions button,.st-pin",
           ),
         ].every((el) => {
           const b = el.getBoundingClientRect();

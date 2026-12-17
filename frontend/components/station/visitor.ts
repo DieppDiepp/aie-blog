@@ -1,4 +1,5 @@
 import * as T from "three";
+import { Drape } from "./drape";
 import { visitorShadow } from "./visitor-shadow";
 import { RUN, SPRINT, type Walker } from "./movement";
 import { explorer } from "./visitorModel";
@@ -10,6 +11,7 @@ import { clearShoulder } from "./companion";
 // evaluated against the same geometry and deck as the live character.
 export function animateVisitor(rig: ReturnType<typeof explorer>) {
   const { body, torso, head, bag, limbs, bot } = rig;
+  const drape = new Drape();
   const legs = limbs.map((limb) => ({ ...limb, foot: new Footstep(limb.s) }));
   let previousPose: Walker["pose"] | undefined;
   let run = 0,
@@ -28,6 +30,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       previousHeading = heading;
       run = pace = dash = sprint = bank = 0;
       for (const leg of legs) leg.foot.reset();
+      drape.clear();
     }
     const difference = heading - (previousHeading ?? heading);
     previousHeading = heading;
@@ -81,23 +84,19 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       -0.137 * swing + 0.88 * lean + 0.064 * breath,
       lean * 0.42,
     );
-    // Allow the hem to lift off the backs of the legs as pace increases.
+    drape.step(dt, reduce, liftOff, turn, run, dash, settle, swing, breath);
+    rig.bend.set(drape.curl, drape.sway, drape.lift, drape.twist);
+    // The attachment points follow the torso. The tips bend in the
+    // vertex shader in local space, without streaming new vertex data.
     rig.tails.rotation.set(
-      0.1 + 0.26 * run + 0.27 * dash + 0.19 * airborne,
+      0.1 + 0.21 * run + 0.19 * dash + 0.14 * airborne,
       reduce ? 0 : -0.14 * swing,
       reduce ? 0 : 0.05 * swing - lean * 0.4,
     );
     if (rig.pony) {
-      // Swing back under acceleration, with less flutter than the stride.
-      rig.pony.rotation.set(
-        reduce
-          ? 0
-          : 0.23 * run + 0.27 * dash + 0.14 * airborne + 0.056 * loading * run,
-        0,
-        0.34 + (reduce ? 0 : 0.12 * swing - lean + 0.045 * breath),
-      );
+      rig.pony.rotation.set(drape.pitch, 0, 0.23 + drape.roll);
     }
-    bag.rotation.z = -0.289 + 0.084 * swing;
+    bag.rotation.z = -0.289 + 0.064 * swing + 0.24 * drape.twist;
     bag.position.y =
       0.174 + (reduce ? 0 : 0.018 * run * Math.sin(2 * walker.stride - 0.67));
     bag.rotation.x = -0.079 - 0.116 * dash - 0.13 * airborne;

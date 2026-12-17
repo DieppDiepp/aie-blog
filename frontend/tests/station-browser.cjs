@@ -63,6 +63,10 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
     async (t) => require("./avatar-check.cjs")(t, browser, base),
   );
   await t.test(
+    "preview the playable rig, inspect poses and keep staged changes isolated",
+    async (t) => require("./fitting-check.cjs")(t, browser, base),
+  );
+  await t.test(
     "personal map marks, travel, bearings and stopping while the chart is open",
     async (t) => require("./journal-check.cjs")(t, browser, base),
   );

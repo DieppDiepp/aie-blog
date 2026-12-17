@@ -251,7 +251,7 @@ export default function Station({
       // This document listener can run before React delegates the key.
       if (
         document.querySelector(
-          ".st-cutaway[open],.st-tune[open],.st-photo[open]",
+          ".st-cutaway[open],.st-tune[open],.st-photo[open],.ft-room[open]",
         )
       )
         return;

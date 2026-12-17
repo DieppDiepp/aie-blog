@@ -94,6 +94,7 @@ export function WalkOptionsPanel({ session }: { session: AdjustSession }) {
           <legend>Nhân vật</legend>
           <AvatarPicker
             value={prefs.avatar}
+            host={session.exhibit}
             choose={(avatar) => update({ avatar })}
           />
         </fieldset>

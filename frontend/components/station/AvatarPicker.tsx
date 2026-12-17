@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { loadOptions, saveOptions, type Avatar } from "./walk-options";
 import "./avatar.css";
+import { FittingButton } from "./FittingRoom";
+import type { StageHost } from "./model-stand";
 
 // Small vector portraits keep the landing page independent of the WebGL
 // bundle. The hair, clips, headset and eyes follow the two real rigs.
@@ -91,24 +93,35 @@ function Portrait({ tied }: { tied: boolean }) {
 export function AvatarPicker({
   value,
   choose,
+  host,
 }: {
+  host?: StageHost;
   value: Avatar | null;
   choose: (avatar: Avatar) => void;
 }) {
   return (
-    <div className="avatar-picker" role="group" aria-label="Chọn nhân vật">
-      {(["male", "female"] as const).map((id) => (
-        <button
-          key={id}
-          type="button"
-          disabled={value === null}
-          aria-pressed={value === id}
-          onClick={() => choose(id)}
-        >
-          <Portrait tied={id === "female"} />
-          {id === "male" ? "Nam" : "Nữ"}
-        </button>
-      ))}
+    <div className="ft-entry">
+      <div className="avatar-picker" role="group" aria-label="Chọn nhân vật">
+        {(["male", "female"] as const).map((id) => (
+          <button
+            key={id}
+            type="button"
+            disabled={value === null}
+            aria-pressed={value === id}
+            onClick={() => choose(id)}
+          >
+            <Portrait tied={id === "female"} />
+            {id === "male" ? "Nam" : "Nữ"}
+          </button>
+        ))}
+      </div>
+      <FittingButton
+        avatar={value ?? "male"}
+        disabled={!value}
+        choose={choose}
+        host={host}
+        portrait={(id) => <Portrait tied={id === "female"} />}
+      />
     </div>
   );
 }
