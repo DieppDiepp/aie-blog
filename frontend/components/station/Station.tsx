@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { rooms, destinations, type Room, type Entry } from "./zones";
 import { StationSound } from "./sound";
 import "./station.css";
+import "./passage.css";
 import SunDial, { CameraButton } from "./SunDial";
 import {
   cyclePeriod,
@@ -351,6 +352,7 @@ export default function Station({
       data-overview={mapped}
       data-archive={browsing}
       data-room-action={!mapped && view !== "walk"}
+      data-arrival={returning && !mapped && !world && !core ? view : undefined}
       aria-label="AIE Knowledge Station"
     >
       {!mapped && (

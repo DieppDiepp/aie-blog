@@ -325,6 +325,19 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
       await p.waitForSelector('.st-interact[aria-label="Phòng tác giả"]');
       await p.keyboard.press("e");
       assert.ok(p.url().endsWith("#walk"));
+      // Stop a doorway shot without letting a repeated F or M take over.
+      await p.keyboard.press("f");
+      await p.waitForFunction(
+        () => !!document.querySelector('.st-world[data-entering="desk"]'),
+      );
+      await p.keyboard.press("m");
+      await p.keyboard.press("f");
+      await p.keyboard.press("Escape");
+      await p.waitForFunction(
+        () => !document.querySelector(".st-world[data-entering]"),
+      );
+      assert.ok(p.url().endsWith("#walk"));
+      assert.equal(await p.locator(".st-atlas,.st-passage").count(), 0);
       // The room controls and pointer release must not wait for decoration
       // chunks. Hold all new chunks until the player has gone back to walking.
       let release;

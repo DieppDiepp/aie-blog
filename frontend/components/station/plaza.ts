@@ -17,6 +17,7 @@ import { plazaLighting } from "./gloaming";
 import { lanterns } from "./lanterns";
 import { beacon } from "./beacon";
 import { landing, entranceYaw, type Destination } from "./atlas";
+import { entryLens, type Pavilion } from "./entry-lens";
 import { thresholds } from "./threshold";
 import { portals } from "./portals";
 import { skyway } from "./skyway";
@@ -524,6 +525,22 @@ export function plaza(
     subject.visible = directions.visible = false;
     return (specimen ??= relic(scene));
   }
+  function enter(id: Pavilion) {
+    const site = zones.find((zone) => zone.id === id)!;
+    const lens = entryLens(camera, site);
+    directions.visible = false;
+    return (progress: number, dt: number) => {
+      const view = lens(progress);
+      subject.visible =
+        progress < 0.4 &&
+        view.position.distanceToSquared(update.body.position) > 5.9;
+      gates.update(id, dt, false);
+      glow.advance(dt, false);
+      petals(dt, false);
+      people.show(view, undefined, progress > 0.4);
+      return view;
+    };
+  }
   function portrait(host: Host, height: number) {
     subject.visible = directions.visible = false;
     const view = people.frame(host, camera.aspect, height);
@@ -560,6 +577,7 @@ export function plaza(
     changeAvatar,
     compose,
     ride,
+    enter,
     portrait,
     inspectLeaf,
     frame,

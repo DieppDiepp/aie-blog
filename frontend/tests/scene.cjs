@@ -472,3 +472,43 @@ test("approaching the archive raises the sun independently of frame rate and red
   }
   assert.ok(Math.max(...heights) - Math.min(...heights) < 1e-6);
 });
+
+test("entrance cameras start on the walk lens and finish on each doorway or telescope without moving the player", () => {
+  const { entryLens } = require("./.compiled/entry-lens.js");
+  const { entranceYaw } = require("./.compiled/atlas.js");
+  const { zones } = require("./.compiled/zones.js");
+  for (const site of zones.filter((z) => z.id !== "core"))
+    for (const aspect of [0.45, 1.8]) {
+      const a = entranceYaw(site);
+      const camera = new T.PerspectiveCamera(53, aspect, 0.1, 200);
+      camera.position.set(
+        site.x + 9 * Math.sin(a + 1.23),
+        3.45,
+        site.z + 9 * Math.cos(a + 1.23),
+      );
+      camera.lookAt(site.x, 1.6, site.z);
+      const pos = camera.position.clone(),
+        orientation = camera.quaternion.clone();
+      const shot = entryLens(camera, site);
+      assert.ok(shot(0).position.distanceTo(pos) < 1e-6);
+      assert.ok(shot(0).quaternion.angleTo(orientation) < 1e-6);
+      for (let i = 0; i <= 100; i++) {
+        const view = shot(i / 100);
+        assert.ok(view.matrixWorld.elements.every(Number.isFinite));
+        assert.ok(view.position.y > 1.5);
+        assert.equal(view.aspect, aspect);
+      }
+      const eye = shot(1);
+      const d = site.id === "sky" ? 3.22 * Math.sin(0.89) : 2.84;
+      const center = new T.Vector3(
+        site.x + d * Math.sin(a),
+        site.id === "sky" ? 2.73 + 3.22 * Math.cos(0.89) : 1.66,
+        site.z + d * Math.cos(a),
+      ).project(eye);
+      assert.ok(
+        Math.hypot(center.x, center.y) < 1e-5 && center.z > 0 && center.z < 1,
+      );
+      assert.deepEqual(camera.position, pos);
+      assert.ok(camera.quaternion.equals(orientation));
+    }
+});

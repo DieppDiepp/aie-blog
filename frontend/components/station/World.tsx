@@ -43,6 +43,8 @@ import { plazaProbe } from "./gloaming";
 import { disposeScene } from "./parts";
 import type { StationSound } from "./sound";
 import type { Look } from "./look";
+import type { Pavilion } from "./entry-lens";
+import { passage } from "./passage";
 import { bindInput } from "./input";
 import { routeBearing } from "./wayfinding";
 import { Cadence, RenderBudget } from "./cadence";
@@ -162,12 +164,15 @@ export default function World({
   }, [initial]);
   const entry = articles[index];
   const walking = mode === "walk";
+  const cross = useRef<(id: Pavilion) => void>(() => {});
   function interact(room: Target, option: number) {
     if (room === "grove")
       return option ? cameraKey.current() : pickLeaf.current();
     if (typeof room !== "string") return meet.current(room, option);
     sound.play("confirm");
-    if (option === 0 || room === "home") return onVisit(room);
+    if (room === "home") return onVisit(room);
+    if (option === 0)
+      return room === "core" ? onVisit(room) : cross.current(room);
     if (room === "core") return onVisit("machine");
     window.location.assign(actions[room][2]);
   }
@@ -328,7 +333,7 @@ export default function World({
     approach.current = (id) => {
       if (!city) return;
       if (current === id) {
-        onVisit(id);
+        interact(id, 0);
         return;
       }
       const next = zones.find((zone) => zone.id === id);
@@ -393,6 +398,38 @@ export default function World({
       legLength = city?.walker.remaining ?? 0;
       lastBearing = lastProgress = -1;
     }
+    let crossing: ReturnType<typeof passage> | null = null;
+    let paintEntry: ((now: number, dt: number) => void) | null = null;
+    cross.current = (id) => {
+      if (!city || crossing || !canAct()) return;
+      if (reduce) return onVisit(id);
+      const captured = input.suspend();
+      const lens = city.enter(id);
+      sound.play("slide");
+      const flight = passage(el, id, () => {
+        flight.dispose();
+        sound.silence();
+        crossing = null;
+        paintEntry = null;
+        city.compose(null);
+        last = 0;
+        labelsDirty = true;
+        if (captured && document.hasFocus()) input.restore();
+        wake();
+      });
+      crossing = flight;
+      paintEntry = (now, dt) => {
+        const t = flight.step(now);
+        if (t >= 1) {
+          paintEntry = null;
+          onVisit(id);
+          return;
+        }
+        renderer.render(scene, lens(t, dt));
+        frame = requestAnimationFrame(draw);
+      };
+      wake();
+    };
     function draw(now: number) {
       frame = 0;
       if (document.hidden || atlasOpen) return;
@@ -404,6 +441,7 @@ export default function World({
       // second or third frame on 90/144 Hz screens.
       const elapsed = last ? now - last : 0;
       last = now;
+      if (paintEntry) return paintEntry(now, Math.min(0.1, elapsed * 0.001));
       if (tuning && city) {
         if (fitting) {
           if (fitting(renderer, elapsed * 0.001))
@@ -1307,6 +1345,8 @@ export default function World({
       window.clearTimeout(hideZoom);
       cancelAnimationFrame(frame);
       document.removeEventListener("visibilitychange", visibility);
+      crossing?.dispose();
+      cross.current = () => {};
       input.dispose();
       if (machine || excursion || specimen) sound.silence();
       disposeScene(scene);

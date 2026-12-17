@@ -1,0 +1,51 @@
+.station:has(.st-world[data-entering]) {
+  pointer-events: none;
+}
+.st-world[data-entering] > :not(canvas, .st-passage),
+.st-world[data-entering]::before,
+.station:has(.st-world[data-entering]) .st-top {
+  opacity: 0;
+  transition: opacity 0.19s;
+  pointer-events: none;
+}
+.st-world .st-passage {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  opacity: 0;
+  will-change: opacity, clip-path;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .station[data-arrival] .st-art {
+    animation: none;
+  }
+  .station[data-arrival] .st-bottom,
+  .station[data-arrival] .desk-hotspots {
+    animation: st-arrive-content 0.48s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .station[data-arrival] :is(.st-shade, .st-top) {
+    animation: st-arrive-frame 0.34s ease-out both;
+  }
+}
+@keyframes st-arrive-content {
+  from {
+    opacity: 0;
+    translate: 0 22px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes st-arrive-frame {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
