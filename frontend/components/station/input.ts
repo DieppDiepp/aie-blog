@@ -49,7 +49,7 @@ export function bindInput(
   let stickPointer: number | null = null;
   const ray = new T.Raycaster();
   // A numpad key can change meaning between down and up. Keep the
-  // accepted direction by physical key, including left/right Shift.
+  // accepted direction by physical key.
   const pressed = new Map<string, string>();
   const physical = (e: KeyboardEvent) =>
     e.code === "Unidentified" ? "" : e.code;
@@ -151,16 +151,13 @@ export function bindInput(
           "arrowdown",
           "arrowleft",
           "arrowright",
-          "shift",
         ].includes(key)
       ) {
         pressed.set(physical(e) || key, key);
         gesture.suppressTap();
-        if (key !== "shift") {
-          // Take over now, even if a modal opens before the next physics step.
-          if (city.walker.goal) actions.cancel();
-          look?.startMoving();
-        }
+        // Take over now, even if a modal opens before the next physics step.
+        if (city.walker.goal) actions.cancel();
+        look?.startMoving();
         city.walker.keys.add(key, e.timeStamp);
       }
     } else if (key === "+" || key === "=" || key === "-" || key === "0") {

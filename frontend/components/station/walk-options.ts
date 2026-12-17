@@ -1,5 +1,7 @@
 import type { PerspectiveCamera } from "three";
+export type Avatar = "male" | "female";
 export type WalkOptions = {
+  avatar: Avatar;
   sensitivity: number;
   inverted: boolean;
   tap: boolean;
@@ -9,6 +11,7 @@ export type WalkOptions = {
   quality: "light" | "auto" | "sharp";
 };
 export const defaults: WalkOptions = {
+  avatar: "male",
   sensitivity: 100,
   inverted: false,
   tap: true,
@@ -23,6 +26,7 @@ export function walkOptions(value: unknown): WalkOptions {
     value && typeof value === "object" ? value : {}
   ) as Partial<WalkOptions>;
   return {
+    avatar: v.avatar === "female" ? "female" : "male",
     sensitivity:
       typeof v.sensitivity === "number" && Number.isFinite(v.sensitivity)
         ? Math.min(180, Math.max(40, Math.round(v.sensitivity / 5) * 5))
@@ -37,7 +41,9 @@ export function walkOptions(value: unknown): WalkOptions {
       v.quality === "sharp" || v.quality === "light" ? v.quality : "auto",
   };
 }
+let transient: WalkOptions | undefined;
 export function loadOptions() {
+  if (transient) return { ...transient };
   try {
     return walkOptions(JSON.parse(localStorage.getItem(key) ?? "null"));
   } catch {
@@ -47,8 +53,10 @@ export function loadOptions() {
 export function saveOptions(value: WalkOptions) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    transient = undefined;
     return true;
   } catch {
+    transient = { ...value };
     return false;
   }
 }

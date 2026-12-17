@@ -2,6 +2,7 @@ import * as T from "three";
 import { visitorShadow } from "./visitor-shadow";
 import { RUN, SPRINT, type Walker } from "./movement";
 import { explorer } from "./visitorModel";
+import type { Avatar } from "./walk-options";
 import { Footstep, ankleHeight } from "./gait";
 import { clearShoulder } from "./companion";
 
@@ -80,6 +81,22 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       -0.137 * swing + 0.88 * lean + 0.064 * breath,
       lean * 0.42,
     );
+    // Allow the hem to lift off the backs of the legs as pace increases.
+    rig.tails.rotation.set(
+      0.1 + 0.26 * run + 0.27 * dash + 0.19 * airborne,
+      reduce ? 0 : -0.14 * swing,
+      reduce ? 0 : 0.05 * swing - lean * 0.4,
+    );
+    if (rig.pony) {
+      // Swing back under acceleration, with less flutter than the stride.
+      rig.pony.rotation.set(
+        reduce
+          ? 0
+          : 0.23 * run + 0.27 * dash + 0.14 * airborne + 0.056 * loading * run,
+        0,
+        0.34 + (reduce ? 0 : 0.12 * swing - lean + 0.045 * breath),
+      );
+    }
     bag.rotation.z = -0.289 + 0.084 * swing;
     bag.position.y =
       0.174 + (reduce ? 0 : 0.018 * run * Math.sin(2 * walker.stride - 0.67));
@@ -151,8 +168,8 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
   return advance;
 }
 
-export function visitor(scene: T.Object3D, sun: T.Vector3) {
-  const rig = explorer(scene);
+export function visitor(scene: T.Object3D, sun: T.Vector3, avatar?: Avatar) {
+  const rig = explorer(scene, avatar);
   const pose = animateVisitor(rig);
   const shadow = visitorShadow(scene, rig, sun);
   function advance(walker: Walker, now: number, dt: number, reduce: boolean) {

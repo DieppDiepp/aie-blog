@@ -194,11 +194,7 @@ export class Walker {
     return this.cooldown / COOLDOWN;
   }
   get sprinting() {
-    return (
-      this.keys.has("shift") ||
-      this.keys.has("rmb") ||
-      this.keys.has("touchSprint")
-    );
+    return this.keys.has("rmb") || this.keys.has("touchSprint");
   }
   get dashing() {
     return this.burst > 0;

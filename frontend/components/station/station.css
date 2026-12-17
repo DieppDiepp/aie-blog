@@ -561,8 +561,12 @@
   width: 296px;
   transform: translateY(-25%);
   display: grid;
-  gap: 4px;
-  filter: drop-shadow(0 4px 12px #06162338);
+  gap: 1px;
+  border-radius: 3px;
+  background: #111a22e6;
+  box-shadow:
+    0 0 0 1px #ffdfaa85,
+    0 6px 18px #0816234d;
 }
 .st-interact > div {
   display: flex;
@@ -572,9 +576,9 @@
   color: #fff5de;
   font-size: 14px;
   line-height: 1.35;
-  background: linear-gradient(95deg, #102739f7, #142a3be8);
+  background: linear-gradient(105deg, #1b2025, #24313ac9);
   padding: 7px 13px;
-  border-radius: 5px 17px 4px 4px;
+  border-radius: 3px 3px 0 0;
 }
 .st-interact strong {
   display: flex;
@@ -605,21 +609,22 @@
   gap: 10px;
   padding: 8px 12px;
   min-height: 44px;
-  background: linear-gradient(108deg, #0d2233f5, #162e40e6);
+  background: linear-gradient(108deg, #33393eed, #1e2b34c9);
   color: #fff8e8;
-  border: 1px solid #e8dbc36b;
-  border-radius: 4px;
+  border: 1px solid transparent;
+  border-top-color: #fff1ce26;
+  border-radius: 0;
   text-align: left;
   font-size: 15px;
   line-height: 1.2;
   font-weight: 630;
 }
 .st-interact button:last-child {
-  border-bottom-left-radius: 16px;
+  border-radius: 0 0 3px 3px;
 }
 .st-interact button[aria-pressed="true"] {
   color: #142a33;
-  background: linear-gradient(94deg, #ffe8c4, #fff9e9 34%, #fff5df);
+  background: linear-gradient(95deg, #f7dbad, #fff8e8 31%, #f4e6cb);
   border-color: #fff4d5;
   box-shadow: inset 4px 0 #f96923;
 }
@@ -647,10 +652,12 @@
   height: 24px;
   flex: none;
   border-radius: 5px;
-  background: #193346;
-  color: #fff2d5;
+  background: #232a32;
+  color: #fff7e8;
   font: 600 14px var(--mono);
-  box-shadow: 0 2px 0 #ad855e;
+  box-shadow:
+    0 2px 0 #a03b13,
+    inset 0 -2px #ff742a;
 }
 .st-interact kbd:empty {
   background: none;

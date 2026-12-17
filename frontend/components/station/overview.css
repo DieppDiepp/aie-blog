@@ -222,19 +222,6 @@
 .ov-intro {
   min-width: 0;
 }
-.ov-code {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font: 600 12px/1.4 var(--mono);
-  letter-spacing: 0.14em;
-  text-shadow: 0 1px 9px #08131d;
-}
-.ov-code i {
-  width: 34px;
-  height: 3px;
-  background: var(--signal);
-}
 .ov-intro h1 {
   display: flex;
   align-items: baseline;
@@ -455,12 +442,6 @@
   .ov-reading > div {
     display: none;
   }
-  .ov-code {
-    font-size: 10px;
-  }
-  .ov-code i {
-    width: 24px;
-  }
   .ov-sky .station-airship {
     width: 11%;
     left: 13%;
@@ -550,16 +531,12 @@
     gap: 14px;
     font-size: 13px;
   }
-  .ov-code {
-    display: none;
-  }
   .ov-scene {
     top: calc(31svh - var(--height) * 0.42);
   }
 }
 @media (max-height: 500px), (min-aspect-ratio: 10/11) and (max-width: 800px) {
-  .ov-reading,
-  .ov-code {
+  .ov-reading {
     display: none;
   }
   .ov-bottom {

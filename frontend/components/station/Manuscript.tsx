@@ -1,17 +1,18 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { markdownEdit, tools, type Tool } from "./formatting";
 
 type Draft = { title: string; body: string };
 export default function Manuscript({
   value,
+  ref,
   change,
   busy,
 }: {
   value: Draft;
+  ref: RefObject<HTMLTextAreaElement | null>;
   change: (draft: Draft) => void;
   busy: boolean;
 }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
   const [limit, setLimit] = useState(false);
   const composing = useRef(false);
   function format(tool: Tool) {

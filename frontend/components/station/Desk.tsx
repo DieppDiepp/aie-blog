@@ -1,6 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { validHandle, writerPath } from "./writers";
-import Markdown from "./Markdown";
+import Proof from "./Proof";
 import Manuscript from "./Manuscript";
 
 import { Backup, useBackup } from "./Resume";
@@ -102,13 +108,47 @@ export function Desk({
   const [review, setReview] = useState<Story | null>(null);
   const [draft, edit] = useState(empty);
   const [busy, setBusy] = useState(false);
-  const [view, preview] = useState(false);
+  const [mode, setMode] = useState<"write" | "preview" | "split">("write");
+  const view = mode === "preview";
+  const split = mode === "split";
   const [conflict, setConflict] = useState(false);
   const [message, setMessage] = useState("");
   const [sessionKey, resetSession] = useState(0);
   const [shelf, setShelf] = useState(false);
   const shelfButton = useRef<HTMLButtonElement>(null);
-  const paper = useRef<HTMLElement>(null);
+  const source = useRef<HTMLTextAreaElement>(null);
+  const restore = useRef<{ scroll: number; offset?: number } | null>(null);
+  useEffect(() => {
+    if (!split) return;
+    const narrow = matchMedia("(width < 1024px)");
+    function collapse() {
+      if (narrow.matches) setMode("write");
+    }
+    collapse();
+    narrow.addEventListener("change", collapse);
+    return () => narrow.removeEventListener("change", collapse);
+  }, [split]);
+
+  useLayoutEffect(() => {
+    if (view || !restore.current || !source.current) return;
+    const { scroll, offset } = restore.current;
+    restore.current = null;
+    const field = source.current;
+    if (offset !== undefined) field.setSelectionRange(offset, offset);
+    field.focus();
+    if (offset === undefined) field.scrollTop = scroll;
+  }, [view]);
+  function revise(offset: number) {
+    const field = source.current;
+    if (!field || busy) return;
+    if (view) {
+      restore.current = { offset, scroll: 0 };
+      setMode("write");
+    } else {
+      field.setSelectionRange(offset, offset);
+      field.focus();
+    }
+  }
   const active = review || story;
   const frozen = story?.status === "published" && user.role === "contributor";
   const changed =
@@ -178,11 +218,11 @@ export function Desk({
         setStory(queue ? null : item);
         setReview(queue ? item : null);
         edit(!item || queue ? empty : { title: item.title, body: item.body });
-        preview(false);
+        setMode("write");
+        restore.current = null;
         setConflict(false);
         setMessage("");
         setShelf(false);
-        paper.current?.scrollTo(0, 0);
       });
     },
     [busy, changed, user.username, run],
@@ -250,7 +290,7 @@ export function Desk({
   function copyDraft() {
     setStory(null);
     setConflict(false);
-    preview(false);
+    setMode("write");
     setMessage("Bản sao chưa lưu. Bản trên máy chủ vẫn được giữ nguyên.");
   }
   if (backup.pending) {
@@ -290,6 +330,7 @@ export function Desk({
     <div
       className="desk-space"
       data-shelf={shelf}
+      data-split={split}
       onKeyDown={(e) => {
         if (e.key === "Escape" && shelf) {
           setShelf(false);
@@ -411,39 +452,67 @@ export function Desk({
               </a>
             )}
             {writable && (
-              <button
-                disabled={busy}
-                onClick={() => {
-                  preview(!view);
-                  paper.current?.scrollTo(0, 0);
-                }}
-              >
-                {view ? "Chỉnh sửa" : "Xem trước"}
-              </button>
+              <>
+                {!view && (
+                  <button
+                    className="desk-split"
+                    aria-pressed={split}
+                    disabled={busy}
+                    onClick={() => setMode(split ? "write" : "split")}
+                  >
+                    <svg
+                      aria-hidden
+                      width="18"
+                      height="18"
+                      viewBox="0 0 18 18"
+                      stroke="currentColor"
+                      fill="none"
+                      strokeWidth="1.4"
+                    >
+                      <rect x="1" y="2.5" width="16" height="13" rx="1" />
+                      <path d="M9 3v12" />
+                    </svg>
+                    {split ? "Một cột" : "Song song"}
+                  </button>
+                )}
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    if (!view)
+                      restore.current = {
+                        scroll: source.current?.scrollTop ?? 0,
+                      };
+                    setMode(view ? "write" : "preview");
+                  }}
+                >
+                  {view ? "Chỉnh sửa" : "Xem trước"}
+                </button>
+              </>
             )}
           </div>
         </div>
-        <section ref={paper} className="desk-sheet">
-          {(view || !writable) && (
-            <>
-              <h1>{text.title || "Chưa có tiêu đề"}</h1>
-              <Markdown text={text.body} />
-            </>
-          )}
-          {writable && (
-            <div className="desk-inputs" hidden={view}>
-              <Manuscript
-                key={sessionKey}
-                value={draft}
-                busy={busy}
-                change={(next) => {
-                  edit(next);
-                  if (!conflict) setMessage("");
-                }}
-              />
-            </div>
-          )}
-        </section>
+        {(view || !writable) && (
+          <Proof
+            key={sessionKey}
+            value={text}
+            busy={busy}
+            jump={writable ? revise : undefined}
+          />
+        )}
+        {writable && (
+          <section className="desk-sheet desk-inputs" hidden={view}>
+            <Manuscript
+              ref={source}
+              key={sessionKey}
+              value={draft}
+              busy={busy}
+              change={(next) => {
+                edit(next);
+                if (!conflict) setMessage("");
+              }}
+            />
+          </section>
+        )}
         <div className="desk-metrics">
           <span>
             {words} từ · {text.body.length.toLocaleString("vi-VN")} / 50.000 ký
@@ -522,6 +591,11 @@ export function Desk({
           </fieldset>
         )}
       </section>
+      {split && writable && (
+        <div className="desk-paper desk-print">
+          <Proof value={draft} busy={busy} source={source} jump={revise} />
+        </div>
+      )}
     </div>
   );
 }

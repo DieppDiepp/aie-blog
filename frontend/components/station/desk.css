@@ -522,8 +522,8 @@ body:has(.desk) .site-end {
   }
 }
 
-.desk-inputs:not([hidden]) {
-  display: contents;
+.desk-inputs[hidden] {
+  display: none;
 }
 .desk-mobile-feedback {
   display: none;

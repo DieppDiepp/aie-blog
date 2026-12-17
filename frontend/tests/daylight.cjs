@@ -10,6 +10,29 @@ const {
 const { lanterns } = require("./.compiled/lanterns.js");
 const { disposeScene } = require("./.compiled/parts.js");
 
+test("the plaza filters a compact outdoor probe with warm ground and a bright sky", () => {
+  const { plazaProbe } = require("./.compiled/gloaming");
+  const probe = plazaProbe();
+  const { width, height, data } = probe.image;
+  assert.equal(data.byteLength, 256 * 128 * 8);
+  assert.equal(probe.mapping, T.EquirectangularReflectionMapping);
+  assert.equal(probe.type, T.HalfFloatType);
+  const sample = (x, y) =>
+    [0, 1, 2].map((c) =>
+      T.DataUtils.fromHalfFloat(data[(y * width + x) * 4 + c]),
+    );
+  const sky = sample(0, height - 1),
+    floor = sample(0, 0);
+  assert.ok(sky[2] > sky[0] && floor[0] > floor[2]);
+  let max = 0;
+  for (const v of data) {
+    const f = T.DataUtils.fromHalfFloat(v);
+    assert.ok(Number.isFinite(f) && f >= 0);
+    max = Math.max(max, f);
+  }
+  assert.ok(max > 30 && max < 70);
+  probe.dispose();
+});
 test("daylight morphs by wall time, is continuous on reversal, and sleeps after settling", () => {
   let trace = [];
   const time = new Daylight("day", (a, b) => trace.push([a, b]));

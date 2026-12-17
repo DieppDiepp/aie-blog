@@ -39,7 +39,7 @@ import {
 } from "./atlas";
 import { withinReach, type Pose } from "./movement";
 
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { plazaProbe } from "./gloaming";
 import { disposeScene } from "./parts";
 import type { StationSound } from "./sound";
 import type { Look } from "./look";
@@ -191,7 +191,10 @@ export default function World({
       onFailure();
       return;
     }
-    if (!walking) {
+    if (walking) {
+      renderer.toneMapping = T.NeutralToneMapping;
+      renderer.toneMappingExposure = 1.03;
+    } else {
       renderer.toneMapping = T.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.18;
     }
@@ -206,6 +209,7 @@ export default function World({
       notice = 0;
     function showLabels() {
       el.parentElement!.dataset.framing = prefs.framing;
+      el.parentElement!.dataset.avatar = prefs.avatar;
       el.parentElement!.dataset.tap = prefs.tap ? "on" : "off";
       el.parentElement!.dataset.labels = prefs.labels ? "on" : "off";
     }
@@ -232,11 +236,8 @@ export default function World({
       lastLift = 0,
       lastFov = 0;
     const gen = new T.PMREMGenerator(renderer);
-    const env = walking ? new RoomEnvironment() : foundryProbe();
-    const light =
-      env instanceof T.DataTexture
-        ? gen.fromEquirectangular(env)
-        : gen.fromScene(env, 0.04);
+    const env = walking ? plazaProbe() : foundryProbe();
+    const light = gen.fromEquirectangular(env);
     scene.environment = light.texture;
     scene.environmentIntensity = walking ? 0.52 : 1.05;
     env.dispose();
@@ -630,7 +631,7 @@ export default function World({
         if (hide) return;
         occupied.push([left, top]);
         label.style.transform =
-          "translate(-50%,-100%) translate(" + left + "px," + top + "px)";
+          "translate(" + left + "px," + Math.round(top) + "px)";
       });
       for (let i = 0; i < speech.length; i++) {
         const host = hosts[i];
@@ -1092,6 +1093,11 @@ export default function World({
           value.labels !== prefs.labels ||
           value.tap !== prefs.tap ||
           value.framing !== prefs.framing;
+        if (value.avatar !== prefs.avatar) {
+          city?.changeAvatar(value.avatar);
+          el.parentElement!.dataset.avatar = value.avatar;
+          wake();
+        }
         Object.assign(prefs, value);
         if (flags) showLabels();
         if (change) {

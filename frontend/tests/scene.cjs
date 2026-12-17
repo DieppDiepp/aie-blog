@@ -318,6 +318,31 @@ test("the whole outer canopy leaves room for the overhead camera", (t) => {
     "leaf overhang " + nearest,
   );
 });
+test("both player profiles use the same skeleton, with a single extra joint for tied hair", () => {
+  const { explorer } = require("./.compiled/visitorModel.js");
+  const count = (rig) => {
+    let draws = 0,
+      triangles = 0;
+    rig.body.traverse((o) => {
+      if (o.isMesh) {
+        draws++;
+        triangles +=
+          (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3;
+      }
+    });
+    return { draws, triangles };
+  };
+  const a = explorer(new T.Group(), "male"),
+    b = explorer(new T.Group(), "female");
+  assert.equal(a.pony, null);
+  assert.equal(b.pony.parent, b.head);
+  assert.equal(count(a).draws + 1, count(b).draws);
+  assert.ok(count(b).triangles - count(a).triangles < 1000);
+  assert.deepEqual(
+    a.limbs.map((l) => l.boot.position.toArray()),
+    b.limbs.map((l) => l.boot.position.toArray()),
+  );
+});
 test("rig colours stay linear with 16-bit normalized components", () => {
   const { explorer } = require("./.compiled/visitorModel.js");
   const scene = new T.Scene();

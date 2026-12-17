@@ -3,7 +3,7 @@
 - Station quản lý bản đồ, điều hướng theo hash và fallback. World gắn và gỡ renderer, tài nguyên GPU và sự kiện theo tuổi thọ cảnh.
 - zones khai báo tâm và bán kính va chạm theo mét. movement quản lý vị trí, vận tốc, hướng theo camera và vùng bấm F. path dùng đồ thị tầm nhìn và Dijkstra khi có đích mới. input gắn phím, cảm ứng và tia chọn sàn.
 - plaza dựng sàn và bám camera. visitor nhận trạng thái từ Walker để điều khiển khớp. core đồng bộ giá xoay, khay trượt, tay máy và hiệu ứng âm thanh. mechanism dựng các cụm cơ khí, vault dựng phòng máy và các dải sáng, engraving vẽ sơ đồ lên thẻ khi đổi bài. parts gom hình học tĩnh theo vật liệu.
-- WASD hoặc phím mũi tên để chạy, Shift để tăng tốc, chuột phải để lướt theo hướng chạy hoặc hướng camera. Giữ chuột phải khi di chuyển để duy trì chạy nhanh. Lướt 3,96 m trong 220 ms trước khi giảm tốc, hồi sau 650 ms. Mỗi bước va chạm dài tối đa 1/120 giây, độc lập với tần số màn hình.
+- WASD hoặc phím mũi tên để chạy, chuột phải để lướt theo hướng chạy hoặc hướng camera. Giữ chuột phải khi di chuyển để duy trì chạy nhanh. Lướt 3,96 m trong 220 ms trước khi giảm tốc, hồi sau 650 ms. Mỗi bước va chạm dài tối đa 1/120 giây, độc lập với tần số màn hình.
 - DriveKeys giữ lần bấm nhả phím hướng giữa hai khung hình khi mô phỏng chưa đọc được phím. Thời gian giữ lại nằm trong khoảng 1/60 đến 1/20 giây. Dừng, mở bản đồ hoặc chọn đường mới sẽ xóa lần nhấn đang chờ.
 - Space hoặc nút Nhảy đưa nhân vật lên cao tối đa 1,08 m trong quỹ đạo kéo dài 640 ms. Có thể đổi hướng và lướt trên không. Va chạm vẫn theo mặt sàn. Walker tách độ cao khỏi vị trí đã lưu, báo tiếp đất một lần và dừng đếm bước trên không. Trong kho máy, Space vẫn điều khiển phát và tạm dừng.
 - Nhảy và Lướt nhận pointerdown cho cảm ứng ngay khi tay kia còn giữ cần điều khiển. Bỏ qua click phát sinh từ cùng lần chạm. Trên máy tính khi con trỏ tự do và tiêu điểm nằm ở một nút, Space vẫn kích hoạt nút. Chế độ giảm chuyển động giữ nguyên độ cao camera, nhãn phòng vẫn tránh đầu nhân vật.
@@ -107,12 +107,19 @@ Tại /#desk, AuthorRoom ghép tín hiệu thiết bị và các nút vào cùng
 
 Trang /studio dùng ảnh 05 của trạm, tải bản nhỏ từ 850 px trở xuống. Trang quản lý đăng ký và đăng nhập, Desk quản lý danh sách bài và các thao tác gửi máy chủ. Manuscript chỉ xử lý văn bản và vùng chọn. Xem trước dùng cùng Markdown với /community/[id]. Dùng nút ↓ .md để tải một bản về máy, kể cả khi mất kết nối.
 
+- Từ 1024 px, **Song song** ghép bàn phím soạn Markdown với bản đọc. Nội dung cập nhật sau 300 ms ngừng gõ. Dưới 1024 px, dùng **Xem trước**. Bút cạnh đề mục H2/H3 đưa con trỏ tới đúng dòng nguồn. Mục lục lấy từ Markdown đã dựng nên nhận cả đề mục gạch chân và bỏ qua mã. Liên kết mở ở thẻ mới.
 - Bôi đen đoạn văn rồi chọn công cụ định dạng. Ctrl hoặc Cmd kết hợp B hoặc I để in đậm hoặc nghiêng. Nhấn lại để gỡ định dạng. Danh sách và trích dẫn áp dụng từng dòng. Enter ở tiêu đề chuyển đến nội dung.
 - DeskList chỉ nhận tiêu đề và thông tin bài. Khi có từ năm mục, tìm không dấu theo tiêu đề hoặc @tác giả rồi lọc theo trạng thái. Chọn bài để lấy nội dung hiện tại. Nếu không còn quyền đọc hoặc mất mạng, phần đang viết vẫn ở trên bàn.
 - Sau 350 ms ngừng gõ hoặc khi ẩn trang, useBackup giữ tối đa một bản sửa chưa lưu theo tài khoản trong sessionStorage của thẻ. Khi tải lại, có thể khôi phục, tải tệp hoặc xóa bản tạm. Lưu thành công, bỏ sửa hoặc đăng xuất tại thẻ này sẽ xóa bản tạm. Trình duyệt có thể chặn hoặc xóa bộ nhớ này. Muốn giữ bài lâu dài, hãy lưu nháp hoặc tải tệp.
 - Ctrl hoặc Cmd kết hợp S lưu bài mới hoặc nháp. Phím này không rút bài chờ duyệt hay gỡ bài đã đăng. Đổi bài hoặc đăng xuất khi có sửa đổi sẽ hỏi lại. Khi rời trang, cảnh báo phụ thuộc vào trình duyệt.
 - Khi hai tab sửa cùng bài, API kiểm tra updated và trả 409 cho bản cũ. Giữ thành bản sao tách nội dung đang sửa thành bài mới chưa lưu. Làm mới cập nhật danh sách, không thay nội dung trên bàn viết. Trên màn hình nhỏ, Bài của tôi mở danh sách, Esc đóng.
 - Chạy cả test trình duyệt và pytest backend nếu sửa luồng ghi hoặc duyệt. API và giao diện cần cập nhật cùng nhau để gửi đúng phiên bản bài.
+
+## Chọn nhân vật và ánh sáng ngoài trời
+
+- Trên toàn cảnh, chọn Nam hoặc Nữ trước khi bấm **Khám phá 3D**. Vào thẳng /#walk dùng lựa chọn đã lưu hoặc Nam ở lần đầu. Nhấn O trong quảng trường để xem thử nhân vật khác, **Áp dụng** để lưu hoặc Esc để quay lại. Nếu trình duyệt chặn lưu, lựa chọn chỉ có hiệu lực trong lần mở trang này.
+- Hai nhân vật dùng chung va chạm, nhịp bước và tốc độ. Khi đổi, chỉ thay nhóm nhân vật, robot và bóng tương ứng. Shift không thay đổi vận tốc. Giữ chuột phải hoặc nút Lướt trên cảm ứng để tăng tốc.
+- plazaProbe tạo ảnh ánh sáng HDR 256 × 128 cho bầu trời và mặt sàn ngay trên thiết bị. Trạm chỉ lọc ảnh một lần khi vào cảnh. Khi đổi giờ, thay cường độ phản xạ. Không cần tải ảnh HDR hay dựng lại các mặt của khối phản xạ.
 
 ## Điều khiển trong phòng
 

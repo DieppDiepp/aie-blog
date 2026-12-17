@@ -1,5 +1,5 @@
 // A keydown and keyup can both arrive between two animation frames.
-// Keep only direction taps that physics hasn't sampled yet. Held keys, Shift
+// Keep only direction taps that physics hasn't sampled yet. Held keys
 // and mouse buttons still release immediately, including during a dash.
 export class DriveKeys {
   private held = new Set<string>();
@@ -29,7 +29,7 @@ export class DriveKeys {
     if (this.held.has(key)) return;
     this.held.add(key);
     this.taps.delete(key);
-    if (time !== undefined && key !== "shift" && key !== "rmb")
+    if (time !== undefined && key !== "touchSprint" && key !== "rmb")
       this.fresh.set(key, time);
   }
   delete(key: string, time?: number) {

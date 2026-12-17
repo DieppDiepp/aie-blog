@@ -75,7 +75,7 @@ export default function Proximity({
     >
       <div>
         <strong>{options.title}</strong>
-        <small>Q / Cuộn để chọn</small>
+        <small>Q / Cuộn</small>
       </div>
       {[0, 1].map((option) => (
         <button

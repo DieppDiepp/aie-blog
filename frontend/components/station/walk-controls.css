@@ -69,7 +69,7 @@
 .wc-jump kbd {
   font: 600 12px var(--mono);
   line-height: 1.4;
-  background: #122836b8;
+  background: #18242dd9;
   border: 1px solid #fff7;
   border-bottom-width: 2px;
   padding: 2px 5px;
@@ -82,7 +82,7 @@
   font-weight: 600;
 }
 .st-walking .st-dash {
-  background: radial-gradient(circle at 42% 28%, #334c5b, #0b2032 70%);
+  background: radial-gradient(circle at 42% 28%, #3a4149, #151e28 75%);
   border: 1px solid #fff4d9;
   width: 74px;
   height: 74px;
@@ -102,7 +102,7 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  color: #ffb466;
+  color: #ff964d;
 }
 .st-walking .st-dash svg path {
   transform: translateY(-5px) scale(0.81);
@@ -166,13 +166,68 @@
   -webkit-touch-callout: none;
 }
 .st-world .st-marker {
-  font-weight: 600;
+  /* Snap the origin of a composited plate even when its text has a
+     fractional width. This avoids measuring every label in the render loop. */
+  translate: -50% -100%;
+  translate: round(nearest, -50%, 1px) -100%;
+  font-weight: 570;
   padding: 6px 10px;
-  line-height: 1.25;
-  border-radius: 3px 10px 3px 10px;
-  border: 1px solid #e8d7b591;
-  background: linear-gradient(110deg, #0b2335f5, #112635e6);
-  box-shadow: 0 2px 10px #0e182c45;
+  line-height: 16px;
+  border-radius: 2px;
+  color: #fff9ec;
+  border: 1px solid #e4c99b96;
+  background: linear-gradient(110deg, #2a3034f5, #0c1c28ec);
+  box-shadow:
+    inset 0 1px #ffeed724,
+    0 2px 0 #192128a3,
+    0 4px 9px #0d18284a;
+}
+.st-world .st-marker:is(:hover, :focus-visible) {
+  color: #ffdaab;
+  border-color: #ffd28c;
+}
+.station:has(.st-walking) .st-top {
+  border-bottom-color: transparent;
+}
+.station:has(.st-walking) .st-tools {
+  gap: clamp(4px, 0.58vw, 10px);
+}
+.station:has(.st-walking) .st-tools button:not(.st-menu) {
+  border-radius: 3px;
+  background: linear-gradient(140deg, #29323ace, #0a1825cc);
+  border-color: #f1dfc455;
+  box-shadow:
+    inset 0 1px #fff1d617,
+    0 2px 3px #090b1336;
+}
+.station:has(.st-walking)
+  .st-tools
+  button:not(.st-menu):is(:hover, :focus-visible) {
+  color: #ffe0a8;
+  border-color: #ffb168;
+}
+.station:has(.st-walking) .st-tools .st-score[aria-pressed="true"] {
+  border-bottom: 2px solid #ff994e;
+}
+.st-world .st-atlas-key {
+  background: linear-gradient(115deg, #fff8e9, #eed8b9);
+  border-radius: 2px;
+  box-shadow:
+    0 2px 0 #7a5947,
+    0 4px 9px #0e172954;
+  color: #182636;
+}
+.st-world .st-atlas-key kbd {
+  background: #202d36;
+  color: #fff4db;
+}
+.st-world .st-atlas-key:is(:hover, :focus-visible) {
+  color: #a73f12;
+  background: #fff8ea;
+}
+.st-world .st-reset {
+  font-weight: 550;
+  border-radius: 2px;
 }
 .st-marker svg {
   display: inline-block;
@@ -192,7 +247,7 @@
   top: calc(100% + 5px);
   width: 8px;
   height: 8px;
-  background: #ff8b3a;
+  background: #ff6a23;
   box-shadow:
     0 0 0 2px #fff6d8,
     0 0 0 3px #0d2c43,
@@ -210,7 +265,7 @@
   background: #ff6f1e;
 }
 .st-world .st-reset {
-  background: #102432db;
+  background: #1c252ce8;
 }
 .wc-help .wc-drive {
   gap: 3px;
@@ -265,9 +320,6 @@ canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
   .wc-help {
     gap: 12px;
   }
-  .wc-help span:nth-child(2) {
-    display: none;
-  }
 }
 @media (max-width: 1160px) {
   .wc-help span:last-child {
@@ -278,7 +330,7 @@ canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
   .wc-help {
     left: 48%;
   }
-  .wc-help span:nth-child(4) {
+  .wc-help span:nth-child(3) {
     display: none;
   }
 }

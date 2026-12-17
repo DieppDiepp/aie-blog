@@ -86,9 +86,6 @@ export default function WalkControls({
             </b>
           </span>
           <span>
-            <kbd>Shift</kbd> Tăng tốc
-          </span>
-          <span>
             <kbd>Alt</kbd> Giữ để trỏ
           </span>
           <span>

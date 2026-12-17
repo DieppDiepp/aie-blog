@@ -59,6 +59,10 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
   });
   t.after(() => browser.close());
   await t.test(
+    "Choose a character, preview another, cancel and persist without moving",
+    async (t) => require("./avatar-check.cjs")(t, browser, base),
+  );
+  await t.test(
     "personal map marks, travel, bearings and stopping while the chart is open",
     async (t) => require("./journal-check.cjs")(t, browser, base),
   );
@@ -267,6 +271,12 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
     "Restore unsaved work without overwriting a newer draft",
     async (t) => {
       await require("./recovery-check.cjs")(t, browser, base);
+    },
+  );
+  await t.test(
+    "Studio split preview, heading offsets and mobile return to source",
+    async (t) => {
+      await require("./proof-check.cjs")(t, browser, base);
     },
   );
   await t.test(

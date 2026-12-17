@@ -1,4 +1,4 @@
-import type { WalkOptions } from "./walk-options";
+import type { WalkOptions, Avatar } from "./walk-options";
 import { terraces } from "./plaza-vines";
 import { plazaBatches } from "./plaza-batches";
 import { shadeStructure } from "./plaza-shade";
@@ -35,6 +35,7 @@ import { visitor } from "./visitor";
 import * as T from "three";
 import {
   bake,
+  disposeScene,
   box,
   drum,
   group,
@@ -358,7 +359,18 @@ export function plaza(
   const dashTrail = dashEffects(subject);
   const showPath = guide(directions);
   const showBeacon = beacon(directions);
-  const update = visitor(subject, sun.position);
+  let actor = group(subject);
+  let update = visitor(actor, sun.position, prefs.avatar);
+  let dusk = 0,
+    night = 0;
+  function changeAvatar(avatar: Avatar) {
+    subject.remove(actor);
+    disposeScene(actor);
+    actor = group(subject);
+    update = visitor(actor, sun.position, avatar);
+    update.illuminate(dusk, night);
+    update(walker, 0, 0, true);
+  }
   const people = promenade(scene);
   const glow = lanterns(scene);
   const daylight = new Daylight(
@@ -377,7 +389,11 @@ export function plaza(
       lamp: lampGlass,
       sky,
       lanterns: glow,
-      traveller: update.illuminate,
+      traveller: (d, n) => {
+        dusk = d;
+        night = n;
+        update.illuminate(d, n);
+      },
       water: pool.illuminate,
     }),
   );
@@ -617,6 +633,7 @@ export function plaza(
   return {
     walker,
     daylight,
+    changeAvatar,
     compose,
     ride,
     portrait,

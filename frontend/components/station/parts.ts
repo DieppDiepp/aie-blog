@@ -149,7 +149,7 @@ export function bake(parent: T.Group, layout: "full" | "compact" = "full") {
     if (items.length > 1) items.forEach((g) => g.dispose());
   }
 }
-export function disposeScene(scene: T.Scene) {
+export function disposeScene(scene: T.Object3D) {
   const mats = new Set<T.Material>();
   scene.traverse((o) => {
     if (o instanceof T.Mesh) {

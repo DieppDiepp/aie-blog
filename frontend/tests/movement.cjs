@@ -27,7 +27,7 @@ test("a grounded reversal takes effect on the first tick beside every facade", (
               z: zone.z + zone.radius,
             });
             w.velocity.x = side * speed;
-            if (speed === SPRINT) w.keys.add("shift");
+            if (speed === SPRINT) w.keys.add("rmb");
             w.keys.add(side > 0 ? "a" : "d");
             if (inward) w.keys.add("w");
             w.step(1 / hz);
@@ -134,11 +134,19 @@ test("map and walker restore a safe deck position even if storage is corrupt or 
   });
   assert.deepEqual(restorePose(), spawn);
 });
+test("Shift no longer boosts a running character", () => {
+  const w = new Walker(spawn);
+  w.keys.add("shift");
+  w.keys.add("d");
+  for (let i = 0; i < 30; i++) w.step(1 / 60);
+  assert.equal(w.sprinting, false);
+  assert.ok(Math.abs(w.speed - RUN) < 0.01);
+});
 test("wall contact, movement at 30/60/120 Hz and sprint", () => {
   for (const rate of [30, 60, 120]) {
     const w = new Walker(spawn);
     w.keys.add("w");
-    w.keys.add("shift");
+    w.keys.add("rmb");
     for (let i = 0; i < rate * 3; i++) {
       w.step(1 / rate);
       valid(w.pose);
@@ -198,7 +206,7 @@ test("run, sprint and dash remain consistent across refresh rates", () => {
     for (const pace of [RUN, SPRINT]) {
       const w = new Walker(spawn);
       w.keys.add("d");
-      if (pace === SPRINT) w.keys.add("shift");
+      if (pace === SPRINT) w.keys.add("rmb");
       for (let i = 0; i < hz; i++) w.step(1 / hz);
       assert.ok(Math.abs(w.pose.x - pace * (1 - 1 / 23)) < 0.001);
     }
@@ -546,8 +554,8 @@ test("a sampled direction, modifier or cancelled trip adds no extra tap", () => 
   w.step(0.01);
   w.keys.delete("a", 26);
   assert.equal(w.keys.size, 0);
-  w.keys.add("shift", 30);
-  w.keys.delete("shift", 31);
+  w.keys.add("rmb", 30);
+  w.keys.delete("rmb", 31);
   assert.equal(w.keys.size, 0);
   w.keys.add("arrowleft", 100);
   w.keys.delete("arrowleft", 130);
@@ -641,7 +649,7 @@ test("manual input releases arrival steering, reduced motion preserves the view"
   }
 });
 
-test("touch hold sprints after one impulse and releases independently of mouse and Shift", () => {
+test("touch hold sprints after one impulse and releases independently of mouse", () => {
   for (const hz of [24, 60, 120]) {
     const w = new Walker(spawn);
     w.stick.x = 1;
@@ -917,7 +925,7 @@ test("explicit stop is immediate and normal braking becomes exactly stationary",
     assert.deepEqual(w.pose, start);
     assert.equal(w.speed, 0);
     w.keys.add("s");
-    w.keys.add("shift");
+    w.keys.add("rmb");
     for (let i = 0; i < hz / 4; i++) w.step(1 / hz);
     w.keys.clear();
     const z = w.pose.z;
@@ -1019,7 +1027,7 @@ test("drive hints distinguish physically held directions from buffered taps and 
   w.keys.add("w", 100);
   w.keys.add("arrowup", 108);
   w.keys.add("arrowright", 110);
-  w.keys.add("shift", 112);
+  w.keys.add("rmb", 112);
   assert.equal(w.keys.directions, "wd");
   w.keys.delete("w", 113);
   assert.equal(w.keys.directions, "wd");

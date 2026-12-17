@@ -4,6 +4,49 @@ import { deckRadius, lampRadius } from "./deck-bounds";
 import { zones } from "./zones";
 import { surface } from "./plaza-deck";
 
+// The plaza shares one outdoor reflection probe. At 64px per cube face,
+// the broad shapes and changes of radiance matter more than fine geometry.
+// A warm deck below, cool sky and cloud line above, then the four gardens
+// and their strips of window light around the horizon. Values are linear.
+export function plazaProbe() {
+  const w = 256,
+    h = 128;
+  const data = new Uint16Array(w * h * 4);
+  const half = T.DataUtils.toHalfFloat;
+  const sun = new T.Vector3(-16, 24, -9).normalize();
+  let i = 0;
+  for (let y = 0; y < h; y++) {
+    const theta = ((y + 0.5) / h - 0.5) * Math.PI;
+    const up = Math.sin(theta),
+      side = Math.cos(theta);
+    const clouds = Math.max(0, 1 - Math.abs(up - 0.13) * 4.4);
+    for (let x = 0; x < w; x++) {
+      const az = ((x + 0.5) / w - 0.5) * 2 * Math.PI;
+      const cosine =
+        side * (sun.x * Math.cos(az) + sun.z * Math.sin(az)) + sun.y * up;
+      const ray = Math.max(0, cosine);
+      const glint = ray ** 320 * 59 + ray ** 12 * 1.8;
+      const arc = x % 64;
+      const wall = arc >= 17 && arc < 47 && up > -0.17 && up < 0.32;
+      const trim = wall && (y === 64 || arc === 18 || arc === 45);
+      const pane = wall && y > 65 && y < 74 && arc % 6 !== 2;
+      const sky = wall ? 0.055 : up > 0 ? 0.66 + 1.7 * clouds : 0;
+      const deck = up <= 0 && !wall ? 0.45 : 0;
+      const warm = glint + deck + (trim ? 6.5 : 0);
+      const blue = sky + (pane ? 0.84 : 0);
+      data[i++] = half(0.05 + warm + blue * (0.47 + 0.43 * clouds));
+      data[i++] = half(0.045 + 0.75 * warm + blue * (0.73 + 0.19 * clouds));
+      data[i++] = half(0.06 + 0.45 * warm + blue);
+      data[i++] = half(1);
+    }
+  }
+  const texture = new T.DataTexture(data, w, h, T.RGBAFormat, T.HalfFloatType);
+  texture.mapping = T.EquirectangularReflectionMapping;
+  texture.minFilter = texture.magFilter = T.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 // One small light map in the deck's existing UV space. Walkway lighting
 // does not introduce point lights or duplicate the ground geometry.
 export function nightDeck() {

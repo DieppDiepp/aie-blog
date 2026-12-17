@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { rooms, type Entry, type Room } from "./zones";
 import type { Site } from "./atlas";
 import { symbols } from "./landmarks";
+import { StartAvatar } from "./AvatarPicker";
 import SkyTraffic from "./SkyTraffic";
 import "./overview.css";
 
@@ -133,9 +134,7 @@ export default function Overview({
       </div>
       <div className="st-bottom ov-bottom">
         <div className="ov-intro">
-          <div className="ov-code">
-            <i /> KNOWLEDGE STATION
-          </div>
+          {!failed && <StartAvatar />}
           <h1>
             Trạm <em>tri thức</em>
           </h1>

@@ -40,6 +40,7 @@ test("walk preferences recover from damaged data and denied storage", (t) => {
   assert.equal(walkOptions({ sensitivity: -40 }).sensitivity, 40);
   const value = {
     ...defaults,
+    avatar: "female",
     sensitivity: 140,
     inverted: true,
     labels: false,
@@ -56,8 +57,9 @@ test("walk preferences recover from damaged data and denied storage", (t) => {
       throw new Error("deny");
     },
   });
-  assert.equal(saveOptions(value), false);
   assert.deepEqual(loadOptions(), defaults);
+  assert.equal(saveOptions(value), false);
+  assert.deepEqual(loadOptions(), value);
 });
 test("shoulder framing preserves camera position, picking and the centered default across rotations", () => {
   const camera = new T.PerspectiveCamera(53, 1, 0.1, 200);

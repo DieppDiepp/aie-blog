@@ -1,0 +1,123 @@
+.avatar-picker,
+.ov-avatar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.ov-avatar {
+  gap: 14px;
+  margin-bottom: 12px;
+}
+.ov-avatar > span {
+  color: #fff2d9;
+  font: 600 12px/1.4 var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 4px #040b17;
+}
+.station .avatar-picker button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  border: 1px solid #f1dfbf85;
+  border-radius: 3px;
+  background: linear-gradient(112deg, #324456, #172636 80%);
+  color: #fff4df;
+  height: 46px;
+  min-width: 100px;
+  padding: 0 14px 0 0;
+  gap: 8px;
+  font:
+    600 14px/1.2 var(--font-archivo),
+    sans-serif;
+  box-shadow: 0 2px 7px #05101d40;
+}
+.station .avatar-picker svg {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  background: linear-gradient(135deg, #fcdfac, #ba8058);
+  stroke: none;
+  fill: none;
+  stroke-linecap: round;
+}
+.station .avatar-picker button:nth-child(2) svg {
+  background: linear-gradient(135deg, #d3ffef, #6698a0);
+}
+.station .avatar-picker button[aria-pressed="true"] {
+  color: #172131;
+  background: #fff3dd;
+  border-color: #ffb165;
+  box-shadow:
+    inset 0 -3px #ff6820,
+    0 2px 10px #05101d52;
+}
+.station .avatar-picker button[aria-pressed="true"]:after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 12px;
+  height: 12px;
+  background: #f3641c;
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+}
+.station .avatar-picker button:is(:hover, :focus-visible) {
+  outline: 2px solid #ff9f4b;
+  outline-offset: 2px;
+}
+.wo-body .avatar-picker button {
+  flex: 1;
+  gap: 14px;
+  font-size: 16px;
+}
+@media (max-width: 540px) {
+  .ov-avatar {
+    gap: 8px;
+  }
+  .ov-avatar > span {
+    font-size: 10px;
+  }
+  .ov-avatar .avatar-picker button {
+    min-width: 87px;
+    gap: 5px;
+    font-size: 13px;
+    padding-right: 8px;
+  }
+}
+@media (max-height: 710px) {
+  .ov-avatar {
+    margin-bottom: 6px;
+  }
+  .ov-avatar .avatar-picker button {
+    height: 40px;
+    min-width: 84px;
+    font-size: 13px;
+    gap: 6px;
+    padding-right: 9px;
+  }
+  .ov-avatar .avatar-picker svg {
+    width: 38px;
+    height: 38px;
+  }
+}
+@media (max-height: 500px) and (min-width: 501px) {
+  .ov-avatar {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    margin: 0;
+  }
+  .ov-avatar > span {
+    display: none;
+  }
+}
+@media (max-height: 500px) and (max-width: 500px) {
+  .ov-avatar {
+    margin-bottom: 4px;
+  }
+  .ov-avatar > span {
+    display: none;
+  }
+}
