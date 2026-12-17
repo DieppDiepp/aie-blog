@@ -172,6 +172,23 @@ body:has(.station) .site-end {
   }
 }
 
+@media (max-width: 384px) {
+  .reader-bar:not(.reading-bar) {
+    white-space: nowrap;
+    gap: 8px;
+    font-size: 13px;
+    padding-block: 8px;
+    & .reader-brand {
+      font-size: clamp(12px, 4vw, 15px);
+      gap: 7px;
+    }
+    & button {
+      min-height: 44px;
+      min-width: 32px;
+    }
+  }
+}
+
 /* The article shell follows the dimensions of the station's printed folios. */
 html:has(.reading-page) {
   --mast: clamp(62px, 5vw, 84px);

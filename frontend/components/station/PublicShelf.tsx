@@ -2,6 +2,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { parseFeed, articlePath, type Contribution } from "./catalog";
+import { ReadingProgress } from "./ReadingShelf";
 import { formatDotDate } from "../../lib/format";
 
 export function usePublicShelf() {
@@ -49,25 +50,23 @@ export function usePublicShelf() {
 
 type Props = {
   feed: ReturnType<typeof usePublicShelf>;
-  savedOnly: boolean;
-  saved: string[];
+  entries: Contribution[];
+  showSubmit: boolean;
+  resume: boolean;
+  progress: Map<string, number>;
 };
-export default function PublicShelf({ feed, savedOnly, saved }: Props) {
-  const { status, items, retry } = feed;
-  const entries = savedOnly
-    ? items.filter((post) => saved.includes(post.slug))
-    : items;
-  if (
-    savedOnly &&
-    !entries.length &&
-    (status === "ready" || !saved.some((k) => k.startsWith("community:")))
-  )
-    return null;
+export default function PublicShelf({
+  feed: { status, retry },
+  entries,
+  showSubmit,
+  resume,
+  progress,
+}: Props) {
   return (
     <section className="public-shelf" aria-label="Bài cộng tác">
       <div className="public-shelf-head">
         <h2>Bài cộng tác</h2>
-        {!savedOnly && <Link href="/studio">Gửi bài ↗</Link>}
+        {showSubmit && <Link href="/studio">Gửi bài ↗</Link>}
       </div>
       {status === "error" ? (
         <p role="status">
@@ -83,12 +82,13 @@ export default function PublicShelf({ feed, savedOnly, saved }: Props) {
           prefetch={false}
           key={p.slug}
           className="shelf"
-          href={articlePath(p)}
+          href={articlePath(p) + (resume ? "#aie-read" : "")}
         >
           <small>#{p.storyId}</small>
           <div>
             <h2>{p.title}</h2>
             <p>@{p.author}</p>
+            <ReadingProgress percent={progress.get(p.slug)} />
           </div>
           <time dateTime={new Date(p.updated).toISOString()}>
             {formatDotDate(new Date(p.updated).toISOString())}

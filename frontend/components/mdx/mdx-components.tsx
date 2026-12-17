@@ -1,3 +1,4 @@
+import { Diagram } from "./Diagram";
 import type { MDXComponents } from "mdx/types";
 import { Children, isValidElement } from "react";
 import { slugify } from "@/lib/toc";
@@ -9,7 +10,9 @@ function textOf(node: React.ReactNode): string {
   if (typeof node === "string" || typeof node === "number") return String(node);
   if (Array.isArray(node)) return node.map(textOf).join("");
   if (node && typeof node === "object" && "props" in node) {
-    return textOf((node as { props: { children?: React.ReactNode } }).props.children);
+    return textOf(
+      (node as { props: { children?: React.ReactNode } }).props.children,
+    );
   }
   return "";
 }
@@ -52,7 +55,10 @@ export const mdxComponents: MDXComponents = {
       return <>{children}</>;
     }
     return (
-      <p className="mt-5 font-serif text-[19px] leading-[1.72] text-ink-body first:mt-0" {...props}>
+      <p
+        className="mt-5 font-serif text-[19px] leading-[1.72] text-ink-body first:mt-0"
+        {...props}
+      >
         {children}
       </p>
     );
@@ -101,22 +107,7 @@ export const mdxComponents: MDXComponents = {
   // are served as-is (no point optimizing vectors, and it avoids
   // dangerouslyAllowSVG). The alt text doubles as the caption.
   img: ({ src, alt }) =>
-    typeof src === "string" ? (
-      <figure className="mt-8">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={src}
-          alt={alt ?? ""}
-          loading="lazy"
-          className="w-full border-2 border-rule bg-[var(--bg)]"
-        />
-        {alt ? (
-          <figcaption className="mt-2.5 border-l-2 border-accent pl-3 font-serif text-[14px] italic leading-relaxed text-muted">
-            {alt}
-          </figcaption>
-        ) : null}
-      </figure>
-    ) : null,
+    typeof src === "string" ? <Diagram src={src} alt={alt ?? ""} /> : null,
   // Inline code: a square tinted box, never a pill.
   code: (props) => (
     <code
@@ -146,7 +137,9 @@ export const mdxComponents: MDXComponents = {
       <table className="w-full border-collapse text-[15.5px]" {...props} />
     </div>
   ),
-  thead: (props) => <thead className="border-b-2 border-rule text-left" {...props} />,
+  thead: (props) => (
+    <thead className="border-b-2 border-rule text-left" {...props} />
+  ),
   th: (props) => (
     <th
       className="px-4 py-3 text-[10px] font-bold uppercase tracking-[0.14em] text-ink"
@@ -154,6 +147,9 @@ export const mdxComponents: MDXComponents = {
     />
   ),
   td: (props) => (
-    <td className="border-t border-hairline px-4 py-3 align-top font-serif text-ink-body" {...props} />
+    <td
+      className="border-t border-hairline px-4 py-3 align-top font-serif text-ink-body"
+      {...props}
+    />
   ),
 };

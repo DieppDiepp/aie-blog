@@ -5,6 +5,7 @@ import { useState, useEffect } from "react";
 import { storyKey } from "./catalog";
 import { Bookmark } from "./Bookmarks";
 import "./reader.css";
+import ReadingType from "./ReadingType";
 
 export default function Bar() {
   const path = usePathname();
@@ -40,6 +41,7 @@ export default function Bar() {
           <Link href="/#walk" className="read-return">
             ← Về trạm
           </Link>
+          <ReadingType />
           <Bookmark key={slug} slug={slug} />
         </nav>
       </header>

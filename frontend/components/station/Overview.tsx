@@ -1,5 +1,6 @@
 "use client";
 
+import { useReadingLog } from "./reading-log";
 import { articlePath, latestArticle } from "./catalog";
 import { useEffect, useRef, useState } from "react";
 import { rooms, type Entry, type Room } from "./zones";
@@ -37,7 +38,15 @@ export default function Overview({
 }: Props) {
   const [hover, setHover] = useState<Site | null>(null);
   const markerRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const latest = latestArticle(articles);
+  const { marks } = useReadingLog();
+  // Only resolve live titles from the current feed. Locally stored IDs
+  // never become links on their own, even if the author withdrew a story.
+  const reading = marks.find(
+    (m) => m.percent < 100 && articles.some((entry) => entry.slug === m.slug),
+  );
+  const latest =
+    (reading && articles.find((entry) => entry.slug === reading.slug)) ??
+    latestArticle(articles);
   const primary = failed ? "core" : "walk";
   useEffect(() => {
     function press(e: KeyboardEvent) {
@@ -159,10 +168,18 @@ export default function Overview({
         </div>
         {latest && (
           <aside className="ov-reading">
-            <a href={articlePath(latest)} className="ov-latest">
+            <a
+              href={articlePath(latest) + (reading ? "#aie-read" : "")}
+              className="ov-latest"
+            >
               <small>
-                Bài mới nhất{" "}
-                {latest.author ? (
+                {reading ? "Đọc tiếp" : "Bài mới nhất"}{" "}
+                {reading ? (
+                  <>
+                    <i />
+                    {reading.percent}%
+                  </>
+                ) : latest.author ? (
                   <>
                     <i />
                     <span>@{latest.author}</span>

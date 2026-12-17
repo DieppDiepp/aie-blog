@@ -69,6 +69,8 @@ a {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    /* A nonzero duration defers even font metrics by one frame, which
+       invalidates paragraph positions measured in a layout effect. */
+    transition-duration: 0s !important;
   }
 }

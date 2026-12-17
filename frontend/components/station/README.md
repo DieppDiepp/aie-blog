@@ -131,3 +131,10 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 - crew.ts khai báo ba vị trí, hướng đứng và chủ đề theo slug. meeting đặt điểm hẹn cách người hướng dẫn 1,65 m. Camera nhìn lệch sang bên để thấy cả hai người. Cửa phòng được ưu tiên khi hai vùng tương tác giao nhau. Đi ngang qua trong lúc dẫn đường không tự mở hội thoại.
 - World giữ nguyên danh sách gợi ý trong suốt hội thoại. Khi chọn, World tìm lại vị trí bài theo slug trong danh sách hiện tại. Camera chân dung dùng cùng renderer, chỉ vẽ khi mở hoặc đổi kích thước. Khi đóng, nhân vật tiếp tục từ khung hình trước.
 - promenade điều khiển bốn khách đi quanh trạm, tính bước chân theo quãng đường. Cả bảy người dùng chung năm lô InstancedMesh gồm cả bóng tiếp xúc. Chỉ cập nhật khớp cho người có thể nhìn thấy. Khi số người hoặc thứ tự trong khung hình thay đổi, crew-model ghép lại màu và ma trận theo cùng thứ tự. Mỗi khung hình chỉ gửi phần ma trận đang dùng. Chế độ giảm chuyển động dừng khách đi dạo.
+
+## Đọc tiếp và tùy chỉnh bài
+
+- Từ trang tổng quan hoặc Thư viện, bấm Đọc tiếp để về đoạn đang đọc. Bộ lọc Đang đọc hiển thị các bài chưa đọc hết. Chỉ liên kết có `#aie-read` mới tự khôi phục vị trí. Mở bài theo cách thông thường vẫn xem được phần đầu, còn liên kết mục lục giữ nguyên đích.
+- Nút Aa đổi màu giấy, kiểu chữ, cỡ chữ và giãn dòng. Vị trí lưu theo đoạn và tỉ lệ trong đoạn để đổi cỡ chữ hoặc đổi chiều màn hình. Chạm vào sơ đồ để mở lớn, bấm Phóng to rồi cuộn để xem chi tiết. Khi mất mạng vẫn còn chú thích và nút Thử lại.
+- Lịch sử đọc nằm cạnh các bộ lọc trong Thư viện. Có thể tắt lưu tiến độ, xóa một bài hoặc xóa hết mà vẫn giữ dấu trang. Trình duyệt lưu tối đa 48 mốc cục bộ gồm mã bài công khai, số thứ tự đoạn, mã kiểm tra, tỉ lệ, phần trăm và thời điểm. Không gửi lịch sử lên máy chủ, không ghi tiến độ xem trước bản nháp.
+- `tests/reading-data.cjs` kiểm tra dữ liệu hỏng, mốc cũ và vị trí đoạn. `tests/reading-place-check.cjs` kiểm tra thay cỡ chữ, đổi khung nhìn, đồng bộ giữa hai tab, chặn lưu và thao tác cảm ứng.

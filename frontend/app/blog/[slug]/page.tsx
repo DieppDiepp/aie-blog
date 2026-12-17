@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import ReadingPlace from "@/components/station/ReadingPlace";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { MDXRemote } from "next-mdx-remote/rsc";
@@ -132,6 +133,7 @@ export default async function ArticlePage({ params }: Params) {
             {topic && <Link href={"/topics/" + topic.slug}>{topic.name}</Link>}
             <span>{minutes} phút đọc</span>
           </div>
+          {index >= 0 && <ReadingPlace key={slug} slug={slug} />}
         </div>
         {slug === "hoc-docker-qua-du-an-web-that" ? (
           <div

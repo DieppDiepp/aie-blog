@@ -1,4 +1,5 @@
 import { cache } from "react";
+import ReadingPlace from "@/components/station/ReadingPlace";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -68,6 +69,7 @@ export default async function Community({ params }: Props) {
               {post.minutes ?? readingTimeMinutes(post.body)} phút đọc
             </span>
           </div>
+          <ReadingPlace key={post.slug} slug={post.slug} />
         </div>
         <div className="read-plate" aria-hidden="true">
           <PressPlate id={post.storyId} />

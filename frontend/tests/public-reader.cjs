@@ -126,5 +126,70 @@ module.exports = async function publicReader(t, browser, base, id) {
   await p.waitForSelector('.read-bookmark[aria-pressed="true"]');
   await p.locator(".read-bookmark").click();
   await p.waitForSelector('.read-bookmark[aria-pressed="false"]');
+  // A fresh visitor can resume a public contribution, including a position
+  // within a list or table nested inside the Markdown wrapper.
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  t.after(() => phone.close());
+  phone.setDefaultTimeout(10000);
+  phone.on("pageerror", (e) => errors.push(e.message));
+  await phone.route("**/*", (r) =>
+    r.request().url().startsWith(base) ? r.continue() : r.abort(),
+  );
+  const visit = async (path) => {
+    await phone.goto(new URL(path, base).href, {
+      waitUntil: "domcontentloaded",
+    });
+    await phone.locator("main").waitFor();
+    await phone.evaluate(() => document.fonts.ready);
+  };
+  await visit(href);
+  await phone.locator(".read-bookmark:enabled").waitFor();
+  const long = await phone.evaluate(() => {
+    const box = document.querySelector(".community").getBoundingClientRect();
+    if (box.height < innerHeight * 1.5) return false;
+    scrollBy({
+      top: box.top + 0.26 * (box.height - innerHeight),
+      behavior: "instant",
+    });
+    return true;
+  });
+  if (long) {
+    const handle = await phone.waitForFunction((slug) => {
+      const row = JSON.parse(localStorage.getItem("aie.reading.progress.v1"))
+        ?.marks[0];
+      return row?.slug === slug && row;
+    }, "community:" + id);
+    const mark = await handle.jsonValue();
+    assert.ok(mark.percent > 0 && mark.percent < 100);
+    await visit("/blog");
+    await phone
+      .locator('.shelf-resume[href="' + href + '#aie-read"]')
+      .waitFor();
+    await phone.getByRole("button", { name: "Đang đọc", exact: true }).tap();
+    await phone.locator('.public-shelf a[href="' + href + '#aie-read"]').tap();
+    await phone.locator(".press-page .read-place").waitFor();
+    await phone.waitForFunction((mark) => {
+      const blocks = document.querySelector(".community").children;
+      const current = blocks[mark.block].getBoundingClientRect();
+      const end =
+        blocks[mark.block + 1]?.getBoundingClientRect().top ?? current.bottom;
+      const line = parseFloat(
+        getComputedStyle(document.documentElement).scrollPaddingTop,
+      );
+      return (
+        Math.abs(current.top + (end - current.top) * mark.fraction - line) < 3
+      );
+    }, mark);
+    if (ids.length) {
+      await visit("/blog");
+      await visit(href + "#" + ids[0]);
+      await phone.locator(".read-place").waitFor();
+      assert.equal(await phone.evaluate(() => location.hash), "#" + ids[0]);
+    }
+  }
   assert.deepEqual(errors, []);
 };
