@@ -68,6 +68,31 @@ export function resolve(p: Position) {
   }
 }
 
+// A burst can cross both ends of a short chord between physics ticks.
+// Sweep against each expanded pavilion, then slide the remaining distance
+// on the tangent at first contact. A true tangent must not cancel the dash.
+function sweepDash(p: Position, x: number, z: number, ux: number, uz: number) {
+  const distance = (p.x - x) * ux + (p.z - z) * uz;
+  for (const zone of zones) {
+    const dx = zone.x - x,
+      dz = zone.z - z;
+    const along = dx * ux + dz * uz;
+    if (along <= 0 || along > distance + zone.radius) continue;
+    const side = dx * uz - dz * ux;
+    const chord2 = zone.radius * zone.radius - side * side;
+    if (chord2 <= 1e-10) continue;
+    const half = Math.sqrt(chord2);
+    const contact = Math.max(0, along - half);
+    if (contact >= distance) continue;
+    const correction =
+      ((distance - contact) * half) / (zone.radius * zone.radius);
+    p.x += (contact * ux - dx) * correction;
+    p.z += (contact * uz - dz) * correction;
+    // A single substep is shorter than any gap between buildings.
+    return;
+  }
+}
+
 export class Walker {
   pose: Pose;
   velocity = { x: 0, z: 0 };
@@ -271,6 +296,7 @@ export class Walker {
     }
     const bx = p.x,
       bz = p.z;
+    if (bursting) sweepDash(p, oldX, oldZ, this.dashX, this.dashZ);
     const wall = resolve(p);
     // Project out only the velocity blocked by a wall. Retain tangential
     // motion so reversing or peeling off works on the very next step.

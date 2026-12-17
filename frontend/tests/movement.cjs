@@ -1011,3 +1011,53 @@ test("walking compass follows the current leg, relative to camera yaw even after
     }
   }
 });
+
+test("a shallow dash sweeps the entire chord and yields to reverse regardless of frame rate", () => {
+  for (const wall of zones)
+    for (const hz of [10, 30, 60, 90, 120, 144, 165, 240, 360])
+      for (const sign of [-1, 1])
+        for (const angle of [88, 89, 89.9, 90, 90.1]) {
+          const w = new Walker({
+            ...spawn,
+            x: wall.x,
+            z: wall.z + wall.radius,
+            yaw: (sign * angle * Math.PI) / 180,
+          });
+          w.keys.add("w");
+          w.keys.add("rmb");
+          w.dash();
+          w.step(1 / hz);
+          valid(w.pose);
+          assert.equal(
+            w.dashing,
+            angle >= 90,
+            [wall.id, hz, sign, angle].join(" / "),
+          );
+          if (angle >= 90) continue;
+          const x = w.pose.x;
+          w.keys.clear();
+          w.keys.add("s");
+          for (let i = 0; i < Math.ceil(0.15 * hz); i++) w.step(1 / hz);
+          valid(w.pose);
+          assert.ok(
+            (w.pose.x - x) * sign > 0.25,
+            [wall.id, hz, sign, angle, w.pose.x - x].join(" / "),
+          );
+        }
+});
+test("a dash crossing a short chord from outside hits the facade but a near miss continues", () => {
+  const wall = zones.find((z) => z.id === "sky");
+  for (const delta of [-0.0004, 0, 0.0004]) {
+    const w = new Walker({
+      ...spawn,
+      x: wall.x - 0.103,
+      z: wall.z + wall.radius + delta,
+      yaw: -Math.PI / 2,
+    });
+    w.dash();
+    w.step(1 / 120);
+    valid(w.pose);
+    assert.equal(w.dashing, delta >= 0);
+    if (delta < 0) assert.ok(w.pose.z > wall.z + wall.radius);
+  }
+});
