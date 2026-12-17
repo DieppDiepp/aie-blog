@@ -1,9 +1,9 @@
 import * as T from "three";
 
-// Only the laboratory's table can move once the camera is docked. Retain
+// Only the active instrument can move once the camera is docked. Retain
 // the surrounding architecture in a single GPU copy at the current pixel
 // budget. No readback, second WebGL context, or per-frame texture uploads.
-export function labLayer(scene: T.Scene, model: T.Group) {
+export function instrumentLayer(scene: T.Scene, model: T.Group) {
   const layer = 1;
   const lights: T.Light[] = [];
   scene.traverse((o) => {

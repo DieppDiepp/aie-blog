@@ -42,6 +42,7 @@ export type OpenInstrument = (
   room: Pavilion,
   action: RoomAction,
   commit: () => void,
+  topic?: number,
 ) => boolean;
 export function contentShot(
   canvas: HTMLCanvasElement,

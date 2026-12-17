@@ -46,11 +46,12 @@ import type { StationSound } from "./sound";
 import type { Look } from "./look";
 import type { Pavilion } from "./entry-lens";
 import {
-  measureLab,
-  type LabFrame,
-  type LabSample,
-  type LabPort,
-} from "./lab-scene";
+  measureInstrument,
+  type InstrumentFrame,
+  type SkyPort,
+} from "./instrument-frame";
+import { type LabSample, type LabPort } from "./lab-scene";
+import { prepareGlobes } from "./astronomy/globes";
 import type { Leaf } from "./journal";
 import { passage, contentShot, type OpenInstrument } from "./passage";
 import { bindInput } from "./input";
@@ -80,6 +81,9 @@ type Props = {
   mode: "walk" | "machine";
   pavilion?: Pavilion;
   present: React.RefObject<OpenInstrument | null>;
+  topicCount: number;
+  onPlanet: (topic: number) => void;
+  onSkyReady: (port: SkyPort | null) => void;
   onLabReady: (port: LabPort | null) => void;
   leaf?: Leaf;
   articles: Entry[];
@@ -98,6 +102,9 @@ export default function World({
   mode,
   pavilion,
   present,
+  topicCount,
+  onPlanet,
+  onSkyReady,
   onLabReady,
   leaf: page,
   articles,
@@ -130,6 +137,9 @@ export default function World({
   }, [period]);
   const [index, setIndex] = useState(initial);
   const [near, setNear] = useState<Target | null>(null);
+  useEffect(() => {
+    if (near === "sky" && !pavilion) return prepareGlobes();
+  }, [near, pavilion]);
   const [adjust, setAdjust] = useState<AdjustSession | null>(null);
   const [unsaved, showUnsaved] = useState(false);
   const [bench, setBench] = useState<BenchSession | null>(null);
@@ -418,7 +428,7 @@ export default function World({
       const w = (width = Math.max(1, el.clientWidth));
       const h = (height = Math.max(1, el.clientHeight));
       resizeBuffer();
-      if (shown === "lab") labFrame = measureLab(el);
+      if (shown === "lab" || shown === "sky") pane = measureInstrument(el);
       if (walking) composeWalk(camera, prefs.framing, w, h);
       else {
         camera.aspect = w / h;
@@ -442,9 +452,21 @@ export default function World({
     let shown: Pavilion | undefined;
     let rackCue = false;
     let caseFrame = 0;
-    let labFrame: LabFrame | undefined;
-    let sample: LabSample | undefined;
-    let folding: { start: number; last: LabSample } | undefined;
+    let pane: InstrumentFrame | undefined;
+    let sample: LabSample | number | undefined;
+    let folding: { start: number; last: LabSample | number } | undefined;
+    const telescope: SkyPort = {
+      draw(position) {
+        if (shown !== "sky" || !el.isConnected) return;
+        sample = position;
+        // Graph paints the labels in a rAF already. Paint the same pose in
+        // that frame, rather than advancing the globe one refresh later.
+        if (paused && exhibit?.layer && !document.hidden) {
+          const view = exhibit.render(1, 0, true, 1, false, pane, position);
+          exhibit.layer.draw(renderer, view);
+        } else wake();
+      },
+    };
     const bench: LabPort = {
       draw(next) {
         if (shown !== "lab" || !el.isConnected) return;
@@ -467,7 +489,7 @@ export default function World({
     function retract() {
       clearShot();
       fromPlaza = false;
-      folding = sample = labFrame = undefined;
+      folding = sample = pane = undefined;
       crossing?.dispose();
       crossing = null;
       exhibit?.dispose();
@@ -481,7 +503,7 @@ export default function World({
       const captured = input.suspend();
       city.walker.stop();
       preserve();
-      exhibit = city.enter(id, journalPage.current);
+      exhibit = city.enter(id, journalPage.current, topicCount);
       shown = id;
       fromPlaza = true;
       rackCue = false;
@@ -499,7 +521,8 @@ export default function World({
       });
       wake();
     };
-    present.current = (id, action, commit) => {
+    let targetTopic: number | undefined;
+    present.current = (id, action, commit, topic) => {
       if (showing || crossing) return true;
       if (
         !exhibit ||
@@ -520,6 +543,7 @@ export default function World({
               ? "toss"
               : "slide",
       );
+      targetTopic = topic;
       showing = contentShot(el, id, action, commit, release);
       wake();
       return true;
@@ -543,12 +567,13 @@ export default function World({
           if (id) {
             input.suspend();
             city.walker.stop();
-            exhibit = city.enter(id, journalPage.current);
+            exhibit = city.enter(id, journalPage.current, topicCount);
             shown = id;
           }
         }
-        labFrame = id === "lab" ? measureLab(el) : undefined;
+        pane = id === "lab" || id === "sky" ? measureInstrument(el) : undefined;
         onLabReady(id === "lab" ? bench : null);
+        onSkyReady(id === "sky" ? telescope : null);
         wake();
       },
       rotate(dx: number, dy: number) {
@@ -563,6 +588,10 @@ export default function World({
           ((x - bounds.left) * 2) / bounds.width - 1,
           1 - ((y - bounds.top) * 2) / bounds.height,
         );
+        if (typeof action === "number") {
+          onPlanet(action);
+          return;
+        }
         if (action)
           root
             .querySelector<HTMLElement>(
@@ -607,7 +636,8 @@ export default function World({
           true,
           focus,
           showing.action === "article",
-          labFrame,
+          pane,
+          targetTopic,
         );
         renderer.render(scene, view);
         if (t === 1) showing.finish();
@@ -620,7 +650,7 @@ export default function World({
         if (focus > 0) {
           renderer.render(
             scene,
-            exhibit.render(1, 0, true, focus, false, labFrame, folding.last),
+            exhibit.render(1, 0, true, focus, false, pane, folding.last),
           );
           frame = requestAnimationFrame(draw);
           return;
@@ -649,9 +679,9 @@ export default function World({
       if (paused) {
         city?.walker.stop();
         // Only an explicit sample, resize or reappearance wakes the instrument.
-        if (sample && shown === "lab" && exhibit?.lab) {
-          const view = exhibit.render(1, 0, true, 1, false, labFrame, sample);
-          exhibit.lab.draw(renderer, view);
+        if (sample !== undefined && exhibit?.layer) {
+          const view = exhibit.render(1, 0, true, 1, false, pane, sample);
+          exhibit.layer.draw(renderer, view);
         }
         return;
       }
@@ -1386,7 +1416,7 @@ export default function World({
     const blocked = () =>
       !!root.querySelector(
         machine || displayRoom.current
-          ? ".st-overlay,.st-atlas,.st-atlas-pending,.lab-window,.st-loading"
+          ? ".st-overlay,.st-atlas,.st-atlas-pending,.lab-window,.obs-window,.st-loading"
           : ".st-overlay",
       );
     let paused = blocked();
@@ -1508,10 +1538,10 @@ export default function World({
         queuedPhoto = false;
         input.pause();
         sound.silence();
-      } else if (sample) {
-        exhibit?.lab?.clear();
+      } else if (sample !== undefined) {
+        exhibit?.layer?.clear();
         if (
-          shown === "lab" &&
+          (shown === "lab" || shown === "sky") &&
           !matchMedia("(prefers-reduced-motion: reduce)").matches
         )
           folding = { last: sample, start: performance.now() };
@@ -1580,6 +1610,7 @@ export default function World({
       instrument.current = null;
       present.current = null;
       onLabReady(null);
+      onSkyReady(null);
       retract();
       cross.current = () => {};
       input.dispose();
@@ -1598,6 +1629,9 @@ export default function World({
     cameraKey,
     tuneKey,
     present,
+    topicCount,
+    onPlanet,
+    onSkyReady,
     onLabReady,
   ]);
   return (
@@ -1606,6 +1640,9 @@ export default function World({
       data-instrument={pavilion}
       data-look={look}
     >
+      {pavilion === "sky" && (
+        <div className="st-sky-view sky-frame" aria-hidden />
+      )}
       {pavilion === "lab" && (
         <div aria-hidden className="st-lab-view lab-frame" />
       )}

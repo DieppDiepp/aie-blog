@@ -1,10 +1,17 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import type { SkyPort } from "../station/instrument-frame";
+import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { GraphData } from "@/lib/graph";
 import { StationSound } from "../station/sound";
-import { closestTurn, moon, planet, project, wrap } from "./orbits";
+import {
+  closestTurn,
+  moon,
+  planet,
+  project,
+  wrap,
+} from "../station/astronomy/orbits";
 import type { createOrrery } from "./orrery";
 import { drawSky } from "./starfield";
 import "./observatory.css";
@@ -15,7 +22,50 @@ function slug(id: string) {
   return id.slice(id.indexOf(":") + 1);
 }
 
-export function KnowledgeGraph({ data }: { data: GraphData }) {
+type Host = {
+  port: SkyPort | null;
+  failed: boolean;
+  sound: StationSound;
+  muted: boolean;
+  toggleSound: () => void;
+  close: () => void;
+};
+export function SkyDialog({ data, host }: { data: GraphData; host: Host }) {
+  const modal = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const el = modal.current!;
+    el.showModal();
+    el.querySelector<HTMLButtonElement>(".obs-close")?.focus({
+      preventScroll: true,
+    });
+    return () => el.close();
+  }, []);
+  return (
+    <dialog
+      ref={modal}
+      className="obs-window"
+      aria-label="Bản đồ tri thức"
+      onCancel={(e) => {
+        e.preventDefault();
+        host.close();
+      }}
+    >
+      <KnowledgeGraph data={data} host={host} />
+    </dialog>
+  );
+}
+export function KnowledgeGraph({
+  data,
+  host,
+}: {
+  data: GraphData;
+  host?: Host;
+}) {
+  const port = host?.port;
+  const close = host?.close;
+  const embedded = !!host;
+  const Container = embedded ? "div" : "main";
+  const prefix = embedded ? "#sky/" : "#";
   const router = useRouter();
   const { topics, links } = useMemo(() => {
     const topics = data.nodes.filter((n) => n.kind === "topic");
@@ -30,8 +80,9 @@ export function KnowledgeGraph({ data }: { data: GraphData }) {
   const count = topics.length;
   const [index, setIndex] = useState(0);
   const [highlight, setHighlight] = useState(-1);
-  const [sound] = useState(() => new StationSound());
-  const [muted, setMuted] = useState(false);
+  const [sound] = useState(() => host?.sound ?? new StationSound());
+  const [localMuted, setMuted] = useState(false);
+  const muted = host?.muted ?? localMuted;
   const [mode, setMode] = useState<"flat" | "3d">("flat");
   const dial = useRef<Dial | null>(null);
   const stars = useRef<HTMLCanvasElement>(null);
@@ -42,6 +93,7 @@ export function KnowledgeGraph({ data }: { data: GraphData }) {
   const current = topics[index];
   const articles = links[index];
   function toggle() {
+    if (host) return host.toggleSound();
     sound.muted = !sound.muted;
     setMuted(sound.muted);
     try {
@@ -54,9 +106,9 @@ export function KnowledgeGraph({ data }: { data: GraphData }) {
     }
   }
   useEffect(() => {
-    drawSky(stars.current!);
+    if (stars.current) drawSky(stars.current);
     const el = plate.current!,
-      surface = canvas.current!;
+      surface = canvas.current;
     const markers = Array.from(labels.current!.children) as HTMLButtonElement[];
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     let live = true,
@@ -65,7 +117,11 @@ export function KnowledgeGraph({ data }: { data: GraphData }) {
       target = 0,
       choice = 0,
       previous = 0;
-    let renderer: ReturnType<typeof createOrrery> | undefined;
+    let renderer:
+      | (Pick<ReturnType<typeof createOrrery>, "draw"> & {
+          dispose?: () => void;
+        })
+      | undefined;
     let drag: {
       id: number;
       x: number;
@@ -80,7 +136,7 @@ export function KnowledgeGraph({ data }: { data: GraphData }) {
     } catch {}
     setMuted(sound.muted);
     function fallback() {
-      renderer?.dispose();
+      renderer?.dispose?.();
       renderer = undefined;
       setMode("flat");
     }
@@ -131,14 +187,21 @@ export function KnowledgeGraph({ data }: { data: GraphData }) {
       if (announce) {
         sound.unlock();
         sound.play("pick");
-        history.replaceState(history.state, "", "#" + slug(topics[choice].id));
+        history.replaceState(
+          history.state,
+          "",
+          prefix + slug(topics[choice].id),
+        );
       }
       listing.current?.scrollTo(0, 0);
       wake();
     }
     dial.current = { select: choose };
     function readHash() {
-      const i = topics.findIndex((t) => slug(t.id) === location.hash.slice(1));
+      if (embedded && !location.hash.startsWith(prefix)) return;
+      const i = topics.findIndex(
+        (t) => slug(t.id) === location.hash.slice(prefix.length),
+      );
       position = i < 0 ? 0 : i;
       choose(position, false);
       paint();
@@ -149,7 +212,9 @@ export function KnowledgeGraph({ data }: { data: GraphData }) {
         e.preventDefault();
         choose(choice + (e.key === "ArrowLeft" ? -1 : 1));
       } else if (!e.repeat && e.key === "Escape") {
-        router.push("/#sky");
+        e.preventDefault();
+        if (close) close();
+        else router.push("/#sky");
       } else if (!e.repeat && e.code === "KeyN") toggle();
     }
     function start(e: PointerEvent) {
@@ -210,18 +275,23 @@ export function KnowledgeGraph({ data }: { data: GraphData }) {
     window.addEventListener("pointerup", end);
     window.addEventListener("pointercancel", end);
     el.addEventListener("click", click, true);
-    surface.addEventListener("webglcontextlost", fallback);
+    surface?.addEventListener("webglcontextlost", fallback);
+    if (embedded) {
+      renderer = port ?? undefined;
+      setMode(port ? "3d" : "flat");
+    }
     readHash();
-    import("./orrery")
-      .then(({ createOrrery }) => {
-        if (!live) return;
-        renderer = createOrrery(surface, count);
-        renderer.draw(position);
-        setMode("3d");
-      })
-      .catch(() => {
-        if (live) fallback();
-      });
+    if (surface)
+      import("./orrery")
+        .then(({ createOrrery }) => {
+          if (!live) return;
+          renderer = createOrrery(surface, count);
+          renderer.draw(position);
+          setMode("3d");
+        })
+        .catch(() => {
+          if (live) fallback();
+        });
     return () => {
       live = false;
       cancelAnimationFrame(drawId);
@@ -236,20 +306,32 @@ export function KnowledgeGraph({ data }: { data: GraphData }) {
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", end);
       el.removeEventListener("click", click, true);
-      surface.removeEventListener("webglcontextlost", fallback);
-      renderer?.dispose();
-      sound.dispose();
+      surface?.removeEventListener("webglcontextlost", fallback);
+      renderer?.dispose?.();
+      if (!embedded) sound.dispose();
     };
-  }, [count, router, sound, topics]);
+  }, [count, router, sound, topics, close, port, embedded, prefix]);
   return (
-    <main className="observatory" data-mode={mode}>
-      <div className="obs-stars" aria-hidden="true">
-        <canvas ref={stars} width={1600} height={1000} />
-      </div>
+    <Container
+      className="observatory"
+      data-mode={mode}
+      data-pending={(host && !host.port && !host.failed) || undefined}
+    >
+      {!embedded && (
+        <div className="obs-stars" aria-hidden="true">
+          <canvas ref={stars} width={1600} height={1000} />
+        </div>
+      )}
       <header className="obs-top">
-        <Link href="/#sky" prefetch={false}>
-          ← <span>Đài quan sát</span>
-        </Link>
+        {host ? (
+          <button className="obs-close" onClick={host.close}>
+            ← Đài quan sát
+          </button>
+        ) : (
+          <Link href="/#sky" prefetch={false}>
+            ← <span>Đài quan sát</span>
+          </Link>
+        )}
         <span className="obs-mark">
           <i />
           AIE <span> / </span> 06
@@ -281,14 +363,17 @@ export function KnowledgeGraph({ data }: { data: GraphData }) {
       <div className="obs-layout">
         <section className="obs-instrument" aria-label="Mô hình thiên văn">
           <h1>Bản đồ tri thức</h1>
-          <div ref={plate} className="obs-plate">
+          <div
+            ref={plate}
+            className={embedded ? "obs-plate sky-frame" : "obs-plate"}
+          >
             <div className="obs-flat" aria-hidden="true">
               <i />
               <i />
               <i />
               <b />
             </div>
-            <canvas ref={canvas} aria-hidden="true" />
+            {!embedded && <canvas ref={canvas} aria-hidden="true" />}
             <div className="obs-labels" ref={labels}>
               {topics.map((topic, i) => {
                 const { x, z, size } = planet(i, 0, count);
@@ -401,6 +486,6 @@ export function KnowledgeGraph({ data }: { data: GraphData }) {
       <noscript>
         <a href="/topics">Tất cả chủ đề</a>
       </noscript>
-    </main>
+    </Container>
   );
 }

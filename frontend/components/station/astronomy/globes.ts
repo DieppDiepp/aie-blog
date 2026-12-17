@@ -110,7 +110,11 @@ function texture(data: Uint8Array, w: number, h: number) {
   return map;
 }
 
-function surface(index: number) {
+// Retain at most seven uncompressed 256×128 maps (896 KiB). Each scene
+// still owns its own textures and releases the GPU copies on exit.
+const pixels: Uint8Array[] = [];
+function surfacePixels(index: number) {
+  if (pixels[index]) return pixels[index];
   const data = new Uint8Array(width * height * 4);
   const palette = palettes[index];
   for (let y = 0; y < height; y++) {
@@ -167,7 +171,23 @@ function surface(index: number) {
     }
   }
   if (index === 1) craters(data);
-  const map = texture(data, width, height);
+  return (pixels[index] = data);
+}
+export function prepareGlobes() {
+  if (typeof requestIdleCallback !== "function") return;
+  let index = 0,
+    id = 0;
+  function one() {
+    while (index < 7 && pixels[index]) index++;
+    if (index === 7) return;
+    surfacePixels(index++);
+    if (index < 7) id = requestIdleCallback(one);
+  }
+  id = requestIdleCallback(one);
+  return () => cancelIdleCallback(id);
+}
+function surface(index: number) {
+  const map = texture(surfacePixels(index), width, height);
   map.wrapS = T.RepeatWrapping;
   return map;
 }
@@ -220,7 +240,7 @@ function dustBelt() {
 
 function rim(hex: number) {
   return new T.Mesh(
-    new T.SphereGeometry(1.004, 40, 24),
+    new T.SphereGeometry(1.004, 32, 20),
     new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,

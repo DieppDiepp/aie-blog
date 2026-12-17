@@ -1,4 +1,5 @@
 // The CSS fallback, hit targets and orthographic camera share a 15 × 10 plate.
+export const dialScale = 0.14;
 export const pitch = Math.PI / 6;
 export const radius = 5.55;
 export const tau = Math.PI * 2;

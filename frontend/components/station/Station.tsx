@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import type { GraphData } from "@/lib/graph";
+import type { SkyPort } from "./instrument-frame";
 import type { LabPort } from "./lab-scene";
 import type { Leaf } from "./journal";
 import type { OpenInstrument, RoomAction } from "./passage";
@@ -53,6 +55,13 @@ const AuthorRoom = dynamic(() => import("./AuthorRoom"), {
   loading: () => <Art id={rooms.desk.art} />,
 });
 
+const SkyDialog = dynamic(
+  () => import("../graph/KnowledgeGraph").then((m) => m.SkyDialog),
+  {
+    ssr: false,
+    loading: () => <div className="st-loading">Đang mở bản đồ tri thức…</div>,
+  },
+);
 const PhysicsLab = dynamic(() => import("./PhysicsLab"), {
   ssr: false,
   loading: () => <div className="st-loading">Đang mở bàn thí nghiệm…</div>,
@@ -60,9 +69,11 @@ const PhysicsLab = dynamic(() => import("./PhysicsLab"), {
 
 export default function Station({
   articles: originals,
+  graph,
   projectCount,
 }: {
   articles: Entry[];
+  graph: GraphData;
   projectCount: number;
 }) {
   // Keep the original article numbers stable. The small public index
@@ -185,6 +196,12 @@ export default function Station({
   const [view, setView] = useState<View>("home");
   const [menu, setMenu] = useState(false);
   const [returning, fromWalk] = useState(false);
+  const [observing, setObserving] = useState(false);
+  const [skyPort, onSkyReady] = useState<SkyPort | null>(null);
+  const topics = useMemo(
+    () => graph.nodes.filter((n) => n.kind === "topic"),
+    [graph],
+  );
   const [lab, setLab] = useState(false);
   const [labPort, onLabReady] = useState<LabPort | null>(null);
   const [selected, setSelected] = useState(0);
@@ -229,6 +246,7 @@ export default function Station({
   const open = useCallback((next: View) => {
     if (next === "home") fromWalk(false);
     setView(next);
+    setObserving(false);
     setMenu(false);
     setLab(false);
     showChart(null);
@@ -306,6 +324,38 @@ export default function Station({
     const commit = () => open("walk");
     if (!pavilion || !present.current?.(pavilion, "return", commit)) commit();
   }, [open, pavilion]);
+  // A real /graph link remains available for modified clicks. The local
+  // route keeps the walking renderer and current walk history entry alive.
+  const enterSky = useCallback(
+    (index: number) => {
+      if (!topics[index]) return;
+      const show = () => {
+        const first = topics[index].id.slice("topic:".length);
+        history.pushState(
+          { stationWalk: history.state?.stationWalk, stationOrbit: true },
+          "",
+          "#sky/" + first,
+        );
+        setObserving(true);
+      };
+      void import("../graph/KnowledgeGraph").catch(() => {});
+      if (!present.current?.("sky", "main", show, index)) show();
+    },
+    [topics],
+  );
+  function observe(event: { preventDefault: () => void }) {
+    if (!pavilion || !topics.length) return;
+    event.preventDefault();
+    enterSky(0);
+  }
+  const closeSky = useCallback(() => {
+    if (history.state?.stationOrbit) {
+      history.back();
+      return;
+    }
+    history.replaceState(history.state, "", "#sky");
+    setObserving(false);
+  }, []);
   function experiment() {
     const show = () => setLab(true);
     if (!pavilion || !present.current?.(pavilion, "main", show)) return show();
@@ -314,7 +364,8 @@ export default function Station({
   }
   useEffect(() => {
     const sync = () => {
-      const key = location.hash.slice(1);
+      const orbit = location.hash.startsWith("#sky/");
+      const key = orbit ? "sky" : location.hash.slice(1);
       const handled = internalHash.current === key;
       internalHash.current = null;
       if (handled) return;
@@ -330,13 +381,14 @@ export default function Station({
             : { index, direction: index > old.index ? 1 : -1 },
         );
       }
+      setObserving(orbit);
       setView(isView(key) ? key : "home");
       setLab(false);
       setMenu(false);
       setFailed(false);
       showChart(null);
       if (key !== "walk" && !isPavilion(key)) startTrip(null);
-      fromWalk(isView(key) && history.state?.stationWalk === location.hash);
+      fromWalk(isView(key) && history.state?.stationWalk === "#" + key);
     };
     sync();
     window.addEventListener("hashchange", sync);
@@ -347,7 +399,7 @@ export default function Station({
       // This document listener can run before React delegates the key.
       if (
         document.querySelector(
-          ".st-cutaway[open],.st-tune[open],.st-photo[open],.ft-room[open]",
+          ".obs-window,.st-cutaway[open],.st-tune[open],.st-photo[open],.ft-room[open]",
         )
       )
         return;
@@ -630,6 +682,9 @@ export default function Station({
           pavilion={pavilion}
           present={present}
           onLabReady={onLabReady}
+          onSkyReady={onSkyReady}
+          topicCount={topics.length}
+          onPlanet={enterSky}
           leaf={leaf}
           period={period}
           tuneKey={tuneKey}
@@ -786,7 +841,7 @@ export default function Station({
                     <Link
                       className="st-main"
                       href="/graph"
-                      onNavigate={follow("/graph")}
+                      onNavigate={observe}
                     >
                       Mở bản đồ tri thức ↗
                     </Link>
@@ -842,6 +897,19 @@ export default function Station({
               startTrip({ mode, zone });
               open("walk");
             }
+          }}
+        />
+      )}
+      {observing && view === "sky" && (
+        <SkyDialog
+          data={graph}
+          host={{
+            port: failed ? null : skyPort,
+            failed,
+            sound,
+            muted,
+            toggleSound,
+            close: closeSky,
           }}
         />
       )}

@@ -14,7 +14,53 @@
   position: absolute;
   inset: 0;
 }
-.st-exhibit > :not(canvas, .st-spin, .st-lab-view) {
+
+/* Project the same transparent 3:2 plate before and after the controls mount. */
+.station:is([data-arrival="sky"], :has(.obs-window)) {
+  height: 100dvh;
+  min-height: 0;
+  --sky-rail: clamp(326px, 31vw, 500px);
+  --sky-width: min(calc(97vw - var(--sky-rail)), calc(150dvh - 303px));
+  --sky-x: calc((100vw - var(--sky-rail)) / 2);
+  --sky-y: calc(50dvh + 36px);
+  --sky-head: 68px;
+}
+.st-sky-view,
+.obs-window .obs-plate.sky-frame {
+  position: absolute;
+  width: var(--sky-width);
+  min-width: 0;
+  aspect-ratio: 1.5;
+  left: var(--sky-x);
+  top: var(--sky-y);
+  transform: translate(-50%, -50%);
+  margin: 0;
+}
+.st-sky-view {
+  visibility: hidden;
+  pointer-events: none;
+}
+.station:has(.obs-window) :is(.st-top, .st-bottom),
+.station:has(.obs-window) .st-exhibit::before {
+  visibility: hidden;
+}
+@media (max-width: 850px) and (min-height: 531px), (max-width: 479px) {
+  .station:is([data-arrival="sky"], :has(.obs-window)) {
+    --sky-width: min(100vw, max(320px, calc(87dvh - 150px)), 680px);
+    --sky-x: 50vw;
+    --sky-y: calc(111px + var(--sky-width) / 3);
+    --sky-head: 52px;
+  }
+}
+@media (max-height: 530px) and (min-width: 480px) {
+  .station:is([data-arrival="sky"], :has(.obs-window)) {
+    --sky-rail: clamp(188px, 34vw, 337px);
+    --sky-width: min(calc(99vw - var(--sky-rail)), calc(150dvh - 178px));
+    --sky-y: calc(50dvh + 15px);
+    --sky-head: 40px;
+  }
+}
+.st-exhibit > :not(canvas, .st-spin, .st-lab-view, .st-sky-view) {
   display: none !important;
 }
 .st-exhibit canvas {

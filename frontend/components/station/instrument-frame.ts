@@ -1,0 +1,28 @@
+export type InstrumentFrame = {
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+};
+
+// Measured only when docking or resizing. Matches the transparent opening
+// between the controls, including the offset above the phone's bottom sheet.
+export function measureInstrument(
+  canvas: HTMLCanvasElement,
+): InstrumentFrame | undefined {
+  const target = canvas.parentElement?.querySelector(
+    ".st-lab-view,.st-sky-view",
+  );
+  if (!target) return;
+  const view = target.getBoundingClientRect(),
+    screen = canvas.getBoundingClientRect();
+  if (!view.width || !view.height || !screen.width || !screen.height) return;
+  return {
+    width: view.width / screen.width,
+    height: view.height / screen.height,
+    x: (view.left - screen.left + view.width / 2) / screen.width,
+    y: (view.top - screen.top + view.height / 2) / screen.height,
+  };
+}
+
+export type SkyPort = { draw: (position: number) => void };

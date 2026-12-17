@@ -356,7 +356,11 @@ test("pavilion camera journeys in Chrome", { timeout: 155000 }, async (t) => {
       await ready();
       await p.keyboard.press("f");
       await p.waitForSelector(".st-exhibit[data-opening=main]");
-      await p.waitForURL("**/graph");
+      await p.waitForURL("**/#sky/he-thong");
+      await p.waitForSelector('.obs-window[open] .observatory[data-mode="3d"]');
+      assert.equal(await p.locator(".obs-window canvas").count(), 0);
+      await p.keyboard.press("Escape");
+      await p.waitForURL("**/#sky");
       assert.deepEqual(errors, []);
     },
   );
@@ -508,6 +512,101 @@ test("pavilion camera journeys in Chrome", { timeout: 155000 }, async (t) => {
         assert.deepEqual(errors, []);
         await p.close();
       }
+    },
+  );
+  await t.test(
+    "touch the telescope, cancel, browse topics and return from a post to the same landing",
+    async (t) => {
+      const p = await b.newPage({
+        viewport: { width: 390, height: 844 },
+        hasTouch: true,
+        isMobile: true,
+        reducedMotion: "no-preference",
+      });
+      t.after(() => p.close());
+      p.setDefaultTimeout(14000);
+      const errors = [];
+      p.on("pageerror", (e) => {
+        errors.push(e.message);
+      });
+      p.on("console", (m) => {
+        if (/GL_INVALID|WebGLProgram|Shader Error/.test(m.text()))
+          errors.push(m.text().slice(0, 250));
+      });
+      await p.route("**/*", (r) =>
+        r.request().url().startsWith(base) ? r.continue() : r.abort(),
+      );
+      const snap = async (n) =>
+        process.env.STATION_SCREENSHOTS &&
+        p.screenshot({ path: "roomgraph-" + n + ".png" });
+      await p.goto(base + "#walk", { waitUntil: "domcontentloaded" });
+      await p.waitForFunction(
+        () => !!document.querySelector(".st-compass span")?.style.transform,
+      );
+      await p.locator(".st-atlas-key").tap();
+      await p
+        .locator(".at-pin")
+        .filter({ hasText: "Đài quan sát" })
+        .first()
+        .tap();
+      await p.locator(".at-jump").tap();
+      const talk = p.locator('.st-interact[aria-label="Đài quan sát"]');
+      await talk.waitFor();
+      const pose = await p
+        .locator(".st-compass span")
+        .evaluate((el) => el.style.transform);
+      await p.evaluate(
+        () => (window.skyHost = document.querySelector(".st-world canvas")),
+      );
+      await talk.locator("button").first().tap();
+      await p.waitForURL("**/#sky");
+      await p.locator(".st-main").tap();
+      await p.waitForSelector(".st-exhibit[data-opening=main]");
+      await p.keyboard.press("Escape");
+      await p.waitForTimeout(960);
+      assert.equal(await p.locator(".obs-window").count(), 0);
+      assert.ok(p.url().endsWith("#sky"));
+      await p.locator(".st-main").tap();
+      const ready = () =>
+        p.waitForSelector('.obs-window[open] .observatory[data-mode="3d"]');
+      await ready();
+      await p.waitForTimeout(490);
+      await snap("sky");
+      await p.locator(".obs-labels button[data-id=toan]").tap();
+      await p.waitForURL("**/#sky/toan");
+      await p.waitForTimeout(720);
+      await snap("math");
+      await p.goBack();
+      await p.waitForURL("**/#sky");
+      await p.waitForSelector(".obs-window", { state: "detached" });
+      assert.ok(
+        await p.evaluate(
+          () => window.skyHost === document.querySelector(".st-exhibit canvas"),
+        ),
+      );
+      await p.goForward();
+      await ready();
+      await p.waitForURL("**/#sky/toan");
+      await p.locator(".obs-labels button[data-id=he-thong]").tap();
+      await p.waitForURL("**/#sky/he-thong");
+      await p.locator(".obs-posts a").first().tap();
+      await p.waitForURL("**/blog/*");
+      await p.goBack({ waitUntil: "domcontentloaded" });
+      await ready();
+      await p.locator(".obs-close").tap();
+      await p.waitForURL("**/#sky");
+      await p
+        .locator(".st-bottom .st-back")
+        .filter({ hasText: "Tiếp tục đi bộ" })
+        .tap();
+      await talk.waitFor();
+      assert.equal(
+        await p
+          .locator(".st-compass span")
+          .evaluate((el) => el.style.transform),
+        pose,
+      );
+      assert.deepEqual(errors, []);
     },
   );
   await t.test(

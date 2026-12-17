@@ -9,6 +9,10 @@ module.exports = async function checkObservatory(t, browser, base) {
   t.after(() => p.close());
   p.setDefaultTimeout(12000);
   const errors = [];
+  p.on("console", (m) => {
+    if (/GL_INVALID|Shader Error|WebGLProgram/.test(m.text()))
+      errors.push(m.text().slice(0, 250));
+  });
   p.on("pageerror", (error) => errors.push(error.message));
   await p.route("**/*", (r) =>
     r.request().url().startsWith(base) ? r.continue() : r.abort(),
@@ -20,8 +24,25 @@ module.exports = async function checkObservatory(t, browser, base) {
   assert.ok(p.url().endsWith("#sky"));
   await p.keyboard.press("Escape");
   await p.getByLabel("Tìm bài viết").waitFor({ state: "detached" });
+  await p.waitForFunction(
+    () => document.querySelector(".st-exhibit canvas")?.width > 300,
+  );
+  await p.evaluate(() => {
+    window.telescopeCanvas = document.querySelector(".st-exhibit canvas");
+  });
+  // The ringed planet can be picked on the actual telescope before the
+  // labels exist. The no-motion preview holds it at this bearing.
+  await p.mouse.click(783, 252);
+  await p.waitForURL("**/#sky/machine-learning");
+  await p.waitForSelector('.obs-window[open] .observatory[data-mode="3d"]');
+  await p.waitForSelector(
+    '.obs-labels [data-id="machine-learning"][aria-pressed=true]',
+  );
+  await p.keyboard.press("Escape");
+  await p.waitForURL("**/#sky");
+  await p.waitForSelector(".obs-window", { state: "detached" });
   await p.keyboard.press("f");
-  await p.waitForURL("**/graph");
+  await p.waitForURL("**/#sky/he-thong");
   await p.waitForSelector('.observatory[data-mode="3d"]');
   const markers = p.locator(".obs-labels button");
   const topics = await markers.evaluateAll((els) =>
@@ -78,8 +99,19 @@ module.exports = async function checkObservatory(t, browser, base) {
   await p.mouse.move(x - box.width * 0.25, y, { steps: 5 });
   await p.mouse.up();
   await selected(topics[1]);
-  assert.ok(p.url().endsWith("#" + topics[1]));
+  assert.ok(p.url().endsWith("#sky/" + topics[1]));
+  assert.ok(
+    await p.evaluate(
+      () =>
+        window.telescopeCanvas === document.querySelector(".st-exhibit canvas"),
+    ),
+  );
+  assert.equal(await p.locator(".obs-window canvas").count(), 0);
   await p.reload({ waitUntil: "domcontentloaded" });
+  await p.waitForSelector('.obs-window[open] .observatory[data-mode="3d"]');
+  await selected(topics[1]);
+  // Direct /graph links keep working without loading the walk.
+  await p.goto(base + "graph#" + topics[1], { waitUntil: "domcontentloaded" });
   await selected(topics[1]);
   await p.getByLabel("Bật âm thanh").waitFor();
   await p.waitForSelector('.observatory[data-mode="3d"]');

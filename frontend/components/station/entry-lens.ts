@@ -1,5 +1,7 @@
 import * as T from "three";
-import { labYaw, type LabFrame } from "./lab-scene";
+import { labYaw } from "./lab-scene";
+import type { InstrumentFrame } from "./instrument-frame";
+import { dialScale } from "./astronomy/orbits";
 import { entranceYaw, type Landmark } from "./atlas";
 
 export type Pavilion = Exclude<Landmark["id"], "core">;
@@ -97,12 +99,18 @@ export function readingLens(site: Landmark) {
   const pose = new T.Quaternion();
   const angle = new T.Euler(0, 0, 0, "YXZ");
   const lab = site.id === "lab",
-    desk = site.id === "desk";
-  return (camera: T.PerspectiveCamera, focus: number, frame?: LabFrame) => {
+    desk = site.id === "desk",
+    sky = site.id === "sky";
+  const parallel = new T.Matrix4();
+  return (
+    camera: T.PerspectiveCamera,
+    focus: number,
+    frame?: InstrumentFrame,
+  ) => {
     if (focus <= 0) return camera;
     const { aspect } = camera;
-    const pane = lab ? frame : undefined;
-    const distance = desk ? 1.48 : lab ? 2.52 : 1.1;
+    const pane = lab || sky ? frame : undefined;
+    const distance = desk ? 1.48 : lab ? 2.52 : 2.28;
     const halfHeight = desk
       ? Math.max(0.438, 0.336 / aspect)
       : lab
@@ -110,7 +118,7 @@ export function readingLens(site: Landmark) {
             0.455 / (pane?.height ?? 1),
             0.859 / (aspect * (pane?.width ?? 1)),
           )
-        : Math.max(0.42, 0.42 / aspect);
+        : (5 * dialScale) / (pane?.height ?? Math.min(1, aspect / 1.5));
     const pitch = lab ? Math.atan(6.74 / 20) : 0;
     const yaw = lab ? labYaw : 0;
     const depth = site.id === "core" ? 0 : focusDepth[site.id];
@@ -133,6 +141,29 @@ export function readingLens(site: Landmark) {
       aspect,
       1,
     );
+    if (sky) {
+      // Switch continuously to parallel projection as the compass locks.
+      // Both transforms have w=1 at the focal plane, keeping the sun fixed
+      // and every globe centred on its corresponding HTML target.
+      const cx = pane?.x ?? 0.5,
+        cy = pane?.y ?? 0.5;
+      const w = 2 * halfHeight * aspect,
+        h = 2 * halfHeight;
+      parallel.makeOrthographic(
+        -cx * w,
+        (1 - cx) * w,
+        cy * h,
+        -(1 - cy) * h,
+        camera.near,
+        camera.far,
+      );
+      const a = camera.projectionMatrix.elements,
+        b = parallel.elements;
+      const k = T.MathUtils.smoothstep(focus, 0.1, 0.97);
+      for (let i = 0; i < 16; i++)
+        a[i] = (a[i] * (1 - k)) / distance + b[i] * k;
+      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    }
     camera.updateMatrixWorld();
     return camera;
   };

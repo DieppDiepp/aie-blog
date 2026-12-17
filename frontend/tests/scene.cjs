@@ -770,13 +770,13 @@ test("lab scrub, comparison and reverse flight preserve all table buffers at bot
   }
 });
 test("lab reuses one backing texture, resizes with the viewport and releases it when dismissed", () => {
-  const { labLayer } = require("./.compiled/lab-layer.js");
+  const { instrumentLayer } = require("./.compiled/instrument-layer.js");
   const scene = new T.Scene(),
     model = new T.Group(),
     light = new T.DirectionalLight();
   scene.add(model, light);
   const camera = new T.PerspectiveCamera(42, 1, 0.1, 80);
-  const layer = labLayer(scene, model);
+  const layer = instrumentLayer(scene, model);
   let copies = 0,
     released = 0,
     frames = 0;
@@ -814,4 +814,97 @@ test("lab reuses one backing texture, resizes with the viewport and releases it 
   assert.equal(scene.children.length, 2);
   assert.equal(camera.layers.mask, 1);
   assert.equal(light.layers.mask, 1);
+});
+
+test("the telescope's six original meshes meet their topic labels on desktop and touch", () => {
+  const { instrument } = require("./.compiled/instrument.js");
+  const {
+    entryLens,
+    readingLens,
+    socket,
+  } = require("./.compiled/entry-lens.js");
+  const { project, planet } = require("./.compiled/astronomy/orbits.js");
+  const site = require("./.compiled/zones.js").zones.find(
+    (z) => z.id === "sky",
+  );
+  const device = instrument("sky"),
+    { base, axis } = socket(site);
+  device.root.position.copy(base);
+  device.root.quaternion.copy(axis);
+  const globes = [];
+  device.model.traverse((o) => {
+    if (typeof o.userData.topic === "number") globes.push(o);
+  });
+  assert.equal(globes.length, 6);
+  const focusOn = readingLens(site);
+  for (const [width, height, w, x, y] of [
+    [1320, 830, 871, 455, 451],
+    [390, 844, 390, 195, 241],
+    [568, 320, 302, 187, 175],
+  ]) {
+    const h = w / 1.5;
+    const frame = {
+      width: w / width,
+      height: h / height,
+      x: x / width,
+      y: y / height,
+    };
+    const start = new T.PerspectiveCamera(53, width / height, 0.1, 200);
+    start.position.set(site.x, 1, site.z + 8);
+    const dock = entryLens(start, site);
+    for (let turn = 0; turn < 6; turn++) {
+      for (let i = 0; i <= 20; i++) {
+        const k = i / 20;
+        device.update(1, 0.2, k, false, turn);
+        device.root.updateMatrixWorld(true);
+        const camera = focusOn(dock(1), k, frame);
+        for (const g of globes) {
+          const point = g.getWorldPosition(new T.Vector3()).project(camera);
+          assert.ok(
+            point.toArray().every(Number.isFinite) && Math.abs(point.z) < 1,
+          );
+          if (i !== 20) continue;
+          const pos = planet(g.userData.topic, turn, 6);
+          const css = project(pos.x, pos.z);
+          const rx = x + w * (parseFloat(css.left) / 100 - 0.5),
+            ry = y + h * (parseFloat(css.top) / 100 - 0.5);
+          assert.ok(Math.abs(((point.x + 1) * width) / 2 - rx) < 0.01);
+          assert.ok(Math.abs(((1 - point.y) * height) / 2 - ry) < 0.01);
+        }
+      }
+    }
+  }
+  let faces = 0,
+    draws = 0;
+  device.root.traverseVisible((o) => {
+    if (!o.isMesh) return;
+    faces += (o.geometry.index ?? o.geometry.attributes.position).count / 3;
+    draws++;
+  });
+  assert.ok(
+    faces < 60000 && draws <= 64,
+    faces + " faces, " + draws + " draws",
+  );
+  const glow = globes[0].children[0].material.map;
+  let released = 0;
+  glow.addEventListener("dispose", () => released++);
+  require("./.compiled/parts.js").disposeScene(device.root);
+  assert.equal(released, 1);
+});
+test("rotating through the topic seam does not flip the material longitude", () => {
+  const { instrument } = require("./.compiled/instrument.js");
+  const device = instrument("sky");
+  let earth;
+  device.model.traverse((o) => {
+    if (o.userData.topic === 0) earth = o.children[0];
+  });
+  for (const direction of [-1, 1]) {
+    let angle = earth.rotation.y;
+    for (let i = 0; i <= 180; i++) {
+      device.update(1, 0, 1, false, (direction * i) / 10);
+      assert.ok(Math.abs(earth.rotation.y - angle) < 0.05);
+      angle = earth.rotation.y;
+    }
+  }
+  require("./.compiled/parts.js").disposeScene(device.root);
 });

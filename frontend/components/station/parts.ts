@@ -163,7 +163,7 @@ export function bake(
 export function disposeScene(scene: T.Object3D) {
   const mats = new Set<T.Material>();
   scene.traverse((o) => {
-    if (o instanceof T.Mesh) {
+    if (o instanceof T.Mesh || o instanceof T.Sprite) {
       if (o instanceof T.InstancedMesh) o.dispose();
       o.geometry.dispose();
       if (Array.isArray(o.material)) for (const m of o.material) mats.add(m);

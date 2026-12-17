@@ -1,4 +1,5 @@
 import * as T from "three";
+import { telescope } from "./astronomy/dome";
 import {
   bake,
   box,
@@ -18,7 +19,6 @@ import { zones } from "./zones";
 import { deployedReach, focusDepth, type Pavilion } from "./entry-lens";
 
 const smooth = T.MathUtils.smoothstep;
-const turn = Math.PI * 2;
 function glass(
   parent: T.Group,
   mat: T.Material,
@@ -242,6 +242,7 @@ function rail(root: T.Group, m: Palette, id: Pavilion) {
     const split = smooth(t, 0.29, 0.71);
     shutters.forEach((s, i) => {
       s.rotation.y = (i ? 1 : -1) * split * (1.71 + focus * 0.65);
+      if (sky) s.position.z = 0.055 - 0.43 * smooth(focus, 0.48, 0.97);
     });
     return head.position.z;
   };
@@ -275,88 +276,12 @@ function guides(root: T.Group, m: Palette, id: Pavilion) {
   } else if (id === "plaza") drum(fork, m.gold, 0, -0.238, 0, 0.11, 0.119);
   else if (id === "lab") drum(fork, m.dark, 0, -0.255, 0, 0.114, 0.107);
   bake(fork, "compact");
-  return (lift: number, z: number) => {
+  return (lift: number, z: number, focus: number) => {
     slide.visible = lift > 0.03;
-    slide.position.z = z;
+    slide.position.z = z - (id === "sky" ? 1.24 * focus : 0);
     slide.scale.set(0.42 + lift * 0.58, lift, lift);
   };
 }
-function sun() {
-  // A luminous, marbled enamel globe. Bake its surface once, animate only
-  // the axis and orbit pivots in the plaza render loop.
-  const w = 256,
-    h = 128;
-  const pixels = new Uint8Array(w * h * 4);
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const a = (turn * x) / w,
-        b = (Math.PI * y) / h;
-      const fire =
-        0.5 +
-        0.24 * Math.sin(16 * a + 3 * Math.sin(19 * b + Math.sin(7 * a))) +
-        0.26 * Math.sin(51 * b + 5 * Math.cos(9 * a + 8 * b));
-      const k = (x + w * y) * 4;
-      pixels[k] = 255;
-      pixels[k + 1] = 112 + 135 * fire;
-      pixels[k + 2] = 16 + 119 * fire * fire;
-      pixels[k + 3] = 255;
-    }
-  const map = new T.DataTexture(pixels, w, h);
-  map.colorSpace = T.SRGBColorSpace;
-  map.magFilter = T.LinearFilter;
-  map.generateMipmaps = true;
-  map.minFilter = T.LinearMipmapLinearFilter;
-  map.needsUpdate = true;
-  return new T.MeshBasicMaterial({ map });
-}
-function skyModel(p: T.Group, m: Palette) {
-  const center = group(p);
-  glass(center, sun(), 0, 0, 0, 0.143);
-  for (const angle of [0, 0.6, 1.2, 1.8, 2.4]) {
-    const band = group(center);
-    band.rotation.z = angle;
-    ring(band, m.milk, 0.153, 0, 0.0016);
-  }
-  bake(center, "compact");
-  const orbiters = [m.teal, m.red, m.gold, m.ivory].map((mat, i) => {
-    const node = group(p);
-    node.rotation.z = -0.28 + i * 0.115;
-    node.rotation.x = 0.36 + i * 0.035;
-    const r = 0.257 + i * 0.148;
-    ring(node, i % 2 ? m.gold : m.milk, r, 0, 0.0035);
-    const spindle = group(node);
-    const planet = group(spindle, r, 0, 0);
-    const radius = [0.048, 0.065, 0.092, 0.052][i];
-    glass(planet, mat, 0, 0, 0, radius);
-    if (i === 2) {
-      planet.rotation.z = -0.38;
-      for (const k of [1.32, 1.48, 1.63])
-        ring(planet, m.ivory, radius * k, 0, 0.004);
-    } else {
-      ring(planet, m.gold, radius, 0, 0.003);
-      glass(planet, m.milk, 0, radius + 0.029, 0, 0.012);
-    }
-    bake(planet, "compact");
-    return spindle;
-  });
-  return (t: number, s: number, focus = 0) => {
-    center.rotation.y = t * 2 + s * 0.32 + focus * 1.6;
-    center.scale.setScalar(1 + focus * 0.62);
-    orbiters.forEach((o, i) => {
-      o.parent!.scale.setScalar(1 + focus * (0.24 + 0.08 * i));
-      o.parent!.rotation.x = 0.36 + i * 0.035 + focus * 0.38;
-    });
-    orbiters.forEach(
-      (o, i) =>
-        (o.rotation.y =
-          i * 2.25 -
-          (1 - t) * 2.5 +
-          focus * (1.54 - i * 0.26) +
-          (s * 0.42) / (1 + i * 0.62)),
-    );
-  };
-}
-
 function labModel(p: T.Group, m: Palette) {
   const stage = group(p, 0, -0.195, 0);
   stage.scale.setScalar(0.112);
@@ -425,7 +350,7 @@ function plazaModel(p: T.Group, m: Palette) {
 
 // All parts belong to this assembly. No shared materials with the plaza.
 // Building only the selected instrument keeps the normal walk budget intact.
-export function instrument(id: Pavilion, entry?: Leaf) {
+export function instrument(id: Pavilion, entry?: Leaf, topicCount = 6) {
   const root = new T.Group();
   const m = finishes();
   const advance = rail(root, m, id);
@@ -433,16 +358,23 @@ export function instrument(id: Pavilion, entry?: Leaf) {
   const cradle = group(root);
   const model = group(cradle);
   const book = id === "desk" ? journal(model, m, entry) : null;
-  const animate: (
-    t: number,
-    s: number,
-    focus: number,
-    article: boolean,
-    sample?: LabSample,
-  ) => void =
+  const scope = id === "sky" ? telescope(model, cradle, topicCount) : null;
+  const animate:
+    | ((
+        t: number,
+        s: number,
+        focus: number,
+        article: boolean,
+        sample?: LabSample,
+      ) => void)
+    | undefined =
     id === "desk"
       ? book!.animate
-      : { lab: labModel, plaza: plazaModel, sky: skyModel }[id](model, m);
+      : id === "lab"
+        ? labModel(model, m)
+        : id === "plaza"
+          ? plazaModel(model, m)
+          : undefined;
   const forward = new T.Quaternion();
   let yaw = 0,
     pitch = 0;
@@ -459,7 +391,8 @@ export function instrument(id: Pavilion, entry?: Leaf) {
       seconds: number,
       focus = 0,
       article = false,
-      sample?: LabSample,
+      sample?: LabSample | number,
+      outer = 4,
     ) {
       root.visible = t > 0.06;
       const distance = advance(t, focus);
@@ -469,12 +402,27 @@ export function instrument(id: Pavilion, entry?: Leaf) {
         0.095 +
         lift * (deployedReach - 0.8) +
         (id === "desk" ? 0 : focusDepth[id] * focus);
-      tracks(lift, cradle.position.z);
+      tracks(lift, cradle.position.z, focus);
+
       cradle.visible = lift > 0.01;
       cradle.scale.setScalar(0.04 + 0.96 * lift);
       model.rotation.set(pitch, yaw + (1 - lift) * -0.93, 0, "YXZ");
       if (focus) model.quaternion.slerp(forward, focus);
-      animate(smooth(t, 0.48, 1), seconds, focus, article, sample);
+      if (scope)
+        scope(
+          seconds,
+          focus,
+          typeof sample === "number" ? sample : undefined,
+          outer,
+        );
+      else
+        animate?.(
+          smooth(t, 0.48, 1),
+          seconds,
+          focus,
+          article,
+          typeof sample === "object" ? sample : undefined,
+        );
     },
   };
 }

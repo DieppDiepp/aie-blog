@@ -1,3 +1,221 @@
+body:has(.obs-window[open]) {
+  overflow: hidden;
+}
+.obs-window {
+  position: fixed;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  overflow: hidden;
+  background: transparent;
+}
+.obs-window::backdrop {
+  background: transparent;
+}
+.obs-window .observatory {
+  background: transparent;
+  height: 100%;
+  min-height: 0;
+}
+.obs-window .observatory[data-mode="flat"]:not([data-pending]) {
+  background: radial-gradient(ellipse at 30% 47%, #1f3351, #060e1e 80%);
+}
+.obs-window .observatory[data-pending] .obs-layout {
+  visibility: hidden;
+}
+.obs-window .obs-top {
+  padding: 0 2.6vw;
+  margin: 0;
+  height: var(--sky-head);
+  flex: none;
+  min-height: 0;
+  background: linear-gradient(90deg, #081321eb, #132746cf, #081321eb);
+}
+.obs-window .obs-top .obs-close:focus-visible {
+  outline: 1px solid #ffcc89;
+  outline-offset: -3px;
+  padding-inline: 11px;
+}
+.obs-window .obs-top .obs-close {
+  display: block;
+  text-align: left;
+  width: auto;
+  padding: 0 8px 0 0;
+}
+.obs-window .obs-layout {
+  display: block;
+  padding: 0;
+  margin: 0;
+  max-width: none;
+}
+.obs-window .obs-instrument h1,
+.obs-window .obs-controls {
+  position: absolute;
+  left: var(--sky-x);
+  transform: translateX(-50%);
+  margin: 0;
+  white-space: nowrap;
+}
+.obs-window .obs-instrument h1 {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #071326ec 18%,
+    #071326ec 82%,
+    transparent
+  );
+  padding: 3px 38px 0;
+  top: calc(var(--sky-y) - var(--sky-width) / 3 - 49px);
+  font-size: clamp(32px, 3vw, 56px);
+}
+.obs-window .obs-controls {
+  padding: 0 14px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #071326ed 9%,
+    #071326ed 91%,
+    transparent
+  );
+  top: calc(var(--sky-y) + var(--sky-width) / 3 + 4px);
+}
+.obs-window .obs-catalog {
+  position: absolute;
+  right: 2vw;
+  width: calc(var(--sky-rail) - 2vw);
+  top: calc(var(--sky-head) + 3vh);
+  bottom: 3vh;
+  padding: clamp(18px, 1.8vw, 32px);
+  margin: 0;
+  max-height: none;
+  background: linear-gradient(125deg, #0e2033eb, #050e1cf5);
+}
+.obs-window .obs-posts {
+  overscroll-behavior: contain;
+}
+.obs-window .obs-labels span {
+  background: #050f20df;
+}
+.obs-window .obs-topic {
+  flex-shrink: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .obs-window .obs-catalog {
+    animation: obs-scan 0.38s cubic-bezier(0.2, 0.7, 0.21, 1) both;
+  }
+}
+@keyframes obs-scan {
+  from {
+    translate: 24px 0;
+  }
+}
+@media (max-width: 850px) and (min-height: 531px), (max-width: 479px) {
+  .obs-window .obs-instrument h1 {
+    font-size: 30px;
+    top: calc(var(--sky-head) + 12px);
+  }
+  .obs-window .obs-top {
+    padding: 0 14px;
+  }
+  .obs-window .obs-controls {
+    top: calc(var(--sky-y) + var(--sky-width) / 3 + 9px);
+  }
+  .obs-window .obs-catalog {
+    top: calc(var(--sky-y) + var(--sky-width) / 3 + 69px);
+    bottom: 10px;
+    left: max(12px, calc(50vw - 335px));
+    right: max(12px, calc(50vw - 335px));
+    width: auto;
+    padding: 16px;
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  .obs-window .obs-heading h2 {
+    font-size: 30px;
+    margin: 13px 0 3px;
+  }
+  .obs-window .obs-heading p {
+    font-size: 14px;
+  }
+  .obs-window .obs-posts {
+    overflow: visible;
+  }
+  .obs-window .obs-topic {
+    padding-top: 12px;
+  }
+}
+@media (max-height: 650px) and (min-width: 851px) {
+  .obs-window .obs-posts {
+    overflow: visible;
+  }
+  .obs-window .obs-catalog {
+    overflow: auto;
+  }
+}
+@media (max-height: 530px) and (min-width: 480px) {
+  .obs-window .obs-instrument h1 {
+    top: 42px;
+    font-size: 21px;
+  }
+  .obs-window .obs-top {
+    font-size: 13px;
+  }
+  .obs-window .obs-mark,
+  .obs-window .obs-moons,
+  .obs-window .obs-controls small {
+    display: none;
+  }
+  .obs-window .obs-catalog {
+    top: 48px;
+    bottom: 8px;
+    right: 8px;
+    width: calc(var(--sky-rail) - 10px);
+    overflow: auto;
+    padding: 11px;
+  }
+  .obs-window .obs-heading h2 {
+    font-size: 24px;
+    margin-top: 12px;
+  }
+  .obs-window .obs-kicker {
+    font-size: 10px;
+    gap: 3px;
+    letter-spacing: 0;
+  }
+  .obs-window .obs-controls button {
+    height: 34px;
+    width: 38px;
+    font-size: 17px;
+  }
+  .obs-window .obs-heading p,
+  .obs-window .obs-topic,
+  .obs-window .obs-posts a,
+  .obs-window .obs-empty {
+    font-size: 13px;
+  }
+  .obs-window .obs-posts a {
+    gap: 5px;
+  }
+  .obs-window .obs-posts {
+    overflow: visible;
+    margin-top: 10px;
+  }
+  .obs-window .obs-labels span {
+    font-size: 10px;
+    padding: 2px;
+    top: calc(100% + 3px);
+    white-space: nowrap;
+  }
+  .obs-window .obs-controls {
+    top: calc(var(--sky-y) + var(--sky-width) / 3 + 6px);
+  }
+}
+
 body:has(.observatory) .site-end {
   display: none;
 }

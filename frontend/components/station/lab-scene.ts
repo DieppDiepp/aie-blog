@@ -13,29 +13,6 @@ export const labYaw = -0.115;
 export type LabPort = {
   draw: (sample: LabSample) => void;
 };
-export type LabFrame = {
-  width: number;
-  height: number;
-  x: number;
-  y: number;
-};
-
-// Measured only when docking or resizing. Matches the transparent opening
-// between the controls, including the offset above the phone's bottom sheet.
-export function measureLab(canvas: HTMLCanvasElement): LabFrame | undefined {
-  const target = canvas.parentElement?.querySelector(".st-lab-view");
-  if (!target) return;
-  const view = target.getBoundingClientRect(),
-    screen = canvas.getBoundingClientRect();
-  if (!view.width || !view.height || !screen.width || !screen.height) return;
-  return {
-    width: view.width / screen.width,
-    height: view.height / screen.height,
-    x: (view.left - screen.left + view.width / 2) / screen.width,
-    y: (view.top - screen.top + view.height / 2) / screen.height,
-  };
-}
-
 // On release keep the ball's relative time while the launch angle returns
 // to the engraving on the carriage. Only used for the short reverse shot.
 export function returnSample(

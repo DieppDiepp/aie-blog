@@ -17,9 +17,10 @@ import { plazaLighting } from "./gloaming";
 import { lanterns } from "./lanterns";
 import { beacon } from "./beacon";
 import { landing, entranceYaw, type Destination } from "./atlas";
-import { labLayer } from "./lab-layer";
+import { instrumentLayer } from "./instrument-layer";
 import { instrument } from "./instrument";
-import type { LabFrame, LabSample } from "./lab-scene";
+import type { InstrumentFrame } from "./instrument-frame";
+import type { LabSample } from "./lab-scene";
 import type { Leaf } from "./journal";
 import { entryLens, readingLens, socket, type Pavilion } from "./entry-lens";
 import { thresholds } from "./threshold";
@@ -529,20 +530,23 @@ export function plaza(
     subject.visible = directions.visible = false;
     return (specimen ??= relic(scene));
   }
-  function enter(id: Pavilion, entry?: Leaf) {
+  function enter(id: Pavilion, entry?: Leaf, topicCount?: number) {
     const site = zones.find((zone) => zone.id === id)!;
     const lens = entryLens(camera, site);
-    const device = instrument(id, entry);
+    const device = instrument(id, entry, topicCount);
     const focusOn = readingLens(site);
     const { base, axis } = socket(site);
     device.root.position.copy(base);
     device.root.quaternion.copy(axis);
     scene.add(device.root);
-    const lab = id === "lab" ? labLayer(scene, device.model) : null;
+    const layer =
+      id === "lab" || id === "sky"
+        ? instrumentLayer(scene, device.model)
+        : null;
     directions.visible = false;
     let seconds = 0;
     return {
-      lab,
+      layer,
       rotate: device.rotate,
       get turning() {
         return !!device.book?.turning;
@@ -551,10 +555,18 @@ export function plaza(
         return device.book?.change(leaf, seconds, instant);
       },
       hit(x: number, y: number) {
+        // A deep link can mount behind the library drawer. Its first tap
+        // after dismissing the drawer may precede the first unpaused frame.
+        // Resolve the deployed pose now, including every planet's world
+        // transform, instead of raycasting into the assembly at the origin.
+        device.update(1, seconds);
+        device.model.updateWorldMatrix(true, true);
         const ray = new T.Raycaster();
         ray.setFromCamera(new T.Vector2(x, y), lens(1));
         const hit = ray.intersectObject(device.model, true)[0];
         if (!hit) return;
+        const topic = hit.object.parent?.userData.topic;
+        if (typeof topic === "number") return topic;
         return hit.object.parent?.name === "journal-article"
           ? "article"
           : "primary";
@@ -565,8 +577,8 @@ export function plaza(
         still: boolean,
         focus = 0,
         article = false,
-        frame?: LabFrame,
-        sample?: LabSample,
+        frame?: InstrumentFrame,
+        sample?: LabSample | number,
       ) {
         const view = lens(progress);
         subject.visible =
@@ -577,13 +589,22 @@ export function plaza(
           glow.advance(dt, still);
           petals(dt, still);
         } else if (!still) seconds += dt;
-        device.update(progress, seconds, focus, article, sample);
+        device.update(
+          progress,
+          seconds,
+          focus,
+          article,
+          sample,
+          frame && id === "sky"
+            ? Math.max(3, 2.7 / frame.width, 1.87 / frame.height)
+            : undefined,
+        );
         focusOn(view, focus, frame);
         people.show(view, undefined, progress > 0.37);
         return view;
       },
       dispose() {
-        lab?.dispose();
+        layer?.dispose();
         scene.remove(device.root);
         disposeScene(device.root);
         compose(null);
