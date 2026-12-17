@@ -51,7 +51,7 @@ async function screenshot(page, name) {
     await page.screenshot({ path: name + ".png" });
 }
 
-test("station interactions in Chrome", { timeout: 360000 }, async (t) => {
+test("station interactions in Chrome", { timeout: 390000 }, async (t) => {
   const browser = await chromium.launch({
     channel: "chrome",
     headless: true,
@@ -64,6 +64,10 @@ test("station interactions in Chrome", { timeout: 360000 }, async (t) => {
   );
   await t.test("walk settings and camera preview", async (t) =>
     require("./walk-options-check.cjs")(t, browser, base),
+  );
+  await t.test(
+    "interactive models inside the reader, simulated flows and 2D fallback",
+    async (t) => require("./reader-model-check.cjs")(t, browser, base),
   );
   await t.test("interactive article models", async (t) =>
     require("./cutaway-check.cjs")(t, browser, base),

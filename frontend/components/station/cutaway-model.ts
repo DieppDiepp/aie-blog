@@ -122,7 +122,7 @@ export type CutawayModel = ReturnType<typeof cutawayModel>;
 export function cutawayModel(
   topic: Topic,
   env: T.Texture | null,
-  trace?: (x: number, y: number) => void,
+  trace?: (x: number, y: number, fromX: number, fromY: number) => void,
 ) {
   const scene = new T.Scene(),
     camera = new T.OrthographicCamera(-3, 3, 3, -3, 0.1, 60);
@@ -167,6 +167,7 @@ export function cutawayModel(
   const ray = new T.Raycaster(),
     cursor = new T.Vector2();
   let selected = 0,
+    previous = -1,
     open = true,
     amount = 0,
     yaw = 0,
@@ -248,7 +249,15 @@ export function cutawayModel(
         .copy(centers[selected])
         .add(stages[selected].position)
         .applyMatrix4(camera.matrixWorldInverse);
-      trace(0.5 + mark.x * pixelsX, 0.5 - mark.y * pixelsY);
+      const x = 0.5 + mark.x * pixelsX,
+        y = 0.5 - mark.y * pixelsY;
+      if (previous >= 0 && previous !== selected) {
+        mark
+          .copy(centers[previous])
+          .add(stages[previous].position)
+          .applyMatrix4(camera.matrixWorldInverse);
+        trace(x, y, 0.5 + mark.x * pixelsX, 0.5 - mark.y * pixelsY);
+      } else trace(x, y, x, y);
     }
     return moving;
   }
@@ -273,7 +282,8 @@ export function cutawayModel(
       centerY = y + height / 2;
       pose();
     },
-    configure(index: number, separate: boolean) {
+    configure(index: number, separate: boolean, from = -1) {
+      previous = from;
       selected = index;
       open = separate;
     },

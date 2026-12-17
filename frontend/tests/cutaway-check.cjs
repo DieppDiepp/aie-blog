@@ -111,6 +111,12 @@ module.exports = async function testCutaways(t, browser, base) {
   assert.equal(await dialog.locator("h3").textContent(), "FastAPI");
   assert.equal(await bar.inputValue(), time);
   await shot(page, "rotated");
+  await page.locator(".flow-start").click();
+  await page.keyboard.press("ArrowRight");
+  await page.locator(".flow-head[transform]").waitFor({ state: "attached" });
+  assert.equal(await page.locator(".bench-notes h3").textContent(), "Gọi API");
+  assert.equal(await page.locator("canvas").count(), 1);
+  assert.equal(await bar.inputValue(), time);
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
   await page.locator(".st-transport").filter({ hasText: "Xem lại" }).waitFor();

@@ -117,3 +117,67 @@ for (const { topic } of exhibits)
       assert.equal(geometries.size + materials.size, 0);
     },
   );
+
+test("every walkthrough visits the three illustrated components and points back to the matching section", () => {
+  for (const exhibit of exhibits) {
+    const { parts, steps, slug } = exhibit;
+    assert.ok(steps.length >= 3 && steps.length <= 5, slug);
+    assert.deepEqual(
+      [...new Set(steps.map((x) => x.part))].sort(),
+      [0, 1, 2],
+      slug,
+    );
+    for (const step of steps) {
+      assert.ok(step.title && step.body && parts[step.part].anchor);
+    }
+  }
+});
+
+test("the signal follows the projected parts when rotating, resizing, merging and changing direction", () => {
+  for (const { topic, steps } of exhibits) {
+    let coords;
+    const model = cutawayModel(topic, null, (...values) => {
+      coords = values;
+    });
+    for (const [width, height, x, y, w, h] of [
+      [1366, 820, 67, 110, 684, 604],
+      [390, 844, 20, 80, 350, 402],
+      [568, 320, 18, 57, 263, 200],
+    ]) {
+      model.layout(width, height, x, y, w, h);
+      for (const [turn, tilt, split] of [
+        [0, 0, true],
+        [1, 0.26, true],
+        [-3, -0.28, false],
+      ]) {
+        model.reset();
+        model.rotate(turn, tilt);
+        let prev = -1;
+        for (const { part } of steps) {
+          model.configure(part, split, prev);
+          assert.equal(model.advance(0.1, true), false);
+          assert.equal(coords.length, 4);
+          assert.ok(
+            coords.every((n) => n >= 0 && n <= 1 && Number.isFinite(n)),
+            topic,
+          );
+          const [a, b, c, d] = coords;
+          if (prev === part || prev === -1) {
+            assert.equal(a, c);
+            assert.equal(b, d);
+          } else {
+            assert.ok(Math.hypot(a - c, b - d) > 0.001, topic);
+            model.configure(prev, split, part);
+            model.advance(0.1, true);
+            assert.ok(
+              Math.hypot(coords[0] - c, coords[1] - d) < 0.08,
+              "the selected part only lifts slightly",
+            );
+          }
+          prev = part;
+        }
+      }
+    }
+    model.dispose();
+  }
+});

@@ -8,12 +8,13 @@ import rehypeShiki from "@shikijs/rehype";
 import type { ShikiTransformer } from "shiki";
 import { getAllPosts, getPostBySlug } from "@/lib/posts";
 import ReaderPlate from "@/components/station/ReaderPlate";
-import { spines } from "@/components/station/zones";
 import { Thumbnail } from "@/components/post/Thumbnail";
 import { TOPICS, postsForTopic } from "@/lib/topics";
 import { Toc } from "@/components/post/Toc";
 import { Suggested, PrevNext } from "@/components/post/Suggested";
-import { mdxComponents } from "@/components/mdx/mdx-components";
+import { componentsFor } from "@/components/mdx/mdx-components";
+import { exhibits } from "@/components/station/cutaway";
+import { ReaderModels, ModelCover } from "@/components/station/ReaderModels";
 import { formatLongDate, readingTimeMinutes } from "@/lib/format";
 import { extractToc } from "@/lib/toc";
 import { getAuthor, DEFAULT_AUTHOR } from "@/lib/authors";
@@ -93,6 +94,7 @@ export default async function ArticlePage({ params }: Params) {
   const topic = TOPICS.find((t) => postsForTopic([post], t).length);
   const minutes = readingTimeMinutes(post.body);
   const toc = extractToc(post.body);
+  const exhibit = exhibits.find((x) => x.slug === slug);
   // Post frontmatter has no author field yet, so every post resolves to the
   // default author (see lib/authors.ts). The byline links to that author page.
   const author = getAuthor(DEFAULT_AUTHOR);
@@ -118,94 +120,98 @@ export default async function ArticlePage({ params }: Params) {
   };
 
   return (
-    <main className="reading-page">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-      />
+    <ReaderModels key={slug} exhibit={exhibit}>
+      <main className="reading-page">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
 
-      <header className="read-head">
-        <div className="read-heading">
-          <small>AIE / {number}</small>
-          <h1>{post.title}</h1>
-          <div className="read-meta">
-            <Link href={authorHref}>{author?.name ?? SITE_AUTHOR}</Link>
-            {topic && <Link href={"/topics/" + topic.slug}>{topic.name}</Link>}
-            <span>{minutes} phút đọc</span>
-          </div>
-          {index >= 0 && <ReadingPlace key={slug} slug={slug} />}
-        </div>
-        {slug === "hoc-docker-qua-du-an-web-that" ? (
-          <div
-            className="read-book"
-            role="img"
-            aria-label="Hộp dữ liệu Docker"
-          />
-        ) : Object.hasOwn(spines, slug) ? (
-          <div className="read-plate" aria-hidden="true">
-            <ReaderPlate slug={slug} number={number} />
-          </div>
-        ) : (
-          post.cover && (
-            <div className="read-graphic">
-              <Thumbnail
-                src={post.cover}
-                alt={post.title}
-                fit="contain"
-                priority
-              />
+        <header className="read-head">
+          <div className="read-heading">
+            <small>AIE / {number}</small>
+            <h1>{post.title}</h1>
+            <div className="read-meta">
+              <Link href={authorHref}>{author?.name ?? SITE_AUTHOR}</Link>
+              {topic && (
+                <Link href={"/topics/" + topic.slug}>{topic.name}</Link>
+              )}
+              <span>{minutes} phút đọc</span>
             </div>
-          )
-        )}
-      </header>
-      <div className="read-layout">
-        <aside className="read-rail">
-          <div className="read-aside">
-            <Toc items={toc} />
-            <Suggested posts={allPosts} currentSlug={slug} />
+            {index >= 0 && <ReadingPlace key={slug} slug={slug} />}
           </div>
-        </aside>
-        <article className="read-text">
-          {post.body ? (
-            <div className="read-prose">
-              <MDXRemote
-                source={post.body}
-                components={mdxComponents}
-                options={{
-                  mdxOptions: {
-                    remarkPlugins: [remarkGfm],
-                    // A dark Shiki theme, because fenced blocks render on the
-                    // ink field supplied by CodeBlock. The transformer copies the
-                    // fence language onto the <pre> as data-language so CodeBlock's
-                    // header can name it (bash, yaml) instead of a bare "code".
-                    rehypePlugins: [
-                      [
-                        rehypeShiki,
-                        {
-                          theme: "github-dark",
-                          transformers: [attachLanguage],
-                        },
-                      ],
-                    ],
-                  },
-                }}
-              />
-            </div>
+          {exhibit ? (
+            <ModelCover name={exhibit.name}>
+              {exhibit.topic === "docker" ? (
+                <span className="read-book" aria-hidden="true" />
+              ) : (
+                <span className="read-plate" aria-hidden="true">
+                  <ReaderPlate slug={slug} number={number} />
+                </span>
+              )}
+            </ModelCover>
           ) : (
-            <p className="font-serif text-[19px] leading-[1.72] text-muted">
-              Bài viết này chưa có nội dung.
-            </p>
+            post.cover && (
+              <div className="read-graphic">
+                <Thumbnail
+                  src={post.cover}
+                  alt={post.title}
+                  fit="contain"
+                  priority
+                />
+              </div>
+            )
           )}
-          <footer className="read-colophon">
-            <time dateTime={post.created_at}>
-              Đăng ngày {formatLongDate(post.created_at)}
-            </time>
-            <Link href="#top">Lên đầu bài ↑</Link>
-          </footer>
-        </article>
-      </div>
+        </header>
+        <div className="read-layout">
+          <aside className="read-rail">
+            <div className="read-aside">
+              <Toc items={toc} />
+              <Suggested posts={allPosts} currentSlug={slug} />
+            </div>
+          </aside>
+          <article className="read-text">
+            {post.body ? (
+              <div className="read-prose">
+                <MDXRemote
+                  source={post.body}
+                  components={componentsFor(exhibit)}
+                  options={{
+                    mdxOptions: {
+                      remarkPlugins: [remarkGfm],
+                      // A dark Shiki theme, because fenced blocks render on the
+                      // ink field supplied by CodeBlock. The transformer copies the
+                      // fence language onto the <pre> as data-language so CodeBlock's
+                      // header can name it (bash, yaml) instead of a bare "code".
+                      rehypePlugins: [
+                        [
+                          rehypeShiki,
+                          {
+                            theme: "github-dark",
+                            transformers: [attachLanguage],
+                          },
+                        ],
+                      ],
+                    },
+                  }}
+                />
+              </div>
+            ) : (
+              <p className="font-serif text-[19px] leading-[1.72] text-muted">
+                Bài viết này chưa có nội dung.
+              </p>
+            )}
+            <footer className="read-colophon">
+              <time dateTime={post.created_at}>
+                Đăng ngày {formatLongDate(post.created_at)}
+              </time>
+              <Link href="#top">Lên đầu bài ↑</Link>
+            </footer>
+          </article>
+        </div>
 
-      <PrevNext prev={prev} next={next} />
-    </main>
+        <PrevNext prev={prev} next={next} />
+      </main>
+    </ReaderModels>
   );
 }

@@ -6,7 +6,13 @@ export type ComponentNote = {
   body: string;
   anchor: string;
 };
+export type ExampleStep = {
+  part: 0 | 1 | 2;
+  title: string;
+  body: string;
+};
 export type Exhibit = {
+  steps: ExampleStep[];
   topic: Topic;
   slug: string;
   name: string;
@@ -18,6 +24,33 @@ export type Exhibit = {
 export const exhibits: Exhibit[] = [
   {
     topic: "docker",
+    steps: [
+      {
+        part: 0,
+        title: "Mở trang blog",
+        body: "Bạn mở trang chủ. Dịch vụ web trả về giao diện, rồi trình duyệt cần danh sách bài viết.",
+      },
+      {
+        part: 1,
+        title: "Gọi API",
+        body: "Trình duyệt gửi yêu cầu qua cổng đã công bố. FastAPI nhận yêu cầu và chuẩn bị truy vấn.",
+      },
+      {
+        part: 2,
+        title: "Đọc dữ liệu",
+        body: "API kết nối tới db trong mạng Compose. PostgreSQL tìm các bài đã xuất bản và trả về những dòng phù hợp.",
+      },
+      {
+        part: 1,
+        title: "Trả kết quả",
+        body: "FastAPI chuyển các dòng dữ liệu thành JSON rồi gửi về trình duyệt.",
+      },
+      {
+        part: 0,
+        title: "Hiện bài viết",
+        body: "Giao diện nhận JSON và hiển thị tiêu đề. Từ trình duyệt, bạn chỉ cần biết địa chỉ công khai của API.",
+      },
+    ],
     slug: "hoc-docker-qua-du-an-web-that",
     name: "Docker Compose",
     parts: [
@@ -43,6 +76,33 @@ export const exhibits: Exhibit[] = [
   },
   {
     topic: "storage",
+    steps: [
+      {
+        part: 0,
+        title: "Đặt tên ảnh",
+        body: "Bạn chọn một ảnh bìa. Ứng dụng chọn bucket và tạo key covers/tram.webp cho tệp này.",
+      },
+      {
+        part: 1,
+        title: "Gửi ảnh vào kho",
+        body: "Ứng dụng dùng S3 API để đưa ảnh vào kho. Bài viết lưu đường dẫn tới ảnh.",
+      },
+      {
+        part: 2,
+        title: "Lượt xem đầu",
+        body: "Trình duyệt yêu cầu ảnh. Máy chủ CDN gần bạn chưa có bản sao nên phải hỏi kho gốc.",
+      },
+      {
+        part: 1,
+        title: "Lấy ảnh gốc",
+        body: "Kho tìm đúng key, trả tệp cùng thông tin bộ nhớ đệm. CDN có thể lưu một bản sao nếu cấu hình cho phép.",
+      },
+      {
+        part: 2,
+        title: "Lượt xem sau",
+        body: "Khi bản sao còn hạn, CDN trả ảnh ngay tại điểm gần người đọc và tránh một lượt gọi về kho.",
+      },
+    ],
     slug: "object-storage-minio-vs-cloudflare-r2",
     name: "Object storage",
     parts: [
@@ -68,6 +128,28 @@ export const exhibits: Exhibit[] = [
   },
   {
     topic: "dns",
+    steps: [
+      {
+        part: 0,
+        title: "Gõ tên miền",
+        body: "Bạn nhập địa chỉ HTTPS của blog. Trình duyệt cần tìm máy chủ tương ứng với tên miền.",
+      },
+      {
+        part: 1,
+        title: "Tra cứu DNS",
+        body: "Nếu chưa có bản ghi trong bộ nhớ đệm, trình phân giải tìm địa chỉ IP của tên miền.",
+      },
+      {
+        part: 2,
+        title: "Xác thực máy chủ",
+        body: "Trình duyệt kết nối đến địa chỉ vừa tìm được và kiểm tra chứng chỉ TLS có hợp lệ cho tên miền này hay không.",
+      },
+      {
+        part: 0,
+        title: "Nhận trang web",
+        body: "Khi kết nối bảo mật đã sẵn sàng, trình duyệt yêu cầu bài viết và nhận nội dung qua HTTPS.",
+      },
+    ],
     slug: "domain-dns-tls-cho-nguoi-moi",
     name: "Từ tên miền đến HTTPS",
     parts: [
@@ -93,6 +175,28 @@ export const exhibits: Exhibit[] = [
   },
   {
     topic: "pipeline",
+    steps: [
+      {
+        part: 0,
+        title: "Đóng gói bản mới",
+        body: "Bạn đẩy thay đổi lên nhánh phát hành. Trong ví dụ này, GitHub Actions dùng Dockerfile để tạo image.",
+      },
+      {
+        part: 1,
+        title: "Gắn mã phiên bản",
+        body: "Máy build đẩy image lên GHCR với thẻ mang mã commit. Máy chủ sẽ dùng chính mã đó để nhận diện bản cần chạy.",
+      },
+      {
+        part: 2,
+        title: "Lấy đúng image",
+        body: "Bước triển khai yêu cầu máy chủ tải image mang thẻ vừa tạo.",
+      },
+      {
+        part: 2,
+        title: "Thay container",
+        body: "Compose tạo lại dịch vụ đã thay đổi với image mới. Mã commit trên thẻ giúp đối chiếu phiên bản đang chạy.",
+      },
+    ],
     slug: "deploy-website-len-vps-github-actions",
     name: "GitHub Actions",
     parts: [
@@ -118,6 +222,33 @@ export const exhibits: Exhibit[] = [
   },
   {
     topic: "tunnel",
+    steps: [
+      {
+        part: 0,
+        title: "Mở địa chỉ blog",
+        body: "Trình duyệt gửi yêu cầu đến tên miền công khai đã cấu hình cho blog.",
+      },
+      {
+        part: 1,
+        title: "Chọn tuyến",
+        body: "Cloudflare tiếp nhận HTTPS ở mạng biên và chuyển yêu cầu vào đường hầm tương ứng với tên miền.",
+      },
+      {
+        part: 2,
+        title: "Gọi dịch vụ",
+        body: "Trên VPS, cloudflared nhận yêu cầu qua kết nối đã mở ra ngoài và chuyển tiếp tới dịch vụ web nội bộ.",
+      },
+      {
+        part: 1,
+        title: "Nhận phản hồi",
+        body: "Trang web trả nội dung qua đường hầm về mạng biên. Cloudflare gửi phản hồi tới trình duyệt.",
+      },
+      {
+        part: 0,
+        title: "Hiển thị trang",
+        body: "Trình duyệt hiển thị bài viết. Địa chỉ người đọc nhìn thấy vẫn là tên miền công khai ban đầu.",
+      },
+    ],
     slug: "cloudflare-tunnel-gan-domain-cho-vps",
     name: "Cloudflare Tunnel",
     parts: [

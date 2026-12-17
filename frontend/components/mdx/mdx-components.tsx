@@ -1,4 +1,6 @@
 import { Diagram } from "./Diagram";
+import { ModelPin } from "@/components/station/ReaderModels";
+import type { Exhibit } from "@/components/station/cutaway";
 import type { MDXComponents } from "mdx/types";
 import { Children, isValidElement } from "react";
 import { slugify } from "@/lib/toc";
@@ -22,16 +24,33 @@ function textOf(node: React.ReactNode): string {
 // under a 2px rule, so the article reads as a printed document rather than a
 // web page. The drop cap on the first paragraph is applied by the article page,
 // which owns the prose wrapper.
+export function componentsFor(exhibit?: Exhibit): MDXComponents {
+  if (!exhibit) return mdxComponents;
+  return { ...mdxComponents, h2: sectionHeading(exhibit) };
+}
+
+// Keep the original id, textContent and block number so saved paragraph
+// anchors and links from the archive survive the addition of the model pin.
+function sectionHeading(exhibit?: Exhibit): MDXComponents["h2"] {
+  return ({ children, ...props }) => {
+    const id = slugify(textOf(children));
+    const index = exhibit?.parts.findIndex((p) => p.anchor === id) ?? -1;
+    return (
+      <h2
+        id={id}
+        className="mt-11 scroll-mt-32 border-t-2 border-rule pt-4 text-[15px] font-extrabold uppercase leading-none tracking-[0.16em] text-ink first:mt-0"
+        {...props}
+      >
+        {children}
+        {exhibit && index >= 0 && (
+          <ModelPin index={index} title={exhibit.parts[index].title} />
+        )}
+      </h2>
+    );
+  };
+}
 export const mdxComponents: MDXComponents = {
-  h2: ({ children, ...props }) => (
-    <h2
-      id={slugify(textOf(children))}
-      className="mt-11 scroll-mt-32 border-t-2 border-rule pt-4 text-[15px] font-extrabold uppercase leading-none tracking-[0.16em] text-ink first:mt-0"
-      {...props}
-    >
-      {children}
-    </h2>
-  ),
+  h2: sectionHeading(),
   h3: ({ children, ...props }) => (
     <h3
       id={slugify(textOf(children))}
