@@ -131,7 +131,6 @@ module.exports = async function options(t, b, base) {
   );
   assert.equal(await p.locator(".st-marker:visible").count(), 0);
   assert.deepEqual(await persisted(p), {
-    avatar: "male",
     sensitivity: 180,
     inverted: false,
     tap: true,

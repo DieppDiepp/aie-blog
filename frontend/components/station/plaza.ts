@@ -1,4 +1,4 @@
-import type { WalkOptions, Avatar } from "./walk-options";
+import type { WalkOptions } from "./walk-options";
 import { terraces } from "./plaza-vines";
 import { plazaBatches } from "./plaza-batches";
 import { limestone, patina } from "./limestone";
@@ -363,24 +363,9 @@ export function plaza(
   const dashTrail = dashEffects(subject);
   const showPath = guide(directions);
   const showBeacon = beacon(directions);
-  let actor = group(subject);
-  function dress(avatar: Avatar) {
-    const animate = visitor(actor, sun.position, avatar);
-    sunlight.receive(animate.fabric, "coat");
-    sunlight.receive(animate.portrait, "person");
-    return animate;
-  }
-  let update = dress(prefs.avatar);
-  let dusk = 0,
-    night = 0;
-  function changeAvatar(avatar: Avatar) {
-    subject.remove(actor);
-    disposeScene(actor);
-    actor = group(subject);
-    update = dress(avatar);
-    update.illuminate(dusk, night);
-    update(walker, 0, 0, true);
-  }
+  const update = visitor(group(subject), sun.position);
+  sunlight.receive(update.fabric, "coat");
+  sunlight.receive(update.portrait, "person");
   const people = promenade(scene, sunlight.slope);
   for (const material of people.paints) sunlight.receive(material, "person");
   const glow = lanterns(scene);
@@ -401,8 +386,6 @@ export function plaza(
       sky,
       lanterns: glow,
       traveller: (d, n) => {
-        dusk = d;
-        night = n;
         sunlight.illuminate(d, n);
         update.illuminate(d, n);
       },
@@ -843,7 +826,6 @@ export function plaza(
     walker,
     daylight,
     sunlight,
-    changeAvatar,
     compose,
     ride,
     enter,

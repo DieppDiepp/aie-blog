@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { defaults, type AdjustSession, type WalkOptions } from "./walk-options";
-import { AvatarPicker } from "./AvatarPicker";
+import { CharacterPreview } from "./AvatarPicker";
 import "./walk-options.css";
 
 function Toggle({
@@ -90,14 +90,7 @@ export function WalkOptionsPanel({ session }: { session: AdjustSession }) {
         </button>
       </header>
       <div className="wo-body">
-        <fieldset>
-          <legend>Nhân vật</legend>
-          <AvatarPicker
-            value={prefs.avatar}
-            host={session.exhibit}
-            choose={(avatar) => update({ avatar })}
-          />
-        </fieldset>
+        <CharacterPreview host={session.exhibit} />
         <fieldset>
           <legend>Vị trí nhân vật</legend>
           <div className="wo-set">

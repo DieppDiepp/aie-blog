@@ -5,14 +5,13 @@ import { Drape } from "./drape";
 import { visitorShadow } from "./visitor-shadow";
 import { RUN, SPRINT, type Walker } from "./movement";
 import { explorer } from "./visitorModel";
-import type { Avatar } from "./walk-options";
 import { Footstep, ankleHeight } from "./gait";
 import { clearShoulder } from "./companion";
 
 // The rig also runs without a renderer so its contact poses can be
 // evaluated against the same geometry and deck as the live character.
 export function animateVisitor(rig: ReturnType<typeof explorer>) {
-  const { body, torso, head, bag, limbs, bot } = rig;
+  const { body, torso, head, sash, limbs, bot } = rig;
   const drape = new Drape();
   const wield = swordPose(rig);
   const legs = limbs.map((limb) => ({ ...limb, foot: new Footstep(limb.s) }));
@@ -114,14 +113,18 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       reduce ? 0 : -0.14 * swing,
       reduce ? 0 : 0.05 * swing - lean * 0.4,
     );
-    if (rig.pony) {
-      rig.pony.rotation.set(drape.pitch, 0, 0.23 + drape.roll);
-    }
-    bag.rotation.z = -0.289 + 0.064 * swing + 0.24 * drape.twist;
-    bag.position.y =
-      0.174 + (reduce ? 0 : 0.018 * run * Math.sin(2 * walker.stride - 0.67));
-    bag.rotation.x = -0.079 - 0.116 * dash - 0.13 * airborne;
-
+    rig.pony.rotation.set(drape.pitch, 0, 0.15 + drape.roll);
+    sash.rotation.z = 0.064 * swing + 0.24 * drape.twist;
+    sash.rotation.x = -0.079 - 0.116 * dash - 0.13 * airborne;
+    rig.skirt.rotation.set(
+      -0.61 * torso.rotation.x,
+      0.04 * swing + 0.16 * drape.twist,
+      -0.052 * swing,
+    );
+    const rest = (1 - run) * (1 - dash) * (1 - airborne) * (1 - planted);
+    head.rotation.z -= rest * (0.036 + 0.013 * breath);
+    torso.rotation.y -= rest * 0.085;
+    head.rotation.y += rest * 0.126;
     for (const { s, thigh, calf, boot, arm, forearm, foot } of legs) {
       const t = (phase + (s === 1 ? 0 : 0.5)) % 1;
       foot.step(t, pace, walker.striding, travel, dt);
@@ -156,7 +159,13 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
         0.103 * s * (1 - run) + (s === 1 ? 0.32 : -0.105) * planted;
       const pump = s * swing;
       arm.rotation.z =
-        s * (0.108 + 0.086 * run + 0.46 * airborne + 0.17 * settle);
+        s *
+        (0.118 +
+          0.111 * run +
+          0.55 * airborne +
+          0.17 * settle +
+          rest * (s > 0 ? 0.28 : 0.245) +
+          0.026 * breath);
       arm.rotation.x = T.MathUtils.lerp(
         (0.073 + 0.138 * run + (0.84 + 0.129 * sprint) * pump) * (1 - dash) +
           dash * (0.58 + s * 0.67),
@@ -164,12 +173,21 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
         airborne,
       );
       forearm.rotation.x = T.MathUtils.lerp(
-        -0.174 - 0.824 * run + 0.067 * pump + 0.51 * dash,
+        -0.174 -
+          0.824 * run +
+          0.067 * pump +
+          0.51 * dash -
+          rest * (s > 0 ? 0.197 : 0.037),
         -0.72,
         airborne,
       );
     }
 
+    rig.stride.set(
+      -Math.sin(legs[0].thigh.rotation.x),
+      -Math.sin(legs[1].thigh.rotation.x),
+      Math.min(1, run * 0.68 + dash * 0.62 + 0.75 * airborne),
+    );
     wield(walker.sword, run, dash, airborne, reduce);
     const hover = reduce ? 0 : Math.sin(now * 0.003);
     const side = 0.756 + 0.064 * hover;
@@ -192,8 +210,8 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
   return advance;
 }
 
-export function visitor(scene: T.Object3D, sun: T.Vector3, avatar?: Avatar) {
-  const rig = explorer(scene, avatar);
+export function visitor(scene: T.Object3D, sun: T.Vector3) {
+  const rig = explorer(scene);
   const pose = animateVisitor(rig);
   const trail = swordTrail(scene, rig.blade);
   const shadow = visitorShadow(scene, rig, sun);

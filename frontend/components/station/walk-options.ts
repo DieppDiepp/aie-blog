@@ -1,7 +1,6 @@
 import type { PerspectiveCamera } from "three";
 export type Avatar = "male" | "female";
 export type WalkOptions = {
-  avatar: Avatar;
   sensitivity: number;
   inverted: boolean;
   tap: boolean;
@@ -11,7 +10,6 @@ export type WalkOptions = {
   quality: "light" | "auto" | "sharp";
 };
 export const defaults: WalkOptions = {
-  avatar: "male",
   sensitivity: 100,
   inverted: false,
   tap: true,
@@ -26,7 +24,6 @@ export function walkOptions(value: unknown): WalkOptions {
     value && typeof value === "object" ? value : {}
   ) as Partial<WalkOptions>;
   return {
-    avatar: v.avatar === "female" ? "female" : "male",
     sensitivity:
       typeof v.sensitivity === "number" && Number.isFinite(v.sensitivity)
         ? Math.min(180, Math.max(40, Math.round(v.sensitivity / 5) * 5))

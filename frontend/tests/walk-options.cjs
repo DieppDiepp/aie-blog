@@ -40,7 +40,7 @@ test("walk preferences recover from damaged data and denied storage", (t) => {
   assert.equal(walkOptions({ sensitivity: -40 }).sensitivity, 40);
   const value = {
     ...defaults,
-    avatar: "female",
+
     sensitivity: 140,
     inverted: true,
     labels: false,
@@ -49,6 +49,14 @@ test("walk preferences recover from damaged data and denied storage", (t) => {
     quality: "light",
     framing: "left",
   };
+  for (const avatar of ["male", "female"]) {
+    json = JSON.stringify({ ...value, avatar });
+    assert.deepEqual(
+      loadOptions(),
+      value,
+      "discard the obsolete selection only",
+    );
+  }
   assert.ok(saveOptions(value));
   assert.deepEqual(loadOptions(), value);
   Object.defineProperty(globalThis, "localStorage", {

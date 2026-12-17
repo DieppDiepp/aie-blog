@@ -4,6 +4,7 @@ import * as T from "three";
 // light vector are both in view space. Keep the sun fixed as the lens turns.
 export function coatMaterial() {
   const bend = new T.Vector4();
+  const stride = new T.Vector3();
   const key = new T.Color(),
     shade = new T.Color(),
     rim = new T.Color();
@@ -11,12 +12,14 @@ export function coatMaterial() {
     vertexColors: true,
     uniforms: {
       bend: { value: bend },
+      stride: { value: stride },
       keyTone: { value: key },
       shadowTone: { value: shade },
       edgeTone: { value: rim },
     },
     vertexShader: `
      uniform vec4 bend;
+     uniform vec3 stride;
      attribute vec4 tailoring;
      varying vec3 pigment, n, eye, sun, strand, local;
      void main(){
@@ -35,7 +38,19 @@ export function coatMaterial() {
          normalLocal.yz=mat2(c.x,angle.x,-angle.x,c.x)*normalLocal.yz;
          normalLocal.xy=mat2(c.y,angle.y,-angle.y,c.y)*normalLocal.xy;
        }
-       if(tailoring.z==3.||tailoring.z==0.)strand.y=-1.;
+       if(tailoring.z==4.){
+         // The two knees lift opposite parts of the hem. The waistband stays
+         // sewn to the torso and nothing is streamed back to the CPU.
+         float weight=strand.y*strand.y;
+         float side=smoothstep(-.45,.45,strand.x);
+         float knee=mix(stride.x,stride.y,side);
+         float lift=max(0.,knee*strand.z);
+         p.y+=weight*(.29*lift+.126*stride.z+.055*abs(bend.w));
+         p.z+=weight*(.29*lift*strand.z-.11*stride.z);
+         p.x+=weight*(.077*stride.z*strand.x+.135*bend.w);
+         normalLocal.z+=weight*lift*strand.z*.3;
+       }
+       if(tailoring.z>=3.||tailoring.z==0.)strand.y=-1.;
        vec4 v=modelViewMatrix*vec4(p,1.);
        n=normalMatrix*normalLocal;
        local=position;
@@ -109,5 +124,5 @@ export function coatMaterial() {
   }
   Object.assign(fabric.defaultAttributeValues, { tailoring: [0, 0, 0, 0] });
   illuminate(0, 0);
-  return { fabric, illuminate, bend };
+  return { fabric, illuminate, bend, stride };
 }

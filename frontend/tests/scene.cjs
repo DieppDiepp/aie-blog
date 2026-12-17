@@ -343,7 +343,7 @@ test("the whole outer canopy leaves room for the overhead camera", (t) => {
     "leaf overhang " + nearest,
   );
 });
-test("both player profiles use the same skeleton, with a single extra joint for tied hair", () => {
+test("the single player rig keeps layered silk and hair in one batch each", () => {
   const { explorer } = require("./.compiled/visitorModel.js");
   const count = (rig) => {
     let draws = 0,
@@ -357,36 +357,46 @@ test("both player profiles use the same skeleton, with a single extra joint for 
     });
     return { draws, triangles };
   };
-  const a = explorer(new T.Group(), "male"),
-    b = explorer(new T.Group(), "female");
-  assert.equal(a.pony, null);
-  assert.equal(b.pony.parent, b.head);
-  assert.equal(count(a).draws + 1, count(b).draws);
-  assert.ok(count(b).triangles - count(a).triangles < 1000);
-  assert.deepEqual(
-    a.limbs.map((l) => l.boot.position.toArray()),
-    b.limbs.map((l) => l.boot.position.toArray()),
+  const rig = explorer(new T.Group());
+  const { draws, triangles } = count(rig);
+  assert.equal(rig.pony.parent, rig.head);
+  assert.equal(rig.pony.children.length, 1);
+  assert.equal(rig.skirt.children.length, 1);
+  assert.ok(
+    draws <= 19 && triangles < 19000,
+    JSON.stringify({ draws, triangles }),
   );
+  // A highlight above 1 would wrap red to zero in the packed buffer.
+  for (const group of [rig.head, rig.pony])
+    group.traverse((o) => {
+      const attr = o.geometry?.attributes;
+      if (!attr?.tailoring) return;
+      for (let i = 0; i < attr.color.count; i++) {
+        if (![1, 2].includes(attr.tailoring.getZ(i))) continue;
+        assert.ok(
+          attr.color.getX(i) > attr.color.getY(i) &&
+            attr.color.getY(i) > attr.color.getZ(i),
+        );
+      }
+    });
 });
 test("cloth keeps packed normals and only the continuous face samples UVs", () => {
   const { explorer } = require("./.compiled/visitorModel.js");
-  for (const profile of ["female", "male"]) {
-    const { face, body, fabric } = explorer(new T.Group(), profile);
-    const { uv, position } = face.geometry.attributes;
-    assert.equal(uv.count, position.count);
-    assert.ok(uv.array.every((v) => v >= 0 && v <= 1));
-    let batches = 0;
-    body.traverse((node) => {
-      if (node.material !== fabric) return;
-      batches++;
-      const { normal, uv, position } = node.geometry.attributes;
-      assert.equal(uv, undefined);
-      assert.equal(normal.count, position.count);
-      assert.ok(normal.normalized && normal.array instanceof Int16Array);
-      assert.ok(position.array.every(Number.isFinite));
-    });
-    assert.ok(batches > 10);
-  }
+  const { face, body, fabric } = explorer(new T.Group());
+  const { uv, position } = face.geometry.attributes;
+  assert.equal(uv.count, position.count);
+  assert.ok(uv.array.every((v) => v >= 0 && v <= 1));
+  let batches = 0;
+  body.traverse((node) => {
+    if (node.material !== fabric) return;
+    batches++;
+    const { normal, uv, position } = node.geometry.attributes;
+    assert.equal(uv, undefined);
+    assert.equal(normal.count, position.count);
+    assert.ok(normal.normalized && normal.array instanceof Int16Array);
+    assert.ok(position.array.every(Number.isFinite));
+  });
+  assert.ok(batches > 10);
 });
 test("rig colours stay linear with 16-bit normalized components", () => {
   const { explorer } = require("./.compiled/visitorModel.js");

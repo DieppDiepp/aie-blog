@@ -133,15 +133,15 @@ Trang /studio dùng ảnh 05 của trạm, tải bản nhỏ từ 850 px trở x
 - Khi hai tab sửa cùng bài, API kiểm tra updated và trả 409 cho bản cũ. Giữ thành bản sao tách nội dung đang sửa thành bài mới chưa lưu. Làm mới cập nhật danh sách, không thay nội dung trên bàn viết. Trên màn hình nhỏ, Bài của tôi mở danh sách, Esc đóng.
 - Chạy cả test trình duyệt và pytest backend nếu sửa luồng ghi hoặc duyệt. API và giao diện cần cập nhật cùng nhau để gửi đúng phiên bản bài.
 
-## Chọn nhân vật và ánh sáng ngoài trời
+## Nhân vật và ánh sáng ngoài trời
 
-- Trên toàn cảnh, chọn Nam hoặc Nữ trước khi bấm **Khám phá 3D**. Vào thẳng /#walk dùng lựa chọn đã lưu hoặc Nam ở lần đầu. Nhấn O trong quảng trường để xem thử nhân vật khác, **Áp dụng** để lưu hoặc Esc để quay lại. Nếu trình duyệt chặn lưu, lựa chọn chỉ có hiệu lực trong lần mở trang này.
+- **Khám phá 3D** và `/#walk` đều đưa bạn vào vai nữ kiếm sĩ tóc vàng. Tùy chọn nhân vật cũ không còn ảnh hưởng đến mô hình, các thiết lập di chuyển và đồ họa vẫn giữ nguyên.
 - **Xem 3D** (hình khối trên điện thoại) mở phòng thử ở toàn cảnh hoặc trong bảng O. Kéo ngang hoặc nhấn ← và → để xoay. Thử đứng, chạy, nhảy hoặc lướt, đổi biểu cảm và chuyển giữa cận cảnh với toàn thân. Khi bật giảm chuyển động, từng tư thế dừng ở một khung hình mẫu cho đến khi nhấn phát.
-- **Chọn Nam** hoặc **Chọn Nữ** ở toàn cảnh lưu lựa chọn ngay. Nếu mở từ O thì lựa chọn vẫn là bản xem thử cho đến khi bấm **Áp dụng**. Esc trong phòng thử bỏ thay đổi tại đó và quay về màn hình trước.
+- Esc trong phòng xem nhân vật đưa bạn về màn hình trước.
 - `model-stand.ts` dùng riêng một Walker và cùng mô hình, nhịp bước, mô phỏng tóc và vạt áo với quảng trường. Màn hình chính chỉ khởi tạo WebGL khi mở xem thử. Từ O, `World` tạm dừng bước đi và dùng lại renderer đang mở. Không vẽ lại khung hình đứng yên nếu góc nhìn và kích thước không đổi.
 - Trong máy ảnh P ở quảng trường, nhấn V để chuyển sang **Chân dung**, E đổi biểu cảm, T đổi ánh sáng và F chụp. Chế độ này quay bản sao tư thế, dùng chung hình học và vật liệu. Thoát máy ảnh sẽ khôi phục biểu cảm và vị trí ban đầu.
 - `drape.ts` tính độ trễ của lọn tóc, phần đuôi tóc và vạt áo từ góc rẽ, độ cao và nhịp chạy sau va chạm. Chỉ truyền bốn giá trị uốn cho shader mỗi khung hình. Dịch chuyển hoặc bật giảm chuyển động xóa quán tính này.
-- Hai nhân vật dùng chung va chạm, nhịp bước và tốc độ. Khi đổi, chỉ thay nhóm nhân vật, robot và bóng tương ứng. Shift không thay đổi vận tốc. Giữ chuột phải hoặc nút Lướt trên cảm ứng để tăng tốc.
+- Shift không thay đổi vận tốc. Giữ chuột phải hoặc nút Lướt trên cảm ứng để tăng tốc.
 - plazaProbe tạo ảnh ánh sáng HDR 256 × 128 cho bầu trời và mặt sàn ngay trên thiết bị. Trạm chỉ lọc ảnh một lần khi vào cảnh. Khi đổi giờ, thay cường độ phản xạ. Không cần tải ảnh HDR hay dựng lại các mặt của khối phản xạ.
 
 ## Điều khiển trong phòng

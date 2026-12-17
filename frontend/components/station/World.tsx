@@ -298,7 +298,7 @@ export default function World({
       notice = 0;
     function showLabels() {
       el.parentElement!.dataset.framing = prefs.framing;
-      el.parentElement!.dataset.avatar = prefs.avatar;
+      el.parentElement!.dataset.avatar = "female";
       el.parentElement!.dataset.tap = prefs.tap ? "on" : "off";
       el.parentElement!.dataset.labels = prefs.labels ? "on" : "off";
     }
@@ -1935,11 +1935,6 @@ export default function World({
           value.labels !== prefs.labels ||
           value.tap !== prefs.tap ||
           value.framing !== prefs.framing;
-        if (value.avatar !== prefs.avatar) {
-          city?.changeAvatar(value.avatar);
-          el.parentElement!.dataset.avatar = value.avatar;
-          wake();
-        }
         Object.assign(prefs, value);
         if (flags) showLabels();
         if (change) {

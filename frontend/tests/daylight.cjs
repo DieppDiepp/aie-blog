@@ -163,67 +163,65 @@ test("photo orbit keeps the original lens and gameplay camera intact", () => {
 });
 test("portrait starts facing the lens even for a half-turn, sharing art without turning the walker", () => {
   const { explorer } = require("./.compiled/visitorModel.js");
-  for (const profile of ["female", "male"]) {
-    const rig = explorer(new T.Group(), profile);
-    rig.body.position.set(0, -0.069, 12);
-    rig.torso.position.y = 1;
-    const camera = new T.PerspectiveCamera(53, 1.5, 0.1, 200);
-    camera.position.set(0, 2, 19);
-    for (const yaw of [Math.PI, -Math.PI, 2, 0]) {
-      rig.body.rotation.y = yaw;
-      const before = rig.body.quaternion.clone();
-      const photo = new Viewfinder(
-        camera,
-        new T.Vector3(0, 1.66, 12),
-        7,
-        0.1,
-        rig,
+  const rig = explorer(new T.Group());
+  rig.body.position.set(0, -0.069, 12);
+  rig.torso.position.y = 1;
+  const camera = new T.PerspectiveCamera(53, 1.5, 0.1, 200);
+  camera.position.set(0, 2, 19);
+  for (const yaw of [Math.PI, -Math.PI, 2, 0]) {
+    rig.body.rotation.y = yaw;
+    const before = rig.body.quaternion.clone();
+    const photo = new Viewfinder(
+      camera,
+      new T.Vector3(0, 1.66, 12),
+      7,
+      0.1,
+      rig,
+    );
+    photo.subject = false;
+    photo.zoom(1.5);
+    photo.rotate(42, 19);
+    const start = photo.place(1.5).position.clone();
+    photo.togglePortrait();
+    const { sitter } = photo.portrait;
+    assert.notEqual(sitter, rig.body);
+    const mesh = sitter.getObjectByProperty("geometry", rig.face.geometry);
+    assert.equal(mesh.material, rig.face.material);
+    assert.notEqual(mesh, rig.face);
+    for (const aspect of [1.5, 390 / 844]) {
+      const lens = photo.place(aspect);
+      const toCamera = lens.position
+        .clone()
+        .sub(sitter.position)
+        .setY(0)
+        .normalize();
+      const facing = sitter.getWorldDirection(new T.Vector3());
+      assert.ok(
+        facing.dot(toCamera) > 0.95,
+        "starting portrait must face viewer",
       );
-      photo.subject = false;
-      photo.zoom(1.5);
-      photo.rotate(42, 19);
-      const start = photo.place(1.5).position.clone();
-      photo.togglePortrait();
-      const { sitter } = photo.portrait;
-      assert.notEqual(sitter, rig.body);
-      const mesh = sitter.getObjectByProperty("geometry", rig.face.geometry);
-      assert.equal(mesh.material, rig.face.material);
-      assert.notEqual(mesh, rig.face);
-      for (const aspect of [1.5, 390 / 844]) {
-        const lens = photo.place(aspect);
-        const toCamera = lens.position
-          .clone()
-          .sub(sitter.position)
-          .setY(0)
-          .normalize();
-        const facing = sitter.getWorldDirection(new T.Vector3());
+      for (const y of [0.024, 0.38]) {
+        const point = mesh
+          .localToWorld(new T.Vector3(0, y, 0.09))
+          .project(lens);
         assert.ok(
-          facing.dot(toCamera) > 0.95,
-          "starting portrait must face viewer",
+          Math.abs(point.x) < 0.4 && Math.abs(point.y) < 0.94,
+          "chin and hair fit",
         );
-        for (const y of [0.024, 0.38]) {
-          const point = mesh
-            .localToWorld(new T.Vector3(0, y, 0.09))
-            .project(lens);
-          assert.ok(
-            Math.abs(point.x) < 0.4 && Math.abs(point.y) < 0.94,
-            "chin and hair fit",
-          );
-        }
       }
-      photo.rotate(177, 8);
-      photo.zoom(999);
-      photo.place(1.5);
-      assert.equal(photo.magnification, 1.75);
-      assert.ok(sitter.getWorldDirection(new T.Vector3()).x > 0.95);
-      assert.ok(rig.body.quaternion.equals(before));
-      photo.reset();
-      assert.equal(photo.magnification, 1);
-      photo.togglePortrait();
-      assert.equal(photo.subject, false);
-      assert.equal(photo.magnification, 1.5);
-      assert.deepEqual(photo.place(1.5).position, start);
     }
+    photo.rotate(177, 8);
+    photo.zoom(999);
+    photo.place(1.5);
+    assert.equal(photo.magnification, 1.75);
+    assert.ok(sitter.getWorldDirection(new T.Vector3()).x > 0.95);
+    assert.ok(rig.body.quaternion.equals(before));
+    photo.reset();
+    assert.equal(photo.magnification, 1);
+    photo.togglePortrait();
+    assert.equal(photo.subject, false);
+    assert.equal(photo.magnification, 1.5);
+    assert.deepEqual(photo.place(1.5).position, start);
   }
 });
 

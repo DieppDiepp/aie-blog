@@ -74,11 +74,11 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
   const browser = await launchStationBrowser();
   t.after(() => browser.close());
   await t.test(
-    "Choose a character, preview another, cancel and persist without moving",
+    "Keep the heroine and her portrait with legacy character preferences",
     async (t) => require("./avatar-check.cjs")(t, browser, base),
   );
   await t.test(
-    "preview the playable rig, inspect poses and keep staged changes isolated",
+    "Inspect expressions and poses without changing walk settings",
     async (t) => require("./fitting-check.cjs")(t, browser, base),
   );
   await t.test(

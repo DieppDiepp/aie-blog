@@ -144,7 +144,7 @@ test("hair reacts after the tie, then settles without driving the walker or the 
     pose.forEach((value, i) => assert.ok(Math.abs(value - poses[0][i]) < 0.01));
 });
 test("drapery resets on arrival and reduced motion, never changes controls, and stays bounded during sudden turns", () => {
-  const rig = explorer(new T.Scene(), "female");
+  const rig = explorer(new T.Scene());
   const animate = animateVisitor(rig);
   const walker = steady(animate, RUN, false);
   walker.jump();
@@ -172,30 +172,28 @@ test("drapery resets on arrival and reduced motion, never changes controls, and 
   assert.equal(rig.bend.length(), 0);
   assert.equal(rig.pony.rotation.x, 0);
 });
-test("both explorers stay within the physical dimensions of the rig in every local mesh", () => {
-  for (const avatar of ["female", "male"]) {
-    const rig = explorer(new T.Group(), avatar);
-    rig.body.traverse((o) => {
-      if (!o.isMesh) return;
-      // Catch shifted cross-section fields (e.g. a tint used as a dip).
-      const p = o.geometry.getAttribute("position");
-      for (let i = 0; i < p.count; i++) {
-        assert.ok(
-          Math.hypot(p.getX(i), p.getY(i), p.getZ(i)) < 0.88,
-          avatar + " vertex " + i,
-        );
-      }
-    });
-    assert.ok(
-      rig.limbs.every(({ arm }) => {
-        const box = new T.Box3().setFromObject(arm);
-        return box.min.y > -0.4 && box.max.y < 0.64;
-      }),
-    );
-  }
+test("the dancer stays within the physical dimensions of the rig in every local mesh", () => {
+  const rig = explorer(new T.Group());
+  rig.body.traverse((o) => {
+    if (!o.isMesh) return;
+    // Catch shifted cross-section fields (e.g. a tint used as a dip).
+    const p = o.geometry.getAttribute("position");
+    for (let i = 0; i < p.count; i++) {
+      assert.ok(
+        Math.hypot(p.getX(i), p.getY(i), p.getZ(i)) < 0.88,
+        "vertex " + i,
+      );
+    }
+  });
+  assert.ok(
+    rig.limbs.every(({ arm }) => {
+      const box = new T.Box3().setFromObject(arm);
+      return box.min.y > -0.4 && box.max.y < 0.64;
+    }),
+  );
 });
 test("strand and hem weights survive rigid batching, leaving the face and plain joints untouched", () => {
-  const rig = explorer(new T.Scene(), "female");
+  const rig = explorer(new T.Scene());
   const flags = new Set();
   rig.body.traverse((o) => {
     if (!o.isMesh) return;
@@ -205,7 +203,7 @@ test("strand and hem weights survive rigid batching, leaving the face and plain 
     assert.equal(a.count, o.geometry.getAttribute("position").count);
     for (let i = 0; i < a.count; i++) flags.add(a.getZ(i));
   });
-  assert.deepEqual([...flags].sort(), [0, 1, 2, 3]);
+  assert.deepEqual([...flags].sort(), [0, 1, 2, 3, 4]);
   assert.equal(rig.face.geometry.getAttribute("tailoring"), undefined);
   assert.equal(rig.fabric.uniforms.bend.value, rig.bend);
 });
@@ -213,7 +211,6 @@ test("paused motion studies frame the actual rig at phone, landscape and desktop
   const { ModelStand } = require("./.compiled/model-stand.js");
   const camera = new T.PerspectiveCamera(25, 1, 0.05, 30);
   const mode = {
-    avatar: "male",
     near: false,
     action: "idle",
     paused: true,
@@ -221,54 +218,51 @@ test("paused motion studies frame the actual rig at phone, landscape and desktop
   };
   const stand = new ModelStand(mode);
   const point = new T.Vector3();
-  for (const avatar of ["male", "female"]) {
-    for (const action of ["idle", "dash", "run", "jump"]) {
-      stand.apply({ ...mode, avatar, action });
-      for (const [width, height, area] of [
-        [1360, 820, { x: 435, y: 65, width: 667, height: 607 }],
-        [390, 844, { x: 20, y: 84, width: 350, height: 570 }],
-        [568, 320, { x: 170, y: 6, width: 301, height: 243 }],
-      ]) {
-        for (let i = 0; i < 4; i++) {
-          stand.turn(Math.PI / 2);
-          assert.equal(stand.place(camera, area, width, height, 0.1), false);
-          stand.root.updateMatrixWorld(true);
-          let left = width,
-            right = 0,
-            top = height,
-            bottom = 0;
-          stand.root.traverseVisible((node) => {
-            if (!node.isMesh) return;
-            const pos = node.geometry.attributes.position;
-            for (let j = 0; j < pos.count; j++) {
-              point
-                .fromBufferAttribute(pos, j)
-                .applyMatrix4(node.matrixWorld)
-                .project(camera);
-              const x = ((point.x + 1) * width) / 2,
-                y = ((1 - point.y) * height) / 2;
-              left = Math.min(left, x);
-              right = Math.max(right, x);
-              top = Math.min(top, y);
-              bottom = Math.max(bottom, y);
-            }
-          });
-          assert.ok(
-            left > 0 && right < width && top > 0 && bottom < height,
-            JSON.stringify({ avatar, action, width, left, right, top, bottom }),
-          );
-        }
+  for (const action of ["idle", "dash", "run", "jump"]) {
+    stand.apply({ ...mode, action });
+    for (const [width, height, area] of [
+      [1360, 820, { x: 435, y: 65, width: 667, height: 607 }],
+      [390, 844, { x: 20, y: 84, width: 350, height: 570 }],
+      [568, 320, { x: 170, y: 6, width: 301, height: 243 }],
+    ]) {
+      for (let i = 0; i < 4; i++) {
+        stand.turn(Math.PI / 2);
+        assert.equal(stand.place(camera, area, width, height, 0.1), false);
+        stand.root.updateMatrixWorld(true);
+        let left = width,
+          right = 0,
+          top = height,
+          bottom = 0;
+        stand.root.traverseVisible((node) => {
+          if (!node.isMesh) return;
+          const pos = node.geometry.attributes.position;
+          for (let j = 0; j < pos.count; j++) {
+            point
+              .fromBufferAttribute(pos, j)
+              .applyMatrix4(node.matrixWorld)
+              .project(camera);
+            const x = ((point.x + 1) * width) / 2,
+              y = ((1 - point.y) * height) / 2;
+            left = Math.min(left, x);
+            right = Math.max(right, x);
+            top = Math.min(top, y);
+            bottom = Math.max(bottom, y);
+          }
+        });
+        assert.ok(
+          left > 0 && right < width && top > 0 && bottom < height,
+          JSON.stringify({ action, width, left, right, top, bottom }),
+        );
       }
     }
   }
   stand.dispose();
 });
-test("changing profile releases the old preview meshes, pausing freezes the rig", () => {
+test("changing motion reuses the rig, pausing freezes it and closing releases all meshes", () => {
   const { ModelStand } = require("./.compiled/model-stand.js");
   const camera = new T.PerspectiveCamera();
   const area = { x: 0, y: 0, width: 450, height: 660 };
   const mode = {
-    avatar: "female",
     near: true,
     action: "run",
     paused: false,
@@ -297,10 +291,11 @@ test("changing profile releases the old preview meshes, pausing freezes the rig"
     }
   });
   assert.ok(old > 0);
-  stand.apply({ ...mode, avatar: "male" });
-  assert.equal(old, 0);
+  stand.apply({ ...mode, action: "jump" });
+  assert.ok(old > 0);
   assert.notDeepEqual(paint(true), moving);
   stand.dispose();
+  assert.equal(old, 0);
 });
 test("the drone clears every facade continuously through a full orbit without moving the traveller", () => {
   for (const zone of zones)
@@ -330,42 +325,38 @@ test("the drone clears every facade continuously through a full orbit without mo
       }
 });
 
-test("both explorers draw from their backs, grip five distinct cuts and resheathe", () => {
+test("the dancer draws from her back, grips five distinct cuts and resheathes", () => {
   const { tip } = require("./.compiled/sword.js");
-  for (const avatar of ["male", "female"]) {
-    const rig = explorer(new T.Scene(), avatar),
-      animate = animateVisitor(rig);
-    const w = new Walker({ ...spawn }),
-      s = w.sword;
-    animate(w, 0, 0, false);
-    const home = rig.blade.position.clone();
-    assert.ok(home.z < -0.18 && home.y > 1.2);
-    const path = new Map();
-    for (let i = 0; i < 5; i++) s.press();
-    for (let i = 1; i <= 480; i++) {
-      w.step(1 / 120);
-      animate(w, i / 120, 1 / 120, false);
-      if (s.drawn > 0.4) {
-        const hand = rig.limbs[0].forearm.localToWorld(
-          new T.Vector3(0, -0.375, 0.003),
-        );
-        assert.ok(
-          hand.distanceTo(rig.blade.getWorldPosition(new T.Vector3())) < 1e-5,
-        );
-        const end = rig.blade.localToWorld(new T.Vector3(0, 0, tip));
-        assert.ok(end.y > -0.078, [avatar, i, s.move, end.y]);
-        if (s.move && s.phase > 0.47 && !path.has(s.move))
-          path.set(s.move, end);
-      }
+  const rig = explorer(new T.Scene()),
+    animate = animateVisitor(rig);
+  const w = new Walker({ ...spawn }),
+    s = w.sword;
+  animate(w, 0, 0, false);
+  const home = rig.blade.position.clone();
+  assert.ok(home.z < -0.18 && home.y > 1.2);
+  const path = new Map();
+  for (let i = 0; i < 5; i++) s.press();
+  for (let i = 1; i <= 480; i++) {
+    w.step(1 / 120);
+    animate(w, i / 120, 1 / 120, false);
+    if (s.drawn > 0.4) {
+      const hand = rig.limbs[0].forearm.localToWorld(
+        new T.Vector3(0, -0.375, 0.003),
+      );
+      assert.ok(
+        hand.distanceTo(rig.blade.getWorldPosition(new T.Vector3())) < 1e-5,
+      );
+      const end = rig.blade.localToWorld(new T.Vector3(0, 0, tip));
+      assert.ok(end.y > -0.078, [i, s.move, end.y]);
+      if (s.move && s.phase > 0.47 && !path.has(s.move)) path.set(s.move, end);
     }
-    assert.equal(path.size, 5);
-    for (const [a, x] of path)
-      for (const [b, y] of path)
-        if (a !== b)
-          assert.ok(x.distanceTo(y) > 0.07, [avatar, a, b, x.distanceTo(y)]);
-    assert.equal(s.carry, "back");
-    assert.ok(home.distanceTo(rig.blade.position) < 0.05);
   }
+  assert.equal(path.size, 5);
+  for (const [a, x] of path)
+    for (const [b, y] of path)
+      if (a !== b) assert.ok(x.distanceTo(y) > 0.07, [a, b, x.distanceTo(y)]);
+  assert.equal(s.carry, "back");
+  assert.ok(home.distanceTo(rig.blade.position) < 0.05);
 });
 
 test("the sword casts from its own hilt and the light trail clears during sprint, jump and dash transitions", () => {
@@ -374,7 +365,7 @@ test("the sword casts from its own hilt and the light trail clears during sprint
   const { tip } = require("./.compiled/sword.js");
   const sun = new T.Vector3(0.46, 1, 0.3);
   const scene = new T.Scene(),
-    rig = explorer(scene, "female");
+    rig = explorer(scene);
   const animate = animateVisitor(rig),
     w = new Walker({ ...spawn });
   const shadow = visitorShadow(scene, rig, sun),

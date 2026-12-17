@@ -1,6 +1,4 @@
 import { useLayoutEffect, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import type { Avatar } from "./walk-options";
 import type { Action, StageHost, StageView } from "./model-stand";
 import type { mountStand } from "./fitting-stage";
 import "./fitting.css";
@@ -8,7 +6,6 @@ import "./fitting.css";
 const modes = { idle: "Đứng", run: "Chạy", jump: "Nhảy", dash: "Lướt" };
 const faces = { calm: "Tự nhiên", wink: "Nháy mắt", smile: "Cười tươi" };
 const icons = {
-  inspect: "M3 7l9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10",
   play: "M7 4l12 8-12 8Z",
   pause: "M8 5v14m8-14v14",
   view: "M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5M9 12a3 3 0 1 1 6 0a3 3 0 1 1-6 0",
@@ -17,7 +14,6 @@ const icons = {
   close: "M5 5l14 14M5 19 19 5",
   left: "M15 5l-7 7 7 7",
   right: "M9 5l7 7-7 7",
-  check: "M4 12l5 5L20 6",
 };
 function Icon({ id }: { id: keyof typeof icons }) {
   return (
@@ -37,52 +33,19 @@ function Icon({ id }: { id: keyof typeof icons }) {
   );
 }
 
-type Props = {
-  avatar: Avatar;
-  choose: (id: Avatar) => void;
-  host?: StageHost;
-  portrait: (id: Avatar) => React.ReactNode;
-};
-export function FittingButton({
-  disabled,
-  ...props
-}: Props & { disabled: boolean }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button
-        type="button"
-        aria-label="Xem nhân vật 3D"
-        className="ft-open"
-        aria-haspopup="dialog"
-        disabled={disabled}
-        onClick={() => setOpen(true)}
-      >
-        <Icon id="inspect" />
-        <span>Xem 3D</span>
-      </button>
-      {open &&
-        createPortal(
-          <FittingRoom {...props} close={() => setOpen(false)} />,
-          document.body,
-        )}
-    </>
-  );
-}
-function FittingRoom({
-  avatar,
-  choose,
-  portrait,
+export function FittingRoom({
   host,
   close,
-}: Props & { close: () => void }) {
+}: {
+  host?: StageHost;
+  close: () => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<ReturnType<typeof mountStand> | null>(null);
   const drag = useRef<{ id: number; x: number } | null>(null);
   const [view, set] = useState<StageView>(() => ({
-    avatar,
     action: "idle",
     near: false,
     paused: matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -201,31 +164,14 @@ function FittingRoom({
       </header>
       <aside>
         <h2 id="ft-title">
-          Chọn <em>nhân vật</em>
+          Vũ điệu <em>lưỡi kiếm</em>
         </h2>
-        <div role="group" aria-label="Nhân vật xem trước" className="ft-people">
-          {(["male", "female"] as const).map((id, i) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={id === view.avatar}
-              onClick={() => update({ avatar: id })}
-            >
-              {portrait(id)}
-              <span>
-                <small aria-hidden="true">0{i + 1}</small>
-                {id === "male" ? "Nam" : "Nữ"}
-              </span>
-              <b aria-hidden="true" />
-            </button>
-          ))}
-        </div>
       </aside>
       {busy && (
         <div className="ft-status" role="status">
           {status === "loading"
             ? "Đang dựng nhân vật…"
-            : "Không mở được mô hình 3D. Bạn vẫn có thể chọn nhân vật."}
+            : "Không mở được mô hình 3D."}
         </div>
       )}
       <div className="ft-look" inert={busy}>
@@ -298,17 +244,6 @@ function FittingRoom({
           <Icon id={view.paused || view.action === "idle" ? "play" : "pause"} />
         </button>
       </div>
-      <button
-        type="button"
-        className="ft-confirm"
-        onClick={() => {
-          choose(view.avatar);
-          close();
-        }}
-      >
-        <Icon id="check" />
-        Chọn {view.avatar === "male" ? "Nam" : "Nữ"}
-      </button>
     </dialog>
   );
 }

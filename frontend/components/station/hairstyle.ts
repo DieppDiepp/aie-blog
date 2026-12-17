@@ -1,5 +1,4 @@
 import * as T from "three";
-import type { Avatar } from "./walk-options";
 
 type Point = [number, number, number];
 const section = [
@@ -11,16 +10,15 @@ const section = [
   [0, -0.89],
 ];
 const wisp = [section[0], section[2], section[4], section[5]];
-const stops = [0, 0.2, 0.405, 0.51, 0.555, 0.69, 0.86, 1];
-const taper = [0.16, 0.78, 1, 0.98, 0.94, 0.71, 0.38, 0.012];
+const stops = [0, 0.17, 0.34, 0.5, 0.555, 0.695, 0.82, 0.922, 1];
+const taper = [0.16, 0.74, 1, 0.96, 0.94, 0.705, 0.444, 0.183, 0.008];
 
 // A closed, tapered cross section swept down each lock. Curves use local
 // millimetres. The highlight band follows the bend rather than the camera.
-export function hairstyle(avatar: Avatar, tail = false) {
-  const tied = avatar === "female";
-  const ink = new T.Color(tied ? 0xa1653f : 0x121328),
-    base = new T.Color(tied ? 0xffda8c : 0x2b2949),
-    glint = new T.Color(tied ? 0xfff5cd : 0x777ba6);
+export function hairstyle(tail = false) {
+  const ink = new T.Color(0xb98256),
+    base = new T.Color(0xffe3a7),
+    glint = new T.Color(0xfff5cd);
   const strands: number[] = [];
   const pos: number[] = [],
     indices: number[] = [],
@@ -73,13 +71,18 @@ export function hairstyle(avatar: Avatar, tail = false) {
           .copy(ink)
           .lerp(
             base,
-            (tied ? (k === sides - 1 ? 0.46 : 0.115) : 0.3) +
-              (tied ? 0.83 : 0.65) * Math.max(0, y) +
+            (k === sides - 1 ? 0.5 : 0.19) +
+              0.735 * Math.max(0, y) +
               0.05 * offset,
           )
           .lerp(glint, highlight);
         if (y === 1) paint.lerp(glint, j === 3 ? 0.39 : 0.065);
-        colors.push(65535 * paint.r, 65535 * paint.g, 65535 * paint.b);
+        if (tail) paint.lerp(glint, 0.36 * t * t);
+        colors.push(
+          Math.round(65535 * paint.r),
+          Math.round(65535 * paint.g),
+          Math.round(65535 * paint.b),
+        );
         if (!j) continue;
         const i = first + k,
           n = first + ((k + 1) % sides);
@@ -89,26 +92,89 @@ export function hairstyle(avatar: Avatar, tail = false) {
   }
   const forward: Point = [0, 0.4, 1];
   if (tail) {
-    for (let i = -2; i <= 2; i++) {
-      const offset = Math.abs(i);
+    for (let i = -3; i <= 3; i++) {
+      const edge = Math.abs(i);
       lock(
-        [0, 0, -10],
-        [i * 24, 129 + 22 * Math.sin(i * 4), -182],
-        [i * 44, -336, -126 + 55 * Math.sin(i * 2)],
-        [i * 55 - 48, -526 + offset * 55, -240 + i * 37],
-        56 - offset * 5,
-        [0, 0.6, -1],
+        [i * 6, 0, -8],
+        [i * 52, 70 - edge * 21, -177 + edge * 31],
+        [i * 28 - 152, -386, -154 - edge * 11],
+        [
+          i * 62 + 63,
+          -697 + edge * 64 + 23 * Math.sin(i * 4),
+          -202 + 26 * Math.cos(i * 3),
+        ],
+        60 - edge * 6,
+        [0.21 * i, 0.26, -1],
       );
     }
-    lock(
-      [0, 0, -8],
-      [160, 48, -126],
-      [30, -280, -247],
-      [68, -378, -302],
-      22,
-      [0.4, 0, -1],
-    );
+    for (const s of [-1, 1]) {
+      lock(
+        [0, 10, 0],
+        [s * 166, -90, -167],
+        [s * 100 - 60, -388, -218],
+        [s * 222, -526, -173],
+        18,
+        [s * 0.42, 0.1, -1],
+      );
+      lock(
+        [0, -19, 0],
+        [s * 198, 24, -117],
+        [s * 209, -405, -80],
+        [s * 144 - 54, -450, -110],
+        26,
+        [s * 0.53, 0.24, -1],
+      );
+      lock(
+        [s * 24, -8, -17],
+        [s * 236, 55, -117],
+        [s * 232, -344, -171],
+        [s * 200, -380, -70],
+        8,
+        [s * 0.5, 0.4, -1],
+      );
+    }
   } else {
+    // Fine overlapping locks break the line between fringe and skin.
+    lock(
+      [-14, 336, -2],
+      [-12, 344, 149],
+      [62, 227, 161],
+      [28, 172, 146],
+      14,
+      forward,
+    );
+    lock(
+      [-32, 326, 25],
+      [47, 322, 158],
+      [-79, 215, 183],
+      [-45, 161, 141],
+      10,
+      forward,
+    );
+    lock(
+      [6, 329, 43],
+      [86, 331, 127],
+      [66, 222, 151],
+      [103, 194, 122],
+      9,
+      forward,
+    );
+    lock(
+      [-46, 326, 10],
+      [-104, 289, 172],
+      [-64, 234, 141],
+      [-124, 148, 108],
+      11,
+      forward,
+    );
+    lock(
+      [0, 334, 24],
+      [56, 348, 144],
+      [56, 245, 179],
+      [91, 180, 113],
+      5,
+      forward,
+    );
     // The hairline is asymmetric and the central fringe parts over the eyes.
     lock(
       [-8, 325, -19],
@@ -146,15 +212,15 @@ export function hairstyle(avatar: Avatar, tail = false) {
       [-14, 346, 0],
       [102, 382, 52],
       [132, 284, 103],
-      [162, tied ? 171 : 183, 54],
+      [162, 171, 54],
       37,
       [0.72, 0.6, 0.6],
     );
     lock(
       [-19, 344, 1],
-      [tied ? 18 : -78, 350, 101],
-      [tied ? -16 : 12, 263, 186],
-      [tied ? -63 : -18, tied ? 183 : 157, 155],
+      [18, 350, 101],
+      [-16, 263, 186],
+      [-63, 183, 155],
       37,
       forward,
     );
@@ -162,7 +228,7 @@ export function hairstyle(avatar: Avatar, tail = false) {
       [-11, 348, 27],
       [37, 323, 155],
       [-12, 233, 167],
-      [tied ? 6 : 23, tied ? 212 : 177, 157],
+      [6, 212, 157],
       16,
       forward,
     );
@@ -172,7 +238,7 @@ export function hairstyle(avatar: Avatar, tail = false) {
         [-8, 328, -18],
         [s * 160, 357, 60],
         [s * 126, 202, 82],
-        [s * (tied ? 145 : 108), tied ? -6 : 71, tied ? 81 : 101],
+        [s * 145, -6, 81],
         42,
         side,
       );
@@ -180,7 +246,7 @@ export function hairstyle(avatar: Avatar, tail = false) {
         [s * 76, 283, 60],
         [s * 165, 242, 99],
         [s * 68, 105, 94],
-        [s * (tied ? 128 : 121), tied ? 30 : 101, 87],
+        [s * 128, 30, 87],
         18,
         side,
       );
@@ -196,66 +262,55 @@ export function hairstyle(avatar: Avatar, tail = false) {
         [-28, 337, -38],
         [s * 98, 343, -159],
         [s * 159, 172, -122],
-        [s * 153, tied ? 81 : 99, -68],
+        [s * 153, 81, -68],
         47,
         [s, 0.37, -0.45],
       );
-      if (!tied)
-        lock(
-          [13, 325, -21],
-          [s * 118, 388, -57],
-          [s * 113, 232, -84],
-          [s * 185, 211, -91],
-          29,
-          [s, 0.44, -0.4],
-        );
     }
-    if (tied) {
-      // Separate tapered ribbons frame the jaw. Each end curls back towards
-      // the cheek, leaving the earrings visible between the two layers.
-      for (const s of [-1, 1]) {
-        lock(
-          [s * 96, 275, 94],
-          [s * 161, 181, 130],
-          [s * 76, -19, 146],
-          [s * 161, -51, 103],
-          19,
-          [s * 0.44, 0.21, 1],
-        );
-        lock(
-          [s * 100, 246, 91],
-          [s * 169, 121, 111],
-          [s * 116, 28, 111],
-          [s * 152, 4, 134],
-          6,
-          [s * 0.31, 0.07, 1],
-        );
-        lock(
-          [0, 327, 8],
-          [s * 179, 398, -73],
-          [s * 169, 121, 0],
-          [s * 115, 38, -80],
-          36,
-          [s, 0.13, -0.2],
-        );
-      }
+    // Separate tapered ribbons frame the jaw. Each end curls back towards
+    // the cheek, leaving the earrings visible between the two layers.
+    for (const s of [-1, 1]) {
       lock(
-        [-16, 340, -9],
-        [58, 330, 145],
-        [-75, 237, 201],
-        [-88, 144, 138],
-        8,
-        forward,
+        [s * 96, 275, 94],
+        [s * 161, 181, 130],
+        [s * 76, -19, 146],
+        [s * 161, -51, 103],
+        19,
+        [s * 0.44, 0.21, 1],
       );
       lock(
-        [-8, 336, -18],
-        [77, 380, 95],
-        [28, 225, 159],
-        [95, 176, 135],
-        15,
-        forward,
+        [s * 100, 246, 91],
+        [s * 169, 121, 111],
+        [s * 116, 28, 111],
+        [s * 152, 4, 134],
+        6,
+        [s * 0.31, 0.07, 1],
+      );
+      lock(
+        [0, 327, 8],
+        [s * 179, 398, -73],
+        [s * 169, 121, 0],
+        [s * 115, 38, -80],
+        36,
+        [s, 0.13, -0.2],
       );
     }
+    lock(
+      [-16, 340, -9],
+      [58, 330, 145],
+      [-75, 237, 201],
+      [-88, 144, 138],
+      8,
+      forward,
+    );
+    lock(
+      [-8, 336, -18],
+      [77, 380, 95],
+      [28, 225, 159],
+      [95, 176, 135],
+      15,
+      forward,
+    );
     // Overlapping whorls can be seen from the usual over-the-shoulder view.
     for (let i = -3; i <= 3; i++) {
       const edge = Math.abs(i);
@@ -273,13 +328,40 @@ export function hairstyle(avatar: Avatar, tail = false) {
     }
     lock(
       [14, 328, -37],
-      [-42, tied ? 398 : 409, -5],
-      [-125, tied ? 347 : 344, -40],
-      [tied ? -122 : -143, tied ? 313 : 361, -53],
-      tied ? 9 : 17,
+      [-42, 398, -5],
+      [-125, 347, -40],
+      [-122, 313, -53],
+      9,
       [0, 0.74, 1],
     );
   }
+  if (!tail)
+    for (const s of [-1, 1]) {
+      lock(
+        [108 * s, 235, 32],
+        [211 * s, 146, 39],
+        [105 * s, -35, 167],
+        [189 * s, -121, 83],
+        24,
+        [0.53 * s, 0.05, 1],
+      );
+      lock(
+        [113 * s, 206, 5],
+        [223 * s, 132, 0],
+        [112 * s, -55, 135],
+        [184 * s, -89, 92],
+        9,
+        [0.6 * s, 0.08, 1],
+      );
+      lock(
+        [0, 315, 12],
+        [172 * s, 339, -11],
+        [173 * s, 160, -112],
+        [58 * s, 158, -169],
+        21,
+        [0.78 * s, 0.46, -0.77],
+      );
+    }
   const geo = new T.BufferGeometry();
   geo.setAttribute("tailoring", new T.Int8BufferAttribute(strands, 4));
   geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));

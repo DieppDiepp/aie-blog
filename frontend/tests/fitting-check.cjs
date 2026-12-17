@@ -40,9 +40,7 @@ module.exports = async function fitting(t, browser, base) {
   const scene = p.locator('.ft-room[open][data-state="ready"]');
   const action = (name) => button(name, scene);
   const saved = () =>
-    p.evaluate(
-      () => JSON.parse(localStorage.getItem("aie.walk.options.v1"))?.avatar,
-    );
+    p.evaluate(() => localStorage.getItem("aie.walk.options.v1"));
   const settle = () =>
     p.evaluate(
       () =>
@@ -59,13 +57,16 @@ module.exports = async function fitting(t, browser, base) {
   };
   await p.goto(base, { waitUntil: "domcontentloaded" });
   await button("Xem nhân vật 3D").waitFor();
+  const initial = await saved();
   assert.equal(await p.evaluate(() => window.displays), 0);
   await button("Xem nhân vật 3D").click();
   await scene.waitFor();
   await p.waitForFunction(() => window.paints > 0);
   await shot("home");
-  await action("Nữ").tap();
-  await shot("full");
+  assert.equal(
+    await scene.getByRole("button", { name: /^(Chọn )?(Nam|Nữ)$/ }).count(),
+    0,
+  );
   await action("Cận cảnh").click();
   await shot("face");
   await action("Đổi biểu cảm · Tự nhiên").click();
@@ -74,7 +75,7 @@ module.exports = async function fitting(t, browser, base) {
   await p.keyboard.press("m");
   await p.keyboard.press("f");
   assert.equal(await p.locator(".st-world,.st-atlas").count(), 0);
-  assert.equal(await saved(), undefined);
+  assert.equal(await saved(), initial);
   await action("Toàn thân").click();
   await action("Chạy").tap();
   await shot("run");
@@ -126,17 +127,17 @@ module.exports = async function fitting(t, browser, base) {
     );
     assert.deepEqual(missed, [], width + "px " + missed);
   }
-  await action("Chọn Nữ").click();
+  await action("Đóng xem trước").click();
   await scene.waitFor({ state: "detached" });
-  assert.equal(await saved(), "female");
-  // A lost home context must leave the picker usable, including cancel.
+  assert.equal(await saved(), initial);
+  // A lost home context must still allow closing the preview.
   await button("Xem nhân vật 3D").click();
   await scene.waitFor();
   await scene.locator("canvas").dispatchEvent("webglcontextlost");
   await p.locator('.ft-room[data-state="failed"] [role="status"]').waitFor();
   await p.keyboard.press("Escape");
   await p.locator(".ft-room").waitFor({ state: "detached" });
-  assert.equal(await saved(), "female");
+  assert.equal(await saved(), initial);
   await p.locator(".ov-intro .st-main").click();
   const ready = () =>
     p.waitForFunction(
@@ -146,6 +147,7 @@ module.exports = async function fitting(t, browser, base) {
   const pose = () =>
     p.locator(".st-compass span").evaluate((el) => el.style.transform);
   const before = await pose();
+  const preferences = await saved();
   const displays = await p.evaluate(() => window.displays);
   await p.keyboard.press("o");
   const tune = p.locator(".st-tune[open]");
@@ -154,21 +156,22 @@ module.exports = async function fitting(t, browser, base) {
   await action("Cận cảnh").tap();
   await shot("shared");
   assert.equal(await p.locator(".ft-room canvas").count(), 0);
-  await action("Nam").click();
+  await action("Đổi biểu cảm · Tự nhiên").tap();
   await p.keyboard.press("Escape");
   await scene.waitFor({ state: "detached" });
   await tune.waitFor();
-  assert.equal(await button("Nữ", tune).getAttribute("aria-pressed"), "true");
   await button("Xem nhân vật 3D", tune).click();
-  await action("Nam").click();
-  await action("Chọn Nam").click();
-  await p.locator('.st-world[data-avatar="male"]').waitFor();
-  assert.equal(await saved(), "female");
+  await action("Cận cảnh").waitFor();
+  await action("Đổi biểu cảm · Tự nhiên").waitFor();
+  await action("Đóng xem trước").click();
+  await scene.waitFor({ state: "detached" });
+  await tune.waitFor();
+  assert.equal(await saved(), preferences);
   await p.keyboard.press("Escape");
   await tune.waitFor({ state: "detached" });
   await p.locator('.st-world[data-avatar="female"]').waitFor();
   assert.equal(await pose(), before);
   assert.equal(await p.evaluate(() => window.displays), displays);
-  assert.equal(await saved(), "female");
+  assert.equal(await saved(), preferences);
   assert.deepEqual(errors, []);
 };

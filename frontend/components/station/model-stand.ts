@@ -3,12 +3,10 @@ import { Walker } from "./movement";
 import { explorer } from "./visitorModel";
 import { animateVisitor } from "./visitor";
 import { disposeScene } from "./parts";
-import type { Avatar } from "./walk-options";
 import type { Expression } from "./portrait-face";
 
 export type Action = "idle" | "run" | "jump" | "dash";
 export type StageView = {
-  avatar: Avatar;
   action: Action;
   paused: boolean;
   near: boolean;
@@ -36,20 +34,13 @@ export class ModelStand {
     this.mode = mode;
     this.root.add(this.strip);
     this.strip.add(this.actor);
-    this.rig = explorer(this.actor, mode.avatar);
+    this.rig = explorer(this.actor);
     this.pose = animateVisitor(this.rig);
     this.restart();
   }
   apply(next: StageView) {
-    const replace = this.mode.avatar !== next.avatar;
-    const reset = replace || this.mode.action !== next.action;
+    const reset = this.mode.action !== next.action;
     this.mode = next;
-    if (replace) {
-      disposeScene(this.actor);
-      this.actor.clear();
-      this.rig = explorer(this.actor, next.avatar);
-      this.pose = animateVisitor(this.rig);
-    }
     if (reset) this.restart();
     else this.rig.express(next.expression);
   }

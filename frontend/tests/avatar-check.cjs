@@ -15,23 +15,34 @@ module.exports = async function avatar(t, browser, base) {
   await p.route("**/*", (r) =>
     r.request().url().startsWith(base) ? r.continue() : r.abort(),
   );
+  // Legacy preferences must not re-enable another character.
+  await p.addInitScript(() => {
+    const key = "aie.walk.options.v1";
+    if (!localStorage.getItem(key))
+      localStorage.setItem(key, JSON.stringify({ avatar: "male" }));
+  });
   await p.goto(base, { waitUntil: "domcontentloaded" });
   const shot = async (name) => {
     if (process.env.STATION_SCREENSHOTS)
       await p.screenshot({ path: "profile-" + name + ".png" });
   };
   const btn = (name) => p.getByRole("button", { name, exact: true });
-  const selected = (id) =>
-    p.locator('.st-world[data-avatar="' + id + '"]').waitFor();
+  const heroine = () => p.locator('.st-world[data-avatar="female"]').waitFor();
+  const previewOnly = async () => {
+    await btn("Xem nhân vật 3D").waitFor();
+    assert.equal(
+      await p.getByRole("button", { name: /^(Chọn )?(Nam|Nữ)$/ }).count(),
+      0,
+    );
+  };
   const pose = () =>
     p.locator(".st-compass span").evaluate((el) => el.style.transform);
   const ready = () =>
     p.waitForFunction(
       () => document.querySelector(".st-compass span")?.style.transform,
     );
-  await btn("Nữ").waitFor();
+  await previewOnly();
   await p.evaluate(() => document.fonts.ready);
-  await btn("Nữ").click();
   for (const [width, height] of [
     [320, 480],
     [390, 844],
@@ -44,9 +55,7 @@ module.exports = async function avatar(t, browser, base) {
     assert.ok(
       await p.evaluate(() =>
         [
-          ...document.querySelectorAll(
-            ".avatar-picker button,.ft-open,.st-actions button,.st-pin",
-          ),
+          ...document.querySelectorAll(".ft-open,.st-actions button,.st-pin"),
         ].every((el) => {
           const b = el.getBoundingClientRect();
           return (
@@ -61,10 +70,9 @@ module.exports = async function avatar(t, browser, base) {
       String(width),
     );
   }
-  assert.equal(await btn("Nữ").getAttribute("aria-pressed"), "true");
   await p.locator(".ov-intro .st-main").click();
   await ready();
-  await selected("female");
+  await heroine();
   await shot("start");
   const start = await pose();
   await p.keyboard.press("p");
@@ -100,27 +108,26 @@ module.exports = async function avatar(t, browser, base) {
   await ready();
   assert.equal(await pose(), start);
   await p.keyboard.press("o");
-  await btn("Nam").click();
-  await selected("male");
+  await previewOnly();
   await p.keyboard.press("Escape");
-  await selected("female");
+  await p.locator(".st-tune").waitFor({ state: "detached" });
+  await heroine();
   assert.equal(await pose(), start);
   await p.keyboard.press("o");
-  await btn("Nam").click();
+  await previewOnly();
   await btn("Áp dụng").click();
-  await selected("male");
+  await p.locator(".st-tune").waitFor({ state: "detached" });
+  assert.equal(
+    await p.evaluate(
+      () => JSON.parse(localStorage.getItem("aie.walk.options.v1"))?.avatar,
+    ),
+    undefined,
+  );
+  await heroine();
   assert.equal(await pose(), start);
-  await p.keyboard.press("p");
-  await portrait.waitFor();
-  await p.keyboard.press("v");
-  await p.keyboard.press("h");
-  await p.locator(".ph-foot").waitFor({ state: "hidden" });
-  await shot("portrait-male");
-  await p.keyboard.press("p");
-  await ready();
   await p.reload({ waitUntil: "domcontentloaded" });
   await ready();
-  await selected("male");
+  await heroine();
   assert.equal(await p.locator(".wc-help").getByText("Shift").count(), 0);
   await p.keyboard.down("Shift");
   await p.keyboard.down("w");
