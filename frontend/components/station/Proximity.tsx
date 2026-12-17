@@ -10,7 +10,7 @@ export const actions = {
   desk: ["Vào phòng tác giả", "Viết bài", "/studio"],
   lab: ["Vào phòng thí nghiệm", "Xem dự án", "/projects"],
   sky: ["Vào đài quan sát", "Bản đồ tri thức", "/graph"],
-  plaza: ["Vào quảng trường", "Mở thư viện", "/blog"],
+  plaza: ["Vào thư viện", "Danh mục trên web", "/blog"],
 } as const;
 
 export function routeLabel(to: Destination) {

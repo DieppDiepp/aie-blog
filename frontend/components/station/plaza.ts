@@ -73,7 +73,8 @@ import {
   radial,
   ring,
 } from "./parts";
-import { zones } from "./zones";
+import { zones, type Entry } from "./zones";
+import { libraryCarousel } from "./library-carousel";
 
 export function plaza(
   scene: T.Scene,
@@ -451,7 +452,12 @@ export function plaza(
     | undefined;
   let observatory: ReturnType<typeof installObservatory> | undefined;
   let studio: ReturnType<typeof installJournal> | undefined;
-  function visitRoom(id: Pavilion, topicCount = 6, first?: Leaf) {
+  function visitRoom(
+    id: Pavilion,
+    topicCount: number,
+    first: Leaf | undefined,
+    entries: () => Entry[],
+  ) {
     const site = zones.find((z) => z.id === id)!;
     const interior = roomInterior(id);
     const close = shells.open(id);
@@ -462,6 +468,10 @@ export function plaza(
     const detail = roomDetail(interior, id, path.view, (tile, row) =>
       roomSheet(id, tile, row),
     );
+    const library =
+      id === "plaza"
+        ? libraryCarousel(scene, interior, path.view, entries, wake)
+        : undefined;
     if (id === "desk") studio = installJournal(interior, first);
     if (id === "sky") observatory = installObservatory(interior, topicCount);
     if (id === "lab") laboratory = { table: installLab(interior), detail };
@@ -472,6 +482,7 @@ export function plaza(
     return {
       path,
       detail,
+      library,
       render(now: number, dt: number, reduce: boolean) {
         if (detail.active) {
           daylight.advance(dt, reduce);
@@ -487,6 +498,7 @@ export function plaza(
         return view;
       },
       dispose() {
+        library?.dispose();
         path.dispose();
         close();
         interior.removeFromParent();

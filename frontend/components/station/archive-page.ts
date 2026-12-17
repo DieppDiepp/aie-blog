@@ -11,7 +11,14 @@ const { smoothstep, lerp, clamp } = T.MathUtils;
 // The archive supplies a fresh inspection camera for each sample. Track
 // the moving inscription, clear both latches, then unfurl in lens space.
 // Neither the walk camera nor the user's inspection orbit is overwritten.
-export function pageFlight(face: T.Mesh) {
+export function pageFlight(face: T.Mesh, mount: "vault" | "library" = "vault") {
+  // The same mechanism fits differently sized prints. Start exactly
+  // on the supplied plane, including the smaller carousel jackets.
+  const { width: printWidth, height: printHeight } =
+    face.geometry instanceof T.PlaneGeometry
+      ? face.geometry.parameters
+      : { width: 1.022, height: 1.392 };
+  const size = printHeight / 1.392;
   const source = new T.Vector3(),
     aim = new T.Vector3(),
     normal = new T.Vector3();
@@ -34,14 +41,19 @@ export function pageFlight(face: T.Mesh) {
     // A straight slerp across the chamber loses the pane on narrow screens.
     look.lookAt(camera.position, source, camera.up);
     offset.setFromRotationMatrix(look).invert().multiply(camera.quaternion);
-    const arm = Math.max(2.7, 2.1 / camera.aspect) * Math.max(1, camera.zoom);
-    aim.copy(source).addScaledVector(normal, arm + 0.72);
+    // The same print carriage serves the full vault and the smaller
+    // library carousel. The latter already frames its cover on phones.
+    const arm =
+      (mount === "vault" ? Math.max(2.7, 2.1 / camera.aspect) : 2.7) *
+      size *
+      Math.max(1, camera.zoom);
+    aim.copy(source).addScaledVector(normal, arm + size * 0.72);
     camera.position.lerp(aim, approach);
-    carrier.position.copy(source).addScaledVector(normal, 0.72 * pickup);
+    carrier.position.copy(source).addScaledVector(normal, size * 0.72 * pickup);
     camera.lookAt(carrier.position);
     camera.quaternion.multiply(offset.slerp(identity, approach));
     camera.updateMatrixWorld();
-    const depth = 1.32;
+    const depth = 1.32 * size;
     const lensHeight = (2 * depth) / camera.projectionMatrix.elements[5];
     const fit = (lensHeight * frame.height) / height;
     const stretch =
@@ -49,7 +61,7 @@ export function pageFlight(face: T.Mesh) {
     const reach = smoothstep(t, 0.47, 1);
     const roll = smoothstep(t, 0.36, 0.96);
     const spread = lerp(1, stretch, smoothstep(t, 0.51, 0.99));
-    const scale = lerp(1.392 / height, fit, reach);
+    const scale = lerp(printHeight / height, fit, reach);
     aim
       .set(
         (frame.x - 0.5) * lensHeight * camera.aspect,
@@ -59,20 +71,26 @@ export function pageFlight(face: T.Mesh) {
       .applyMatrix4(camera.matrixWorld);
     carrier.quaternion.copy(orientation).slerp(camera.quaternion, reach);
     carrier.position.lerp(aim, reach);
-    carrier.scale.set(lerp(1.022 / width, fit, reach) * spread, scale, scale);
+    carrier.scale.set(
+      lerp(printWidth / width, fit, reach) * spread,
+      scale,
+      scale,
+    );
     return { roll, spread, stretch };
   };
 }
 
 export type ArchivePort = BookPort & {
+  library?: boolean;
   attach: (page: HTMLElement) => void;
   refresh: () => void;
 };
 
 export function archivePage(
-  scene: T.Scene,
+  scene: T.Object3D,
   face: T.Mesh<T.BufferGeometry, T.Material>,
   wake: () => void,
+  mount: "vault" | "library" = "vault",
 ) {
   const carrier = group(scene);
   carrier.name = "Archive reading carriage";
@@ -120,7 +138,7 @@ export function archivePage(
       box(rim, m.blue, s * 0.277, k * 0.351, 0.002, 0.007, 0.034, 0.006);
   }
   bake(rim, "compact");
-  const flight = pageFlight(face);
+  let flight = pageFlight(face, mount);
   let node: HTMLElement | undefined;
   let frame: InstrumentFrame | undefined;
   let viewportWidth = 0,
@@ -158,6 +176,7 @@ export function archivePage(
         ?.focus({ preventScroll: true });
   }
   const port: ArchivePort = {
+    library: mount === "library",
     attach(page) {
       node = page;
       frame = undefined;
@@ -193,8 +212,13 @@ export function archivePage(
       if (progress === 1) wake();
     },
   };
-  function open() {
+  function open(next = face) {
     if (!direction) {
+      if (next !== face) {
+        face = next;
+        cover.material = face.material;
+        flight = pageFlight(face, mount);
+      }
       progress = scroll = 0;
       node = undefined;
       if (printed) paint();

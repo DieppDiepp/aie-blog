@@ -178,18 +178,88 @@ export function roomSheet(id: Interior, detail?: Surface, row = 0) {
   if (lab) {
     print("board", "#132636", () => labChart(c));
     print("graph", "#132636", () => labComparison(c));
-  } else if (!desk)
-    print("board", sky ? "#132636" : "#f3dec0", () => {
+  } else if (id === "plaza") {
+    // Brass and indigo ex-libris above the file. Keep the lower part
+    // pictorial, since it also sits behind the open carousel on phones.
+    print("code", "#122e39", () => {
+      c.strokeStyle = "#c58e53";
+      c.strokeRect(4, 4, 248, 144);
+      c.strokeRect(7, 7, 242, 138);
+      const brass = "#e9b974";
+      c.textAlign = "center";
+      c.fillStyle = brass;
+      c.font = "bold 9px monospace";
+      c.fillText("A  I  E     /     0 4", 128, 27);
+      c.fillStyle = "#ffebbf";
+      c.font = 'bold 31px "Newsreader Variable", Georgia, serif';
+      c.fillText("Thư viện", 128, 59);
+      c.strokeStyle = brass;
+      for (let i = 0; i < 12; i++) {
+        const t = i / 11;
+        c.beginPath();
+        c.moveTo(20, 89 + t * 44);
+        c.bezierCurveTo(52, 135 - 50 * t, 92, 60 + 44 * t, 128, 90 + 30 * t);
+        c.bezierCurveTo(164, 60 + 44 * t, 204, 135 - 50 * t, 236, 89 + t * 44);
+        c.lineWidth = 0.75;
+        c.stroke();
+      }
+      for (const x of [19, 237]) {
+        path([x, 24, x, 73], brass);
+        dot(x, 76, 2, brass);
+      }
+      path([63, 132, 193, 132], brass);
+    });
+    print("board", "#163444", () => {
+      // Section through the library drive. The teeth and detents match
+      // the working brass parts in front of this drawing.
+      for (let x = 0; x < 512; x += 16) path([x, 0, x, 280], "#56809342");
+      for (let y = 0; y < 280; y += 16) path([0, y, 512, y], "#56809342");
+      c.fillStyle = "#f2e4bd";
+      c.font = "bold 20px monospace";
+      c.fillText("04   /   THƯ VIỆN", 25, 37);
+      c.fillStyle = "#ffb166";
+      c.fillText("AIE", 449, 37);
+      path([24, 52, 488, 52], "#b6d7d3");
+      for (const [x, r, teeth] of [
+        [135, 80, 64],
+        [235, 20, 16],
+      ]) {
+        c.save();
+        c.translate(x, 161);
+        for (let i = 0; i < teeth; i++) {
+          c.rotate((2 * Math.PI) / teeth);
+          c.fillStyle = i % 8 ? "#d9cfad" : "#ff9c54";
+          c.fillRect(-1.6, r - 4, 3.2, 6);
+          if (i % 8 === 0) path([0, 9, 0, r - 7], "#98c6c7", 2);
+        }
+        for (const radius of [6, r - 4, r - 10]) {
+          c.beginPath();
+          c.arc(0, 0, radius, 0, Math.PI * 2);
+          c.strokeStyle = "#fee4ba";
+          c.lineWidth = 1.5;
+          c.stroke();
+        }
+        c.restore();
+      }
+      path([168, 125, 212, 81, 281, 81], "#f1b46e", 1.5);
+      dot(168, 125, 3, "#f1b46e");
+      path([235, 161, 258, 190, 281, 190], "#f1b46e", 1.5);
+      dot(235, 161, 3, "#f1b46e");
+      c.font = "bold 21px sans-serif";
+      c.fillStyle = "#ffe6bb";
+      c.fillText("Mâm 64 răng", 292, 89);
+      c.fillText("Bánh dẫn 16 răng", 292, 198, 188);
+      c.font = "17px sans-serif";
+      c.fillStyle = "#b5d6df";
+      c.fillText("Mỗi nấc xoay 45°", 293, 116);
+      c.fillText("Xoay nửa vòng", 293, 225);
+      spill(256, 0, 260, 91, "#ffbf702b");
+    });
+  } else if (sky)
+    print("board", "#132636", () => {
       c.fillStyle = ink;
       c.font = "bold 18px monospace";
-      c.fillText(
-        {
-          sky: "03    ORBITS",
-          plaza: "04    FIELD NOTES",
-        }[id],
-        25,
-        38,
-      );
+      c.fillText("03    ORBITS", 25, 38);
       for (let j = 0; j < 3; j++)
         path([440 + j * 14, 38, 451 + j * 14, 19], "#e66c21", 7);
       path([22, 52, 490, 52], ink);
@@ -206,7 +276,7 @@ export function roomSheet(id: Interior, detail?: Surface, row = 0) {
       path(curve, "#cd622c", 3);
       c.fillStyle = ink;
       c.font = "19px monospace";
-      c.fillText(sky ? "T² = 4π²a³ / GM" : "f(x) = e⁻ˣ²", 27, 238);
+      c.fillText("T² = 4π²a³ / GM", 27, 238);
       spill(246, 0, 260, 100, "#ffbf7044");
     });
   print("name", "#dbae70", () => {

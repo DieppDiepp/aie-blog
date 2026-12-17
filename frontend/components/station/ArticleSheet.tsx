@@ -341,10 +341,25 @@ export default function ArticleSheet({
           <button
             className="paper-close"
             onClick={dismiss}
-            title={archive ? "Về máy trích xuất (Esc)" : "Đặt xuống (Esc)"}
-            aria-label={archive ? "Đặt thẻ về máy" : "Đặt trang về sổ"}
+            title={
+              archive?.library
+                ? "Về kệ sách (Esc)"
+                : archive
+                  ? "Về máy trích xuất (Esc)"
+                  : "Đặt xuống (Esc)"
+            }
+            aria-label={
+              archive?.library
+                ? "Trả sách về kệ"
+                : archive
+                  ? "Đặt thẻ về máy"
+                  : "Đặt trang về sổ"
+            }
           >
-            ← <span>{archive ? "Về máy" : "Về sổ"}</span>
+            ←{" "}
+            <span>
+              {archive?.library ? "Về kệ" : archive ? "Về máy" : "Về sổ"}
+            </span>
           </button>
           <button
             className="paper-index-key"

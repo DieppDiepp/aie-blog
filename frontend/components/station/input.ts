@@ -83,7 +83,7 @@ export function bindInput(
       e.metaKey ||
       e.altKey ||
       document.querySelector(
-        ".paper-window,.st-world[data-reading],.st-exhibit,.st-overlay,.st-tune,.st-cutaway,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
+        ".paper-window,.st-world[data-reading],.library-wheel,.st-exhibit,.st-overlay,.st-tune,.st-cutaway,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
       )
     )
       return;
@@ -210,7 +210,7 @@ export function bindInput(
       e.ctrlKey ||
       !e.deltaY ||
       document.querySelector(
-        ".paper-window,.st-world[data-reading],.st-exhibit,.st-overlay,.st-tune,.st-cutaway,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
+        ".paper-window,.st-world[data-reading],.library-wheel,.st-exhibit,.st-overlay,.st-tune,.st-cutaway,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
       )
     )
       return;

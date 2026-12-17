@@ -72,6 +72,8 @@ import { archiveReading, type ArchiveSession } from "./archive-reading";
 import { archive } from "./core";
 import { basement } from "./basement";
 import "./explore.css";
+import LibraryWheel from "./LibraryWheel";
+import { librarySession, type WheelControls } from "./library-session";
 import type { PhotoSession } from "./viewfinder";
 import { PhotoControls } from "./PhotoControls";
 import type { Period } from "./daylight";
@@ -170,13 +172,20 @@ export default function World({
   const [atDoor, setAtDoor] = useState(false);
   const [detailTile, setDetailTile] = useState<Surface | null>(null);
   const detailLabel =
-    indoor === "lab" && detailTile
-      ? detailTile === "board"
-        ? "Mẫu ném xiên"
-        : "Góc ném và tầm xa"
-      : detailTile
-        ? panelNames[detailTile]
-        : "";
+    indoor === "plaza" && detailTile
+      ? {
+          board: "Cơ cấu kệ xoay",
+          notes: "Mục lục",
+          code: "Thư viện",
+          graph: "Sơ đồ",
+        }[detailTile]
+      : indoor === "lab" && detailTile
+        ? detailTile === "board"
+          ? "Mẫu ném xiên"
+          : "Góc ném và tầm xa"
+        : detailTile
+          ? panelNames[detailTile]
+          : "";
   const [studyRow, setStudyRow] = useState(0);
   const entryway = useRef({
     go: (_id: Pavilion) => {},
@@ -202,6 +211,8 @@ export default function World({
   const [bench, setBench] = useState<BenchSession | null>(null);
   const openBench = useRef(() => {});
   const [leaf, setLeaf] = useState<LeafSession | null>(null);
+  const wheel = useRef<WheelControls | null>(null);
+  const [volume, setVolume] = useState<number | null>(null);
   const pickLeaf = useRef(() => {});
   const [talk, setTalk] = useState<Conversation | null>(null);
   const meet = useRef<(host: Host, option: number) => void>(() => {});
@@ -243,6 +254,7 @@ export default function World({
   const rack = useRef(articles);
   useLayoutEffect(() => {
     rack.current = articles;
+    wheel.current?.sync();
   }, [articles]);
   // The drawer can request a different slot while the existing scene is
   // suspended. Keep the WebGL context, view and arm pose for the handoff.
@@ -653,6 +665,8 @@ export default function World({
     }
     function undoRoom() {
       if (!room) return;
+      wheel.current = null;
+      setVolume(null);
       room.dispose();
       el.removeAttribute("data-detail");
       setDetailTile(null);
@@ -705,7 +719,21 @@ export default function World({
         input.suspend();
         city.walker.stop();
         preserve();
-        room = city.visitRoom(id, topicCount, journalPage.current);
+        room = city.visitRoom(
+          id,
+          topicCount,
+          journalPage.current,
+          () => rack.current,
+        );
+        if (room.library)
+          wheel.current = librarySession(
+            room.library,
+            el,
+            reader,
+            canAct,
+            setVolume,
+            (cue) => sound.play(cue),
+          );
         setIndoor(id);
         selectedAction.current = 0;
         setChoice(0);
@@ -714,6 +742,7 @@ export default function World({
       },
       leave() {
         if (!room || exhibit) return;
+        if (room.library?.active) return wheel.current?.close();
         if (room.detail.active) {
           room.detail.close();
           wake();
@@ -736,9 +765,17 @@ export default function World({
         }
         if (id === "desk" && i === 1 && !door) return inspectPanel();
         if (Boolean(i) !== door) return entryway.current.leave();
+        if (room.library && rack.current.length) return openLibrary();
         if (id !== "core") cross.current(id);
       },
     };
+    function openLibrary(offset?: number) {
+      if (!city || !wheel.current?.open(offset)) return;
+      input.suspend();
+      city.walker.stop();
+      el.removeAttribute("data-detail");
+      last = 0;
+    }
     function choosePage(action: "primary" | "author" | "article") {
       root
         .querySelector<HTMLElement>(
@@ -828,7 +865,8 @@ export default function World({
         if (!city) return;
         if (id !== shown) {
           retract();
-          if (room && id && id !== room.path.site.id) undoRoom();
+          if (room && id && (id !== room.path.site.id || room.library?.active))
+            undoRoom();
           if (id) {
             input.suspend();
             city.walker.stop();
@@ -958,6 +996,28 @@ export default function World({
       frame = 0;
       if (document.hidden || atlasOpen) return;
       city?.sunlight.prepare();
+      if (
+        !exhibit &&
+        room?.library?.active &&
+        city &&
+        (!paused || reader.active)
+      ) {
+        const shelf = room.library;
+        const dt = last ? Math.min(0.075, (now - last) * 0.001) : 0;
+        last = now;
+        dirty = false;
+        city.daylight.advance(dt, reduce);
+        renderer.render(scene, shelf.render(dt, camera.aspect, reduce));
+        wheel.current?.afterFrame();
+        if (!shelf.active) {
+          last = 0;
+          wake();
+        }
+        if (!frame && (shelf.moving || dirty || city.daylight.moving))
+          frame = requestAnimationFrame(draw);
+        if (!frame) last = 0;
+        return;
+      }
       if (reader.active && machine) {
         const elapsed = last ? now - last : 0;
         last = now;
@@ -1553,6 +1613,7 @@ export default function World({
               !city ||
               exhibit ||
               room.detail.active ||
+              room.library?.active ||
               !canAct()
             )
               return false;
@@ -1563,7 +1624,13 @@ export default function World({
             if (typeof hit === "number") cross.current("sky", hit);
             else if (hit === "article" || hit === "author")
               cross.current("desk", hit);
+            else if (typeof hit === "object" && "volume" in hit)
+              openLibrary(hit.volume);
             else if (hit === "instrument") {
+              if (room.library && rack.current.length) {
+                openLibrary();
+                return true;
+              }
               const id = room.path.site.id;
               if (id !== "core") cross.current(id);
             } else inspectPanel(hit);
@@ -1702,11 +1769,18 @@ export default function World({
     };
     const reader = archiveReading(
       el,
-      () => ({
-        machine,
-        index: selection.current,
-        entry: rack.current[selection.current],
-      }),
+      () =>
+        !exhibit && room?.library?.active
+          ? {
+              machine: room.library,
+              entry: room.library.entry,
+              index: room.library.index,
+            }
+          : {
+              machine,
+              index: selection.current,
+              entry: rack.current[selection.current],
+            },
       sound,
       setCopy,
       () => {
@@ -1728,6 +1802,7 @@ export default function World({
         !e.altKey &&
         !e.metaKey
       ) {
+        if (room.library?.active) return wheel.current?.key(e);
         if (
           room.detail.active &&
           !e.isComposing &&
@@ -2347,7 +2422,9 @@ export default function World({
       data-depth={depth}
       data-inside={indoor ?? undefined}
       data-entered={indoor ? inRoom : undefined}
-      data-detail={detailLabel || undefined}
+      data-detail={
+        !pavilion && volume !== null ? "Thư viện" : detailLabel || undefined
+      }
       data-chess={chess?.side}
     >
       {pavilion === "desk" && (
@@ -2458,8 +2535,11 @@ export default function World({
         aria-hidden={pavilion ? true : undefined}
         aria-label={
           indoor
-            ? detailLabel ||
-              rooms[indoor].name + " · Chạm vào vật thể để xem gần"
+            ? volume !== null
+              ? "Kệ sách · Dùng mũi tên để xoay, F để đọc"
+              : detailLabel ||
+                (indoor === "plaza" ? "Thư viện" : rooms[indoor].name) +
+                  " · Chạm vào vật thể để xem gần"
             : walking && depth === "deck"
               ? "Điều khiển nhân vật trong quảng trường"
               : "Tay máy mở bài viết đã chọn"
@@ -2657,7 +2737,10 @@ export default function World({
             <b>← Về phòng</b> <kbd>F</kbd>
           </button>
         )}
-      {indoor && !pavilion && !detailLabel && (
+      {!pavilion && volume !== null && articles[volume] && (
+        <LibraryWheel index={volume} entries={articles} controls={wheel} />
+      )}
+      {indoor && !pavilion && !detailLabel && volume === null && (
         <>
           <button
             className="room-back"
@@ -2693,7 +2776,7 @@ export default function World({
                     ? "Ra ngoài"
                     : {
                         desk: "Mở sổ tác giả",
-                        plaza: "Xem thư viện",
+                        plaza: "Xoay kệ sách",
                         lab: "Dùng bàn thí nghiệm",
                         sky: "Xem hệ sao",
                       }[indoor]}

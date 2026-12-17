@@ -105,6 +105,15 @@ Station nạp chỉ mục công khai một lần sau khi trang mở. Giữ nguy�
 
 RackList và LibraryDrawer dùng chung catalog để tìm theo tiêu đề không dấu hoặc @tên_tác_giả. Kết quả giữ số ô gốc. Trong ô tìm ở Lõi tri thức, Enter chọn kết quả đầu tiên, ↓ chuyển tiêu điểm xuống danh sách, Esc xóa từ khóa rồi rời ô. Khi trở về từ máy, kho đặt tiêu điểm vào bài vừa chọn và giữ bộ lọc nếu bài đó vẫn khớp. Khi trình duyệt yêu cầu giảm chuyển động hoặc thiếu WebGL, liên kết mở thẳng bài.
 
+## Kệ xoay trong thư viện
+
+Từ quảng trường, đến nhà kính cạnh vườn và chọn **Vào thư viện**. Nhấn **F** ở bàn để xem kệ hoặc giữ **Alt** rồi chọn ngay một bìa sách. Trên điện thoại, chạm bìa trực tiếp. Khi đã đến gần, vuốt ngang, cuộn, nhấn ← hoặc → hay chạm một bìa bên cạnh để xoay kệ. Chạm bìa giữa hoặc nhấn **F** để đọc. **Esc** trả sách về kệ. Nhấn lần nữa để về đúng chỗ đứng trong phòng.
+
+- `library-carousel.ts` dùng tám gá trượt. Kẹp nhả trước khi trượt vào. Mỗi bước mâm xoay 45° và hai bánh dẫn xoay ngược nửa vòng. Bìa khuất phía sau được in lại khi cần. Khi danh sách cộng tác viên đến muộn, kệ vẫn giữ bài đang xem.
+- `library-session.ts` nhận lựa chọn và đợi gá trượt đến cuối hành trình trước khi mở trang. Đổi bài hay thoát giữa lúc camera di chuyển sẽ hủy yêu cầu đọc cũ. Chế độ giảm chuyển động đến thẳng vị trí cuối.
+- Kệ và Lõi tri thức dùng chung `archive-reading.ts` và `archive-page.ts`. Cơ cấu cuốn lấy đúng bìa đang thấy và khớp tờ giấy với khung văn bản. Mở liên kết ở tab khác vẫn đến bản web. Camera và kệ đứng yên khi người đọc ngừng thao tác.
+- `tests/library-carousel.cjs` kiểm tra vật chắn, tỉ số truyền, đổi hướng giữa chừng, 105 bài với tám gá, đóng khi chưa tải xong, đổi kích thước và vị trí bốn góc trang trên cả màn hình đứng và ngang.
+
 ## Đọc và lưu bài
 
 Tại /#desk/read/<slug>, giấy đọc và sổ tác giả dùng cùng mô hình và canvas với quảng trường. Thanh đỏ bên trái di chuyển theo dòng đang đọc. Kéo thanh, dùng mục lục hoặc nhấn `[` và `]` để chuyển mục. Dấu trang và tiến độ dùng chung với bản web. Esc đóng mục lục trước khi gấp giấy về sổ. Khi đi từ danh sách trong hồ sơ, Back trở về đúng thẻ của hồ sơ.

@@ -69,6 +69,17 @@ export function roomDetail(
     if (!hit) return;
     const topic = hit.object.parent?.userData.topic;
     if (id === "sky" && typeof topic === "number") return topic;
+    if (id === "plaza") {
+      for (
+        let p: T.Object3D | null = hit.object;
+        p && p !== interior;
+        p = p.parent
+      ) {
+        if (typeof p.userData.volume === "number")
+          return { volume: p.userData.volume as number };
+        if (p.name === "Library carousel") return "instrument";
+      }
+    }
     if (id === "lab" || id === "desk") {
       let parent: T.Object3D | null = hit.object;
       while (parent && parent !== interior) {

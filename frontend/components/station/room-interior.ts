@@ -207,8 +207,8 @@ export function roomInterior(id: Interior, atlas: T.Texture = roomSheet(id)) {
         glow(milk, 0, y - 0.045, -2.341, 1.69, 0.014, 0.023);
       }
       books(-0.808, 2.225, -2.49, 15);
-      if (lab) {
-        // Store manuals flat below the readout for both flight times.
+      if (lab || library) {
+        // Keep the lower edge of the engineering drawings clear.
         for (let i = 0; i < 3; i++) {
           const x = 0.61 + i * 0.013,
             y = 0.898 + i * 0.043;
@@ -606,11 +606,13 @@ export function roomInterior(id: Interior, atlas: T.Texture = roomSheet(id)) {
       drum(brass, s * 0.638, 1.058, -1.218, 0.065, 0.598, half);
       drum(ink, s * 0.638, 1.058, -0.909, 0.045, 0.039, half);
     }
-    panel("notes", 0, 1.022, -1.214, 1.179, 0.544, -half);
-    box(walnut, 0, 1.586, -1.55, 1.297, 0.723, 0.058);
-    metal(brass, 0, 1.586, -1.516, 1.246, 0.687, 0.014);
-    panel("board", 0, 1.586, -1.505, 1.207, 0.648);
-    metal(brass, 0, 1.093, -1.55, 0.062, 0.487, 0.047);
+    box(walnut, 0.476, 1.025, -0.992, 0.176, 0.008, 0.13);
+    panel("notes", 0.476, 1.03, -0.992, 0.168, 0.12, -half);
+    box(walnut, 0, 1.795, -1.55, 1.15, 0.622, 0.058);
+    metal(brass, 0, 1.795, -1.516, 1.105, 0.59, 0.014);
+    panel("code", 0, 1.795, -1.505, 1.071, 0.56);
+    for (const x of [-0.452, 0.452])
+      metal(brass, x, 1.295, -1.55, 0.042, 0.806, 0.047);
     books(-1.093, 0.855, -1.45, 6);
     plant(-0.943, 0.855, -1.067, 0.16);
     lamp();

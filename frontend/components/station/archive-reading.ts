@@ -17,7 +17,10 @@ export type ArchiveSession = {
 export function archiveReading(
   canvas: HTMLCanvasElement,
   current: () => {
-    machine: ReturnType<typeof archive> | null;
+    machine: Pick<
+      ReturnType<typeof archive>,
+      "read" | "putBack" | "skipPage" | "reading" | "readable" | "browsing"
+    > | null;
     entry: Entry | undefined;
     index: number;
   },
