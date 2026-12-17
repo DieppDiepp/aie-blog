@@ -96,6 +96,7 @@ type Props = {
   topicCount: number;
   onPlanet: (topic: number) => void;
   onBookReady: (port: BookPort | null) => void;
+  preparePage: (side?: "author" | "article") => void;
   onSkyReady: (port: SkyPort | null) => void;
   onLabReady: (port: LabPort | null) => void;
   leaf?: Leaf;
@@ -119,6 +120,7 @@ export default function World({
   topicCount,
   onPlanet,
   onBookReady,
+  preparePage,
   onSkyReady,
   onLabReady,
   leaf: page,
@@ -274,7 +276,8 @@ export default function World({
     y: number;
     distance: number;
   } | null>(null);
-  const cross = useRef<(id: Pavilion, topic?: number) => void>(() => {});
+  type RoomChoice = number | "article" | "author";
+  const cross = useRef<(id: Pavilion, choice?: RoomChoice) => void>(() => {});
   function interact(room: Target, option: number) {
     if (room === "chess") return sitDown.current(option ? "b" : "w");
     if (room === "grove")
@@ -549,7 +552,7 @@ export default function World({
       legLength = city?.walker.remaining ?? 0;
       lastBearing = lastProgress = -1;
     }
-    let pickedTopic: number | undefined;
+    let roomChoice: RoomChoice | undefined;
     let crossing: ReturnType<typeof passage> | null = null;
     let exhibit: ReturnType<ReturnType<typeof plaza>["enter"]> | null = null;
     let shown: Pavilion | undefined;
@@ -639,7 +642,8 @@ export default function World({
       endExchange();
       folding = sample = pane = undefined;
       crossing?.dispose();
-      pickedTopic = undefined;
+      if (typeof roomChoice === "string") preparePage();
+      roomChoice = undefined;
       crossing = null;
       exhibit?.dispose();
       exhibit = null;
@@ -701,7 +705,7 @@ export default function World({
         input.suspend();
         city.walker.stop();
         preserve();
-        room = city.visitRoom(id, topicCount);
+        room = city.visitRoom(id, topicCount, journalPage.current);
         setIndoor(id);
         selectedAction.current = 0;
         setChoice(0);
@@ -735,15 +739,27 @@ export default function World({
         if (id !== "core") cross.current(id);
       },
     };
-    function arrive(destination: Pavilion) {
-      const chosen = pickedTopic;
-      pickedTopic = undefined;
-      flushSync(() => onVisit(destination));
-      if (destination === "sky" && chosen !== undefined) onPlanet(chosen);
+    function choosePage(action: "primary" | "author" | "article") {
+      root
+        .querySelector<HTMLElement>(
+          action === "article" ? ".st-journal-page" : ".st-actions .st-main",
+        )
+        ?.click();
     }
-    cross.current = (id, topic) => {
+    function arrive(destination: Pavilion) {
+      const chosen = roomChoice;
+      roomChoice = undefined;
+      flushSync(() => {
+        if (typeof chosen === "string") preparePage();
+        onVisit(destination);
+      });
+      if (destination === "sky" && typeof chosen === "number") onPlanet(chosen);
+      if (destination === "desk" && typeof chosen === "string")
+        choosePage(chosen);
+    }
+    cross.current = (id, choice) => {
       if (!city || exhibit || !canAct()) return;
-      pickedTopic = topic;
+      roomChoice = choice;
       const captured = input.suspend();
       city.walker.stop();
       preserve();
@@ -757,6 +773,9 @@ export default function World({
         arrive(id);
         return;
       }
+      // Typeset the selected side while the stand rises, so the first
+      // close-up can imprint the actual text before unfolding the sheet.
+      if (typeof choice === "string") preparePage(choice);
       sound.play("slide");
       crossing = passage(el, id, () => {
         retract();
@@ -843,14 +862,7 @@ export default function World({
           onPlanet(action);
           return;
         }
-        if (action)
-          root
-            .querySelector<HTMLElement>(
-              action === "article"
-                ? ".st-journal-page"
-                : ".st-actions .st-main",
-            )
-            ?.click();
+        if (action) choosePage(action);
       },
     };
     function project(now: number, elapsed: number) {
@@ -1549,6 +1561,8 @@ export default function World({
             if (!select) return true;
             el.removeAttribute("data-detail");
             if (typeof hit === "number") cross.current("sky", hit);
+            else if (hit === "article" || hit === "author")
+              cross.current("desk", hit);
             else if (hit === "instrument") {
               const id = room.path.site.id;
               if (id !== "core") cross.current(id);
@@ -2321,6 +2335,7 @@ export default function World({
     topicCount,
     onPlanet,
     onBookReady,
+    preparePage,
     onSkyReady,
     onLabReady,
   ]);

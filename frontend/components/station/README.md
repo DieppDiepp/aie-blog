@@ -128,11 +128,13 @@ Dấu trang lưu slug MDX và khóa bài cộng tác tại aie.library.saved.v1 
 
 ## Phòng tác giả
 
+- `lectern.ts` gắn sổ mở trên tấm lót bên phải laptop. Nhấn **F** để nâng sổ, kéo để xoay và dùng `[` hoặc `]` để lật trang. Từ trong phòng cũng có thể giữ **Alt** và bấm trang trái để gặp Nguyên hoặc trang phải để đọc ngay bài đang mở. Điện thoại chạm trực tiếp vào trang. Trong lúc giá nâng, trạm chuẩn bị bản in của trang được chọn. Khi rời sổ, giá gập lại, giữ nguyên bài vừa chọn và trả camera về chỗ đứng.
+- `tests/lectern.cjs` kiểm tra hai vùng chạm, vật chắn trước sổ, chốt gập, khoảng hở với bàn, đổi bài giữa lúc lật, góc máy và độ khớp của bốn góc giấy với văn bản trên ba cỡ màn hình.
 - Khi ở trong phòng, chọn **Xem bàn làm việc** bằng Q rồi F hoặc chạm vào laptop, màn hình, bảng hay sổ tay. Các phím ← và → chuyển góc nhìn trực tiếp giữa bốn vật. F hoặc Esc trả về chỗ đang đứng. Nút **Ra ngoài** và Esc trong phòng vẫn dùng được.
 - `attention-desk.ts` dùng ba từ “Mây qua cầu” và các vectơ minh họa. Chạm một từ trên bảng, sơ đồ hoặc sổ, chạm dòng q trên laptop hoặc bấm Q để đổi truy vấn. Bảng tính điểm, laptop hiển thị mã PyTorch tương ứng, màn hình vẽ trọng số và sổ tay ghi tổng có trọng số. Trình duyệt tính trực tiếp bằng TypeScript. Mã Python trên màn hình chỉ để đọc.
 - `room-detail.ts` giữ cùng camera trong lúc chuyển giữa hai vật, nới góc nhìn khi lướt qua bàn và dừng vẽ sau khi ổn định. Bật giảm chuyển động sẽ đến thẳng góc cuối. Chỉ có một ảnh cận cảnh tại một thời điểm. Khi chọn từ, `room-art-sheets.ts` vẽ lại vùng tương ứng trên ảnh đó và ảnh ghép của căn phòng.
 
-Ở /#desk, nhấn **F** hoặc chạm trang trái để mở /#desk/nguyen. Cả cuốn sổ đi theo ray, trang bài viết cong qua gáy và để lộ hồ sơ. Bấm mặt số bên trái hoặc dùng các thẻ, phím mũi tên trái/phải hay `[` và `]` để chuyển giữa giới thiệu, bài gốc và dự án của Nguyên. Màn hình hẹp ưu tiên trang có nội dung. Esc hoặc nút **Đặt sổ xuống** trả lại trang bài viết và góc nhìn cũ. Liên kết **Hồ sơ đầy đủ** vẫn mở /authors/nguyen.
+Ở /#desk, nhấn **F** hoặc chạm trang trái để mở /#desk/nguyen. Giá đưa cuốn sổ tới gần, trang bài viết cong qua gáy và để lộ hồ sơ. Bấm mặt số bên trái hoặc dùng các thẻ, phím mũi tên trái/phải hay `[` và `]` để chuyển giữa giới thiệu, bài gốc và dự án của Nguyên. Màn hình hẹp ưu tiên trang có nội dung. Esc hoặc nút **Đặt sổ xuống** trả lại trang bài viết và góc nhìn cũ. Liên kết **Hồ sơ đầy đủ** vẫn mở /authors/nguyen.
 
 `book-ink.ts` in các dòng đang thấy lên texture của trang đang nhấc. Đến khi trang nằm phẳng, văn bản HTML khớp với bốn góc giấy, có thể chọn, cuộn và mở liên kết. Sổ dùng chung canvas với quảng trường. Khi giấy đứng yên, không có vòng vẽ riêng. Bật giảm chuyển động sẽ bỏ qua thao tác gập và xoay. Thiết bị thiếu WebGL vẫn mở được liên kết trực tiếp tới sổ. Trong phòng dự phòng, AuthorRoom ghép các nút vào ảnh 05 để đến dự án, đồ thị và kho.
 

@@ -27,6 +27,7 @@ import { beacon } from "./beacon";
 import { landing, entranceYaw, type Destination } from "./atlas";
 import { instrumentLayer } from "./instrument-layer";
 import { installLab, instrument } from "./instrument";
+import { installJournal, lecternLens } from "./lectern";
 import { labPair } from "./lab-scene";
 import { installObservatory, observatoryLens } from "./astronomy/observatory";
 import { benchLens } from "./lab-lift";
@@ -62,6 +63,7 @@ import * as T from "three";
 import {
   bake,
   disposeScene,
+  visibleHit,
   box,
   drum,
   group,
@@ -448,7 +450,8 @@ export function plaza(
       }
     | undefined;
   let observatory: ReturnType<typeof installObservatory> | undefined;
-  function visitRoom(id: Pavilion, topicCount = 6) {
+  let studio: ReturnType<typeof installJournal> | undefined;
+  function visitRoom(id: Pavilion, topicCount = 6, first?: Leaf) {
     const site = zones.find((z) => z.id === id)!;
     const interior = roomInterior(id);
     const close = shells.open(id);
@@ -459,6 +462,7 @@ export function plaza(
     const detail = roomDetail(interior, id, path.view, (tile, row) =>
       roomSheet(id, tile, row),
     );
+    if (id === "desk") studio = installJournal(interior, first);
     if (id === "sky") observatory = installObservatory(interior, topicCount);
     if (id === "lab") laboratory = { table: installLab(interior), detail };
     const lamp = new T.PointLight(0xffdea6, 3.6, 5.5, 1.65);
@@ -491,6 +495,7 @@ export function plaza(
         indoors = undefined;
         laboratory = undefined;
         observatory = undefined;
+        studio = undefined;
         compose(null);
       },
     };
@@ -689,7 +694,9 @@ export function plaza(
     const table = lab?.table;
     table?.compare(reference);
     const scope = seat && id === "sky" ? observatory : undefined;
-    const mounted = table ?? scope;
+    const stand = seat && id === "desk" ? studio : undefined;
+    if (stand && entry) stand.book.change(entry, 0, true);
+    const mounted = table ?? scope ?? stand;
     const device = mounted ?? instrument(id, entry, topicCount);
     const focusOn = readingLens(site);
     const { base, axis } = socket(site);
@@ -698,23 +705,25 @@ export function plaza(
       entranceYaw(site),
     );
     const optics =
-      scope && seat
-        ? observatoryLens(seat, scope.model, orientation)
-        : table && seat
-          ? benchLens(
-              seat,
-              table.model,
-              base,
-              axis,
-              deployedReach,
-              focusDepth.lab,
-            )
-          : undefined;
+      stand && seat
+        ? lecternLens(seat, stand.model, orientation)
+        : scope && seat
+          ? observatoryLens(seat, scope.model, orientation)
+          : table && seat
+            ? benchLens(
+                seat,
+                table.model,
+                base,
+                axis,
+                deployedReach,
+                focusDepth.lab,
+              )
+            : undefined;
     if (!mounted) {
       device.root.position.copy(base);
       device.root.quaternion.copy(axis);
     }
-    // The journal and index dock at the interior worktop.
+    // The index docks at the interior worktop.
     const dock = new T.Vector3(0, 1.84, -0.88);
     dock.applyQuaternion(orientation).add(new T.Vector3(site.x, 0, site.z));
     const turn = orientation.clone().multiply(axis.clone().invert());
@@ -724,9 +733,14 @@ export function plaza(
       device.root.quaternion.copy(orientation);
       device.root.scale.setScalar(scale);
     }
-    function alignLens(view: T.PerspectiveCamera, progress: number, focus = 0) {
+    function alignLens(
+      view: T.PerspectiveCamera,
+      progress: number,
+      focus = 0,
+      article = false,
+    ) {
       if (!seat) return view;
-      if (optics) return optics.align(view, progress, focus);
+      if (optics) return optics.align(view, progress, focus, article);
       const t = T.MathUtils.smoothstep(progress, 0, 1);
       view.position
         .sub(base)
@@ -770,7 +784,7 @@ export function plaza(
         device.model.updateWorldMatrix(true, true);
         const ray = new T.Raycaster();
         ray.setFromCamera(new T.Vector2(x, y), alignLens(lens(1), 1));
-        const hit = ray.intersectObject(device.model, true)[0];
+        const hit = ray.intersectObject(device.model, true).find(visibleHit);
         if (!hit) return;
         const topic = hit.object.parent?.userData.topic;
         if (typeof topic === "number") return topic;
@@ -815,7 +829,7 @@ export function plaza(
             : 1,
         );
         focusOn(view, focus, frame, article);
-        alignLens(view, progress, focus);
+        alignLens(view, progress, focus, article);
         people.show(
           view,
           undefined,
@@ -826,7 +840,8 @@ export function plaza(
       },
       dispose() {
         layer?.dispose();
-        if (scope) scope.park();
+        if (stand) stand.park();
+        else if (scope) scope.park();
         else if (table) {
           table.compare();
           table.update(0, 0);

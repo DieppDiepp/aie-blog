@@ -211,6 +211,7 @@ export default function Station({
   const [reading, setReading] = useState(false);
   const [readingBio, setReadingBio] = useState(false);
   const [bookPort, onBookReady] = useState<BookPort | null>(null);
+  const [proof, preparePage] = useState<"author" | "article">();
   const [observing, setObserving] = useState(false);
   const [skyPort, onSkyReady] = useState<SkyPort | null>(null);
   const topics = useMemo(
@@ -767,6 +768,7 @@ export default function Station({
           present={present}
           onLabReady={onLabReady}
           onBookReady={onBookReady}
+          preparePage={preparePage}
           onSkyReady={onSkyReady}
           topicCount={topics.length}
           onPlanet={enterSky}
@@ -986,28 +988,32 @@ export default function Station({
           }}
         />
       )}
-      {view === "desk" && leaf && (reading || !failed) && (
-        <ArticleSheet
-          key={leaf.entry.slug}
-          leaf={leaf}
-          port={failed ? null : bookPort}
-          live={reading}
-          sound={sound}
-          close={closeArticle}
-        />
-      )}
-      {view === "desk" && !reading && (readingBio || !failed) && (
-        <AuthorBook
-          key={readingBio ? "live" : "proof"}
-          preview={!readingBio}
-          readArticle={readArticle}
-          entries={originals}
-          projects={portfolio}
-          port={failed ? null : bookPort}
-          close={closeBio}
-          sound={sound}
-        />
-      )}
+      {(view === "desk" || (view === "walk" && proof === "article")) &&
+        leaf &&
+        (reading || !failed) && (
+          <ArticleSheet
+            key={leaf.entry.slug}
+            leaf={leaf}
+            port={failed ? null : bookPort}
+            live={reading}
+            sound={sound}
+            close={closeArticle}
+          />
+        )}
+      {(view === "desk" || (view === "walk" && proof === "author")) &&
+        !reading &&
+        (readingBio || !failed) && (
+          <AuthorBook
+            key={readingBio ? "live" : "proof"}
+            preview={!readingBio}
+            readArticle={readArticle}
+            entries={originals}
+            projects={portfolio}
+            port={failed ? null : bookPort}
+            close={closeBio}
+            sound={sound}
+          />
+        )}
       {observing && view === "sky" && (
         <SkyDialog
           data={graph}

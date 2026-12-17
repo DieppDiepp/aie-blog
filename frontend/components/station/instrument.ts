@@ -54,7 +54,7 @@ function print(
     0,
   );
 }
-function finishes() {
+export function finishes() {
   return {
     blue: metal(0x18314a, 0.38, 0.29),
     dark: metal(0x101d2a, 0.38, 0.44),

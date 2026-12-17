@@ -203,7 +203,7 @@ export function journal(p: T.Group, m: Binding, first?: Leaf) {
       }
     }
     bake(panel, "compact");
-    if (side > 0 && first) panel.name = "journal-article";
+    panel.name = side > 0 && first ? "journal-article" : "journal-author";
     const sheet = part(
       panel,
       new T.PlaneGeometry(width, height, side > 0 ? 112 : 1, 1),
@@ -280,6 +280,7 @@ export function journal(p: T.Group, m: Binding, first?: Leaf) {
     if (current?.entry.slug === next.entry.slug) return false;
     settle();
     current = next;
+    covers[1].panel.name = "journal-article";
     if (instant) {
       print(right.map as T.CanvasTexture, next);
       return false;
@@ -299,6 +300,8 @@ export function journal(p: T.Group, m: Binding, first?: Leaf) {
       imprintPage(spare.image, page);
     },
     change,
+    settle,
+    spine,
     feed(seconds: number) {
       if (!leaf.visible) return 0;
       const phase = T.MathUtils.smoothstep(seconds - started, 0, 0.53);
@@ -350,8 +353,10 @@ export function journal(p: T.Group, m: Binding, first?: Leaf) {
       register.repeat.x = article ? Math.min(1, stretch / pageScale) : 1;
       register.offset.x = 1 - register.repeat.x;
       blank.visible = study > 0 || unfurl > 0;
-      blank.position.z = 0.105;
       covers[1].sheet.visible = study === 0 && unfurl < 0.96;
+      // Keep the underprint clear of the moving sheet, then seat it on
+      // the very same focal plane for the handoff to selectable text.
+      blank.position.z = covers[1].sheet.visible ? 0.105 : 0.106;
       roll(unfurl, stretch, pose?.read ?? 0);
       flap.visible = turn > 0 && turn < 1;
       if (flap.visible) {

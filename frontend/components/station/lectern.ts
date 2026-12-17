@@ -1,0 +1,236 @@
+import * as T from "three";
+import { focusDepth } from "./entry-lens";
+import { finishes } from "./instrument";
+import type { InstrumentSample } from "./instrument-frame";
+import { journal, type Leaf } from "./journal";
+import { alloy } from "./metalwork";
+import { box, drum, group, part } from "./parts";
+
+const { clamp, lerp, smoothstep } = T.MathUtils;
+const size = 0.366,
+  hinge = 0.025,
+  setback = 0.031;
+
+// Two opposed pairs of folding diamonds share the centre pin. Carry the
+// spine on rigid links even while the covers pitch and the pages advance.
+function linkage(root: T.Group, spine: T.Group) {
+  const { m, weld } = alloy();
+  const foot = group(root);
+  box(foot, m.void, 0, 0.003, 0, 0.475, 0.007, 0.35);
+  box(foot, m.carbon, 0, 0.008, 0, 0.47, 0.006, 0.345);
+  for (const side of [-1, 1]) {
+    box(foot, m.copper, 0, 0.011, side * 0.161, 0.45, 0.001, 0.002);
+    box(foot, m.copper, side * 0.224, 0.011, 0, 0.002, 0.001, 0.32);
+    for (const z of [-0.145, 0.145])
+      drum(foot, m.copper, side * 0.206, 0.012, z, 0.005, 0.002, 8);
+    drum(foot, m.copper, 0, hinge, side * 0.017, 0.015, 0.009, 16).rotation.x =
+      Math.PI / 2;
+  }
+  box(foot, m.iron, 0, 0.018, 0, 0.07, 0.014, 0.043);
+  for (const side of [-1, 1]) {
+    box(foot, m.copper, side * 0.026, 0.025, 0, 0.008, 0.001, 0.041);
+    box(foot, m.copper, 0, 0.017, side * 0.024, 0.064, 0.008, 0.005);
+  }
+  // Fountain pen and gold nib beside the binding.
+  const pen = group(foot, 0.296, 0.009, -0.04);
+  pen.rotation.set(Math.PI / 2, 0, -0.14);
+  drum(pen, m.void, 0, 0, 0, 0.009, 0.179, 12);
+  for (const y of [-0.087, -0.026, 0.06, 0.086])
+    drum(pen, m.copper, 0, y, 0, 0.0096, 0.004, 12);
+  box(pen, m.copper, 0, -0.059, -0.01, 0.004, 0.052, 0.003);
+  part(pen, new T.ConeGeometry(0.008, 0.032, 8), m.copper, 0, 0.105, 0);
+  weld(foot);
+  const saddle = group(spine, 0, 0, -setback / size);
+  saddle.name = "Spine pivot";
+  saddle.scale.setScalar(1 / size);
+  box(saddle, m.carbon, 0, 0, 0.014, 0.074, 0.122, 0.014);
+  for (const side of [-1, 1]) {
+    box(saddle, m.copper, side * 0.034, 0, 0.013, 0.003, 0.12, 0.017);
+    drum(saddle, m.copper, side * 0.027, 0, 0, 0.013, 0.018, 16).rotation.z =
+      Math.PI / 2;
+  }
+  weld(saddle);
+  const frame = group(root, 0, hinge);
+  frame.name = "Journal pantograph";
+  const length = 0.224;
+  const links = Array.from({ length: 4 }, (_, i) =>
+    [-1, 1].map((side) => {
+      const arm = group(frame);
+      const offset = side * (i % 2 ? 0.004 : 0.009);
+      box(
+        arm,
+        i % 2 ? m.copper : m.carbon,
+        length / 2,
+        0,
+        offset,
+        length,
+        0.012,
+        0.004,
+      );
+      box(
+        arm,
+        i % 2 ? m.carbon : m.iron,
+        length / 2,
+        0,
+        offset + 0.002,
+        0.164,
+        0.003,
+        0.001,
+      );
+      for (const x of [0, length]) {
+        drum(arm, m.iron, x, 0, offset, 0.007, 0.005, 12).rotation.x =
+          Math.PI / 2;
+      }
+      if (i % 2 === 0 || side === 1) {
+        drum(arm, m.copper, length, 0, 0, 0.005, 0.026, 12).rotation.x =
+          Math.PI / 2;
+        drum(arm, m.void, length, 0, 0.014, 0.003, 0.002, 6).rotation.x =
+          Math.PI / 2;
+      }
+      weld(arm);
+      return arm;
+    }),
+  );
+  return (rise: number, travel: number) => {
+    frame.rotation.x = Math.atan2(travel, rise);
+    const h = Math.hypot(rise, travel) / links.length;
+    const span = Math.sqrt(Math.max(0, length * length - h * h));
+    links.forEach((row, i) =>
+      row.forEach((arm, j) => {
+        const dx = j ? span : -span;
+        arm.position.set(i % 2 ? dx : 0, i * h, 0);
+        arm.rotation.z = Math.atan2(h, i % 2 ? -dx : dx);
+      }),
+    );
+  };
+}
+
+export function installJournal(interior: T.Group, first?: Leaf) {
+  const root = group(interior, 0.438, 0.856, -1.026);
+  root.name = "Studio lectern";
+  const model = group(root);
+  model.scale.setScalar(size);
+  const book = journal(model, finishes(), first);
+  const carry = linkage(root, book.spine);
+  function update(
+    t: number,
+    seconds: number,
+    focus = 0,
+    article = false,
+    sample?: InstrumentSample,
+    _outer?: number,
+    pageScale = 1,
+  ) {
+    book.animate(
+      1,
+      seconds,
+      focus,
+      article,
+      typeof sample === "object" && "turn" in sample ? sample : undefined,
+      pageScale,
+    );
+    // Raise the lower edge clear of the desk before tipping the journal.
+    model.rotation.x =
+      (-Math.PI / 2 + 0.26 + 0.226) * (1 - smoothstep(t, 0.27, 0.91));
+    model.position.set(
+      0,
+      lerp(0.096, 0.567, smoothstep(t, 0.08, 0.86)),
+      0.48 * smoothstep(t, 0.22, 0.95) +
+        0.078 * focus +
+        size * book.feed(seconds),
+    );
+    const angle = model.rotation.x + book.spine.rotation.x;
+    carry(
+      model.position.y - hinge + setback * Math.sin(angle),
+      model.position.z +
+        size * book.spine.position.z -
+        setback * Math.cos(angle),
+    );
+  }
+  update(0, 0);
+  return {
+    root,
+    model,
+    book,
+    update,
+    park() {
+      book.settle();
+      update(0, 0);
+    },
+  };
+}
+
+// The indoor seat can be anywhere around the desk. Follow the moving
+// binding first, then register the true paper plane with the DOM frame.
+export function lecternLens(
+  seat: T.PerspectiveCamera,
+  model: T.Group,
+  orientation: T.Quaternion,
+) {
+  const aim = new T.Vector3(),
+    end = new T.Quaternion(),
+    orbit = new T.Euler(0, 0, 0, "YXZ");
+  let yaw = -0.085,
+    pitch = 0.22;
+  function rotate(dx: number, dy: number) {
+    if (!Number.isFinite(dx + dy)) return;
+    yaw = clamp(yaw - dx * 0.006, -0.6, 0.6);
+    pitch = clamp(pitch - dy * 0.004, -0.1, 0.55);
+  }
+  function align(
+    view: T.PerspectiveCamera,
+    t: number,
+    focus = 0,
+    article = false,
+  ) {
+    model.getWorldPosition(aim);
+    // Give the spread more room across a phone, easing back as the
+    // outer corner approaches the lens when the reader orbits.
+    const faceOn = lerp(1.68, 2.03, smoothstep(view.aspect, 0.75, 1.46));
+    const radius = lerp(
+      faceOn,
+      2.24,
+      smoothstep(
+        Math.max(Math.abs(yaw) - 0.1, Math.abs(pitch - 0.22)),
+        0,
+        0.42,
+      ),
+    );
+    const travel = smoothstep(t, 0, 0.94),
+      track = smoothstep(t, 0, 0.38);
+    end
+      .setFromEuler(
+        orbit.set(-pitch * (1 - focus), yaw * (1 - focus), 0, "YXZ"),
+      )
+      .premultiply(orientation);
+    view.position
+      .set(
+        article ? 0 : 0.302 * focus,
+        0,
+        lerp(radius, 1.48 + focusDepth.desk, focus),
+      )
+      .multiplyScalar(size)
+      .applyQuaternion(end)
+      .add(aim)
+      .lerp(seat.position, 1 - travel);
+    if (t < 1) {
+      view.lookAt(aim);
+      view.quaternion.slerp(seat.quaternion, 1 - track);
+      const clear = Math.max(0.25, view.position.distanceTo(aim) - 0.17);
+      const wide = T.MathUtils.radToDeg(
+        2 * Math.atan(Math.max(0.26, 0.313 / view.aspect) / clear),
+      );
+      const fov = lerp(seat.fov, view.fov, travel);
+      view.fov = lerp(
+        fov,
+        Math.max(wide, fov),
+        track * (1 - smoothstep(t, 0.75, 1)),
+      );
+      if (view.view?.enabled) view.view.offsetY *= smoothstep(t, 0.46, 0.95);
+      view.updateProjectionMatrix();
+    } else view.quaternion.copy(end);
+    view.updateMatrixWorld();
+    return view;
+  }
+  return { align, rotate };
+}

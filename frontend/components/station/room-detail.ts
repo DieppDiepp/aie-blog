@@ -1,4 +1,5 @@
 import * as T from "three";
+import { visibleHit } from "./parts";
 import { writeStudy, tiles, type Interior } from "./room-art-sheets";
 import { surfaces, words, wordAt, type Surface } from "./attention-desk";
 
@@ -64,14 +65,20 @@ export function roomDetail(
     hits.length = 0;
     // Discard nearer physical obstructions (plants, bookshelf, desk lip).
     pointer.intersectObject(interior, true, hits);
-    const hit = hits[0];
+    const hit = hits.find(visibleHit);
     if (!hit) return;
     const topic = hit.object.parent?.userData.topic;
     if (id === "sky" && typeof topic === "number") return topic;
-    if (id === "lab") {
+    if (id === "lab" || id === "desk") {
       let parent: T.Object3D | null = hit.object;
       while (parent && parent !== interior) {
-        if (parent.name === "Physics workbench") return "instrument";
+        if (parent.name === "journal-article") return "article";
+        if (parent.name === "journal-author") return "author";
+        if (
+          parent.name === "Physics workbench" ||
+          parent.name === "Studio lectern"
+        )
+          return "instrument";
         parent = parent.parent;
       }
     }

@@ -176,6 +176,15 @@ export function bake(
     if (items.length > 1) items.forEach((g) => g.dispose());
   }
 }
+// Three's raycaster tests children of hidden groups, including closed
+// shutters and folded sheets. Ignore these without losing occlusion by props.
+export function visibleHit(hit: T.Intersection) {
+  for (let item: T.Object3D | null = hit.object; item; item = item.parent) {
+    if (!item.visible) return false;
+  }
+  return true;
+}
+
 export function disposeScene(scene: T.Object3D) {
   const mats = new Set<T.Material>();
   scene.traverse((o) => {
