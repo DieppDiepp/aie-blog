@@ -217,6 +217,195 @@ const { ArchiveView } = require("./.compiled/archive-view.js");
 const { rigidCopies } = require("./.compiled/rig.js");
 const { foundryProbe } = require("./.compiled/foundry-light.js");
 const T = require("three");
+
+const { archivePage, pageFlight } = require("./.compiled/archive-page.js");
+
+test("the archive opens on the actual inscription, stays in shot and fits the measured HTML on phones and wide screens", () => {
+  for (const [w, h] of [
+    [320, 844],
+    [390, 844],
+    [844, 390],
+    [740, 720],
+    [1366, 820],
+    [2560, 1080],
+  ]) {
+    const camera = new T.PerspectiveCamera(39, w / h, 0.1, 200);
+    const frame = {
+      x: 0.5,
+      y: 0.5,
+      width: w <= 740 ? 0.94 : Math.min(0.89, 1390 / w, (2.24 * h) / w),
+      height: w <= 740 ? 0.89 : 0.85,
+    };
+    const volume = new T.Group(),
+      carrier = new T.Group(),
+      face = new T.Mesh(new T.PlaneGeometry(1.022, 1.392));
+    volume.add(face);
+    volume.position.z = 7.54;
+    face.position.z = 0.024;
+    const flight = pageFlight(face);
+    for (const [dx, dy, zoom] of [
+      [0, 0, 1],
+      [-350, 350, 1],
+      [350, -350, 1],
+      [-350, 350, 1.46],
+    ]) {
+      const view = new ArchiveView();
+      view.rotate(dx, dy);
+      view.lens.change(zoom);
+      for (let i = 0; i <= 60; i++) {
+        volume.rotation.y = -0.58 * view.frame(camera, 1, 16, true);
+        camera.updateMatrixWorld();
+        const initial = camera.matrixWorld.clone();
+        const { roll } = flight(camera, carrier, frame, i / 60);
+        carrier.updateMatrixWorld();
+        if (!i) {
+          assert.ok(
+            initial.elements.every(
+              (n, j) => Math.abs(n - camera.matrixWorld.elements[j]) < 1e-8,
+            ),
+          );
+          assert.equal(roll, 0);
+        }
+        for (const x of [-1, 1])
+          for (const y of [-1, 1]) {
+            const p = new T.Vector3(x * 0.274, y * 0.371, 0).applyMatrix4(
+              carrier.matrixWorld,
+            );
+            if (!i)
+              assert.ok(
+                p.distanceTo(
+                  face.localToWorld(new T.Vector3(x * 0.511, y * 0.696, 0)),
+                ) < 1e-7,
+              );
+            p.project(camera);
+            assert.ok(
+              Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)) < 1,
+              "escaped at " + [w, h, dx, dy, zoom, i],
+            );
+            if (i === 60) {
+              assert.equal(roll, 1);
+              assert.ok(Math.abs(p.x - x * frame.width) < 1e-7);
+              assert.ok(Math.abs(p.y - y * frame.height) < 1e-7);
+            }
+          }
+      }
+    }
+  }
+});
+
+test("the archive can cancel, reverse or skip even when the reading chunk arrives late", () => {
+  const ctx = {
+    createLinearGradient: () => ({ addColorStop() {} }),
+    fillRect() {},
+  };
+  const saved = {
+    document: global.document,
+    innerWidth: global.innerWidth,
+    innerHeight: global.innerHeight,
+  };
+  try {
+    global.document = { createElement: () => ({ getContext: () => ctx }) };
+    global.innerWidth = 1300;
+    global.innerHeight = 800;
+    const scene = new T.Scene(),
+      camera = new T.PerspectiveCamera(39, 1300 / 800, 0.1, 200);
+    const face = new T.Mesh(),
+      view = new ArchiveView();
+    const attrs = new Set();
+    let measures = 0,
+      wakes = 0;
+    const node = {
+      closest: () => null,
+      querySelector: () => null,
+      toggleAttribute: (key, on) => (on ? attrs.add(key) : attrs.delete(key)),
+      hasAttribute: (key) => attrs.has(key),
+      getBoundingClientRect() {
+        measures++;
+        return {
+          x: 0.05 * innerWidth,
+          y: 40,
+          width: 0.9 * innerWidth,
+          height: 720,
+        };
+      },
+    };
+    const page = archivePage(scene, face, () => wakes++);
+    const render = (reduced = false, ready = true) => {
+      view.frame(camera, 1, 16, true);
+      page.render(camera, 70, reduced, ready);
+    };
+    page.open();
+    render();
+    assert.ok(!page.moving && page.active && face.visible);
+    page.close();
+    render();
+    assert.ok(!page.active);
+    const port = page.open();
+    port.attach(node);
+    render(false, false);
+    assert.ok(node.inert && face.visible);
+    for (let i = 0; i < 6; i++) render();
+    assert.ok(!face.visible && page.moving && node.inert);
+    page.close();
+    render();
+    page.open();
+    for (let i = 0; i < 18; i++) render();
+    assert.ok(!page.moving && page.ready && !node.inert);
+    const baseline = measures,
+      signals = wakes;
+    port.draw({ turn: 1, angle: 0, read: 0.25 });
+    render();
+    port.draw({ turn: 1, angle: 0, read: 0.25 });
+    assert.equal(wakes, signals + 1);
+    assert.equal(measures, baseline);
+    global.innerWidth = 640;
+    render();
+    assert.equal(measures, baseline + 1);
+    page.close();
+    page.open();
+    render();
+    assert.ok(!node.inert && page.ready);
+    page.close();
+    page.skip();
+    render();
+    assert.ok(!page.active && face.visible);
+    page.open().attach(node);
+    render(true);
+    assert.ok(!node.inert && page.ready && !page.moving);
+    page.close();
+    render(true);
+    assert.ok(!page.active && face.visible);
+    page.open().attach(node);
+    page.skip();
+    render();
+    assert.ok(page.ready);
+    page.close();
+    for (let i = 0; i < 12; i++) render();
+    assert.ok(!page.active && !page.moving && face.visible);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete global[k];
+      else global[k] = v;
+    }
+  }
+});
+
+test("opening during a change of article completes the retraction before the new print appears", () => {
+  const cycle = new Extraction();
+  cycle.select(0, true);
+  cycle.select(1);
+  cycle.tick(0, 3.6);
+  cycle.tick(30, 3.6);
+  assert.ok(cycle.returning && cycle.index === 0);
+  cycle.select(2);
+  cycle.tick(50, 3.6);
+  cycle.tick(240, 3.6);
+  assert.ok(!cycle.returning && cycle.index === 2 && cycle.time < duration);
+  cycle.tick(1200, 3.6);
+  assert.equal(cycle.time, duration);
+  assert.ok(!cycle.playing);
+});
+
 test("archive inspection stays facing the glass, bounded and reversible on every aspect", () => {
   for (const aspect of [320 / 844, 390 / 844, 1, 16 / 9, 21 / 9]) {
     const c = new T.PerspectiveCamera(39, aspect, 0.1, 200);

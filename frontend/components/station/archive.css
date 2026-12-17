@@ -1,3 +1,22 @@
+/* A modal uses the dynamic viewport, including the space released when
+   mobile browser bars retract. Keep the archive camera in that viewport. */
+.station[data-archive="true"]:has(.st-world) {
+  height: 100dvh;
+  min-height: 0;
+}
+/* The WebGL plate carries the print while it is in motion. The native
+   dialog owns keyboard focus from pickup through the return to the rack. */
+body:has(.station) .reader-bar,
+.station:has(.st-world[data-reading]) .st-top,
+.st-world[data-reading]::before,
+.st-world[data-reading] > :not(canvas, .paper-window),
+.paper-window[data-vault] .paper-frame:not([data-readable]) {
+  visibility: hidden;
+}
+.st-world[data-reading] > canvas,
+.paper-window[data-vault] .paper-frame:not([data-readable]) {
+  pointer-events: none;
+}
 .st-extraction h2 {
   font-size: clamp(23px, 2.5vw, 42px);
   max-width: min(29ch, 45vw);

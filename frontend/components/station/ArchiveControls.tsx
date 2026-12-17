@@ -16,6 +16,7 @@ type Props = {
   flip: (delta: number) => void;
   toggle: () => void;
   seek: (ms: number) => void;
+  open: () => boolean;
 };
 
 // The scene owns the clock. Update only the native range on animation
@@ -26,6 +27,7 @@ export default function ArchiveControls({
   flip,
   toggle,
   seek,
+  open,
 }: Props) {
   const reader = useRef<HTMLAnchorElement>(null);
   const scrubber = useRef<HTMLInputElement>(null);
@@ -100,7 +102,23 @@ export default function ArchiveControls({
       >
         {state.action}
       </button>
-      <a ref={reader} className="st-main" href={articlePath(entry)}>
+      <a
+        ref={reader}
+        className="st-main"
+        href={articlePath(entry)}
+        onClick={(e) => {
+          if (
+            !e.defaultPrevented &&
+            !e.altKey &&
+            !e.ctrlKey &&
+            !e.metaKey &&
+            !e.shiftKey &&
+            e.button === 0 &&
+            open()
+          )
+            e.preventDefault();
+        }}
+      >
         Đọc bài →
       </a>
     </>

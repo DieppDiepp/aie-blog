@@ -94,9 +94,10 @@ export class Extraction {
   suspend() {
     this.previous = null;
   }
-  tick(now: number) {
+  tick(now: number, rate = 1) {
     if (!this.playing) return;
-    let dt = this.previous === null ? 0 : Math.max(0, now - this.previous);
+    let dt =
+      this.previous === null ? 0 : Math.max(0, now - this.previous) * rate;
     this.previous = now;
     if (this.returning) {
       const wait = (this.time - align) / 3.6;

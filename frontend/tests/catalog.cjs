@@ -9,6 +9,48 @@ const {
   contribution,
 } = require("./.compiled/catalog.js");
 
+test("reading a community plate checks the public identity again on each opening and never caches withdrawn text", async (t) => {
+  const { loadSheet } = require("./.compiled/sheet-data.js");
+  const valid = {
+    id: 17,
+    title: "Moving glass",
+    status: "published",
+    author: "station",
+    updated: 100,
+    body: "First copy",
+  };
+  let raw = valid;
+  const fetch = t.mock.method(global, "fetch", async (url, init) => {
+    assert.equal(url, "/api/studio/public/17");
+    assert.equal(init.cache, "no-store");
+    assert.equal(init.redirect, "error");
+    return { ok: !!raw, json: async () => raw };
+  });
+  for (const key of [
+    "community:17/..",
+    "community:017",
+    "community:0",
+    "community:9007199254740992",
+  ])
+    await assert.rejects(loadSheet(key), /Unexpected story/);
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(await loadSheet("community:17"), valid.body);
+  for (raw of [
+    { ...valid, status: "draft" },
+    { ...valid, id: 16 },
+    { ...valid, body: 42 },
+    null,
+  ]) {
+    await assert.rejects(
+      loadSheet("community:17"),
+      /Unexpected public copy|Unavailable/,
+    );
+  }
+  raw = { ...valid, body: "Revised copy" };
+  assert.equal(await loadSheet("community:17"), raw.body);
+  assert.equal(fetch.mock.callCount(), 6);
+});
+
 test("only validated public metadata reaches the rack, and ids never replace existing slugs", () => {
   const post = {
     id: 42,

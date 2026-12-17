@@ -1,3 +1,4 @@
+import { archivePage } from "./archive-page";
 import { alloy } from "./metalwork";
 import { lockStrokeTeeth } from "./book-locks";
 import { telescopes } from "./telescopes";
@@ -25,7 +26,7 @@ import {
 import { mechanism } from "./mechanism";
 import { type Entry } from "./zones";
 
-import { Extraction, poseAt, type Step } from "./extraction";
+import { duration, Extraction, poseAt, type Step } from "./extraction";
 import { rackPicker, browseFrame } from "./rack-picker";
 import { armSolver, shoulderPosition } from "./arm";
 export function archive(
@@ -215,6 +216,7 @@ export function archive(
   const linkBasis = new T.Matrix4();
   const along = new T.Vector3(),
     up = new T.Vector3();
+  let page: ReturnType<typeof archivePage> | undefined;
   const cycle = new Extraction();
   let engraved = -1;
   let audible: Step | null = null;
@@ -279,7 +281,8 @@ export function archive(
         cycle.seek(picker.rewindTime(cycle.time, elapsed, reduce));
         if (!picker.rewinding) view.reset();
       } else {
-        cycle.tick(now);
+        if (page?.active && reduce) cycle.seek(duration);
+        cycle.tick(now, page?.active ? 3.6 : 1);
         if (cycle.returning) picker?.clear();
       }
     }
@@ -388,9 +391,34 @@ export function archive(
       });
       syncArm();
     }
+    if (!shot && page?.active) {
+      page.render(camera, elapsed, reduce, stage === "ready");
+      if (page.active) readyIndex = -1;
+    }
     return stage;
   }
   return {
+    read() {
+      if (!cycle.playing && (cycle.time < duration || cycle.returning))
+        cycle.toggle();
+      page ??= archivePage(scene, face, wake);
+      return page.open();
+    },
+    putBack() {
+      page?.close();
+    },
+    skipPage() {
+      if (page?.active) {
+        cycle.seek(duration);
+        page.skip();
+      }
+    },
+    get reading() {
+      return !!page?.active;
+    },
+    get readable() {
+      return !!page?.ready;
+    },
     render,
     select,
     cycle,
@@ -403,6 +431,7 @@ export function archive(
     },
     get moving() {
       return (
+        !!page?.moving ||
         cycle.playing ||
         !!picker?.rewinding ||
         !!(picker?.browsing && picker.dial.moving)

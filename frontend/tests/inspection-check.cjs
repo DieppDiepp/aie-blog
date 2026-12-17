@@ -131,8 +131,22 @@ module.exports = async function inspection(t, browser, base) {
   await p.getByRole("button", { name: "Xem lại", exact: true }).waitFor();
   await p.mouse.move(660, 345);
   await p.waitForSelector("canvas[data-card]");
+  const world = await p.locator(".st-world > canvas").elementHandle();
+  const page = ".paper-window[data-vault] .paper-frame[data-readable]";
   await p.mouse.click(660, 345);
   await p.waitForURL("**" + next);
+  await p.locator(page + " .paper-copy").waitFor();
+  assert.equal(await world.evaluate((el) => el.isConnected), true);
+  await p.goBack();
+  await p.waitForURL("**#machine");
+  await p.locator(".paper-window").waitFor({ state: "detached" });
+  assert.equal(await p.locator(".st-dock a").getAttribute("href"), next);
+  await p.goForward();
+  await p.locator(page).waitFor();
+  await p.getByRole("button", { name: "Đặt thẻ về máy" }).click();
+  await p.waitForURL("**#machine");
+  await p.locator(".paper-window").waitFor({ state: "detached" });
+  assert.equal(await world.evaluate((el) => el.isConnected), true);
   await p.close();
 
   const phone = await open(true);
@@ -208,5 +222,9 @@ module.exports = async function inspection(t, browser, base) {
   assert.notEqual(second, first);
   await phone.touchscreen.tap(195, 320);
   await phone.waitForURL("**" + second);
+  await phone.locator(page).waitFor();
+  await phone.getByRole("button", { name: "Đặt thẻ về máy" }).tap();
+  await phone.waitForURL("**#machine");
+  await phone.locator(".paper-window").waitFor({ state: "detached" });
   assert.deepEqual(errors, []);
 };

@@ -128,7 +128,9 @@ export default function Station({
     function activate(e: Event) {
       if (
         e instanceof KeyboardEvent &&
-        document.querySelector(".st-tune[open],.map-journal[open]")
+        document.querySelector(
+          ".st-tune[open],.map-journal[open],.paper-window",
+        )
       )
         return;
       if (
@@ -435,6 +437,7 @@ export default function Station({
   }
   useEffect(() => {
     const sync = () => {
+      if (history.state?.stationArchive && location.pathname !== "/") return;
       const orbit = location.hash.startsWith("#sky/");
       const bio = location.hash === "#desk/nguyen";
       const article = location.hash.startsWith("#desk/read/")

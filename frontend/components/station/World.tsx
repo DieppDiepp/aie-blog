@@ -68,6 +68,7 @@ import { routeBearing } from "./wayfinding";
 import { Cadence, RenderBudget } from "./cadence";
 import ArchiveControls, { type ArchiveDisplay } from "./ArchiveControls";
 import { foundryProbe } from "./foundry-light";
+import { archiveReading, type ArchiveSession } from "./archive-reading";
 import { archive } from "./core";
 import { basement } from "./basement";
 import "./explore.css";
@@ -221,6 +222,8 @@ export default function World({
   const seek = useRef<(ms: number) => void>(() => {});
   const toggle = useRef(() => {});
   const display = useRef<ArchiveDisplay>(null);
+  const [copy, setCopy] = useState<ArchiveSession | null>(null);
+  const readKey = useRef<() => boolean>(() => false);
   const redraw = useRef<() => void>(() => {});
   useLayoutEffect(() => {
     // Reduced motion can finish extraction before the new HUD mounts.
@@ -920,6 +923,20 @@ export default function World({
       frame = 0;
       if (document.hidden || atlasOpen) return;
       city?.sunlight.prepare();
+      if (reader.active && machine) {
+        const elapsed = last ? now - last : 0;
+        last = now;
+        dirty = false;
+        const stage = lower
+          ? lower.render(now, elapsed, reduce)
+          : machine.render(now, elapsed, reduce);
+        if (!lower) renderer.render(scene, camera);
+        display.current?.update(stage, machine.cycle);
+        reader.afterFrame();
+        if (!frame && (machine.moving || dirty))
+          frame = requestAnimationFrame(draw);
+        return;
+      }
       if (paused) {
         city?.walker.stop();
         // Only an explicit sample, resize or reappearance wakes the instrument.
@@ -1645,7 +1662,25 @@ export default function World({
         wake();
       },
     };
+    const reader = archiveReading(
+      el,
+      () => ({
+        machine,
+        index: selection.current,
+        entry: rack.current[selection.current],
+      }),
+      sound,
+      setCopy,
+      () => {
+        input.suspend();
+        last = 0;
+      },
+    );
+    readKey.current = () =>
+      reader.active ||
+      (!photo && !onBench && !paused && !blocked() && reader.open());
     function vaultKey(e: KeyboardEvent) {
+      if (reader.active) return;
       if (
         room &&
         !exhibit &&
@@ -2022,7 +2057,7 @@ export default function World({
     const blocked = () =>
       !!root.querySelector(
         machine || displayRoom.current
-          ? ".st-overlay,.st-atlas,.st-atlas-pending,.lab-window,.obs-window,.book-window,.paper-window,.st-loading"
+          ? ".st-overlay,.st-atlas,.st-atlas-pending,.lab-window,.obs-window,.book-window,.paper-window:not([data-vault]),.st-loading"
           : ".st-overlay",
       );
     let paused = blocked();
@@ -2222,6 +2257,8 @@ export default function World({
       retract();
       undoRoom();
       cross.current = () => {};
+      reader.dispose();
+      readKey.current = () => false;
       window.removeEventListener("keydown", vaultKey, true);
       window.removeEventListener("station-extract", extractHere);
       sitDown.current = () => {};
@@ -2333,6 +2370,15 @@ export default function World({
         />
       )}
 
+      {copy && (
+        <copy.Sheet
+          leaf={copy.leaf}
+          port={copy.port}
+          live
+          sound={sound}
+          close={copy.close}
+        />
+      )}
       {adjust && <WalkOptionsPanel session={adjust} />}
       {unsaved && (
         <div className="st-options-note" role="status">
@@ -2687,6 +2733,7 @@ export default function World({
           <div className="st-dock">
             <ArchiveControls
               ref={display}
+              open={() => readKey.current()}
               entry={entry}
               flip={(delta) => choose(selection.current + delta)}
               toggle={() => toggle.current()}

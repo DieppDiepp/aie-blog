@@ -1,17 +1,8 @@
 "use client";
 
-import Link from "next/link";
-import {
-  memo,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useMemo,
-} from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { extractToc } from "@/lib/toc";
 import { CodeBlock } from "../mdx/CodeBlock";
 import { Diagram } from "../mdx/Diagram";
 import { articlePath } from "./catalog";
@@ -19,6 +10,8 @@ import { Bookmark } from "./Bookmarks";
 import { spines } from "./zones";
 import { loadSheet } from "./sheet-data";
 import ReaderPlate from "./ReaderPlate";
+import PressPlate from "./PressPlate";
+import type { ArchivePort } from "./archive-page";
 import {
   readingBlocks,
   anchorOffset,
@@ -67,13 +60,32 @@ const components: Components = {
     );
   },
 };
-const Prose = memo(function Prose({ text }: { text: string }) {
+const publicComponents: Components = {
+  ...components,
+  h1: ({ children }) => <h2>{children}</h2>,
+  a: ({ href, children }) =>
+    href ? (
+      <a href={href} rel="ugc noreferrer nofollow">
+        {children}
+      </a>
+    ) : (
+      <span>{children}</span>
+    ),
+};
+const Prose = memo(function Prose({
+  text,
+  community,
+}: {
+  text: string;
+  community: boolean;
+}) {
   return (
     <div className="paper-copy">
       <ReactMarkdown
         skipHtml
         remarkPlugins={[remarkGfm]}
-        components={components}
+        components={community ? publicComponents : components}
+        disallowedElements={community ? ["img", "input"] : undefined}
       >
         {text}
       </ReactMarkdown>
@@ -88,11 +100,12 @@ export default function ArticleSheet({
   close,
 }: {
   leaf: Leaf;
-  port: BookPort | null;
+  port: BookPort | ArchivePort | null;
   live: boolean;
   sound: StationSound;
   close: () => void;
 }) {
+  const archive = port && "attach" in port ? port : undefined;
   const { entry, number } = leaf;
   const { slug, title } = entry;
   const modal = useRef<HTMLDialogElement>(null);
@@ -106,15 +119,12 @@ export default function ArticleSheet({
   const [failed, fail] = useState(false);
   const [attempt, retry] = useState(0);
   const [outline, toggle] = useState(false);
-  const chapters = useMemo(
-    () =>
-      body
-        ? extractToc(body)
-            .filter((h) => h.level === 2)
-            .map((h) => h.text.replace(/[`*_]/g, ""))
-        : [],
-    [body],
-  );
+  // Derive the outline from the displayed headings, including setext,
+  // inline links, code spans and community titles promoted to h2.
+  const [chapters, setChapters] = useState<string[]>([]);
+  useLayoutEffect(() => {
+    if (live && chapters.length) archive?.refresh();
+  }, [archive, chapters, live]);
   const [current, pick] = useState(0);
   const [percent, setPercent] = useState(0);
   const [place, resume] = useState<ReadingMark>();
@@ -155,7 +165,8 @@ export default function ArticleSheet({
     const dialog = modal.current!;
     const page = paper.current!;
     dialog.showModal();
-    scroll.current?.focus({ preventScroll: true });
+    if (archive) archive.attach(page);
+    else scroll.current?.focus({ preventScroll: true });
     port?.draw({ turn: 1, angle: 0, read: marker.current });
     // Browser Back may unmount the whole dialog. Capture before React
     // removes its DOM from the document.
@@ -178,7 +189,7 @@ export default function ArticleSheet({
       imprint.current = () => {};
       dialog.close();
     };
-  }, [live, port]);
+  }, [live, port, archive]);
   useLayoutEffect(() => {
     if (!live || !body) return;
     const area = scroll.current!;
@@ -186,6 +197,10 @@ export default function ArticleSheet({
     const blocks = readingBlocks(prose);
     const sections = Array.from(prose.querySelectorAll("h2"));
     headings.current = sections;
+    setChapters(
+      sections.map((h, i) => h.textContent?.trim() || "Mục " + (i + 1)),
+    );
+    if (!sections.length) archive?.refresh();
     const { mark } = snapshot(slug);
     resume(mark);
     let expected = mark?.at;
@@ -244,7 +259,7 @@ export default function ArticleSheet({
       window.removeEventListener("pagehide", flush);
       flush();
     };
-  }, [live, body, port, slug]);
+  }, [live, body, port, slug, archive]);
   function dismiss() {
     imprint.current();
     close();
@@ -326,10 +341,10 @@ export default function ArticleSheet({
           <button
             className="paper-close"
             onClick={dismiss}
-            title="Đặt xuống (Esc)"
-            aria-label="Đặt trang về sổ"
+            title={archive ? "Về máy trích xuất (Esc)" : "Đặt xuống (Esc)"}
+            aria-label={archive ? "Đặt thẻ về máy" : "Đặt trang về sổ"}
           >
-            ← <span>Về sổ</span>
+            ← <span>{archive ? "Về máy" : "Về sổ"}</span>
           </button>
           <button
             className="paper-index-key"
@@ -343,15 +358,14 @@ export default function ArticleSheet({
           </span>
           <output aria-live="off">{percent}%</output>
           <Bookmark slug={slug} />
-          <Link
-            prefetch={false}
+          <a
             className="paper-web"
             href={articlePath(entry)}
             title="Mở trang bài viết"
             aria-label="Mở trang bài viết"
           >
             <span>Bản web</span> ↗
-          </Link>
+          </a>
         </header>
         <div className="paper-layout" data-index={outline}>
           <nav aria-label="Mục lục">
@@ -376,12 +390,20 @@ export default function ArticleSheet({
             <header className="paper-head">
               <div>
                 <small>
-                  AIE / {label}　 ·　 {spines[slug]}
+                  AIE / {label}　 ·　{" "}
+                  {entry.storyId ? "BÀI CỘNG TÁC" : spines[slug]}
                 </small>
                 <h1>{title}</h1>
-                <small>Nguyên　 /　 {entry.minutes} phút đọc</small>
+                <small>
+                  {entry.author ? "@" + entry.author : "Nguyên"}
+                  {entry.minutes ? `　 /　 ${entry.minutes} phút đọc` : ""}
+                </small>
               </div>
-              {spines[slug] === "DOCKER" ? (
+              {entry.storyId ? (
+                <div className="paper-plate">
+                  <PressPlate id={entry.storyId} />
+                </div>
+              ) : spines[slug] === "DOCKER" ? (
                 <div className="paper-plate paper-docker" aria-hidden />
               ) : (
                 <div className="paper-plate">
@@ -405,7 +427,7 @@ export default function ArticleSheet({
               </div>
             ) : body !== undefined ? (
               <>
-                <Prose text={body} />
+                <Prose text={body} community={!!entry.storyId} />
                 <button className="paper-resume" onClick={() => chapter(0)}>
                   Về đầu bài ↑
                 </button>
@@ -421,10 +443,7 @@ export default function ArticleSheet({
                 >
                   Thử lại
                 </button>{" "}
-                ·{" "}
-                <Link prefetch={false} href={articlePath(entry)}>
-                  Đọc bản web ↗
-                </Link>
+                · <a href={articlePath(entry)}>Đọc bản web ↗</a>
               </div>
             ) : (
               <p role="status">Đang nạp trang…</p>
@@ -444,6 +463,7 @@ export default function ArticleSheet({
     <dialog
       ref={modal}
       className="paper-window"
+      data-vault={archive ? "" : undefined}
       aria-label={title}
       data-mode={port ? "3d" : "paper"}
       onCancel={(e) => {
