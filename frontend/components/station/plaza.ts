@@ -479,7 +479,7 @@ export function plaza(
     clearEaves(camera.position, target, offset.y, camera.aspect);
     camera.updateMatrixWorld();
     people.advance(walker.pose, dt, reduce);
-    people.show(camera);
+    people.show(camera, undefined, false, update.body.position);
     motor(dt, reduce, walker.active === "core");
     return walker.active;
   }
@@ -496,7 +496,12 @@ export function plaza(
     directions.visible = !view;
     if (view) {
       const lens = view.place(camera.aspect);
-      people.show(lens, undefined, !!sitter);
+      people.show(
+        lens,
+        undefined,
+        !!sitter,
+        subject.visible ? update.body.position : undefined,
+      );
       return lens;
     }
     return camera;
@@ -636,7 +641,12 @@ export function plaza(
             : 1,
         );
         focusOn(view, focus, frame, article);
-        people.show(view, undefined, progress > 0.37);
+        people.show(
+          view,
+          undefined,
+          progress > 0.37,
+          subject.visible ? update.body.position : undefined,
+        );
         return view;
       },
       dispose() {

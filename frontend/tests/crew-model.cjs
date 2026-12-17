@@ -225,3 +225,63 @@ test("a passerby's shadow follows the feet, stays on the sun axis and repacks wi
   crew.commit();
   assert.ok(Math.abs(attrs.joint6.getZ(0) - ref[6][2]) > 0.9);
 });
+
+const { crewVisibility } = require("./.compiled/crew-view.js");
+
+test("Mai clears the walk camera without vanishing from portraits or overhead views", () => {
+  const player = new T.Vector3(-6, 0, 5);
+  const lens = new T.Vector3(
+    -6 + 6.95 * Math.sin(0.45),
+    1.54,
+    5 + 6.95 * Math.cos(0.45),
+  );
+  const mai = { x: -4.35, z: 8.72 };
+  assert.equal(crewVisibility(lens, mai, player), 0);
+  assert.equal(crewVisibility(lens, mai), 1);
+  assert.equal(crewVisibility(lens.clone().setY(8), mai, player), 1);
+  assert.equal(crewVisibility(lens, mai, player.clone().setY(5)), 1);
+  assert.equal(crewVisibility(lens, { x: -6.3, z: 4.5 }, player), 1);
+  assert.equal(crewVisibility(lens, lens, player), 0);
+});
+
+test("passersby fade continuously at the edge of the sightline", () => {
+  const player = new T.Vector3(),
+    lens = new T.Vector3(0, 1.5, 6);
+  const sample = (x) => crewVisibility(lens, { x, z: 3 }, player);
+  assert.equal(sample(0), 0);
+  assert.ok(
+    sample(0.56) > 0 && sample(0.56) < sample(0.67) && sample(0.67) < 1,
+  );
+  assert.equal(sample(0.67), sample(-0.67));
+  assert.equal(sample(1), 1);
+});
+
+test("a fading visitor's coverage follows their body and shadow through repacking", () => {
+  const scene = new T.Scene(),
+    crew = crewModel(scene, 7);
+  const pose = () => crew.pose(0, 0, 0, 0, 0, 0, 0, 1, 0.5);
+  pose();
+  crew.pose(1, 2, 0, 0, 0, 0, 0, 1);
+  crew.commit();
+  const channels = scene.children.map((m) => m.geometry.attributes.crewAlpha);
+  const versions = channels.map((c) => c.version);
+  for (const c of channels) {
+    assert.ok(c.normalized);
+    assert.equal(c.array[0], 128);
+  }
+  pose();
+  crew.commit();
+  assert.deepEqual(
+    channels.map((c) => c.version),
+    versions,
+  );
+  crew.hide(0);
+  crew.commit();
+  scene.children.forEach((mesh, i) => {
+    const c = channels[i];
+    assert.ok(
+      mesh.count > 0 && c.array.subarray(0, mesh.count).every((v) => v === 255),
+    );
+    assert.deepEqual(c.updateRanges, [{ start: 0, count: mesh.count }]);
+  });
+});

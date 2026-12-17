@@ -2,6 +2,7 @@ import * as T from "three";
 import { uploadPanels } from "./crew-sheet";
 import { crewCloth } from "./crew-cloth";
 import { crewShadow } from "./crew-shadow";
+import { fadeCrew } from "./crew-view";
 import { crewHeads } from "./crew-head";
 
 const ink = 0x252432,
@@ -411,11 +412,34 @@ export function crewModel(scene: T.Object3D, count: number, slope?: T.Vector2) {
         );
       return { s, thigh, calf, shoe, arm, elbow };
     });
-    return { root, hips, chest, head, parts, limbs, size, visible: false };
+    return {
+      root,
+      hips,
+      chest,
+      head,
+      parts,
+      limbs,
+      size,
+      coverage: 255,
+      visible: false,
+    };
   }
 
   const people = Array.from({ length: count }, (_, i) => makePerson(i));
   const cloth = crewCloth(tailored, totals[3]);
+  const fades = shapes.map((geometry, i) => {
+    const coverage = new T.InstancedBufferAttribute(
+      new Uint8Array(totals[i]).fill(255),
+      1,
+      true,
+    );
+    coverage.setUsage(T.DynamicDrawUsage);
+    geometry.setAttribute("crewAlpha", coverage);
+    return coverage;
+  });
+  const changed = shapes.map(() => false);
+  for (const paint of [fabric, heads.material, cloth.material, shade.material])
+    fadeCrew(paint, paint === shade.material);
   const batches = shapes.map((geometry, i) => {
     const batch = new T.InstancedMesh(
       geometry,
@@ -451,7 +475,9 @@ export function crewModel(scene: T.Object3D, count: number, slope?: T.Vector2) {
     walk: number,
     attention: number,
     time: number,
+    opacity = 1,
   ) {
+    people[index].coverage = Math.round(255 * opacity);
     const { root, hips, chest, head, limbs, size } = people[index];
     if (!people[index].visible) {
       people[index].visible = true;
@@ -522,6 +548,11 @@ export function crewModel(scene: T.Object3D, count: number, slope?: T.Vector2) {
         const { shape, node, color } = parts[j];
         const batch = batches[shape];
         const slot = batch.count++;
+        const channel = fades[shape];
+        if (channel.array[slot] !== people[i].coverage) {
+          channel.array[slot] = people[i].coverage;
+          changed[shape] = true;
+        }
         batch.setMatrixAt(slot, node.matrixWorld);
         if (batch.geometry === patch) shade.place(slot, people[i]);
         if (paletteDirty) {
@@ -540,6 +571,13 @@ export function crewModel(scene: T.Object3D, count: number, slope?: T.Vector2) {
         batch.instanceColor.needsUpdate = true;
         if (batch.geometry === heads.geometry || batch.geometry === tailored)
           uploadPanels(batch.geometry, batch.count);
+      }
+      if (changed[i]) {
+        const channel = fades[i];
+        channel.clearUpdateRanges();
+        channel.addUpdateRange(0, batch.count);
+        channel.needsUpdate = true;
+        changed[i] = false;
       }
       const matrices = batch.instanceMatrix;
       matrices.clearUpdateRanges();

@@ -1,5 +1,6 @@
 import type { Position } from "./movement";
 import { hosts, type Host } from "./crew";
+import { crewVisibility } from "./crew-view";
 import { crewModel } from "./crew-model";
 import * as T from "three";
 
@@ -73,7 +74,12 @@ export function promenade(scene: T.Scene, slope?: T.Vector2) {
   const frustum = new T.Frustum();
   const projection = new T.Matrix4();
   const body = new T.Sphere(new T.Vector3(), 1.21);
-  function show(camera: T.Camera, speaker?: Host, hideCrowd = false) {
+  function show(
+    camera: T.Camera,
+    speaker?: Host,
+    hideCrowd = false,
+    player?: T.Vector3,
+  ) {
     frustum.setFromProjectionMatrix(
       projection.multiplyMatrices(
         camera.projectionMatrix,
@@ -83,14 +89,15 @@ export function promenade(scene: T.Scene, slope?: T.Vector2) {
     for (let i = 0; i < count; i++) {
       const actor = actors[i],
         host = hosts[i];
-      const x = actor.x - camera.position.x,
-        z = actor.z - camera.position.z;
+      const coverage = speaker
+        ? 1
+        : crewVisibility(camera.position, actor, player);
       body.center.set(actor.x, 0.9, actor.z);
       if (
         hideCrowd ||
         (speaker && speaker !== host) ||
         !frustum.intersectsSphere(body) ||
-        (x * x + z * z < 0.95 && camera.position.y < 2.58)
+        coverage < 0.005
       ) {
         model.hide(i);
         continue;
@@ -104,6 +111,7 @@ export function promenade(scene: T.Scene, slope?: T.Vector2) {
         host ? 0 : 1,
         speaker ? 1 : actor.attention,
         time + i,
+        coverage,
       );
     }
     model.commit();
