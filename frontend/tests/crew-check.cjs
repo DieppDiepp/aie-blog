@@ -35,6 +35,8 @@ module.exports = async function crew(t, browser, base) {
     };
     const click = async (item) => (phone ? item.tap() : item.click());
     const talk = loc(".st-talk[open]");
+    const read = talk.locator(".ct-read");
+    const intro = talk.locator("#ct-line");
     const atlas = loc(".st-atlas[open]");
     const prompt = loc(".st-interact");
     const pose = () =>
@@ -109,6 +111,19 @@ module.exports = async function crew(t, browser, base) {
       await talk.getByText("Thủ thư").waitFor();
       await page.waitForTimeout(310);
       await snap("mai");
+      assert.equal(
+        await read.getAttribute("href"),
+        "/blog/hoc-docker-qua-du-an-web-that",
+      );
+      const docker = await intro.textContent();
+      await press("q");
+      assert.equal(
+        await read.getAttribute("href"),
+        "/blog/domain-dns-tls-cho-nguoi-moi",
+      );
+      assert.notEqual(await intro.textContent(), docker);
+      await press("ArrowUp");
+      assert.equal(await intro.textContent(), docker);
       const before = await pose();
       const paints = await page.evaluate(() => window.stationDraws);
       await press("m");
@@ -195,6 +210,8 @@ module.exports = async function crew(t, browser, base) {
       );
       await click(talk.locator("label").last());
       assert.ok(await talk.locator("label input").last().isChecked());
+      assert.equal(await read.getAttribute("href"), "/community/512");
+      assert.match(await intro.textContent(), /@guest_writer/);
       await page.setViewportSize({ width: 390, height: 844 });
     }
     assert.match(
@@ -216,6 +233,11 @@ module.exports = async function crew(t, browser, base) {
     else await press("ArrowDown");
     const title = await talk.locator("label:has(:checked) span").textContent();
     assert.match(title, /Cloudflare Tunnel/i);
+    assert.equal(
+      await read.getAttribute("href"),
+      "/blog/cloudflare-tunnel-gan-domain-cho-vps",
+    );
+    assert.match(await intro.textContent(), /mở cổng/);
     if (phone) {
       for (const [width, height] of [
         [320, 480],
@@ -231,6 +253,20 @@ module.exports = async function crew(t, browser, base) {
           await talk.evaluate((d) => d.scrollWidth <= d.clientWidth + 1),
         );
         assert.ok(await talk.locator(".ct-send").isVisible());
+        assert.ok(
+          await read.evaluate((a) => {
+            const b = a.getBoundingClientRect();
+            return (
+              b.width >= 44 &&
+              b.height >= 44 &&
+              b.left >= 0 &&
+              b.right <= innerWidth &&
+              b.bottom <= innerHeight &&
+              a.scrollWidth <= a.clientWidth + 1
+            );
+          }),
+          "direct reading stays reachable at width " + width,
+        );
       }
       await click(talk.locator(".ct-send"));
     } else {
@@ -245,6 +281,24 @@ module.exports = async function crew(t, browser, base) {
     await press("Escape");
     await page.waitForURL("**/#walk");
     await untilHost("Khoa");
+    await enter();
+    assert.equal(
+      await read.getAttribute("href"),
+      "/blog/deploy-website-len-vps-github-actions",
+    );
+    if (phone) await read.tap();
+    else {
+      await read.focus();
+      await press("Enter");
+    }
+    await page.waitForURL(
+      (url) => url.pathname === "/blog/deploy-website-len-vps-github-actions",
+      { waitUntil: "domcontentloaded" },
+    );
+    await page
+      .getByRole("heading", { level: 1, name: /GitHub Actions/ })
+      .first()
+      .waitFor();
     assert.deepEqual(errors, []);
     await page.close();
   }

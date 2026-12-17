@@ -20,13 +20,16 @@ const profile = [
   [0.256, 0.108, 0.098, -0.094, 0],
   [0.28, 0.075, 0.074, -0.069, 0],
 ];
-export function faceSurface(avatar: Avatar) {
+export function faceSurface(avatar: Avatar, crowd = false) {
   const position: number[] = [],
     uv: number[] = [],
     indices: number[] = [],
     tone: number[] = [];
-  const count = 32;
-  for (const [row, [y, w, front, back, nose]] of profile.entries()) {
+  const count = crowd ? 16 : 32;
+  const rows = crowd
+    ? [0, 2, 4, 6, 8, 9, 10, 11, 13].map((i) => profile[i])
+    : profile;
+  for (const [row, [y, w, front, back, nose]] of rows.entries()) {
     const width =
       avatar === "female" && y < 0.12
         ? w * (1 - (0.063 * (0.12 - y)) / 0.1)
@@ -66,13 +69,19 @@ export function faceSurface(avatar: Avatar) {
 // share the same depth even when seen edge-on. Reuse the canvas and
 // upload only on an expression change, never per frame.
 export type Expression = "calm" | "wink" | "smile";
-function paintFace(
-  canvas: HTMLCanvasElement,
+export type FaceColors = {
+  skin: string[];
+  iris: string[];
+  brow: string;
+  lip: string;
+};
+export function paintFace(
+  ctx: CanvasRenderingContext2D,
   avatar: Avatar,
   expression: Expression,
+  colors?: FaceColors,
 ) {
   const tied = avatar === "female";
-  const ctx = canvas.getContext("2d")!;
   ctx.save();
   type Paint = string | CanvasGradient;
   const fill = (color: Paint, path: string) => {
@@ -92,13 +101,11 @@ function paintFace(
     );
     return g;
   }
-  ctx.fillStyle = fade(105, 487, [
-    "#e78f77",
-    "#ffceac",
-    "#ffdbbe",
-    "#ffd4ae",
-    "#ffddbd",
-  ]);
+  ctx.fillStyle = fade(
+    105,
+    487,
+    colors?.skin ?? ["#e78f77", "#ffceac", "#ffdbbe", "#ffd4ae", "#ffddbd"],
+  );
   ctx.fillRect(0, 0, 512, 512);
   // Soft cast shadow below the fringe, following the parting.
   if (tied)
@@ -125,7 +132,7 @@ function paintFace(
     const closed =
       expression === "smile" || (expression === "wink" && side === 1);
     fill(
-      tied ? "#925835" : "#533043",
+      colors?.brow ?? (tied ? "#925835" : "#533043"),
       closed
         ? "M33 209Q70 172 119 206Q75 183 37 215Z"
         : tied
@@ -152,18 +159,22 @@ function paintFace(
       fade(
         -26,
         33,
-        tied
-          ? ["#122246", "#1c4161", "#258cbb", "#83edfc"]
-          : ["#251736", "#6c2c29", "#de671e", "#ffd563"],
+        colors?.iris ??
+          (tied
+            ? ["#122246", "#1c4161", "#258cbb", "#83edfc"]
+            : ["#251736", "#6c2c29", "#de671e", "#ffd563"]),
       ),
       -3,
       -2,
       27.5,
       36.5,
     );
-    fill(tied ? "#92f3ff" : "#ffda70", "M-26 10Q-11 35 19 9Q-4 49 -26 10");
+    fill(
+      colors?.iris[3] ?? (tied ? "#92f3ff" : "#ffda70"),
+      "M-26 10Q-11 35 19 9Q-4 49 -26 10",
+    );
     oval("#18162f", -3, -4, 13, 24);
-    oval(tied ? "#174471" : "#793629", -3, 7, 7, 10);
+    oval(colors?.iris[1] ?? (tied ? "#174471" : "#793629"), -3, 7, 7, 10);
     fill("#170e2944", "M-48 -4Q-14 -31 49 -9L44 -42H-48Z");
     for (let k = 0; k < 7; k++) {
       const a = k * 0.38 + 0.38;
@@ -193,7 +204,7 @@ function paintFace(
     fill("#fff4e5", "M-39 390Q0 394 39 390L34 397Q6 401 -33 397Z");
   } else {
     fill(
-      "#9b4840",
+      colors?.lip ?? "#9b4840",
       "M-32 400Q-9 408 1 405Q16 406 31 397Q17 412 2 409Q-14 412 -32 400Z",
     );
     oval("#fff5dc", 1, 417, 9, 2.5);
@@ -208,7 +219,7 @@ export function portraitFace(avatar: Avatar) {
   if (typeof document !== "undefined") {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 512;
-    paintFace(canvas, avatar, current);
+    paintFace(canvas.getContext("2d")!, avatar, current);
     texture = new T.CanvasTexture(canvas);
     texture.colorSpace = T.SRGBColorSpace;
     texture.anisotropy = 2;
@@ -216,7 +227,7 @@ export function portraitFace(avatar: Avatar) {
   function express(next: Expression) {
     if (!texture || current === next) return;
     current = next;
-    paintFace(texture.image, avatar, current);
+    paintFace(texture.image.getContext("2d")!, avatar, current);
     texture.needsUpdate = true;
   }
   const material = new T.MeshBasicMaterial({

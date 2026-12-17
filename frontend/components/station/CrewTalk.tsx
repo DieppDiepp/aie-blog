@@ -6,15 +6,11 @@ import {
   type KeyboardEvent,
 } from "react";
 import type { Entry } from "./zones";
+import { articlePath } from "./catalog";
+import { guideNote, type Host } from "./crew";
 import "./crew-talk.css";
 
-type Guide = {
-  name: string;
-  role: string;
-  color: string;
-  line: string;
-  id: "sach" | "may" | "sao";
-};
+type Guide = Pick<Host, "name" | "role" | "color" | "line" | "id">;
 
 function Insignia({ id }: Pick<Guide, "id">) {
   return (
@@ -144,7 +140,7 @@ export default function CrewTalk({
       radio.click();
     } else if (
       event.code === "KeyF" ||
-      (event.key === "Enter" && !(event.target instanceof HTMLButtonElement))
+      (event.key === "Enter" && event.target instanceof HTMLInputElement)
     ) {
       event.preventDefault();
       if (!event.repeat && current) extract(current);
@@ -194,7 +190,9 @@ export default function CrewTalk({
               </svg>
             </button>
           </div>
-          <p id="ct-line">{guide.line}</p>
+          <p id="ct-line" aria-live="polite">
+            {guideNote(guide, current)}
+          </p>
           <div className="ct-keys" aria-hidden="true">
             {choices.length > 1 && (
               <>
@@ -226,28 +224,50 @@ export default function CrewTalk({
                 </label>
               ))}
             </div>
-            <button
-              type="button"
-              className="ct-send"
-              onClick={() => extract(current)}
-            >
-              <kbd>F</kbd> Gửi đến máy trích xuất
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 20 20"
-                aria-hidden="true"
+            <div className="ct-actions">
+              <a
+                className="ct-read"
+                href={articlePath(current)}
+                title={current.title}
               >
-                <path
-                  d="M2 10h15m-6-6 6 6-6 6"
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
+                  strokeWidth="1.8"
+                  aria-hidden="true"
                   strokeLinejoin="round"
-                />
-              </svg>
-            </button>
+                >
+                  <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1Zm0 0v14" />
+                </svg>
+                Đọc ngay
+              </a>
+              <button
+                type="button"
+                className="ct-send"
+                title="Gửi đến máy trích xuất"
+                onClick={() => extract(current)}
+              >
+                <kbd>F</kbd> Trích xuất
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 20 20"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M2 10h15m-6-6 6 6-6 6"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            </div>
           </div>
         ) : (
           <p>Chưa có bài viết để gợi ý.</p>

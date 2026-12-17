@@ -111,3 +111,85 @@ test("only visible crew reach the GPU, with stable colours and bounded matrix wr
   crew.commit();
   assert.deepEqual(sample(), all);
 });
+
+test("portraits and jacket panels follow the speaker when visibility compacts the batches", () => {
+  const scene = new T.Scene(),
+    crew = crewModel(scene, 7);
+  const pose = (i) => crew.pose(i, 2 * i, 0, 0, 0, 0, 1, 0);
+  const head = scene.children.find((m) => m.geometry.attributes.haircut);
+  const coat = scene.children.find(
+    (m) => m.geometry.attributes.panel && m !== head,
+  );
+  const set = (m, key) => m.geometry.attributes[key];
+  const visible = (m, key) => {
+    const a = set(m, key);
+    return Array.from(a.array.subarray(0, m.count * a.itemSize));
+  };
+  assert.equal(set(head, "panel").count, 7);
+  for (const mesh of [head, coat]) {
+    const { position, uv } = mesh.geometry.attributes;
+    assert.equal(position.count, uv.count);
+    assert.ok(position.array.every(Number.isFinite));
+    for (let i = 0; i < uv.count; i++) {
+      assert.ok(
+        uv.getX(i) > 0 &&
+          uv.getX(i) < 0.25 &&
+          uv.getY(i) > 0 &&
+          uv.getY(i) < 0.5,
+      );
+    }
+  }
+  const tiles = [];
+  for (let i = 0; i < 7; i++) {
+    if (i) crew.hide(i - 1);
+    pose(i);
+    crew.commit();
+    assert.equal(head.count, 1);
+    for (const mesh of [head, coat]) {
+      const tiles = set(mesh, "panel");
+      assert.equal(tiles.version, i + 1);
+      assert.deepEqual(tiles.updateRanges, [
+        { start: 0, count: 2 * mesh.count },
+      ]);
+    }
+    const panel = visible(head, "panel");
+    assert.deepEqual(panel, [(i % 4) / 4, i < 4 ? 0.5 : 0]);
+    const cloth = visible(coat, "panel");
+    assert.equal(cloth[2], Math.min(i, 3) / 4);
+    assert.equal(cloth[3], 0.5);
+    const cut = visible(head, "haircut");
+    tiles.push({ panel, cloth, cut });
+    const before = [
+      set(head, "panel").version,
+      set(head, "haircut").version,
+      set(coat, "panel").version,
+    ];
+    crew.pose(i, 2 * i, 3, 1, 0.1, 1, 0, 3);
+    crew.commit();
+    assert.deepEqual(
+      [
+        set(head, "panel").version,
+        set(head, "haircut").version,
+        set(coat, "panel").version,
+      ],
+      before,
+    );
+  }
+  for (let i = 6; i >= 0; i--) pose(i);
+  crew.hide(0);
+  crew.hide(4);
+  crew.commit();
+  const remaining = tiles.filter((_, i) => i !== 0 && i !== 4);
+  assert.deepEqual(
+    visible(head, "panel"),
+    remaining.flatMap((t) => t.panel),
+  );
+  assert.deepEqual(
+    visible(coat, "panel"),
+    remaining.flatMap((t) => t.cloth),
+  );
+  assert.deepEqual(
+    visible(head, "haircut"),
+    remaining.flatMap((t) => t.cut),
+  );
+});

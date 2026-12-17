@@ -157,3 +157,21 @@ test("the phone portrait, overview and a view turned away submit different visib
   people.show(camera);
   assert.equal(count(), wide);
 });
+
+test("dialogue ties each recommendation to its own post and credits a guest even with a reused slug", () => {
+  const { guideNote } = require("./.compiled/crew.js");
+  const notes = new Set();
+  for (const host of hosts) {
+    assert.equal(guideNote(host), host.line);
+    assert.equal(guideNote(host, { slug: "unlisted" }), host.line);
+    for (const slug of host.topics) {
+      const note = guideNote(host, { slug });
+      assert.notEqual(note, host.line);
+      notes.add(note);
+      const guest = guideNote(host, { slug, storyId: 42, author: "writer123" });
+      assert.notEqual(note, guest);
+      assert.match(guest, /@writer123/);
+    }
+  }
+  assert.equal(notes.size, 5);
+});

@@ -1,4 +1,7 @@
 import * as T from "three";
+import { uploadPanels } from "./crew-sheet";
+import { crewCloth } from "./crew-cloth";
+import { crewHeads } from "./crew-head";
 
 const ink = 0x252432,
   navy = 0x394153,
@@ -6,9 +9,9 @@ const ink = 0x252432,
   gold = 0xffb643;
 const uniforms = [
   // jacket, trim, skin, hair, height scale
-  [0x157d7c, 0x73e1cc, 0xbf754e, 0x291b27, 0.98],
-  [0xe58c24, 0xffd16a, 0x8f5039, 0x241c23, 1.015],
-  [0x9e385f, 0xff977c, 0xf4b685, 0xe1d2bd, 1],
+  [0x157d7c, 0x73e1cc, 0xec996e, 0x462532, 0.98],
+  [0xe58c24, 0xffd16a, 0xba7152, 0x282038, 1.015],
+  [0x9e385f, 0xff977c, 0xffcdb1, 0xd5c3ed, 1],
   [linen, 0x287992, 0xe99e71, 0x44262a, 0.97],
   [0x5379ab, 0xffad52, 0x75412f, 0x1f1724, 1.03],
   [0xf3d9ab, 0x9f4541, 0xb96843, 0x2b2132, 1],
@@ -51,9 +54,18 @@ export function crewModel(scene: T.Object3D, count: number) {
     ],
     8,
   );
+  // Both ends close at a single point. Drop the repeated triangles on
+  // the axis before instancing sleeves, hands, boots and trouser legs.
+  tailored.setIndex(
+    Array.from(tailored.index!.array).filter((_, k) => {
+      const tri = Math.floor(k / 3) % 8;
+      return tri !== 0 && tri !== 7;
+    }),
+  );
+  const heads = crewHeads(count);
   const shapes = [
     new T.BoxGeometry(),
-    new T.SphereGeometry(0.5, 8, 4),
+    heads.geometry,
     new T.CylinderGeometry(0.5, 0.5, 1, 8),
     tailored,
     patch,
@@ -65,11 +77,12 @@ export function crewModel(scene: T.Object3D, count: number) {
     root.scale.setScalar(size);
     const hips = joint(root, 0, 0, 0);
     const chest = joint(hips, 0, 0, 0);
-    const head = joint(chest, 0, 0.59, 0.01);
+    const head = joint(chest, 0, 0.625, 0.01);
     const parts: {
       shape: number;
       node: T.Object3D;
       color: number;
+      tile: number;
     }[] = [];
     function primitive(shape: number) {
       return (
@@ -83,6 +96,7 @@ export function crewModel(scene: T.Object3D, count: number) {
         d: number,
         roll = 0,
         pitch = 0,
+        tile = 7,
       ) => {
         const node = joint(parent, x, y, z);
         node.scale.set(w, h, d);
@@ -90,78 +104,113 @@ export function crewModel(scene: T.Object3D, count: number) {
         node.updateMatrix();
         node.matrixAutoUpdate = false;
         totals[shape]++;
-        parts.push({ shape, node, color });
+        parts.push({ shape, node, color, tile });
       };
     }
     const box = primitive(0),
-      oval = primitive(1),
+      portrait = primitive(1),
+      oval = primitive(3),
       band = primitive(2),
       cut = primitive(3),
       shadow = primitive(4);
     shadow(root, 0xffffff, 0, -0.01, 0.04, 1.03, 1, 0.81);
-    // High-collared work coats with a wrap front and the station's three bars.
-    cut(hips, navy, 0, 0, 0, 0.397, 0.24, 0.267);
-    cut(chest, coat, 0, 0.292, 0, 0.48, 0.594, 0.321);
-    band(chest, ink, 0, 0.094, 0, 0.425, 0.054, 0.298);
-    box(chest, gold, 0, 0.095, 0.15, 0.072, 0.041, 0.018);
-    box(chest, ink, -0.04, 0.319, 0.151, 0.014, 0.394, 0.014, 0.13);
-    box(chest, linen, -0.123, 0.396, 0.131, 0.09, 0.053, 0.036);
-    box(chest, trim, -0.122, 0.402, 0.152, 0.06, 0.016, 0.008);
-    for (let k = -1; k <= 1; k++)
-      box(chest, ink, k * 0.044, 0.377, -0.155, 0.023, 0.094, 0.014, 0.43);
-    band(chest, skin, 0, 0.601, 0, 0.153, 0.147, 0.152);
-    band(chest, coat, 0, 0.546, -0.011, 0.336, 0.09, 0.295);
-    band(chest, trim, 0, 0.58, -0.011, 0.342, 0.029, 0.298);
-
-    // A swept fringe with a different silhouette for each speciality.
-    cut(head, skin, 0, 0.154, 0.018, 0.26, 0.273, 0.253);
-    oval(head, hair, 0, 0.206, -0.044, 0.304, 0.282, 0.257);
-    oval(head, hair, -0.033, 0.274, 0.062, 0.249, 0.125, 0.158, 0.27);
-    oval(head, hair, 0.102, 0.234, 0.046, 0.096, 0.164, 0.151, 0.31);
-    oval(head, skin, 0, 0.121, 0.139, 0.037, 0.043, 0.041);
-    // Smile and pin highlights stay legible in the closer dialogue lens.
-    box(head, 0x582735, 0, 0.083, 0.131, 0.031, 0.009, 0.012);
-    for (const side of [-1, 1]) {
-      box(
-        head,
-        0x582735,
-        0.023 * side,
-        0.087,
-        0.128,
-        0.019,
-        0.008,
-        0.012,
-        0.47 * side,
-      );
-      if (i < 3)
-        oval(
-          head,
-          0xffebc9,
-          0.052 * side - 0.003,
-          0.152,
-          0.143,
-          0.009,
-          0.011,
-          0.006,
+    const fitted = i === 0 || i === 2 || i === 6;
+    const width = fitted ? 0.414 : 0.48;
+    const neck = fitted ? 0.135 : 0.153;
+    const sleeve = i < 3 ? i + 4 : 7;
+    cut(hips, navy, 0, 0, 0, 0.383, 0.24, 0.267);
+    cut(chest, 0xffffff, 0, 0.292, 0, width, 0.594, 0.31, 0, 0, Math.min(i, 3));
+    band(chest, ink, 0, 0.094, 0, width * 0.884, 0.049, 0.29);
+    box(chest, gold, 0, 0.095, 0.15, 0.068, 0.04, 0.018);
+    box(chest, ink, 0, 0.095, 0.162, 0.041, 0.02, 0.007);
+    band(chest, skin, 0, 0.611, 0, neck, 0.193, neck);
+    band(chest, ink, 0, 0.553, -0.011, 0.263, 0.094, 0.236);
+    band(chest, trim, 0, 0.587, -0.011, 0.27, 0.016, 0.246);
+    // A knot, a mechanic's clasp, and a star brooch.
+    if (i === 0) {
+      for (const side of [-1, 1]) {
+        box(
+          chest,
+          0xb33835,
+          side * 0.046,
+          0.507,
+          0.138,
+          0.076,
+          0.055,
+          0.039,
+          side * 0.24,
         );
+        box(
+          chest,
+          0xe95a36,
+          side * 0.04,
+          0.479,
+          0.157,
+          0.053,
+          0.013,
+          0.009,
+          side * 0.28,
+        );
+      }
     }
+    box(chest, gold, 0, 0.507, 0.17, 0.052, 0.052, 0.025, Math.PI / 4);
+    box(chest, coat, 0, 0.507, 0.186, 0.035, 0.035, 0.014, Math.PI / 4);
+    if (i < 3) {
+      // Inverted flared skirts clear the walking rigs of the commuters.
+      cut(hips, coat, 0, -0.091, -0.014, width * 1.15, 0.402, 0.351, Math.PI);
+      band(hips, ink, 0, -0.19, -0.014, width * 1.154, 0.041, 0.36);
+      band(hips, gold, 0, -0.204, -0.014, width * 1.163, 0.009, 0.362);
+    }
+
+    // The sculpt and its portrait share the same hinge as the headgear.
+    const scale = i === 0 || i === 2 ? 1.16 : 1.095;
+    portrait(head, 0xffffff, 0, -0.016, 0, scale, scale, scale);
     if (i === 0 || i === 3) {
-      oval(head, hair, 0, 0.275, -0.165, 0.193, 0.184, 0.176);
-      band(head, gold, 0, 0.25, -0.151, 0.206, 0.021, 0.191);
-      if (i === 3)
-        cut(head, hair, 0, 0.112, -0.179, 0.171, 0.316, 0.153, 0, 0.25);
+      // Lacquer pins anchor the looped bun above the nape.
+      oval(head, hair, 0, 0.316, -0.157, 0.204, 0.196, 0.184);
+      band(head, gold, 0, 0.28, -0.154, 0.212, 0.019, 0.19);
+      if (!i) {
+        box(head, gold, 0, 0.32, -0.138, 0.502, 0.012, 0.018, 0.27);
+        box(head, gold, 0.247, 0.388, -0.134, 0.042, 0.042, 0.026, Math.PI / 4);
+        box(head, trim, 0.247, 0.336, -0.13, 0.019, 0.063, 0.016);
+      } else cut(head, hair, 0, 0.112, -0.21, 0.171, 0.356, 0.153, 0, 0.25);
     } else if (i === 2 || i === 6) {
-      oval(head, hair, 0, 0.132, -0.078, 0.341, 0.308, 0.218);
+      oval(head, hair, 0, 0.132, -0.143, 0.365, 0.351, 0.203);
+      if (i === 2)
+        for (const side of [-1, 1]) {
+          box(
+            head,
+            gold,
+            side * 0.156,
+            0.203,
+            0.113,
+            0.052,
+            0.052,
+            0.013,
+            Math.PI / 4,
+          );
+          box(
+            head,
+            0x724797,
+            side * 0.156,
+            0.203,
+            0.122,
+            0.023,
+            0.023,
+            0.013,
+            Math.PI / 4,
+          );
+        }
     } else if (i === 4) {
-      oval(head, hair, 0, 0.285, -0.016, 0.365, 0.251, 0.346);
+      oval(head, hair, 0, 0.297, -0.051, 0.39, 0.236, 0.368);
     } else if (i === 5) {
-      band(head, trim, 0, 0.257, 0, 0.322, 0.109, 0.324);
-      oval(head, trim, 0, 0.3, 0, 0.31, 0.137, 0.303);
-      oval(head, trim, 0, 0.215, 0.15, 0.286, 0.035, 0.207);
+      band(head, trim, 0, 0.29, 0, 0.371, 0.109, 0.378);
+      oval(head, trim, 0, 0.348, 0, 0.37, 0.142, 0.35);
+      oval(head, trim, 0, 0.251, 0.168, 0.32, 0.025, 0.227);
     }
     if (i === 0) {
       // A russet cloth binding with gilded spine and a ribbon bookmark.
-      box(head, ink, 0, 0.151, 0.157, 0.036, 0.01, 0.007);
+      box(head, gold, 0, 0.148, 0.174, 0.032, 0.007, 0.006);
       const book = joint(chest, 0.073, 0.292, 0.209);
       book.rotation.z = -0.14;
       box(book, linen, 0, 0, 0, 0.191, 0.262, 0.062);
@@ -173,7 +222,33 @@ export function crewModel(scene: T.Object3D, count: number) {
       box(book, gold, 0.012, 0.04, 0.044, 0.063, 0.063, 0.007, Math.PI / 4);
       box(book, trim, 0.065, -0.138, 0.021, 0.023, 0.062, 0.006);
     } else if (i === 1) {
-      band(head, ink, 0, 0.248, 0, 0.325, 0.048, 0.303);
+      band(head, ink, 0, 0.278, 0, 0.383, 0.048, 0.37);
+      for (const side of [-1, 1]) {
+        band(
+          head,
+          0xb87a32,
+          side * 0.075,
+          0.274,
+          0.203,
+          0.115,
+          0.012,
+          0.115,
+          0,
+          Math.PI / 2,
+        );
+        box(
+          head,
+          0x85dbe0,
+          side * 0.075 + 0.016,
+          0.256,
+          0.216,
+          0.023,
+          0.007,
+          0.004,
+          -0.53,
+        );
+        box(head, gold, side * 0.147, 0.274, 0.156, 0.031, 0.022, 0.028);
+      }
       box(chest, 0x794734, 0.15, 0.071, 0.126, 0.143, 0.151, 0.088);
       box(chest, ink, 0.146, 0.108, 0.174, 0.149, 0.04, 0.018);
       box(chest, gold, 0.146, 0.101, 0.187, 0.037, 0.05, 0.009);
@@ -189,16 +264,14 @@ export function crewModel(scene: T.Object3D, count: number) {
       box(chest, gold, -0.109, 0.129, -0.26, 0.046, 0.047, 0.012, -0.076);
     }
     const limbs = [-1, 1].map((s) => {
-      oval(head, skin, s * 0.125, 0.139, 0, 0.059, 0.076, 0.049);
-      oval(head, ink, s * 0.052, 0.146, 0.132, 0.025, 0.038, 0.023);
-      box(head, ink, s * 0.053, 0.18, 0.13, 0.05, 0.009, 0.016, s * 0.105);
+      oval(head, skin, s * 0.141, 0.134, 0, 0.053, 0.074, 0.041);
       if (i === 1) {
         band(
           head,
           ink,
           s * 0.075,
-          0.251,
-          0.135,
+          0.274,
+          0.169,
           0.13,
           0.064,
           0.13,
@@ -209,8 +282,8 @@ export function crewModel(scene: T.Object3D, count: number) {
           head,
           0x4396ab,
           s * 0.075,
-          0.251,
-          0.172,
+          0.274,
+          0.206,
           0.093,
           0.016,
           0.093,
@@ -221,8 +294,8 @@ export function crewModel(scene: T.Object3D, count: number) {
           head,
           linen,
           s * 0.075 - 0.012,
-          0.264,
-          0.181,
+          0.287,
+          0.215,
           0.016,
           0.035,
           0.004,
@@ -245,22 +318,22 @@ export function crewModel(scene: T.Object3D, count: number) {
         );
       }
       if (i === 0) {
-        // Octagonal wire frames and temple arms.
-        for (let j = 0; j < 8; j++) {
-          const a = (j * Math.PI) / 4;
+        for (let j = 0; j < 12; j++) {
+          const a = (j * Math.PI) / 6;
           box(
             head,
-            ink,
-            s * 0.057 + 0.046 * Math.cos(a),
-            0.144 + 0.041 * Math.sin(a),
-            0.157,
-            0.009,
-            0.039,
-            0.009,
+            j < 6 ? ink : gold,
+            s * 0.068 + 0.056 * Math.cos(a),
+            0.14 + 0.049 * Math.sin(a),
+            0.174,
+            0.005,
+            0.031,
+            0.005,
             a,
           );
         }
-        box(head, ink, s * 0.114, 0.151, 0.084, 0.011, 0.011, 0.158, 0, 0.04);
+        box(head, gold, s * 0.13, 0.149, 0.1, 0.006, 0.009, 0.151, 0, 0.04);
+        box(head, gold, s * 0.132, 0.149, 0.173, 0.023, 0.01, 0.008);
       } else if (i === 4 || i === 6) {
         oval(head, ink, s * 0.141, 0.151, 0, 0.084, 0.127, 0.122);
         oval(head, trim, s * 0.17, 0.151, 0, 0.042, 0.087, 0.089);
@@ -277,25 +350,95 @@ export function crewModel(scene: T.Object3D, count: number) {
       box(shoe, trim, 0, -0.036, -0.104, 0.047, 0.053, 0.015);
       const contact = joint(root, s * 0.108, -0.009, 0.05);
       shadow(contact, 0xffffff, 0, 0, 0, 0.363, 1, 0.542);
-      const arm = joint(chest, s * 0.239, 0.461, 0);
-      box(arm, ink, s * 0.09, -0.054, 0, 0.016, 0.069, 0.093);
-      box(arm, gold, s * 0.099, -0.048, 0, 0.009, 0.021, 0.059);
-      const elbow = joint(arm, 0, -0.292, 0);
-      cut(arm, coat, 0, -0.116, 0, 0.189, 0.418, 0.204);
-      band(arm, trim, 0, -0.12, 0, 0.182, 0.037, 0.2);
-      cut(elbow, i === 1 ? navy : coat, 0, -0.112, 0, 0.166, 0.364, 0.172);
-      band(elbow, ink, 0, -0.25, 0, 0.144, 0.058, 0.151);
-      oval(elbow, i === 1 ? ink : skin, 0, -0.334, 0.009, 0.121, 0.176, 0.127);
+      const arm = joint(chest, s * width * 0.486, 0.463, 0);
+      const elbow = joint(arm, 0, -0.287, 0);
+      const thick = fitted ? 0.158 : 0.183;
+      cut(
+        arm,
+        i < 3 ? 0xffffff : coat,
+        0,
+        -0.114,
+        0,
+        thick,
+        0.404,
+        0.186,
+        0,
+        0,
+        sleeve,
+      );
+      cut(
+        elbow,
+        i === 1 ? navy : i < 3 ? linen : coat,
+        0,
+        -0.112,
+        0,
+        thick * 0.79,
+        0.356,
+        0.144,
+      );
+      band(elbow, ink, 0, -0.246, 0, thick * 0.804, 0.053, 0.152);
+      band(
+        elbow,
+        i === 2 ? gold : trim,
+        0,
+        -0.228,
+        0,
+        thick * 0.826,
+        0.012,
+        0.154,
+      );
+      if ((i === 0 || i === 2) && s === 1) {
+        // The book rests across the palm. The other guide curls her fingers
+        // inward against the binocular strap.
+        const palm = joint(elbow, 0, -0.302, 0.006);
+        palm.rotation.z = i === 0 ? -0.47 : -0.14;
+        oval(palm, skin, 0, 0, 0, 0.061, 0.096, 0.095);
+        for (let k = 0; k < 4; k++) {
+          const finger = joint(palm, 0, -0.035, (1.5 - k) * 0.021);
+          finger.rotation.z = -0.25 - 0.07 * k;
+          const span = [0.047, 0.055, 0.05, 0.036][k];
+          box(finger, skin, 0, -span / 2, 0, 0.026, span, 0.018);
+          box(
+            finger,
+            skin,
+            -0.011,
+            -span - 0.006,
+            0,
+            0.019,
+            0.035,
+            0.017,
+            -0.94,
+          );
+        }
+        oval(palm, skin, -0.024, -0.002, 0.041, 0.033, 0.071, 0.035, -0.83);
+      } else
+        oval(
+          elbow,
+          i === 1 ? ink : skin,
+          0,
+          -0.326,
+          0.009,
+          0.092,
+          0.148,
+          0.112,
+        );
       return { s, thigh, calf, shoe, arm, elbow, contact };
     });
     return { root, hips, chest, head, parts, limbs, size, visible: false };
   }
 
   const people = Array.from({ length: count }, (_, i) => makePerson(i));
+  const cloth = crewCloth(tailored, totals[3]);
   const batches = shapes.map((geometry, i) => {
     const batch = new T.InstancedMesh(
       geometry,
-      geometry === patch ? shade : fabric,
+      geometry === patch
+        ? shade
+        : geometry === heads.geometry
+          ? heads.material
+          : geometry === tailored
+            ? cloth.material
+            : fabric,
       totals[i],
     );
     batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -333,12 +476,19 @@ export function crewModel(scene: T.Object3D, count: number) {
     root.rotation.y = yaw;
     hips.position.y = 0.941 - 0.082 * swing * swing;
     chest.position.y = 0.005 * breath;
-    chest.rotation.set(0.04 * walk, 0.09 * swing, 0.016 * breath * (1 - walk));
+    chest.rotation.set(
+      0.04 * walk,
+      0.09 * swing +
+        attention * (index === 1 ? 0.33 : index === 0 ? -0.19 : -0.08),
+      0.016 * breath * (1 - walk),
+    );
     head.rotation.set(
       (index === 0 ? 0.25 : index === 2 ? -0.18 : 0.02) * (1 - attention) +
         0.029 * breath,
-      (1 - attention) * 0.24 * Math.sin(time * 0.8 + index) - 0.08 * swing,
-      0.07 * attention,
+      (1 - attention) * 0.24 * Math.sin(time * 0.8 + index) -
+        0.08 * swing +
+        attention * (index === 1 ? -0.185 : index === 0 ? 0.28 : 0.235),
+      (index === 2 ? -0.063 : index === 0 ? 0.065 : 0) * attention,
     );
     for (let k = 0; k < limbs.length; k++) {
       const { s, thigh, calf, shoe, arm, elbow, contact } = limbs[k];
@@ -358,8 +508,14 @@ export function crewModel(scene: T.Object3D, count: number) {
       calf.rotation.x = 2 * bend;
       shoe.rotation.x = -thigh.rotation.x - calf.rotation.x + lift * 1.8;
       if (index === 0 && s === 1) {
-        arm.rotation.set(-0.105, 0, 0.06);
-        elbow.rotation.set(-1.52, -0.78, 0, "YXZ");
+        arm.rotation.set(-0.14, 0, 0.11);
+        elbow.rotation.set(-1.67, -0.7, 0, "YXZ");
+      } else if (index === 1 && s === -1) {
+        arm.rotation.set(0.25, 0, -0.47);
+        elbow.rotation.set(-0.98, 1.04, 0, "YXZ");
+      } else if (index === 2 && s === 1) {
+        arm.rotation.set(-0.64, 0, 0.095);
+        elbow.rotation.set(-1.79, -0.32, 0, "YXZ");
       } else {
         arm.rotation.set(
           0.11 + s * 0.41 * swing,
@@ -382,15 +538,22 @@ export function crewModel(scene: T.Object3D, count: number) {
         const batch = batches[shape];
         const slot = batch.count++;
         batch.setMatrixAt(slot, node.matrixWorld);
-        if (paletteDirty) batch.setColorAt(slot, paint.setHex(color));
+        if (paletteDirty) {
+          batch.setColorAt(slot, paint.setHex(color));
+          if (batch.geometry === heads.geometry) heads.select(slot, i);
+          if (batch.geometry === tailored) cloth.select(slot, parts[j].tile);
+        }
       }
     }
     for (let i = 0; i < batches.length; i++) {
       const batch = batches[i];
       batch.visible = batch.count > 0;
       if (!batch.visible) continue;
-      if (paletteDirty && batch.instanceColor)
+      if (paletteDirty && batch.instanceColor) {
         batch.instanceColor.needsUpdate = true;
+        if (batch.geometry === heads.geometry || batch.geometry === tailored)
+          uploadPanels(batch.geometry, batch.count);
+      }
       const matrices = batch.instanceMatrix;
       matrices.clearUpdateRanges();
       matrices.addUpdateRange(0, batch.count * 16);

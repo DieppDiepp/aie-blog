@@ -72,6 +72,41 @@ export function hostInReach(p: Position, previous?: Host) {
   );
 }
 
+// Bind the spoken introduction to the article, even if Studio reuses a slug.
+const notes = new Map([
+  [
+    "hoc-docker-qua-du-an-web-that",
+    "Mình hay bắt đầu từ file Compose. Bạn thử tìm xem FastAPI nói chuyện với PostgreSQL qua mạng nào nhé.",
+  ],
+  [
+    "domain-dns-tls-cho-nguoi-moi",
+    "Bạn vừa gõ tên miền vào trình duyệt. Điều gì xảy ra trước khi kết nối HTTPS được thiết lập?",
+  ],
+  [
+    "deploy-website-len-vps-github-actions",
+    "Sau khi push code, làm sao bạn biết VPS đang chạy đúng bản vừa build?",
+  ],
+  [
+    "cloudflare-tunnel-gan-domain-cho-vps",
+    "Nếu không mở cổng trên VPS thì yêu cầu từ trình duyệt đi vào bằng đường nào?",
+  ],
+  [
+    "object-storage-minio-vs-cloudflare-r2",
+    "Đài quan sát có hàng ngàn tấm ảnh. Bạn muốn tự giữ chúng trên MinIO hay gửi lên R2?",
+  ],
+]);
+export function guideNote(guide: Pick<Host, "line">, article?: Entry) {
+  if (!article) return guide.line;
+  if (article.storyId !== undefined) {
+    return article.author
+      ? "Mình tìm được một bài của @" +
+          article.author +
+          " trong thư viện cộng tác viên. Bạn đọc thử nhé."
+      : "Bạn xem thử bài này trong thư viện cộng tác viên nhé.";
+  }
+  return notes.get(article.slug) ?? guide.line;
+}
+
 // Never use list offsets for a recommendation. Studio may deliver a new
 // feed after the panel opens. Bind the snapshot to stable, public slugs.
 export function suggestions(host: Host, articles: Entry[]) {
