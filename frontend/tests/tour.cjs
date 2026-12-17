@@ -46,7 +46,12 @@ test("passenger view and shuttle share one grade even when reduced motion is pau
   const shell = car.children.find((o) => o.material.name === "Skyway cabin");
   assert.equal(shell.material.uniforms.skyAtlas, sky.skyAtlas);
   assert.equal(shell.material.uniforms.skyWeights, sky.skyWeights);
-  assert.ok(car.children.length <= 6, "one merged draw per finish");
+  assert.equal(car.children.length, 4, "one merged draw per finish");
+  assert.equal(car.children.filter((o) => o.material.vertexColors).length, 2);
+  assert.ok(
+    Object.values(p).every((m) => !m.vertexColors),
+    "rail paints are shared with the deck",
+  );
   for (const stop of stops) {
     const a = -stop.angle;
     move(0, true, a);

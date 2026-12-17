@@ -1,4 +1,8 @@
+import { poolWaves, waveField } from "./pool-waves";
+import type { Position } from "./movement";
+import { waterGarden } from "./water-garden";
 import * as T from "three";
+import { pondFish } from "./pond-fish";
 
 const level = 0.025;
 const tau = 2 * Math.PI;
@@ -17,6 +21,8 @@ const waterFragment = /* glsl */ `
   varying vec3 vWorld;
   uniform float phase;
   uniform vec2 lighting;
+  uniform sampler2D contact;
+  ${waveField}
   void main() {
     vec2 p = vWorld.xz;
     float r = length(p);
@@ -26,8 +32,9 @@ const waterFragment = /* glsl */ `
                     + vec2(phase, -phase * 2.));
     vec2 q = p + .078 * swell + .035 * sin(p.yx * 10. + phase);
     vec2 wave = sin(q * vec2(13., 17.) + q.yx * 5. - phase * 3.);
-    vec3 normal = normalize(vec3(.053 * (swell.x + wave.x), 1.,
-                                 .053 * (swell.y + wave.y)));
+    vec4 pulse=disturbance(p);
+    vec2 slope=swell+wave+1.92*pulse.xy;
+    vec3 normal = normalize(vec3(.053*slope.x,1.,.053*slope.y));
     vec3 eye = normalize(cameraPosition - vWorld);
     vec3 ray = reflect(-eye, normal);
 
@@ -49,7 +56,7 @@ const waterFragment = /* glsl */ `
     // Interference of two short wave trains refracts the surface
     // highlights onto the pool bed. Fade the fine lines in the distance.
     vec2 bed=p+.42*normal.xz+.045*swell;
-    vec3 cells=sin(vec3(bed.x,bed.y,dot(bed,vec2(.72,.67)))*24.+wave.xyx-.56*phase);
+    vec3 cells=sin(vec3(bed.x,bed.y,dot(bed,vec2(.72,.67)))*24.+wave.xyx-phase);
     vec3 crossWave=cos(vec3(bed.y,bed.x,dot(bed,vec2(-.81,.56)))*32.-wave.yxy+phase);
     float field=cells.x+cells.y+.62*cells.z+.59*crossWave.z;
     float ribbon=1.-smoothstep(.025,.17+.23*fwidth(field),abs(field));
@@ -67,177 +74,71 @@ const waterFragment = /* glsl */ `
     float reflection=smoothstep(.02,.22,railY)*(1.-smoothstep(1.08,1.24,railY));
     water=mix(water,vec3(.018,.04,.066),reflection*post*(.23+.6*fresnel));
     water=mix(water,vec3(.8,.42,.11)*shade,rail*(.29+.41*fresnel));
-    float sparkle = smoothstep(1.59, 1.98, wave.x - wave.y);
+    float glint=wave.x-wave.y+.34*sin(43.*p.y-61.*p.x+phase*3.);
+    float sparkle=detail*smoothstep(1.94,2.33,glint-.35*pulse.x);
+    water+=vec3(.4,.65,.62)*max(0.,pulse.z)*shade;
     vec3 sun = normalize(vec3(-16., 24., -9.));
     float shine = pow(clamp(dot(ray, sun), 0., 1.), 86.);
     water += vec3(1., .92, .69) * shade * (shine + sparkle * (.14 + .87 * detail));
     water = mix(water, vec3(1.22, .56, .083), beam * (.54 + .29 * wave.y));
     water += vec3(1., .76, .28) * beam * sparkle;
-    gl_FragColor = vec4(water, 1.);
+    // Leave the submerged meshes visible through the clear centre,
+    // with stronger reflections near grazing incidence and in sun glints.
+    float clear=depth*(1.-.93*fresnel)*(1.-.72*beam);
+    float shadow=texture2D(contact,p*.1+.5).r;
+    water*=1.-shadow*vec3(.86,.69,.65);
+    float opacity=1.-.72*clear*(1.-clamp(shine+sparkle*.62+shadow*.76+.17*ribbon*detail+.51*abs(pulse.z),0.,1.));
+    gl_FragColor = vec4(water, opacity);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `;
 
-// The bronze lip, split pads and two tiers of cupped petals share one
-// opaque vertex-painted mesh. The little dark disks sit just above water.
-function basin(land: T.Group) {
-  const position: number[] = [],
-    color: number[] = [],
-    uv: number[] = [];
-  const indices: number[] = [];
-  const tint = new T.Color();
-  function vertex(x: number, y: number, z: number, hex: number, light = 1) {
-    tint.setHex(hex).multiplyScalar(light);
-    color.push(tint.r, tint.g, tint.b);
-    position.push(x, level + y, z);
-    uv.push(x * 0.1 + 0.5, z * 0.1 + 0.5);
-    return position.length / 3 - 1;
-  }
-  function quad(a: number, b: number, c: number, d: number) {
-    indices.push(a, b, c, a, c, d);
-  }
-  for (const [radius, side] of [
-    [3.02, -1],
-    [4.61, 1],
-  ]) {
-    for (let i = 0; i <= 96; i++) {
-      const a = (i * tau) / 96;
-      const x = Math.sin(a),
-        z = Math.cos(a);
-      const r = radius + side * 0.047;
-      const k = vertex(x * radius, 0.013, z * radius, 0xa86532);
-      vertex(x * r, 0.013, z * r, 0xffdfa1);
-      vertex(x * r, -0.014, z * r, 0xc88a53);
-      vertex(x * r, -0.035, z * r, 0x265261);
-      vertex(x * r, -0.18, z * r, 0x0e2632);
-      if (i) for (let j = k; j < k + 4; j++) quad(j - 5, j - 4, j + 1, j);
-    }
-  }
-  function pad(x: number, z: number, r: number, a: number, shade: number) {
-    const root = vertex(x, 0.012, z, 0x477523);
-    const shadow = vertex(x + 0.025, 0.003, z + 0.02, 0x104d4b);
-    for (let j = 0; j <= 14; j++) {
-      const b = a + (j * (tau - 0.39)) / 14;
-      const dx = r * Math.sin(b),
-        dz = r * Math.cos(b);
-      const rim = vertex(
-        x + dx,
-        0.026 + 0.009 * Math.sin(b * 4),
-        z + dz,
-        shade,
-        0.9 - 0.24 * Math.sin(b),
-      );
-      vertex(x + dx + 0.025, 0.003, z + dz + 0.02, 0x12615c);
-      if (j) indices.push(root, rim - 2, rim, shadow, rim - 1, rim + 1);
-    }
-  }
-  function lotus(x: number, z: number, size: number, blush: boolean) {
-    const heart = vertex(x, 0.13 * size, z, 0xffdb43);
-    for (let i = 0; i < 8; i++) {
-      const a = (tau * i) / 8;
-      const dx = size * Math.cos(a),
-        dz = size * Math.sin(a);
-      const k = vertex(x + dx * 0.05, 0.08 * size, z + dz * 0.05, 0xff971e);
-      if (i) indices.push(heart, k - 1, k);
-    }
-    indices.push(heart, heart + 8, heart + 1);
-    for (const count of [8, 5]) {
-      const inner = count === 5;
-      for (let i = 0; i < count; i++) {
-        const a = (tau * i) / count + (inner ? 0.39 : 0);
-        const dx = size * Math.cos(a),
-          dz = size * Math.sin(a);
-        const reach = inner ? 0.095 : 0.18;
-        const h = inner ? 0.21 : 0.145;
-        const petal = blush ? 0xffb6aa : 0xfff5d7;
-        const k = vertex(x, 0.035, z, 0xe88640);
-        for (const side of [-1, 1]) {
-          vertex(
-            x + dx * reach * 0.57 + dz * 0.038 * side,
-            size * h * 0.58,
-            z + dz * reach * 0.57 - dx * 0.038 * side,
-            petal,
-            0.9 + 0.1 * side,
-          );
-        }
-        vertex(
-          x + dx * reach,
-          size * (h + 0.02 * Math.sin(3 * a)),
-          z + dz * reach,
-          0xfffdf2,
-        );
-        quad(k, k + 1, k + 3, k + 2);
-      }
-    }
-  }
-  for (let i = 0; i < 8; i++) {
-    const a = 0.47 + (i * tau) / 8 + 0.14 * Math.sin(4 * i);
-    const r = 3.8 + 0.16 * Math.sin(5 * i);
-    const x = Math.sin(a) * r,
-      z = Math.cos(a) * r;
-    pad(x, z, 0.231, i, 0x96b83d);
-    for (let j = 0; j < 4; j++) {
-      const b = a + j * 1.53 + 0.6;
-      pad(
-        x + 0.405 * Math.cos(b),
-        z + 0.405 * Math.sin(b),
-        0.14 + j * 0.014,
-        b * 2,
-        j % 2 ? 0xb2ca42 : 0x689934,
-      );
-    }
-    lotus(x, z, 1.18, false);
-    if (i % 3 !== 1)
-      lotus(
-        x + 0.405 * Math.cos(a + 0.6),
-        z + 0.405 * Math.sin(a + 0.6),
-        0.77,
-        true,
-      );
-  }
-  const geo = new T.BufferGeometry();
-  geo.setAttribute("position", new T.Float32BufferAttribute(position, 3));
-  geo.setAttribute("color", new T.Float32BufferAttribute(color, 3));
-  geo.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  const paint = new T.MeshBasicMaterial({
-    vertexColors: true,
-    side: T.DoubleSide,
-  });
-  land.add(new T.Mesh(geo, paint));
-  return paint;
-}
-
 export function reflectingPool(scene: T.Scene, land: T.Group) {
-  const flowers = basin(land);
+  const waves = poolWaves();
   const lighting = { value: new T.Vector2() };
   const phase = { value: 0 };
+  const { flowers, shadow } = waterGarden(
+    land,
+    level,
+    phase,
+    lighting,
+    waves.uniforms,
+  );
+  const koi = pondFish(scene, level, lighting, waves.uniforms);
   const water = new T.Mesh(
     new T.RingGeometry(3.01, 4.62, 96).rotateX(-Math.PI / 2),
     new T.ShaderMaterial({
-      uniforms: { phase, lighting },
+      uniforms: {
+        ...waves.uniforms,
+        phase,
+        lighting,
+        contact: { value: shadow },
+      },
+      transparent: true,
+      depthWrite: true,
       vertexShader: waterVertex,
       fragmentShader: waterFragment,
     }),
   );
   water.position.y = level;
+  // Draw through the submerged layer before the glass handrail.
+  water.name = "Lily pool";
+  water.renderOrder = -10;
   scene.add(water);
-  function advance(dt: number, reduce: boolean) {
-    if (!reduce) phase.value = (phase.value + dt * 0.56) % tau;
+  function advance(dt: number, reduce: boolean, landing?: Position) {
+    if (reduce || !Number.isFinite(dt) || dt <= 0) return;
+    phase.value = (phase.value + dt * 0.56) % tau;
+    waves.tick(dt, landing);
+    koi.advance(dt);
   }
   function illuminate(d: number, n: number) {
     lighting.value.set(d, n);
-    flowers.color.setRGB(
-      1 - 0.08 * d - 0.52 * n,
-      1 - 0.21 * d - 0.44 * n,
-      1 - 0.35 * d - 0.22 * n,
-    );
   }
   return Object.assign(advance, {
     illuminate,
     material: water.material,
+    fish: koi.material,
     flowers,
   });
 }

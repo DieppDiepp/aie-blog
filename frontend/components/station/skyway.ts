@@ -175,6 +175,38 @@ function carriageGlass(sky: ReturnType<typeof skyLighting>) {
   });
 }
 
+// The warning stripe and the dark panel use the same alloy. The two
+// lamp colours are unlit. Keep the deck's shared paint objects intact.
+function cabinColors(car: T.Group, first: T.Material, second: T.Material) {
+  if (
+    !(
+      (first instanceof T.MeshBasicMaterial &&
+        second instanceof T.MeshBasicMaterial) ||
+      (first instanceof T.MeshStandardMaterial &&
+        second instanceof T.MeshStandardMaterial &&
+        first.roughness === second.roughness &&
+        first.metalness === second.metalness)
+    )
+  )
+    return;
+  const finish = first.clone();
+  finish.vertexColors = true;
+  finish.color.setHex(0xffffff);
+  car.traverse((o) => {
+    if (
+      !(o instanceof T.Mesh) ||
+      (o.material !== first && o.material !== second)
+    )
+      return;
+    const c = o.material.color;
+    const n = o.geometry.attributes.position.count;
+    const colors = new T.Uint8BufferAttribute(new Uint8Array(n * 3), 3, true);
+    for (let i = 0; i < n; i++) colors.setXYZ(i, c.r, c.g, c.b);
+    o.geometry.setAttribute("color", colors);
+    o.material = finish;
+  });
+}
+
 function shuttle(car: T.Group, p: Paints, sky: ReturnType<typeof skyLighting>) {
   const glass = carriageGlass(sky);
   // The nose faces the negative tangent. Bend the body in plan so the
@@ -276,6 +308,8 @@ function shuttle(car: T.Group, p: Paints, sky: ReturnType<typeof skyLighting>) {
     box(car, p.ivory, x, 2.25, 0, 0.38, 0.099, 0.96).rotation.z = -0.11;
   for (const x of [-0.29, 0, 0.29])
     box(car, p.orange, x, 0.79, -1.109, 0.15, 0.26, 0.05).rotation.z = -0.43;
+  cabinColors(car, p.ink, p.orange);
+  cabinColors(car, p.white, p.amber);
   bake(car, "compact");
 }
 

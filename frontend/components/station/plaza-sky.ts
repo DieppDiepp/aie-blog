@@ -386,6 +386,29 @@ function panorama() {
   return c.canvas;
 }
 
+// Only ±30° of latitude contain painted detail. Keep exactly the old
+// horizon tessellation there, then fan the clamped strips to the poles.
+export function skyShell() {
+  const sides = 72,
+    radius = 145;
+  const geometry = new T.SphereGeometry(radius, sides, 12);
+  const { position, uv } = geometry.attributes;
+  for (let row = 1; row <= 11; row++) {
+    const v = (row + 9) / 30;
+    const r = radius * Math.sin(Math.PI * v);
+    const y = radius * Math.cos(Math.PI * v);
+    for (let col = 0; col <= sides; col++) {
+      const i = row * (sides + 1) + col;
+      const a = (2 * Math.PI * col) / sides;
+      position.setXYZ(i, -r * Math.cos(a), y, r * Math.sin(a));
+      uv.setY(i, 1 - v);
+    }
+  }
+  // Unlit sky, sampled only by UV.
+  geometry.deleteAttribute("normal");
+  return geometry;
+}
+
 export function addSky(scene: T.Scene) {
   const map = new T.CanvasTexture(panorama());
   map.colorSpace = T.SRGBColorSpace;
@@ -416,7 +439,7 @@ export function addSky(scene: T.Scene) {
     `,
   });
   material.addEventListener("dispose", () => map.dispose());
-  const dome = new T.Mesh(new T.SphereGeometry(145, 72, 30), material);
+  const dome = new T.Mesh(skyShell(), material);
   // Draw last among opaque objects to shade only uncovered sky pixels.
   dome.renderOrder = 100;
   dome.onBeforeRender = (_renderer, _scene, camera) => {

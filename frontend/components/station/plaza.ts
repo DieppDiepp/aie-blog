@@ -369,7 +369,8 @@ export function plaza(
   const sunlight = plazaSun(renderer, land, floor, sun.position, coarse);
   sunlight.receive(inlay, "ground");
   sunlight.receive(pool.material, "pool");
-  sunlight.receive(pool.flowers, "ground");
+  sunlight.receive(pool.fish, "pool");
+  sunlight.receive(pool.flowers, "pool");
   const walker = new Walker(pose);
   const subject = group(scene),
     directions = group(scene);
@@ -555,7 +556,7 @@ export function plaza(
     glow.advance(dt, reduce);
     petals(dt, reduce);
     breeze(dt, reduce);
-    pool(dt, reduce);
+    pool(dt, reduce, walker.landed ? walker.pose : undefined);
     gates.update(walker.active, dt, reduce);
     dashTrail(walker, dt, reduce);
     showPath(walker);
