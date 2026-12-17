@@ -393,6 +393,8 @@ export function bindInput(
       return;
     }
     if (!city && e.pointerType === "mouse" && !e.buttons) {
+      if (e.timeStamp - hoverTime < 32) return;
+      hoverTime = e.timeStamp;
       el.toggleAttribute(
         "data-card",
         actions.inspect(aim(e.clientX, e.clientY), false),

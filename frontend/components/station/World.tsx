@@ -1521,11 +1521,17 @@ export default function World({
               if (read) choose(i);
               return true;
             }
-            if (!machine || paused || !machine.hit(ray, selection.current))
-              return false;
+            if (!machine || paused) return false;
+            const target = machine.hit(ray, selection.current);
+            if (!target) return false;
             if (read) {
-              sound.play("confirm");
-              display.current?.read();
+              if (target === "read") {
+                sound.play("confirm");
+                display.current?.read();
+              } else {
+                el.removeAttribute("data-card");
+                choose(selection.current + target);
+              }
             }
             return true;
           },

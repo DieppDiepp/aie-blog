@@ -216,5 +216,22 @@ export function bookLocks(volume: T.Group) {
       wing.hinge.rotation.y = wing.side * 2.43 * spread;
     }
   }
-  return { wings, set };
+  // At a low, oblique viewing angle the nearer door can cover part
+  // of the inscription or a tab. Only raycast triangles for a candidate
+  // behind that door. At full spread every part lies in front of the glass.
+  for (const { hinge } of wings)
+    hinge.traverse((o) => {
+      if (o instanceof T.Mesh && !o.geometry.boundingBox)
+        o.geometry.computeBoundingBox();
+    });
+  const hits: T.Intersection[] = [];
+  function occludes(ray: T.Raycaster) {
+    hits.length = 0;
+    for (const { hinge } of wings) {
+      ray.intersectObject(hinge, true, hits);
+      if (hits.length) return true;
+    }
+    return false;
+  }
+  return { wings, set, occludes };
 }

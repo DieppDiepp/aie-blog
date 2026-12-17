@@ -1,3 +1,5 @@
+import { fanGuide, glassFan } from "./glass-fan";
+import type { poseAt } from "./extraction";
 import { indexDrive } from "./index-drive";
 import { bookLocks } from "./book-locks";
 import { carriageFinish, enamelMap } from "./finish";
@@ -155,8 +157,7 @@ export function mechanism(scene: T.Scene) {
   bake(base, "compact");
   const volume = group(carriage);
   const { texture, write } = engraving();
-  // A face plate and two independently hinged backing leaves. Their
-  // lower corners pivot on the same binding; a closed book fits the bay.
+  // The engraved plate stays fixed while the two backing leaves deploy.
   const binding = group(volume);
   shell(binding, copper, 0, 0, 0, 1.056, 1.43, 0.045, 0.016);
   box(binding, edge, 0, 0.707, 0.018, 1.01, 0.012, 0.014);
@@ -178,42 +179,9 @@ export function mechanism(scene: T.Scene) {
         0.009,
       );
   }
+  fanGuide(binding, gunmetal, brass);
   bake(binding, "compact");
-  const glass = new T.MeshStandardMaterial({
-    color: 0xf6860a,
-    metalness: 0.39,
-    roughness: 0.17,
-    emissive: 0x703505,
-    transparent: true,
-    opacity: 0.48,
-    depthWrite: false,
-  });
-  const leaves = [1, 2].map((i) => {
-    const pivot = group(volume, -0.44, -0.636, -i * 0.073);
-    const pane = group(pivot, 0.44, 0.636, 0);
-    shell(pane, glass, 0, 0, 0, 1.038, 1.4, 0.032, 0.015);
-    for (const side of [-1, 1]) {
-      box(pane, edge, 0, side * 0.693, 0.011, 1.018, 0.009, 0.016);
-      box(pane, edge, 0.51 * side, 0, 0.011, 0.009, 1.382, 0.016);
-      box(pane, edge, side * 0.467, 0.625, 0.017, 0.036, 0.006, 0.004);
-      box(pane, edge, side * 0.452, 0.646, 0.017, 0.005, 0.044, 0.004);
-    }
-    // Etch a registration tick and the trace down to the hinge pin.
-    for (let k = 0; k < 12; k++)
-      box(
-        pane,
-        edge,
-        0.34 - k * 0.024,
-        0.65,
-        0.017,
-        0.004,
-        k % 4 ? 0.014 : 0.034,
-        0.003,
-      );
-    box(pane, edge, -0.447, 0.023, 0.017, 0.004, 1.11, 0.004);
-    bake(pane, "compact");
-    return pivot;
-  });
+  const fan = glassFan(volume);
   const sweep = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -238,12 +206,9 @@ export function mechanism(scene: T.Scene) {
       }`,
   });
   part(volume, new T.PlaneGeometry(1.022, 1.392), sweep, 0, 0, 0.026);
-  function unfold(open: number) {
-    sweep.uniforms.open.value = open;
-    leaves.forEach((leaf, i) => {
-      const a = (i + 1) * open;
-      leaf.rotation.set(0, a * 0.24, a * 0.153, "YXZ");
-    });
+  function unfold(pose: ReturnType<typeof poseAt>) {
+    sweep.uniforms.open.value = pose.covers;
+    fan.set(pose);
   }
   const face = part(
     volume,
@@ -376,6 +341,7 @@ export function mechanism(scene: T.Scene) {
     links: arms.pivots,
     joints: bearings.pivots,
     face,
+    fan,
     syncArm,
     unfold,
   };

@@ -163,6 +163,7 @@ export function archive(
     joints,
     write,
     face,
+    fan,
   } = mechanism(scene);
   weld(frame);
   // A single depth-tested rectangular aureole around the docking gate.
@@ -219,7 +220,8 @@ export function archive(
   let audible: Step | null = null;
   let lastTooth = 0,
     lastSplit = 0,
-    lastLift = 0;
+    lastLift = 0,
+    lastTakeUp = 0;
   let picker: ReturnType<typeof rackPicker> | undefined;
   function beginBrowse(index = 0) {
     sound.silence();
@@ -254,10 +256,15 @@ export function archive(
   const intersections: T.Intersection[] = [];
   function hit(ray: T.Raycaster, selected: number) {
     if (readyIndex !== selected || cycle.returning || cycle.index !== selected)
-      return false;
+      return;
     intersections.length = 0;
     ray.intersectObject(face, false, intersections);
-    return intersections.length > 0;
+    const target = intersections.length
+      ? "read"
+      : count() > 1
+        ? fan.pick(ray.ray)
+        : undefined;
+    return target && !locks.occludes(ray) ? target : undefined;
   }
   function render(
     now: number,
@@ -307,6 +314,15 @@ export function archive(
           (lastLift > 0 && pose.lift === 0 && stage === "open"))
       )
         sound.play("pawl");
+      else if (
+        cycle.playing &&
+        !cycle.returning &&
+        lastTakeUp < 1 &&
+        pose.takeUp === 1 &&
+        stage === "open"
+      )
+        sound.play("detent", 6);
+      lastTakeUp = pose.takeUp;
       lastSplit = pose.split;
       lastLift = pose.lift;
       lastTooth = tooth;
@@ -324,7 +340,7 @@ export function archive(
     carriage.position.z = pose.tray;
     volume.position.z = pose.card - pose.tray;
     volume.visible = pose.stage !== "rack";
-    unfold(pose.covers);
+    unfold(pose);
     trayLight.intensity = 0.36 + 1.62 * pose.pull;
     const yaw = (shot ?? view).frame(
       camera,

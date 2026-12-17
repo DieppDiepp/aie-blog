@@ -532,6 +532,139 @@ test("the two rack shoes clear the centre pin before swinging, then close on the
   assert.ok(buffers.size <= 5, buffers.size + " buffers");
   assert.ok(triangles < 24500, triangles + " triangles");
 });
+test("the spindle rises, the driving pin runs in a real slot, then both panes turn together and reseat", () => {
+  const { glassFan } = require("./.compiled/glass-fan.js");
+  const root = new T.Group(),
+    fan = glassFan(root);
+  const { near, far } = fan;
+  const ray = new T.Raycaster(),
+    down = new Vector3(0, 0, -1);
+  const poses = [];
+  let draws = 0,
+    triangles = 0;
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    draws++;
+    const g = o.geometry;
+    triangles += (g.index?.count ?? g.attributes.position.count) / 3;
+    if (o !== near.sheet && o !== far.sheet)
+      assert.equal(g.attributes.finish.count, g.attributes.position.count);
+  });
+  assert.equal(draws, 4);
+  assert.ok(triangles < 3800, triangles + " triangles");
+  const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-8);
+  function at(ms) {
+    const p = poseAt(ms);
+    fan.set(p);
+    root.updateMatrixWorld(true);
+    const a = near.pivot,
+      b = far.pivot;
+    close(a.position.x, b.position.x);
+    close(a.position.y, b.position.y);
+    close(a.position.z - b.position.z, 0.072);
+    assert.ok(a.position.y >= -0.561 && a.position.y <= -0.287 + 1e-8);
+    if (p.hoist) assert.equal(p.unlock, 1);
+    if (p.takeUp) assert.equal(p.hoist, 1);
+    if (p.fan) assert.equal(p.takeUp, 1);
+    close(a.rotation.z, 0.23 * p.fan);
+    close(b.rotation.z - a.rotation.z, 0.23 * p.takeUp);
+    if (ms >= 2250 && ms <= 2440) {
+      // Probe the two edges of the shaft and the glass on either side.
+      for (const r of [1.383, 1.391, 1.4, 1.409, 1.417]) {
+        const top = b.localToWorld(
+          new Vector3(r * Math.cos(0.85), r * Math.sin(0.85), 0.18),
+        );
+        ray.set(top, down);
+        const glass = ray.intersectObject(near.sheet, false).length > 0;
+        assert.equal(
+          glass,
+          Math.abs(r - 1.4) > 0.012,
+          "slot at " + ms + "ms, radius " + r,
+        );
+      }
+    }
+    return [...a.matrix.elements, ...b.matrix.elements];
+  }
+  for (let t = 0; t <= duration; t += 5) poses.push(at(t));
+  for (let t = duration; t >= 0; t -= 5) assert.deepEqual(at(t), poses[t / 5]);
+  assert.deepEqual(at(duration), at(2790));
+  close(near.pivot.position.y, -0.561);
+  close(far.pivot.rotation.z, 0.46);
+});
+
+test("the visible glass tabs select opposite neighbours and a near metal cover blocks clicks at low angles", () => {
+  const { glassFan } = require("./.compiled/glass-fan.js");
+  const { bookLocks } = require("./.compiled/book-locks.js");
+  const root = new T.Group(),
+    fan = glassFan(root),
+    locks = bookLocks(root);
+  const plate = new T.Mesh(
+    new T.BoxGeometry(1.056, 1.43, 0.045),
+    new T.MeshBasicMaterial(),
+  );
+  root.add(plate);
+  const ray = new T.Raycaster();
+  let blocked = 0;
+  for (const aspect of [320 / 844, 390 / 844, 844 / 390, 1, 1366 / 820]) {
+    const camera = new T.PerspectiveCamera(39, aspect, 0.1, 200);
+    const view = new ArchiveView();
+    function frame(t) {
+      const p = poseAt(t);
+      root.position.z = p.tray;
+      root.rotation.y =
+        -0.58 * view.frame(camera, p.display, 16, true, p.dolly);
+      locks.set(p.unlock, p.covers);
+      fan.set(p);
+      camera.updateMatrixWorld();
+      root.updateMatrixWorld(true);
+    }
+    function aim(pivot, point) {
+      const target = pivot.localToWorld(point);
+      const ndc = target.clone().project(camera);
+      assert.ok(
+        Math.abs(ndc.x) < 0.98 && Math.abs(ndc.y) < 0.94 && Math.abs(ndc.z) < 1,
+      );
+      ray.setFromCamera(new T.Vector2(ndc.x, ndc.y), camera);
+      return target;
+    }
+    for (let ms = 2250; ms <= 2770; ms += 20) {
+      frame(ms);
+      const pin = aim(
+        fan.far.pivot,
+        new Vector3(1.4 * Math.cos(0.85), 1.4 * Math.sin(0.85), 0.1095),
+      );
+      const hit = ray.intersectObject(root, true)[0];
+      assert.ok(
+        hit && hit.point.distanceTo(pin) < 0.001,
+        "pin hidden at " + ms + "ms",
+      );
+    }
+    for (const dx of [0, -350, 350])
+      for (const dy of [0, -350, 350]) {
+        view.reset();
+        view.rotate(dx, dy);
+        frame(duration);
+        aim(root, new Vector3(0, 0, 0.024));
+        assert.equal(fan.pick(ray.ray), undefined);
+        for (const [pivot, u, v, step] of [
+          [fan.far.pivot, 0.732, 1.2, -1],
+          [fan.near.pivot, 0.88, 1.209, 1],
+        ]) {
+          const tab = aim(pivot, new Vector3(u, v, 0.022));
+          const hit = ray.intersectObject(root, true)[0];
+          assert.ok(hit);
+          const behindDoor = locks.occludes(ray);
+          assert.equal(behindDoor, hit.point.distanceTo(tab) > 0.01);
+          if (behindDoor) {
+            blocked++;
+            assert.ok(dx && dy);
+          } else assert.equal(fan.pick(ray.ray), step);
+        }
+      }
+  }
+  assert.ok(blocked > 0);
+});
+
 test("the sky wakes a paused extraction once and never wakes a disposed scene", () => {
   const T = require("three");
   const { windowSky } = require("./.compiled/clerestory.js");

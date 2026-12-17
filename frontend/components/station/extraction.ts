@@ -35,6 +35,10 @@ export function poseAt(ms: number) {
     pivot: ease(ms, 1510, 2060),
     unlock: ease(ms, 1630, 2060),
     covers: ease(ms, 2070, 2790),
+    // The rear pane travels alone until the pin meets the slotted rim.
+    hoist: ease(ms, 2070, 2250),
+    takeUp: ease(ms, 2250, 2440),
+    fan: ease(ms, 2440, 2770),
     dolly,
     display,
     stage:
