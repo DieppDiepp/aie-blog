@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import type { Leaf } from "./journal";
+import type { OpenInstrument, RoomAction } from "./passage";
 import { articlePath } from "./catalog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
@@ -248,12 +251,85 @@ export default function Station({
       } catch {}
     }
   }, []);
+  const present = useRef<OpenInstrument | null>(null);
+  const router = useRouter();
+  // Public posts have their own author profiles. Only the original author's
+  // entries belong in this journal.
+  const [page, selectPage] = useState<{ index: number; direction: 1 | -1 }>({
+    index: 0,
+    direction: 1,
+  });
+  const leaf = useMemo<Leaf | undefined>(
+    () =>
+      originals[page.index]
+        ? {
+            entry: originals[page.index],
+            number: page.index + 1,
+            direction: page.direction,
+          }
+        : undefined,
+    [originals, page],
+  );
+  const turnPage = useCallback(
+    (direction: 1 | -1) => {
+      if (originals.length < 2) return;
+      sound.unlock();
+      selectPage((old) => ({
+        direction,
+        index: (old.index + direction + originals.length) % originals.length,
+      }));
+    },
+    [originals, sound],
+  );
+  useEffect(() => {
+    if (!leaf || view !== "desk" || location.hash !== "#desk") return;
+    if (history.state?.stationJournal === leaf.entry.slug) return;
+    try {
+      history.replaceState(
+        { ...history.state, stationJournal: leaf.entry.slug },
+        "",
+      );
+    } catch {}
+  }, [view, leaf]);
+  function follow(href: string, action: RoomAction = "main") {
+    return (event: { preventDefault: () => void }) => {
+      if (
+        pavilion &&
+        present.current?.(pavilion, action, () => router.push(href))
+      )
+        event.preventDefault();
+    };
+  }
+  const walkBack = useCallback(() => {
+    const commit = () => open("walk");
+    if (!pavilion || !present.current?.(pavilion, "return", commit)) commit();
+  }, [open, pavilion]);
+  function experiment() {
+    const show = () => setLab(true);
+    if (!pavilion || !present.current?.(pavilion, "main", show)) return show();
+    // Fetch the controls while the table moves out on its rails.
+    void Promise.all([import("./PhysicsLab"), import("./lab-scene")]).catch(
+      () => {},
+    );
+  }
   useEffect(() => {
     const sync = () => {
       const key = location.hash.slice(1);
       const handled = internalHash.current === key;
       internalHash.current = null;
       if (handled) return;
+      if (key === "desk") {
+        const slug = history.state?.stationJournal;
+        const index = Math.max(
+          0,
+          originals.findIndex((a) => a.slug === slug),
+        );
+        selectPage((old) =>
+          old.index === index
+            ? old
+            : { index, direction: index > old.index ? 1 : -1 },
+        );
+      }
       setView(isView(key) ? key : "home");
       setLab(false);
       setMenu(false);
@@ -265,7 +341,7 @@ export default function Station({
     sync();
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
-  }, []);
+  }, [originals]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       // This document listener can run before React delegates the key.
@@ -277,6 +353,24 @@ export default function Station({
         return;
       if (e.target instanceof HTMLInputElement && e.target.type === "search")
         return;
+      if (
+        view === "desk" &&
+        !failed &&
+        !menu &&
+        !lab &&
+        !chart &&
+        !e.defaultPrevented &&
+        !e.repeat &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.isComposing &&
+        (e.code === "BracketLeft" || e.code === "BracketRight")
+      ) {
+        e.preventDefault();
+        turnPage(e.code === "BracketRight" ? 1 : -1);
+        return;
+      }
       if (
         (e.code === "KeyM" ||
           (e.key === "/" && view === "machine" && !failed)) &&
@@ -339,6 +433,7 @@ export default function Station({
       }
       if (menu) setMenu(false);
       else if (lab) setLab(false);
+      else if (returning && pavilion) walkBack();
       else
         open(
           view === "machine"
@@ -350,7 +445,20 @@ export default function Station({
     }
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
-  }, [menu, lab, open, view, returning, chart, failed, mapped, mapSite]);
+  }, [
+    menu,
+    lab,
+    open,
+    view,
+    returning,
+    chart,
+    failed,
+    mapped,
+    mapSite,
+    pavilion,
+    walkBack,
+    turnPage,
+  ]);
 
   const visit = useCallback(
     (next: Room | "machine") => {
@@ -520,6 +628,8 @@ export default function Station({
           key={view === "machine" ? "machine" : "walk"}
           mode={view === "machine" ? "machine" : "walk"}
           pavilion={pavilion}
+          present={present}
+          leaf={leaf}
           period={period}
           tuneKey={tuneKey}
           cameraKey={cameraKey}
@@ -553,14 +663,47 @@ export default function Station({
           )}
           {pavilion && (
             <div className="st-exhibit-tools">
-              {pavilion === "desk" && articles[0] && (
-                <Link
-                  className="st-journal-page"
-                  href={articlePath(articles[0])}
-                  prefetch={false}
+              {pavilion === "desk" && leaf && (
+                <div
+                  className="st-leaves"
+                  role="group"
+                  aria-label="Sổ bài viết"
                 >
-                  Đọc bài trong sổ ↗
-                </Link>
+                  <button
+                    type="button"
+                    disabled={originals.length < 2}
+                    aria-label="Trang trước"
+                    aria-keyshortcuts="["
+                    title="Trang trước ( [ )"
+                    onClick={() => turnPage(-1)}
+                  >
+                    ‹
+                  </button>
+                  <Link
+                    className="st-journal-page"
+                    href={articlePath(leaf.entry)}
+                    onNavigate={follow(articlePath(leaf.entry), "article")}
+                    prefetch={false}
+                    title={leaf.entry.title}
+                    aria-label={"Đọc bài trong sổ · " + leaf.entry.title}
+                  >
+                    Đọc <b>{String(leaf.number).padStart(2, "0")}</b> /{" "}
+                    {String(originals.length).padStart(2, "0")}
+                  </Link>
+                  <button
+                    type="button"
+                    disabled={originals.length < 2}
+                    aria-label="Trang sau"
+                    aria-keyshortcuts="]"
+                    title="Trang sau ( ] )"
+                    onClick={() => turnPage(1)}
+                  >
+                    ›
+                  </button>
+                  <span className="sr-only" aria-live="polite">
+                    {leaf.entry.title}
+                  </span>
+                </div>
               )}
               <span>Kéo để xoay</span>
               {pavilion === "desk" && (
@@ -592,7 +735,7 @@ export default function Station({
           )}
           <button
             className="st-back"
-            onClick={() => open(returning ? "walk" : "home")}
+            onClick={() => (returning ? walkBack() : open("home"))}
           >
             ← {returning ? "Tiếp tục đi bộ" : "Toàn cảnh"}
           </button>
@@ -602,7 +745,7 @@ export default function Station({
               <div className="st-actions">
                 {view === "plaza" && (
                   <>
-                    <button className="st-main" onClick={() => open("walk")}>
+                    <button className="st-main" onClick={walkBack}>
                       Khám phá 3D <span>↗</span>
                     </button>
                     <button onClick={() => open("core")}>
@@ -624,7 +767,11 @@ export default function Station({
                 {core && <Link href="/blog">Đến thư viện →</Link>}
                 {view === "desk" && (
                   <>
-                    <Link className="st-main" href="/authors/nguyen">
+                    <Link
+                      className="st-main"
+                      href="/authors/nguyen"
+                      onNavigate={follow("/authors/nguyen")}
+                    >
                       Gặp Nguyên ↗
                     </Link>
                     <Link href="/authors" prefetch={false}>
@@ -635,7 +782,11 @@ export default function Station({
                 )}
                 {view === "sky" && (
                   <>
-                    <Link className="st-main" href="/graph">
+                    <Link
+                      className="st-main"
+                      href="/graph"
+                      onNavigate={follow("/graph")}
+                    >
                       Mở bản đồ tri thức ↗
                     </Link>
                     <Link href="/topics">Chủ đề →</Link>
@@ -643,7 +794,7 @@ export default function Station({
                 )}
                 {view === "lab" && (
                   <>
-                    <button className="st-main" onClick={() => setLab(true)}>
+                    <button className="st-main" onClick={experiment}>
                       Thử Physics QA ↗
                     </button>
                     <Link href="/projects">Các dự án →</Link>

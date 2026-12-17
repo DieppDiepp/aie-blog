@@ -590,3 +590,88 @@ test("a rear or oblique approach never crosses the building or the instrument", 
     }
   }
 });
+
+test("the journal leaf turns around the binding without stretching either edge", () => {
+  const { foldPage } = require("./.compiled/journal.js");
+  const geo = new T.PlaneGeometry(0.548, 0.742, 28, 1);
+  const pos = geo.attributes.position;
+  const v = (i) => new T.Vector3().fromBufferAttribute(pos, i);
+  for (let step = 0; step <= 40; step++) {
+    foldPage(geo, step / 40);
+    let width = 0;
+    for (let i = 0; i <= 28; i++) {
+      if (i) width += v(i).distanceTo(v(i - 1));
+      assert.ok(Math.abs(v(i).distanceTo(v(i + 29)) - 0.742) < 1e-6);
+    }
+    assert.ok(Math.abs(width - 0.548) < 0.0001);
+    if (step === 0) assert.ok(v(28).x > 0.5);
+    if (step === 20) assert.ok(v(28).z > 0.58);
+    if (step === 40) assert.ok(v(28).x < -0.5);
+  }
+  geo.dispose();
+});
+
+test("the final shot centres the released object and keeps both margins of a page in frame", () => {
+  const {
+    entryLens,
+    readingLens,
+    socket,
+    deployedReach,
+  } = require("./.compiled/entry-lens.js");
+  const { zones } = require("./.compiled/zones.js");
+  for (const [id, z] of [
+    ["desk", 0.446],
+    ["sky", 0.58],
+    ["lab", 0.34],
+  ]) {
+    const site = zones.find((zone) => zone.id === id);
+    const { base, axis } = socket(site);
+    for (const aspect of [0.45, 1, 1.8, 2.35]) {
+      const start = new T.PerspectiveCamera(53, aspect, 0.05, 200);
+      start.position.set(site.x, 2, site.z + 9);
+      const dock = entryLens(start, site);
+      const focus = readingLens(site);
+      const initial = dock(1).position.clone();
+      assert.ok(initial.equals(focus(dock(1), 0).position));
+      const view = focus(dock(1), 1);
+      const project = (x, y) =>
+        new T.Vector3(x, y, deployedReach + z)
+          .applyQuaternion(axis)
+          .add(base)
+          .project(view);
+      const center = project(0, 0);
+      assert.ok(
+        Math.hypot(center.x, center.y) < 1e-5 && Math.abs(center.z) < 1,
+        id,
+      );
+      if (id === "desk")
+        for (const x of [-0.274, 0.274])
+          for (const y of [-0.371, 0.371]) {
+            const point = project(x, y);
+            assert.ok(Math.abs(point.x) < 0.95 && Math.abs(point.y) < 0.95);
+          }
+    }
+  }
+});
+
+test("the lab carriage can scrub to launch without rebuilding the table or trajectory", () => {
+  const { labBench } = require("./.compiled/lab-bench.js");
+  const { flight, layout } = require("./.compiled/physics.js");
+  const scene = new T.Scene(),
+    render = labBench(scene),
+    f = flight(38, 25),
+    fit = layout(f);
+  const snapshot = () => {
+    const ids = [];
+    scene.traverse((node) => {
+      if (node.geometry) ids.push(node.geometry.uuid);
+    });
+    return ids;
+  };
+  render(f, undefined, fit, 0);
+  const start = snapshot();
+  assert.ok(start.length > 5);
+  for (let i = 60; i >= 0; i--)
+    render(f, undefined, fit, (f.duration * i) / 60);
+  assert.deepEqual(snapshot(), start);
+});

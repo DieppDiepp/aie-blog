@@ -45,7 +45,8 @@ import { disposeScene } from "./parts";
 import type { StationSound } from "./sound";
 import type { Look } from "./look";
 import type { Pavilion } from "./entry-lens";
-import { passage } from "./passage";
+import type { Leaf } from "./journal";
+import { passage, contentShot, type OpenInstrument } from "./passage";
 import { bindInput } from "./input";
 import { routeBearing } from "./wayfinding";
 import { Cadence, RenderBudget } from "./cadence";
@@ -72,6 +73,8 @@ type Props = {
   cycleLight: () => void;
   mode: "walk" | "machine";
   pavilion?: Pavilion;
+  present: React.RefObject<OpenInstrument | null>;
+  leaf?: Leaf;
   articles: Entry[];
   initial: number;
   trip: Trip | null;
@@ -87,6 +90,8 @@ export default function World({
   cycleLight,
   mode,
   pavilion,
+  present,
+  leaf: page,
   articles,
   initial,
   trip,
@@ -168,8 +173,10 @@ export default function World({
   const entry = articles[index];
   const walking = mode === "walk";
   const displayRoom = useRef(pavilion);
+  const journalPage = useRef(page);
   const instrument = useRef<{
     show: (room?: Pavilion) => void;
+    page: (next: Leaf) => void;
     rotate: (dx: number, dy: number) => void;
     hit: (x: number, y: number) => void;
   } | null>(null);
@@ -177,6 +184,10 @@ export default function World({
     displayRoom.current = pavilion;
     instrument.current?.show(pavilion);
   }, [pavilion]);
+  useLayoutEffect(() => {
+    journalPage.current = page;
+    if (page) instrument.current?.page(page);
+  }, [page]);
   const drag = useRef<{
     id: number;
     x: number;
@@ -422,7 +433,21 @@ export default function World({
     let shown: Pavilion | undefined;
     let rackCue = false;
     let caseFrame = 0;
+    let fromPlaza = false;
+    let showing: ReturnType<typeof contentShot> | null = null;
+    function clearShot() {
+      showing?.dispose();
+      showing = null;
+      caseFrame = 0;
+    }
+    function release() {
+      clearShot();
+      sound.silence();
+      wake();
+    }
     function retract() {
+      clearShot();
+      fromPlaza = false;
       crossing?.dispose();
       crossing = null;
       exhibit?.dispose();
@@ -436,8 +461,9 @@ export default function World({
       const captured = input.suspend();
       city.walker.stop();
       preserve();
-      exhibit = city.enter(id, rack.current[0]);
+      exhibit = city.enter(id, journalPage.current);
       shown = id;
+      fromPlaza = true;
       rackCue = false;
       if (reduce) {
         renderer.render(scene, exhibit.render(1, 0, true));
@@ -453,7 +479,42 @@ export default function World({
       });
       wake();
     };
+    present.current = (id, action, commit) => {
+      if (showing || crossing) return true;
+      if (
+        !exhibit ||
+        shown !== id ||
+        paused ||
+        document.hidden ||
+        (action === "return" && !fromPlaza) ||
+        matchMedia("(prefers-reduced-motion: reduce)").matches
+      )
+        return false;
+      sound.play(
+        action === "return"
+          ? "retract"
+          : id === "desk"
+            ? "leaf"
+            : id === "lab"
+              ? "toss"
+              : "slide",
+      );
+      showing = contentShot(el, id, action, commit, release);
+      wake();
+      return true;
+    };
     const controller = {
+      page(next: Leaf) {
+        if (!exhibit || shown !== "desk") return;
+        if (
+          exhibit.change(
+            next,
+            matchMedia("(prefers-reduced-motion: reduce)").matches,
+          )
+        )
+          sound.play("leaf");
+        wake();
+      },
       show(id?: Pavilion) {
         if (!city) return;
         if (id !== shown) {
@@ -461,19 +522,19 @@ export default function World({
           if (id) {
             input.suspend();
             city.walker.stop();
-            exhibit = city.enter(id, rack.current[0]);
+            exhibit = city.enter(id, journalPage.current);
             shown = id;
           }
         }
         wake();
       },
       rotate(dx: number, dy: number) {
-        if (!exhibit || crossing || paused) return;
+        if (!exhibit || crossing || showing || paused) return;
         exhibit.rotate(dx, dy);
         wake();
       },
       hit(x: number, y: number) {
-        if (!exhibit || crossing || paused) return;
+        if (!exhibit || crossing || showing || paused) return;
         const bounds = el.getBoundingClientRect();
         const action = exhibit.hit(
           ((x - bounds.left) * 2) / bounds.width - 1,
@@ -513,16 +574,36 @@ export default function World({
         } else frame = requestAnimationFrame(draw);
         return;
       }
+      if (showing) {
+        const t = showing.step(now);
+        const returning = showing.action === "return";
+        const focus = returning ? 0 : T.MathUtils.smoothstep(t, 0, 1);
+        const view = exhibit.render(
+          returning ? 1 - t : 1,
+          0,
+          true,
+          focus,
+          showing.action === "article",
+        );
+        renderer.render(scene, view);
+        if (t === 1) showing.finish();
+        else frame = requestAnimationFrame(draw);
+        return;
+      }
       // No idle render loop for the journal, reduced motion or open panels.
-      if (dirty || !caseFrame || now - caseFrame >= 40) {
+      if (dirty || exhibit.turning || !caseFrame || now - caseFrame >= 40) {
         const dt = caseFrame
           ? Math.min(0.1, Math.max(0, now - caseFrame) * 0.001)
           : 0;
-        renderer.render(scene, exhibit.render(1, dt, reduce));
+        renderer.render(
+          scene,
+          exhibit.render(1, dt, reduce && !exhibit.turning),
+        );
         dirty = false;
         caseFrame = now;
       }
-      if (!reduce && shown !== "desk") frame = requestAnimationFrame(draw);
+      if (exhibit.turning || (!reduce && shown !== "desk"))
+        frame = requestAnimationFrame(draw);
     }
     function draw(now: number) {
       frame = 0;
@@ -1380,6 +1461,7 @@ export default function World({
       paused = next;
       machine?.cycle.suspend();
       if (paused) {
+        clearShot();
         queuedPhoto = false;
         input.pause();
         sound.silence();
@@ -1420,6 +1502,7 @@ export default function World({
     function visibility() {
       machine?.cycle.suspend();
       if (document.hidden) {
+        if (showing) release();
         cancelRestore();
         input.pause();
       }
@@ -1444,6 +1527,7 @@ export default function World({
       cancelAnimationFrame(frame);
       document.removeEventListener("visibilitychange", visibility);
       instrument.current = null;
+      present.current = null;
       retract();
       cross.current = () => {};
       input.dispose();
@@ -1452,7 +1536,17 @@ export default function World({
       light.dispose();
       renderer.dispose();
     };
-  }, [walking, onVisit, onSelect, onFailure, sound, trip, cameraKey, tuneKey]);
+  }, [
+    walking,
+    onVisit,
+    onSelect,
+    onFailure,
+    sound,
+    trip,
+    cameraKey,
+    tuneKey,
+    present,
+  ]);
   return (
     <div
       className={pavilion ? "st-exhibit" : "st-world"}

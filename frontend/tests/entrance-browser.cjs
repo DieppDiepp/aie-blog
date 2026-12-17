@@ -123,12 +123,14 @@ test("pavilion camera journeys in Chrome", { timeout: 155000 }, async (t) => {
           }
           if (id === "lab") {
             await p.keyboard.press("f");
+            await p.waitForSelector(".st-exhibit[data-opening=main]");
             await p.waitForSelector(".lab-window[open]");
             await p.keyboard.press("Escape");
             await p.waitForSelector(".lab-window", { state: "detached" });
           }
           if (phone) await p.locator(".st-bottom .st-back").tap();
           else await p.keyboard.press("Escape");
+          await p.waitForSelector(".st-exhibit[data-opening=return]");
           await p.waitForURL("**/#walk");
           await talk.waitFor();
           assert.equal(await data(), before);
@@ -299,6 +301,125 @@ test("pavilion camera journeys in Chrome", { timeout: 155000 }, async (t) => {
       await p.waitForSelector(".st-exhibit canvas");
       await p.keyboard.press("Escape");
       await p.waitForURL("**/#home");
+      assert.deepEqual(errors, []);
+    },
+  );
+  await t.test(
+    "turn pages, cancel the close-up and resume the chosen article after Back",
+    async (t) => {
+      const p = await b.newPage({
+        viewport: { width: 1190, height: 734 },
+        reducedMotion: "no-preference",
+      });
+      t.after(() => p.close());
+      p.setDefaultTimeout(13000);
+      const errors = [];
+      p.on("pageerror", (e) => errors.push(e.message));
+      await p.route("**/*", (r) =>
+        r.request().url().startsWith(base) ? r.continue() : r.abort(),
+      );
+      const ready = () =>
+        p.waitForFunction(
+          () => document.querySelector(".st-exhibit canvas")?.width > 400,
+        );
+      await p.goto(base + "#desk", { waitUntil: "domcontentloaded" });
+      await ready();
+      const href = () => p.locator(".st-journal-page").getAttribute("href");
+      const first = await href();
+      await p.getByRole("button", { name: "Trang sau", exact: true }).click();
+      const second = await href();
+      assert.ok(second && first && second !== first);
+      await p.keyboard.press("]");
+      assert.notEqual(await href(), second);
+      await p.keyboard.press("[");
+      assert.equal(await href(), second);
+      await p.waitForTimeout(760);
+      await p.mouse.click(689, 305);
+      const shot = ".st-exhibit[data-opening=article]";
+      await p.waitForSelector(shot);
+      await p.keyboard.press("f");
+      await p.keyboard.press("m");
+      await p.keyboard.press("Escape");
+      await p.waitForSelector(shot, { state: "detached" });
+      await p.waitForTimeout(870);
+      assert.equal(await p.locator(".st-atlas[open]").count(), 0);
+      assert.ok(p.url().endsWith("#desk"));
+      await p.locator(".st-journal-page").click();
+      await p.waitForSelector(shot);
+      await p.keyboard.press("Space");
+      await p.waitForURL("**" + second);
+      await p.goBack({ waitUntil: "domcontentloaded" });
+      await ready();
+      assert.equal(await href(), second);
+      await p.goto(base + "#sky", { waitUntil: "domcontentloaded" });
+      await p.waitForSelector(".st-exhibit[data-instrument=sky] canvas");
+      await ready();
+      await p.keyboard.press("f");
+      await p.waitForSelector(".st-exhibit[data-opening=main]");
+      await p.waitForURL("**/graph");
+      assert.deepEqual(errors, []);
+    },
+  );
+  await t.test(
+    "touch through five original posts and leave a close-up before it can redirect the next room",
+    async (t) => {
+      const p = await b.newPage({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+        reducedMotion: "no-preference",
+      });
+      t.after(() => p.close());
+      p.setDefaultTimeout(15000);
+      const errors = [];
+      p.on("pageerror", (e) => errors.push(e.message));
+      await p.route("**/*", (r) =>
+        r.request().url().startsWith(base) ? r.continue() : r.abort(),
+      );
+      await p.goto(base + "#desk", { waitUntil: "domcontentloaded" });
+      const ready = () =>
+        p.waitForFunction(
+          () => document.querySelector(".st-exhibit canvas")?.width > 300,
+        );
+      await ready();
+      const href = () => p.locator(".st-journal-page").getAttribute("href");
+      let urls = [];
+      for (let i = 0; i < 5; i++) {
+        const link = await href();
+        urls.push(link);
+        await p.locator(".st-leaves button").last().tap();
+      }
+      assert.equal(new Set(urls).size, 5);
+      await p.locator(".st-leaves button").first().tap();
+      assert.equal(await href(), urls[4]);
+      await p.waitForTimeout(800);
+      if (process.env.STATION_SCREENSHOTS)
+        await p.screenshot({ path: "door-phone-last-page.png" });
+      await p.touchscreen.tap(246, 353);
+      await p.waitForSelector(".st-exhibit[data-opening=article]");
+      await p.evaluate(() => (location.hash = "lab"));
+      await p.waitForSelector(".st-exhibit[data-instrument=lab]");
+      await p.waitForTimeout(1200);
+      assert.ok(p.url().endsWith("#lab"));
+      await p.touchscreen.tap(195, 385);
+      await p.waitForSelector(".st-exhibit[data-opening=main]");
+      await p.waitForSelector('.lab-window[open] .lab-stage[data-mode="3d"]');
+      await p.keyboard.press("Escape");
+      await p.waitForSelector(".lab-window", { state: "detached" });
+      await p.goBack({ waitUntil: "domcontentloaded" });
+      await p.waitForSelector(".st-exhibit[data-instrument=desk]");
+      assert.equal(await href(), urls[4]);
+      await p.waitForTimeout(800);
+      await p.touchscreen.tap(246, 353);
+      await p.waitForSelector(".st-exhibit[data-opening=article]");
+      await p.waitForURL("**" + urls[4]);
+      await p.goBack({ waitUntil: "domcontentloaded" });
+      await ready();
+      assert.equal(await href(), urls[4]);
+      await p.emulateMedia({ reducedMotion: "reduce" });
+      await p.locator(".st-leaves button").first().tap();
+      await p.locator(".st-journal-page").tap();
+      await p.waitForURL("**" + urls[3]);
       assert.deepEqual(errors, []);
     },
   );

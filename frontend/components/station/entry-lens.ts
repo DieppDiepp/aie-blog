@@ -6,6 +6,8 @@ export type Pavilion = Exclude<Landmark["id"], "core">;
 // The carriage runs along local +Z. The telescope is mounted along +Y
 // then tilted 0.89 rad towards the promenade in plaza.ts.
 export const deployedReach = 1.57;
+// Measured from the carriage to the final focal plane of the object.
+export const focusDepth = { desk: 0.446, lab: 0.34, sky: 0.58, plaza: 0 };
 export function socket(site: Landmark) {
   const sky = site.id === "sky";
   const axis = new T.Quaternion().setFromEuler(
@@ -83,5 +85,43 @@ export function entryLens(origin: T.PerspectiveCamera, site: Landmark) {
     );
     lens.updateMatrixWorld();
     return lens;
+  };
+}
+
+// Move along the instrument's physical viewing axis. At the end the
+// selected leaf, lab surface or sun occupies the centre on both aspect ratios.
+export function readingLens(site: Landmark) {
+  const { axis, base } = socket(site);
+  const eye = new T.Vector3();
+  const pose = new T.Quaternion();
+  const angle = new T.Euler(0, 0, 0, "YXZ");
+  const lab = site.id === "lab",
+    desk = site.id === "desk";
+  return (camera: T.PerspectiveCamera, focus: number) => {
+    if (focus <= 0) return camera;
+    const { aspect } = camera;
+    const distance = desk ? 1.48 : lab ? 2.52 : 1.1;
+    const halfHeight = desk
+      ? Math.max(0.438, 0.336 / aspect)
+      : lab
+        ? Math.max(0.45, 0.894 / aspect)
+        : Math.max(0.42, 0.42 / aspect);
+    const pitch = lab ? Math.atan(6.74 / 20) : 0;
+    const yaw = lab ? -0.115 : 0;
+    const depth = site.id === "core" ? 0 : focusDepth[site.id];
+    pose.setFromEuler(angle.set(-pitch, yaw, 0));
+    eye.set(0, 0, distance).applyQuaternion(pose);
+    eye.z += deployedReach + depth;
+    eye.applyQuaternion(axis).add(base);
+    camera.position.lerp(eye, focus);
+    camera.quaternion.slerp(pose.premultiply(axis), focus);
+    camera.fov = T.MathUtils.lerp(
+      camera.fov,
+      (2 * Math.atan(halfHeight / distance) * 180) / Math.PI,
+      focus,
+    );
+    camera.setViewOffset(aspect, 1, 0, 0.086 * (1 - focus), aspect, 1);
+    camera.updateMatrixWorld();
+    return camera;
   };
 }

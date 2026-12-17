@@ -10,9 +10,11 @@ import {
   radial,
   ring,
 } from "./parts";
-import { flight, sample } from "./physics";
-import { zones, type Entry } from "./zones";
-import { deployedReach, type Pavilion } from "./entry-lens";
+import { flight, layout } from "./physics";
+import { labBench } from "./lab-bench";
+import { journal, type Leaf } from "./journal";
+import { zones } from "./zones";
+import { deployedReach, focusDepth, type Pavilion } from "./entry-lens";
 
 const smooth = T.MathUtils.smoothstep;
 const turn = Math.PI * 2;
@@ -172,13 +174,13 @@ function rail(root: T.Group, m: Palette, sky: boolean) {
     bake(blade, "compact");
     return blade;
   });
-  return (t: number) => {
+  return (t: number, focus: number) => {
     const extend = smooth(t, 0.1, 0.69);
     boom.scale.y = 0.025 + extend * 0.68;
     head.position.z = boom.scale.y;
     const split = smooth(t, 0.29, 0.71);
     shutters.forEach((s, i) => {
-      s.rotation.y = (i ? 1 : -1) * split * 1.71;
+      s.rotation.y = (i ? 1 : -1) * split * (1.71 + focus * 0.65);
     });
     return head.position.z;
   };
@@ -276,184 +278,46 @@ function skyModel(p: T.Group, m: Palette) {
     bake(planet, "compact");
     return spindle;
   });
-  return (t: number, s: number) => {
-    center.rotation.y = t * 2 + s * 0.32;
+  return (t: number, s: number, focus = 0) => {
+    center.rotation.y = t * 2 + s * 0.32 + focus * 1.6;
+    center.scale.setScalar(1 + focus * 0.62);
+    orbiters.forEach((o, i) => {
+      o.parent!.scale.setScalar(1 + focus * (0.24 + 0.08 * i));
+      o.parent!.rotation.x = 0.36 + i * 0.035 + focus * 0.38;
+    });
     orbiters.forEach(
       (o, i) =>
-        (o.rotation.y = i * 2.25 - (1 - t) * 2.5 + (s * 0.42) / (1 + i * 0.62)),
+        (o.rotation.y =
+          i * 2.25 -
+          (1 - t) * 2.5 +
+          focus * (1.54 - i * 0.26) +
+          (s * 0.42) / (1 + i * 0.62)),
     );
   };
 }
 
 function labModel(p: T.Group, m: Palette) {
-  const fixed = group(p, 0, -0.169, 0);
-  box(fixed, m.blue, 0, -0.044, 0, 1.55, 0.086, 0.59);
-  box(fixed, m.gold, 0, -0.04, 0.294, 1.55, 0.018, 0.012);
-  for (let i = -20; i <= 20; i++) {
-    box(
-      fixed,
-      i % 5 ? m.gold : m.milk,
-      i * 0.036,
-      -0.019,
-      0.3,
-      0.005,
-      i % 5 ? 0.013 : 0.025,
-      0.008,
-    );
-  }
-  // Mipmapped engraving avoids sub-pixel geometry shimmering on a phone.
-  const glassPanel = print(fixed, 1.48, 0.555, (c) => {
-    const g = c.createLinearGradient(0, 0, 700, 280);
-    g.addColorStop(0, "#132433");
-    g.addColorStop(0.5, "#225069");
-    g.addColorStop(1, "#0c1b2b");
-    c.fillStyle = g;
-    c.fillRect(0, 0, 768, 288);
-    for (let x = 0; x <= 48; x++) {
-      c.fillStyle = x % 4 ? "#72d4d94f" : "#88eee9ad";
-      c.fillRect(16 * x - 1, 0, 2, 288);
-    }
-    for (let y = 0; y <= 18; y++) {
-      c.fillStyle = (y - 9) % 4 ? "#72d4d94f" : "#88eee9ad";
-      c.fillRect(0, 16 * y - 1, 768, 2);
-    }
-    c.fillStyle = "#ffe3b2";
-    for (let x = 0; x <= 12; x++)
-      for (let y = 0; y <= 4; y++) {
-        c.fillRect(x * 64 - 5, 16 + y * 64 - 1, 10, 2);
-        c.fillRect(x * 64 - 1, 16 + y * 64 - 5, 2, 10);
-      }
-  });
-  glassPanel.rotation.x = -Math.PI / 2;
-  glassPanel.position.y = 0.002;
-  const gun = group(fixed, -0.62, 0.07, 0);
-  drum(gun, m.gold, 0, -0.04, 0, 0.112, 0.055);
-  const barrel = group(gun);
-  barrel.rotation.z = (-52 * Math.PI) / 180;
-  drum(barrel, m.blue, 0, 0.024, 0, 0.064, 0.205);
-  for (const y of [-0.045, 0.072, 0.13]) ring(barrel, m.gold, 0.064, y, 0.009);
-  for (const r of [0.04, 0.08, 0.12]) {
-    const target = group(fixed, 0.62, 0.011, 0);
-    ring(target, m.amber, r, 0, 0.006);
-  }
-  const f = flight(38, 25);
-  const at = (fraction: number) => {
-    const { x, y } = sample(f, f.duration * fraction);
-    return new T.Vector3(
-      (x / f.distance - 0.5) * 1.24,
-      0.077 + (y / f.distance) * 1.24,
-      0,
-    );
-  };
-  const arc = new T.CatmullRomCurve3(
-    Array.from({ length: 41 }, (_, i) => at(i / 40)),
-  );
-  part(fixed, new T.TubeGeometry(arc, 48, 0.003, 6, false), m.amber, 0, 0, 0);
-  for (let i = 0; i <= 20; i++)
-    glass(fixed, m.milk, ...at(i / 20).toArray(), 0.009);
-  const plaque = print(fixed, 0.79, 0.111, (c) => {
+  const stage = group(p, 0, -0.195, 0);
+  stage.scale.setScalar(0.112);
+  const solve = labBench(stage);
+  const plaque = group(p, 0, -0.302, 0.25);
+  box(plaque, m.gold, 0, 0, -0.014, 0.809, 0.129, 0.018);
+  print(plaque, 0.79, 0.111, (c) => {
     c.fillStyle = "#102539";
     c.fillRect(0, 0, 768, 110);
-    c.font = "bold 50px monospace";
+    c.font = "bold 49px monospace";
     c.fillStyle = "#fdbe73";
     c.fillText("38°   /   25 m/s   /   3,14 s", 14, 72, 739);
   });
-  plaque.position.set(0, -0.123, 0.293);
-  bake(fixed);
-  const ball = group(p, 0, -0.169, 0);
-  const shot = glass(ball, m.red, 0, 0, 0, 0.053);
-  return (t: number, s: number) =>
-    shot.position.copy(at((0.5 * t + s / f.duration) % 1));
-}
-function deskModel(p: T.Group, m: Palette, entry?: Entry) {
-  const spine = group(p, 0, 0, 0);
-  const covers = [-1, 1].map((side) => {
-    const panel = group(spine);
-    const x = side * 0.302;
-    box(panel, m.blue, x, 0, 0, 0.596, 0.827, 0.056);
-    for (const y of [-0.38, 0.38])
-      box(panel, m.gold, x, y, 0.032, 0.577, 0.024, 0.023);
-    box(panel, m.ivory, x, 0, 0.067, 0.55, 0.744, 0.075);
-    for (let n = 0; n < 4; n++)
-      box(
-        panel,
-        m.gold,
-        x + side * 0.275,
-        0,
-        0.04 + n * 0.016,
-        0.004,
-        0.72,
-        0.003,
-      );
-    const page = print(panel, 0.548, 0.742, (c) => {
-      c.fillStyle = "#ffebc3";
-      c.fillRect(0, 0, 768, 1040);
-      c.strokeStyle = "#ad692a";
-      c.lineWidth = 4;
-      c.strokeRect(37, 37, 694, 966);
-      c.fillStyle = "#a94916";
-      c.font = "bold 39px monospace";
-      c.fillText(side < 0 ? "01   /   TÁC GIẢ" : "02   /   BÀI VIẾT", 83, 133);
-      c.fillStyle = "#1a2632";
-      if (side < 0) {
-        c.font = "bold 143px Georgia";
-        c.fillText("Nguyên", 76, 352, 613);
-        c.font = "42px monospace";
-        c.fillText("AI ENGINEER BLOG", 86, 454);
-        c.strokeStyle = "#904919";
-        c.lineWidth = 5;
-        for (let k = 0; k < 6; k++) {
-          c.beginPath();
-          c.ellipse(384, 712, 218, 72, (k * Math.PI) / 6, 0, turn);
-          c.stroke();
-        }
-        c.fillStyle = "#c44916";
-        c.beginPath();
-        c.arc(384, 712, 37, 0, turn);
-        c.fill();
-      } else {
-        c.font = "bold 72px Georgia";
-        let line = "",
-          y = 287;
-        for (const word of (entry?.title ?? "AI Engineer Blog").split(" ")) {
-          if (line && c.measureText(line + word).width > 604) {
-            c.fillText(line, 80, y, 605);
-            line = "";
-            y += 88;
-          }
-          if (y > 754) break;
-          line += word + " ";
-        }
-        c.fillText(line, 80, y, 605);
-        for (let i = 0; i < 3; i++) {
-          c.fillStyle = "#db5a1d";
-          c.beginPath();
-          const a = 96 + i * 51;
-          c.moveTo(a, 900);
-          c.lineTo(a + 48, 818);
-          c.lineTo(a + 86, 818);
-          c.lineTo(a + 38, 900);
-          c.fill();
-        }
-      }
-    });
-    page.position.set(x, 0, 0.106);
-    bake(panel);
-    if (side > 0 && entry) panel.name = "journal-article";
-    return panel;
-  });
-  for (const y of [-0.31, -0.23, 0.23, 0.31])
-    drum(spine, m.gold, 0, y, 0.024, 0.041, 0.038, 16);
-  const bookmark = box(spine, m.red, 0.48, -0.409, 0.114, 0.061, 0.189, 0.011);
-  return (t: number) => {
-    covers.forEach(
-      (panel, i) => (panel.rotation.y = (i ? 1 : -1) * (-1.14 + 0.99 * t)),
-    );
-    bookmark.visible = t > 0.97;
-    spine.rotation.x = -0.26 * t;
+  const shot = flight(38, 25);
+  const fit = layout(shot);
+  return (t: number, s: number, focus = 0) => {
+    const time = (t * 0.5 + s / shot.duration) % 1;
+    solve(shot, undefined, fit, time * shot.duration * (1 - focus));
+    plaque.rotation.x = -focus * Math.PI * 0.49;
+    plaque.position.z = 0.25 - focus * 0.185;
   };
 }
-
 function plazaModel(p: T.Group, m: Palette) {
   const deck = group(p);
   deck.rotation.x = 0.43;
@@ -489,38 +353,44 @@ function plazaModel(p: T.Group, m: Palette) {
 
 // All parts belong to this assembly. No shared materials with the plaza.
 // Building only the selected instrument keeps the normal walk budget intact.
-export function instrument(id: Pavilion, entry?: Entry) {
+export function instrument(id: Pavilion, entry?: Leaf) {
   const root = new T.Group();
   const m = finishes();
   const advance = rail(root, m, id === "sky");
   const tracks = guides(root, m, id);
   const cradle = group(root);
   const model = group(cradle);
-  const animate = {
-    lab: labModel,
-    desk: deskModel,
-    plaza: plazaModel,
-    sky: skyModel,
-  }[id](model, m, entry);
+  const book = id === "desk" ? journal(model, m, entry) : null;
+  const animate =
+    id === "desk"
+      ? book!.animate
+      : { lab: labModel, plaza: plazaModel, sky: skyModel }[id](model, m);
+  const forward = new T.Quaternion();
   let yaw = 0,
     pitch = 0;
   return {
     root,
     model,
+    book,
     rotate(dx: number, dy: number) {
       yaw += dx * 0.009;
       pitch = T.MathUtils.clamp(pitch + dy * 0.008, -0.65, 0.68);
     },
-    update(t: number, seconds: number) {
+    update(t: number, seconds: number, focus = 0, article = false) {
       root.visible = t > 0.06;
-      const distance = advance(t);
+      const distance = advance(t, focus);
       const lift = smooth(t, 0.37, 0.94);
-      cradle.position.z = distance + 0.095 + lift * (deployedReach - 0.8);
+      cradle.position.z =
+        distance +
+        0.095 +
+        lift * (deployedReach - 0.8) +
+        (id === "desk" ? 0 : focusDepth[id] * focus);
       tracks(lift, cradle.position.z);
       cradle.visible = lift > 0.01;
       cradle.scale.setScalar(0.04 + 0.96 * lift);
       model.rotation.set(pitch, yaw + (1 - lift) * -0.93, 0, "YXZ");
-      animate(smooth(t, 0.48, 1), seconds);
+      if (focus) model.quaternion.slerp(forward, focus);
+      animate(smooth(t, 0.48, 1), seconds, focus, article);
     },
   };
 }

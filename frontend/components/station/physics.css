@@ -16,8 +16,7 @@ body:has(.lab-window[open]) {
   margin: auto;
 }
 .lab-window::backdrop {
-  background: #07121e91;
-  backdrop-filter: blur(6px);
+  background: #07121e9e;
 }
 .lab-shell {
   position: relative;

@@ -18,7 +18,8 @@ import { lanterns } from "./lanterns";
 import { beacon } from "./beacon";
 import { landing, entranceYaw, type Destination } from "./atlas";
 import { instrument } from "./instrument";
-import { entryLens, socket, type Pavilion } from "./entry-lens";
+import type { Leaf } from "./journal";
+import { entryLens, readingLens, socket, type Pavilion } from "./entry-lens";
 import { thresholds } from "./threshold";
 import { portals } from "./portals";
 import { skyway } from "./skyway";
@@ -47,7 +48,7 @@ import {
   radial,
   ring,
 } from "./parts";
-import { zones, type Entry } from "./zones";
+import { zones } from "./zones";
 
 export function plaza(
   scene: T.Scene,
@@ -526,10 +527,11 @@ export function plaza(
     subject.visible = directions.visible = false;
     return (specimen ??= relic(scene));
   }
-  function enter(id: Pavilion, entry?: Entry) {
+  function enter(id: Pavilion, entry?: Leaf) {
     const site = zones.find((zone) => zone.id === id)!;
     const lens = entryLens(camera, site);
     const device = instrument(id, entry);
+    const focusOn = readingLens(site);
     const { base, axis } = socket(site);
     device.root.position.copy(base);
     device.root.quaternion.copy(axis);
@@ -538,6 +540,12 @@ export function plaza(
     let seconds = 0;
     return {
       rotate: device.rotate,
+      get turning() {
+        return !!device.book?.turning;
+      },
+      change(leaf: Leaf, instant: boolean) {
+        return device.book?.change(leaf, seconds, instant);
+      },
       hit(x: number, y: number) {
         const ray = new T.Raycaster();
         ray.setFromCamera(new T.Vector2(x, y), lens(1));
@@ -547,7 +555,13 @@ export function plaza(
           ? "article"
           : "primary";
       },
-      render(progress: number, dt: number, still: boolean) {
+      render(
+        progress: number,
+        dt: number,
+        still: boolean,
+        focus = 0,
+        article = false,
+      ) {
         const view = lens(progress);
         subject.visible =
           progress < 0.37 &&
@@ -557,7 +571,8 @@ export function plaza(
           glow.advance(dt, still);
           petals(dt, still);
         } else if (!still) seconds += dt;
-        device.update(progress, seconds);
+        device.update(progress, seconds, focus, article);
+        focusOn(view, focus);
         people.show(view, undefined, progress > 0.37);
         return view;
       },
