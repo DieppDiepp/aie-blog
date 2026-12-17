@@ -15,6 +15,8 @@ const paths = [
 ];
 const beat = 60 / 72;
 const bar = 8 * beat;
+const musicGain = 1.8; // +5.1 dB on the score only
+const fadeIn = 0.8;
 
 export class StationScore {
   private readonly bus: GainNode;
@@ -50,7 +52,7 @@ export class StationScore {
     this.startTime = Math.max(this.ctx.currentTime, this.quietAt) + 0.03;
     this.next = this.startTime;
     this.bus.gain.setValueAtTime(0, this.startTime);
-    this.bus.gain.linearRampToValueAtTime(1, this.startTime + 0.8);
+    this.bus.gain.linearRampToValueAtTime(musicGain, this.startTime + fadeIn);
     this.timer = window.setInterval(this.schedule, 1000);
     this.schedule();
   }
@@ -63,7 +65,10 @@ export class StationScore {
     const fade = this.bus.gain;
     fade.cancelScheduledValues(Math.max(this.startTime, now));
     if (now > this.startTime) {
-      fade.setValueAtTime(Math.min(1, (now - this.startTime) / 0.8), now);
+      fade.setValueAtTime(
+        musicGain * Math.min(1, (now - this.startTime) / fadeIn),
+        now,
+      );
       this.quietAt = now + 0.16;
       fade.linearRampToValueAtTime(0, this.quietAt);
     }
@@ -120,7 +125,8 @@ export class StationScore {
     this.next = t + bar;
     if (++this.phrase === paths[this.path].length) {
       this.phrase = 0;
-      this.path = (this.path + 1 + Math.floor(Math.random() * 2)) % paths.length;
+      this.path =
+        (this.path + 1 + Math.floor(Math.random() * 2)) % paths.length;
     }
   };
 
