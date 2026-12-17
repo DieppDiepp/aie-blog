@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const T = require("three");
 const { roomInterior } = require("./.compiled/room-interior.js");
 const { disposeScene } = require("./.compiled/parts.js");
+const { installObservatory } = require("./.compiled/astronomy/observatory.js");
 const { tiles } = require("./.compiled/room-art-sheets.js");
 
 const rooms = ["desk", "lab", "sky", "plaza"];
@@ -50,6 +51,7 @@ test("each walkable interior uses four rigid draws and one disposable atlas", ()
 test("every door and approach admits a standing visitor and frames the work surface", () => {
   for (const id of rooms) {
     const room = roomInterior(id, new T.Texture());
+    if (id === "sky") installObservatory(room);
     room.updateMatrixWorld();
     for (const x of [-0.56, 0, 0.56])
       for (const y of [0.12, 0.74, 1.2, 1.83]) {

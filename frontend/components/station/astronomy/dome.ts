@@ -6,7 +6,7 @@ import { closestTurn, pitch, dialScale } from "./orbits";
 // A brass-edged field stop expands behind the telescope's original armillary.
 // Stars use local compass coordinates: the iris uncovers them without stretching
 // the sky or rebuilding a texture as the viewport changes.
-function canopy(parent: T.Group) {
+export function canopy(parent: T.Group) {
   const hub = group(parent, 0, 0, -1.065);
   const extent = new T.Uniform(1);
   const sky = new T.ShaderMaterial({
@@ -104,6 +104,11 @@ function canopy(parent: T.Group) {
     );
   }
   bake(grid, "compact");
+  // The field stop is a backdrop. Hidden meshes still receive Three rays.
+  for (const layer of [hub, grid])
+    layer.traverse((o) => {
+      o.raycast = () => {};
+    });
   return (focus: number, outer: number) => {
     // Keep the opening behind the carriage, clear of the outermost planet.
     const f = T.MathUtils.smoothstep(focus, 0.08, 0.99);
@@ -115,23 +120,41 @@ function canopy(parent: T.Group) {
     grid.rotation.z = 0.46 * (1 - f);
   };
 }
+// Keep the axial spin continuous, including a return across topic zero.
+export function dialMotion(dial: T.Group, count: number) {
+  const rotate = assembleOrrery(dial, count);
+  const period = Math.max(1, count);
+  let rest = -0.25,
+    previous = rest;
+  return {
+    park() {
+      rest = previous;
+    },
+    turn(seconds: number, focus: number, position?: number) {
+      const drift = rest + seconds * 0.16;
+      const target = closestTurn(drift, position ?? 0, period);
+      previous = closestTurn(
+        previous,
+        drift + (target - drift) * focus,
+        period,
+      );
+      rotate(previous);
+      return previous;
+    },
+  };
+}
+
 export function telescope(model: T.Group, cradle: T.Group, count: number) {
   const dial = group(model);
-  const rotate = assembleOrrery(dial, count);
+  const motion = dialMotion(dial, count);
   const open = canopy(cradle);
-  let previous = 0;
   return (
     seconds: number,
     focus: number,
     position: number | undefined,
     outer: number,
   ) => {
-    const drift = -0.25 + seconds * 0.16;
-    // Preserve axial spin across the last-to-first topic seam. Close via
-    // the shortest path even after multiple complete turns.
-    const target = closestTurn(drift, position ?? 0, count);
-    previous = closestTurn(previous, drift + (target - drift) * focus, count);
-    rotate(previous);
+    motion.turn(seconds, focus, position);
     dial.rotation.x = pitch + 0.15 * (1 - focus);
     dial.scale.setScalar(0.105 + (dialScale - 0.105) * focus);
     open(focus, outer);

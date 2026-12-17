@@ -309,6 +309,7 @@ export function createSun(): T.Group {
       toneMapped: false,
     }),
   );
+  glow.raycast = () => {};
   glow.scale.setScalar(4.5);
   sun.add(glow);
   return sun;

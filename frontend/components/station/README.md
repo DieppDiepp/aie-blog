@@ -23,7 +23,7 @@
 - Kéo hoặc dùng các phím mũi tên khi mô hình có tiêu điểm để xoay. Chạm vào trang trái để gặp tác giả, trang phải để đọc bài đang in trên sổ. Mô hình thiên văn mở bản đồ tri thức, bàn ném xiên mở Physics QA và sa bàn đưa bạn về quảng trường. F chọn thao tác chính. Esc trở lại chỗ đang đứng.
 - Chọn **Trang trước**, **Trang sau** hoặc nhấn `[` và `]` để lật sổ qua các bài gốc của Nguyên. Dùng nút **Đọc** hoặc chạm trang bên phải để đưa tờ bài viết tới gần. Trục đồng cuốn tờ bìa để lộ toàn văn. Nút quay lại của trình duyệt giữ bài vừa chọn.
 - Khi tiến vào nội dung, camera đi theo trang sổ, bàn ném xiên hoặc tâm hệ hành tinh. Ở phòng thí nghiệm, các nút hiện quanh bàn vừa trượt ra. Kéo bàn để xoay, nhấn **F** để ném bóng hoặc tạm dừng. Nhấn **Esc** giữa chuyển động để hủy, **Space** để bỏ qua. Nếu đi bộ tới cửa, **Tiếp tục đi bộ** thu mô hình và trả camera về chỗ cũ.
-- Chạm một hành tinh trong mô hình ở đầu kính để mở đúng chủ đề. **F** mở chủ đề đầu tiên. Kéo hoặc dùng hai phím mũi tên để xoay. Nút quay lại của trình duyệt đóng bản đồ, **Esc** thu vòm sao. Đường dẫn `/#sky/toan` mở thẳng chủ đề Toán trong Đài quan sát.
+- Ở Đài quan sát, chạm một hành tinh ngay trên bàn hoặc trên mô hình ở đầu kính để mở đúng chủ đề. Khi đã nhìn cận cảnh, **F** mở chủ đề đầu tiên. Kéo hoặc dùng hai phím mũi tên để xoay. Nút quay lại của trình duyệt đóng bản đồ, **Esc** thu vòm sao. Đường dẫn `/#sky/toan` mở thẳng chủ đề Toán trong Đài quan sát.
 - entry-lens và instrument dùng chung trục đẩy ở cửa hoặc đầu kính thiên văn. Khi thoát, chỉ cụm mô hình tạm được thu hồi. Hình nền minh họa là phương án dự phòng khi WebGL không khả dụng. Chạy thêm `node tests/entrance-browser.cjs` để kiểm tra tính liên tục của canvas, thao tác chạm, phím tắt và nút Back của trình duyệt.
 - StationSound dùng Web Audio sau thao tác đầu tiên. Bước chân bám theo nhịp chân, kho phát hiệu ứng theo đồng hồ animation. N hoặc biểu tượng loa đổi trạng thái âm thanh. Lưu tùy chọn tắt tiếng trong localStorage. Mất tiêu điểm sẽ ngắt các âm đang phát.
 - M hoặc chạm bản đồ nhỏ mở Atlas. Kéo để di chuyển, dùng con lăn, hai ngón hoặc nút cộng trừ để thu phóng. Chọn khu bằng nhãn hoặc phím mũi tên. F để tự chạy theo đường trên bản đồ, Dịch chuyển để tới ngay vị trí tương tác. Esc hoặc M đóng bản đồ. Các khu đã ghim lưu cục bộ trong aie.atlas.saved.
@@ -161,7 +161,11 @@ Trang /studio dùng ảnh 05 của trạm, tải bản nhỏ từ 850 px trở x
 
 Sau khi rời chế độ đi bộ để vào một phòng, F kích hoạt thao tác chính hiện trên màn hình. Trong kho máy, F mở bài đang chọn. Khi đang tìm kiếm hoặc thử mô phỏng, F không kích hoạt đường dẫn nền. Esc đóng bảng đang mở, từ kho máy về danh sách và từ phòng vừa vào bằng nhân vật về vị trí đi bộ.
 
-Từ Đài quan sát dùng F để mở mô hình 3D tại /graph. Xem thêm frontend/components/graph/README.md.
+### Đài quan sát
+
+- Từ `/#walk`, vào Đài quan sát rồi giữ **Alt** và chọn một hành tinh trên bàn. Trên điện thoại, chạm trực tiếp vào hành tinh. Camera tiến lại gần rồi mở bản đồ ở chủ đề đã chọn. Bấm **F** trong phòng hoặc chọn kính thiên văn để ngắm mô hình trước khi chọn chủ đề.
+- Bánh răng lớn có 48 răng, hai bánh nhỏ có 16 răng. Khi trục nâng đưa đĩa lên, các càng đồng giữ đúng vị trí dưới từng hành tinh. Lúc mở bản đồ, các càng hạ về bệ, vòm sao mở phía sau đĩa. Khi trở về phòng, mô hình giữ góc xoay tại thời điểm hạ xuống.
+- `astronomy/observatory.ts` gắn mô hình vào phòng một lần. `astronomy/dome.ts` dùng chung chuyển động quỹ đạo với lối vào trực tiếp `/#sky`. Chỉ khi rời phòng mới giải phóng hình học và ảnh bề mặt. `tests/orrery.cjs` kiểm tra đường đi của camera, điểm chạm, tỉ số truyền và vị trí hành tinh so với nhãn trên ba kích thước màn hình.
 
 ## Kho trích xuất
 

@@ -521,25 +521,7 @@ export function roomInterior(id: Interior, atlas: T.Texture = roomSheet(id)) {
     for (let j = 0; j < 5; j++) {
       ring(brass, 0, 0.875, z, 0.23 + 0.136 * j);
     }
-    drum(brass, 0, 1.12, z, 0.029, 0.485);
-    sphere(0xffad3c, 0, 1.462, z, 0.163, true);
-    for (let j = 0; j < 5; j++) {
-      const r = 0.288 + 0.139 * j,
-        a = 2.75 * j;
-      const tilt = 0.174 + j * 0.04;
-      ring(brass, 0, 1.462, z, r, half - tilt);
-      const x = r * Math.cos(a),
-        y = 1.462 + r * Math.sin(a) * Math.sin(tilt),
-        depth = z + r * Math.sin(a) * Math.cos(tilt);
-      sphere(
-        [0x508dac, 0x9f745f, 0xc2794d, 0x9cb395, 0xeec787][j],
-        x,
-        y,
-        depth,
-        [0.058, 0.038, 0.052, 0.047, 0.082][j],
-      );
-      if (j === 4) ring(brass, x, y, depth, 0.122, 1.28);
-    }
+    // The geared dial docks here and remains live throughout the visit.
     // Inclined telescope carried by the left-hand plinth.
     frame(-1.648, 0, -1.364, 0.42, () => {
       drum(ink, 0, 0.326, 0, 0.322, 0.652);
@@ -548,6 +530,33 @@ export function roomInterior(id: Interior, atlas: T.Texture = roomSheet(id)) {
       drum(brass, 0, 1.344, 0, 0.219, 0.425, 0, 0, half);
       const a = 0.594;
       drum(ivory, 0, 1.582, 0, 0.171, 1.46, 0, 0, a - half);
+      // A narrow finder with two brass shoes, parallel to the optical tube.
+      const along = (
+        t: number,
+        h: number,
+        color: number,
+        r: number,
+        length: number,
+      ) =>
+        drum(
+          color,
+          t * Math.cos(a) - h * Math.sin(a),
+          1.582 + t * Math.sin(a) + h * Math.cos(a),
+          0,
+          r,
+          length,
+          0,
+          0,
+          a - half,
+        );
+      along(-0.14, 0.248, ink, 0.038, 0.81);
+      for (const t of [-0.49, -0.31, 0.035, 0.235]) {
+        along(t, 0.248, brass, 0.049, 0.037);
+        if (t === -0.31 || t === 0.035) along(t, 0.195, copper, 0.054, 0.023);
+      }
+      along(-0.795, 0, brass, 0.064, 0.109);
+      along(-0.893, 0, ink, 0.045, 0.095);
+      along(-0.938, 0, copper, 0.058, 0.022);
       for (const side of [-1, 1]) {
         drum(
           black,

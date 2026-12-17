@@ -28,6 +28,7 @@ import { landing, entranceYaw, type Destination } from "./atlas";
 import { instrumentLayer } from "./instrument-layer";
 import { installLab, instrument } from "./instrument";
 import { labPair } from "./lab-scene";
+import { installObservatory, observatoryLens } from "./astronomy/observatory";
 import { benchLens } from "./lab-lift";
 import type { InstrumentFrame, InstrumentSample } from "./instrument-frame";
 import type { Leaf } from "./journal";
@@ -446,7 +447,8 @@ export function plaza(
         detail: ReturnType<typeof roomDetail>;
       }
     | undefined;
-  function visitRoom(id: Pavilion) {
+  let observatory: ReturnType<typeof installObservatory> | undefined;
+  function visitRoom(id: Pavilion, topicCount = 6) {
     const site = zones.find((z) => z.id === id)!;
     const interior = roomInterior(id);
     const close = shells.open(id);
@@ -457,6 +459,7 @@ export function plaza(
     const detail = roomDetail(interior, id, path.view, (tile, row) =>
       roomSheet(id, tile, row),
     );
+    if (id === "sky") observatory = installObservatory(interior, topicCount);
     if (id === "lab") laboratory = { table: installLab(interior), detail };
     const lamp = new T.PointLight(0xffdea6, 3.6, 5.5, 1.65);
     lamp.position.set(0, 2.44, 0.1);
@@ -487,6 +490,7 @@ export function plaza(
         subject.position.y = 0;
         indoors = undefined;
         laboratory = undefined;
+        observatory = undefined;
         compose(null);
       },
     };
@@ -684,35 +688,38 @@ export function plaza(
     const lens = (t: number) => outsideLens(seat ? 1 : t);
     const table = lab?.table;
     table?.compare(reference);
-    const device = table ?? instrument(id, entry, topicCount);
+    const scope = seat && id === "sky" ? observatory : undefined;
+    const mounted = table ?? scope;
+    const device = mounted ?? instrument(id, entry, topicCount);
     const focusOn = readingLens(site);
     const { base, axis } = socket(site);
-    const optics =
-      table && seat
-        ? benchLens(
-            seat,
-            table.model,
-            base,
-            axis,
-            deployedReach,
-            focusDepth.lab,
-          )
-        : undefined;
-    if (!table) {
-      device.root.position.copy(base);
-      device.root.quaternion.copy(axis);
-    }
-    // The same mechanism can dock at the interior worktop. Transform its
-    // camera and model together, keeping the journal and sky overlays aligned.
-    const dock = new T.Vector3(0, 1.84, -0.88);
     const orientation = new T.Quaternion().setFromAxisAngle(
       new T.Vector3(0, 1, 0),
       entranceYaw(site),
     );
+    const optics =
+      scope && seat
+        ? observatoryLens(seat, scope.model, orientation)
+        : table && seat
+          ? benchLens(
+              seat,
+              table.model,
+              base,
+              axis,
+              deployedReach,
+              focusDepth.lab,
+            )
+          : undefined;
+    if (!mounted) {
+      device.root.position.copy(base);
+      device.root.quaternion.copy(axis);
+    }
+    // The journal and index dock at the interior worktop.
+    const dock = new T.Vector3(0, 1.84, -0.88);
     dock.applyQuaternion(orientation).add(new T.Vector3(site.x, 0, site.z));
     const turn = orientation.clone().multiply(axis.clone().invert());
     const scale = 0.48;
-    if (seat && !table) {
+    if (seat && !mounted) {
       device.root.position.copy(dock);
       device.root.quaternion.copy(orientation);
       device.root.scale.setScalar(scale);
@@ -732,20 +739,11 @@ export function plaza(
         view.fov = T.MathUtils.lerp(seat.fov, view.fov, t);
         if (view.view?.enabled) view.view.offsetY *= t;
         view.updateProjectionMatrix();
-      } else if (id === "sky") {
-        // The orthographic handoff has an absolute width. Scale the
-        // homogeneous translation to keep celestial targets on the dial.
-        const m = view.projectionMatrix.elements;
-        m[12] *= scale;
-        m[13] *= scale;
-        m[14] *= scale;
-        m[15] *= scale;
-        view.projectionMatrixInverse.copy(view.projectionMatrix).invert();
       }
       view.updateMatrixWorld();
       return view;
     }
-    if (!table) scene.add(device.root);
+    if (!mounted) scene.add(device.root);
     const layer =
       id === "lab" || id === "sky" || id === "desk"
         ? instrumentLayer(scene, device.model)
@@ -828,7 +826,8 @@ export function plaza(
       },
       dispose() {
         layer?.dispose();
-        if (table) {
+        if (scope) scope.park();
+        else if (table) {
           table.compare();
           table.update(0, 0);
         } else {

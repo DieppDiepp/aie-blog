@@ -7,6 +7,7 @@ const { disposeScene } = require("./.compiled/parts.js");
 const { entranceYaw } = require("./.compiled/atlas.js");
 const { zones } = require("./.compiled/zones.js");
 const { installLab } = require("./.compiled/instrument.js");
+const { installObservatory } = require("./.compiled/astronomy/observatory.js");
 const { benchLens, liftPose } = require("./.compiled/lab-lift.js");
 const {
   entryLens,
@@ -345,6 +346,7 @@ for (const site of zones.filter((s) => s.id !== "core")) {
       " furniture stays selectable on the physical surface in portrait and landscape",
     () => {
       const room = roomInterior(site.id, new T.Texture());
+      if (site.id === "sky") installObservatory(room);
       room.position.set(site.x, 0.42, site.z);
       room.rotation.y = entranceYaw(site);
       room.updateMatrixWorld(true);

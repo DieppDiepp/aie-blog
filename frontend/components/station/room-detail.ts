@@ -66,6 +66,8 @@ export function roomDetail(
     pointer.intersectObject(interior, true, hits);
     const hit = hits[0];
     if (!hit) return;
+    const topic = hit.object.parent?.userData.topic;
+    if (id === "sky" && typeof topic === "number") return topic;
     if (id === "lab") {
       let parent: T.Object3D | null = hit.object;
       while (parent && parent !== interior) {

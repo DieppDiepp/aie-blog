@@ -274,7 +274,7 @@ export default function World({
     y: number;
     distance: number;
   } | null>(null);
-  const cross = useRef<(id: Pavilion) => void>(() => {});
+  const cross = useRef<(id: Pavilion, topic?: number) => void>(() => {});
   function interact(room: Target, option: number) {
     if (room === "chess") return sitDown.current(option ? "b" : "w");
     if (room === "grove")
@@ -549,6 +549,7 @@ export default function World({
       legLength = city?.walker.remaining ?? 0;
       lastBearing = lastProgress = -1;
     }
+    let pickedTopic: number | undefined;
     let crossing: ReturnType<typeof passage> | null = null;
     let exhibit: ReturnType<ReturnType<typeof plaza>["enter"]> | null = null;
     let shown: Pavilion | undefined;
@@ -638,6 +639,7 @@ export default function World({
       endExchange();
       folding = sample = pane = undefined;
       crossing?.dispose();
+      pickedTopic = undefined;
       crossing = null;
       exhibit?.dispose();
       exhibit = null;
@@ -699,7 +701,7 @@ export default function World({
         input.suspend();
         city.walker.stop();
         preserve();
-        room = city.visitRoom(id);
+        room = city.visitRoom(id, topicCount);
         setIndoor(id);
         selectedAction.current = 0;
         setChoice(0);
@@ -733,8 +735,15 @@ export default function World({
         if (id !== "core") cross.current(id);
       },
     };
-    cross.current = (id) => {
+    function arrive(destination: Pavilion) {
+      const chosen = pickedTopic;
+      pickedTopic = undefined;
+      flushSync(() => onVisit(destination));
+      if (destination === "sky" && chosen !== undefined) onPlanet(chosen);
+    }
+    cross.current = (id, topic) => {
       if (!city || exhibit || !canAct()) return;
+      pickedTopic = topic;
       const captured = input.suspend();
       city.walker.stop();
       preserve();
@@ -745,7 +754,7 @@ export default function World({
       latchStep = 0;
       if (reduce) {
         renderer.render(scene, exhibit.render(1, 0, true));
-        onVisit(id);
+        arrive(id);
         return;
       }
       sound.play("slide");
@@ -869,7 +878,7 @@ export default function World({
           // Commit the controls in this animation frame. Otherwise Escape
           // immediately after the hash update can still reach the walk handler.
           const destination = shown;
-          flushSync(() => onVisit(destination));
+          arrive(destination);
         } else frame = requestAnimationFrame(draw);
         return;
       }
@@ -1536,10 +1545,11 @@ export default function World({
             )
               return false;
             const hit = room.detail.pick(point);
-            if (!hit) return false;
+            if (hit === undefined) return false;
             if (!select) return true;
             el.removeAttribute("data-detail");
-            if (hit === "instrument") {
+            if (typeof hit === "number") cross.current("sky", hit);
+            else if (hit === "instrument") {
               const id = room.path.site.id;
               if (id !== "core") cross.current(id);
             } else inspectPanel(hit);
