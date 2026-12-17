@@ -23,10 +23,17 @@ Sau khi sửa điều khiển, chạy npm run test:walk và npm run test:browser
 ## Đặt mốc và đến cửa
 
 - Nhấn M rồi chạm vào lối đi để đặt một mốc tạm. Có thể giữ Shift và bấm mũi tên để đặt mốc từ vị trí hiện tại rồi dịch từng mét trên phần sàn đi được. Các phím mũi tên khi không giữ Shift vẫn chọn khu. F dẫn đường, Dịch chuyển đưa nhân vật tới ngay, X hoặc chạm chỉ dẫn để hủy khi đang chạy.
-- Khi chạm vào một công trình, Atlas chọn cửa của khu đó. Kéo, chụm hai ngón hoặc chạm ngoài trạm không đặt mốc. pickDestination đổi vị trí chạm trên tờ bản đồ sau khi thu phóng về tọa độ của trạm. La bàn chỉ hướng thẳng đến mốc. Đường nét đứt, khoảng cách và mũi tên dưới chân tính theo đường đi tránh vật cản. Mốc tạm chỉ theo chuyến đi đang chọn. Các khu đã ghim vẫn dùng danh sách riêng.
+- Khi chạm vào một công trình, Atlas chọn cửa của khu đó. Kéo, chụm hai ngón hoặc chạm ngoài trạm không đặt mốc. pickDestination đổi vị trí chạm trên tờ bản đồ sau khi thu phóng về tọa độ của trạm. La bàn chỉ hướng thẳng đến mốc. Đường nét đứt, khoảng cách và mũi tên dưới chân tính theo đường đi tránh vật cản. Mốc tạm chỉ theo chuyến đi đang chọn, trừ khi bấm Lưu mốc. Sổ mốc hiển thị riêng các khu đã ghim.
 - Khi đang dẫn đường tới mốc tự đặt, mở lại M để xem mốc và phần đường còn lại. Đóng bằng Esc để chạy tiếp. Cột sáng đánh dấu đích trên sàn và mờ dần khi tới gần. Khi tự chạy tới mốc, trạm phát một hợp âm ngắn nếu đã bật tiếng.
 - entranceYaw và landing dùng chung giữa mô hình cửa, huy hiệu trên sàn, nhãn khu, bản đồ và dịch chuyển. RouteCamera nhìn qua góc cua rồi xoay dần về phía cửa ở đoạn cuối. Khi chủ động xoay camera hoặc điều khiển nhân vật, người chơi lấy lại quyền định hướng. Chế độ giảm chuyển động giữ nguyên hướng camera khi dẫn đường.
 - Giữ Lướt cùng lúc với cần ảo để tiếp tục chạy nhanh sau cú lướt. Vòng hồi của nút bám theo mô phỏng. Ngón giữ được bắt ở vùng chứa nút, nên có thể trượt ra khỏi nút trong lúc hồi. Thả tay, ngắt cử chỉ, mất tiêu điểm hoặc mở bản đồ đều nhả tăng tốc.
+
+## Sổ mốc cá nhân
+
+- Mở bản đồ bằng M, nhấn J hoặc chọn **Sổ mốc**. Lưu chỗ đang đứng cùng hướng nhìn hiện tại, hoặc chạm mặt sàn trên bản đồ rồi bấm **Lưu mốc**. Đặt tên, chọn một trong bốn biểu tượng và chỉnh hướng nhìn từ 0° đến 359° theo chiều kim đồng hồ, bắt đầu từ phía bắc. Mốc chỉ lưu tọa độ và góc ngang, không chụp hay lưu ảnh.
+- Chọn mốc trên bản đồ hoặc trong sổ để xem đường đi. F tự chạy tới mốc và quay về hướng đã chọn, trừ khi người dùng tự xoay camera hoặc bật giảm chuyển động. Dịch chuyển áp dụng hướng ngay. Việc mở, lưu, sửa và chọn mốc không tự bắt đầu một chuyến đi.
+- Esc trong sổ quay lại màn hình trước. Nếu đã tự chạy trước khi mở bản đồ, Esc hoặc M tiếp tục chặng đó. Nhấn X hoặc **Dừng dẫn đường** trên bản đồ để hủy hẳn, kể cả phần xoay camera còn lại của chế độ dẫn đường.
+- Tối đa 12 mốc trong `aie.atlas.marks.v1` của trình duyệt. `map-marks.ts` loại dữ liệu ngoài sàn hoặc trong công trình. Trước khi ghi, đọc lại danh sách, giữ mốc khác vừa thêm ở thẻ khác và báo lỗi nếu chính mốc đang sửa đã thay đổi. Ghim công trình vẫn ở `aie.atlas.saved`. Bản đồ nhỏ đọc mốc khi vào cảnh, khi đóng bản đồ và khi có sự kiện thay đổi bộ nhớ từ thẻ khác.
 
 ## Dừng và thoát va chạm
 

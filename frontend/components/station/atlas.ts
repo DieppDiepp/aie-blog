@@ -1,4 +1,5 @@
 import type { Host } from "./crew";
+import type { Mark } from "./map-marks";
 import { zones } from "./zones";
 import type { Pose, Position } from "./movement";
 import { perimeter, route } from "./path";
@@ -10,6 +11,7 @@ export type Waypoint = Position & {
   host?: Host;
   grove?: boolean;
   site?: Site;
+  mark?: Mark;
 };
 export type Destination = Landmark | Waypoint;
 export type Trip = { mode: Journey; zone: Destination };
@@ -27,6 +29,10 @@ export function landing(site: Destination): Pose {
   if (site.id === "pin") {
     const { x, z } = site;
     if (site.grove) return { x, z, yaw: 0, heading: Math.PI };
+    if (site.mark) {
+      const yaw = (-site.mark.bearing * Math.PI) / 180;
+      return { x, z, yaw, heading: yaw + Math.PI };
+    }
     const yaw = site.host?.yaw ?? Math.atan2(x, z);
     // Face the speaker with the avatar. Keep the lens off-axis so the
     // traveller and hovering companion do not cover the speaker's face.

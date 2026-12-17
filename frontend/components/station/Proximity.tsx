@@ -17,7 +17,7 @@ export function routeLabel(to: Destination) {
   if (to.host) return "Gặp " + to.host.name;
   if (to.grove) return "Cây cổ thụ";
   if (to.site) return rooms[to.site].name;
-  return "Mốc tự đặt";
+  return to.mark?.name ?? "Mốc tự đặt";
 }
 const books = "M3 4h6l3 2 3-2h6v15h-6l-3 2-3-2H3z M12 6v15";
 const box = "M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5";

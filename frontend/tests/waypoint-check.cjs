@@ -79,6 +79,10 @@ module.exports = async function checkpoints(t, browser, base) {
     await act(p.getByRole("button", { name: "Xóa mốc" }));
     await pin.waitFor({ state: "detached" });
     if (!phone) {
+      assert.ok(
+        await atlas.evaluate((el) => el.contains(document.activeElement)),
+        "removing a pin must retain map keyboard control",
+      );
       await p.keyboard.press("Shift+ArrowRight");
       await verify(1, 11);
       await p.keyboard.press("ArrowRight");

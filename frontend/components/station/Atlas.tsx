@@ -3,6 +3,7 @@ import { grove } from "./grove";
 import {
   memo,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -27,6 +28,13 @@ import {
   type Site,
 } from "./atlas";
 import AtlasArt from "./AtlasArt";
+import MapJournal, {
+  Glyph as Icon,
+  bookIcon,
+  pen,
+  compass,
+} from "./MapJournal";
+import { marksKey, loadMarks, stamps, type MapMark } from "./map-marks";
 import "./atlas.css";
 
 const Chart = memo(AtlasArt);
@@ -37,29 +45,12 @@ const notes = {
   sky: "Từ mái vòm kính, khám phá các mối liên hệ giữa những chủ đề trong thư viện.",
   plaza: "Ghé khu vườn trên mây và tìm đường vào thư viện của trạm.",
 };
-function Icon({ d }: { d: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      width="21"
-      height="21"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d={d} />
-    </svg>
-  );
-}
-
 type Props = {
   pose?: Pose;
   start: Site | Waypoint;
   close: (mode?: Journey, zone?: Destination) => void;
   tick: () => void;
+  stop?: () => void;
 };
 const pinKey = "aie.atlas.saved";
 function savedPins(): Site[] {
@@ -78,6 +69,7 @@ export default function Atlas({
   start,
   close,
   tick,
+  stop,
 }: Props) {
   const [pose] = useState(() => initialPose ?? restorePose());
   const dialog = useRef<HTMLDialogElement>(null);
@@ -88,12 +80,44 @@ export default function Atlas({
   const [site, select] = useState<Site>(
     typeof start === "string" ? start : "core",
   );
-  const [point, drop] = useState<Waypoint | null>(
+  const [marks, write] = useState(loadMarks);
+  const [book, open] = useState<{ initial: Waypoint | null } | null>(null);
+  const [picked, drop] = useState<Waypoint | null>(
     typeof start === "string" ? null : start,
+  );
+  const point = useMemo<Waypoint | null>(
+    () =>
+      picked?.mark
+        ? (marks.find((m) => m.mark.key === picked.mark?.key) ?? {
+            id: "pin",
+            x: picked.x,
+            z: picked.z,
+          })
+        : picked,
+    [marks, picked],
   );
   const paper = useRef<HTMLDivElement>(null);
   const [saved, pin] = useState<Site[]>(savedPins);
   const chosen = point ?? zones.find((z) => z.id === site)!;
+  const [unsaved, warn] = useState(false);
+  const journal = useRef<HTMLButtonElement>(null);
+  // A selected pin, its dismiss button or the journal's opener can
+  // disappear on a change of selection. Keep the next keystroke inside
+  // the chart even when the native dialog can't restore its old focus.
+  useLayoutEffect(() => {
+    const chart = dialog.current;
+    if (!book && chart?.open && !chart.contains(document.activeElement))
+      journal.current?.focus({ preventScroll: true });
+  }, [book, chosen, marks]);
+  function dismiss() {
+    open(null);
+  }
+  function choose(target: Destination) {
+    if (target.id === "pin") place(target);
+    else change(target.id);
+    move(origin);
+    dismiss();
+  }
   const person = point?.host;
   function keepFocus() {
     // A layer switch removes its pins. Native dialog key events must not
@@ -135,12 +159,20 @@ export default function Atlas({
     tick();
     try {
       localStorage.setItem(pinKey, JSON.stringify(next));
-    } catch {}
+      warn(false);
+    } catch {
+      warn(true);
+    }
   }
   useEffect(() => {
     const modal = dialog.current!,
       viewport = area.current!;
     modal.showModal();
+    function sync(e: StorageEvent) {
+      if (e.key === marksKey || e.key === null) write(loadMarks());
+      if (e.key === pinKey || e.key === null) pin(savedPins());
+    }
+    window.addEventListener("storage", sync);
     const resize = new ResizeObserver(() => {
       setSize(Math.min(viewport.clientWidth, viewport.clientHeight) * 1.12);
       move(origin);
@@ -162,6 +194,7 @@ export default function Atlas({
     }
     viewport.addEventListener("wheel", wheel, { passive: false });
     return () => {
+      window.removeEventListener("storage", sync);
       resize.disconnect();
       viewport.removeEventListener("wheel", wheel);
       modal.close();
@@ -227,14 +260,30 @@ export default function Atlas({
     <dialog
       className="st-atlas"
       aria-label="Bản đồ trạm"
-      aria-keyshortcuts="V G Shift+ArrowLeft Shift+ArrowRight Shift+ArrowDown Shift+ArrowUp"
+      aria-keyshortcuts="V G J X Shift+ArrowLeft Shift+ArrowRight Shift+ArrowDown Shift+ArrowUp"
       ref={dialog}
       onCancel={(e) => {
         e.preventDefault();
         close();
       }}
       onKeyDown={(e) => {
-        if (e.metaKey || e.altKey || e.ctrlKey) return;
+        if (
+          book ||
+          e.metaKey ||
+          e.altKey ||
+          e.ctrlKey ||
+          e.nativeEvent.isComposing
+        )
+          return;
+        if (e.code === "KeyJ" || (stop && e.code === "KeyX")) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.repeat) {
+            if (e.code === "KeyJ") open({ initial: null });
+            else stop?.();
+          }
+          return;
+        }
         if (e.code === "KeyM" || e.code === "Escape") {
           e.stopPropagation();
           e.preventDefault();
@@ -353,6 +402,38 @@ export default function Atlas({
                 vectorEffect="non-scaling-stroke"
               />
             </svg>
+            {!person &&
+              marks.map((m) => (
+                <button
+                  type="button"
+                  className="at-note"
+                  style={where(m)}
+                  aria-label={"Chọn mốc " + m.mark.name}
+                  key={m.mark.key}
+                  title={m.mark.name}
+                  aria-pressed={point?.mark?.key === m.mark.key}
+                  onClick={(e) => {
+                    if (!dragged.current || !e.detail) place(m);
+                  }}
+                >
+                  <i style={{ background: stamps[m.mark.stamp].color }}>
+                    <Icon d={stamps[m.mark.stamp].path} />
+                  </i>
+                  <svg
+                    viewBox="-25 -25 50 50"
+                    className="at-facing"
+                    style={{ transform: "rotate(" + m.mark.bearing + "deg)" }}
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M0-28 7-16 0-19 -7-16Z"
+                      fill="#e76c27"
+                      stroke="#fffbe4"
+                      strokeWidth="1.5"
+                    />
+                  </svg>
+                </button>
+              ))}
             {person
               ? hosts.map((h) => (
                   <button
@@ -391,7 +472,7 @@ export default function Atlas({
                     <span>{rooms[z.id].name}</span>
                   </button>
                 ))}
-            {point && !person && (
+            {point && !person && !point.mark && (
               <span
                 className="at-waypoint"
                 style={where(point)}
@@ -437,7 +518,9 @@ export default function Atlas({
                 title="Cây cổ thụ"
                 aria-label="Cây cổ thụ"
                 aria-pressed={!!point?.grove}
-                onClick={() => place(grove)}
+                onClick={(e) => {
+                  if (!dragged.current || !e.detail) place(grove);
+                }}
               >
                 <Icon d="M12 21v-9m0 5-4-4m4 2 4-5M4 14a4 4 0 0 1 1-7 7 7 0 0 1 14 0 4 4 0 0 1 0 8M8 21h8" />
               </button>
@@ -446,11 +529,23 @@ export default function Atlas({
         </div>
         <header className="at-title">
           <strong>Bản đồ trạm</strong>
-          <small>
-            {person
-              ? "Chọn một người để hỏi về bài viết"
-              : "Chạm vào lối đi để đặt mốc"}
-          </small>
+          {stop ? (
+            <button
+              type="button"
+              aria-keyshortcuts="X"
+              className="at-stop"
+              onClick={stop}
+            >
+              <i />
+              Dừng dẫn đường <kbd>X</kbd>
+            </button>
+          ) : (
+            <small>
+              {person
+                ? "Chọn một người để hỏi về bài viết"
+                : "Chạm vào lối đi để đặt mốc"}
+            </small>
+          )}
         </header>
         <div className="at-north" aria-hidden="true">
           B<i />
@@ -487,6 +582,18 @@ export default function Atlas({
         </div>
         <button
           type="button"
+          ref={journal}
+          className="at-journal"
+          aria-keyshortcuts="J"
+          aria-haspopup="dialog"
+          aria-label="Sổ mốc"
+          onClick={() => open({ initial: null })}
+        >
+          <Icon d={bookIcon} /> <span>Sổ mốc</span> <kbd>J</kbd>
+        </button>
+        <button
+          type="button"
+          aria-label={person ? "Địa điểm" : "Gặp gỡ"}
           ref={switchLayer}
           className="at-layer"
           aria-pressed={!!person}
@@ -500,7 +607,7 @@ export default function Atlas({
                 : "M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM4 21v-2a8 6 0 0 1 16 0v2z"
             }
           />
-          {person ? "Địa điểm" : "Gặp gỡ"}
+          <span>{person ? "Địa điểm" : "Gặp gỡ"}</span>
           <kbd>G</kbd>
         </button>
         <div className="at-legend">
@@ -534,12 +641,25 @@ export default function Atlas({
             ) : point ? (
               <>
                 <span>
-                  HƯỚNG &nbsp;{" "}
+                  {point.mark ? "ĐẾN MỐC" : "HƯỚNG"} &nbsp;{" "}
                   {String(Math.round(angle) % 360).padStart(3, "0")}°
                 </span>
+                {!point.grove && !point.site && (
+                  <button
+                    className="at-keep"
+                    aria-haspopup="dialog"
+                    aria-label={point.mark ? "Sửa mốc" : "Lưu mốc"}
+                    title={point.mark ? "Sửa mốc" : "Lưu mốc"}
+                    type="button"
+                    onClick={() => open({ initial: point })}
+                  >
+                    <Icon d={point.mark ? pen : bookIcon} />
+                    <b>{point.mark ? "Sửa" : "Lưu"}</b>
+                  </button>
+                )}
                 <button
                   className="at-fave"
-                  aria-label="Xóa mốc"
+                  aria-label={point.mark ? "Bỏ chọn mốc" : "Xóa mốc"}
                   onClick={() => change(site)}
                 >
                   <Icon d="m6 6 12 12M6 18 18 6" />
@@ -573,7 +693,7 @@ export default function Atlas({
               ) : point.site ? (
                 rooms[point.site].name
               ) : (
-                "Mốc tự đặt"
+                (point.mark?.name ?? "Mốc tự đặt")
               )
             ) : (
               room.name
@@ -584,10 +704,19 @@ export default function Atlas({
               ? person.note
               : point?.grove
                 ? "Hái một chiếc lá dưới tán cây phía bắc. Mỗi lá gợi ý một bài viết trong trạm."
-                : point
-                  ? "Chọn một chỗ khác trên lối đi hoặc giữ Shift và nhấn phím mũi tên để dịch mốc từng mét."
-                  : notes[site]}
+                : point?.mark
+                  ? stamps[point.mark.stamp].name +
+                    " · Hướng nhìn khi đến " +
+                    compass(point.mark.bearing)
+                  : point
+                    ? "Chọn một chỗ khác trên lối đi hoặc giữ Shift và nhấn phím mũi tên để dịch mốc từng mét."
+                    : notes[site]}
           </p>
+          {unsaved && !point && (
+            <small role="status">
+              Không lưu được ghim trên trình duyệt này.
+            </small>
+          )}
           <div className="at-distance">
             <Icon d="M4 17a2 2 0 1 0 0 4 2 2 0 1 0 0-4M6 19h9a4 4 0 0 0 0-8H9a3 3 0 0 1 0-6h8m-1-3 4 3-4 3" />{" "}
             {walk.length < 0.3
@@ -620,6 +749,17 @@ export default function Atlas({
           </button>
         </div>
       </aside>
+      {book && (
+        <MapJournal
+          pose={pose}
+          marks={marks}
+          initial={book.initial}
+          saved={saved}
+          close={dismiss}
+          choose={choose}
+          change={write}
+        />
+      )}
       <button
         className="at-close"
         aria-label="Đóng bản đồ"

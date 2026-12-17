@@ -95,9 +95,11 @@ export default function World({
     lightKey.current = cycleLight;
   }, [cycleLight]);
   const [framing, setFraming] = useState<PhotoSession | null>(null);
-  const [map, setMap] = useState<{ pose: Pose; start: Site | Waypoint } | null>(
-    null,
-  );
+  const [map, setMap] = useState<{
+    pose: Pose;
+    start: Site | Waypoint;
+    stop?: () => void;
+  } | null>(null);
   const showMap = useRef(() => {});
   const closeMap = useRef<(mode?: Journey, site?: Destination) => void>(
     () => {},
@@ -944,7 +946,16 @@ export default function World({
               : (requested?.id ??
                 zones.find((z) => z.id === current)?.id ??
                 "core");
-      setMap({ pose: { ...city.walker.pose }, start });
+      setMap({
+        pose: { ...city.walker.pose },
+        start,
+        stop: city.walker.goal
+          ? () => {
+              stopRoute.current();
+              closeMap.current();
+            }
+          : undefined,
+      });
     };
     function board(site: Site) {
       if (!city || paused || photo || talking || excursion || specimen) return;
@@ -1372,7 +1383,11 @@ export default function World({
             aria-label="Vị trí trong trạm, mở bản đồ"
             onClick={() => showMap.current()}
           >
-            <RadarPlate destination={destination} path={radarPath} />
+            <RadarPlate
+              destination={destination}
+              path={radarPath}
+              mapOpen={!!map}
+            />
             <span ref={marker} />
           </button>
           <button className="st-reset" onClick={() => reset.current()}>

@@ -103,7 +103,7 @@ export default function Station({
     function activate(e: Event) {
       if (
         e instanceof KeyboardEvent &&
-        document.querySelector(".st-tune[open]")
+        document.querySelector(".st-tune[open],.map-journal[open]")
       )
         return;
       if (

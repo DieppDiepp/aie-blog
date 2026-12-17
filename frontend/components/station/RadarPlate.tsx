@@ -1,4 +1,5 @@
-import { useId, type Ref } from "react";
+import { useId, useEffect, useState, type Ref } from "react";
+import { loadMarks, marksKey, stamps, type MapMark } from "./map-marks";
 import { symbols } from "./landmarks";
 import { zones } from "./zones";
 import type { Destination } from "./atlas";
@@ -15,11 +16,25 @@ const spokes = zones
 export default function RadarPlate({
   destination,
   path,
+  mapOpen,
 }: {
+  mapOpen: boolean;
   destination: Destination | null;
   path: Ref<SVGPolylineElement>;
 }) {
   const route = useId();
+  // Read only on entry, on returning from the chart or on another tab's
+  // storage event. Neither layout nor storage belongs on the walking tick.
+  const [marks, setMarks] = useState<MapMark[]>([]);
+  useEffect(() => {
+    if (mapOpen) return;
+    setMarks(loadMarks());
+    function sync(e: StorageEvent) {
+      if (e.key === marksKey || e.key === null) setMarks(loadMarks());
+    }
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [mapOpen]);
   return (
     <svg
       viewBox="0 0 100 100"
@@ -113,6 +128,17 @@ export default function RadarPlate({
       <path d="M50 1l4.5 10L50 9l-4.5 2z" fill={copper} stroke={ivory} />
       <path d="M50 2.5V9l-4 1.2z" fill={ivory} />
 
+      {marks.map(({ x, z, mark }) => (
+        <path
+          key={mark.key}
+          className="radar-mark"
+          fill={stamps[mark.stamp].color}
+          stroke={ivory}
+          strokeWidth={1.2}
+          transform={`translate(${50 + x * 2} ${50 + z * 2})`}
+          d="M0-4 3.3 0 0 4 -3.3 0Z"
+        />
+      ))}
       {/* The live polyline supplies both the route and its paper edging. */}
       <use href={`#${route}`} stroke={ivory} strokeWidth="5" />
       <g stroke="#d94611" strokeWidth="2.7">

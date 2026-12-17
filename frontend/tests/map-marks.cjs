@@ -1,0 +1,124 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {
+  maxMarks,
+  loadMarks,
+  bearingFor,
+  marksKey,
+  updateMarks,
+  markTitle,
+} = require("./.compiled/map-marks.js");
+const { landing } = require("./.compiled/atlas.js");
+const { RouteCamera } = require("./.compiled/boom.js");
+const { Walker, spawn } = require("./.compiled/movement.js");
+
+function storage(t) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const items = new Map();
+  const store = {
+    getItem: (key) => items.get(key),
+    setItem: (key, value) => items.set(key, value),
+  };
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: store,
+  });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "localStorage", original);
+    else delete globalThis.localStorage;
+  });
+  return store;
+}
+const mark = (key = "garden", bearing = 315) => ({
+  id: "pin",
+  x: 3,
+  z: -16,
+  mark: { key, name: "Hiên phía bắc", stamp: 2, bearing },
+});
+test("atlas loads trusted coordinates only, deduplicates keys and strips route metadata", (t) => {
+  const s = storage(t);
+  const a = mark();
+  s.setItem(
+    marksKey,
+    JSON.stringify([
+      null,
+      {},
+      [],
+      { ...a, x: "3" },
+      { ...a, z: 0 },
+      { ...a, x: 24 },
+      { ...a, mark: { ...a.mark, stamp: 4 } },
+      mark("space key"),
+      mark("one", -1),
+      mark("two", 360),
+      mark("five", 1.5),
+      { ...a, mark: { ...a.mark, name: " ".repeat(4) } },
+      { ...a, mark: { ...a.mark, name: "a".repeat(31) } },
+      { ...a, host: { yaw: 0 }, grove: true, id: "core", site: "lab" },
+      a,
+    ]),
+  );
+  assert.deepEqual(loadMarks(), [a]);
+  assert.equal(markTitle("   Góc   ảnh  "), "Góc ảnh");
+  assert.equal(markTitle("a" + String.fromCharCode(8238) + "b"), "ab");
+  s.setItem(marksKey, "junk");
+  assert.deepEqual(loadMarks(), []);
+  assert.equal(updateMarks(null, a).ok, true);
+  assert.deepEqual(loadMarks(), [a]);
+});
+test("editing one mark preserves another tab's additions, declines stale edits and respects the limit", (t) => {
+  const s = storage(t);
+  const a = mark();
+  s.setItem("aie.atlas.saved", '["desk"]');
+  assert.ok(updateMarks(null, a).ok);
+  assert.ok(updateMarks(null, mark("sun")).ok);
+  assert.ok(updateMarks(a, mark("garden", 90)).ok);
+  assert.equal(updateMarks(a, null).ok, false);
+  assert.equal(updateMarks(a, mark("garden", 270)).ok, false);
+  assert.deepEqual(loadMarks(), [mark("sun"), mark("garden", 90)]);
+  assert.ok(updateMarks(mark("garden", 90), null).ok);
+  assert.equal(updateMarks(a, mark("garden", 20)).ok, false);
+  for (let i = 1; i < maxMarks; i++)
+    assert.ok(updateMarks(null, mark("a-" + i)).ok);
+  assert.equal(updateMarks(null, mark("overflow")).ok, false);
+  assert.equal(loadMarks().length, maxMarks);
+  assert.ok(updateMarks(mark("sun"), mark("sun", 180)).ok);
+  assert.equal(s.getItem("aie.atlas.saved"), '["desk"]');
+});
+test("denied storage and full disks never claim success or drop an existing mark", (t) => {
+  const s = storage(t);
+  assert.ok(updateMarks(null, mark()).ok);
+  s.setItem = () => {
+    throw Error("blocked");
+  };
+  assert.equal(updateMarks(mark(), null).ok, false);
+  assert.deepEqual(loadMarks(), [mark()]);
+  s.getItem = () => {
+    throw Error("blocked");
+  };
+  assert.deepEqual(loadMarks(), []);
+  assert.equal(updateMarks(null, mark("x")).ok, false);
+});
+test("teleport and guided walking respect saved bearings, reduced motion and manual camera ownership", () => {
+  for (const degrees of [0, 1, 45, 90, 135, 180, 225, 270, 315, 359]) {
+    const end = landing(mark("c", degrees));
+    assert.equal(bearingFor(end.yaw), degrees);
+    assert.equal(bearingFor(end.yaw + 8 * Math.PI), degrees);
+    for (const reduced of [false, true]) {
+      const w = new Walker(spawn);
+      const camera = new RouteCamera();
+      camera.begin(end);
+      w.walkTo(end);
+      for (let i = 0; i < 540; i++) {
+        w.pose.yaw = camera.step(w, w.pose.yaw, 1 / 60, reduced);
+        w.step(1 / 60);
+      }
+      assert.ok(Math.hypot(w.pose.x - end.x, w.pose.z - end.z) < 0.15);
+      assert.equal(bearingFor(w.pose.yaw), reduced ? 0 : degrees);
+      camera.begin(end);
+      assert.equal(camera.release(), true);
+      assert.equal(camera.release(), false);
+      assert.equal(camera.step(w, 2.2, 1 / 60, false), 2.2);
+    }
+  }
+});

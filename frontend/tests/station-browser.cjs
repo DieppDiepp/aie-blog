@@ -51,13 +51,17 @@ async function screenshot(page, name) {
     await page.screenshot({ path: name + ".png" });
 }
 
-test("station interactions in Chrome", { timeout: 390000 }, async (t) => {
+test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
   const browser = await chromium.launch({
     channel: "chrome",
     headless: true,
     args: ["--enable-unsafe-swiftshader"],
   });
   t.after(() => browser.close());
+  await t.test(
+    "personal map marks, travel, bearings and stopping while the chart is open",
+    async (t) => require("./journal-check.cjs")(t, browser, base),
+  );
   await t.test(
     "photograph an extraction without changing the selected article or playback",
     async (t) => require("./archive-photo-check.cjs")(t, browser, base),

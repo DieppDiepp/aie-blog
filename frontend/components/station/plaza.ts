@@ -405,7 +405,9 @@ export function plaza(
     freePoint = zone.id === "pin";
     if (zone.id === "pin") {
       walker.walkTo(zone);
-      guideCamera.begin(zone.host || zone.grove ? landing(zone) : undefined);
+      guideCamera.begin(
+        zone.host || zone.grove || zone.mark ? landing(zone) : undefined,
+      );
     } else {
       guideCamera.begin(walker.approach(zone.id));
     }
@@ -628,7 +630,11 @@ export function plaza(
     arrive,
     navigate,
     acceptTap: () => prefs.tap,
-    releaseRoute: () => guideCamera.release(),
+    releaseRoute: () => {
+      // Discard the guide's unpainted yaw when X cancels a route.
+      // A manual pan has already released the guide and must finish.
+      if (guideCamera.release()) desiredYaw = walker.pose.yaw;
+    },
     moving,
   };
 }

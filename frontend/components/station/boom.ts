@@ -93,8 +93,10 @@ export class RouteCamera {
     this.door = door;
   }
   release() {
+    const owned = this.following;
     this.following = false;
     this.door = undefined;
+    return owned;
   }
   step(w: Walker, yaw: number, dt: number, reduced: boolean) {
     if (!this.following) return yaw;
