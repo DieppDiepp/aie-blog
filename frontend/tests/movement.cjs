@@ -212,7 +212,7 @@ test("run, sprint and dash remain consistent across refresh rates", () => {
     }
     const w = new Walker(spawn);
     assert.equal(w.dash(), true);
-    assert.equal(w.dash(), false);
+    assert.equal(w.dashCharges, 1);
     for (let i = 0; i < hz; i++) w.step(1 / hz);
     const coast = Math.log1p((6 * RUN) / 32) / 6;
     assert.ok(Math.abs(w.pose.z - (11 - 3.96 - coast)) < 0.001);
@@ -656,7 +656,8 @@ test("touch hold sprints after one impulse and releases independently of mouse",
     w.stick.z = 0.3;
     w.keys.add("touchSprint");
     assert.ok(w.dash());
-    assert.equal(w.dashRemaining, 1);
+    assert.equal(w.dashRemaining, 0);
+    assert.equal(w.dashCharges, 1);
     for (let frame = 0; frame < hz * 0.75; frame++) {
       const left = w.dashRemaining;
       w.step(1 / hz);
@@ -957,7 +958,7 @@ test("a blocked dash yields on contact before the first reverse step, even in mi
         valid(w.pose);
         assert.equal(w.dashing, false);
         assert.ok(w.cooldown > 0.54);
-        assert.equal(w.dash(), false);
+        assert.equal(w.dashCharges, 1);
         const d = Math.hypot(w.pose.x - wall.x, w.pose.z - wall.z);
         w.keys.clear();
         w.keys.add("s");
@@ -1138,4 +1139,92 @@ test("a dash crossing a short chord from outside hits the facade but a near miss
     assert.equal(w.dashing, delta >= 0);
     if (delta < 0) assert.ok(w.pose.z > wall.z + wall.radius);
   }
+});
+
+test("two quick dashes preserve both impulses and sample each direction on press", () => {
+  for (const hz of [20, 30, 60, 144]) {
+    const w = new Walker({ ...spawn });
+    w.keys.add("d");
+    assert.equal(w.dash(), true);
+    assert.equal(w.dashRemaining, 0);
+    w.keys.clear();
+    w.keys.add("s");
+    assert.equal(w.dash(), true);
+    w.keys.clear();
+    assert.equal(w.dash(), false);
+    assert.equal(w.dashCharges, 0);
+    for (let i = 0; i < hz; i++) {
+      if (i === Math.floor(0.48 * hz)) {
+        assert.equal(w.bursts, 2);
+        assert.equal(w.dash(), false);
+        assert.ok(Math.abs(w.pose.x - 3.96) < 0.001);
+        assert.ok(Math.abs(w.pose.z - spawn.z - 3.96) < 0.21);
+      }
+      w.step(1 / hz);
+    }
+    assert.equal(w.dashCharges, 2);
+    assert.equal(w.dashRemaining, 0);
+  }
+});
+
+test("suspending controls discards buffered actions and stops drift", () => {
+  const w = new Walker({ ...spawn });
+  w.dash();
+  w.dash();
+  w.sword.press();
+  w.sword.press();
+  w.step(0.08);
+  w.suspendControls();
+  const at = { ...w.pose };
+  for (let i = 0; i < 60; i++) w.step(1 / 60);
+  assert.deepEqual(w.pose, at);
+  assert.equal(w.bursts, 1);
+  assert.equal(w.sword.carry, "back");
+  w.sword.press();
+  w.sword.advance(0.3);
+  assert.equal(w.sword.move, 1);
+  assert.equal(w.dashCharges, 2);
+});
+
+test("each click adds one cosmetic cut, wrapping after five before automatic stow", () => {
+  for (const hz of [20, 30, 60, 144]) {
+    const w = new Walker({ ...spawn });
+    const s = w.sword;
+    assert.equal(s.carry, "back");
+    for (let i = 0; i < 6; i++) assert.equal(s.press(), true);
+    const history = [],
+      moves = [];
+    for (let i = 0; i < 5 * hz; i++) {
+      w.step(1 / hz);
+      if (history.at(-1) !== s.carry) history.push(s.carry);
+      if (s.move && moves.at(-1) !== s.move) moves.push(s.move);
+      assert.deepEqual(w.pose, spawn);
+      assert.ok(!w.goal);
+    }
+    assert.deepEqual(moves, [1, 2, 3, 4, 5, 1]);
+    assert.deepEqual(history, ["drawing", "swing", "ready", "stowing", "back"]);
+    assert.equal(s.busy, false);
+  }
+});
+
+test("one click never repeats and a click during stowing reverses the reach", () => {
+  const w = new Walker({ ...spawn }),
+    s = w.sword;
+  s.press();
+  s.advance(0.7);
+  assert.equal(s.carry, "ready");
+  s.advance(1.23);
+  assert.equal(s.carry, "stowing");
+  const start = s.drawn;
+  assert.ok(start > 0 && start < 1);
+  s.press();
+  assert.equal(s.drawn, start);
+  s.advance(0.02);
+  assert.ok(s.drawn > start);
+  s.advance(0.22);
+  assert.equal(s.move, 2);
+  w.dash();
+  assert.equal(s.carry, "stowing");
+  w.stop();
+  assert.equal(s.carry, "back");
 });

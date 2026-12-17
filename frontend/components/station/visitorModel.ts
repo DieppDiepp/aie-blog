@@ -1,4 +1,5 @@
 import * as T from "three";
+import { sword } from "./sword";
 import { coatMaterial } from "./coat";
 import { hairstyle } from "./hairstyle";
 import { portraitFace } from "./portrait-face";
@@ -1070,6 +1071,7 @@ export function explorer(scene: T.Object3D, avatar: Avatar = "male") {
   ).rotation.x = Math.PI;
   return {
     body,
+    blade: sword(body),
     torso,
     head,
     pony,

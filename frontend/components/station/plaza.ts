@@ -373,6 +373,7 @@ export function plaza(
     return !!(
       daylight.moving ||
       lens.moving ||
+      walker.sword.busy ||
       walker.airborne ||
       walker.compression > 0 ||
       walker.goal ||

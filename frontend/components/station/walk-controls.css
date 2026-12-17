@@ -532,3 +532,26 @@ canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
     border-radius: 4px;
   }
 }
+
+.wc-charges {
+  position: absolute;
+  top: 12%;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+.wc-charges::before,
+.wc-charges::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  transform: rotate(45deg);
+  background: #ffce78;
+  box-shadow: 0 0 5px #ffb54f;
+}
+[data-charges="1"] .wc-charges::after,
+[data-charges="0"] .wc-charges::after,
+[data-charges="0"] .wc-charges::before {
+  background: #867d71;
+  box-shadow: none;
+}

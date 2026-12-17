@@ -214,10 +214,18 @@ export default function World({
       el.parentElement!.dataset.tap = prefs.tap ? "on" : "off";
       el.parentElement!.dataset.labels = prefs.labels ? "on" : "off";
     }
-    if (walking) showLabels();
+    if (walking) {
+      showLabels();
+      el.dataset.blade = "back";
+    }
     let width = 1,
       height = 1,
       lastCooldown = 0,
+      lastReserve = 2,
+      lastBurst = 0,
+      lastSwing = 0,
+      lastCarry = "back",
+      audible = 0,
       boosted = false;
     const budget = new RenderBudget();
     let last = 0,
@@ -283,9 +291,25 @@ export default function World({
       sound.play("jump");
       wake();
     };
+    function canAct() {
+      return !(
+        paused ||
+        atlasOpen ||
+        photo ||
+        talking ||
+        tuning ||
+        excursion ||
+        specimen ||
+        blocked() ||
+        document.hidden
+      );
+    }
+    function swing() {
+      if (city && canAct() && city.walker.sword.press()) wake();
+    }
     dash.current = () => {
-      if (city?.walker.dash()) {
-        sound.play("dash");
+      if (city && canAct() && city.walker.dash()) {
+        wake();
         requested = null;
         setDestination(null);
       }
@@ -472,6 +496,30 @@ export default function World({
         )
           sound.play("step");
         lastStep = foot;
+        const { sword, bursts, dashCharges } = city.walker;
+        if (lastBurst !== bursts) {
+          lastBurst = bursts;
+          sound.play("dash");
+        }
+        if (sword.carry !== lastCarry) {
+          lastCarry = sword.carry;
+          el.dataset.blade = lastCarry;
+          if (lastCarry === "stowing") sound.play("sheathe");
+        }
+        if (sword.move !== lastSwing) {
+          lastSwing = sword.move;
+          if (lastSwing) el.dataset.form = String(lastSwing);
+          else delete el.dataset.form;
+          audible = 0;
+        }
+        if (sword.move && !audible && sword.phase >= 0.24) {
+          sound.play("swing", sword.move);
+          audible = sword.move;
+        }
+        if (dashKey.current && lastReserve !== dashCharges) {
+          dashKey.current.dataset.charges = String(dashCharges);
+          lastReserve = dashCharges;
+        }
         const remaining = Math.ceil(city.walker.dashRemaining * 100);
         const fast =
           city.walker.sprinting &&
@@ -734,6 +782,7 @@ export default function World({
           if (current) interact(current, selectedAction.current);
         },
         look: setLook,
+        swing,
         dash: () => dash.current(),
         jump: () => jump.current(),
         cycle: () => {

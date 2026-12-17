@@ -1,4 +1,6 @@
 import * as T from "three";
+import { swordPose } from "./sword-pose";
+import { swordTrail } from "./sword-trail";
 import { Drape } from "./drape";
 import { visitorShadow } from "./visitor-shadow";
 import { RUN, SPRINT, type Walker } from "./movement";
@@ -12,6 +14,7 @@ import { clearShoulder } from "./companion";
 export function animateVisitor(rig: ReturnType<typeof explorer>) {
   const { body, torso, head, bag, limbs, bot } = rig;
   const drape = new Drape();
+  const wield = swordPose(rig);
   const legs = limbs.map((limb) => ({ ...limb, foot: new Footstep(limb.s) }));
   let previousPose: Walker["pose"] | undefined;
   let run = 0,
@@ -58,16 +61,34 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
     const loading = Math.cos(2 * walker.stride - 1.22 * run);
     const breath = reduce ? 0 : Math.sin(now * 0.0026) * (1 - run);
     const lean = reduce ? 0 : bank * run;
+    // Plant a lead foot when fencing from rest. Ease back into the
+    // existing gait as soon as input moves the runner, with no root motion.
+    const sword = walker.sword;
+    const beat = sword.phase;
+    const planted = sword.move
+      ? (1 - run) *
+        (1 - dash) *
+        (1 - airborne) *
+        (1 - settle) *
+        (sword.previous ? 1 : T.MathUtils.smoothstep(beat, 0, 0.34)) *
+        (sword.chained ? 1 : 1 - T.MathUtils.smoothstep(beat, 0.69, 1))
+      : 0;
+    const drive =
+      planted * Math.sin(Math.PI * T.MathUtils.smoothstep(beat, 0.21, 0.87));
+    const lunge =
+      drive * (sword.move === 4 ? 0.14 : sword.move === 5 ? 0.104 : 0.047);
     // Hips settle on the support foot and rise through flight.
     const height =
       1.004 -
       0.107 * run -
       (reduce ? 0.02 : 0.05) * loading * run -
       0.132 * dash -
-      0.156 * settle;
+      0.156 * settle -
+      0.066 * planted -
+      lunge * 0.61;
     body.position.set(x, liftOff - 0.069, z);
     body.rotation.y = heading;
-    torso.position.set(0.015 * swing, height, 0);
+    torso.position.set(0.015 * swing - drive * 0.035, height, lunge * 0.53);
     torso.rotation.set(
       0.035 +
         0.175 * run +
@@ -107,7 +128,9 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       // Slide the support ankle backward by the distance travelled,
       // then transfer the load from heel to toe before recovery.
       const forward = T.MathUtils.lerp(
-        foot.forward * (1 - dash) + dash * (s * 0.439 - 0.18),
+        foot.forward * (1 - dash) +
+          dash * (s * 0.439 - 0.18) -
+          s * (0.16 * planted + lunge),
         s > 0 ? 0.21 : -0.39,
         airborne,
       );
@@ -126,10 +149,11 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
         2 * Math.acos(Math.min(0.999, Math.hypot(drop, forward) / 0.9));
       thigh.position.y = height;
       thigh.rotation.x = -Math.atan2(forward, drop) - knee * 0.5;
-      thigh.rotation.z = s * (0.042 - 0.034 * run);
+      thigh.rotation.z = s * (0.042 - 0.034 * run + 0.118 * planted);
       calf.rotation.x = knee;
       boot.rotation.x = pitch - thigh.rotation.x - knee;
-      boot.rotation.y = 0.103 * s * (1 - run);
+      boot.rotation.y =
+        0.103 * s * (1 - run) + (s === 1 ? 0.32 : -0.105) * planted;
       const pump = s * swing;
       arm.rotation.z =
         s * (0.108 + 0.086 * run + 0.46 * airborne + 0.17 * settle);
@@ -146,6 +170,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       );
     }
 
+    wield(walker.sword, run, dash, airborne, reduce);
     const hover = reduce ? 0 : Math.sin(now * 0.003);
     const side = 0.756 + 0.064 * hover;
     const trail = run * 0.229 + dash * 0.404;
@@ -170,10 +195,12 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
 export function visitor(scene: T.Object3D, sun: T.Vector3, avatar?: Avatar) {
   const rig = explorer(scene, avatar);
   const pose = animateVisitor(rig);
+  const trail = swordTrail(scene, rig.blade);
   const shadow = visitorShadow(scene, rig, sun);
   function advance(walker: Walker, now: number, dt: number, reduce: boolean) {
     pose(walker, now, dt, reduce);
     shadow();
+    trail(walker, dt, reduce);
   }
   // Slightly warmer bounce on the visitor keeps dark fabrics readable
   // against the cool deck without adding lights to every plaza material.

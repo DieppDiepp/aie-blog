@@ -1,3 +1,4 @@
+import { SwordSequence } from "./sword-sequence";
 import { landing } from "./atlas";
 import { DriveKeys } from "./drive-keys";
 import { cycleLength } from "./gait";
@@ -153,7 +154,7 @@ export class Walker {
   }
   walkTo(point: Position) {
     this.keys.cancelTaps();
-    this.burst = 0;
+    this.endBurst();
     const end = { x: point.x, z: point.z };
     resolve(end);
     this.path = route(this.pose, end);
@@ -186,12 +187,37 @@ export class Walker {
     this.flight = FLIGHT_TIME;
     return true;
   }
+  // Only a pose track. No attack geometry participates in navigation.
+  readonly sword = new SwordSequence();
   private burst = 0;
+  private reserve = 2;
+  private queuedDash = false;
+  private nextX = 0;
+  private nextZ = 0;
+  bursts = 0;
+  get dashCharges() {
+    return this.reserve;
+  }
+  private endBurst() {
+    this.burst = 0;
+    if (this.queuedDash) {
+      this.queuedDash = false;
+      this.reserve = 1;
+    }
+  }
+  private beginBurst(x: number, z: number) {
+    this.dashX = x;
+    this.dashZ = z;
+    this.burst = DASH_SECONDS;
+    this.cooldown = COOLDOWN;
+    this.bursts++;
+    this.sword.cancel();
+  }
   private dashX = 0;
   private dashZ = 0;
   cooldown = 0;
   get dashRemaining() {
-    return this.cooldown / COOLDOWN;
+    return this.reserve ? 0 : this.queuedDash ? 1 : this.cooldown / COOLDOWN;
   }
   get sprinting() {
     return this.keys.has("rmb") || this.keys.has("touchSprint");
@@ -201,14 +227,20 @@ export class Walker {
   }
   // Mouse and touch share the same impulse. Latch direction at click time.
   dash() {
-    if (this.cooldown > 0) return false;
+    if (!this.reserve) return false;
     this.readAxes();
     const length = Math.hypot(this.axisX, this.axisZ);
-    this.dashX = length > 0.1 ? this.axisX / length : -Math.sin(this.pose.yaw);
-    this.dashZ = length > 0.1 ? this.axisZ / length : -Math.cos(this.pose.yaw);
+    const dx = length > 0.1 ? this.axisX / length : -Math.sin(this.pose.yaw);
+    const dz = length > 0.1 ? this.axisZ / length : -Math.cos(this.pose.yaw);
     this.path.length = 0;
-    this.burst = DASH_SECONDS;
-    this.cooldown = COOLDOWN;
+    this.reserve--;
+    // A fast double click must not truncate the first 220 ms of travel.
+    // Sample direction at the press, launch at the exact simulation boundary.
+    if (this.dashing) {
+      this.queuedDash = true;
+      this.nextX = dx;
+      this.nextZ = dz;
+    } else this.beginBurst(dx, dz);
     return true;
   }
   // The render rig needs to distinguish a driven step from braking.
@@ -230,13 +262,16 @@ export class Walker {
   suspendControls() {
     this.keys.clear();
     this.stick.x = this.stick.z = 0;
-    this.burst = 0;
+    this.endBurst();
+    this.sword.cancel();
     if (!this.goal) this.speed = this.velocity.x = this.velocity.z = 0;
   }
   stop() {
     this.cancelRoute();
     this.suspendControls();
     this.cooldown = 0;
+    this.reserve = 2;
+    this.sword.reset();
     this.flight = this.settling = 0;
     this.landed = false;
   }
@@ -261,6 +296,7 @@ export class Walker {
     // Bound work after a stalled frame, but consume the entire normal frame.
     // Split exactly at dash end, including at non-integer frame rates.
     let left = Math.min(0.1, dt);
+    this.sword.advance(left);
     this.readAxes();
     while (left > 1e-9) {
       const h = Math.min(
@@ -303,13 +339,20 @@ export class Walker {
       oldZ = p.z;
     const bursting = this.dashing;
     let blend = 0;
-    this.cooldown = Math.max(0, this.cooldown - dt);
+    if (this.cooldown > 0) {
+      this.cooldown -= dt;
+      if (this.cooldown < 1e-9) {
+        this.cooldown = 0;
+        this.reserve = 2;
+      }
+    }
     if (bursting) {
       // Integral of a 27 -> 9 m/s burst. Reuse the collision solver below.
       const rate = 9 + (18 * (this.burst - dt * 0.5)) / DASH_SECONDS;
       p.x += this.dashX * rate * dt;
       p.z += this.dashZ * rate * dt;
-      this.burst = Math.max(0, this.burst - dt);
+      this.burst -= dt;
+      if (this.burst < 1e-9) this.burst = 0;
       this.velocity.x = this.dashX * RUN;
       this.velocity.z = this.dashZ * RUN;
     } else if (!x && !z) {
@@ -389,6 +432,10 @@ export class Walker {
         this.stride +=
           ((distance * 2 * Math.PI) / cycleLength(this.speed)) *
           (bursting ? 0.3 : 1);
+    }
+    if (this.queuedDash && !this.dashing) {
+      this.queuedDash = false;
+      this.beginBurst(this.nextX, this.nextZ);
     }
     this.settling = Math.max(0, this.settling - dt);
     if (this.airborne) {

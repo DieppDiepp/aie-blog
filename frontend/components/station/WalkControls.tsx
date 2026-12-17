@@ -117,7 +117,8 @@ export default function WalkControls({
           <button
             className="st-dash"
             aria-label="Lướt"
-            title="Giữ để chạy nhanh khi di chuyển"
+            title="Chuột phải · Lướt 2 lần, giữ để chạy nhanh"
+            data-charges="2"
             ref={dashKey}
             {...dashHandlers}
           >
@@ -135,6 +136,7 @@ export default function WalkControls({
                 stroke="none"
               />
             </svg>
+            <i aria-hidden="true" className="wc-charges" />
             Lướt
           </button>
         </div>

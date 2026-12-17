@@ -172,7 +172,10 @@ module.exports = async function jumpCheck(t, browser, base) {
   await touch("touchStart", [stick, jump]);
   await rise(phone);
   await touch("touchStart", [stick, jump, dash]);
-  await phone.waitForSelector(".st-dash:disabled");
+  await phone.waitForSelector('.st-dash[data-charges="1"]:enabled');
+  await touch("touchEnd", [dash]);
+  await touch("touchStart", [stick, jump, dash]);
+  await phone.waitForSelector('.st-dash[data-charges="0"]:disabled');
   await touch("touchEnd", []);
   await land(phone);
   await phone.waitForSelector(".st-dash:enabled");
@@ -189,7 +192,7 @@ module.exports = async function jumpCheck(t, browser, base) {
   pad.y += 20;
   await touch("touchMove", [pad]);
   await touch("touchStart", [pad, boost]);
-  await phone.waitForSelector(".st-dash:disabled");
+  await phone.waitForSelector('.st-dash[data-charges="1"]:enabled');
   boost.x -= 82;
   boost.y -= 76;
   await touch("touchMove", [pad, boost]);

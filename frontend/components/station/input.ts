@@ -23,6 +23,7 @@ export function bindInput(
     atlas: () => void;
     ride: () => void;
     photo: () => void;
+    swing: () => void;
     dash: () => void;
     jump: () => void;
     cycle: () => void;
@@ -226,6 +227,9 @@ export function bindInput(
       !city ||
       look?.pointing ||
       e.altKey ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.defaultPrevented ||
       (e.button !== 0 && e.button !== 2)
     )
       return;
@@ -234,7 +238,7 @@ export function bindInput(
     if (e.button === 2) {
       city.walker.keys.add("rmb");
       actions.dash();
-    }
+    } else actions.swing();
   }
   function buttonUp(e: MouseEvent) {
     if (e.button === 2) city?.walker.keys.delete("rmb");

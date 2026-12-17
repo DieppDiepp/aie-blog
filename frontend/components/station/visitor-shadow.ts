@@ -1,4 +1,5 @@
 import * as T from "three";
+import { tip } from "./sword";
 import type { explorer } from "./visitorModel";
 
 // A single ground patch avoids re-rendering the whole plaza into a shadow map.
@@ -8,7 +9,7 @@ export function visitorShadow(
   rig: ReturnType<typeof explorer>,
   sun: T.Vector3,
 ) {
-  const joints = Array.from({ length: 16 }, () => new T.Vector2());
+  const joints = Array.from({ length: 18 }, () => new T.Vector2());
   const material = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -21,7 +22,7 @@ export function visitorShadow(
       }`,
     fragmentShader: `
       varying vec2 deck;
-      uniform vec2 joints[16];
+      uniform vec2 joints[18];
       float capsule(vec2 a,vec2 b,float r,float blur) {
         vec2 d=b-a, q=deck-a;
         float k=clamp(dot(q,d)/max(0.00001,dot(d,d)),0.0,1.0);
@@ -38,6 +39,7 @@ export function visitorShadow(
           body=max(body,capsule(joints[i+3],joints[i+4],0.092,0.046));
           feet=max(feet,capsule(joints[i+4],joints[i+5],0.097,0.04));
         }
+        body=max(body,capsule(joints[16],joints[17],0.034,0.047));
         float drone=1.0-smoothstep(0.05,0.35,length(deck-joints[15]));
         float alpha=max(0.31*body,max(0.39*feet,0.22*drone));
         gl_FragColor=vec4(0.016,0.035,0.085,alpha);
@@ -63,6 +65,7 @@ export function visitorShadow(
     torso,
     head,
     bot,
+    rig.blade,
     ...limbs.flatMap((l) => [l.arm, l.forearm, l.thigh, l.calf, l.boot]),
   ];
   return () => {
@@ -82,5 +85,8 @@ export function visitorShadow(
       joint(k + 5, boot, -0.075, 0.16);
     }
     joint(15, bot);
+    // The hilt is attached to the pack while resting, not the wrist.
+    joint(16, rig.blade, 0, -0.16);
+    joint(17, rig.blade, 0, tip);
   };
 }

@@ -4,6 +4,8 @@ export type Cue =
   | "boarding"
   | "station"
   | "step"
+  | "sheathe"
+  | "swing"
   | "dash"
   | "jump"
   | "land"
@@ -140,7 +142,7 @@ export class StationSound {
     source.start(t);
     source.stop(t + length + 0.01);
   }
-  play(cue: Cue) {
+  play(cue: Cue, form = 1) {
     if (
       this.muted ||
       !this.ctx ||
@@ -173,6 +175,34 @@ export class StationSound {
         this.voice(1440, 210, 0.21, 0.38, "air");
         this.voice(890, 340, 0.12, 0.19, "air", 0.048);
         break;
+      case "sheathe":
+        this.voice(1460, 390, 0.29, 0.16, "air", 0, 0.08);
+        this.voice(760, 473, 0.12, 0.051, "triangle", 0.21);
+        break;
+      case "swing": {
+        // A short air sweep with a pitched tail. No impact cue.
+        const note = [523, 659, 784, 880, 1046][form - 1] ?? 523;
+        const long = form === 5;
+        this.voice(
+          note * 4.3,
+          note * 0.61,
+          long ? 0.41 : 0.25,
+          long ? 0.56 : 0.39,
+          "air",
+          0,
+          0.042,
+        );
+        this.voice(
+          note * 1.04,
+          note,
+          long ? 0.56 : 0.27,
+          0.061,
+          "sine",
+          0.036,
+          0.015,
+        );
+        break;
+      }
       case "dash":
         this.voice(2600, 160, 0.39, 0.66, "air", 0, 0.052);
         this.voice(180, 48, 0.32, 0.24, "triangle", 0.02, 0.025);

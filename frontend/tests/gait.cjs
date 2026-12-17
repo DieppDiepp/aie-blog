@@ -329,3 +329,93 @@ test("the drone clears every facade continuously through a full orbit without mo
         }
       }
 });
+
+test("both explorers draw from their backs, grip five distinct cuts and resheathe", () => {
+  const { tip } = require("./.compiled/sword.js");
+  for (const avatar of ["male", "female"]) {
+    const rig = explorer(new T.Scene(), avatar),
+      animate = animateVisitor(rig);
+    const w = new Walker({ ...spawn }),
+      s = w.sword;
+    animate(w, 0, 0, false);
+    const home = rig.blade.position.clone();
+    assert.ok(home.z < -0.18 && home.y > 1.2);
+    const path = new Map();
+    for (let i = 0; i < 5; i++) s.press();
+    for (let i = 1; i <= 480; i++) {
+      w.step(1 / 120);
+      animate(w, i / 120, 1 / 120, false);
+      if (s.drawn > 0.4) {
+        const hand = rig.limbs[0].forearm.localToWorld(
+          new T.Vector3(0, -0.375, 0.003),
+        );
+        assert.ok(
+          hand.distanceTo(rig.blade.getWorldPosition(new T.Vector3())) < 1e-5,
+        );
+        const end = rig.blade.localToWorld(new T.Vector3(0, 0, tip));
+        assert.ok(end.y > -0.078, [avatar, i, s.move, end.y]);
+        if (s.move && s.phase > 0.47 && !path.has(s.move))
+          path.set(s.move, end);
+      }
+    }
+    assert.equal(path.size, 5);
+    for (const [a, x] of path)
+      for (const [b, y] of path)
+        if (a !== b)
+          assert.ok(x.distanceTo(y) > 0.07, [avatar, a, b, x.distanceTo(y)]);
+    assert.equal(s.carry, "back");
+    assert.ok(home.distanceTo(rig.blade.position) < 0.05);
+  }
+});
+
+test("the sword casts from its own hilt and the light trail clears during sprint, jump and dash transitions", () => {
+  const { visitorShadow } = require("./.compiled/visitor-shadow.js");
+  const { swordTrail } = require("./.compiled/sword-trail.js");
+  const { tip } = require("./.compiled/sword.js");
+  const sun = new T.Vector3(0.46, 1, 0.3);
+  const scene = new T.Scene(),
+    rig = explorer(scene, "female");
+  const animate = animateVisitor(rig),
+    w = new Walker({ ...spawn });
+  const shadow = visitorShadow(scene, rig, sun),
+    patch = scene.children.at(-1);
+  const trail = swordTrail(scene, rig.blade),
+    ribbon = scene.children.at(-1);
+  const buffers = ribbon.geometry.attributes;
+  const vertices = buffers.position.array;
+  let lit = 0;
+  for (let i = 0; i < 260; i++) {
+    if (i === 1) {
+      w.keys.add("d");
+      w.keys.add("rmb");
+      w.sword.press();
+      w.sword.press();
+    }
+    if (i === 19) w.jump();
+    if (i === 31) w.keys.clear();
+    if (i === 40) w.dash();
+    if (i === 110) w.sword.press();
+    w.step(1 / 60);
+    animate(w, (i * 1000) / 60, 1 / 60, i >= 100);
+    shadow();
+    trail(w, 1 / 60, i >= 100);
+    const joints = patch.material.uniforms.joints.value;
+    for (const [j, d] of [
+      [16, -0.16],
+      [17, tip],
+    ]) {
+      const point = rig.blade
+        .localToWorld(new T.Vector3(0, 0, d))
+        .sub(patch.position);
+      point.addScaledVector(sun, -point.y / sun.y);
+      assert.ok(joints[j].distanceTo(new T.Vector2(point.x, point.z)) < 1e-5);
+      if (d > 0)
+        assert.ok(rig.blade.localToWorld(new T.Vector3(0, 0, d)).y > -0.078);
+    }
+    assert.equal(vertices, buffers.position.array);
+    if (ribbon.visible) lit++;
+    if (i >= 40) assert.equal(ribbon.visible, false);
+  }
+  assert.ok(lit > 1);
+  assert.equal(w.sword.carry, "back");
+});
