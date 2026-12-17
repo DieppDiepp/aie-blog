@@ -392,6 +392,7 @@ export function instrument(id: Pavilion, entry?: Leaf, topicCount = 6) {
       article = false,
       sample?: InstrumentSample,
       outer = 4,
+      pageScale = 1,
     ) {
       root.visible = t > 0.06;
       const distance = advance(t, focus);
@@ -414,6 +415,7 @@ export function instrument(id: Pavilion, entry?: Leaf, topicCount = 6) {
           focus,
           article,
           typeof sample === "object" && "turn" in sample ? sample : undefined,
+          pageScale,
         );
       else if (scope)
         scope(

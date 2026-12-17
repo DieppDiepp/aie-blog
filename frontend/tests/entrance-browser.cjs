@@ -5,13 +5,17 @@ const assert = require("node:assert/strict");
 const base =
   "http://127.0.0.1:" + Number(process.env.STATION_PORT || 3418) + "/";
 
-test("pavilion camera journeys in Chrome", { timeout: 195000 }, async (t) => {
+test("pavilion camera journeys in Chrome", { timeout: 235000 }, async (t) => {
   const b = await chromium.launch({
     channel: "chrome",
     headless: true,
     args: ["--enable-unsafe-swiftshader"],
   });
   t.after(() => b.close());
+  await t.test(
+    "unroll the published posts on the same sheet, scrub, restore and retry",
+    async (t) => require("./roller-check.cjs")(t, b, base),
+  );
   await t.test(
     "turn the physical author's register without replacing the journal",
     async (t) => require("./book-check.cjs")(t, b, base),
@@ -171,7 +175,7 @@ test("pavilion camera journeys in Chrome", { timeout: 195000 }, async (t) => {
       await p.waitForSelector('[data-instrument="desk"] canvas');
       const pose = await p.evaluate(() => sessionStorage.getItem("aie.pose"));
       for (const [x, url] of [
-        [696, "**/blog/*"],
+        [696, "**/#desk/read/*"],
         [495, "**/#desk/nguyen"],
       ]) {
         await p.waitForSelector('[data-instrument="desk"] canvas');
@@ -300,7 +304,7 @@ test("pavilion camera journeys in Chrome", { timeout: 195000 }, async (t) => {
           ),
       );
       await p.touchscreen.tap(246, 353);
-      await p.waitForURL("**/blog/*");
+      await p.waitForURL("**/#desk/read/*");
       await p.goBack({ waitUntil: "domcontentloaded" });
       await p.waitForSelector(".st-exhibit canvas");
       await p.keyboard.press("Escape");
@@ -351,7 +355,7 @@ test("pavilion camera journeys in Chrome", { timeout: 195000 }, async (t) => {
       await p.locator(".st-journal-page").click();
       await p.waitForSelector(shot);
       await p.keyboard.press("Space");
-      await p.waitForURL("**" + second);
+      await p.waitForURL("**/#desk/read/" + second.split("/").pop());
       await p.goBack({ waitUntil: "domcontentloaded" });
       await ready();
       assert.equal(await href(), second);
@@ -420,14 +424,14 @@ test("pavilion camera journeys in Chrome", { timeout: 195000 }, async (t) => {
       await p.waitForTimeout(800);
       await p.touchscreen.tap(246, 353);
       await p.waitForSelector(".st-exhibit[data-opening=article]");
-      await p.waitForURL("**" + urls[4]);
+      await p.waitForURL("**/#desk/read/" + urls[4].split("/").pop());
       await p.goBack({ waitUntil: "domcontentloaded" });
       await ready();
       assert.equal(await href(), urls[4]);
       await p.emulateMedia({ reducedMotion: "reduce" });
       await p.locator(".st-leaves button").first().tap();
       await p.locator(".st-journal-page").tap();
-      await p.waitForURL("**" + urls[3]);
+      await p.waitForURL("**/#desk/read/" + urls[3].split("/").pop());
       assert.deepEqual(errors, []);
     },
   );

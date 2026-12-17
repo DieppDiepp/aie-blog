@@ -53,7 +53,14 @@ export function contentShot(
 ) {
   const world = canvas.parentElement!;
   const source = location.href;
-  const duration = action === "return" ? 860 : id === "sky" ? 890 : 760;
+  const duration =
+    action === "return"
+      ? 860
+      : action === "article"
+        ? 1040
+        : id === "sky"
+          ? 890
+          : 760;
   const flight = passage(canvas, id, release, action, duration);
   let committed = false;
   let timer = 0;

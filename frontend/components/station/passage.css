@@ -61,7 +61,14 @@
   }
 }
 .st-exhibit
-  > :not(canvas, .st-spin, .st-lab-view, .st-sky-view, .st-book-view) {
+  > :not(
+    canvas,
+    .st-spin,
+    .st-lab-view,
+    .st-sky-view,
+    .st-book-view,
+    .st-paper-view
+  ) {
   display: none !important;
 }
 .st-exhibit canvas {
@@ -424,5 +431,30 @@
     --book-width: min(calc(94vw - 120px), 65dvh);
     --book-x: calc(50vw + 59px);
     --book-y: 50dvh;
+  }
+}
+
+/* Physical bounds of the paper with the title rolled onto the brass shaft.
+   Keep the measurement in the room, even before the article chunk loads. */
+.paper-frame {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(89vw, 1390px, 224dvh);
+  height: 85dvh;
+}
+.st-paper-view {
+  visibility: hidden;
+  pointer-events: none;
+}
+.station:has(.paper-window) :is(.st-top, .st-bottom),
+.station:has(.paper-window) .st-exhibit::before {
+  visibility: hidden;
+}
+@media (max-width: 740px) {
+  .paper-frame {
+    width: 94vw;
+    height: 89dvh;
   }
 }

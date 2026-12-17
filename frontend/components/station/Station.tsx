@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { loadSheet } from "./sheet-data";
 import type { GraphData } from "@/lib/graph";
 import type { BookPort, SkyPort } from "./instrument-frame";
 import type { LabPort } from "./lab-scene";
 import type { Project } from "@/lib/project-types";
 import type { Leaf } from "./journal";
-import type { OpenInstrument, RoomAction } from "./passage";
+import type { OpenInstrument } from "./passage";
 import { articlePath } from "./catalog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
@@ -56,6 +56,7 @@ const AuthorRoom = dynamic(() => import("./AuthorRoom"), {
   loading: () => <Art id={rooms.desk.art} />,
 });
 
+const ArticleSheet = dynamic(() => import("./ArticleSheet"), { ssr: false });
 const AuthorBook = dynamic(() => import("./AuthorBook"), { ssr: false });
 const SkyDialog = dynamic(
   () => import("../graph/KnowledgeGraph").then((m) => m.SkyDialog),
@@ -200,6 +201,7 @@ export default function Station({
   const [view, setView] = useState<View>("home");
   const [menu, setMenu] = useState(false);
   const [returning, fromWalk] = useState(false);
+  const [reading, setReading] = useState(false);
   const [readingBio, setReadingBio] = useState(false);
   const [bookPort, onBookReady] = useState<BookPort | null>(null);
   const [observing, setObserving] = useState(false);
@@ -252,6 +254,7 @@ export default function Station({
   const open = useCallback((next: View) => {
     if (next === "home") fromWalk(false);
     setView(next);
+    setReading(false);
     setReadingBio(false);
     setObserving(false);
     setMenu(false);
@@ -279,7 +282,6 @@ export default function Station({
     }
   }, []);
   const present = useRef<OpenInstrument | null>(null);
-  const router = useRouter();
   // Public posts have their own author profiles. Only the original author's
   // entries belong in this journal.
   const [page, selectPage] = useState<{ index: number; direction: 1 | -1 }>({
@@ -318,15 +320,44 @@ export default function Station({
       );
     } catch {}
   }, [view, leaf]);
-  function follow(href: string, action: RoomAction = "main") {
+  function readArticle(index: number) {
     return (event: { preventDefault: () => void }) => {
+      const entry = originals[index];
+      if (!pavilion || !entry) return;
+      event.preventDefault();
+      const show = () => {
+        history.pushState(
+          {
+            stationWalk: history.state?.stationWalk,
+            stationJournal: entry.slug,
+            stationSheet: true,
+          },
+          "",
+          "#desk/read/" + entry.slug,
+        );
+        if (page.index !== index)
+          selectPage({ index, direction: index > page.index ? 1 : -1 });
+        setReadingBio(false);
+        setReading(true);
+      };
+      void loadSheet(entry.slug);
+      const sheet = document.querySelector<HTMLElement>(
+        ".paper-proof .paper-frame",
+      );
       if (
-        pavilion &&
-        present.current?.(pavilion, action, () => router.push(href))
+        !readingBio &&
+        sheet &&
+        !matchMedia("(prefers-reduced-motion: reduce)").matches
       )
-        event.preventDefault();
+        bookPort?.imprint(sheet);
+      if (readingBio || !present.current?.("desk", "article", show)) show();
     };
   }
+  const closeArticle = useCallback(() => {
+    if (history.state?.stationSheet) return history.back();
+    history.replaceState(history.state, "", "#desk");
+    setReading(false);
+  }, []);
   const walkBack = useCallback(() => {
     const commit = () => open("walk");
     if (!pavilion || !present.current?.(pavilion, "return", commit)) commit();
@@ -401,12 +432,16 @@ export default function Station({
     const sync = () => {
       const orbit = location.hash.startsWith("#sky/");
       const bio = location.hash === "#desk/nguyen";
-      const key = bio ? "desk" : orbit ? "sky" : location.hash.slice(1);
+      const article = location.hash.startsWith("#desk/read/")
+        ? originals.find((entry) => entry.slug === location.hash.slice(11))
+        : undefined;
+      const key =
+        bio || article ? "desk" : orbit ? "sky" : location.hash.slice(1);
       const handled = internalHash.current === key;
       internalHash.current = null;
       if (handled) return;
       if (key === "desk") {
-        const slug = history.state?.stationJournal;
+        const slug = article?.slug ?? history.state?.stationJournal;
         const index = Math.max(
           0,
           originals.findIndex((a) => a.slug === slug),
@@ -417,6 +452,7 @@ export default function Station({
             : { index, direction: index > old.index ? 1 : -1 },
         );
       }
+      setReading(!!article);
       setReadingBio(bio);
       setObserving(orbit);
       setView(isView(key) ? key : "home");
@@ -436,7 +472,7 @@ export default function Station({
       // This document listener can run before React delegates the key.
       if (
         document.querySelector(
-          ".book-window,.obs-window,.st-cutaway[open],.st-tune[open],.st-photo[open],.ft-room[open]",
+          ".paper-window,.book-window,.obs-window,.st-cutaway[open],.st-tune[open],.st-photo[open],.ft-room[open]",
         )
       )
         return;
@@ -776,7 +812,7 @@ export default function Station({
                   <Link
                     className="st-journal-page"
                     href={articlePath(leaf.entry)}
-                    onNavigate={follow(articlePath(leaf.entry), "article")}
+                    onNavigate={readArticle(page.index)}
                     prefetch={false}
                     title={leaf.entry.title}
                     aria-label={"Đọc bài trong sổ · " + leaf.entry.title}
@@ -938,10 +974,21 @@ export default function Station({
           }}
         />
       )}
-      {view === "desk" && (readingBio || !failed) && (
+      {view === "desk" && leaf && (reading || !failed) && (
+        <ArticleSheet
+          key={leaf.entry.slug}
+          leaf={leaf}
+          port={failed ? null : bookPort}
+          live={reading}
+          sound={sound}
+          close={closeArticle}
+        />
+      )}
+      {view === "desk" && !reading && (readingBio || !failed) && (
         <AuthorBook
           key={readingBio ? "live" : "proof"}
           preview={!readingBio}
+          readArticle={readArticle}
           entries={originals}
           projects={portfolio}
           port={failed ? null : bookPort}

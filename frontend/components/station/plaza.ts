@@ -539,7 +539,7 @@ export function plaza(
     device.root.quaternion.copy(axis);
     scene.add(device.root);
     const layer =
-      id === "lab" || id === "sky"
+      id === "lab" || id === "sky" || id === "desk"
         ? instrumentLayer(scene, device.model)
         : null;
     directions.visible = false;
@@ -581,6 +581,9 @@ export function plaza(
         sample?: InstrumentSample,
       ) {
         const view = lens(progress);
+        article =
+          article ||
+          (id === "desk" && typeof sample === "object" && "read" in sample);
         subject.visible =
           progress < 0.37 &&
           view.position.distanceToSquared(update.body.position) > 5.9;
@@ -598,8 +601,11 @@ export function plaza(
           frame && id === "sky"
             ? Math.max(3, 2.7 / frame.width, 1.87 / frame.height)
             : undefined,
+          article && frame
+            ? ((0.742 / 0.548) * view.aspect * frame.width) / frame.height
+            : 1,
         );
-        focusOn(view, focus, article ? undefined : frame);
+        focusOn(view, focus, frame, article);
         people.show(view, undefined, progress > 0.37);
         return view;
       },

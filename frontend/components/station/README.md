@@ -12,7 +12,7 @@
 - Nhấn chuột trái trên nền cảnh để rút kiếm và thực hiện một đòn. `SwordSequence` lần lượt phát năm đòn rồi lặp, tự thu kiếm sau 1,05 giây nghỉ. Động tác chỉ điều khiển tư thế, vệt sáng và âm thanh. Người giữ Alt, thao tác trên menu hay chạm để di chuyển đều không rút kiếm.
 - Khi nhấn F trước một tòa nhà, World giữ nguyên cảnh, nhân vật và canvas. Cụm máy chạy trên ray, mở cửa che và đưa mô hình ra. Space bỏ qua chuyển động, Esc hủy. Khi bật giảm chuyển động, mô hình xuất hiện ở tư thế cuối và chỉ vẽ lại khi có thao tác.
 - Kéo hoặc dùng các phím mũi tên khi mô hình có tiêu điểm để xoay. Chạm vào trang trái để gặp tác giả, trang phải để đọc bài đang in trên sổ. Mô hình thiên văn mở bản đồ tri thức, bàn ném xiên mở Physics QA và sa bàn đưa bạn về quảng trường. F chọn thao tác chính. Esc trở lại chỗ đang đứng.
-- Chọn **Trang trước**, **Trang sau** hoặc nhấn `[` và `]` để lật sổ qua các bài gốc của Nguyên. Dùng nút **Đọc** hoặc chạm trang bên phải để đưa bài tới gần rồi mở toàn văn. Nút quay lại của trình duyệt giữ bài vừa chọn.
+- Chọn **Trang trước**, **Trang sau** hoặc nhấn `[` và `]` để lật sổ qua các bài gốc của Nguyên. Dùng nút **Đọc** hoặc chạm trang bên phải để đưa tờ bài viết tới gần. Trục đồng cuốn tờ bìa để lộ toàn văn. Nút quay lại của trình duyệt giữ bài vừa chọn.
 - Khi tiến vào nội dung, camera đi theo trang sổ, bàn ném xiên hoặc tâm hệ hành tinh. Ở phòng thí nghiệm, các nút hiện quanh bàn vừa trượt ra. Kéo bàn để xoay, nhấn **F** để ném bóng hoặc tạm dừng. Nhấn **Esc** giữa chuyển động để hủy, **Space** để bỏ qua. Nếu đi bộ tới cửa, **Tiếp tục đi bộ** thu mô hình và trả camera về chỗ cũ.
 - Chạm một hành tinh trong mô hình ở đầu kính để mở đúng chủ đề. **F** mở chủ đề đầu tiên. Kéo hoặc dùng hai phím mũi tên để xoay. Nút quay lại của trình duyệt đóng bản đồ, **Esc** thu vòm sao. Đường dẫn `/#sky/toan` mở thẳng chủ đề Toán trong Đài quan sát.
 - entry-lens và instrument dùng chung trục đẩy ở cửa hoặc đầu kính thiên văn. Khi thoát, chỉ cụm mô hình tạm được thu hồi. Hình nền minh họa là phương án dự phòng khi WebGL không khả dụng. Chạy thêm `node tests/entrance-browser.cjs` để kiểm tra tính liên tục của canvas, thao tác chạm, phím tắt và nút Back của trình duyệt.
@@ -92,6 +92,10 @@ Station nạp chỉ mục công khai một lần sau khi trang mở. Giữ nguy�
 RackList và LibraryDrawer dùng chung catalog để tìm theo tiêu đề không dấu hoặc @tên_tác_giả. Kết quả giữ số ô gốc. Trong ô tìm ở Lõi tri thức, Enter chọn kết quả đầu tiên, ↓ chuyển tiêu điểm xuống danh sách, Esc xóa từ khóa rồi rời ô. Khi trở về từ máy, kho đặt tiêu điểm vào bài vừa chọn và giữ bộ lọc nếu bài đó vẫn khớp. Khi trình duyệt yêu cầu giảm chuyển động hoặc thiếu WebGL, liên kết mở thẳng bài.
 
 ## Đọc và lưu bài
+
+Tại /#desk/read/<slug>, giấy đọc và sổ tác giả dùng cùng mô hình và canvas với quảng trường. Thanh đỏ bên trái di chuyển theo dòng đang đọc. Kéo thanh, dùng mục lục hoặc nhấn `[` và `]` để chuyển mục. Dấu trang và tiến độ dùng chung với bản web. Esc đóng mục lục trước khi gấp giấy về sổ. Khi đi từ danh sách trong hồ sơ, Back trở về đúng thẻ của hồ sơ.
+
+Bản in dùng /api/journal/<slug> tạo tĩnh từ danh sách đã công bố, chỉ nạp nội dung của tờ được chọn. Năm bài gốc dùng cú pháp Markdown và GFM. Trình đọc trong phòng không thực thi JSX. Liên kết **Bản web** giữ trải nghiệm MDX đầy đủ với tô màu mã và mô hình tháo lắp. Khi thêm cú pháp MDX riêng cần tính đến bản in.
 
 Trang /blog/[slug] giữ MDX tĩnh, ID đề mục và metadata gốc. Mã thẻ dùng cùng thứ tự với kho 3D. Docker dùng khung ảnh book.webp, bốn bài còn lại dùng ReaderPlate dựng SVG tại lúc build. Giữ ảnh bìa gốc trong metadata và sơ đồ trong nội dung. Bài mới ngoài danh sách spines sẽ dùng ảnh từ frontmatter. Phần đọc không cần tải Three.js.
 

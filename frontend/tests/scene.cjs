@@ -984,3 +984,83 @@ test("the portfolio turns flat on the same binding and deploys its three-positio
     assert.ok(!wheel.visible);
   }
 });
+
+test("the paper rolls around its vertical shaft without lifting the stationary part", () => {
+  const { windSheet } = require("./.compiled/sheet-roller.js");
+  const geom = new T.PlaneGeometry(0.548, 0.742, 112, 1);
+  const p = geom.attributes.position;
+  const flat = p.array.slice();
+  for (const scale of [0.54, 1, 2.45, 3.1]) {
+    for (const t of [0, 0.12, 0.54, 0.92, 1]) {
+      windSheet(geom, t, scale);
+      const tangent = 0.548 * (0.5 - t);
+      assert.ok(Math.abs(geom.attributes.uv.getX(28) - scale * 0.25) < 1e-6);
+      for (let i = 0; i <= 112; i++) {
+        const x = p.getX(i),
+          z = p.getZ(i);
+        const before = 0.548 * (i / 112 - 0.5);
+        assert.ok(
+          Math.abs(p.getX(i + 113) - x) < 1e-6 &&
+            Math.abs(p.getZ(i + 113) - z) < 1e-6,
+        );
+        assert.ok(Math.abs(p.getY(i) - p.getY(i + 113) - 0.742) < 1e-6);
+        if (before <= tangent)
+          assert.ok(Math.abs(x - before) < 1e-6 && Math.abs(z) < 1e-6);
+        else
+          assert.ok(
+            Math.abs(Math.hypot((x - tangent) * scale, z - 0.019) - 0.019) <
+              1e-6,
+          );
+      }
+    }
+    windSheet(geom, 0, scale);
+    assert.deepEqual(p.array, flat);
+  }
+});
+test("the reading copy fills the real sliding board on portrait and landscape displays", () => {
+  const {
+    entryLens,
+    readingLens,
+    socket,
+    deployedReach,
+    focusDepth,
+  } = require("./.compiled/entry-lens.js");
+  const { zones } = require("./.compiled/zones.js");
+  const site = zones.find((s) => s.id === "desk");
+  const { base, axis } = socket(site);
+  for (const [w, h] of [
+    [1280, 752],
+    [390, 844],
+    [568, 320],
+    [320, 480],
+    [1920, 1080],
+  ]) {
+    const start = new T.PerspectiveCamera(53, w / h, 0.05, 200);
+    start.position.set(site.x, 2, site.z + 9);
+    const lens = entryLens(start, site);
+    const pane = {
+      width: w < 741 ? 0.94 : 0.89,
+      height: w < 741 ? 0.89 : 0.85,
+      x: 0.5,
+      y: 0.5,
+    };
+    const focus = readingLens(site);
+    const view = focus(lens(1), 1, pane, true);
+    const scale = ((0.742 / 0.548) * view.aspect * pane.width) / pane.height;
+    for (const a of [-1, 1])
+      for (const b of [-1, 1]) {
+        const p = new T.Vector3(
+          a * 0.274 * scale,
+          b * 0.371,
+          deployedReach + focusDepth.desk,
+        )
+          .applyQuaternion(axis)
+          .add(base)
+          .project(view);
+        assert.ok(
+          Math.abs(p.x - a * pane.width) < 0.0001 &&
+            Math.abs(p.y - b * pane.height) < 0.0001,
+        );
+      }
+  }
+});

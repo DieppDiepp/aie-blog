@@ -434,6 +434,7 @@ export default function World({
       resizeBuffer();
       if (shown === "lab" || shown === "sky" || shown === "desk")
         pane = measureInstrument(el);
+      if (shown === "desk") paperPane = measureInstrument(el, true);
       if (walking) composeWalk(camera, prefs.framing, w, h);
       else {
         camera.aspect = w / h;
@@ -458,14 +459,44 @@ export default function World({
     let rackCue = false;
     let caseFrame = 0;
     let pane: InstrumentFrame | undefined;
+    let paperPane: InstrumentFrame | undefined;
+    function sampleFrame(sample: InstrumentSample) {
+      return typeof sample === "object" && "read" in sample ? paperPane : pane;
+    }
     let sample: InstrumentSample | undefined;
     let folding: { start: number; last: InstrumentSample } | undefined;
+    // Back and Forward can swap two dialogs while the same canvas stays
+    // paused. Return the first board, then lift the newly selected one.
+    let exchange:
+      | { from: InstrumentSample; start: number; printed: boolean }
+      | undefined;
+    function endExchange() {
+      if (!exchange) return;
+      exchange = undefined;
+      if (el.parentElement) delete el.parentElement.dataset.binding;
+    }
     const portfolio: BookPort = {
       imprint(page, turning) {
         exhibit?.imprint?.(page, turning);
       },
       draw(pose) {
         if (shown !== "desk" || !el.isConnected) return;
+        if (
+          typeof sample === "object" &&
+          "turn" in sample &&
+          "read" in pose !== "read" in sample
+        ) {
+          endExchange();
+          if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            exchange = {
+              from: sample,
+              start: performance.now(),
+              printed: false,
+            };
+            el.parentElement!.dataset.binding = "true";
+            sound.play("leaf");
+          }
+        }
         sample = pose;
         wake();
       },
@@ -504,6 +535,7 @@ export default function World({
     function retract() {
       clearShot();
       fromPlaza = false;
+      endExchange();
       folding = sample = pane = undefined;
       crossing?.dispose();
       crossing = null;
@@ -569,7 +601,7 @@ export default function World({
         if (
           exhibit.change(
             next,
-            matchMedia("(prefers-reduced-motion: reduce)").matches,
+            paused || matchMedia("(prefers-reduced-motion: reduce)").matches,
           )
         )
           sound.play("leaf");
@@ -590,6 +622,7 @@ export default function World({
           id === "lab" || id === "sky" || id === "desk"
             ? measureInstrument(el)
             : undefined;
+        paperPane = id === "desk" ? measureInstrument(el, true) : undefined;
         onLabReady(id === "lab" ? bench : null);
         onBookReady(id === "desk" ? portfolio : null);
         onSkyReady(id === "sky" ? telescope : null);
@@ -655,7 +688,7 @@ export default function World({
           true,
           focus,
           showing.action === "article",
-          pane,
+          showing.action === "article" ? paperPane : pane,
           targetTopic,
         );
         renderer.render(scene, view);
@@ -669,7 +702,15 @@ export default function World({
         if (focus > 0) {
           renderer.render(
             scene,
-            exhibit.render(1, 0, true, focus, false, pane, folding.last),
+            exhibit.render(
+              1,
+              0,
+              true,
+              focus,
+              false,
+              sampleFrame(folding.last),
+              folding.last,
+            ),
           );
           frame = requestAnimationFrame(draw);
           return;
@@ -699,7 +740,47 @@ export default function World({
         city?.walker.stop();
         // Only an explicit sample, resize or reappearance wakes the instrument.
         if (sample !== undefined && exhibit) {
-          const view = exhibit.render(1, 0, true, 1, false, pane, sample);
+          if (exchange) {
+            const t = (now - exchange.start) / 1190;
+            if (t < 1) {
+              const incoming = t >= 0.36;
+              if (incoming && !exchange.printed) {
+                const page = root.querySelector<HTMLElement>(
+                  ".paper-window .paper-frame,.book-window .book-frame",
+                );
+                if (page) exhibit.imprint?.(page);
+                exchange.printed = true;
+              }
+              const pose = incoming ? sample : exchange.from;
+              const progress = incoming
+                ? T.MathUtils.smoothstep(t, 0.36, 1)
+                : 1 - T.MathUtils.smoothstep(t, 0, 0.36);
+              renderer.render(
+                scene,
+                exhibit.render(
+                  1,
+                  0,
+                  true,
+                  Math.min(progress, 0.99999),
+                  false,
+                  sampleFrame(pose),
+                  pose,
+                ),
+              );
+              frame = requestAnimationFrame(draw);
+              return;
+            }
+            endExchange();
+          }
+          const view = exhibit.render(
+            1,
+            0,
+            true,
+            1,
+            false,
+            sampleFrame(sample),
+            sample,
+          );
           if (exhibit.layer) exhibit.layer.draw(renderer, view);
           else renderer.render(scene, view);
         }
@@ -1436,7 +1517,7 @@ export default function World({
     const blocked = () =>
       !!root.querySelector(
         machine || displayRoom.current
-          ? ".st-overlay,.st-atlas,.st-atlas-pending,.lab-window,.obs-window,.book-window,.st-loading"
+          ? ".st-overlay,.st-atlas,.st-atlas-pending,.lab-window,.obs-window,.book-window,.paper-window,.st-loading"
           : ".st-overlay",
       );
     let paused = blocked();
@@ -1559,6 +1640,7 @@ export default function World({
         input.pause();
         sound.silence();
       } else if (sample !== undefined) {
+        endExchange();
         exhibit?.layer?.clear();
         if (
           (shown === "lab" || shown === "sky" || shown === "desk") &&
@@ -1638,6 +1720,12 @@ export default function World({
       if (machine || excursion || specimen) sound.silence();
       disposeScene(scene);
       light.dispose();
+      // A strict-mode remount can reuse the same canvas and GL context.
+      // Texture uploads may have left these flags on, which WebGL rejects
+      // when the next renderer initializes its 3D placeholder textures.
+      const gl = renderer.getContext();
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       renderer.dispose();
     };
   }, [
@@ -1663,7 +1751,10 @@ export default function World({
       data-look={look}
     >
       {pavilion === "desk" && (
-        <div className="st-book-view book-frame" aria-hidden />
+        <>
+          <div className="st-book-view book-frame" aria-hidden />
+          <div className="st-paper-view paper-frame" aria-hidden />
+        </>
       )}
       {pavilion === "sky" && (
         <div className="st-sky-view sky-frame" aria-hidden />

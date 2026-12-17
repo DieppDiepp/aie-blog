@@ -9,9 +9,10 @@ export type InstrumentFrame = {
 // between the controls, including the offset above the phone's bottom sheet.
 export function measureInstrument(
   canvas: HTMLCanvasElement,
+  article = false,
 ): InstrumentFrame | undefined {
   const target = canvas.parentElement?.querySelector(
-    ".st-lab-view,.st-sky-view,.st-book-view",
+    article ? ".st-paper-view" : ".st-lab-view,.st-sky-view,.st-book-view",
   );
   if (!target) return;
   const view = target.getBoundingClientRect(),
@@ -25,7 +26,7 @@ export function measureInstrument(
   };
 }
 
-export type BookPose = { turn: number; angle: number };
+export type BookPose = { turn: number; angle: number; read?: number };
 export type InstrumentSample =
   | import("./lab-scene").LabSample
   | BookPose

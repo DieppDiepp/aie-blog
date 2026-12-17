@@ -106,6 +106,7 @@ export function readingLens(site: Landmark) {
     camera: T.PerspectiveCamera,
     focus: number,
     frame?: InstrumentFrame,
+    article = false,
   ) => {
     if (focus <= 0) return camera;
     const { aspect } = camera;
@@ -127,7 +128,9 @@ export function readingLens(site: Landmark) {
     pose.setFromEuler(angle.set(-pitch, yaw, 0));
     // A desk frame bounds the right sheet, not the binding. The left
     // board stays beside it on monitors and beyond the edge on phones.
-    eye.set(desk && pane ? 0.302 : 0, 0, distance).applyQuaternion(pose);
+    eye
+      .set(desk && pane && !article ? 0.302 : 0, 0, distance)
+      .applyQuaternion(pose);
     eye.z += deployedReach + depth;
     eye.applyQuaternion(axis).add(base);
     camera.position.lerp(eye, focus);

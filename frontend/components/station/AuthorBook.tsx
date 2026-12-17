@@ -16,12 +16,16 @@ const sections = ["Tác giả", "Bài viết", "Dự án"];
 export default function AuthorBook({
   entries,
   preview,
+  readArticle,
   projects,
   port,
   sound,
   close,
 }: {
   preview: boolean;
+  readArticle: (
+    index: number,
+  ) => (event: { preventDefault: () => void }) => void;
   entries: Entry[];
   projects: Pick<Project, "slug" | "title" | "summary">[];
   port: BookPort | null;
@@ -134,7 +138,12 @@ export default function AuthorBook({
             </>
           ) : section === 1 ? (
             entries.map((entry, i) => (
-              <Link href={articlePath(entry)} prefetch={false} key={entry.slug}>
+              <Link
+                href={articlePath(entry)}
+                prefetch={false}
+                key={entry.slug}
+                onNavigate={readArticle(i)}
+              >
                 <small>
                   {String(i + 1).padStart(2, "0")}　 ·　 {entry.minutes} phút
                   đọc

@@ -1,6 +1,7 @@
 import * as T from "three";
 import { box, group, part, bake, drum } from "./parts";
 import type { BookPose } from "./instrument-frame";
+import { sheetRoller } from "./sheet-roller";
 import { imprintPage } from "./book-ink";
 import { makeDial, etchDial } from "./book-dial";
 import { spines, type Entry } from "./zones";
@@ -205,7 +206,7 @@ export function journal(p: T.Group, m: Binding, first?: Leaf) {
     if (side > 0 && first) panel.name = "journal-article";
     const sheet = part(
       panel,
-      new T.PlaneGeometry(width, height),
+      new T.PlaneGeometry(width, height, side > 0 ? 112 : 1, 1),
       new T.MeshBasicMaterial({ map: side > 0 ? face : author }),
       x,
       0,
@@ -213,6 +214,7 @@ export function journal(p: T.Group, m: Binding, first?: Leaf) {
     );
     return { panel, sheet };
   });
+  const roll = sheetRoller(covers[1].panel, covers[1].sheet, m);
   const binding = group(spine);
   drum(binding, m.blue, 0, 0, 0.022, 0.031, 0.778, 16);
   for (const y of [
@@ -306,6 +308,7 @@ export function journal(p: T.Group, m: Binding, first?: Leaf) {
       focus: number,
       article = false,
       pose?: BookPose,
+      pageScale = 1,
     ) {
       if (leaf.visible) {
         const a = T.MathUtils.smoothstep(seconds - started, 0, 0.53);
@@ -331,8 +334,20 @@ export function journal(p: T.Group, m: Binding, first?: Leaf) {
         print(register, null);
         stamped = false;
       }
-      blank.visible = study > 0;
-      covers[1].sheet.visible = !blank.visible;
+      const unfurl = article ? T.MathUtils.smoothstep(focus, 0.27, 0.98) : 0;
+      const stretch = T.MathUtils.lerp(
+        1,
+        pageScale,
+        T.MathUtils.smoothstep(unfurl, 0.3, 1),
+      );
+      // Reveal the underprint from the far edge instead of squeezing a
+      // whole desktop page onto the still-narrow board during deployment.
+      register.repeat.x = article ? Math.min(1, stretch / pageScale) : 1;
+      register.offset.x = 1 - register.repeat.x;
+      blank.visible = study > 0 || unfurl > 0;
+      blank.position.z = 0.105;
+      covers[1].sheet.visible = study === 0 && unfurl < 0.96;
+      roll(unfurl, stretch, pose?.read ?? 0);
       flap.visible = turn > 0 && turn < 1;
       if (flap.visible) {
         moving.material = focus < 1 ? right : front;
@@ -343,7 +358,8 @@ export function journal(p: T.Group, m: Binding, first?: Leaf) {
         // Only a single article detaches. For the portfolio lift both boards.
         const reach = selected ? T.MathUtils.smoothstep(focus, 0.06, 0.71) : 0;
         const center = selected ? T.MathUtils.smoothstep(focus, 0.37, 1) : 0;
-        panel.position.set(-0.302 * center, 0, 0.34 * reach);
+        panel.scale.x = selected ? stretch : 1;
+        panel.position.set(-0.302 * center * stretch, 0, 0.34 * reach);
       }
       bookmark.visible = t > 0.97 && (!article || focus < 0.2);
       bookmark.position.y = -0.409 - 0.037 * study;
