@@ -175,3 +175,43 @@ test("dialogue ties each recommendation to its own post and credits a guest even
   }
   assert.equal(notes.size, 5);
 });
+
+test("walk, portrait and photo cameras restore Mai independently at the same plaza position", () => {
+  const scene = new T.Scene();
+  const people = promenade(scene);
+  const player = new T.Vector3(-6, -0.069, 5);
+  const mai = hosts.find((h) => h.id === "sach");
+  const heads = scene.children.find((m) => m.geometry.attributes.haircut);
+  const { crewAlpha } = heads.geometry.attributes;
+  // A single face instance per person, even after crowd compaction.
+  function coverage() {
+    const m = new T.Matrix4();
+    for (let i = 0; i < heads.count; i++) {
+      heads.getMatrixAt(i, m);
+      if (Math.hypot(m.elements[12] - mai.x, m.elements[14] - mai.z) < 0.35)
+        return crewAlpha.getX(i);
+    }
+    return 0;
+  }
+  people.advance(player, 0, true);
+  for (const aspect of [1360 / 820, 390 / 844]) {
+    const lens = new T.PerspectiveCamera(53, aspect, 0.05, 200);
+    lens.position.set(
+      player.x + 6.95 * Math.sin(0.45),
+      1.54,
+      player.z + 6.95 * Math.cos(0.45),
+    );
+    lens.lookAt(player.x, 1.66, player.z);
+    lens.updateMatrixWorld();
+    people.show(lens, undefined, false, player);
+    assert.equal(coverage(), 0);
+    people.frame(mai, aspect);
+    assert.equal(coverage(), 1);
+    people.show(lens, undefined, false, player);
+    assert.equal(coverage(), 0);
+    people.show(lens);
+    assert.equal(coverage(), 1);
+    people.show(lens, undefined, true);
+    assert.equal(heads.count, 0);
+  }
+});
