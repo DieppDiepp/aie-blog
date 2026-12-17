@@ -1,5 +1,5 @@
 import { perimeter } from "./deck-bounds";
-import { zones } from "./zones";
+import { obstacles as zones } from "./chess-place";
 import type { Position } from "./movement";
 
 export const marksKey = "aie.atlas.marks.v1";

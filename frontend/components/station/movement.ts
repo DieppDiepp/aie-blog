@@ -1,4 +1,5 @@
 import { SwordSequence } from "./sword-sequence";
+import { obstacles } from "./chess-place";
 import { landing } from "./atlas";
 import { DriveKeys } from "./drive-keys";
 import { cycleLength } from "./gait";
@@ -48,7 +49,7 @@ export function resolve(p: Position) {
     p.x *= edge / radius;
     p.z *= edge / radius;
   }
-  for (const zone of zones) {
+  for (const zone of obstacles) {
     const d = dist(p, zone);
     if (d >= zone.radius) continue;
     p.x = zone.x + (d ? (p.x - zone.x) / d : 0) * zone.radius;
@@ -75,7 +76,7 @@ export function resolve(p: Position) {
 // on the tangent at first contact. A true tangent must not cancel the dash.
 function sweepDash(p: Position, x: number, z: number, ux: number, uz: number) {
   const distance = (p.x - x) * ux + (p.z - z) * uz;
-  for (const zone of zones) {
+  for (const zone of obstacles) {
     const dx = zone.x - x,
       dz = zone.z - z;
     const along = dx * ux + dz * uz;
@@ -107,7 +108,7 @@ function pivot(p: Position, velocity: Position, x: number, z: number) {
     x -= out * p.x;
     z -= out * p.z;
   }
-  for (const zone of zones) {
+  for (const zone of obstacles) {
     const nx = p.x - zone.x,
       nz = p.z - zone.z;
     const d2 = nx * nx + nz * nz;

@@ -1,9 +1,10 @@
+import { rookIcon } from "./chess-place";
 import type { Host } from "./crew";
 import { symbols } from "./landmarks";
 import { rooms, type Room } from "./zones";
 import type { Destination } from "./atlas";
 
-export type Target = Room | Host | "grove";
+export type Target = Room | Host | "grove" | "chess";
 export const actions = {
   core: ["Xuống kho 3D", "Danh sách bài viết", "#core"],
   desk: ["Vào phòng tác giả", "Viết bài", "/studio"],
@@ -15,6 +16,7 @@ export const actions = {
 export function routeLabel(to: Destination) {
   if (to.id !== "pin") return rooms[to.id].name;
   if (to.host) return "Gặp " + to.host.name;
+  if (to.chess) return "Bàn cờ phù thủy";
   if (to.grove) return "Cây cổ thụ";
   if (to.site) return rooms[to.site].name;
   return to.mark?.name ?? "Mốc tự đặt";
@@ -41,6 +43,12 @@ function choices(target: Exclude<Target, "home">) {
       title: target.name + " · " + target.role,
       labels: ["Trò chuyện", target.action],
       icons: [chat, symbols[target.room]],
+    };
+  if (target === "chess")
+    return {
+      title: "Bàn cờ phù thủy",
+      labels: ["Cầm quân trắng", "Cầm quân đen"],
+      icons: [rookIcon, rookIcon],
     };
   if (target === "grove")
     return {

@@ -1,4 +1,4 @@
-import { zones } from "./zones";
+import { obstacles as zones } from "./chess-place";
 import type { Position } from "./movement";
 
 import { perimeter } from "./deck-bounds";

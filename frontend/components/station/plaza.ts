@@ -417,7 +417,9 @@ export function plaza(
     if (zone.id === "pin") {
       walker.walkTo(zone);
       guideCamera.begin(
-        zone.host || zone.grove || zone.mark ? landing(zone) : undefined,
+        zone.host || zone.grove || zone.chess || zone.mark
+          ? landing(zone)
+          : undefined,
       );
     } else {
       guideCamera.begin(walker.approach(zone.id));

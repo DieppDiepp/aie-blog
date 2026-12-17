@@ -17,6 +17,10 @@ import { exhibitFor } from "./cutaway";
 import type { CutawayModel } from "./cutaway-model";
 import { articlePath } from "./catalog";
 import { LeafBook } from "./LeafBook";
+import { byTable, chessSeat } from "./chess-place";
+import { chessSession, type MatchControls } from "./chess-session";
+import type { ChessState } from "./chess-match";
+import { ChessPanel } from "./ChessPanel";
 import { grove, inGrove, leafOrder, type LeafSession } from "./grove";
 import { readingSnapshot } from "./reading-log";
 import Proximity, { actions, routeLabel, type Target } from "./Proximity";
@@ -164,6 +168,13 @@ export default function World({
     leave: () => {},
     use: (_i: number) => {},
   });
+  const [chess, setChess] = useState<{
+    side: "w" | "b";
+    controls: MatchControls;
+  } | null>(null);
+  const [match, setMatch] = useState<ChessState | null>(null);
+  const [chessFailed, setChessFailed] = useState(false);
+  const sitDown = useRef<(_side: "w" | "b") => void>(() => {});
   const [near, setNear] = useState<Target | null>(null);
   useEffect(() => {
     if (near === "sky" && !pavilion) return prepareGlobes();
@@ -247,6 +258,7 @@ export default function World({
   } | null>(null);
   const cross = useRef<(id: Pavilion) => void>(() => {});
   function interact(room: Target, option: number) {
+    if (room === "chess") return sitDown.current(option ? "b" : "w");
     if (room === "grove")
       return option ? cameraKey.current() : pickLeaf.current();
     if (typeof room !== "string") return meet.current(room, option);
@@ -353,6 +365,9 @@ export default function World({
           () => sound.play("whale"),
         )
       : null;
+    const chessboard = city
+      ? chessSession(scene, camera, sound, wake, setMatch, setChessFailed)
+      : null;
     illuminate.current = (value) => {
       if (!city) return;
       city.daylight.choose(value);
@@ -398,6 +413,7 @@ export default function World({
     };
     function canAct() {
       return !(
+        chessboard?.active ||
         paused ||
         atlasOpen ||
         photo ||
@@ -916,6 +932,25 @@ export default function World({
       // second or third frame on 90/144 Hz screens.
       const elapsed = last ? now - last : 0;
       last = now;
+      if (chessboard?.active) {
+        dirty = false;
+        const motion = chessboard.render(
+          renderer,
+          elapsed,
+          width,
+          height,
+          reduce,
+        );
+        if (!chessboard.active) {
+          setChess(null);
+          reconnect();
+          labelsDirty = true;
+          last = 0;
+          wake();
+        } else if (!frame && (motion || dirty))
+          frame = requestAnimationFrame(draw);
+        return;
+      }
       if (lower && !onBench) {
         dirty = false;
         const stage = lower.render(now, elapsed, reduce);
@@ -1066,6 +1101,7 @@ export default function World({
       dirty = false;
       if (city) {
         const zone = city.render(dt, now, reduce);
+        chessboard?.nearby(city.walker.pose);
         const directions = city.walker.keys.directions;
         if (directions !== held) {
           held = directions;
@@ -1133,12 +1169,14 @@ export default function World({
           current && typeof current !== "string" ? current : undefined;
         const target = city.walker.goal
           ? null
-          : (zone ??
-            hostInReach(city.walker.pose, previousHost) ??
-            (rack.current.length &&
-            inGrove(city.walker.pose, current === "grove")
-              ? "grove"
-              : null));
+          : byTable(city.walker.pose, current === "chess")
+            ? "chess"
+            : (zone ??
+              hostInReach(city.walker.pose, previousHost) ??
+              (rack.current.length &&
+              inGrove(city.walker.pose, current === "grove")
+                ? "grove"
+                : null));
         if (target !== current) {
           current = target;
           labelsDirty = true;
@@ -1366,6 +1404,7 @@ export default function World({
             board(
               typeof current === "string" &&
                 current !== "home" &&
+                current !== "chess" &&
                 current !== "grove"
                 ? current
                 : "core",
@@ -1482,6 +1521,26 @@ export default function World({
       input = connect();
       el.focus({ preventScroll: true });
     }
+    sitDown.current = (side) => {
+      if (
+        !city ||
+        !chessboard ||
+        !canAct() ||
+        room ||
+        exhibit ||
+        lower ||
+        current !== "chess"
+      )
+        return;
+      input.suspend();
+      input.dispose();
+      city.walker.stop();
+      preserve();
+      last = 0;
+      setMatch(null);
+      setChess({ side, controls: chessboard.controls });
+      chessboard.enter(side);
+    };
     shaft.current = {
       enter(list) {
         if (!city || lower || !canAct() || exhibit) return;
@@ -1778,13 +1837,15 @@ export default function World({
       const start =
         requested?.id === "pin"
           ? requested
-          : current === "grove" && !requested
-            ? grove
-            : current && typeof current !== "string" && !requested
-              ? meeting(current)
-              : (requested?.id ??
-                zones.find((z) => z.id === current)?.id ??
-                "core");
+          : current === "chess" && !requested
+            ? chessSeat
+            : current === "grove" && !requested
+              ? grove
+              : current && typeof current !== "string" && !requested
+                ? meeting(current)
+                : (requested?.id ??
+                  zones.find((z) => z.id === current)?.id ??
+                  "core");
       setMap({
         pose: { ...city.walker.pose },
         start,
@@ -2105,6 +2166,8 @@ export default function World({
       cross.current = () => {};
       window.removeEventListener("keydown", vaultKey, true);
       window.removeEventListener("station-extract", extractHere);
+      sitDown.current = () => {};
+      chessboard?.dispose();
       if (lower) {
         lower.dispose();
         vaultMenu(false);
@@ -2148,6 +2211,7 @@ export default function World({
       data-inside={indoor ?? undefined}
       data-entered={indoor ? inRoom : undefined}
       data-detail={detailLabel || undefined}
+      data-chess={chess?.side}
     >
       {pavilion === "desk" && (
         <>
@@ -2393,7 +2457,15 @@ export default function World({
           <kbd>X</kbd>
         </button>
       )}
-      {walking && near && !indoor && depth === "deck" && (
+      {chess && (
+        <ChessPanel
+          side={chess.side}
+          controls={chess.controls}
+          state={match}
+          failed={chessFailed}
+        />
+      )}
+      {walking && !chess && near && !indoor && depth === "deck" && (
         <Proximity target={near} choice={choice} activate={interact} />
       )}
       {indoor && !pavilion && detailLabel && (

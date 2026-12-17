@@ -1,3 +1,4 @@
+import { chessSeat, table } from "./chess-place";
 import type { Host } from "./crew";
 import type { Mark } from "./map-marks";
 import { zones } from "./zones";
@@ -10,6 +11,7 @@ export type Waypoint = Position & {
   id: "pin";
   host?: Host;
   grove?: boolean;
+  chess?: boolean;
   site?: Site;
   mark?: Mark;
 };
@@ -28,6 +30,7 @@ export function entranceYaw(site: Landmark) {
 export function landing(site: Destination): Pose {
   if (site.id === "pin") {
     const { x, z } = site;
+    if (site.chess) return { x, z, yaw: Math.PI / 2, heading: -Math.PI / 2 };
     if (site.grove) return { x, z, yaw: 0, heading: Math.PI };
     if (site.mark) {
       const yaw = (-site.mark.bearing * Math.PI) / 180;
@@ -60,6 +63,7 @@ export function pickDestination(
   for (const zone of zones) {
     if (Math.hypot(zone.x - px, zone.z - pz) <= zone.radius) return zone;
   }
+  if (Math.hypot(table.x - px, table.z - pz) <= table.radius) return chessSeat;
   if (Math.hypot(px, pz) > perimeter) return null;
   return { id: "pin", x: px, z: pz };
 }

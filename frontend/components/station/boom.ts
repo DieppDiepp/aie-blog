@@ -1,5 +1,5 @@
 import { cameraEdge } from "./deck-bounds";
-import { zones } from "./zones";
+import { obstacles as zones } from "./chess-place";
 import type { Pose, Position, Walker } from "./movement";
 
 // For a wall at distance d and radius r, a camera ray intersects at

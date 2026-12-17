@@ -1,5 +1,13 @@
 # Trạm tri thức
 
+## Bàn cờ phù thủy
+
+- Mở bản đồ bằng M, chọn biểu tượng xe phía tây nam và dịch chuyển. Nhấn Q đổi màu quân rồi F để ngồi vào bàn. Chạm quân và ô sáng hoặc gõ lần lượt hai ô, chẳng hạn `e2` rồi `e4`. Esc quay về vị trí cũ. Mỗi màu giữ một ván trong bộ nhớ đến khi rời cảnh đi bộ.
+- `chess-place` cung cấp vị trí cho bản đồ, chọn bằng chạm, tránh vật cản và dẫn đường. `chess-camera` chiếu bàn vào vùng trống bên cạnh bảng điều khiển. `wizard-chess` dùng chung hình học của từng loại quân và gom bóng dáng quân ở xa vào một lượt vẽ.
+- `chess-session` dùng lại canvas và chỉ nạp `chess-match` khi ngồi vào bàn. `chess.js` xác thực từng nước. `chess-engine` tạo Worker Stockfish khi tới lượt máy. Đổi độ khó trong khi máy tính, đi lại hoặc rời bàn sẽ hủy lượt tính cũ. Xem hướng dẫn đóng gói trong [runbook](../../../docs/runbook.md).
+
+## Điều khiển và kiến trúc
+
 - Station quản lý bản đồ, điều hướng theo hash và fallback. World gắn và gỡ renderer, tài nguyên GPU và sự kiện theo tuổi thọ cảnh.
 - zones khai báo tâm và bán kính va chạm theo mét. movement quản lý vị trí, vận tốc, hướng theo camera và vùng bấm F. path dùng đồ thị tầm nhìn và Dijkstra khi có đích mới. input gắn phím, cảm ứng và tia chọn sàn.
 - plaza dựng sàn và bám camera. visitor nhận trạng thái từ Walker để điều khiển khớp. core đồng bộ giá xoay, khay trượt, tay máy và hiệu ứng âm thanh. mechanism dựng các cụm cơ khí, vault dựng phòng máy và các dải sáng, engraving vẽ sơ đồ lên thẻ khi đổi bài. parts gom hình học tĩnh theo vật liệu.

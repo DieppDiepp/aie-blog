@@ -175,6 +175,12 @@ Trong môi trường Linux cô lập với màn hình và thiết bị nhập c�
 
 CI dựng bản standalone, khởi động trên loopback và chạy bộ test trình duyệt với Chrome của runner. Font Archivo, Newsreader và Geist Mono được đóng gói từ các phiên bản Fontsource trong lockfile. Bước build không cần truy cập Google Fonts.
 
+### Đóng gói và kiểm tra bàn cờ
+
+Chạy `npm ci` có cả phụ thuộc phát triển trong bước build frontend. Các lệnh `npm run dev`, `npm run test:walk` và `npm run build` tự chạy `prepare-chess.mjs` để trích bản Stockfish 19 Lite Single, giấy phép và thông tin nguồn vào `public/stockfish/19.0.2/`. Đưa thư mục public vào bản standalone như trong Dockerfile. Không đưa toàn bộ gói Stockfish vào ảnh chạy.
+
+Kiểm tra `/stockfish/19.0.2/stockfish-19-lite-single.js` và tệp cùng tên đuôi `.wasm` trả HTTP 200 cùng nguồn với trang, WASM có kiểu `application/wasm`. Khi nâng phiên bản, đồng bộ tên tệp và đường dẫn trong script đóng gói, Worker, thông báo nguồn, giao diện và kiểm thử. `npm run test:walk` khởi chạy bản WASM thực trong Node và thử cả ba cấp độ.
+
 ### Kiểm thử camera và hiệu năng quảng trường
 
 Trong `frontend`, `npm run test:walk` chạy cả `tests/scene.cjs` để kiểm tra hình học sau khi ghép, chỉ mục vượt 65 nghìn đỉnh, độ trễ thu phóng, hủy thao tác đa điểm và giảm rồi khôi phục độ phân giải. `npm run test:browser` chạy `tests/lens-check.cjs` trên Chrome, thử cuộn để thu phóng, cuộn để chọn khi đến gần, Alt, R, thu phóng hai ngón, chạy và xoay đồng thời. Kiểm tra thêm nhãn Lõi tri thức trên màn hình nhỏ, bản đồ nhỏ và lỗi biên dịch shader. Bật `STATION_SCREENSHOTS=1` để xem ảnh có tiền tố `orbit-`.

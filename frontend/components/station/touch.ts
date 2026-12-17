@@ -1,5 +1,5 @@
 import { perimeter } from "./deck-bounds";
-import { zones } from "./zones";
+import { obstacles as zones, chessSeat } from "./chess-place";
 import type { Waypoint } from "./atlas";
 import type { Position } from "./movement";
 
@@ -13,7 +13,14 @@ export function stickAxis(x: number, z: number, out: Position) {
 }
 
 type Vector = Position & { y: number };
-const heights = { core: 6.95, lab: 4.1, sky: 3.8, plaza: 5.9, desk: 4.9 };
+const heights = {
+  chess: 1.63,
+  core: 6.95,
+  lab: 4.1,
+  sky: 3.8,
+  plaza: 5.9,
+  desk: 4.9,
+};
 
 // A tap is a ray, not a point on an infinite plane. Bound the cast to the
 // deck and the five solids. Stand on the approach side of a facade instead
@@ -50,6 +57,7 @@ export function pickWalk(
     first = enter;
     hit = zone;
   }
+  if (hit?.id === "chess") return chessSeat;
   if (hit) {
     const dx = from.x - hit.x,
       dz = from.z - hit.z;

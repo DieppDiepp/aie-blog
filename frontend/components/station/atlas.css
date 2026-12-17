@@ -792,6 +792,11 @@
   width: clamp(30px, 4.7vw, 42px);
   aspect-ratio: 1;
 }
+.at-grove.at-chess {
+  background: #352642;
+  color: #ffe1a2;
+  cursor: pointer;
+}
 .station .at-grove:is(:hover, [aria-pressed="true"]) {
   background: #ffda92;
   color: #0a3138;

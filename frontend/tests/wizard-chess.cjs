@@ -1,0 +1,165 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const T = require("three");
+const { wizardChess } = require("./.compiled/wizard-chess.js");
+
+function at(board, key) {
+  const value = board.pieces.find((p) => p.userData.square === key);
+  assert.ok(value, key);
+  return value;
+}
+function near(actual, expected) {
+  assert.ok(
+    actual.distanceTo(new T.Vector3(...expected)) < 1e-6,
+    actual.toArray() + " != " + expected,
+  );
+}
+
+test("wizard chess fits its footprint, matches the selection plane, and batches by piece", () => {
+  const board = wizardChess();
+  const { root, pieces } = board;
+  root.updateMatrixWorld(true);
+  assert.equal(pieces.length, 32);
+  assert.equal(new Set(pieces.map((p) => p.userData.square)).size, 32);
+  assert.equal(new Set(pieces.map((p) => p.children[0].geometry)).size, 12);
+  near(at(board, "a1").position, [-1.26, 1.05, 1.26]);
+  near(at(board, "h8").position, [1.26, 1.05, -1.26]);
+  assert.equal(at(board, "d1").userData.piece, "Q");
+  assert.equal(at(board, "e8").userData.piece, "k");
+  for (const p of pieces) {
+    assert.equal(p.children.length, 1);
+    const [mesh] = p.children;
+    assert.ok(mesh.isMesh && !Array.isArray(mesh.material));
+    assert.deepEqual(mesh.userData, p.userData);
+    const bounds = new T.Box3().setFromObject(p);
+    assert.ok(bounds.min.y >= 1.049 && bounds.min.y <= 1.052);
+    assert.ok(
+      bounds.max.x <= p.position.x + 0.18 &&
+        bounds.min.x >= p.position.x - 0.18,
+    );
+    assert.ok(
+      bounds.max.z <= p.position.z + 0.18 &&
+        bounds.min.z >= p.position.z - 0.18,
+    );
+    const hits = new T.Raycaster(
+      p.position.clone().add(new T.Vector3(0, 2, 0)),
+      new T.Vector3(0, -1, 0),
+    ).intersectObjects(pieces, true);
+    assert.equal(hits[0]?.object.userData.square, p.userData.square);
+  }
+  const center = new T.Raycaster(
+    new T.Vector3(0.18, 3, 0.18),
+    new T.Vector3(0, -1, 0),
+  );
+  assert.ok(
+    Math.abs(center.intersectObject(root, true)[0].point.y - 1.05) < 1e-6,
+  );
+  let draws = 0,
+    triangles = 0;
+  const v = new T.Vector3();
+  root.traverseVisible((m) => {
+    if (!m.isMesh) return;
+    draws++;
+    const g = m.geometry;
+    triangles += (g.index ?? g.attributes.position).count / 3;
+    for (let i = 0; i < g.attributes.position.count; i++) {
+      v.fromBufferAttribute(g.attributes.position, i).applyMatrix4(
+        m.matrixWorld,
+      );
+      assert.ok(Math.hypot(v.x, v.z) <= 2.43 && v.y >= -1e-5);
+    }
+  });
+  assert.ok(
+    draws <= 34 && triangles < 65000,
+    draws + " draws and " + triangles + " triangles",
+  );
+});
+
+test("a distant table uses three draws and preserves the position across detail changes", () => {
+  const board = wizardChess();
+  board.detail(18);
+  let draws = 0,
+    proxy;
+  board.root.traverseVisible((m) => {
+    if (m.isMesh) draws++;
+    if (m.isInstancedMesh) proxy = m;
+  });
+  assert.equal(draws, 3);
+  assert.equal(proxy.count, 32);
+  board.setPosition("4k3/8/3P4/8/8/8/8/4K3 b - - 0 1");
+  board.detail(9);
+  assert.ok(proxy.visible);
+  assert.equal(proxy.count, 3);
+  const matrix = new T.Matrix4();
+  proxy.getMatrixAt(1, matrix);
+  near(new T.Vector3().setFromMatrixPosition(matrix), [-0.18, 1.05, -0.54]);
+  board.detail(4);
+  assert.ok(!proxy.visible);
+  assert.ok(at(board, "d6").visible);
+  board.detail(9);
+  assert.ok(!proxy.visible);
+});
+
+test("FEN updates retain the raycast array and animate captures from the initial squares", () => {
+  const board = wizardChess(),
+    list = board.pieces;
+  board.setPosition("4k3/8/3p4/4P3/8/8/8/4K3 w - - 0 1");
+  assert.equal(board.pieces, list);
+  assert.equal(list.length, 4);
+  const pawn = at(board, "e5"),
+    victim = at(board, "d6");
+  const start = pawn.position.clone();
+  board.move("e5", "d6", 0.5);
+  assert.ok(pawn.position.y > 1.05 && victim.scale.x > 0 && victim.scale.x < 1);
+  board.move("e5", "d6", 1);
+  near(pawn.position, [-0.18, 1.05, -0.54]);
+  assert.equal(victim.visible, false);
+  board.move("e5", "d6", 0);
+  assert.deepEqual(pawn.position, start);
+  assert.ok(victim.visible && victim.scale.x === 1);
+  board.setPosition("4k3/8/3P4/8/8/8/8/4K3 b - - 0 1");
+  assert.equal(list.length, 3);
+  assert.equal(at(board, "d6").userData.piece, "P");
+  assert.ok(list.every((p) => p.visible && p.scale.x === 1));
+  board.setPosition("Q3k3/8/8/8/8/8/8/4K3 b - - 0 1");
+  assert.equal(at(board, "a8").children[0].userData.piece, "Q");
+});
+
+test("en passant removes the passed pawn, both castling wings move their rook", () => {
+  const board = wizardChess();
+  board.setPosition("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2");
+  board.move("e5", "d6", 1);
+  assert.ok(!at(board, "d5").visible);
+  board.setPosition("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1");
+  board.move("e1", "g1", 1);
+  near(at(board, "e1").position, [0.9, 1.05, 1.26]);
+  near(at(board, "h1").position, [0.54, 1.05, 1.26]);
+  board.move("e8", "c8", 1);
+  near(at(board, "e8").position, [-0.54, 1.05, -1.26]);
+  near(at(board, "a8").position, [-0.18, 1.05, -1.26]);
+});
+
+test("legal targets, last move, selection and check share two instanced overlays", () => {
+  const board = wizardChess();
+  const marks = board.root.children.filter((m) => m.isInstancedMesh);
+  assert.equal(marks.length, 2);
+  board.highlight("e2", ["e3", "e4", "e4"], ["a6", "a5"], "e1");
+  const outline = marks.find((m) => m.count === 6);
+  assert.ok(outline && marks.some((m) => m.count === 2));
+  const colors = new Set(),
+    locations = new Set();
+  for (let i = 0; i < outline.count; i++) {
+    const matrix = new T.Matrix4(),
+      c = new T.Color();
+    outline.getMatrixAt(i, matrix);
+    outline.getColorAt(i, c);
+    const p = new T.Vector3().setFromMatrixPosition(matrix);
+    assert.ok(p.y > 1.05 && p.y < 1.06);
+    colors.add(c.getHex());
+    locations.add(p.x + "," + p.z);
+  }
+  assert.equal(colors.size, 4);
+  assert.equal(locations.size, 6);
+  board.highlight(null, [], []);
+  assert.ok(marks.every((m) => !m.visible && !m.count));
+});
