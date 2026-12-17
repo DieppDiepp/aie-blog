@@ -260,7 +260,14 @@ export function portals(scene: T.Scene, trim: Trim) {
     frames.push({ id, base: p.matrixWorld.clone(), travel: 0 });
     position(frames.length - 1);
 
-    part(p, tile(2.04, 2.56, x, 4, 272, 408), art, 0, 1.67, 2.84);
+    part(
+      p,
+      tile(2.04, 2.56, x, 4, 272, 408),
+      art,
+      0,
+      1.67,
+      2.84,
+    ).geometry.userData.room = id;
     // Shadowed reveal and side pockets. The lit sill is below the moving panels.
     for (const side of [-1, 1]) {
       box(p, trim.ink, side * 1.02, 1.68, 2.96, 0.07, 2.6, 0.29);

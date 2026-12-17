@@ -207,7 +207,10 @@ export function shareCapCentres(geo: T.BufferGeometry) {
   }
 }
 
-export function plazaBatches(land: T.Group) {
+export function plazaBatches(
+  land: T.Group,
+  sorted?: (g: T.BufferGeometry) => void,
+) {
   const cull: Array<(view: T.Frustum) => void> = [];
   for (const mesh of land.children) {
     if (!(mesh instanceof T.Mesh)) continue;
@@ -223,6 +226,7 @@ export function plazaBatches(land: T.Group) {
         cull.push(clip);
       }
     }
+    sorted?.(geo);
     if (
       mat instanceof T.MeshBasicMaterial ||
       mat instanceof T.MeshStandardMaterial

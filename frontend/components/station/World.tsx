@@ -62,6 +62,8 @@ import { Cadence, RenderBudget } from "./cadence";
 import ArchiveControls, { type ArchiveDisplay } from "./ArchiveControls";
 import { foundryProbe } from "./foundry-light";
 import { archive } from "./core";
+import { basement } from "./basement";
+import "./explore.css";
 import type { PhotoSession } from "./viewfinder";
 import { PhotoControls } from "./PhotoControls";
 import type { Period } from "./daylight";
@@ -94,6 +96,7 @@ type Props = {
   trip: Trip | null;
   onFailure: () => void;
   onSelect: (index: number) => void;
+  vaultMenu: (active: boolean, list?: boolean) => void;
   onVisit: (room: Room | "machine") => void;
 };
 export default function World({
@@ -117,7 +120,19 @@ export default function World({
   onSelect,
   onFailure,
   onVisit,
+  vaultMenu,
 }: Props) {
+  const [depth, setDepth] = useState<"deck" | "flight" | "slots" | "book">(
+    "deck",
+  );
+  const [slot, setSlot] = useState(0);
+  const shaft = useRef({
+    enter: (_list: boolean) => {},
+    leave: () => {},
+    browse: () => {},
+    step: (_delta: number) => {},
+    take: () => {},
+  });
   const [tourSession, setTourSession] = useState<TourSession | null>(null);
   const lightKey = useRef(cycleLight);
   useLayoutEffect(() => {
@@ -140,6 +155,14 @@ export default function World({
     illuminate.current(period);
   }, [period]);
   const [index, setIndex] = useState(initial);
+  const [indoor, setIndoor] = useState<Pavilion | null>(null);
+  const [inRoom, setInRoom] = useState(false);
+  const [atDoor, setAtDoor] = useState(false);
+  const entryway = useRef({
+    go: (_id: Pavilion) => {},
+    leave: () => {},
+    use: (_i: number) => {},
+  });
   const [near, setNear] = useState<Target | null>(null);
   useEffect(() => {
     if (near === "sky" && !pavilion) return prepareGlobes();
@@ -178,6 +201,11 @@ export default function World({
   const seek = useRef<(ms: number) => void>(() => {});
   const toggle = useRef(() => {});
   const display = useRef<ArchiveDisplay>(null);
+  const redraw = useRef<() => void>(() => {});
+  useLayoutEffect(() => {
+    // Reduced motion can finish extraction before the new HUD mounts.
+    if (depth === "book") redraw.current();
+  }, [depth]);
   // The public feed appends to the static list. Resolve selections against
   // its latest value without releasing pointer lock or rebuilding WebGL.
   const rack = useRef(articles);
@@ -223,9 +251,11 @@ export default function World({
     if (typeof room !== "string") return meet.current(room, option);
     sound.play("confirm");
     if (room === "home") return onVisit(room);
-    if (option === 0)
-      return room === "core" ? onVisit(room) : cross.current(room);
-    if (room === "core") return onVisit("machine");
+    if (room === "core")
+      return rack.current.length
+        ? shaft.current.enter(option === 1)
+        : onVisit(room);
+    if (option === 0) return entryway.current.go(room);
     window.location.assign(actions[room][2]);
   }
   function choose(i: number) {
@@ -327,10 +357,16 @@ export default function World({
       city.daylight.choose(value);
       wake();
     };
+    let room: ReturnType<NonNullable<typeof city>["visitRoom"]> | null = null;
+    let entered = false,
+      door = false;
     function preserve() {
       if (city)
         try {
-          sessionStorage.setItem("aie.pose", JSON.stringify(city.walker.pose));
+          sessionStorage.setItem(
+            "aie.pose",
+            JSON.stringify(room?.path.outside ?? city.walker.pose),
+          );
         } catch {}
     }
     window.addEventListener("pagehide", preserve);
@@ -343,6 +379,7 @@ export default function World({
       wake();
     };
     reset.current = () => {
+      if (room) return entryway.current.leave();
       if (machine) {
         machine.view.reset();
         if (percentage.current) percentage.current.textContent = "100%";
@@ -354,7 +391,7 @@ export default function World({
       stopRoute.current();
     };
     jump.current = () => {
-      if (!city || paused || atlasOpen || !city.walker.jump()) return;
+      if (!city || room || paused || atlasOpen || !city.walker.jump()) return;
       sound.play("jump");
       wake();
     };
@@ -372,10 +409,10 @@ export default function World({
       );
     }
     function swing() {
-      if (city && canAct() && city.walker.sword.press()) wake();
+      if (city && !room && canAct() && city.walker.sword.press()) wake();
     }
     dash.current = () => {
-      if (city && canAct() && city.walker.dash()) {
+      if (city && !room && canAct() && city.walker.dash()) {
         wake();
         requested = null;
         setDestination(null);
@@ -401,9 +438,23 @@ export default function World({
       const next = zones.find((zone) => zone.id === id);
       if (next) travel({ mode: "walk", zone: next });
     };
-    const machine = walking
+    let lower: ReturnType<typeof basement> | null = null;
+    let listRequested = false;
+    let modeBelow: "deck" | "flight" | "slots" | "book" = "deck";
+    function changeDepth(next: typeof modeBelow) {
+      modeBelow = next;
+      setDepth(next);
+    }
+    let machine = walking
       ? null
-      : archive(scene, camera, sound, (i) => rack.current[i], wake);
+      : archive(
+          scene,
+          camera,
+          sound,
+          (i) => rack.current[i],
+          wake,
+          () => rack.current.length,
+        );
     let lastStep = 0;
     let held = "";
     let photo: PhotoSession | null = null;
@@ -556,6 +607,48 @@ export default function World({
       last = caseFrame = 0;
       labelsDirty = true;
     }
+    function undoRoom() {
+      if (!room) return;
+      room.dispose();
+      room = null;
+      setIndoor(null);
+      setInRoom(false);
+      setAtDoor(false);
+      entered = door = false;
+      labelsDirty = true;
+      selectedAction.current = 0;
+      setChoice(0);
+      last = 0;
+    }
+    entryway.current = {
+      go(id) {
+        if (!city || room || exhibit || lower || !canAct()) return;
+        input.suspend();
+        city.walker.stop();
+        preserve();
+        room = city.visitRoom(id);
+        setIndoor(id);
+        selectedAction.current = 0;
+        setChoice(0);
+        sound.play("slide");
+        wake();
+      },
+      leave() {
+        if (!room || exhibit) return;
+        input.suspend();
+        room.path.exit();
+        setInRoom(false);
+        entered = false;
+        sound.play("retract");
+        wake();
+      },
+      use(i) {
+        if (!room?.path.inside || exhibit || !canAct()) return;
+        if (Boolean(i) !== door) return entryway.current.leave();
+        const id = room.path.site.id;
+        if (id !== "core") cross.current(id);
+      },
+    };
     cross.current = (id) => {
       if (!city || exhibit || !canAct()) return;
       const captured = input.suspend();
@@ -623,6 +716,7 @@ export default function World({
         if (!city) return;
         if (id !== shown) {
           retract();
+          if (room && id && id !== room.path.site.id) undoRoom();
           if (id) {
             input.suspend();
             city.walker.stop();
@@ -813,7 +907,81 @@ export default function World({
       // second or third frame on 90/144 Hz screens.
       const elapsed = last ? now - last : 0;
       last = now;
+      if (lower && !onBench) {
+        dirty = false;
+        const stage = lower.render(now, elapsed, reduce);
+        if (lower.outside) {
+          lower.dispose();
+          lower = null;
+          machine = null;
+          changeDepth("deck");
+          vaultMenu(false);
+          reconnect();
+          city?.compose(null);
+          labelsDirty = true;
+          last = 0;
+          wake();
+          return;
+        }
+        if (!lower.moving && modeBelow === "flight") {
+          changeDepth("slots");
+          reconnect();
+          sound.play("ready");
+          if (listRequested) vaultMenu(true, true);
+        }
+        if (lower.machine.browsing) {
+          if (lastFocus !== lower.machine.focused) {
+            lastFocus = lower.machine.focused;
+            setSlot(lastFocus);
+          }
+        } else {
+          display.current?.update(stage, lower.machine.cycle);
+        }
+        if (
+          !frame &&
+          (lower.moving ||
+            lower.machine.moving ||
+            lower.machine.view.lens.moving ||
+            dirty)
+        )
+          frame = requestAnimationFrame(draw);
+        return;
+      }
       if (exhibit) return project(now, elapsed);
+      if (room && city) {
+        const active = room.path.moving || city.daylight.moving;
+        const dt = cadence.tick(now, elapsed, dirty || active, reduce);
+        if (dt < 0) {
+          frame = requestAnimationFrame(draw);
+          return;
+        }
+        if (budget.sample(elapsed, active)) resizeBuffer();
+        dirty = false;
+        const view = room.render(now, Math.min(dt, 0.075), reduce);
+        renderer.render(scene, view);
+        if (room.path.finished) {
+          undoRoom();
+        } else if (room.path.inside) {
+          if (!entered) {
+            city.walker.stop();
+            entered = true;
+            setInRoom(true);
+            sound.play("ready");
+          }
+          const exit = room.path.nearDoor && !room.path.facingDesk;
+          if (door !== exit) {
+            door = exit;
+            setAtDoor(door);
+            selectedAction.current = 0;
+            setChoice(0);
+          }
+          const step = Math.floor(city.walker.stride / Math.PI);
+          if (step !== lastStep && city.walker.speed > 0.4) sound.play("step");
+          lastStep = step;
+        }
+        if (!frame) frame = requestAnimationFrame(draw);
+        return;
+      }
       if (tuning && city) {
         if (fitting) {
           if (fitting(renderer, elapsed * 0.001))
@@ -1141,9 +1309,10 @@ export default function World({
       dirty = true;
       if (!frame && !document.hidden) frame = requestAnimationFrame(draw);
     }
+    redraw.current = wake;
     let hideZoom = 0;
     function zoom(factor: number) {
-      if (atlasOpen || paused || excursion || specimen) return;
+      if (room || atlasOpen || paused || excursion || specimen) return;
       if (machine) {
         machine.view.lens.change(factor);
         if (percentage.current)
@@ -1166,80 +1335,213 @@ export default function World({
       wake();
     }
     archiveZoom.current = zoom;
-    const input = bindInput(
-      el,
-      joystick.current,
-      dashKey.current,
-      city,
-      camera,
-      {
-        onFailure,
-        study: () => openBench.current(),
-        tune: () => tuneKey.current(),
-        zoom,
-        atlas: () => showMap.current(),
-        ride: () =>
-          board(
-            typeof current === "string" &&
-              current !== "home" &&
-              current !== "grove"
-              ? current
-              : "core",
-          ),
-        photo: () => cameraKey.current(),
-        hasChoices: () => !!current,
-        visit: () => {
-          if (current) interact(current, selectedAction.current);
+    function connect() {
+      return bindInput(
+        el,
+        joystick.current,
+        dashKey.current,
+        lower ? null : city,
+        lower?.camera ?? camera,
+        {
+          onFailure,
+          study: () => openBench.current(),
+          tune: () => !room && tuneKey.current(),
+          zoom,
+          atlas: () => !room && showMap.current(),
+          ride: () =>
+            !room &&
+            board(
+              typeof current === "string" &&
+                current !== "home" &&
+                current !== "grove"
+                ? current
+                : "core",
+            ),
+          photo: () => !room && !lower && cameraKey.current(),
+          hasChoices: () => !lower && !!current,
+          visit: () => {
+            if (room) return entryway.current.use(selectedAction.current);
+            if (current) interact(current, selectedAction.current);
+          },
+          look: setLook,
+          swing,
+          dash: () => dash.current(),
+          jump: () => jump.current(),
+          cycle: () => {
+            if (!current) return;
+            sound.play("pick");
+            selectedAction.current = 1 - selectedAction.current;
+            setChoice(selectedAction.current);
+          },
+          flip: (delta) =>
+            machine?.browsing
+              ? shaft.current.step(delta)
+              : choose(selection.current + delta),
+          playback: (restart) =>
+            machine?.browsing
+              ? shaft.current.take()
+              : restart
+                ? replay.current(true)
+                : toggle.current(),
+          inspect: (ray, read) => {
+            if (machine?.browsing && !paused) {
+              const i = machine.pick(ray);
+              if (i === undefined) return false;
+              if (read) choose(i);
+              return true;
+            }
+            if (!machine || paused || !machine.hit(ray, selection.current))
+              return false;
+            if (read) {
+              sound.play("confirm");
+              display.current?.read();
+            }
+            return true;
+          },
+          rotate: (dx, dy) => {
+            if (machine?.browsing) machine.turn(dx);
+            else machine?.view.rotate(dx, dy);
+            wake();
+          },
+          reset: () => reset.current(),
+          cancel: () => stopRoute.current(),
+          steer: (point) => {
+            if (room) return;
+            if (
+              !city ||
+              paused ||
+              atlasOpen ||
+              photo ||
+              talking ||
+              excursion ||
+              specimen
+            )
+              return;
+            tapRoute = true;
+            city.steer(point.x, point.z);
+            requested = point;
+            trackRoute();
+            labelsDirty = true;
+            setDestination(point);
+            wake();
+          },
         },
-        look: setLook,
-        swing,
-        dash: () => dash.current(),
-        jump: () => jump.current(),
-        cycle: () => {
-          if (!current) return;
-          sound.play("pick");
-          selectedAction.current = 1 - selectedAction.current;
-          setChoice(selectedAction.current);
-        },
-        flip: (delta) => choose(selection.current + delta),
-        playback: (restart) =>
-          restart ? replay.current(true) : toggle.current(),
-        inspect: (ray, read) => {
-          if (!machine || paused || !machine.hit(ray, selection.current))
-            return false;
-          if (read) {
-            sound.play("confirm");
-            display.current?.read();
-          }
-          return true;
-        },
-        rotate: (dx, dy) => {
-          machine?.view.rotate(dx, dy);
-          wake();
-        },
-        reset: () => reset.current(),
-        cancel: () => stopRoute.current(),
-        steer: (point) => {
-          if (
-            !city ||
-            paused ||
-            atlasOpen ||
-            photo ||
-            talking ||
-            excursion ||
-            specimen
-          )
-            return;
-          tapRoute = true;
-          city.steer(point.x, point.z);
-          requested = point;
-          trackRoute();
-          labelsDirty = true;
-          setDestination(point);
-          wake();
-        },
+      );
+    }
+    let input = connect(),
+      lastFocus = -1;
+    function reconnect() {
+      input.dispose();
+      el.removeAttribute("data-card");
+      input = connect();
+      el.focus({ preventScroll: true });
+    }
+    shaft.current = {
+      enter(list) {
+        if (!city || lower || !canAct() || exhibit) return;
+        input.suspend();
+        input.dispose();
+        city.walker.stop();
+        preserve();
+        listRequested = list;
+        vaultMenu(true);
+        changeDepth("flight");
+        lower = basement(
+          renderer,
+          scene,
+          camera,
+          sound,
+          () => rack.current,
+          wake,
+        );
+        machine = lower.machine;
+        machine.beginBrowse(selection.current);
+        lastFocus = -1;
+        last = 0;
+        sound.play("slide");
+        wake();
       },
-    );
+      leave() {
+        if (!lower) return;
+        input.suspend();
+        input.dispose();
+        lower.ascend();
+        changeDepth("flight");
+        sound.play("retract");
+        wake();
+      },
+      step(delta) {
+        if (machine?.browsing) {
+          machine.stepSlot(delta);
+          sound.play("pick");
+          wake();
+        }
+      },
+      take() {
+        if (machine?.browsing) choose(machine.focused);
+      },
+      browse() {
+        if (!lower || !machine || lower.moving) return;
+        sound.silence();
+        machine.beginBrowse(selection.current);
+        changeDepth("slots");
+        wake();
+      },
+    };
+    function vaultKey(e: KeyboardEvent) {
+      if (
+        room &&
+        !exhibit &&
+        !paused &&
+        !blocked() &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.metaKey
+      ) {
+        if (e.key === "Escape" || !room.path.inside) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (e.key === "Escape") entryway.current.leave();
+          if (e.code === "Space") room.path.skip();
+          return;
+        }
+      }
+      if (
+        !lower ||
+        paused ||
+        onBench ||
+        blocked() ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.isComposing
+      )
+        return;
+      if (modeBelow === "flight") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.key === "Escape") shaft.current.leave();
+        if (e.code === "Space") lower.skip();
+        wake();
+        return;
+      }
+      if (e.repeat) return;
+      if (e.key === "Escape" || e.code === "KeyF" || e.key === "/") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.key === "/") vaultMenu(true, true);
+        else if (e.key === "Escape") shaft.current.leave();
+        else if (machine?.browsing) shaft.current.take();
+        else display.current?.read();
+      }
+    }
+    function extractHere(e: Event) {
+      const i = (e as CustomEvent<number>).detail;
+      if (lower && !lower.moving && Number.isInteger(i) && rack.current[i])
+        choose(i);
+    }
+    window.addEventListener("keydown", vaultKey, true);
+    window.addEventListener("station-extract", extractHere);
     function sendToArchive(article: Entry) {
       const index = rack.current.findIndex((a) => a.slug === article.slug);
       if (index < 0) return;
@@ -1348,6 +1650,8 @@ export default function World({
     };
     cameraKey.current = () => {
       if (
+        room ||
+        lower ||
         onBench ||
         tuning ||
         blocked() ||
@@ -1546,6 +1850,8 @@ export default function World({
     let paused = blocked();
     tuneKey.current = () => {
       if (
+        room ||
+        lower ||
         !city ||
         paused ||
         blocked() ||
@@ -1642,7 +1948,7 @@ export default function World({
           onBench = false;
           study = null;
           setBench(null);
-          machine.cycle.suspend();
+          machine?.cycle.suspend();
           sound.play("retract");
           last = 0;
           wake();
@@ -1694,6 +2000,7 @@ export default function World({
     };
     replay.current = (userReplay = false) => {
       if (machine) {
+        if (lower) changeDepth("book");
         machine.select(selection.current, reduce && !userReplay);
       }
       wake();
@@ -1721,6 +2028,7 @@ export default function World({
       fitting = null;
       tuneKey.current = () => {};
       clearTimeout(notice);
+      redraw.current = () => {};
       openBench.current = () => {};
       cameraKey.current = () => {};
       illuminate.current = () => {};
@@ -1739,7 +2047,15 @@ export default function World({
       onBookReady(null);
       onSkyReady(null);
       retract();
+      undoRoom();
       cross.current = () => {};
+      window.removeEventListener("keydown", vaultKey, true);
+      window.removeEventListener("station-extract", extractHere);
+      if (lower) {
+        lower.dispose();
+        vaultMenu(false);
+        setDepth("deck");
+      }
       input.dispose();
       if (machine || excursion || specimen) sound.silence();
       disposeScene(scene);
@@ -1754,6 +2070,7 @@ export default function World({
     };
   }, [
     walking,
+    vaultMenu,
     onVisit,
     onSelect,
     onFailure,
@@ -1773,6 +2090,9 @@ export default function World({
       className={pavilion ? "st-exhibit" : "st-world"}
       data-instrument={pavilion}
       data-look={look}
+      data-depth={depth}
+      data-inside={indoor ?? undefined}
+      data-entered={indoor ? inRoom : undefined}
     >
       {pavilion === "desk" && (
         <>
@@ -1872,12 +2192,12 @@ export default function World({
         tabIndex={-1}
         aria-hidden={pavilion ? true : undefined}
         aria-label={
-          walking
+          walking && depth === "deck"
             ? "Điều khiển nhân vật trong quảng trường"
             : "Tay máy mở bài viết đã chọn"
         }
       />
-      {!walking && (
+      {(!walking || depth === "book") && (
         <div role="group" aria-label="Góc nhìn kho 3D" className="archive-view">
           <button
             aria-label="Thu nhỏ kho"
@@ -2015,10 +2335,51 @@ export default function World({
           <kbd>X</kbd>
         </button>
       )}
-      {walking && near && (
+      {walking && near && !indoor && depth === "deck" && (
         <Proximity target={near} choice={choice} activate={interact} />
       )}
-      {walking ? (
+      {indoor && !pavilion && (
+        <>
+          <button
+            className="room-back"
+            onClick={() => entryway.current.leave()}
+          >
+            ← Ra ngoài
+          </button>
+          <section
+            className="st-interact room-actions"
+            aria-label={rooms[indoor].name}
+          >
+            {[0, 1].map((i) => (
+              <button
+                key={i}
+                aria-pressed={i === choice}
+                onClick={() => entryway.current.use(i)}
+              >
+                {i === choice && <kbd>F</kbd>}
+                <svg className="st-choice" viewBox="0 0 24 24">
+                  <path
+                    d={
+                      Boolean(i) !== atDoor
+                        ? "M20 12H4m7-7-7 7 7 7"
+                        : symbols[indoor]
+                    }
+                  />
+                </svg>
+                {Boolean(i) !== atDoor
+                  ? "Ra ngoài"
+                  : {
+                      desk: "Mở sổ tác giả",
+                      plaza: "Xem thư viện",
+                      lab: "Dùng bàn thí nghiệm",
+                      sky: "Xem hệ sao",
+                    }[indoor]}
+              </button>
+            ))}
+          </section>
+        </>
+      )}
+      {walking && (
         <WalkControls
           look={look}
           near={!!near}
@@ -2031,12 +2392,70 @@ export default function World({
           jumpKey={jumpKey}
           lens={zoomReadout}
         />
-      ) : (
+      )}
+      {depth === "flight" && (
+        <button className="vault-cancel" onClick={() => shaft.current.leave()}>
+          ↑ Trở lên
+        </button>
+      )}
+      {depth === "slots" && (
+        <div className="st-hud st-extraction vault-slots">
+          <div>
+            <button className="st-back" onClick={() => shaft.current.leave()}>
+              ↑ Trở lên quảng trường
+            </button>
+            <h2 aria-live="polite">{articles[slot]?.title}</h2>
+            <p>
+              <b>
+                {slot + 1} / {articles.length}
+              </b>{" "}
+              · Kéo để xoay · Chạm gáy sách để lấy bài
+            </p>
+          </div>
+          <div className="st-dock">
+            <button
+              className="st-control"
+              aria-label="Ngăn trước"
+              onClick={() => shaft.current.step(-1)}
+            >
+              ←
+            </button>
+            <button
+              className="st-control"
+              aria-label="Ngăn sau"
+              onClick={() => shaft.current.step(1)}
+            >
+              →
+            </button>
+            <button className="st-main" onClick={() => shaft.current.take()}>
+              Lấy bài <kbd>F</kbd>
+            </button>
+          </div>
+        </div>
+      )}
+      {(!walking || depth === "book") && (
         <div className="st-hud st-extraction">
           <div>
-            <button className="st-back" onClick={() => onVisit("core")}>
-              ← Danh sách bài
-            </button>
+            {walking ? (
+              <>
+                <button
+                  className="st-back"
+                  onClick={() => shaft.current.leave()}
+                >
+                  ↑ Trở lên
+                </button>
+                <button
+                  className="st-back"
+                  onClick={() => shaft.current.browse()}
+                >
+                  ↻ Chọn ngăn
+                </button>
+              </>
+            ) : (
+              <button className="st-back" onClick={() => onVisit("core")}>
+                ← Danh sách bài
+              </button>
+            )}
             <div aria-live="polite">
               <h2>{entry?.title}</h2>
               <p>

@@ -447,7 +447,7 @@ test("the open guard and lily basin leave a clear view of the four-storey shaft"
   for (let i = -7; i <= 7; i++) {
     const angle = i * 0.19;
     ray.set(
-      new T.Vector3(2.08 * Math.sin(angle), 7, 2.08 * Math.cos(angle)),
+      new T.Vector3(1.39 * Math.sin(angle), 7, 1.39 * Math.cos(angle)),
       new T.Vector3(0, -1, 0),
     );
     const hit = ray.intersectObject(land)[0];

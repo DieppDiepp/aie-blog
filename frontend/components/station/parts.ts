@@ -134,6 +134,7 @@ function packNormals(geo: T.BufferGeometry) {
 export function bake(
   parent: T.Group,
   layout: "full" | "compact" | "painted" = "full",
+  merged?: (mesh: T.BufferGeometry, parts: T.BufferGeometry[]) => void,
 ) {
   parent.updateWorldMatrix(true, true);
   const inverse = parent.matrixWorld.clone().invert();
@@ -151,6 +152,7 @@ export function bake(
   parent.clear();
   for (const [mat, items] of batches) {
     const mesh = joinRigid(items);
+    merged?.(mesh, items);
     if (layout === "compact") compact(mesh, mat);
     if (layout === "painted") {
       mesh.deleteAttribute("uv");

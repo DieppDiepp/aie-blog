@@ -223,6 +223,10 @@ module.exports = async function checkTour(t, browser, base) {
     );
     if (!mobile) {
       await press("f");
+      await p.waitForSelector(
+        '.st-world[data-inside="desk"][data-entered="true"]',
+      );
+      await press("f");
       await p.waitForURL("**/#desk");
     }
     await p.close();

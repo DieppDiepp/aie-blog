@@ -63,7 +63,16 @@ function galleries(land: T.Group, m: Finish) {
     -depth / 2,
     0,
   );
-  drum(land, m.ink, 0, -depth, 0, throat + 0.02, 0.1, 64);
+  // Leave the annulus between the last service landing and the rotor
+  // open. The descent follows the light shaft through this opening.
+  part(
+    land,
+    new T.RingGeometry(2.67, throat + 0.02, 64),
+    m.ink,
+    0,
+    -depth,
+    0,
+  ).rotation.x = -Math.PI / 2;
   for (let i = 0; i < 4; i++) {
     const y = (-i * depth) / 4;
     // One continuous bent flange per floor. Open centre all the way down.
@@ -181,15 +190,15 @@ function winding(land: T.Group, clock: ReturnType<typeof miniatureSun>) {
 }
 
 function generator(land: T.Group, m: Finish) {
-  drum(land, m.ink, 0, -5.52, 0, 2.42, 1.08);
-  ring(land, m.amber, 2.42, -5.14, 0.062);
-  drum(land, m.copper, 0, -4.9, 0, 1.64, 0.19);
-  ring(land, m.brass, 1.42, -4.79, 0.069);
-  ring(land, m.amber, 1.21, -4.795, 0.03);
+  drum(land, m.ink, 0, -5.52, 0, 1.35, 1.36);
+  ring(land, m.amber, 1.35, -5.14, 0.062);
+  drum(land, m.copper, 0, -4.9, 0, 1.4, 0.19);
+  ring(land, m.brass, 1.37, -4.79, 0.069);
+  ring(land, m.amber, 1.08, -4.795, 0.03);
   radial(land, 12, (a, i) => {
-    box(a, i % 3 ? m.ivory : m.orange, 0, -4.82, 1.92, 0.56, 0.38, 0.67);
-    box(a, m.ink, 0, -4.63, 1.92, 0.38, 0.07, 0.37);
-    box(a, m.amber, 0, -4.59, 1.92, 0.28, 0.03, 0.11);
+    box(a, i % 3 ? m.ivory : m.orange, 0, -4.82, 1.38, 0.44, 0.38, 0.41);
+    box(a, m.ink, 0, -4.63, 1.38, 0.32, 0.07, 0.27);
+    box(a, m.amber, 0, -4.59, 1.38, 0.24, 0.03, 0.11);
     box(a, m.copper, 0, -2.31, 0.586, 0.041, 5, 0.048);
     box(a, m.brass, 0, -2.31, 0.84, 0.059, 5, 0.067);
     for (const y of [-4.28, -3.09, -1.9, -0.71]) {

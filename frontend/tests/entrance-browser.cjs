@@ -5,7 +5,23 @@ const assert = require("node:assert/strict");
 const base =
   "http://127.0.0.1:" + Number(process.env.STATION_PORT || 3418) + "/";
 
-test("pavilion camera journeys in Chrome", { timeout: 235000 }, async (t) => {
+// The walk and the indoor floor share the URL and renderer. A room prompt
+// inside the door can have the same accessible name as the exterior prompt.
+async function inside(page, id) {
+  await page.waitForSelector(
+    '.st-world[data-inside="' + id + '"][data-entered="true"]',
+  );
+  assert.ok(page.url().endsWith("#walk"));
+  await page.locator(".room-actions button").first().waitFor();
+}
+async function leaveRoom(page, id, phone) {
+  await inside(page, id);
+  if (phone) await page.locator(".room-back").tap();
+  else await page.keyboard.press("Escape");
+  await page.waitForSelector(".st-world:not([data-inside])");
+}
+
+test("pavilion camera journeys in Chrome", { timeout: 285000 }, async (t) => {
   const b = await launchStationBrowser();
   t.after(() => b.close());
   await t.test(
@@ -74,13 +90,40 @@ test("pavilion camera journeys in Chrome", { timeout: 235000 }, async (t) => {
           const before = await data();
           if (!phone && id === "desk") {
             await use();
-            await p.waitForSelector(".st-world[data-entering]");
+            await p.waitForSelector(
+              '.st-world[data-inside="desk"][data-entered="false"]',
+            );
             await p.keyboard.press("Escape");
-            await p.waitForTimeout(250);
+            await p.waitForSelector(".st-world:not([data-inside])");
+            await talk.waitFor();
             assert.equal(await data(), before);
             assert.ok(p.url().endsWith("#walk"));
           }
           await use();
+          await inside(p, id);
+          assert.ok(
+            await p.evaluate(
+              () =>
+                window.walkSurface ===
+                document.querySelector(".st-world canvas"),
+            ),
+          );
+          assert.equal(await p.locator(".st-exhibit,.st-passage").count(), 0);
+          await snap(id + "-inside");
+          const deploy = () =>
+            phone
+              ? p.locator(".room-actions button").first().tap()
+              : p.keyboard.press("f");
+          if (!phone && id === "desk") {
+            await deploy();
+            await p.waitForSelector('.st-world[data-entering="desk"]');
+            await p.keyboard.press("Escape");
+            await p.waitForSelector(".st-world[data-entering]", {
+              state: "detached",
+            });
+            await inside(p, id);
+          }
+          await deploy();
           await p.waitForSelector('.st-world[data-entering="' + id + '"]');
           if (!phone) {
             await p.keyboard.press("f");
@@ -136,6 +179,7 @@ test("pavilion camera journeys in Chrome", { timeout: 235000 }, async (t) => {
           else await p.keyboard.press("Escape");
           await p.waitForSelector(".st-exhibit[data-opening=return]");
           await p.waitForURL("**/#walk");
+          await leaveRoom(p, id, phone);
           await talk.waitFor();
           assert.equal(await data(), before);
         }
@@ -168,6 +212,8 @@ test("pavilion camera journeys in Chrome", { timeout: 235000 }, async (t) => {
       const target = p.locator('.st-interact[aria-label="Phòng tác giả"]');
       await target.waitFor();
       await p.keyboard.press("f");
+      await inside(p, "desk");
+      await p.keyboard.press("f");
       await p.waitForSelector('[data-instrument="desk"] canvas');
       const pose = await p.evaluate(() => sessionStorage.getItem("aie.pose"));
       for (const [x, url] of [
@@ -189,6 +235,7 @@ test("pavilion camera journeys in Chrome", { timeout: 235000 }, async (t) => {
       }
       await p.keyboard.press("Escape");
       await p.waitForURL("**/#walk");
+      await leaveRoom(p, "desk", false);
       await target.waitFor();
       assert.equal(
         await p.evaluate(() => sessionStorage.getItem("aie.pose")),
@@ -563,6 +610,8 @@ test("pavilion camera journeys in Chrome", { timeout: 235000 }, async (t) => {
         () => (window.skyHost = document.querySelector(".st-world canvas")),
       );
       await talk.locator("button").first().tap();
+      await inside(p, "sky");
+      await p.locator(".room-actions button").first().tap();
       await p.waitForURL("**/#sky");
       await p.locator(".st-main").tap();
       await p.waitForSelector(".st-exhibit[data-opening=main]");
@@ -603,6 +652,12 @@ test("pavilion camera journeys in Chrome", { timeout: 235000 }, async (t) => {
         .locator(".st-bottom .st-back")
         .filter({ hasText: "Tiếp tục đi bộ" })
         .tap();
+      // Returning from an actual blog URL may have reloaded the whole
+      // station. Only a preserved room needs the final walk back outside.
+      await p.waitForURL("**/#walk");
+      await p.waitForSelector(".st-world .st-interact");
+      if (await p.locator(".st-world[data-inside]").count())
+        await leaveRoom(p, "sky", true);
       await talk.waitFor();
       assert.equal(
         await p
@@ -646,6 +701,15 @@ test("pavilion camera journeys in Chrome", { timeout: 235000 }, async (t) => {
         });
         await p.keyboard.press("f");
         if (reducedMotion === "no-preference") {
+          await p.waitForSelector(
+            '.st-world[data-inside="sky"][data-entered="false"]',
+          );
+          await p.keyboard.press("Space");
+        }
+        await inside(p, "sky");
+        assert.equal(await p.evaluate(() => window.animations), 0);
+        await p.keyboard.press("f");
+        if (reducedMotion === "no-preference") {
           await p.waitForFunction(
             () =>
               document.querySelector(".st-world")?.dataset.entering === "sky",
@@ -660,6 +724,7 @@ test("pavilion camera journeys in Chrome", { timeout: 235000 }, async (t) => {
         assert.equal(await p.locator(".st-passage").count(), 0);
         await p.keyboard.press("Escape");
         await p.waitForURL("**/#walk");
+        await leaveRoom(p, "sky", false);
         await p.locator('.st-interact[aria-label="Đài quan sát"]').waitFor();
         await p.keyboard.press("m");
         await p.waitForSelector(".st-atlas[open]");

@@ -46,6 +46,25 @@ async function lock(page, enabled) {
     enabled,
   );
 }
+// Keep the original DOM reference. A second WebGL scene may render under
+// the plaza, but descending and extracting must never remount its canvas.
+async function followShaft(p) {
+  const canvas = await p.locator(".st-world > canvas").elementHandle();
+  const walk = p.url();
+  assert.equal(new URL(walk).hash, "#walk");
+  return async (depth) => {
+    await p.locator('.st-world[data-depth="' + depth + '"]').waitFor();
+    assert.equal(p.url(), walk);
+    assert.ok(
+      await canvas.evaluate(
+        (node) =>
+          node.isConnected &&
+          node === document.querySelector(".st-world > canvas"),
+      ),
+      "canvas replaced at " + depth,
+    );
+  };
+}
 async function screenshot(page, name) {
   if (process.env.STATION_SCREENSHOTS)
     await page.screenshot({ path: name + ".png" });
@@ -321,7 +340,14 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
       await p.waitForSelector('.st-interact[aria-label="Phòng tác giả"]');
       await p.keyboard.press("e");
       assert.ok(p.url().endsWith("#walk"));
-      // Stop a doorway shot without letting a repeated F or M take over.
+      const inside = p.locator(
+        '.st-world[data-inside="desk"][data-entered="true"]',
+      );
+      await p.keyboard.press("f");
+      await inside.waitFor();
+      assert.ok(p.url().endsWith("#walk"));
+      await inside.locator(".room-actions button").first().waitFor();
+      // Stop a desk shot without letting a repeated F or M take over.
       await p.keyboard.press("f");
       await p.waitForFunction(
         () => !!document.querySelector('.st-world[data-entering="desk"]'),
@@ -334,6 +360,7 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
       );
       assert.ok(p.url().endsWith("#walk"));
       assert.equal(await p.locator(".st-atlas,.st-passage").count(), 0);
+      await inside.waitFor();
       // The room controls and pointer release must not wait for decoration
       // chunks. Hold all new chunks until the player has gone back to walking.
       let release;
@@ -357,6 +384,9 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
       } finally {
         release();
       }
+      await inside.waitFor();
+      await p.keyboard.press("Escape");
+      await p.locator(".st-world[data-inside]").waitFor({ state: "detached" });
       await p.waitForSelector('.st-interact[aria-label="Phòng tác giả"]');
       assert.deepEqual(errors, []);
     },
@@ -469,9 +499,20 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
       assert.equal(await p.evaluate(() => window.peaks.length), 0);
       await p.keyboard.press("n");
       await p.waitForSelector('[aria-label="Tắt âm thanh"]');
+      const depth = await followShaft(p);
       await p.keyboard.press("f");
-      await p.waitForURL("**/#machine");
+      await depth("flight");
+      await lock(p, false);
+      await depth("slots");
+      const list = p.locator('.st-overlay .st-drawer[data-machine="true"]');
+      await list.waitFor();
+      const article = list.locator(".st-articles a").nth(1);
+      const href = await article.getAttribute("href");
+      await article.click();
+      await list.waitFor({ state: "detached" });
+      await depth("book");
       await p.waitForSelector(".st-dock a");
+      assert.equal(await p.locator(".st-dock a").getAttribute("href"), href);
       await lock(p, false);
       await p.keyboard.press("r");
       await p.evaluate(() => (window.peaks.length = 0));
@@ -480,7 +521,7 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
     },
   );
   await t.test(
-    "WASD, Esc stays in walk, Alt + click enters room without recapturing cursor",
+    "WASD, Esc stays in walk, Alt + click descends without recapturing cursor",
     async (t) => {
       const { page: p, errors } = await open(browser);
       t.after(() => p.close());
@@ -495,9 +536,10 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
       await lock(p, true);
       await p.keyboard.down("Alt");
       await lock(p, false);
+      const depth = await followShaft(p);
       await p.locator(".st-interact button").first().click();
-      await p.waitForURL("**/#core");
       await p.keyboard.up("Alt");
+      await depth("slots");
       assert.equal(
         await p.evaluate(() => !!document.pointerLockElement),
         false,
@@ -506,7 +548,7 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
     },
   );
   await t.test(
-    "embedded fallback, focus loss cancels Alt restore, saved mute, F opens primary",
+    "embedded fallback, saved mute and same-canvas descent, extraction and ascent at #walk",
     async (t) => {
       const { page: p, errors } = await open(browser, {}, true);
       t.after(() => p.close());
@@ -525,8 +567,27 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
       await p.evaluate(() => window.dispatchEvent(new Event("blur")));
       await p.keyboard.up("Alt");
       await lock(p, false);
+      const depth = await followShaft(p);
       await p.keyboard.press("f");
-      await p.waitForURL("**/#core");
+      await depth("flight");
+      await depth("slots");
+      const title = p.locator(".vault-slots h2");
+      const first = await title.innerText();
+      await p.keyboard.press("ArrowRight");
+      await p.waitForFunction(
+        (old) => document.querySelector(".vault-slots h2")?.innerText !== old,
+        first,
+      );
+      const selected = await title.innerText();
+      await p.keyboard.press("f");
+      await depth("book");
+      assert.equal(await p.locator(".st-extraction h2").innerText(), selected);
+      await p.locator(".st-dock a").waitFor();
+      await p.locator(".st-transport").filter({ hasText: "Xem lại" }).waitFor();
+      await depth("book");
+      await p.keyboard.press("Escape");
+      await depth("deck");
+      await p.waitForSelector('.st-interact[aria-label="Lõi tri thức"]');
       assert.deepEqual(errors, []);
     },
   );
@@ -595,8 +656,12 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
         }
         await screenshot(p, "touch-" + width);
       }
+      const depth = await followShaft(p);
       await p.locator(".st-interact button").first().tap();
-      await p.waitForURL("**/#core");
+      await depth("slots");
+      await p.locator(".vault-slots button.st-main").tap();
+      await depth("book");
+      await p.locator(".st-dock a").waitFor();
       assert.deepEqual(errors, []);
     },
   );

@@ -125,6 +125,7 @@ function pivot(p: Position, velocity: Position, x: number, z: number) {
 }
 
 export class Walker {
+  indoorBounds?: (p: Position) => void;
   pose: Pose;
   velocity = { x: 0, z: 0 };
   keys = new DriveKeys();
@@ -316,7 +317,7 @@ export class Walker {
     const p = this.pose;
     let x = this.axisX,
       z = this.axisZ;
-    let pace = this.sprinting ? SPRINT : RUN;
+    let pace = this.indoorBounds ? 2.15 : this.sprinting ? SPRINT : RUN;
     if (x || z) this.path.length = 0;
     // Coast through intermediate points instead of braking at every
     // segment. The velocity response rounds off each bend.
@@ -373,8 +374,10 @@ export class Walker {
     }
     const bx = p.x,
       bz = p.z;
-    if (bursting) sweepDash(p, oldX, oldZ, this.dashX, this.dashZ);
-    const wall = resolve(p);
+    if (bursting && !this.indoorBounds)
+      sweepDash(p, oldX, oldZ, this.dashX, this.dashZ);
+    const wall = this.indoorBounds ? undefined : resolve(p);
+    this.indoorBounds?.(p);
     // Project out only the velocity blocked by a wall. Retain tangential
     // motion so reversing or peeling off works on the very next step.
     const rx = p.x - bx,

@@ -25,6 +25,7 @@ import { mechanism } from "./mechanism";
 import { type Entry } from "./zones";
 
 import { Extraction, poseAt, type Step } from "./extraction";
+import { rackPicker, browseFrame } from "./rack-picker";
 import { armSolver, shoulderPosition } from "./arm";
 export function archive(
   scene: T.Scene,
@@ -32,6 +33,7 @@ export function archive(
   sound: StationSound,
   entryAt: (index: number) => Entry,
   wake: () => void,
+  count: () => number = () => 1,
 ) {
   const steel = metal(0x393636, 0.82),
     ivory = metal(0xffefd6),
@@ -204,8 +206,32 @@ export function archive(
   let engraved = -1;
   let audible: Step | null = null;
   let lastTooth = 0;
+  let picker: ReturnType<typeof rackPicker> | undefined;
+  function beginBrowse(index = 0) {
+    sound.silence();
+    if (picker && !picker.browsing && cycle.time > 0) {
+      // Scrub backwards through the same arm, locks and camera. Keep the
+      // inscription on the moving book until the aperture has shut.
+      const start = cycle.time;
+      cycle.select(cycle.index, true);
+      cycle.seek(start);
+      picker.rewind(index);
+      view.lens.zoom = 1;
+    } else {
+      picker ??= rackPicker(scene, entryAt, count);
+      picker.begin(index);
+      view.reset();
+      cycle.select(index, true);
+      cycle.seek(0);
+    }
+    audible = null;
+    lastTooth = 0;
+    readyIndex = -1;
+    wake();
+  }
   function select(index: number, instant: boolean) {
     sound.silence();
+    picker?.select(index, instant);
     cycle.select(index, instant);
     audible = null;
   }
@@ -225,7 +251,17 @@ export function archive(
     reduce: boolean,
     shot?: ArchiveShot,
   ) {
-    if (!shot) cycle.tick(now);
+    if (!shot) {
+      if (picker?.rewinding) {
+        if (!reduce && audible === null) sound.play("retract");
+        audible = "return";
+        cycle.seek(picker.rewindTime(cycle.time, elapsed, reduce));
+        if (!picker.rewinding) view.reset();
+      } else {
+        cycle.tick(now);
+        if (cycle.returning) picker?.clear();
+      }
+    }
     const ms = shot?.time ?? cycle.time;
     const pose = poseAt(ms);
     const stage = !shot && cycle.returning ? "return" : pose.stage;
@@ -233,7 +269,7 @@ export function archive(
       write(entryAt(cycle.index), cycle.index);
       engraved = cycle.index;
     }
-    if (!shot && stage !== audible) {
+    if (!shot && !picker?.browsing && stage !== audible) {
       if (cycle.playing || (stage === "ready" && audible === null))
         sound.play(stage === "return" ? "retract" : stage);
       audible = stage;
@@ -252,7 +288,9 @@ export function archive(
     }
     power(ms);
     aperture.uniforms.power.value = 0.44 + 0.47 * pose.shutter;
-    rack.rotation.y = pose.rack;
+    picker?.draw(ms, elapsed, reduce, !!shot);
+    rack.rotation.y =
+      picker?.browsing || picker?.carrying ? picker.rotation(ms) : pose.rack;
     shutters.forEach((leaf, i) => {
       leaf.position.x = (i ? 1 : -1) * (0.176 + 0.39 * pose.shutter);
       leaf.position.z = 4.365 - 0.24 * pose.shutter;
@@ -268,8 +306,11 @@ export function archive(
       pose.display,
       elapsed,
       !!shot || reduce,
-      pose.dolly,
+      // After descending, start at the rotary index rather than the
+      // far establishing lens used by a direct machine link.
+      picker ? 1 : pose.dolly,
     );
+    picker?.frame(camera, (shot ?? view).lens.value, ms);
     camera.updateMatrixWorld();
     frustum.setFromProjectionMatrix(
       projection.multiplyMatrices(
@@ -308,5 +349,41 @@ export function archive(
     }
     return stage;
   }
-  return { render, select, cycle, view, hit };
+  return {
+    render,
+    select,
+    cycle,
+    view,
+    hit,
+    beginBrowse,
+    browseFrame,
+    get browsing() {
+      return !!picker?.browsing;
+    },
+    get moving() {
+      return (
+        cycle.playing ||
+        !!picker?.rewinding ||
+        !!(picker?.browsing && picker.dial.moving)
+      );
+    },
+    get focused() {
+      return picker?.browsing ? picker.focused() : cycle.index;
+    },
+    pick(ray: T.Raycaster) {
+      return picker?.pick(ray);
+    },
+    turn(dx: number) {
+      if (picker?.browsing && !picker.rewinding) {
+        picker.dial.turn(dx);
+        wake();
+      }
+    },
+    stepSlot(delta: number) {
+      if (picker?.browsing) {
+        picker.dial.stepSlot(delta);
+        wake();
+      }
+    },
+  };
 }

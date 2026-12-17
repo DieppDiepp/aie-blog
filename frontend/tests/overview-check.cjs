@@ -133,9 +133,15 @@ module.exports = async function overview(t, browser, base) {
   await p.locator(".st-guidance").filter({ hasText: "Đài quan sát" }).waitFor();
   await p.waitForSelector('.st-interact[aria-label="Đài quan sát"]');
   await p.keyboard.press("f");
+  const interior = '.st-world[data-inside="sky"][data-entered="true"]';
+  await p.waitForSelector(interior);
+  await p.keyboard.press("f");
   await p.waitForURL("**/#sky");
   await p.keyboard.press("Escape");
   await p.waitForURL("**/#walk");
+  await p.waitForSelector(interior);
+  await p.keyboard.press("Escape");
+  await p.waitForSelector(".st-world:not([data-inside])");
   await p.waitForSelector('.st-interact[aria-label="Đài quan sát"]');
   assert.deepEqual(errors, []);
   await p.close();

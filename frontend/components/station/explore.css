@@ -1,0 +1,87 @@
+.st-world:not([data-depth="deck"])
+  :is(
+    .st-radar,
+    .st-stick,
+    .st-marker,
+    .st-interact,
+    .st-walking,
+    .wc-tour,
+    .st-people,
+    .st-guidance,
+    .wc-lens
+  ),
+.station:has([data-depth="flight"]) .st-top {
+  display: none !important;
+}
+.station .vault-slots .st-dock {
+  grid-template-columns: auto auto minmax(132px, 1fr);
+}
+.vault-slots kbd {
+  border: 1px solid currentColor;
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+.vault-cancel,
+.room-back {
+  position: absolute;
+  z-index: 6;
+  left: 4%;
+  bottom: 5%;
+  border-radius: 20px;
+  border: 0;
+  background: #122132ca;
+  color: #fff;
+  padding: 10px 17px;
+  cursor: pointer;
+}
+.st-extraction .st-back + .st-back {
+  margin-left: 16px;
+}
+.st-world[data-inside]
+  :is(
+    .st-radar,
+    .st-marker,
+    .st-people,
+    .st-walking,
+    .st-guidance,
+    .wc-tour,
+    .wc-lens
+  ),
+.station:has(.st-world[data-inside])
+  .st-tools
+  :is(.st-tune-key, .st-camera, .ph-key) {
+  display: none !important;
+}
+.st-world[data-entered="false"] .room-actions {
+  display: none;
+}
+.st-world[data-inside] .room-actions {
+  top: auto;
+  bottom: 8%;
+  transform: none;
+}
+.room-actions .st-choice {
+  width: 16px;
+  height: 16px;
+}
+.room-back,
+.vault-cancel {
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+.st-world[data-inside] .room-back {
+  left: 4%;
+  bottom: auto;
+  top: max(85px, 12%);
+}
+.st-world:not([data-look="free"]) .room-back {
+  pointer-events: none;
+}
+@media (max-width: 640px) {
+  .st-world[data-inside] .room-actions {
+    inset: auto 3vw max(5%, env(safe-area-inset-bottom)) auto;
+    max-width: 195px;
+    min-width: 170px;
+  }
+}

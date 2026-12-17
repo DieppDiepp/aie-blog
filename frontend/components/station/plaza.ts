@@ -8,6 +8,9 @@ import { relic } from "./relic";
 import { elder } from "./elder";
 import { elderRadius } from "./deck-bounds";
 import { promenadeEdge, observatoryTrim } from "./balcony";
+import { roomShells } from "./room-shell";
+import { roomInterior } from "./room-interior";
+import { indoorWalk } from "./room-walk";
 import { archiveWell } from "./archive-well";
 import { canopies } from "./canopies";
 import { windows } from "./windows";
@@ -126,6 +129,7 @@ export function plaza(
   const petals = fallenPetals(scene);
   const pane = glazing(sky.uniforms);
   const motor = archiveWell(scene, land, palette, pane);
+  const shells = roomShells();
   const { gallery, lookout } = windows();
   const furniture = { ink, copper, brass, grey, lampGlass, cyan };
   const eaves = terraces();
@@ -142,9 +146,36 @@ export function plaza(
     drum(p, ivory, 0, 0.31, 0, 3.54, 0.19);
     ring(p, copper, 3.56, 0.21, 0.052);
     if (id === "sky") {
+      const entryGap = Math.PI / 8;
+      const window = group(p);
+      part(
+        window,
+        new T.SphereGeometry(
+          3.45,
+          4,
+          14,
+          Math.PI / 2 - entryGap,
+          entryGap * 2,
+          0,
+          Math.PI / 2,
+        ),
+        pane,
+        0,
+        0.42,
+        0,
+      );
+      shells.mark(window, id);
       part(
         p,
-        new T.SphereGeometry(3.45, 32, 14, 0, Math.PI * 2, 0, Math.PI / 2),
+        new T.SphereGeometry(
+          3.45,
+          28,
+          14,
+          Math.PI / 2 + entryGap,
+          Math.PI * 2 - entryGap * 2,
+          0,
+          Math.PI / 2,
+        ),
         pane,
         0,
         0.42,
@@ -154,7 +185,7 @@ export function plaza(
       // half turn would duplicate the same triangles in reverse order.
       radial(p, 4, (g, i) => {
         g.rotation.y = (i * Math.PI) / 4;
-        part(
+        const rib = part(
           g,
           new T.TorusGeometry(3.514, 0.044, 6, 32, Math.PI),
           brass,
@@ -162,13 +193,34 @@ export function plaza(
           0.42,
           0,
         );
+        if (i === 2) shells.mark(rib, id);
       });
-      for (const y of [0.54, 1.38, 2.62, 3.25])
-        ring(p, ink, Math.sqrt(3.51 ** 2 - (y - 0.42) ** 2), y, 0.032);
-      drum(p, ink, 0, 0.84, 0, 1.45, 0.92);
-      drum(p, grey, 0, 1.8, 0, 0.62, 1.6);
-      ring(p, orange, 0.62, 1.67, 0.083);
-      const scope = group(p, 0, 2.73, 0);
+      for (const y of [0.54, 1.38, 2.62, 3.25]) {
+        const r = Math.sqrt(3.51 ** 2 - (y - 0.42) ** 2);
+        if (y > 3) {
+          ring(p, ink, r, y, 0.032);
+          continue;
+        }
+        for (const front of [true, false]) {
+          const arc = new T.TorusGeometry(
+            r,
+            0.032,
+            5,
+            front ? 6 : 42,
+            front ? entryGap * 2 : Math.PI * 2 - entryGap * 2,
+          );
+          arc
+            .rotateZ(Math.PI / 2 + (front ? -entryGap : entryGap))
+            .rotateX(Math.PI / 2);
+          const band = part(p, arc, ink, 0, y, 0);
+          if (front) shells.mark(band, id);
+        }
+      }
+      const telescopeBase = group(p);
+      drum(telescopeBase, ink, 0, 0.84, 0, 1.45, 0.92);
+      drum(telescopeBase, grey, 0, 1.8, 0, 0.62, 1.6);
+      ring(telescopeBase, orange, 0.62, 1.67, 0.083);
+      const scope = group(telescopeBase, 0, 2.73, 0);
       scope.rotation.y = 0.49;
       scope.rotation.x = 0.89;
       drum(scope, ivory, 0, 0, 0, 0.54, 6.3);
@@ -181,10 +233,13 @@ export function plaza(
       const lensGlass = objective(sky.uniforms);
       lensGlass.position.y = 3.244;
       scope.add(lensGlass);
-      observatoryTrim(p, scope, palette);
+      observatoryTrim(telescopeBase, scope, palette);
+      shells.mark(telescopeBase, id);
       continue;
     }
-    gallery(p, id, furniture);
+    const flats = group(p);
+    gallery(flats, id, furniture);
+    shells.mark(flats, id);
     // Leave the entry sector open. Continuous glazing and rails would
     // cut through the doors in their retracted position.
     const opening = Math.PI / 8;
@@ -282,7 +337,7 @@ export function plaza(
   drum(roots, ivory, 0, 0.159, 0, 2.09, 0.056, 40);
   undergrowth(roots);
   elder(group(land, 0, 0, 23.4 - elderRadius), crown, palette, bark);
-  bake(land, "compact");
+  bake(land, "compact", shells.merged);
   shadeStructure(land, [lampGlass, glass], (mat, source) => {
     if (source === ivory) patina(mat, stone, false);
     if (
@@ -293,7 +348,7 @@ export function plaza(
     )
       patina(mat, stone, true);
   });
-  const cull = plazaBatches(land);
+  const cull = plazaBatches(land, shells.sorted);
   scene.onBeforeRender = (_renderer, _scene, view) => cull(view);
 
   const sunlight = plazaSun(renderer, land, floor, sun.position, coarse);
@@ -388,9 +443,49 @@ export function plaza(
     guideCamera.release();
     walker.walkTo({ x, z });
   }
+  let indoors: ReturnType<typeof indoorWalk> | undefined;
+  function visitRoom(id: Pavilion) {
+    const site = zones.find((z) => z.id === id)!;
+    const interior = roomInterior(id);
+    const close = shells.open(id);
+    const path = (indoors = indoorWalk(site, walker, camera));
+    interior.position.set(site.x, 0.42, site.z);
+    interior.rotation.y = entranceYaw(site);
+    scene.add(interior);
+    const lamp = new T.PointLight(0xffdea6, 3.6, 5.5, 1.65);
+    lamp.position.set(0, 2.44, 0.1);
+    interior.add(lamp);
+    directions.visible = false;
+    return {
+      path,
+      render(now: number, dt: number, reduce: boolean) {
+        const view = path.tick(dt, reduce);
+        gates.update(id, dt, reduce);
+        subject.visible = path.visible;
+        subject.position.y = path.floor;
+        update(walker, now, dt, reduce);
+        people.show(view, undefined, !path.visible);
+        daylight.advance(dt, reduce);
+        return view;
+      },
+      dispose() {
+        path.dispose();
+        close();
+        interior.removeFromParent();
+        disposeScene(interior);
+        subject.position.y = 0;
+        indoors = undefined;
+        compose(null);
+      },
+    };
+  }
   function rotate(dx: number, dy: number) {
     guideCamera.release();
     const factor = (0.0035 * prefs.sensitivity) / 100;
+    if (indoors) {
+      indoors.rotate(dx * factor, dy * factor * (prefs.inverted ? -1 : 1));
+      return;
+    }
     desiredYaw -= dx * factor;
     desiredPitch = T.MathUtils.clamp(
       desiredPitch + dy * factor * (prefs.inverted ? -1 : 1),
@@ -565,12 +660,56 @@ export function plaza(
   }
   function enter(id: Pavilion, entry?: Leaf, topicCount?: number) {
     const site = zones.find((zone) => zone.id === id)!;
-    const lens = entryLens(camera, site);
+    const outsideLens = entryLens(camera, site);
+    const seat = indoors?.site.id === id ? indoors.view.clone() : undefined;
+    const lens = (t: number) => outsideLens(seat ? 1 : t);
     const device = instrument(id, entry, topicCount);
     const focusOn = readingLens(site);
     const { base, axis } = socket(site);
     device.root.position.copy(base);
     device.root.quaternion.copy(axis);
+    // The same mechanism can dock at the interior worktop. Transform its
+    // camera and model together, keeping the journal and sky overlays aligned.
+    const dock = new T.Vector3(0, 1.84, -0.88);
+    const orientation = new T.Quaternion().setFromAxisAngle(
+      new T.Vector3(0, 1, 0),
+      entranceYaw(site),
+    );
+    dock.applyQuaternion(orientation).add(new T.Vector3(site.x, 0, site.z));
+    const turn = orientation.clone().multiply(axis.clone().invert());
+    const scale = 0.48;
+    if (seat) {
+      device.root.position.copy(dock);
+      device.root.quaternion.copy(orientation);
+      device.root.scale.setScalar(scale);
+    }
+    function alignLens(view: T.PerspectiveCamera, progress: number) {
+      if (!seat) return view;
+      const t = T.MathUtils.smoothstep(progress, 0, 1);
+      view.position
+        .sub(base)
+        .applyQuaternion(turn)
+        .multiplyScalar(scale)
+        .add(dock)
+        .lerp(seat.position, 1 - t);
+      view.quaternion.premultiply(turn).slerp(seat.quaternion, 1 - t);
+      if (progress < 1) {
+        view.fov = T.MathUtils.lerp(seat.fov, view.fov, t);
+        if (view.view?.enabled) view.view.offsetY *= t;
+        view.updateProjectionMatrix();
+      } else if (id === "sky") {
+        // The orthographic handoff has an absolute width. Scale the
+        // homogeneous translation to keep celestial targets on the dial.
+        const m = view.projectionMatrix.elements;
+        m[12] *= scale;
+        m[13] *= scale;
+        m[14] *= scale;
+        m[15] *= scale;
+        view.projectionMatrixInverse.copy(view.projectionMatrix).invert();
+      }
+      view.updateMatrixWorld();
+      return view;
+    }
     scene.add(device.root);
     const layer =
       id === "lab" || id === "sky" || id === "desk"
@@ -596,7 +735,7 @@ export function plaza(
         device.update(1, seconds);
         device.model.updateWorldMatrix(true, true);
         const ray = new T.Raycaster();
-        ray.setFromCamera(new T.Vector2(x, y), lens(1));
+        ray.setFromCamera(new T.Vector2(x, y), alignLens(lens(1), 1));
         const hit = ray.intersectObject(device.model, true)[0];
         if (!hit) return;
         const topic = hit.object.parent?.userData.topic;
@@ -619,6 +758,7 @@ export function plaza(
           article ||
           (id === "desk" && typeof sample === "object" && "read" in sample);
         subject.visible =
+          !seat &&
           progress < 0.37 &&
           view.position.distanceToSquared(update.body.position) > 5.9;
         gates.update(id, dt, still || progress >= 0.41);
@@ -641,10 +781,11 @@ export function plaza(
             : 1,
         );
         focusOn(view, focus, frame, article);
+        alignLens(view, progress);
         people.show(
           view,
           undefined,
-          progress > 0.37,
+          !!seat || progress > 0.37,
           subject.visible ? update.body.position : undefined,
         );
         return view;
@@ -696,6 +837,7 @@ export function plaza(
     compose,
     ride,
     enter,
+    visitRoom,
     portrait,
     inspectLeaf,
     frame,

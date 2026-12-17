@@ -141,7 +141,10 @@ export function suspension(scene: T.Scene) {
     [3.56, 7.01],
     [3.56, 7.79],
     [2.6, 7.8],
-    [2.6, 13],
+    // Narrow the neck at the joint with the generator in the plaza.
+    [2.6, 11],
+    [1.35, 12.65],
+    [1.35, 13],
   ]);
   turn(body, bronze, [
     [0.45, 3.59],

@@ -5,7 +5,7 @@ import type { Destination } from "./atlas";
 
 export type Target = Room | Host | "grove";
 export const actions = {
-  core: ["Chọn bài viết", "Mở kho 3D", "#machine"],
+  core: ["Xuống kho 3D", "Danh sách bài viết", "#core"],
   desk: ["Vào phòng tác giả", "Viết bài", "/studio"],
   lab: ["Vào phòng thí nghiệm", "Xem dự án", "/projects"],
   sky: ["Vào đài quan sát", "Bản đồ tri thức", "/graph"],
@@ -27,7 +27,7 @@ const focus = "M3 6h5l2-3h4l2 3h5v14H3z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0";
 const leaf = "M3 22 17 7 M6 18Q1 5 21 2q1 18-15 16M10 14v-4m2 2h5";
 const nodes = "M6 6h12M4 4h4v4H4zm12 0h4v4h-4zM10 16h4v4h-4zM6 8l5 8m7-8-5 8";
 const icons = {
-  core: [books, box],
+  core: [box, books],
   grove: [leaf, focus],
   desk: ["M3 21h18M6 21V3h12v18M14 13h1", symbols.desk],
   lab: [symbols.lab, box],
@@ -73,36 +73,25 @@ export default function Proximity({
       aria-label={options.title}
       aria-live="polite"
     >
-      <div>
-        <strong>{options.title}</strong>
-        <small>Q / Cuộn</small>
-      </div>
       {[0, 1].map((option) => (
         <button
           key={option}
+          type="button"
           aria-pressed={choice === option}
+          aria-keyshortcuts={choice === option ? "F" : undefined}
           onClick={() => activate(target, option)}
         >
-          <kbd>{choice === option ? "F" : ""}</kbd>
+          {choice === option && <kbd aria-hidden="true">F</kbd>}
           <svg
             className="st-choice"
-            width="20"
-            height="20"
+            width="16"
+            height="16"
             viewBox="0 0 24 24"
             aria-hidden="true"
           >
             <path d={options.icons[option]} />
           </svg>
           {options.labels[option]}
-          <svg
-            width="18"
-            height="18"
-            className="st-next"
-            viewBox="0 0 20 20"
-            aria-hidden="true"
-          >
-            <path d="m7 4 6 6-6 6" />
-          </svg>
         </button>
       ))}
     </section>

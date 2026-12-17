@@ -199,6 +199,11 @@ export default function Station({
     };
   }, [sound, toggleSound, toggleMusic]);
   const [view, setView] = useState<View>("home");
+  const [below, setBelow] = useState(false);
+  const vaultMenu = useCallback((active: boolean, list = false) => {
+    setBelow(active);
+    if (list) setMenu(true);
+  }, []);
   const [menu, setMenu] = useState(false);
   const [returning, fromWalk] = useState(false);
   const [reading, setReading] = useState(false);
@@ -597,7 +602,10 @@ export default function Station({
   }, []);
   const core =
     view === "core" || (view === "machine" && (failed || !articles.length));
-  const browsing = view === "machine" && !failed && articles.length > 0;
+  const browsing =
+    (view === "machine" || (view === "walk" && below)) &&
+    !failed &&
+    articles.length > 0;
   return (
     <main
       className="station"
@@ -641,7 +649,7 @@ export default function Station({
           <Link href="/studio">Viết bài</Link>
         </nav>
         <div className="st-tools">
-          {(view === "walk" || browsing) && !failed && (
+          {(view === "walk" || browsing) && !failed && !below && (
             <CameraButton open={() => cameraKey.current()} />
           )}
           {view !== "walk" && !failed && (
@@ -659,7 +667,7 @@ export default function Station({
               <kbd>M</kbd>
             </button>
           )}
-          {view === "walk" && !failed && (
+          {view === "walk" && !failed && !below && (
             <SunDial period={period} change={cycleLight} />
           )}
           {world && !failed && (
@@ -718,7 +726,7 @@ export default function Station({
               </svg>
             </button>
           )}
-          {view === "walk" && !failed && (
+          {view === "walk" && !failed && !below && (
             <button
               type="button"
               aria-label="Tùy chỉnh điều khiển"
@@ -770,6 +778,7 @@ export default function Station({
           trip={trip}
           onSelect={setSelected}
           onVisit={visit}
+          vaultMenu={vaultMenu}
           onFailure={unavailable}
         />
       )}
@@ -1027,6 +1036,10 @@ export default function Station({
               ? {
                   selected,
                   extract: (index, query) => {
+                    if (below && view === "walk")
+                      window.dispatchEvent(
+                        new CustomEvent("station-extract", { detail: index }),
+                      );
                     rememberSearch(query);
                     setSelected(index);
                     setMenu(false);

@@ -227,6 +227,7 @@ module.exports = async function options(t, b, base) {
   await phone.locator(".st-marker").filter({ hasText: "Lõi tri thức" }).tap();
   await phone.locator(".st-interact").waitFor();
   await phone.locator(".st-interact button").first().tap();
-  await phone.waitForURL("**/#core");
+  await phone.waitForSelector('.st-world[data-depth="slots"] .vault-slots');
+  assert.ok(phone.url().endsWith("#walk"));
   assert.deepEqual(errors, []);
 };
