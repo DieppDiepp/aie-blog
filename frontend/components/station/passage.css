@@ -60,7 +60,8 @@
     --sky-head: 40px;
   }
 }
-.st-exhibit > :not(canvas, .st-spin, .st-lab-view, .st-sky-view) {
+.st-exhibit
+  > :not(canvas, .st-spin, .st-lab-view, .st-sky-view, .st-book-view) {
   display: none !important;
 }
 .st-exhibit canvas {
@@ -381,5 +382,47 @@
   to {
     opacity: 1;
     translate: 0 0;
+  }
+}
+
+/* Frame is the actual right page (548 x 742 model units). The camera
+   measures this before the profile chunk is mounted. */
+.station[data-arrival="desk"],
+.station:has(.book-window) {
+  height: 100dvh;
+  min-height: 0;
+  --book-width: min(43vw, calc(63dvh - 39px), 650px);
+  --book-x: calc(50vw + var(--book-width) * 0.551095);
+  --book-y: calc(50dvh + 26px);
+}
+.book-frame {
+  position: absolute;
+  width: var(--book-width);
+  aspect-ratio: 548/742;
+  top: var(--book-y);
+  left: var(--book-x);
+  transform: translate(-50%, -50%);
+}
+.st-book-view {
+  visibility: hidden;
+  pointer-events: none;
+}
+.station:has(.book-window) :is(.st-top, .st-bottom),
+.station:has(.book-window) .st-exhibit::before {
+  visibility: hidden;
+}
+@media (max-width: 755px), (max-aspect-ratio: 1/1) {
+  .station[data-arrival="desk"],
+  .station:has(.book-window) {
+    --book-width: min(88vw, calc(63dvh - 39px), 580px);
+    --book-x: 50vw;
+  }
+}
+@media (max-height: 535px) and (orientation: landscape) {
+  .station[data-arrival="desk"],
+  .station:has(.book-window) {
+    --book-width: min(calc(94vw - 120px), 65dvh);
+    --book-x: calc(50vw + 59px);
+    --book-y: 50dvh;
   }
 }

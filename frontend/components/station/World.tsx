@@ -48,9 +48,11 @@ import type { Pavilion } from "./entry-lens";
 import {
   measureInstrument,
   type InstrumentFrame,
+  type InstrumentSample,
   type SkyPort,
+  type BookPort,
 } from "./instrument-frame";
-import { type LabSample, type LabPort } from "./lab-scene";
+import { type LabPort } from "./lab-scene";
 import { prepareGlobes } from "./astronomy/globes";
 import type { Leaf } from "./journal";
 import { passage, contentShot, type OpenInstrument } from "./passage";
@@ -83,6 +85,7 @@ type Props = {
   present: React.RefObject<OpenInstrument | null>;
   topicCount: number;
   onPlanet: (topic: number) => void;
+  onBookReady: (port: BookPort | null) => void;
   onSkyReady: (port: SkyPort | null) => void;
   onLabReady: (port: LabPort | null) => void;
   leaf?: Leaf;
@@ -104,6 +107,7 @@ export default function World({
   present,
   topicCount,
   onPlanet,
+  onBookReady,
   onSkyReady,
   onLabReady,
   leaf: page,
@@ -428,7 +432,8 @@ export default function World({
       const w = (width = Math.max(1, el.clientWidth));
       const h = (height = Math.max(1, el.clientHeight));
       resizeBuffer();
-      if (shown === "lab" || shown === "sky") pane = measureInstrument(el);
+      if (shown === "lab" || shown === "sky" || shown === "desk")
+        pane = measureInstrument(el);
       if (walking) composeWalk(camera, prefs.framing, w, h);
       else {
         camera.aspect = w / h;
@@ -453,8 +458,18 @@ export default function World({
     let rackCue = false;
     let caseFrame = 0;
     let pane: InstrumentFrame | undefined;
-    let sample: LabSample | number | undefined;
-    let folding: { start: number; last: LabSample | number } | undefined;
+    let sample: InstrumentSample | undefined;
+    let folding: { start: number; last: InstrumentSample } | undefined;
+    const portfolio: BookPort = {
+      imprint(page, turning) {
+        exhibit?.imprint?.(page, turning);
+      },
+      draw(pose) {
+        if (shown !== "desk" || !el.isConnected) return;
+        sample = pose;
+        wake();
+      },
+    };
     const telescope: SkyPort = {
       draw(position) {
         if (shown !== "sky" || !el.isConnected) return;
@@ -571,8 +586,12 @@ export default function World({
             shown = id;
           }
         }
-        pane = id === "lab" || id === "sky" ? measureInstrument(el) : undefined;
+        pane =
+          id === "lab" || id === "sky" || id === "desk"
+            ? measureInstrument(el)
+            : undefined;
         onLabReady(id === "lab" ? bench : null);
+        onBookReady(id === "desk" ? portfolio : null);
         onSkyReady(id === "sky" ? telescope : null);
         wake();
       },
@@ -679,9 +698,10 @@ export default function World({
       if (paused) {
         city?.walker.stop();
         // Only an explicit sample, resize or reappearance wakes the instrument.
-        if (sample !== undefined && exhibit?.layer) {
+        if (sample !== undefined && exhibit) {
           const view = exhibit.render(1, 0, true, 1, false, pane, sample);
-          exhibit.layer.draw(renderer, view);
+          if (exhibit.layer) exhibit.layer.draw(renderer, view);
+          else renderer.render(scene, view);
         }
         return;
       }
@@ -1416,7 +1436,7 @@ export default function World({
     const blocked = () =>
       !!root.querySelector(
         machine || displayRoom.current
-          ? ".st-overlay,.st-atlas,.st-atlas-pending,.lab-window,.obs-window,.st-loading"
+          ? ".st-overlay,.st-atlas,.st-atlas-pending,.lab-window,.obs-window,.book-window,.st-loading"
           : ".st-overlay",
       );
     let paused = blocked();
@@ -1541,7 +1561,7 @@ export default function World({
       } else if (sample !== undefined) {
         exhibit?.layer?.clear();
         if (
-          (shown === "lab" || shown === "sky") &&
+          (shown === "lab" || shown === "sky" || shown === "desk") &&
           !matchMedia("(prefers-reduced-motion: reduce)").matches
         )
           folding = { last: sample, start: performance.now() };
@@ -1610,6 +1630,7 @@ export default function World({
       instrument.current = null;
       present.current = null;
       onLabReady(null);
+      onBookReady(null);
       onSkyReady(null);
       retract();
       cross.current = () => {};
@@ -1631,6 +1652,7 @@ export default function World({
     present,
     topicCount,
     onPlanet,
+    onBookReady,
     onSkyReady,
     onLabReady,
   ]);
@@ -1640,6 +1662,9 @@ export default function World({
       data-instrument={pavilion}
       data-look={look}
     >
+      {pavilion === "desk" && (
+        <div className="st-book-view book-frame" aria-hidden />
+      )}
       {pavilion === "sky" && (
         <div className="st-sky-view sky-frame" aria-hidden />
       )}

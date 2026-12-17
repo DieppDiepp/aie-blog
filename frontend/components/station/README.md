@@ -110,7 +110,9 @@ Dấu trang lưu slug MDX và khóa bài cộng tác tại aie.library.saved.v1 
 
 ## Phòng tác giả
 
-Tại /#desk, AuthorRoom ghép tín hiệu thiết bị và các nút vào cùng hệ tọa độ của ảnh 05. Chọn màn hình mã để mở dự án, sơ đồ để vào đồ thị và tủ máy để mở kho 3D. Tủ máy ẩn khi khung hình hẹp. Dùng Tab và F cho từng thiết bị. Nếu chưa chọn, F vẫn mở trang Nguyên. M mở bản đồ. StudioLight chỉ chạy hiệu ứng khi trình duyệt cho phép chuyển động.
+Ở /#desk, nhấn **F** hoặc chạm trang trái để mở /#desk/nguyen. Cả cuốn sổ đi theo ray, trang bài viết cong qua gáy và để lộ hồ sơ. Bấm mặt số bên trái hoặc dùng các thẻ, phím mũi tên trái/phải hay `[` và `]` để chuyển giữa giới thiệu, bài gốc và dự án của Nguyên. Màn hình hẹp ưu tiên trang có nội dung. Esc hoặc nút **Đặt sổ xuống** trả lại trang bài viết và góc nhìn cũ. Liên kết **Hồ sơ đầy đủ** vẫn mở /authors/nguyen.
+
+`book-ink.ts` in các dòng đang thấy lên texture của trang đang nhấc. Đến khi trang nằm phẳng, văn bản HTML khớp với bốn góc giấy, có thể chọn, cuộn và mở liên kết. Sổ dùng chung canvas với quảng trường. Khi giấy đứng yên, không có vòng vẽ riêng. Bật giảm chuyển động sẽ bỏ qua thao tác gập và xoay. Thiết bị thiếu WebGL vẫn mở được liên kết trực tiếp tới sổ. Trong phòng dự phòng, AuthorRoom ghép các nút vào ảnh 05 để đến dự án, đồ thị và kho.
 
 Trang /studio dùng ảnh 05 của trạm, tải bản nhỏ từ 850 px trở xuống. Trang quản lý đăng ký và đăng nhập, Desk quản lý danh sách bài và các thao tác gửi máy chủ. Manuscript chỉ xử lý văn bản và vùng chọn. Xem trước dùng cùng Markdown với /community/[id]. Dùng nút ↓ .md để tải một bản về máy, kể cả khi mất kết nối.
 

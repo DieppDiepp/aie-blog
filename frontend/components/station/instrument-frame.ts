@@ -11,7 +11,7 @@ export function measureInstrument(
   canvas: HTMLCanvasElement,
 ): InstrumentFrame | undefined {
   const target = canvas.parentElement?.querySelector(
-    ".st-lab-view,.st-sky-view",
+    ".st-lab-view,.st-sky-view,.st-book-view",
   );
   if (!target) return;
   const view = target.getBoundingClientRect(),
@@ -25,4 +25,13 @@ export function measureInstrument(
   };
 }
 
+export type BookPose = { turn: number; angle: number };
+export type InstrumentSample =
+  | import("./lab-scene").LabSample
+  | BookPose
+  | number;
+export type BookPort = {
+  imprint: (page: HTMLElement, turning?: boolean) => void;
+  draw: (pose: BookPose) => void;
+};
 export type SkyPort = { draw: (position: number) => void };

@@ -908,3 +908,79 @@ test("rotating through the topic seam does not flip the material longitude", () 
   }
   require("./.compiled/parts.js").disposeScene(device.root);
 });
+
+test("the right page matches the live profile down to each corner after resize", () => {
+  const {
+    entryLens,
+    readingLens,
+    socket,
+    deployedReach,
+    focusDepth,
+  } = require("./.compiled/entry-lens.js");
+  const { zones } = require("./.compiled/zones.js");
+  const site = zones.find((s) => s.id === "desk");
+  const { base, axis } = socket(site);
+  for (const [w, h, width, x, y] of [
+    [1280, 752, 435, 880, 402],
+    [390, 844, 343, 195, 448],
+    [568, 320, 208, 343, 160],
+  ]) {
+    const origin = new T.PerspectiveCamera(53, w / h, 0.05, 200);
+    origin.position.set(site.x, 1.7, site.z + 9);
+    const arrival = entryLens(origin, site);
+    const frame = {
+      width: width / w,
+      height: (width * 0.742) / 0.548 / h,
+      x: x / w,
+      y: y / h,
+    };
+    const view = readingLens(site)(arrival(1), 1, frame);
+    for (const a of [-1, 1])
+      for (const b of [-1, 1]) {
+        const p = new T.Vector3(
+          0.302 + a * 0.274,
+          b * 0.371,
+          deployedReach + focusDepth.desk,
+        )
+          .applyQuaternion(axis)
+          .add(base)
+          .project(view);
+        assert.ok(Math.abs(((p.x + 1) * w) / 2 - (x + (a * width) / 2)) < 0.01);
+        assert.ok(
+          Math.abs(((1 - p.y) * h) / 2 - (y - (b * frame.height * h) / 2)) <
+            0.01,
+        );
+      }
+  }
+});
+test("the portfolio turns flat on the same binding and deploys its three-position gear reversibly", () => {
+  const { foldPage } = require("./.compiled/journal.js");
+  const { makeDial } = require("./.compiled/book-dial.js");
+  const parent = new T.Group();
+  const metal = lit(0xfeba45);
+  const show = makeDial(parent, {
+    gold: metal,
+    blue: metal,
+    ivory: metal,
+    red: metal,
+  });
+  const wheel = parent.children[0];
+  const pointer = wheel.children[2];
+  const page = new T.PlaneGeometry(0.548, 0.742, 28, 1);
+  for (const end of [0, 1]) {
+    foldPage(page, end, 0);
+    const pos = page.attributes.position;
+    assert.ok(Math.abs(pos.getX(28) - (end ? -0.576 : 0.576)) < 1e-6);
+    assert.ok(Math.abs(pos.getZ(28) - pos.getZ(0)) < 1e-6);
+  }
+  for (let i = 0; i < 3; i++) {
+    const angle = (i * 2 * Math.PI) / 3;
+    show(1, angle, 0.6);
+    assert.ok(!wheel.visible);
+    show(1, angle, 1);
+    assert.ok(wheel.visible && wheel.scale.y === 1);
+    assert.ok(Math.abs(pointer.rotation.y + angle) < 1e-6);
+    show(0, angle, 0);
+    assert.ok(!wheel.visible);
+  }
+});

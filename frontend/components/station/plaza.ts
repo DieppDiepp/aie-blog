@@ -19,8 +19,7 @@ import { beacon } from "./beacon";
 import { landing, entranceYaw, type Destination } from "./atlas";
 import { instrumentLayer } from "./instrument-layer";
 import { instrument } from "./instrument";
-import type { InstrumentFrame } from "./instrument-frame";
-import type { LabSample } from "./lab-scene";
+import type { InstrumentFrame, InstrumentSample } from "./instrument-frame";
 import type { Leaf } from "./journal";
 import { entryLens, readingLens, socket, type Pavilion } from "./entry-lens";
 import { thresholds } from "./threshold";
@@ -548,6 +547,7 @@ export function plaza(
     return {
       layer,
       rotate: device.rotate,
+      imprint: device.book?.imprint,
       get turning() {
         return !!device.book?.turning;
       },
@@ -578,7 +578,7 @@ export function plaza(
         focus = 0,
         article = false,
         frame?: InstrumentFrame,
-        sample?: LabSample | number,
+        sample?: InstrumentSample,
       ) {
         const view = lens(progress);
         subject.visible =
@@ -599,7 +599,7 @@ export function plaza(
             ? Math.max(3, 2.7 / frame.width, 1.87 / frame.height)
             : undefined,
         );
-        focusOn(view, focus, frame);
+        focusOn(view, focus, article ? undefined : frame);
         people.show(view, undefined, progress > 0.37);
         return view;
       },

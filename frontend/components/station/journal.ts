@@ -1,5 +1,8 @@
 import * as T from "three";
 import { box, group, part, bake, drum } from "./parts";
+import type { BookPose } from "./instrument-frame";
+import { imprintPage } from "./book-ink";
+import { makeDial, etchDial } from "./book-dial";
 import { spines, type Entry } from "./zones";
 
 // Bind the visible card to a stable article, even when the public shelf
@@ -21,12 +24,17 @@ function paper() {
   map.anisotropy = 4;
   return map;
 }
-function print(map: T.CanvasTexture, leaf?: Leaf) {
+function print(map: T.CanvasTexture, leaf?: Leaf | null) {
   const c = (map.image as HTMLCanvasElement).getContext("2d", {
     alpha: false,
   })!;
   const accent = leaf ? rust : "#225460";
-  const wash = c.createLinearGradient(leaf ? 0 : 768, 0, leaf ? 768 : 0, 0);
+  const wash = c.createLinearGradient(
+    leaf === undefined ? 768 : 0,
+    0,
+    leaf === undefined ? 0 : 768,
+    0,
+  );
   wash.addColorStop(0, "#aa7951");
   wash.addColorStop(0.06, "#ecd0a2");
   wash.addColorStop(0.16, "#ffebc5");
@@ -48,6 +56,14 @@ function print(map: T.CanvasTexture, leaf?: Leaf) {
       c.fillRect(-8, -8, 16, 16);
       c.restore();
     }
+  if (leaf === null) {
+    // Ruled endpaper remains visible through selectable text at the dock.
+    c.fillStyle = "#87532713";
+    for (let y = 62; y < 996; y += 28)
+      for (let x = 61; x < 724; x += 28) c.fillRect(x, y, 2.7, 2.7);
+    map.needsUpdate = true;
+    return;
+  }
   c.fillStyle = accent;
   c.font = "bold 37px monospace";
   c.fillText(
@@ -63,25 +79,15 @@ function print(map: T.CanvasTexture, leaf?: Leaf) {
   c.fillRect(83, 173, 598, 3);
   c.fillStyle = ink;
   if (!leaf) {
-    c.font = "bold 142px Georgia";
-    c.fillText("Nguyên", 82, 355, 603);
-    c.font = "42px monospace";
-    c.fillText("AI ENGINEER BLOG", 89, 453);
-    c.strokeStyle = accent;
-    c.lineWidth = 4;
-    for (let i = 0; i < 6; i++) {
-      c.beginPath();
-      c.ellipse(384, 719, 214, 66, (i * Math.PI) / 6, 0, Math.PI * 2);
-      c.stroke();
-    }
-    c.fillStyle = rust;
-    c.beginPath();
-    c.arc(384, 719, 33, 0, Math.PI * 2);
-    c.fill();
+    c.font = 'bold 142px "Newsreader Variable", "Times New Roman"';
+    c.fillText("Nguyên", 82, 346, 603);
+    c.font = "36px monospace";
+    c.fillText("AI ENGINEER BLOG", 89, 421);
+    etchDial(c);
   } else {
     const { title, minutes } = leaf.entry;
     function lines(size: number) {
-      c.font = "bold " + size + "px Georgia";
+      c.font = "bold " + size + 'px "Newsreader Variable", "Times New Roman"';
       const output: string[] = [];
       let line = "";
       for (const word of title.split(/\s+/)) {
@@ -122,12 +128,12 @@ function print(map: T.CanvasTexture, leaf?: Leaf) {
 
 // Integrate the tangent of a circular arc along the sheet. The crease at
 // the spine remains attached and the paper keeps the same length mid-turn.
-export function foldPage(geometry: T.PlaneGeometry, turn: number) {
+export function foldPage(geometry: T.PlaneGeometry, turn: number, tilt = 0.15) {
   const attrs = geometry.attributes.position;
   const steps = geometry.parameters.widthSegments;
   const bend = 1.32 * Math.sin(Math.PI * turn);
-  const theta = 0.15 + (Math.PI - 0.3) * turn;
-  const offset = -0.016 * Math.cos(Math.PI * turn);
+  const theta = tilt + (Math.PI - 2 * tilt) * turn;
+  const offset = -0.016 * (tilt / 0.15) * Math.cos(Math.PI * turn);
   for (let i = 0; i <= steps; i++) {
     const u = i / steps;
     const half = bend * u * 0.5;
@@ -169,6 +175,32 @@ export function journal(p: T.Group, m: Binding, first?: Leaf) {
     if (side < 0)
       for (const y of [-0.31, -0.23, 0.23, 0.31])
         drum(panel, m.gold, 0, y, 0.024, 0.041, 0.038, 16);
+    for (const sign of [-1, 1]) {
+      for (const edge of [-1, 1]) {
+        const px = x + edge * 0.262;
+        box(panel, m.gold, px, 0.395 * sign, 0.032, 0.055, 0.028, 0.012);
+        box(
+          panel,
+          m.gold,
+          x + edge * 0.287,
+          0.35 * sign,
+          0.032,
+          0.018,
+          0.101,
+          0.012,
+        );
+        box(
+          panel,
+          m.blue,
+          x + edge * 0.283,
+          0.389 * sign,
+          0.041,
+          0.009,
+          0.009,
+          0.008,
+        ).rotation.z = 0.785;
+      }
+    }
     bake(panel, "compact");
     if (side > 0 && first) panel.name = "journal-article";
     const sheet = part(
@@ -181,6 +213,14 @@ export function journal(p: T.Group, m: Binding, first?: Leaf) {
     );
     return { panel, sheet };
   });
+  const binding = group(spine);
+  drum(binding, m.blue, 0, 0, 0.022, 0.031, 0.778, 16);
+  for (const y of [
+    -0.337, -0.284, -0.256, -0.204, -0.09, 0.09, 0.204, 0.256, 0.284, 0.337,
+  ])
+    drum(binding, m.gold, 0, y, 0.022, 0.036, 0.007, 16);
+  bake(binding, "compact");
+  const dial = makeDial(covers[0].panel, m);
   const right = covers[1].sheet.material as T.MeshBasicMaterial;
   const bookmark = box(spine, m.red, 0.48, -0.409, 0.114, 0.061, 0.189, 0.011);
   const leaf = group(spine);
@@ -201,6 +241,28 @@ export function journal(p: T.Group, m: Binding, first?: Leaf) {
     mesh.raycast = () => {};
     return plane;
   });
+  // Reuse the flexible geometry and the selected article's exact print.
+  // The underside of that page becomes the left plate as the book opens.
+  const register = paper();
+  print(register, null);
+  let stamped = false;
+  const lining = new T.MeshBasicMaterial({ map: register });
+  const blank = part(
+    covers[1].panel,
+    new T.PlaneGeometry(width, height),
+    lining,
+    0.302,
+    0,
+    0.106,
+  );
+  const flap = group(spine);
+  const moving = part(flap, sheets[0], right, 0, 0, 0);
+  const verso = part(flap, sheets[1], back, 0, 0, 0);
+  for (const sheet of [moving, verso, blank]) {
+    sheet.frustumCulled = false;
+    sheet.raycast = () => {};
+  }
+  blank.visible = flap.visible = false;
   let started = 0,
     forward = true;
   function swap() {
@@ -228,11 +290,23 @@ export function journal(p: T.Group, m: Binding, first?: Leaf) {
     return true;
   }
   return {
+    imprint(page: HTMLElement, turning = false) {
+      if (turning === false) stamped = true;
+      const spare = turning ? (front.map as T.CanvasTexture) : register;
+      print(spare, null);
+      imprintPage(spare.image, page);
+    },
     change,
     get turning() {
       return leaf.visible;
     },
-    animate(t: number, seconds: number, focus: number, article = false) {
+    animate(
+      t: number,
+      seconds: number,
+      focus: number,
+      article = false,
+      pose?: BookPose,
+    ) {
       if (leaf.visible) {
         const a = T.MathUtils.smoothstep(seconds - started, 0, 0.53);
         if (a >= 1 || focus > 0) settle();
@@ -242,14 +316,38 @@ export function journal(p: T.Group, m: Binding, first?: Leaf) {
         ({ panel }, i) =>
           (panel.rotation.y = (i ? 1 : -1) * (-1.14 + 0.99 * t) * (1 - focus)),
       );
+      const study = article ? 0 : T.MathUtils.smoothstep(focus, 0.09, 0.97);
+      const turn =
+        focus === 1 && pose
+          ? pose.turn
+          : T.MathUtils.smoothstep(study, 0, 0.81);
+      const rise = T.MathUtils.smoothstep(study, 0.78, 1);
+      dial(rise, pose?.angle ?? 0, turn);
+      spine.position.z = article
+        ? 0
+        : 0.34 * T.MathUtils.smoothstep(focus, 0, 0.8);
+      // Hand the live print to selectable DOM only at the final pose.
+      if (stamped && focus === 1 && pose) {
+        print(register, null);
+        stamped = false;
+      }
+      blank.visible = study > 0;
+      covers[1].sheet.visible = !blank.visible;
+      flap.visible = turn > 0 && turn < 1;
+      if (flap.visible) {
+        moving.material = focus < 1 ? right : front;
+        for (const geo of sheets) foldPage(geo, turn, 0.15 * (1 - focus));
+      }
       for (const [i, { panel }] of covers.entries()) {
-        const selected = i === Number(article);
-        // Release the hinge before sliding the chosen side into the lens.
+        const selected = article && i === 1;
+        // Only a single article detaches. For the portfolio lift both boards.
         const reach = selected ? T.MathUtils.smoothstep(focus, 0.06, 0.71) : 0;
         const center = selected ? T.MathUtils.smoothstep(focus, 0.37, 1) : 0;
-        panel.position.set((i ? -1 : 1) * 0.302 * center, 0, 0.34 * reach);
+        panel.position.set(-0.302 * center, 0, 0.34 * reach);
       }
-      bookmark.visible = t > 0.97 && focus < 0.2;
+      bookmark.visible = t > 0.97 && (!article || focus < 0.2);
+      bookmark.position.y = -0.409 - 0.037 * study;
+      bookmark.position.z = 0.114 - 0.015 * study;
       spine.rotation.x = -0.26 * t * (1 - focus);
     },
   };

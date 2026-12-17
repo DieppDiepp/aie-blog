@@ -14,6 +14,7 @@ import {
 import { flight, layout } from "./physics";
 import { labYaw, returnSample, type LabSample } from "./lab-scene";
 import { labBench } from "./lab-bench";
+import type { InstrumentSample } from "./instrument-frame";
 import { journal, type Leaf } from "./journal";
 import { zones } from "./zones";
 import { deployedReach, focusDepth, type Pavilion } from "./entry-lens";
@@ -368,13 +369,11 @@ export function instrument(id: Pavilion, entry?: Leaf, topicCount = 6) {
         sample?: LabSample,
       ) => void)
     | undefined =
-    id === "desk"
-      ? book!.animate
-      : id === "lab"
-        ? labModel(model, m)
-        : id === "plaza"
-          ? plazaModel(model, m)
-          : undefined;
+    id === "lab"
+      ? labModel(model, m)
+      : id === "plaza"
+        ? plazaModel(model, m)
+        : undefined;
   const forward = new T.Quaternion();
   let yaw = 0,
     pitch = 0;
@@ -391,7 +390,7 @@ export function instrument(id: Pavilion, entry?: Leaf, topicCount = 6) {
       seconds: number,
       focus = 0,
       article = false,
-      sample?: LabSample | number,
+      sample?: InstrumentSample,
       outer = 4,
     ) {
       root.visible = t > 0.06;
@@ -408,7 +407,15 @@ export function instrument(id: Pavilion, entry?: Leaf, topicCount = 6) {
       cradle.scale.setScalar(0.04 + 0.96 * lift);
       model.rotation.set(pitch, yaw + (1 - lift) * -0.93, 0, "YXZ");
       if (focus) model.quaternion.slerp(forward, focus);
-      if (scope)
+      if (book)
+        book.animate(
+          smooth(t, 0.48, 1),
+          seconds,
+          focus,
+          article,
+          typeof sample === "object" && "turn" in sample ? sample : undefined,
+        );
+      else if (scope)
         scope(
           seconds,
           focus,
@@ -421,7 +428,7 @@ export function instrument(id: Pavilion, entry?: Leaf, topicCount = 6) {
           seconds,
           focus,
           article,
-          typeof sample === "object" ? sample : undefined,
+          typeof sample === "object" && "f" in sample ? sample : undefined,
         );
     },
   };

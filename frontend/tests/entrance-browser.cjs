@@ -5,13 +5,17 @@ const assert = require("node:assert/strict");
 const base =
   "http://127.0.0.1:" + Number(process.env.STATION_PORT || 3418) + "/";
 
-test("pavilion camera journeys in Chrome", { timeout: 155000 }, async (t) => {
+test("pavilion camera journeys in Chrome", { timeout: 195000 }, async (t) => {
   const b = await chromium.launch({
     channel: "chrome",
     headless: true,
     args: ["--enable-unsafe-swiftshader"],
   });
   t.after(() => b.close());
+  await t.test(
+    "turn the physical author's register without replacing the journal",
+    async (t) => require("./book-check.cjs")(t, b, base),
+  );
   await t.test(
     "enter all four rooms, cancel during a shot and return to the same pose",
     async (t) => {
@@ -168,7 +172,7 @@ test("pavilion camera journeys in Chrome", { timeout: 155000 }, async (t) => {
       const pose = await p.evaluate(() => sessionStorage.getItem("aie.pose"));
       for (const [x, url] of [
         [696, "**/blog/*"],
-        [495, "**/authors/nguyen"],
+        [495, "**/#desk/nguyen"],
       ]) {
         await p.waitForSelector('[data-instrument="desk"] canvas');
         await p.waitForFunction(

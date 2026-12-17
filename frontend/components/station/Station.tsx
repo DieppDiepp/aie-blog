@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { GraphData } from "@/lib/graph";
-import type { SkyPort } from "./instrument-frame";
+import type { BookPort, SkyPort } from "./instrument-frame";
 import type { LabPort } from "./lab-scene";
+import type { Project } from "@/lib/project-types";
 import type { Leaf } from "./journal";
 import type { OpenInstrument, RoomAction } from "./passage";
 import { articlePath } from "./catalog";
@@ -55,6 +56,7 @@ const AuthorRoom = dynamic(() => import("./AuthorRoom"), {
   loading: () => <Art id={rooms.desk.art} />,
 });
 
+const AuthorBook = dynamic(() => import("./AuthorBook"), { ssr: false });
 const SkyDialog = dynamic(
   () => import("../graph/KnowledgeGraph").then((m) => m.SkyDialog),
   {
@@ -71,7 +73,9 @@ export default function Station({
   articles: originals,
   graph,
   projectCount,
+  portfolio,
 }: {
+  portfolio: Pick<Project, "slug" | "title" | "summary">[];
   articles: Entry[];
   graph: GraphData;
   projectCount: number;
@@ -196,6 +200,8 @@ export default function Station({
   const [view, setView] = useState<View>("home");
   const [menu, setMenu] = useState(false);
   const [returning, fromWalk] = useState(false);
+  const [readingBio, setReadingBio] = useState(false);
+  const [bookPort, onBookReady] = useState<BookPort | null>(null);
   const [observing, setObserving] = useState(false);
   const [skyPort, onSkyReady] = useState<SkyPort | null>(null);
   const topics = useMemo(
@@ -246,6 +252,7 @@ export default function Station({
   const open = useCallback((next: View) => {
     if (next === "home") fromWalk(false);
     setView(next);
+    setReadingBio(false);
     setObserving(false);
     setMenu(false);
     setLab(false);
@@ -356,6 +363,34 @@ export default function Station({
     history.replaceState(history.state, "", "#sky");
     setObserving(false);
   }, []);
+  function meetAuthor(event: { preventDefault: () => void }) {
+    if (!pavilion) return;
+    event.preventDefault();
+    const show = () => {
+      history.pushState(
+        {
+          stationWalk: history.state?.stationWalk,
+          stationJournal: leaf?.entry.slug,
+          stationBio: true,
+          stationSection: 0,
+        },
+        "",
+        "#desk/nguyen",
+      );
+      setReadingBio(true);
+    };
+    const sheet = document.querySelector<HTMLElement>(
+      ".book-proof .book-frame",
+    );
+    if (sheet && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+      bookPort?.imprint(sheet);
+    if (!present.current?.("desk", "main", show)) show();
+  }
+  const closeBio = useCallback(() => {
+    if (history.state?.stationBio) return history.back();
+    history.replaceState(history.state, "", "#desk");
+    setReadingBio(false);
+  }, []);
   function experiment() {
     const show = () => setLab(true);
     if (!pavilion || !present.current?.(pavilion, "main", show)) return show();
@@ -365,7 +400,8 @@ export default function Station({
   useEffect(() => {
     const sync = () => {
       const orbit = location.hash.startsWith("#sky/");
-      const key = orbit ? "sky" : location.hash.slice(1);
+      const bio = location.hash === "#desk/nguyen";
+      const key = bio ? "desk" : orbit ? "sky" : location.hash.slice(1);
       const handled = internalHash.current === key;
       internalHash.current = null;
       if (handled) return;
@@ -381,6 +417,7 @@ export default function Station({
             : { index, direction: index > old.index ? 1 : -1 },
         );
       }
+      setReadingBio(bio);
       setObserving(orbit);
       setView(isView(key) ? key : "home");
       setLab(false);
@@ -399,7 +436,7 @@ export default function Station({
       // This document listener can run before React delegates the key.
       if (
         document.querySelector(
-          ".obs-window,.st-cutaway[open],.st-tune[open],.st-photo[open],.ft-room[open]",
+          ".book-window,.obs-window,.st-cutaway[open],.st-tune[open],.st-photo[open],.ft-room[open]",
         )
       )
         return;
@@ -682,6 +719,7 @@ export default function Station({
           pavilion={pavilion}
           present={present}
           onLabReady={onLabReady}
+          onBookReady={onBookReady}
           onSkyReady={onSkyReady}
           topicCount={topics.length}
           onPlanet={enterSky}
@@ -826,7 +864,7 @@ export default function Station({
                     <Link
                       className="st-main"
                       href="/authors/nguyen"
-                      onNavigate={follow("/authors/nguyen")}
+                      onNavigate={meetAuthor}
                     >
                       Gặp Nguyên ↗
                     </Link>
@@ -898,6 +936,17 @@ export default function Station({
               open("walk");
             }
           }}
+        />
+      )}
+      {view === "desk" && (readingBio || !failed) && (
+        <AuthorBook
+          key={readingBio ? "live" : "proof"}
+          preview={!readingBio}
+          entries={originals}
+          projects={portfolio}
+          port={failed ? null : bookPort}
+          close={closeBio}
+          sound={sound}
         />
       )}
       {observing && view === "sky" && (

@@ -109,10 +109,12 @@ export function readingLens(site: Landmark) {
   ) => {
     if (focus <= 0) return camera;
     const { aspect } = camera;
-    const pane = lab || sky ? frame : undefined;
+    const pane = lab || sky || desk ? frame : undefined;
     const distance = desk ? 1.48 : lab ? 2.52 : 2.28;
     const halfHeight = desk
-      ? Math.max(0.438, 0.336 / aspect)
+      ? pane
+        ? 0.371 / pane.height
+        : Math.max(0.438, 0.336 / aspect)
       : lab
         ? Math.max(
             0.455 / (pane?.height ?? 1),
@@ -123,7 +125,9 @@ export function readingLens(site: Landmark) {
     const yaw = lab ? labYaw : 0;
     const depth = site.id === "core" ? 0 : focusDepth[site.id];
     pose.setFromEuler(angle.set(-pitch, yaw, 0));
-    eye.set(0, 0, distance).applyQuaternion(pose);
+    // A desk frame bounds the right sheet, not the binding. The left
+    // board stays beside it on monitors and beyond the edge on phones.
+    eye.set(desk && pane ? 0.302 : 0, 0, distance).applyQuaternion(pose);
     eye.z += deployedReach + depth;
     eye.applyQuaternion(axis).add(base);
     camera.position.lerp(eye, focus);
