@@ -43,6 +43,12 @@ export function deckLight(c: CanvasRenderingContext2D, rand: () => number) {
     [6.1, 10.4, 2.6],
     [3.2, 12.4, 2.1],
     [1.1, 14.2, 1.6],
+    [-4.3, -17.3, 2.6],
+    [-1.9, -19.8, 3.3],
+    [2.4, -18.1, 2.9],
+    [4.6, -16.4, 2.5],
+    [0.72, -16, 2.1],
+    [-2.3, -14.8, 1.78],
   ];
   const colors = ["#cf421c", "#ef7424", "#d89731", "#ad3720"];
   const litter = colors.map(() => new Path2D());

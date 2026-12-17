@@ -138,3 +138,17 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 - Nút Aa đổi màu giấy, kiểu chữ, cỡ chữ và giãn dòng. Vị trí lưu theo đoạn và tỉ lệ trong đoạn để đổi cỡ chữ hoặc đổi chiều màn hình. Chạm vào sơ đồ để mở lớn, bấm Phóng to rồi cuộn để xem chi tiết. Khi mất mạng vẫn còn chú thích và nút Thử lại.
 - Lịch sử đọc nằm cạnh các bộ lọc trong Thư viện. Có thể tắt lưu tiến độ, xóa một bài hoặc xóa hết mà vẫn giữ dấu trang. Trình duyệt lưu tối đa 48 mốc cục bộ gồm mã bài công khai, số thứ tự đoạn, mã kiểm tra, tỉ lệ, phần trăm và thời điểm. Không gửi lịch sử lên máy chủ, không ghi tiến độ xem trước bản nháp.
 - `tests/reading-data.cjs` kiểm tra dữ liệu hỏng, mốc cũ và vị trí đoạn. `tests/reading-place-check.cjs` kiểm tra thay cỡ chữ, đổi khung nhìn, đồng bộ giữa hai tab, chặn lưu và thao tác cảm ứng.
+
+## Dưới tán cây và trên tàu
+
+- Từ quảng trường, nhấn M, chọn Cây cổ thụ và chọn dẫn đường hoặc dịch chuyển. Đến huy hiệu chiếc lá, nhấn F để hái lá. Kéo ngang để xoay, nhấn Q hoặc ← và → để đổi bài. F lần nữa chuyển bài đã chọn sang máy trích xuất. Đọc ngay mở bài trực tiếp. Đọc tiếp dùng cùng mốc `#aie-read` với thư viện. Esc trả lại nhân vật, vị trí và chế độ chuột.
+- `grove.ts` dùng ngày trên thiết bị để luân phiên bài chưa đọc, kế đến là bài đọc dở rồi bài đã đọc. Nếu tắt lịch sử, mọi bài có cùng độ ưu tiên. Danh sách chỉ gồm bài công khai tại thời điểm mở. Khi trích xuất, tìm lại bài theo slug trong danh sách mới nhất. Không gửi tiến độ đọc ra ngoài trình duyệt.
+- `relic.ts` dựng lá men và mặt đồng hồ khi mở lần đầu. Hai phần nằm trong cảnh quảng trường, dùng chung renderer. Camera riêng lấy tỉ lệ và tâm từ vùng thao tác trong hộp thoại. Đứng yên thì ngừng vẽ. Chế độ giảm chuyển động bỏ hiệu ứng lật lá.
+- Nhấn V để lên tàu hoặc chọn Tàu trên mây từ bản đồ. Mũi tên chuyển ga, kéo để nhìn quanh, F xuống ga, Esc về chỗ cũ. B bật hoặc tắt nhạc nền, N điều khiển toàn bộ âm thanh. Nhạc bắt đầu sau tương tác, dừng khi tab mất tiêu điểm.
+
+## Kiểm tra điều khiển khi sửa cảnh
+
+- `touch.ts` bỏ qua chuyển động trong bán kính 5 px quanh tâm cần ảo. Nhấn vào cần kể cả ở tâm sẽ hủy dẫn đường. Chỉ ngón chính chạm nhanh được đặt đích. Chạm giữ quá 320 ms, kéo từ 4 px hoặc dùng thêm ngón trên một nút khác đều loại thao tác đó khỏi nhóm chạm để đi.
+- Khi chạm cảnh, kiểm tra tia chọn với mặt sàn và từng khối nhà. Chạm vào nhà sẽ đưa người chơi đến phía gần mình. Chạm trời không đặt đích. Chạm nút chỉ dẫn hoặc nhấn X sẽ dừng ngay. Nếu đang tự đi, chỉ hiện lựa chọn tương tác khi tới nơi. Điều khiển thủ công vẫn hiện lựa chọn ngay khi vào vùng gần.
+- Khi mở bản đồ hoặc hộp thoại, bỏ lệnh chạy và lướt thủ công, giữ đường tự đi. Khi mất tiêu điểm, xóa cả đường đi. Lắng nghe nhả phím ở pha capture phòng trường hợp một phần tử con chặn sự kiện.
+- `tests/movement.cjs` kiểm tra đổi hướng tại tường, cử chỉ, thời gian hãm và góc camera. `tests/grove-check.cjs` kiểm tra hai thứ tự chạm cần và màn hình, giữ ngón lâu và nhả phím. `tests/leaf.cjs` xoay mô hình trọn vòng để kiểm tra khoảng cách giữa lá và mặt đồng hồ. `tests/leaf-check.cjs` kiểm tra đường đến cây, mở và đóng, xoay, giảm chuyển động, liên kết đọc tiếp và trích xuất đúng bài trên máy tính lẫn cảm ứng.

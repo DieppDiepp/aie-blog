@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import { landing, type Site } from "./atlas";
+import { grove } from "./grove";
 import { symbols } from "./landmarks";
 import { zones } from "./zones";
 
 const tile = 320;
 
-function inlay(c: CanvasRenderingContext2D, site: Site) {
+function inlay(c: CanvasRenderingContext2D, site: Site | "grove") {
   const navy = "#10283d";
   const ivory = "#fff1ca";
   const brass = c.createLinearGradient(-104, -110, 104, 110);
@@ -76,22 +77,29 @@ function inlay(c: CanvasRenderingContext2D, site: Site) {
   c.strokeStyle = ivory;
   c.lineWidth = 2.3;
   c.lineJoin = c.lineCap = "round";
-  c.stroke(new Path2D(symbols[site]));
+  c.stroke(
+    new Path2D(
+      site === "grove"
+        ? "M3 22 17 7 M6 18Q1 5 21 2q1 18-15 16M10 14v-4m2 2h5"
+        : symbols[site],
+    ),
+  );
 }
 
 export function thresholds(scene: THREE.Scene) {
   const canvas = document.createElement("canvas");
-  canvas.width = tile * zones.length;
+  const pads = [...zones, grove];
+  canvas.width = tile * pads.length;
   canvas.height = tile;
   const c = canvas.getContext("2d")!;
   const positions: number[] = [];
   const uv: number[] = [];
   const indices: number[] = [];
   const segments = 64;
-  zones.forEach((zone, i) => {
+  pads.forEach((zone, i) => {
     c.save();
     c.translate((i + 0.5) * tile, tile / 2);
-    inlay(c, zone.id);
+    inlay(c, zone.id === "pin" ? "grove" : zone.id);
     c.restore();
 
     const { x, z, yaw } = landing(zone);
@@ -105,7 +113,7 @@ export function thresholds(scene: THREE.Scene) {
       );
       // Keep a navy gutter for mip filtering between adjacent atlas tiles.
       uv.push(
-        (i + 0.5 + (144 * u) / tile) / zones.length,
+        (i + 0.5 + (144 * u) / tile) / pads.length,
         0.5 - (144 * v) / tile,
       );
     };

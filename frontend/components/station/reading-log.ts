@@ -18,6 +18,9 @@ function read() {
     return "";
   }
 }
+export function readingSnapshot() {
+  return parseLog(read());
+}
 function subscribe(refresh: () => void) {
   function update(event: StorageEvent) {
     if (event.key === null || event.key === key) refresh();

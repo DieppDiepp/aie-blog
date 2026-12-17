@@ -1,5 +1,6 @@
 import { StationScore } from "./score";
 export type Cue =
+  | "leaf"
   | "boarding"
   | "station"
   | "step"
@@ -175,6 +176,12 @@ export class StationSound {
       case "dash":
         this.voice(2600, 160, 0.39, 0.66, "air", 0, 0.052);
         this.voice(180, 48, 0.32, 0.24, "triangle", 0.02, 0.025);
+        break;
+      case "leaf":
+        this.voice(1800, 360, 0.42, 0.089, "air", 0, 0.079);
+        this.voice(659, 659, 0.61, 0.098, "sine", 0.02, 0.012);
+        this.voice(987, 988, 0.58, 0.064, "sine", 0.136, 0.007);
+        this.voice(1318, 1319, 0.53, 0.033, "sine", 0.235, 0.012);
         break;
       case "arrive":
         this.voice(493, 494, 0.23, 0.11);

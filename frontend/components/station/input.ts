@@ -1,3 +1,5 @@
+import { pickWalk, stickAxis } from "./touch";
+import type { Waypoint } from "./atlas";
 import { OrbitGesture, wheelFactor } from "./lens";
 import { bindLook, type Look } from "./look";
 import * as T from "three";
@@ -29,13 +31,12 @@ export function bindInput(
     inspect: (ray: T.Raycaster, read: boolean) => boolean;
     reset: () => void;
     cancel: () => void;
+    steer: (point: Waypoint) => void;
   },
 ) {
   const look = city ? bindLook(el, city.rotate, actions.look) : null;
   let stickPointer: number | null = null;
-  const projector = new T.Vector3(),
-    ray = new T.Raycaster(),
-    floor = new T.Plane(new T.Vector3(0, 1, 0), 0);
+  const ray = new T.Raycaster();
   function control(e: KeyboardEvent) {
     if (e.code.startsWith("Key")) return e.code.slice(3).toLowerCase();
     return e.key.toLowerCase();
@@ -47,7 +48,7 @@ export function bindInput(
       e.metaKey ||
       e.altKey ||
       document.querySelector(
-        ".st-overlay,.st-tour,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
+        ".st-overlay,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
       )
     )
       return;
@@ -138,7 +139,7 @@ export function bindInput(
       e.ctrlKey ||
       !e.deltaY ||
       document.querySelector(
-        ".st-overlay,.st-tour,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
+        ".st-overlay,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
       )
     )
       return;
@@ -191,10 +192,13 @@ export function bindInput(
         return;
       }
       if (stickPointer !== null || city.walker.keys.size) return;
-      if (ray.ray.intersectPlane(floor, projector)) {
-        actions.cancel();
-        city.steer(projector.x, projector.z);
-      }
+      const point = pickWalk(
+        ray.ray.origin,
+        ray.ray.direction,
+        city.walker.pose,
+      );
+      if (point) actions.steer(point);
+      else if (city.walker.goal) actions.cancel();
     },
   );
   // The button becomes disabled during cooldown. Capture on the pad
@@ -227,6 +231,12 @@ export function bindInput(
     center();
     gesture.cancel();
   };
+  // A second finger can land on another control (jump, camera, etc.),
+  // so the canvas itself might only receive one of the two contacts.
+  function sharedTouch(e: PointerEvent) {
+    if (city && e.pointerType === "touch" && !e.isPrimary)
+      gesture.suppressTap();
+  }
   function pointer(e: PointerEvent) {
     if (e.pointerType === "mouse" && (city || e.button !== 0)) return;
     if (city) e.preventDefault();
@@ -256,10 +266,7 @@ export function bindInput(
       pad.setPointerCapture(e.pointerId);
       stickPointer = e.pointerId;
       gesture.suppressTap();
-      if (city.walker.goal) {
-        actions.cancel();
-        city.walker.cancelRoute();
-      }
+      if (city.walker.goal) actions.cancel();
     }
     if (stickPointer !== e.pointerId || !pad.hasPointerCapture(e.pointerId))
       return;
@@ -267,7 +274,7 @@ export function bindInput(
     const x = e.clientX - rect.left - rect.width / 2,
       z = e.clientY - rect.top - rect.height / 2;
     const norm = Math.max(31, Math.hypot(x, z));
-    city.walker.stick = { x: x / norm, z: z / norm };
+    stickAxis(x, z, city.walker.stick);
     pad.style.setProperty("--dx", (x / norm) * 31 + "px");
     pad.style.setProperty("--dz", (z / norm) * 31 + "px");
   }
@@ -287,13 +294,14 @@ export function bindInput(
   pad?.addEventListener("pointerup", center);
   pad?.addEventListener("pointercancel", center);
   pad?.addEventListener("lostpointercapture", center);
+  window.addEventListener("pointerdown", sharedTouch, true);
   window.addEventListener("keydown", press);
-  window.addEventListener("keyup", release);
+  window.addEventListener("keyup", release, true);
   window.addEventListener("blur", blur);
   if (city) {
     el.addEventListener("mousedown", mouse);
     el.addEventListener("contextmenu", menu);
-    window.addEventListener("mouseup", buttonUp);
+    window.addEventListener("mouseup", buttonUp, true);
   }
   window.addEventListener("wheel", wheel, { passive: false });
   el.addEventListener("pointerdown", pointer);
@@ -308,7 +316,7 @@ export function bindInput(
       const captured = !!look?.captured;
       look?.pause();
       releaseSprint();
-      city?.walker.keys.clear();
+      city?.walker.suspendControls();
       center();
       gesture.cancel();
       return captured;
@@ -320,10 +328,11 @@ export function bindInput(
       look?.destroy();
       el.removeEventListener("mousedown", mouse);
       el.removeEventListener("contextmenu", menu);
-      window.removeEventListener("mouseup", buttonUp);
+      window.removeEventListener("mouseup", buttonUp, true);
       window.removeEventListener("wheel", wheel);
+      window.removeEventListener("pointerdown", sharedTouch, true);
       window.removeEventListener("keydown", press);
-      window.removeEventListener("keyup", release);
+      window.removeEventListener("keyup", release, true);
       window.removeEventListener("blur", blur);
       el.removeEventListener("pointerdown", pointer);
       el.removeEventListener("pointermove", drag);

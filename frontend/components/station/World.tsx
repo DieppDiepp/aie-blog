@@ -2,6 +2,10 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as T from "three";
+import { LeafBook } from "./LeafBook";
+import { grove, inGrove, leafOrder, type LeafSession } from "./grove";
+import { readingSnapshot } from "./reading-log";
+import Proximity, { actions, routeLabel, type Target } from "./Proximity";
 import CrewTalk from "./CrewTalk";
 import SkyTour from "./SkyTour";
 import { stops, Tour, type TourSession } from "./tour";
@@ -37,15 +41,6 @@ import type { Period } from "./daylight";
 import { plaza } from "./plaza";
 import { rooms, zones, type Room, type Entry } from "./zones";
 
-const actions = {
-  core: ["Chọn bài viết", "Mở kho 3D", "#machine"],
-  desk: ["Vào phòng tác giả", "Viết bài", "/studio"],
-  lab: ["Vào phòng thí nghiệm", "Xem dự án", "/projects"],
-  sky: ["Vào đài quan sát", "Bản đồ tri thức", "/graph"],
-  plaza: ["Vào quảng trường", "Mở thư viện", "/blog"],
-} as const;
-
-type Target = Room | Host;
 type Conversation = {
   host: Host;
   picks: Entry[];
@@ -99,17 +94,10 @@ export default function World({
   }, [period]);
   const [index, setIndex] = useState(initial);
   const [near, setNear] = useState<Target | null>(null);
+  const [leaf, setLeaf] = useState<LeafSession | null>(null);
+  const pickLeaf = useRef(() => {});
   const [talk, setTalk] = useState<Conversation | null>(null);
   const meet = useRef<(host: Host, option: number) => void>(() => {});
-  const title =
-    near &&
-    (typeof near === "string"
-      ? rooms[near].name
-      : near.name + " · " + near.role);
-  const options =
-    near &&
-    near !== "home" &&
-    (typeof near === "string" ? actions[near] : ["Trò chuyện", near.action]);
   const [look, setLook] = useState<Look>("free");
   const [choice, setChoice] = useState(0);
   const selectedAction = useRef(0);
@@ -152,6 +140,8 @@ export default function World({
   const entry = articles[index];
   const walking = mode === "walk";
   function interact(room: Target, option: number) {
+    if (room === "grove")
+      return option ? cameraKey.current() : pickLeaf.current();
     if (typeof room !== "string") return meet.current(room, option);
     sound.play("confirm");
     if (option === 0 || room === "home") return onVisit(room);
@@ -291,6 +281,8 @@ export default function World({
     let lastStep = 0;
     let photo: PhotoSession | null = null;
     let excursion: Tour | null = null;
+    let specimen: ReturnType<ReturnType<typeof plaza>["inspectLeaf"]> | null =
+      null;
     let queuedPhoto = false;
     let shutter: ((blob: Blob | null) => void) | null = null;
     function resizeBuffer() {
@@ -341,6 +333,12 @@ export default function World({
       // second or third frame on 90/144 Hz screens.
       const elapsed = last ? now - last : 0;
       last = now;
+      if (specimen) {
+        const dt = Math.max(0, Math.min(0.1, elapsed * 0.001));
+        renderer.render(scene, specimen.render(camera.aspect, dt, reduce));
+        if (specimen.moving) frame = requestAnimationFrame(draw);
+        return;
+      }
       if (excursion && city) {
         const dt = Math.min(0.1, Math.max(0, elapsed * 0.001));
         if (excursion.advance(dt)) sound.play("station");
@@ -415,15 +413,18 @@ export default function World({
           dashKey.current.toggleAttribute("data-sprint", fast);
           boosted = fast;
         }
-        // Doors have priority, including their wider exit band. Passing a
-        // host on the way to another stop must not steal the F interaction.
+        // Never offer F for a building we only pass on the way elsewhere.
+        // Manual movement cancels the route before this proximity check.
         const previousHost =
           current && typeof current !== "string" ? current : undefined;
-        const target =
-          zone ??
-          (city.walker.goal
-            ? null
-            : (hostInReach(city.walker.pose, previousHost) ?? null));
+        const target = city.walker.goal
+          ? null
+          : (zone ??
+            hostInReach(city.walker.pose, previousHost) ??
+            (rack.current.length &&
+            inGrove(city.walker.pose, current === "grove")
+              ? "grove"
+              : null));
         if (target !== current) {
           current = target;
           labelsDirty = true;
@@ -579,7 +580,7 @@ export default function World({
     }
     let hideZoom = 0;
     function zoom(factor: number) {
-      if (atlasOpen || paused || excursion) return;
+      if (atlasOpen || paused || excursion || specimen) return;
       if (machine) {
         machine.view.lens.change(factor);
         if (percentage.current)
@@ -614,7 +615,9 @@ export default function World({
         atlas: () => showMap.current(),
         ride: () =>
           board(
-            typeof current === "string" && current !== "home"
+            typeof current === "string" &&
+              current !== "home" &&
+              current !== "grove"
               ? current
               : "core",
           ),
@@ -650,10 +653,97 @@ export default function World({
         },
         reset: () => reset.current(),
         cancel: () => stopRoute.current(),
+        steer: (point) => {
+          if (
+            !city ||
+            paused ||
+            atlasOpen ||
+            photo ||
+            talking ||
+            excursion ||
+            specimen
+          )
+            return;
+          city.steer(point.x, point.z);
+          requested = point;
+          labelsDirty = true;
+          setDestination(point);
+          wake();
+        },
       },
     );
+    function sendToArchive(article: Entry) {
+      const index = rack.current.findIndex((a) => a.slug === article.slug);
+      if (index < 0) return;
+      sound.play("confirm");
+      onSelect(index);
+      onVisit("machine");
+    }
+    pickLeaf.current = () => {
+      if (
+        !city ||
+        paused ||
+        atlasOpen ||
+        photo ||
+        talking ||
+        excursion ||
+        specimen ||
+        current !== "grove"
+      )
+        return;
+      const choices = leafOrder(rack.current, readingSnapshot(), new Date());
+      if (!choices.length) return;
+      queuedPhoto = false;
+      restoreMouse = input.suspend();
+      sound.silence();
+      const model = (specimen = city.inspectLeaf());
+      last = 0;
+      const session: LeafSession = {
+        choices,
+        change(index, dir) {
+          if (specimen !== model) return;
+          model.choose(index, dir);
+          sound.play("leaf");
+          last = 0;
+          wake();
+        },
+        place(x, y, r) {
+          model.place(x, y, r);
+          wake();
+        },
+        turn(angle) {
+          model.turn(angle);
+          wake();
+        },
+        send(entry) {
+          if (specimen === model) sendToArchive(entry);
+        },
+        close() {
+          if (specimen !== model) return;
+          specimen = null;
+          model.hide();
+          setLeaf(null);
+          city.compose(null);
+          last = 0;
+          labelsDirty = true;
+          if (restoreMouse && document.hasFocus()) input.restore();
+          wake();
+        },
+      };
+      setLeaf(session);
+      session.change(0, 1);
+    };
     meet.current = (host, option) => {
-      if (!city || paused || atlasOpen || photo || talking || excursion) return;
+      if (
+        !city ||
+        paused ||
+        atlasOpen ||
+        photo ||
+        talking ||
+        excursion ||
+        specimen
+      )
+        return;
       if (current !== host || option === 1) {
         const zone =
           option === 1 ? zones.find((z) => z.id === host.room) : meeting(host);
@@ -683,17 +773,22 @@ export default function World({
         },
         extract(article) {
           if (talking !== host) return;
-          const index = rack.current.findIndex((a) => a.slug === article.slug);
-          if (index < 0) return;
-          sound.play("confirm");
-          onSelect(index);
-          onVisit("machine");
+          sendToArchive(article);
         },
       });
       wake();
     };
     cameraKey.current = () => {
-      if (!city || paused || atlasOpen || photo || talking || excursion) return;
+      if (
+        !city ||
+        paused ||
+        atlasOpen ||
+        photo ||
+        talking ||
+        excursion ||
+        specimen
+      )
+        return;
       // Closing Atlas resets the timestamp before the next frame. Keep a
       // fast P press, but wait for the landing pose and lens to be current.
       if (!last) {
@@ -729,7 +824,16 @@ export default function World({
       wake();
     };
     showMap.current = () => {
-      if (!city || atlasOpen || paused || photo || talking || excursion) return;
+      if (
+        !city ||
+        atlasOpen ||
+        paused ||
+        photo ||
+        talking ||
+        excursion ||
+        specimen
+      )
+        return;
       queuedPhoto = false;
       atlasOpen = true;
       restoreMouse = input.suspend();
@@ -737,15 +841,17 @@ export default function World({
       const start =
         requested?.id === "pin"
           ? requested
-          : current && typeof current !== "string" && !requested
-            ? meeting(current)
-            : (requested?.id ??
-              zones.find((z) => z.id === current)?.id ??
-              "core");
+          : current === "grove" && !requested
+            ? grove
+            : current && typeof current !== "string" && !requested
+              ? meeting(current)
+              : (requested?.id ??
+                zones.find((z) => z.id === current)?.id ??
+                "core");
       setMap({ pose: { ...city.walker.pose }, start });
     };
     function board(site: Site) {
-      if (!city || paused || photo || talking || excursion) return;
+      if (!city || paused || photo || talking || excursion || specimen) return;
       // From Atlas we inherit the capture decision from the first suspend.
       // Suspending twice would lose the user's requested pointer mode.
       if (!atlasOpen) restoreMouse = input.suspend();
@@ -917,7 +1023,7 @@ export default function World({
       cancelAnimationFrame(frame);
       document.removeEventListener("visibilitychange", visibility);
       input.dispose();
-      if (machine || excursion) sound.silence();
+      if (machine || excursion || specimen) sound.silence();
       disposeScene(scene);
       light.dispose();
       renderer.dispose();
@@ -925,6 +1031,7 @@ export default function World({
   }, [walking, onVisit, onSelect, onFailure, sound, trip, cameraKey]);
   return (
     <div className="st-world" data-look={look}>
+      {leaf && <LeafBook session={leaf} />}
       {tourSession && <SkyTour session={tourSession} />}
       {talk && (
         <CrewTalk
@@ -1081,40 +1188,13 @@ export default function World({
           aria-label="Dừng dẫn đường"
           aria-keyshortcuts="X"
         >
-          <span>
-            {destination.id === "pin"
-              ? destination.host
-                ? "Gặp " + destination.host.name
-                : "Mốc tự đặt"
-              : rooms[destination.id].name}
-          </span>
+          <span>{routeLabel(destination)}</span>
           <span ref={distanceReadout} />
           <kbd>X</kbd>
         </button>
       )}
-      {walking && near && options && title && (
-        <section
-          key={title}
-          className="st-interact"
-          aria-label={title}
-          aria-live="polite"
-        >
-          <div>
-            <strong>{title}</strong>
-            <small>Q / Cuộn để chọn</small>
-          </div>
-          {[0, 1].map((option) => (
-            <button
-              key={option}
-              aria-pressed={option === choice}
-              onClick={() => interact(near, option)}
-            >
-              <kbd>{choice === option ? "F" : ""}</kbd>
-              {options[option]}
-              <span aria-hidden="true">›</span>
-            </button>
-          ))}
-        </section>
+      {walking && near && (
+        <Proximity target={near} choice={choice} activate={interact} />
       )}
       {walking ? (
         <WalkControls

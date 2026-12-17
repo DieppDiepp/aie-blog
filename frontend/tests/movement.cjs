@@ -708,3 +708,132 @@ test("turn away immediately from every building at varied frame rates", () => {
       }
     }
 });
+
+const { pickWalk, stickAxis } = require("./.compiled/touch.js");
+test("floor pick stops at visible facades, ignores sky and stays on the near side", () => {
+  for (const zone of zones) {
+    const angle = Math.atan2(-zone.x, -zone.z);
+    const dx = Math.sin(angle),
+      dz = Math.cos(angle);
+    const from = {
+      x: zone.x + dx * (zone.radius + 3),
+      z: zone.z + dz * (zone.radius + 3),
+    };
+    const point = pickWalk(
+      { ...from, y: 2 },
+      { x: -dx, y: -0.16, z: -dz },
+      from,
+    );
+    assert.equal(point.site, zone.id);
+    assert.ok(Math.hypot(point.x - from.x, point.z - from.z) < 2);
+    valid(point);
+    assert.equal(
+      pickWalk({ ...from, y: 2 }, { x: -dx, y: -0.16, z: -dz }, point),
+      null,
+    );
+  }
+  assert.equal(
+    pickWalk({ ...spawn, y: 2 }, { x: 0, y: 1, z: 0.2 }, spawn),
+    null,
+  );
+  assert.equal(
+    pickWalk({ ...spawn, y: 2 }, { x: 0, y: -0.001, z: 1 }, spawn),
+    null,
+  );
+  assert.deepEqual(pickWalk({ ...spawn, y: 2 }, { x: 1, y: -1, z: 1 }, spawn), {
+    id: "pin",
+    x: 2,
+    z: 13,
+  });
+  assert.equal(
+    pickWalk({ x: 0, y: 13, z: 0 }, { x: 0, y: -1, z: 0 }, spawn).site,
+    "core",
+  );
+});
+test("thumb dead zone suppresses resting drift without reducing full tilt", () => {
+  const stick = { x: 0, z: 0 };
+  for (let i = 0; i < 360; i++) {
+    const x = Math.sin(i),
+      z = Math.cos(i);
+    for (const [r, speed] of [
+      [4.99, 0],
+      [5.26, 0.01],
+      [18, 0.5],
+      [31, 1],
+      [40, 1],
+    ]) {
+      stickAxis(x * r, z * r, stick);
+      assert.ok(
+        Math.abs(x * speed - stick.x) < 1e-8 &&
+          Math.abs(z * speed - stick.z) < 1e-8,
+      );
+    }
+  }
+});
+test("releasing controls in a dialog does not resume a dash on close", () => {
+  const w = new Walker(spawn);
+  w.keys.add("w");
+  w.keys.add("rmb");
+  w.dash();
+  w.step(0.05);
+  w.suspendControls();
+  assert.ok(w.cooldown > 0 && !w.dashing && !w.sprinting);
+  const pose = { ...w.pose };
+  for (let i = 0; i < 60; i++) w.step(1 / 60);
+  assert.deepEqual(w.pose, pose);
+  w.approach("desk");
+  w.step(0.05);
+  const goal = w.goal;
+  w.suspendControls();
+  assert.equal(w.goal, goal);
+});
+test("one-degree pans while touching a wall never cut through it or snap the boom", () => {
+  for (const zone of zones) {
+    const angle = Math.atan2(-zone.x, -zone.z);
+    const x = zone.x + Math.sin(angle) * zone.radius,
+      z = zone.z + Math.cos(angle) * zone.radius;
+    let last;
+    for (let i = 0; i <= 360; i++) {
+      const ux = Math.sin((i * Math.PI) / 180),
+        uz = Math.cos((i * Math.PI) / 180);
+      const arm = boomLimit({ x, z }, ux, uz, 6.95);
+      if (i) assert.ok(Math.abs(arm - last) < 0.53);
+      last = arm;
+      for (const other of zones) {
+        const dx = other.x - x,
+          dz = other.z - z;
+        const t = Math.max(0, Math.min(arm, dx * ux + dz * uz));
+        assert.ok(
+          Math.hypot(dx - ux * t, dz - uz * t) >= other.radius - 0.120001,
+        );
+      }
+    }
+  }
+});
+
+test("explicit stop is immediate and normal braking becomes exactly stationary", () => {
+  for (const hz of [10, 24, 30, 60, 90, 144, 165]) {
+    const w = new Walker(spawn);
+    w.approach("desk");
+    for (let i = 0; i < hz / 4; i++) w.step(1 / hz);
+    assert.ok(w.speed > 2);
+    const start = { ...w.pose };
+    w.cancelRoute();
+    for (let i = 0; i < hz; i++) w.step(1 / hz);
+    assert.deepEqual(w.pose, start);
+    assert.equal(w.speed, 0);
+    w.keys.add("s");
+    w.keys.add("shift");
+    for (let i = 0; i < hz / 4; i++) w.step(1 / hz);
+    w.keys.clear();
+    const z = w.pose.z;
+    for (let i = 0; i < hz / 4; i++) w.step(1 / hz);
+    assert.ok(w.pose.z - z < 0.335);
+    assert.equal(w.velocity.x, 0);
+    assert.equal(w.velocity.z, 0);
+    const stopped = { ...w.pose };
+    for (let i = 0; i < hz; i++) w.step(1 / hz);
+    assert.deepEqual(w.pose, stopped);
+    assert.equal(w.speed, 0);
+  }
+});

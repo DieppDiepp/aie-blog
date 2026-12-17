@@ -1,3 +1,4 @@
+import { relic } from "./relic";
 import { elder } from "./elder";
 import { elderRadius } from "./deck-bounds";
 import { promenadeEdge, observatoryTrim } from "./balcony";
@@ -393,7 +394,7 @@ export function plaza(
     freePoint = zone.id === "pin";
     if (zone.id === "pin") {
       walker.walkTo(zone);
-      guideCamera.begin(zone.host ? landing(zone) : undefined);
+      guideCamera.begin(zone.host || zone.grove ? landing(zone) : undefined);
     } else {
       guideCamera.begin(walker.approach(zone.id));
     }
@@ -558,6 +559,11 @@ export function plaza(
     faceLight(windowView);
     return windowView;
   }
+  let specimen: ReturnType<typeof relic> | undefined;
+  function inspectLeaf() {
+    subject.visible = directions.visible = false;
+    return (specimen ??= relic(scene));
+  }
   function portrait(host: Host, height: number) {
     subject.visible = directions.visible = false;
     const view = people.frame(host, camera.aspect, height);
@@ -594,6 +600,7 @@ export function plaza(
     compose,
     ride,
     portrait,
+    inspectLeaf,
     frame,
     lens,
     rotate,

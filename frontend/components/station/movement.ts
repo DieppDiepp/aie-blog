@@ -72,6 +72,9 @@ export class Walker {
     return length;
   }
   cancelRoute() {
+    // X and a tap on the stick are explicit stops, including between
+    // renders. Do not let a cancelled route coast into another prompt.
+    if (this.goal) this.speed = this.velocity.x = this.velocity.z = 0;
     this.path.length = 0;
   }
   walkTo(point: Position) {
@@ -145,18 +148,20 @@ export class Walker {
     this.pose = { ...initial };
     resolve(this.pose);
   }
-  stop() {
+  // Overlays may resume a planned trip, but must never replay a manual
+  // dash, held key or coasting velocity when the user closes the panel.
+  suspendControls() {
     this.keys.clear();
-    this.burst = this.cooldown = 0;
+    this.stick.x = this.stick.z = 0;
+    this.burst = 0;
+    if (!this.goal) this.speed = this.velocity.x = this.velocity.z = 0;
+  }
+  stop() {
+    this.cancelRoute();
+    this.suspendControls();
+    this.cooldown = 0;
     this.flight = this.settling = 0;
     this.landed = false;
-    this.path = [];
-    this.stick.x =
-      this.stick.z =
-      this.velocity.x =
-      this.velocity.z =
-      this.speed =
-        0;
   }
   private axisX = 0;
   private axisZ = 0;
@@ -242,6 +247,18 @@ export class Walker {
       p.z += z * m * dt - (az * blend) / response;
       this.velocity.x += ax * blend;
       this.velocity.z += az * blend;
+      // Integrate the remaining sub-millimetre tail exactly once before
+      // wall resolution. A hard cutoff loses a different distance at each
+      // refresh rate and continuous decay invalidates the idle camera.
+      if (
+        !x &&
+        !z &&
+        this.velocity.x ** 2 + this.velocity.z ** 2 < 0.015 ** 2
+      ) {
+        p.x += this.velocity.x / response;
+        p.z += this.velocity.z / response;
+        this.velocity.x = this.velocity.z = 0;
+      }
     }
     const bx = p.x,
       bz = p.z;

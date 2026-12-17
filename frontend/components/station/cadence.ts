@@ -29,6 +29,7 @@ export class Cadence {
 // a tab switch or a single shader compile is not a measure of GPU load.
 export class RenderBudget {
   private level = 0;
+  private stalls = 0;
   private pressure = 0;
   private spare = 0;
   private recovery = 2800;
@@ -51,9 +52,18 @@ export class RenderBudget {
   }
 
   sample(elapsed: number, active: boolean) {
-    if (!active || elapsed <= 0 || elapsed > 160) {
-      this.pressure = this.spare = 0;
+    if (!active || elapsed <= 0 || elapsed > 500) {
+      this.stalls = this.pressure = this.spare = 0;
       return false;
+    }
+    // A shader compile can take hundreds of ms. Ignore isolated hitches,
+    // but recover even when a slow GPU never produces a sub-160ms frame.
+    this.stalls = elapsed > 160 ? this.stalls + 1 : 0;
+    if (this.stalls) {
+      this.spare = 0;
+      if (this.stalls < 4) return false;
+      this.pressure = 600;
+      this.stalls = 0;
     }
     // Use wall time, so a device running at 20 Hz can react as quickly as
     // one running at 40 Hz. Limit the contribution of a single hitch.

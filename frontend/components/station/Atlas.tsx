@@ -1,4 +1,5 @@
 "use client";
+import { grove } from "./grove";
 import {
   memo,
   useEffect,
@@ -436,9 +437,7 @@ export default function Atlas({
                 title="Cây cổ thụ"
                 aria-label="Cây cổ thụ"
                 aria-pressed={!!point?.grove}
-                onClick={() =>
-                  place({ id: "pin", grove: true, x: 0, z: -14.5 })
-                }
+                onClick={() => place(grove)}
               >
                 <Icon d="M12 21v-9m0 5-4-4m4 2 4-5M4 14a4 4 0 0 1 1-7 7 7 0 0 1 14 0 4 4 0 0 1 0 8M8 21h8" />
               </button>
@@ -571,6 +570,8 @@ export default function Atlas({
             ) : point ? (
               point.grove ? (
                 "Cây cổ thụ"
+              ) : point.site ? (
+                rooms[point.site].name
               ) : (
                 "Mốc tự đặt"
               )
@@ -582,7 +583,7 @@ export default function Atlas({
             {person
               ? person.note
               : point?.grove
-                ? "Ghé lối đi phía bắc để ngắm tán cây và nghe nhạc giữa những đốm đèn."
+                ? "Hái một chiếc lá dưới tán cây phía bắc. Mỗi lá gợi ý một bài viết trong trạm."
                 : point
                   ? "Chọn một chỗ khác trên lối đi hoặc giữ Shift và nhấn phím mũi tên để dịch mốc từng mét."
                   : notes[site]}

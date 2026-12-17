@@ -2,9 +2,13 @@ import { cameraEdge } from "./deck-bounds";
 import { zones } from "./zones";
 import type { Pose, Position, Walker } from "./movement";
 
-// A camera arm that glances past a wall must not jump from full length
-// to the tangent point. Round the approach in the free space outside the
-// actual collision circle, leaving the geometric limit intact inside.
+// For a wall at distance d and radius r, a camera ray intersects at
+// a - sqrt(a² - g²), where a is the axial projection, g² = d² - r².
+// Right at a tangent the derivative is infinite. Join the curve a little
+// earlier, then smoothly unfold the arm over a finite angular interval.
+const join = 1.1;
+const root = Math.sqrt(join * join - 1);
+const slope = join / root - 1;
 export function boomLimit(
   { x, z }: Position,
   ux: number,
@@ -19,29 +23,28 @@ export function boomLimit(
   for (const zone of zones) {
     const dx = zone.x - x,
       dz = zone.z - z;
-    const along = dx * ux + dz * uz;
-    const cross = Math.abs(dx * uz - dz * ux);
+    const a = dx * ux + dz * uz;
     const radius = zone.radius - 0.12;
-    if (along <= 0 || cross >= radius + 1.25 || along - radius > limit)
+    const g2 = dx * dx + dz * dz - radius * radius;
+    if (a < -2.6 || g2 > reach * reach + 2 * radius * reach) continue;
+    const g = Math.sqrt(Math.max(0, g2));
+    const delta = join * g - a;
+    if (delta <= 0) {
+      limit = Math.min(limit, a - Math.sqrt(Math.max(0, a * a - g2)));
       continue;
-    const clearance = Math.hypot(dx, dz) - radius;
-    const margin = Math.min(1.25, Math.max(0, clearance * 0.65));
-    // A capsule with a softly rounded end covers the unstable tangent
-    // region. Fade this extra clearance near the wall to allow turning away.
-    const inside = radius * radius - cross * cross;
-    const chord = inside > 0 ? Math.sqrt(inside) : 0;
-    const near = along - chord;
-    if (cross <= radius) {
-      limit = Math.min(limit, near);
-    } else if (margin > 0) {
-      const k = Math.min(1, (cross - radius) / margin);
-      const fade = k * k * (3 - 2 * k);
-      limit = Math.min(limit, along + (reach - along) * fade);
     }
+    const start = g * (join - root);
+    if (start >= limit) continue;
+    const range = reach - start;
+    const span = Math.min(2.6, (1.8 * range) / slope);
+    if (delta >= span) continue;
+    const t = delta / span;
+    const soft =
+      start + range * t * t * (3 - 2 * t) + slope * delta * (1 - t) * (1 - t);
+    limit = Math.min(limit, soft);
   }
   return Math.max(0.08, limit);
 }
-
 // Swing overhead when a wall shortens the boom. A linear lift let the
 // camera pass within two metres of the runner halfway through a turn.
 // Flatten both ends so neither contact nor recovery introduces a bump.

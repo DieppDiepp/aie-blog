@@ -59,6 +59,19 @@ test("station interactions in Chrome", { timeout: 300000 }, async (t) => {
   });
   t.after(() => browser.close());
   await t.test(
+    "walk, brake, reverse off a wall and interrupt a dash with the map",
+    async (t) => {
+      await require("./steering-check.cjs")(t, browser, base);
+    },
+  );
+  await t.test(
+    "collect a leaf, rotate the specimen and send the selected post to the archive",
+    async (t) => {
+      await require("./leaf-check.cjs")(t, browser, base);
+    },
+  );
+
+  await t.test(
     "touch release, joystick cancellation, score and tree waypoint",
     async (t) => {
       await require("./grove-check.cjs")(t, browser, base);

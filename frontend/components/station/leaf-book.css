@@ -1,0 +1,389 @@
+.station:has(.st-leaf[open]) .st-top,
+.st-world:has(.st-leaf[open]) > :not(canvas, .st-leaf),
+.st-world:has(.st-leaf[open])::before,
+.st-world:has(.st-leaf[open]) .st-marker {
+  visibility: hidden;
+}
+.st-leaf {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100%;
+  color: #fff1d7;
+  border: 0;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  line-height: 1.35;
+  background:
+    linear-gradient(110deg, transparent 16%, #0316172b 55%, #041718b8),
+    radial-gradient(
+      ellipse at 27% 48%,
+      transparent 10%,
+      #071c234a 42%,
+      #001421aa
+    );
+}
+.st-leaf::backdrop {
+  background: transparent;
+}
+.st-leaf[open] {
+  display: grid;
+  grid-template-columns: 52% 48%;
+  align-items: center;
+}
+.lf-close {
+  position: fixed;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(18px, env(safe-area-inset-right));
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid #fad190;
+  background: #112e31ed;
+  z-index: 3;
+}
+.lf-field {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  position: relative;
+  user-select: none;
+}
+.lf-dial {
+  width: min(44vw, 70vh, 640px);
+  aspect-ratio: 1;
+  touch-action: none;
+  border-radius: 50%;
+  cursor: grab !important;
+  background: transparent;
+}
+.lf-dial:active {
+  cursor: grabbing !important;
+}
+.lf-field small {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 1.6vh;
+  font-weight: 650;
+  font-size: 14px;
+  color: #fff4d7;
+  text-shadow:
+    0 1px 3px #031618,
+    0 1px 8px #031618;
+}
+.lf-paper {
+  position: relative;
+  width: min(42vw, 560px);
+  padding: clamp(24px, 3.5vw, 52px);
+  margin: 70px 0;
+  border-radius: 4px 38px 4px 38px;
+  background:
+    repeating-linear-gradient(
+      100deg,
+      transparent 0px 18px,
+      #9f6c2410 19px,
+      transparent 20px 34px
+    ),
+    radial-gradient(ellipse at 90% 12%, #fefff6, transparent 67%),
+    linear-gradient(104deg, #fff5dc, #ffe6bb);
+  color: #173435;
+  box-shadow:
+    0 26px 65px #00161e75,
+    0 0 0 1px #fff6dc,
+    0 0 0 5px #112b2d,
+    0 0 0 6px #f0c27c;
+}
+.lf-paper::before {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  border: 1px solid #98623780;
+  border-radius: 2px 31px 2px 31px;
+  pointer-events: none;
+}
+.lf-kicker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 690;
+  font-size: clamp(14px, 1.25vw, 19px);
+  color: #275949;
+}
+.lf-copy {
+  margin: 20px 0;
+  padding: 20px 0;
+  border-block: 1px solid #b4925a78;
+  overflow-wrap: anywhere;
+}
+.lf-copy p {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  color: #7b3b16;
+  font: 600 13px/1.4 var(--mono);
+}
+.lf-copy p span:before {
+  content: "◆";
+  font-size: 9px;
+  vertical-align: 2px;
+  margin-right: 12px;
+}
+.lf-copy h2 {
+  font:
+    600 clamp(25px, 2.9vw, 46px) / 1.16 var(--font-newsreader),
+    Georgia,
+    serif;
+  letter-spacing: -0.026em;
+  max-height: 4.65em;
+  overflow: auto;
+  scrollbar-width: thin;
+  margin: 12px 0;
+}
+.lf-by {
+  color: #365958;
+  font-size: 15px;
+  font-weight: 600;
+}
+.lf-options,
+.lf-pages,
+.lf-send {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.lf-options {
+  gap: clamp(14px, 2.5vw, 32px);
+  font-size: 15px;
+  font-weight: 650;
+}
+.lf-send {
+  background: #153f3c;
+  color: #fff5db;
+  box-shadow:
+    inset 0 0 0 1px #10342a,
+    inset 0 0 0 3px #f4d69a55;
+  border-radius: 6px 18px 6px 18px;
+  gap: 12px;
+  flex: 1;
+  padding: 12px 16px;
+  min-height: 48px;
+}
+.lf-send kbd {
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  background: #ffe3ae;
+  color: #172f30;
+  font: 700 14px var(--mono);
+  width: 24px;
+  height: 24px;
+}
+.lf-options a {
+  color: #21483e;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  padding: 12px 0;
+}
+.lf-options a:hover,
+.lf-pages button:hover {
+  color: #9b4109;
+}
+.lf-pages {
+  margin-top: 20px;
+  gap: 16px;
+  font: 600 13px var(--mono);
+}
+.lf-pages span {
+  white-space: nowrap;
+}
+.lf-pages i {
+  color: #a75a21;
+  padding-inline: 2px;
+}
+.lf-pages button {
+  display: grid;
+  place-items: center;
+  border: 1px solid #856a3b92;
+  border-radius: 50%;
+  width: 42px;
+  height: 42px;
+}
+.st-leaf :is(button, a):focus-visible {
+  outline: 3px solid #eb802e;
+  outline-offset: 4px;
+}
+@media (pointer: coarse), (max-width: 970px) {
+  .lf-send kbd {
+    display: none;
+  }
+}
+@media (max-width: 970px), (max-height: 640px) {
+  .lf-paper {
+    padding: 22px;
+    width: 44vw;
+    margin: 58px 0 16px;
+  }
+  .lf-kicker {
+    font-size: 14px;
+    gap: 6px;
+  }
+  .lf-kicker svg {
+    width: 24px;
+    height: 23px;
+  }
+  .lf-copy {
+    margin: 12px 0;
+    padding: 12px 0;
+  }
+  .lf-copy h2 {
+    margin: 8px 0;
+    font-size: 23px;
+  }
+  .lf-copy p {
+    font-size: 11px;
+  }
+  .lf-by {
+    font-size: 13px;
+  }
+  .lf-options {
+    gap: 12px;
+    font-size: 14px;
+  }
+  .lf-send {
+    padding: 8px;
+    gap: 7px;
+    min-height: 44px;
+  }
+  .lf-pages {
+    margin-top: 10px;
+  }
+  .lf-pages button {
+    width: 40px;
+    height: 40px;
+  }
+}
+@media (max-aspect-ratio: 9/10) {
+  .st-leaf[open] {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    grid-template-rows: minmax(34svh, 1fr) auto;
+    background: radial-gradient(
+      ellipse at 50% 21%,
+      transparent 8%,
+      #061c2380 40%,
+      #031c22cf 79%
+    );
+  }
+  .lf-paper {
+    width: min(89vw, 480px);
+    margin: 12px 0 max(24px, env(safe-area-inset-bottom));
+  }
+  .lf-dial {
+    width: min(71vw, calc(100svh - 430px));
+    min-width: 27svh;
+  }
+  .lf-field small {
+    font-size: 12px;
+    margin-top: 6px;
+  }
+}
+@media (max-height: 550px) and (min-aspect-ratio: 9/10) {
+  .lf-paper {
+    margin: 14px 0;
+    padding: 16px;
+    width: 46vw;
+    border-radius: 4px 23px;
+  }
+  .lf-paper:before {
+    inset: 5px;
+    border-radius: 2px 18px;
+  }
+  .lf-close {
+    right: auto;
+    left: 10px;
+    top: 10px;
+    width: 38px;
+    height: 38px;
+  }
+  .lf-copy {
+    margin: 7px 0;
+    padding: 7px 0;
+  }
+  .lf-copy h2 {
+    font-size: 18px;
+    max-height: 3.55em;
+    margin: 5px 0;
+  }
+  .lf-options,
+  .lf-by {
+    font-size: 12px;
+  }
+  .lf-send svg,
+  .lf-kicker,
+  .lf-copy p span:before {
+    display: none;
+  }
+  .lf-pages {
+    margin-top: 5px;
+  }
+}
+@media (max-height: 680px) and (max-aspect-ratio: 9/10) {
+  .lf-field small,
+  .lf-kicker {
+    display: none;
+  }
+  .lf-copy {
+    border-top: none;
+    padding-top: 0;
+    margin-top: 0;
+  }
+  .lf-copy h2 {
+    font-size: 20px;
+    max-height: 3.55em;
+  }
+}
+@media (max-width: 355px) {
+  .lf-send svg {
+    display: none;
+  }
+  .lf-options {
+    font-size: 13px;
+    gap: 8px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lf-copy {
+    animation: lf-page 0.32s ease-out both;
+  }
+  @keyframes lf-page {
+    from {
+      transform: translateY(6px);
+      opacity: 0;
+    }
+  }
+}
+
+@media (max-width: 550px) and (orientation: landscape) {
+  .lf-pages {
+    gap: 6px;
+    font-size: 11px;
+  }
+  .lf-pages button {
+    flex: none;
+  }
+  .lf-options {
+    gap: 7px;
+  }
+  .lf-close {
+    top: 6px;
+    left: 6px;
+  }
+}

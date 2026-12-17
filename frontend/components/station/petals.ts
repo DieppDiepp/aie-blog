@@ -21,24 +21,25 @@ export function fallenPetals(scene: T.Scene) {
     const angle = (tree * Math.PI) / 12;
     const dx = Math.sin(angle),
       dz = Math.cos(angle);
-    const count = flowers ? 6 : 3;
+    const elder = tree === 12;
+    const count = elder ? 32 : flowers ? 6 : 3;
     const start = random();
     for (let j = 0; j < count; j++) {
-      const lateral = (random() - 0.5) * 3.4;
+      const lateral = (random() - 0.5) * (elder ? 10.5 : 3.4);
       const r = lampRadius + random() * 1.8;
       const x = r * dx + lateral * dz;
       const z = r * dz - lateral * dx;
-      const height = 3.8 + random() * 1.6;
+      const height = elder ? 7.2 + random() * 2.6 : 3.8 + random() * 1.6;
       const offset = start + (j + random() * 0.52) / count;
       const loops = 13 + Math.floor(random() * 9);
       const drift = 3 + random() * 6.5 + (tree === 0 || tree === 1 ? 4 : 0);
       const spin = random() * Math.PI * 2;
-      const length = 0.062 + random() * 0.064;
+      const length = elder ? 0.14 + random() * 0.12 : 0.062 + random() * 0.064;
       const width = length * (flowers ? 0.34 : 0.21);
       tint.setHex(
         flowers
           ? [0xf04a16, 0xff7523, 0xd7370d][j % 3]
-          : [0xe99426, 0xf8b63e, 0xc96819][j],
+          : [0xe99426, 0xf8b63e, 0xc96819][j % 3],
       );
       // A raised midrib, a narrow base and an asymmetric tip. Petals
       // open out at the end, while the ochre leaves taper to a point.
@@ -67,7 +68,7 @@ export function fallenPetals(scene: T.Scene) {
   geometry.setAttribute("flight", new T.Float32BufferAttribute(flights, 4));
   geometry.setAttribute("tint", new T.Float32BufferAttribute(colors, 3));
   geometry.setIndex(indices);
-  geometry.boundingSphere = new T.Sphere(new T.Vector3(0, 2.5, 0), 26);
+  geometry.boundingSphere = new T.Sphere(new T.Vector3(0, 4.5, 0), 28);
   const clock = { value: 0 };
   const material = new T.ShaderMaterial({
     side: T.DoubleSide,

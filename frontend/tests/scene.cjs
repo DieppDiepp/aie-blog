@@ -332,3 +332,18 @@ test("rig colours stay linear with 16-bit normalized components", () => {
   });
   assert.ok(vertices > 4000);
 });
+
+test("sustained very slow motion frames still reduce resolution, isolated stalls do not", () => {
+  const b = new RenderBudget();
+  const scale = () => b.ratio(1200, 800, 1.5, 1.25, 2000000);
+  const initial = scale();
+  for (let i = 0; i < 10; i++) {
+    b.sample(270, true);
+    b.sample(17, true);
+  }
+  assert.equal(initial, scale());
+  for (let i = 0; i < 15; i++) b.sample(205, false);
+  assert.equal(initial, scale());
+  for (let i = 0; i < 12; i++) b.sample(205, true);
+  assert.ok(Math.abs(scale() - 0.7) < 1e-6);
+});

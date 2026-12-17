@@ -5,7 +5,12 @@ import { perimeter, route } from "./path";
 
 export type Landmark = (typeof zones)[number];
 export type Journey = "walk" | "jump" | "ride";
-export type Waypoint = Position & { id: "pin"; host?: Host; grove?: boolean };
+export type Waypoint = Position & {
+  id: "pin";
+  host?: Host;
+  grove?: boolean;
+  site?: Site;
+};
 export type Destination = Landmark | Waypoint;
 export type Trip = { mode: Journey; zone: Destination };
 export type Site = Landmark["id"];

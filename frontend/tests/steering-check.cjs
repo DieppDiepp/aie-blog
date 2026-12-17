@@ -1,0 +1,89 @@
+const assert = require("node:assert/strict");
+module.exports = async (t, b, base) => {
+  const p = await b.newPage({
+    viewport: { width: 970, height: 720 },
+    reducedMotion: "no-preference",
+  });
+  t.after(() => p.close());
+  p.setDefaultTimeout(12000);
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.message));
+  await p.route("**/*", (r) =>
+    r.request().url().startsWith(base) ? r.continue() : r.abort(),
+  );
+  await p.goto(base + "#walk", { waitUntil: "domcontentloaded" });
+  await p.waitForFunction(
+    () => document.querySelector(".st-compass span")?.style.transform,
+  );
+  const k = p.keyboard,
+    w = (n) => p.waitForTimeout(n);
+  // The compact layout hides the radar while a prompt is visible.
+  // Its inline transform remains current even when computed style is none.
+  const position = () =>
+    p.locator(".st-compass span").evaluate((e) => {
+      const a = new DOMMatrix(e.style.transform);
+      return [a.m41 / 2, a.m42 / 2];
+    });
+  const settled = async (tag) => {
+    await w(760);
+    const a = await position();
+    await w(350);
+    const b = await position();
+    assert.deepEqual(a, b, tag);
+    assert.equal(await p.locator(".st-compass polyline[points]").count(), 0);
+  };
+  const press = async (key, time) => {
+    await k.down(key);
+    await w(time);
+    await k.up(key);
+  };
+  await k.down("w");
+  await p.waitForFunction(
+    () =>
+      new DOMMatrix(document.querySelector(".st-compass span").style.transform)
+        .m42 <= 10.41,
+  );
+  await k.up("w");
+  const contact = await position();
+  await press("s", 110);
+  await settled("reverse off core");
+  assert.ok((await position())[1] > contact[1]);
+  await k.down("d");
+  await w(210);
+  await k.down("Alt");
+  await k.up("d");
+  await k.up("Alt");
+  await settled("alt and D");
+  await k.down("w");
+  await w(150);
+  await k.press("Space");
+  await k.up("w");
+  await settled("jump release");
+  await k.down("s");
+  await w(200);
+  await k.press("m");
+  await p.locator(".st-atlas[open]").waitFor();
+  await k.up("s");
+  const frozen = await position();
+  await k.press("Escape");
+  await p.locator(".st-atlas").waitFor({ state: "detached" });
+  await settled("map stop");
+  assert.deepEqual(await position(), frozen);
+  await k.press("r");
+  await w(250);
+  await p.mouse.down({ button: "right" });
+  await k.press("m");
+  await p.locator(".st-atlas[open]").waitFor();
+  await p.mouse.up({ button: "right" });
+  const snapshot = await position();
+  await k.press("Escape");
+  await p.locator(".st-atlas").waitFor({ state: "detached" });
+  await settled("interrupted dash");
+  assert.deepEqual(await position(), snapshot);
+  for (const dir of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) {
+    await press(dir, 165);
+    await settled(dir);
+  }
+  assert.deepEqual(errors, []);
+  await p.close();
+};

@@ -50,6 +50,22 @@ module.exports = async (t, browser, base) => {
           id: 1,
         },
         right = { ...center, x: center.x + 29 };
+      await touch("touchStart", {
+        ...center,
+        x: center.x + 3,
+        y: center.y - 2,
+      });
+      await p.waitForTimeout(450);
+      assert.equal(await pos(), initial);
+      await touch("touchEnd");
+      // When the camera finger lands first, it remains the primary touch.
+      // A second contact on another control still disqualifies the tap.
+      await touch("touchStart", floor);
+      await touch("touchStart", floor, center);
+      await touch("touchEnd");
+      await p.waitForTimeout(420);
+      assert.ok(!(await plot()));
+      assert.equal(await pos(), initial);
       await touch("touchStart", right);
       await p.waitForTimeout(400);
       await touch("touchStart", right, floor);
@@ -62,10 +78,39 @@ module.exports = async (t, browser, base) => {
       await p.waitForFunction(() =>
         document.querySelector(".st-compass polyline")?.getAttribute("points"),
       );
+      await l(".st-guidance").waitFor();
       await p.touchscreen.tap(center.x, center.y);
+      await l(".st-guidance").waitFor({ state: "detached" });
       await p.waitForTimeout(450);
       assert.ok(!(await plot()));
+      const stopped = await pos();
+      await p.waitForTimeout(480);
+      assert.equal(await pos(), stopped);
     } else {
+      const pos = () =>
+        l(".st-compass span").evaluate((el) => el.style.transform);
+      const before = await pos();
+      // Even if a focused control takes the bubbling release event, the
+      // walker's capture listener must receive the release.
+      await p.evaluate(() =>
+        document.addEventListener("keyup", (e) => e.stopPropagation(), {
+          once: true,
+        }),
+      );
+      await p.keyboard.down("d");
+      await p.waitForFunction(
+        (t) =>
+          document.querySelector(".st-compass span")?.style.transform !== t,
+        before,
+      );
+      await p.keyboard.up("d");
+      await p.waitForTimeout(650);
+      const atRest = await pos();
+      await p.waitForTimeout(540);
+      assert.equal(await pos(), atRest);
+      assert.notEqual(atRest, before);
+      await p.keyboard.press("Escape");
+      await p.waitForFunction(() => !document.pointerLockElement);
       for (const state of ["off", "on"]) {
         await p.keyboard.press("b");
         await p.waitForFunction(

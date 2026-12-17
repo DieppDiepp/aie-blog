@@ -36,6 +36,7 @@ export class OrbitGesture {
   private points = new Map<number, Contact>();
   private started = 0;
   private canTap = false;
+  private tapRadius = 6;
   private startX = 0;
   private startY = 0;
   private pinching = false;
@@ -51,6 +52,7 @@ export class OrbitGesture {
   begin(id: number, x: number, y: number, time = 0) {
     if (!this.points.size) {
       this.started = time;
+      this.tapRadius = time ? 4 : 6;
       this.canTap = true;
       this.startX = x;
       this.startY = y;
@@ -71,7 +73,10 @@ export class OrbitGesture {
         }
       }
     } else {
-      if (!this.dragged && Math.hypot(x - this.startX, y - this.startY) < 6)
+      if (
+        !this.dragged &&
+        Math.hypot(x - this.startX, y - this.startY) < this.tapRadius
+      )
         return;
       this.dragged = true;
       this.rotate(x - old.x, y - old.y);
@@ -87,7 +92,7 @@ export class OrbitGesture {
       time - this.started <= 320 &&
       !this.pinching &&
       !this.dragged &&
-      Math.hypot(x - this.startX, y - this.startY) < 6
+      Math.hypot(x - this.startX, y - this.startY) < this.tapRadius
     )
       this.tap(this.startX, this.startY);
   }
