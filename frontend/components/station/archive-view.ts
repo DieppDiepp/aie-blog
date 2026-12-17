@@ -16,18 +16,30 @@ export class ArchiveView {
     this.orbit = this.elevation = 0;
     this.lens.reset();
   }
+  snapshot(time: number) {
+    const shot = new ArchiveShot(Math.round(time / 10) * 10);
+    shot.orbit = this.orbit;
+    shot.elevation = this.elevation;
+    shot.lens.value = shot.lens.zoom = this.lens.value;
+    return shot;
+  }
   frame(
     camera: PerspectiveCamera,
     display: number,
     elapsed: number,
     reduce: boolean,
+    dolly = display,
   ) {
     // No frame clock runs when the drawer rests. Start a new gesture with
     // one ordinary step, even if the previous frame was several minutes ago.
     this.lens.step(Math.min(Math.max(0, elapsed), 33) / 1000, reduce);
     const zoom = this.lens.value;
-    if (camera.zoom !== zoom) {
-      camera.zoom = zoom;
+    // The gallery behind the viewer limits the opening camera radius.
+    // Widen the field on tall phones instead of backing through the wall.
+    const fit = MathUtils.clamp(camera.aspect * 1.44, 0.54, 0.855);
+    const optical = zoom * MathUtils.lerp(fit, 1, dolly);
+    if (camera.zoom !== optical) {
+      camera.zoom = optical;
       camera.updateProjectionMatrix();
     }
     const wide = MathUtils.smoothstep(camera.aspect, 0.55, 1.5);
@@ -37,24 +49,47 @@ export class ArchiveView {
     // to leave space for the title and controls on a phone.
     const range = 4.68 + Math.max(0, 1 - camera.aspect) * 5.65;
     const inspect = MathUtils.smoothstep(zoom, 1, 1.46);
-    camera.position.set(
-      MathUtils.lerp(
-        -4.5 + this.orbit * 3.6,
-        -Math.sin(angle) * range,
-        display,
-      ),
-      MathUtils.lerp(
-        1.54 + this.elevation * 4,
-        0.6 + this.elevation * 1.55,
-        display,
-      ),
-      MathUtils.lerp(23, 7.54 + Math.cos(angle) * range, display),
+    // A low establishing shot reveals the crown and the taper beneath
+    // the carousel. Track the rails before turning to face the open book.
+    const intro = 0.306 - this.orbit * 0.194;
+    const tracking = angle + 0.22 * wide;
+    const x = MathUtils.lerp(
+      -23.4 * Math.sin(intro),
+      -Math.sin(tracking) * (range + 0.96),
+      dolly,
     );
+    const z = MathUtils.lerp(
+      23.4 * Math.cos(intro),
+      6.46 + Math.cos(tracking) * (range + 0.96),
+      dolly,
+    );
+    const y = MathUtils.lerp(
+      -4.54 + this.elevation * 3,
+      -0.39 + this.elevation * 1.74,
+      dolly,
+    );
+    camera.position.set(
+      MathUtils.lerp(x, -Math.sin(angle) * range, display),
+      MathUtils.lerp(y, 0.6 + this.elevation * 1.55, display),
+      MathUtils.lerp(z, 7.54 + Math.cos(angle) * range, display),
+    );
+    const focus = (-0.26 - (1 - wide) * 0.31) * (1 - inspect * 0.64);
     camera.lookAt(
       0.15 * display * wide * (1 - inspect),
-      (-0.26 - (1 - wide) * 0.31) * (1 - inspect * 0.64),
-      display * 7.54,
+      MathUtils.lerp(-0.47 - (1 - wide) * 0.86, focus, dolly),
+      MathUtils.lerp(6.46 * dolly, 7.54, display),
     );
     return yaw;
+  }
+}
+
+// Composition has an independent clock and framing. The arm and book
+// still use the same pose solver and the same WebGL scene.
+export class ArchiveShot extends ArchiveView {
+  constructor(public time: number) {
+    super();
+  }
+  zoom(factor: number) {
+    this.lens.change(factor);
   }
 }

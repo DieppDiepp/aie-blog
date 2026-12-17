@@ -19,7 +19,9 @@ export function poseAt(ms: number) {
   const feed = ease(ms, 910, 1480);
   const slide = ease(ms, 1260, 2030);
   const tray = 5.24 + 2.3 * slide;
-  const display = ease(ms, 1430, 2620);
+  // The incoming and outgoing quarter-turns meet at the same wide shot.
+  const dolly = ease(ms, align, 1920);
+  const display = ease(ms, 1670, 2700);
   return {
     rack: ((Math.PI * 2) / quadrants) * (1 - ease(ms, 0, align)),
     shutter: ease(ms, align, 1070),
@@ -28,6 +30,7 @@ export function poseAt(ms: number) {
     card: tray - 1.7 * (1 - feed),
     pivot: ease(ms, 1510, 2280),
     covers: ease(ms, 2070, 2790),
+    dolly,
     display,
     stage:
       ms < align ? "rack" : ms < 2070 ? "slide" : ms < 2790 ? "open" : "ready",

@@ -249,7 +249,12 @@ export default function Station({
   useEffect(() => {
     function key(e: KeyboardEvent) {
       // This document listener can run before React delegates the key.
-      if (document.querySelector(".st-cutaway[open],.st-tune[open]")) return;
+      if (
+        document.querySelector(
+          ".st-cutaway[open],.st-tune[open],.st-photo[open]",
+        )
+      )
+        return;
       if (e.target instanceof HTMLInputElement && e.target.type === "search")
         return;
       if (
@@ -382,7 +387,7 @@ export default function Station({
           <Link href="/studio">Viết bài</Link>
         </nav>
         <div className="st-tools">
-          {view === "walk" && !failed && (
+          {(view === "walk" || browsing) && !failed && (
             <CameraButton open={() => cameraKey.current()} />
           )}
           {view !== "walk" && !failed && (

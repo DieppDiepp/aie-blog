@@ -194,3 +194,154 @@ test("carousel switches between identical closed sectors without snapping on rap
       assert.ok(frame.card + 0.6 < 4.365 - 0.24 * frame.shutter - 0.045);
   }
 });
+
+test("the camera tracks the drawer after alignment and composing a shot never changes the original lens or playback", () => {
+  const cycle = new Extraction();
+  cycle.select(1, true);
+  cycle.select(4);
+  cycle.tick(100);
+  cycle.tick(175);
+  cycle.suspend();
+  const saved = cycle.time;
+  for (const aspect of [320 / 844, 390 / 844, 1, 16 / 9, 21 / 9]) {
+    const camera = new T.PerspectiveCamera(39, aspect, 0.1, 200);
+    const view = new ArchiveView();
+    view.rotate(48, 13);
+    view.lens.change(1.1);
+    const pose = poseAt(saved);
+    view.frame(camera, pose.display, 0, true, pose.dolly);
+    const original = camera.position.clone();
+    const shot = view.snapshot(saved);
+    shot.frame(camera, pose.display, 0, true, pose.dolly);
+    assert.ok(camera.position.equals(original));
+    assert.equal(camera.zoom, 1.1);
+    shot.reset();
+    shot.zoom(1.2);
+    shot.rotate(-100, -50);
+    let previous = 0;
+    for (let ms = 0; ms <= duration; ms += 10) {
+      shot.time = ms;
+      const p = poseAt(shot.time);
+      assert.ok(p.dolly >= previous && p.dolly <= 1);
+      if (ms <= 760) assert.equal(p.dolly, 0);
+      if (p.covers) assert.equal(p.dolly, 1);
+      previous = p.dolly;
+      shot.frame(camera, p.display, 16, true, p.dolly);
+      camera.updateMatrixWorld();
+      const center = new T.Vector3(0, 0, p.card).project(camera);
+      assert.ok(
+        Math.abs(center.x) < 1 &&
+          Math.abs(center.y) < 1 &&
+          Math.abs(center.z) < 1,
+        "card left frame at " + ms + "ms, aspect " + aspect,
+      );
+    }
+    view.frame(camera, pose.display, 0, true, pose.dolly);
+    assert.equal(camera.zoom, 1.1);
+    assert.ok(camera.position.equals(original));
+  }
+  cycle.tick(60000);
+  assert.equal(cycle.time, saved);
+  assert.equal(cycle.index, 1);
+  assert.ok(cycle.returning);
+  cycle.tick(61000);
+  assert.equal(cycle.index, 4);
+});
+
+test("telescoping channels keep a minimum overlap, fixed length and paired lateral supports", () => {
+  const {
+    railEnd,
+    channelLength,
+    telescopes,
+  } = require("./.compiled/telescopes");
+  const scene = new T.Scene();
+  const extend = telescopes(
+    scene,
+    new T.MeshBasicMaterial(),
+    new T.MeshBasicMaterial(),
+    new T.MeshBasicMaterial(),
+  );
+  const mesh = scene.children[0];
+  assert.equal(mesh.count, 6);
+  const matrix = new T.Matrix4();
+  for (let ms = 0; ms <= duration; ms += 10) {
+    const { tray } = poseAt(ms);
+    extend(tray);
+    for (let i = 0; i < 6; i++) {
+      const level = Math.floor(i / 2);
+      const end = railEnd(tray, level);
+      if (level)
+        assert.ok(
+          channelLength - (end - railEnd(tray, level - 1)) >= 0.19 - 1e-6,
+        );
+      if (level === 2) assert.ok(Math.abs(end - (tray - 0.4)) < 1e-6);
+      mesh.getMatrixAt(i, matrix);
+      assert.equal(matrix.elements[10], 1);
+      assert.ok(
+        Math.abs(matrix.elements[12] - (i % 2 ? 0.253 : -0.253)) < 1e-6,
+      );
+      assert.ok(Math.abs(matrix.elements[14] + channelLength / 2 - end) < 1e-6);
+    }
+  }
+});
+
+test("archive gallery batches share frustum decisions, skip unchanged uploads and restore every transform", () => {
+  const { repeatAround, galleryVisibility } = require("./.compiled/bays");
+  const model = new T.Group();
+  for (const y of [-1, 1]) {
+    const box = new T.Mesh(new T.BoxGeometry(), new T.MeshBasicMaterial());
+    box.position.set(0, y, 10);
+    model.add(box);
+  }
+  const batches = repeatAround(new T.Scene(), 4, model);
+  assert.equal(batches.length, 2);
+  const original = batches.map((b) => b.instanceMatrix.array.slice());
+  const cull = galleryVisibility(batches);
+  const camera = new T.PerspectiveCamera(60, 1, 0.1, 100);
+  function look(z, at, n) {
+    camera.position.z = z;
+    camera.lookAt(0, 0, at);
+    camera.updateMatrixWorld();
+    const frustum = new T.Frustum().setFromProjectionMatrix(
+      new T.Matrix4().multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      ),
+    );
+    cull(frustum);
+    const versions = batches.map((b) => b.instanceMatrix.version);
+    cull(frustum);
+    batches.forEach((b, i) => {
+      assert.equal(b.count, n);
+      assert.equal(b.instanceMatrix.version, versions[i]);
+      if (n === 1)
+        assert.equal(Math.sign(b.instanceMatrix.array[0]), Math.sign(at));
+    });
+  }
+  look(0, -10, 1);
+  look(0, 10, 1);
+  look(40, 50, 0);
+  look(40, 0, 4);
+  batches.forEach((b, i) =>
+    assert.deepEqual(b.instanceMatrix.array, original[i]),
+  );
+});
+
+test("the suspended crown shares the hose bundles and keeps a bounded triangle count", () => {
+  const { suspension } = require("./.compiled/suspension");
+  const scene = new T.Scene();
+  suspension(scene);
+  let triangles = 0,
+    sectors = 0;
+  scene.traverse((mesh) => {
+    if (!mesh.isMesh) return;
+    const geometry = mesh.geometry;
+    triangles +=
+      ((geometry.index?.count ?? geometry.attributes.position.count) *
+        (mesh.isInstancedMesh ? mesh.count : 1)) /
+      3;
+    if (mesh.isInstancedMesh && mesh.count === 10) sectors++;
+  });
+  assert.ok(sectors > 0);
+  assert.ok(triangles > 0 && triangles <= 50000, triangles + " triangles");
+});

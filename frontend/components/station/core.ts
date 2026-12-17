@@ -1,8 +1,10 @@
+import { telescopes } from "./telescopes";
+import { suspension } from "./suspension";
 import { reserved, bays, perQuadrant, quadrants } from "./extraction";
 import { powerColumns } from "./bus";
 import { galleryDetail } from "./gallery";
 import { spineFaces } from "./spines";
-import { ArchiveView } from "./archive-view";
+import { ArchiveView, type ArchiveShot } from "./archive-view";
 import { repeatAround } from "./bays";
 import { vault } from "./vault";
 import type { StationSound } from "./sound";
@@ -39,78 +41,11 @@ export function archive(
     strip = lit(0xffe3a7);
   scene.background = new T.Color(0x1c222c);
   scene.fog = new T.FogExp2(0x48596e, 0.0178);
-  vault(scene);
-  galleryDetail(scene);
-  const base = group(scene);
-  drum(base, amber, 0, 0, 0, 0.54, 26);
-  const harness = new T.Group();
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < 6; i++) {
-      const r = 3.22 - i * 0.46;
-      drum(base, copper, 0, s * (4.08 + i * 0.63), 0, r, 0.29);
-      ring(base, gold, r, s * (4.12 + i * 0.63), 0.06);
-      ring(base, strip, r - 0.14, s * (4.26 + i * 0.63), 0.04);
-    }
-    drum(base, steel, 0, s * 8.7, 0, 2.85, 1.4);
-    ring(base, ivory, 2.89, 8.65 * s, 0.47);
-    ring(base, amber, 2.91, 8.08 * s, 0.08);
-    for (let k = 0; k < 4; k++) {
-      const g = group(harness);
-      g.rotation.y = (k * Math.PI) / 16;
-      const r = 3.34 + (k % 3) * 0.16;
-      const path = new T.CatmullRomCurve3(
-        [
-          [1, 4],
-          [r, 4.3],
-          [r, 5.4],
-          [1.4, 6.5],
-          [1.4, 7.5],
-          [2.4, 8.2],
-          [2.4, 10.6],
-          [5, 13],
-        ].map(([z, y]) => new T.Vector3(0, y * s, z)),
-      );
-      part(
-        g,
-        new T.TubeGeometry(path, 24, 0.105, 6, false),
-        k % 4 ? gold : dark,
-        0,
-        0,
-        0,
-      );
-      drum(g, copper, 0, 0, 1, 0.04, 8, 6);
-    }
-  }
-  repeatAround(scene, 8, harness);
-  // Copper feed lines bridge the cylinder and its suspended drive.
-  const lines = new T.Group();
-  for (let i = 0; i < 4; i++) {
-    const g = group(lines);
-    g.rotation.y = (i * Math.PI) / 10;
-    for (const sign of [-1, 1]) {
-      const pipe = new T.CatmullRomCurve3(
-        [
-          [2.55, 6.85],
-          [3.02, 5.38],
-          [3.82, 4.55],
-          [4.05, 4.18],
-          [4.05, 3.55],
-        ].map(([z, y]) => new T.Vector3(0, y * sign, z)),
-      );
-      part(
-        g,
-        new T.TubeGeometry(pipe, 14, 0.064, 7, false),
-        i % 3 ? copper : gold,
-        0,
-        0,
-        0,
-      );
-      drum(g, steel, 0, 3.79 * sign, 4.05, 0.11, 0.23, 10);
-      drum(g, gold, 0, 3.87 * sign, 4.05, 0.119, 0.025, 10);
-    }
-  }
-  repeatAround(scene, 5, lines);
-  bake(base, "compact");
+  const clipShaft = vault(scene);
+  const clipGallery = galleryDetail(scene);
+  const frustum = new T.Frustum();
+  const projection = new T.Matrix4();
+  suspension(scene);
   const rack = group(scene);
   const shield = metal(0x28252a, 0.58, 0.26);
   const glint = lit(0xffbd68);
@@ -201,8 +136,17 @@ export function archive(
     box(frame, strip, sign * 0.376, 0, 4.509, 0.012, 1.85, 0.024);
     box(frame, strip, 0, sign * 0.935, 4.509, 0.768, 0.011, 0.024);
   }
-  const { syncArm, carriage, volume, covers, links, joints, write, face } =
-    mechanism(scene);
+  const {
+    unfold,
+    syncArm,
+    carriage,
+    volume,
+    covers,
+    links,
+    joints,
+    write,
+    face,
+  } = mechanism(scene);
   bake(frame, "compact");
   // A single depth-tested rectangular aureole around the docking gate.
   const aperture = new T.ShaderMaterial({
@@ -221,14 +165,7 @@ export function archive(
     }`,
   });
   part(frame, new T.PlaneGeometry(1.6, 2.6), aperture, 0, 0, 4.575);
-  const rails = group(frame, 0, -0.82, 4.54);
-  for (const x of [-0.28, 0.28]) {
-    const rail = group(rails, x, 0, 0);
-    box(rail, steel, 0, 0, 0, 0.12, 0.1, 1);
-    box(rail, gold, 0, 0.046, 0, 0.094, 0.025, 1);
-    box(rail, strip, 0, 0.066, 0, 0.018, 0.01, 1);
-  }
-  bake(rails, "compact");
+  const extend = telescopes(scene, steel, gold, strip);
   const mount = group(scene, ...shoulderPosition);
   mount.rotation.y = Math.PI / 4;
   box(mount, steel, 0, 0, -0.31, 0.86, 0.74, 0.61);
@@ -278,21 +215,27 @@ export function archive(
     ray.intersectObject(face, false, intersections);
     return intersections.length > 0;
   }
-  function render(now: number, elapsed: number, reduce: boolean) {
-    cycle.tick(now);
-    const pose = poseAt(cycle.time);
-    const stage = cycle.returning ? "return" : pose.stage;
+  function render(
+    now: number,
+    elapsed: number,
+    reduce: boolean,
+    shot?: ArchiveShot,
+  ) {
+    if (!shot) cycle.tick(now);
+    const ms = shot?.time ?? cycle.time;
+    const pose = poseAt(ms);
+    const stage = !shot && cycle.returning ? "return" : pose.stage;
     if (stage !== "rack" && engraved !== cycle.index) {
       write(entryAt(cycle.index), cycle.index);
       engraved = cycle.index;
     }
-    if (stage !== audible) {
+    if (!shot && stage !== audible) {
       if (cycle.playing || (stage === "ready" && audible === null))
         sound.play(stage === "return" ? "retract" : stage);
       audible = stage;
     }
-    power(cycle.time);
-    aperture.uniforms.power.value = 0.09 + 0.82 * pose.shutter;
+    power(ms);
+    aperture.uniforms.power.value = 0.44 + 0.47 * pose.shutter;
     rack.rotation.y = pose.rack;
     shutters.forEach((leaf, i) => {
       leaf.position.x = (i ? 1 : -1) * (0.176 + 0.39 * pose.shutter);
@@ -302,17 +245,32 @@ export function archive(
     carriage.position.z = pose.tray;
     volume.position.z = pose.card - pose.tray;
     volume.visible = pose.stage !== "rack";
-    rails.scale.z = pose.tray - 4.38;
-    rails.position.z = (4.38 + pose.tray) / 2;
+    unfold(pose.covers);
     trayLight.intensity = 0.36 + 1.62 * pose.pull;
-    const yaw = view.frame(camera, pose.display, elapsed, reduce);
-    readyIndex = stage === "ready" ? cycle.index : -1;
-    volume.rotation.y = T.MathUtils.lerp(Math.PI / 2, -yaw * 0.58, pose.pivot);
+    const yaw = (shot ?? view).frame(
+      camera,
+      pose.display,
+      elapsed,
+      !!shot || reduce,
+      pose.dolly,
+    );
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(
+      projection.multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      ),
+    );
+    clipShaft(frustum);
+    clipGallery(frustum);
+    readyIndex = !shot && stage === "ready" ? cycle.index : -1;
+    volume.rotation.y = T.MathUtils.lerp(-Math.PI / 2, -yaw * 0.58, pose.pivot);
     covers.forEach((c, i) => {
       c.rotation.y = (i ? 1 : -1) * 2.43 * pose.covers;
     });
     if (lastTray !== pose.tray) {
       lastTray = pose.tray;
+      extend(pose.tray);
       const normal = solve(
         joints[0].position,
         joints[1].position,

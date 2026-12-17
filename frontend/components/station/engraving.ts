@@ -97,6 +97,21 @@ export function engraving() {
 
   function docker() {
     c.lineWidth = 2;
+    c.save();
+    c.strokeStyle = gold;
+    for (const s of [-1, 1]) {
+      line(s * 221, 20, s * 194, 20, s * 171, -3, s * 112, -3);
+      line(s * 218, 142, s * 151, 168, s * 151, 190, s * 115, 204);
+      line(s * 211, 86, s * 187, 76, s * 175, 76);
+      oval(s * 221, 20, 4, 4, white);
+      oval(s * 115, 204, 3, 3, white);
+      for (let k = 0; k < 7; k++) {
+        const x = s * (132 + k * 11),
+          y = 155 - k * 4.4;
+        line(x, y, x + 5 * s, y + 2);
+      }
+    }
+    c.restore();
     line(-211, 110, -5, 28, 211, 114, 5, 196, -211, 110);
     c.lineWidth = 4;
     container(-186, -6);
@@ -231,8 +246,8 @@ export function engraving() {
     const fill = c.createLinearGradient(0, 0, 0, 680);
     fill.addColorStop(0, "#f89e17");
     fill.addColorStop(0.1, "#8f4006");
-    fill.addColorStop(0.55, "#482004");
-    fill.addColorStop(0.87, "#783206");
+    fill.addColorStop(0.55, "#683004");
+    fill.addColorStop(0.87, "#a84a04");
     fill.addColorStop(1, "#ffae18");
     c.fillStyle = fill;
     c.fillRect(0, 0, 512, 680);

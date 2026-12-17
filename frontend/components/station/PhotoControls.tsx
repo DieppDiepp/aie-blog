@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { OrbitGesture, wheelFactor } from "./lens";
 import type { PhotoSession } from "./viewfinder";
 import { lightName, type Period } from "./daylight";
+import { ArchiveFrames, shots } from "./ArchiveFrames";
 import "./viewfinder.css";
 
 const icons = {
@@ -46,7 +47,17 @@ export function PhotoControls({
   const [picture, review] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
-  const [scale, setScale] = useState(100);
+  const machine = "time" in view ? view : null;
+  const [time, setTime] = useState(machine?.time ?? 0);
+  function seek(ms: number) {
+    if (!machine || pending || picture) return;
+    machine.time = ms;
+    setTime(ms);
+    refresh();
+  }
+  const [scale, setScale] = useState(
+    machine ? Math.round(machine.lens.zoom * 100) : 100,
+  );
   const [minimal, hide] = useState(false);
   const alive = useRef(false);
   const shutter = useRef<HTMLButtonElement>(null);
@@ -75,7 +86,9 @@ export function PhotoControls({
   }
   function zoom(factor: number) {
     view.zoom(factor);
-    setScale(Math.round(view.camera.zoom * 100));
+    setScale(
+      Math.round(("camera" in view ? view.camera.zoom : view.lens.zoom) * 100),
+    );
     refresh();
   }
   function shoot() {
@@ -103,6 +116,19 @@ export function PhotoControls({
   useLayoutEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      if (machine && /^Digit[1-4]$/.test(e.code)) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) seek(shots[Number(e.code.slice(-1)) - 1].time);
+        return;
+      }
+      if (
+        machine &&
+        e.target instanceof HTMLInputElement &&
+        e.target.type === "range" &&
+        e.code.startsWith("Arrow")
+      )
+        return;
       if (
         ![
           "Escape",
@@ -129,7 +155,7 @@ export function PhotoControls({
       }
       if (picture || pending) return;
       if (e.code === "KeyT") {
-        if (!e.repeat) light();
+        if (!machine && !e.repeat) light();
         return;
       }
       if (e.code === "KeyH") {
@@ -161,7 +187,7 @@ export function PhotoControls({
     <dialog
       ref={dialog}
       className="st-photo"
-      aria-label="Máy ảnh quảng trường"
+      aria-label={machine ? "Máy ảnh kho trích xuất" : "Máy ảnh quảng trường"}
       data-minimal={minimal && !picture}
       onCancel={(e) => {
         e.preventDefault();
@@ -170,10 +196,25 @@ export function PhotoControls({
     >
       {picture ? (
         <div className="ph-review">
-          <img src={picture} alt="Ảnh vừa chụp tại quảng trường" />
+          <img
+            src={picture}
+            alt={
+              machine
+                ? "Ảnh vừa chụp trong kho trích xuất"
+                : "Ảnh vừa chụp tại quảng trường"
+            }
+          />
           <div>
             <button onClick={again}>← Chụp lại</button>
-            <a ref={save} href={picture} download={"AIE-" + period + ".png"}>
+            <a
+              ref={save}
+              href={picture}
+              download={
+                machine
+                  ? "AIE-extraction-" + time + ".png"
+                  : "AIE-" + period + ".png"
+              }
+            >
               Lưu ảnh PNG ↓
             </a>
             <button onClick={close}>Trở về</button>
@@ -212,27 +253,31 @@ export function PhotoControls({
             >
               <Icon name="x" />
             </button>
-            <button
-              className="ph-light"
-              aria-label={"Đổi ánh sáng · " + lightName[period]}
-              onClick={light}
-              title="Đổi ánh sáng (T)"
-            >
-              <Icon name="light" />
-              <span>{lightName[period]}</span>
-            </button>
-            <button
-              aria-pressed={subject}
-              aria-label="Hiện nhân vật"
-              title="Hiện nhân vật"
-              onClick={() => {
-                view.subject = !view.subject;
-                showSubject(view.subject);
-                refresh();
-              }}
-            >
-              <Icon name="visible" />
-            </button>
+            {"subject" in view && (
+              <>
+                <button
+                  className="ph-light"
+                  aria-label={"Đổi ánh sáng · " + lightName[period]}
+                  onClick={light}
+                  title="Đổi ánh sáng (T)"
+                >
+                  <Icon name="light" />
+                  <span>{lightName[period]}</span>
+                </button>
+                <button
+                  aria-pressed={subject}
+                  aria-label="Hiện nhân vật"
+                  title="Hiện nhân vật"
+                  onClick={() => {
+                    view.subject = !view.subject;
+                    showSubject(view.subject);
+                    refresh();
+                  }}
+                >
+                  <Icon name="visible" />
+                </button>
+              </>
+            )}
             <button
               aria-pressed={grid}
               aria-label="Lưới căn ảnh"
@@ -253,11 +298,22 @@ export function PhotoControls({
               <Icon name="reset" />
             </button>
           </div>
+          {machine && (
+            <ArchiveFrames time={time} seek={seek} pending={pending} />
+          )}
           <div className="ph-foot">
             <div className="ph-hint">
-              {error
-                ? "Chưa lưu được ảnh. Thử chụp lại."
-                : "Kéo để xoay · Chạm để ẩn nút"}
+              {error ? (
+                "Chưa lưu được ảnh. Thử chụp lại."
+              ) : machine ? (
+                <>
+                  Kéo để xoay ·{" "}
+                  <span className="ph-pointer-help">H ẩn nút · F chụp</span>
+                  <span className="ph-touch-help">Chạm để ẩn nút</span>
+                </>
+              ) : (
+                "Kéo để xoay · Chạm để ẩn nút"
+              )}
             </div>
             <button
               className="ph-shutter"

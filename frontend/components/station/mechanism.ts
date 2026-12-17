@@ -139,28 +139,96 @@ export function mechanism(scene: T.Scene) {
   bake(base, "compact");
   const volume = group(carriage);
   const { texture, write } = engraving();
-  const sheets = group(volume);
+  // A face plate and two independently hinged backing leaves. Their
+  // lower corners pivot on the same binding; a closed book fits the bay.
+  const binding = group(volume);
+  shell(binding, copper, 0, 0, 0, 1.056, 1.43, 0.045, 0.016);
+  box(binding, edge, 0, 0.707, 0.018, 1.01, 0.012, 0.014);
+  box(binding, brass, 0, -0.682, 0, 1.116, 0.065, 0.216);
+  for (const s of [-1, 1]) {
+    box(binding, edge, 0.519 * s, 0, 0, 0.013, 1.382, 0.024);
+    box(binding, gunmetal, s * 0.47, -0.676, 0.02, 0.165, 0.081, 0.232);
+    box(binding, brass, s * 0.47, -0.667, 0.136, 0.114, 0.037, 0.02);
+    box(binding, lamp, s * 0.47, -0.663, 0.15, 0.052, 0.013, 0.011);
+    for (let k = 0; k < 6; k++)
+      box(
+        binding,
+        gunmetal,
+        s * (0.11 + k * 0.044),
+        -0.664,
+        0.112,
+        0.016,
+        0.03,
+        0.009,
+      );
+  }
+  bake(binding, "compact");
   const glass = new T.MeshStandardMaterial({
-    color: 0xf6870f,
-    metalness: 0.42,
-    roughness: 0.22,
-    emissive: 0x8a3f05,
+    color: 0xf6860a,
+    metalness: 0.39,
+    roughness: 0.17,
+    emissive: 0x703505,
     transparent: true,
-    opacity: 0.67,
+    opacity: 0.48,
     depthWrite: false,
   });
-  for (let i = 0; i < 3; i++) {
-    const y = i * 0.059,
-      z = -i * 0.075;
-    const pane = group(sheets);
-    pane.rotation.z = i * 0.052;
-    pane.position.set(-0.033 * i, y, z);
-    shell(pane, i ? glass : copper, 0, 0, 0, 1.056, 1.43, 0.045, 0.016);
-    box(pane, edge, 0, 0.707, 0.018, 1.01, 0.012, 0.014);
-    for (const s of [-1, 1])
-      box(pane, edge, 0.519 * s, 0, 0, 0.013, 1.382, 0.024);
+  const leaves = [1, 2].map((i) => {
+    const pivot = group(volume, -0.44, -0.636, -i * 0.073);
+    const pane = group(pivot, 0.44, 0.636, 0);
+    shell(pane, glass, 0, 0, 0, 1.038, 1.4, 0.032, 0.015);
+    for (const side of [-1, 1]) {
+      box(pane, edge, 0, side * 0.693, 0.011, 1.018, 0.009, 0.016);
+      box(pane, edge, 0.51 * side, 0, 0.011, 0.009, 1.382, 0.016);
+      box(pane, edge, side * 0.467, 0.625, 0.017, 0.036, 0.006, 0.004);
+      box(pane, edge, side * 0.452, 0.646, 0.017, 0.005, 0.044, 0.004);
+    }
+    // Etch a registration tick and the trace down to the hinge pin.
+    for (let k = 0; k < 12; k++)
+      box(
+        pane,
+        edge,
+        0.34 - k * 0.024,
+        0.65,
+        0.017,
+        0.004,
+        k % 4 ? 0.014 : 0.034,
+        0.003,
+      );
+    box(pane, edge, -0.447, 0.023, 0.017, 0.004, 1.11, 0.004);
+    bake(pane, "compact");
+    return pivot;
+  });
+  const sweep = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    uniforms: { open: { value: 0 } },
+    vertexShader: `varying vec2 p; varying float shift;
+      void main(){
+        p=uv;
+        vec4 view=modelViewMatrix * vec4(position,1.);
+        vec3 eye=normalize(-view.xyz);
+        shift=dot(eye,normalize(normalMatrix*vec3(1.,0.,0.)));
+        gl_Position=projectionMatrix*view;
+      }`,
+    fragmentShader: `varying vec2 p; varying float shift; uniform float open;
+      void main(){
+        float cut=p.x+.32*p.y+.28*shift;
+        float x=cut-.41;
+        float reflection=.075*exp(-36.*x*x)+.093*exp(-1300.*x*x);
+        float scan=p.y-open*1.26+.13;
+        float highlight=.36*exp(-246.*scan*scan)+.42*exp(-16000.*scan*scan);
+        gl_FragColor=vec4(1.,.60,.21,reflection+highlight);
+      }`,
+  });
+  part(volume, new T.PlaneGeometry(1.022, 1.392), sweep, 0, 0, 0.026);
+  function unfold(open: number) {
+    sweep.uniforms.open.value = open;
+    leaves.forEach((leaf, i) => {
+      const a = (i + 1) * open;
+      leaf.rotation.set(0, a * 0.24, a * 0.153, "YXZ");
+    });
   }
-  bake(sheets, "compact");
   const face = part(
     volume,
     new T.PlaneGeometry(1.022, 1.392),
@@ -354,5 +422,6 @@ export function mechanism(scene: T.Scene) {
     joints: bearings.pivots,
     face,
     syncArm,
+    unfold,
   };
 }

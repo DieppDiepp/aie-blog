@@ -181,3 +181,10 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 
 - Trên năm bài gốc, chọn **Mô hình 3D** hoặc nhấn **I**. Kéo để xoay, chọn chi tiết hoặc dùng mũi tên trái và phải. Phím cách ghép hoặc tách lớp khi vùng mô hình có tiêu điểm. R đặt lại góc nhìn. F mở đúng đề mục của bài. Esc hoặc I trở về vị trí đang xem trên tay máy.
 - `cutaway.ts` ánh xạ slug cố định tới ba mục nội dung. Bài cộng tác không dùng mô hình của bài gốc. Hình học chỉ tải khi mở, dùng lại bộ dựng và ánh sáng môi trường của kho, ngừng vẽ sau khi chuyển động kết thúc. `tests/cutaway.cjs` kiểm tra liên kết tới các đề mục thật và giới hạn mô hình.
+
+## Chụp ảnh máy trích xuất
+
+- Vào /#machine, bấm **P** hoặc chọn biểu tượng máy ảnh. Các phím **1**, **2**, **3**, **4** lần lượt chuyển tới toàn cảnh, kéo khay, mở cánh và thẻ bài. Kéo thanh thời gian hoặc dùng phím mũi tên khi thanh đang có tiêu điểm để chỉnh từng 0,01 giây.
+- Kéo cảnh để đổi góc, cuộn hoặc chụm hai ngón để chỉnh độ phóng đại. Chạm nền hoặc nhấn **H** để ẩn nút. **F** chụp ảnh. Chọn **Lưu ảnh PNG** để tải về. **Esc** khi xem ảnh đưa bạn về khung ngắm. **P** thoát máy ảnh và trả về đúng vị trí, góc nhìn và trạng thái phát ban đầu.
+- ArchiveShot giữ bản sao góc nhìn và thời điểm riêng. Cùng một hàm poseAt điều khiển cửa ngăn, tay máy, hai ray lồng ba đoạn, cánh thẻ và camera. Khi chụp, đồng hồ trích xuất dừng và bộ dựng dùng lại cảnh hiện có. Ảnh được tạo trên thiết bị.
+- Các ngăn tường cố định và lan can dùng hộp bao chung cho từng cụm vật liệu. galleryVisibility chỉ cập nhật ma trận khi cụm đi vào hoặc ra khỏi khung hình. Các bài kiểm tra trong tests/extraction.cjs kiểm tra khớp nối, góc chụp, thời điểm chuyển bài và khôi phục các cụm khi xoay lại. tests/archive-photo-check.cjs kiểm tra việc chụp khi đứng yên, khi máy đang chạy và khi xoay màn hình điện thoại.

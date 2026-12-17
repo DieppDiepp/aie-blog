@@ -58,6 +58,10 @@ test("station interactions in Chrome", { timeout: 360000 }, async (t) => {
     args: ["--enable-unsafe-swiftshader"],
   });
   t.after(() => browser.close());
+  await t.test(
+    "photograph an extraction without changing the selected article or playback",
+    async (t) => require("./archive-photo-check.cjs")(t, browser, base),
+  );
   await t.test("walk settings and camera preview", async (t) =>
     require("./walk-options-check.cjs")(t, browser, base),
   );

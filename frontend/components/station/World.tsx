@@ -409,13 +409,17 @@ export default function World({
         renderer.render(scene, city.portrait(talking, height));
         return;
       }
-      if (photo && city) {
-        // Freeze the pose, transit and navigation. Only redraw on a request
-        // or while lighting is fading. Capture the current back buffer
-        // synchronously before WebGL releases it to the compositor.
-        city.daylight.advance(Math.min(0.1, elapsed * 0.001), reduce);
-        renderer.render(scene, city.compose(photo.view));
-        if (shutter && !city.daylight.moving) {
+      if (photo) {
+        // Compose with the current scene and a separate lens. Capture the
+        // buffer before the browser releases it to the compositor.
+        if (city && "subject" in photo.view) {
+          city.daylight.advance(Math.min(0.1, elapsed * 0.001), reduce);
+          renderer.render(scene, city.compose(photo.view));
+        } else if (machine && "time" in photo.view) {
+          machine.render(now, elapsed, reduce, photo.view);
+          renderer.render(scene, camera);
+        }
+        if (shutter && !city?.daylight.moving) {
           const done = shutter;
           shutter = null;
           sound.play("confirm");
@@ -425,7 +429,7 @@ export default function World({
             done(null);
           }
         }
-        if (city.daylight.moving) frame = requestAnimationFrame(draw);
+        if (city?.daylight.moving) frame = requestAnimationFrame(draw);
         return;
       }
       const active = city ? city.moving() : !!machine?.cycle.playing;
@@ -866,7 +870,9 @@ export default function World({
     };
     cameraKey.current = () => {
       if (
-        !city ||
+        onBench ||
+        tuning ||
+        blocked() ||
         paused ||
         atlasOpen ||
         photo ||
@@ -882,10 +888,13 @@ export default function World({
         wake();
         return;
       }
+      const view = city?.frame() ?? machine?.view.snapshot(machine.cycle.time);
+      if (!view) return;
+      machine?.cycle.suspend();
       restoreMouse = input.suspend();
       sound.silence();
       const session: PhotoSession = {
-        view: city.frame(),
+        view,
         refresh: wake,
         capture(done) {
           if (photo !== session || shutter) return;
@@ -896,7 +905,8 @@ export default function World({
           if (photo !== session) return;
           photo = shutter = null;
           setFraming(null);
-          city.compose(null);
+          city?.compose(null);
+          machine?.cycle.suspend();
           last = 0;
           labelsDirty = true;
           resizeBuffer();
@@ -1105,7 +1115,9 @@ export default function World({
     openBench.current = () => {
       const item = rack.current[selection.current];
       const exhibit = exhibitFor(item);
-      if (!machine || !exhibit || onBench || paused || blocked()) return;
+      if (!machine || !exhibit || photo || onBench || paused || blocked())
+        return;
+      queuedPhoto = false;
       input.pause();
       onBench = true;
       machine.cycle.suspend();

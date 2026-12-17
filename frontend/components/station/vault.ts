@@ -1,4 +1,4 @@
-import { repeatAround } from "./bays";
+import { galleryVisibility, repeatAround } from "./bays";
 import { clerestory, openBay, balconyRing, windowSector } from "./clerestory";
 import * as T from "three";
 import { bake, box, group, lit, metal, part, radial, ring } from "./parts";
@@ -106,7 +106,9 @@ export function vault(scene: T.Scene) {
   }
   const stack = new T.Group();
   wall(stack, false);
-  repeatAround(scene, 24, stack, [0], windowSector);
+  const clip = galleryVisibility(
+    repeatAround(scene, 24, stack, [0], windowSector),
+  );
   // Window lights are baked into the bookcase atlas. Keep only the
   // pin lights on the balcony rail in front of those panes.
   radial(gallery, 24, (g, bay) => {
@@ -164,4 +166,5 @@ export function vault(scene: T.Scene) {
     ray.rotation.z = -0.34;
   }
   bake(rays, "compact");
+  return clip;
 }

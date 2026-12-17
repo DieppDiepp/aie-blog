@@ -1,4 +1,5 @@
 import * as T from "three";
+import type { ArchiveShot } from "./archive-view";
 import { boomHeight, boomLimit } from "./boom";
 
 // A view through a second lens on the same scene. The gameplay camera,
@@ -64,7 +65,7 @@ export class Viewfinder {
 }
 
 export type PhotoSession = {
-  view: Viewfinder;
+  view: Viewfinder | ArchiveShot;
   refresh: () => void;
   close: () => void;
   capture: (done: (image: Blob | null) => void) => void;

@@ -155,6 +155,9 @@ export function bindInput(
       e.preventDefault();
       if (key === "0") actions.reset();
       else actions.zoom(key === "-" ? 1 / 1.15 : 1.15);
+    } else if (key === "p") {
+      e.preventDefault();
+      actions.photo();
     } else if (key === "i") {
       if (!e.repeat) actions.study();
     } else if (key === "r") actions.playback(true);
