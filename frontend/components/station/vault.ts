@@ -1,4 +1,5 @@
 import { repeatAround } from "./bays";
+import { clerestory, openBay, balconyRing, windowSector } from "./clerestory";
 import * as T from "three";
 import { bake, box, group, lit, metal, part, radial, ring } from "./parts";
 
@@ -10,10 +11,10 @@ function arch(
   copper: T.Material,
   dark: T.Material,
   light: T.Material,
+  enamel: T.Material,
 ) {
   const frame = group(gallery, -1.1, 0, 6.4);
   frame.rotation.y = -0.17;
-  const enamel = metal(0xeadbc8, 0.22, 0.36);
   const step = Math.PI / 12;
   const half = step / 2 - 0.005;
   const plate = new T.Shape();
@@ -54,7 +55,8 @@ export function vault(scene: T.Scene) {
     dark = metal(0x0e131e, 0.36, 0.55),
     warm = lit(0xffac46),
     light = lit(0xffffe2);
-  arch(gallery, steel, copper, dark, light);
+  const enamel = metal(0xeadbc8, 0.22, 0.36);
+  arch(gallery, steel, copper, dark, light, enamel);
   // Skylight above the galleries. Keep the panes bright through distant fog.
   const glass = lit(0xd9ecff);
   glass.fog = false;
@@ -66,16 +68,27 @@ export function vault(scene: T.Scene) {
   });
   for (const radius of [6, 11, 16, 21])
     ring(roof, steel, radius, -0.25, radius === 21 ? 0.44 : 0.11);
-  {
-    const g = new T.Group();
-    box(g, steel, 0, 0, 28, 7.42, 36, 0.65);
-    box(g, sill, 3.4, 0, 26.52, 0.51, 34, 1.26);
-    box(g, copper, 3.2, 0, 25.87, 0.06, 34, 0.05);
-    for (let deck = -3; deck <= 2; deck++) {
+  function wall(g: T.Group, cut: boolean) {
+    // Keep the wall continuous above the opening. Reuse the gallery
+    // materials for these three shorter sections in the static batch.
+    const bottom = cut ? -2 : -18;
+    box(g, steel, 0, (18 + bottom) / 2, 28, 7.42, 18 - bottom, 0.65);
+    box(
+      g,
+      cut ? steel : sill,
+      3.4,
+      (18 + bottom) / 2,
+      26.52,
+      0.51,
+      16 - bottom,
+      1.26,
+    );
+    box(g, copper, 3.2, (18 + bottom) / 2, 25.87, 0.06, 16 - bottom, 0.05);
+    for (let deck = cut ? 0 : -3; deck <= 2; deck++) {
       const y = deck * 4.6;
       box(g, dark, 0, y, 27.53, 6.4, 3.32, 0.32);
       box(g, steel, 0, y - 1.24, 26.4, 7.08, 0.22, 2.33);
-      box(g, warm, 0, y - 1.24, 25.19, 1.42, 0.034, 0.05);
+      box(g, cut ? light : warm, 0, y - 1.24, 25.19, 1.42, 0.034, 0.05);
       box(g, copper, 0, y - 0.51, 25.35, 6.7, 0.058, 0.05);
       for (let j = 0; j < 8; j++) {
         const x = (j - 3.5) * 0.84;
@@ -90,12 +103,16 @@ export function vault(scene: T.Scene) {
         ).rotation.y = Math.PI;
       }
     }
-    repeatAround(scene, 24, g);
   }
+  const stack = new T.Group();
+  wall(stack, false);
+  repeatAround(scene, 24, stack, [0], windowSector);
   // Window lights are baked into the bookcase atlas. Keep only the
   // pin lights on the balcony rail in front of those panes.
   radial(gallery, 24, (g, bay) => {
+    if (windowSector(bay)) wall(g, true);
     for (let deck = -3; deck <= 2; deck++) {
+      if (openBay(bay, deck * 4.6)) continue;
       for (let j = 0; j < 8; j++) {
         if ((bay * 91 + deck * 43 + j * 19) % 3) continue;
         part(
@@ -110,9 +127,11 @@ export function vault(scene: T.Scene) {
     }
   });
   for (let i = -3; i <= 2; i++) {
-    ring(gallery, steel, 25.31, i * 4.6 - 1.64, 0.34);
-    ring(gallery, copper, 25.04, i * 4.6 - 1.57, 0.09);
+    const rail = i < 0 ? balconyRing : ring;
+    rail(gallery, steel, 25.31, i * 4.6 - 1.64, 0.34);
+    rail(gallery, copper, 25.04, i * 4.6 - 1.57, 0.09);
   }
+  clerestory(gallery, steel, copper, light, enamel);
   bake(gallery, "compact");
   // Transparency is depth tested against the mechanism. Noise-free falloff
   // avoids texture downloads and full-screen blur on mobile.
@@ -138,6 +157,8 @@ export function vault(scene: T.Scene) {
     [11, -9, 8],
     [10, -9, 1.4],
     [13, -9, 2.5],
+    [20, -4, 5.7],
+    [21.8, -4, 0.84],
   ]) {
     const ray = part(rays, new T.PlaneGeometry(w, 24), material, x, 3, z);
     ray.rotation.z = -0.34;

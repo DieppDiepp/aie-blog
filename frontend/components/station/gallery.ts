@@ -1,5 +1,6 @@
 import * as T from "three";
 import { repeatAround } from "./bays";
+import { openBay } from "./clerestory";
 import { bake, box, group, lit, metal, part } from "./parts";
 
 // Two book stacks, the lift glazing and the balcony fascia share an atlas.
@@ -209,11 +210,12 @@ export function galleryDetail(scene: T.Scene) {
     box(brace, porcelain, s * 3, -2.53, 26.78, 0.14, 0.18, 1.84).rotation.x =
       0.81;
   }
-  repeatAround(scene, 24, brace, levels);
+  repeatAround(scene, 24, brace, levels, openBay);
   for (let i = 0; i < 24; i++) {
     const bay = group(details);
     bay.rotation.y = (i * Math.PI) / 12;
     for (const [j, y] of levels.entries()) {
+      if (openBay(i, y)) continue;
       const pattern = (i * 37 + j * 13 + i * j * 5) % 17;
       const gain = [0.19, 0.43, 0.66, 1.1, 0.31][pattern % 5];
       panel(

@@ -1,0 +1,514 @@
+.bench-key,
+.st-cutaway button,
+.st-cutaway a,
+.bench-tools,
+.bench-tools > span,
+.st-cutaway header,
+.bench-legend,
+.st-cutaway header span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bench-key,
+.st-cutaway button,
+.st-cutaway a {
+  justify-content: center;
+  font-weight: 650;
+  font-size: 14px;
+  border: 1px solid #95b1b957;
+  border-radius: 4px;
+  min-height: 42px;
+  padding: 0 13px;
+}
+.bench-key {
+  position: absolute;
+  left: 4vw;
+  top: 105px;
+  background: linear-gradient(110deg, #0b1c25fa, #10212bef);
+  box-shadow:
+    0 4px 18px #010a1080,
+    inset 3px 0 #ff893f;
+  border-color: #e5b7758c;
+  color: #fff4de;
+  z-index: 2;
+}
+.bench-key svg,
+.st-cutaway svg {
+  width: 20px;
+  height: 20px;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.bench-key svg,
+.st-cutaway .bench-tools button:first-of-type svg {
+  color: #ffae5e;
+}
+.st-cutaway kbd,
+.bench-key kbd {
+  font: 600 12px var(--mono);
+  border: 1px solid currentColor;
+  color: inherit;
+  opacity: 0.84;
+  padding: 2px 5px;
+  border-radius: 3px;
+}
+.station:has(.st-cutaway[open]) .st-top,
+.st-world:has(.st-cutaway[open]) > :not(canvas, .st-cutaway),
+.st-world:has(.st-cutaway[open])::before {
+  visibility: hidden;
+}
+.st-cutaway::backdrop {
+  background: transparent;
+}
+.st-cutaway[open] {
+  --sea: #71d8d2;
+  --peach: #ffab60;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  background:
+    radial-gradient(ellipse at 30% 48%, #339ca522, transparent 48%),
+    linear-gradient(105deg, transparent 52%, #040d17a1);
+  border: none;
+  margin: 0;
+  padding: 0 5vw 4vh;
+  display: grid;
+  grid-template-columns: 1.48fr 1fr;
+  grid-template-rows: auto minmax(0, 1fr);
+  column-gap: 5vw;
+  color: #fff4e6;
+  overscroll-behavior: contain;
+}
+.st-cutaway:not([data-status="ready"])::backdrop {
+  background: #081520;
+}
+.st-cutaway::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background-image:
+    linear-gradient(#71d8d218 1px, transparent 1px),
+    linear-gradient(90deg, #71d8d218 1px, transparent 1px);
+  background-position: center;
+  background-size: 36px 36px;
+  mask-image: radial-gradient(
+    ellipse 42% 66% at 30% 50%,
+    transparent 30%,
+    black 69%,
+    transparent
+  );
+}
+.st-cutaway header {
+  grid-column: 1/-1;
+  padding: clamp(13px, 3.4vh, 42px) 0;
+  justify-content: space-between;
+  border-bottom: 1px solid #9bcdc82f;
+}
+.st-cutaway header span,
+.bench-legend {
+  font: 600 12px/1.4 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.13em;
+  color: var(--sea);
+}
+.st-cutaway header b {
+  opacity: 0.5;
+}
+.st-cutaway header i {
+  background: repeating-linear-gradient(
+    90deg,
+    #ff8c3c 0 4px,
+    transparent 4px 7px
+  );
+  width: 18px;
+  height: 12px;
+  transform: skew(-25deg);
+  margin-left: 3px;
+}
+.st-cutaway header h2 {
+  font-size: clamp(24px, 2.6vw, 44px);
+  letter-spacing: -0.036em;
+  line-height: 1.15;
+  margin: 6px 0 0;
+  font-weight: 670;
+}
+.bench-bay {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+}
+.bench-port {
+  touch-action: none;
+  cursor: grab;
+  position: relative;
+  user-select: none;
+  display: grid;
+  place-items: center;
+}
+.bench-port:active {
+  cursor: grabbing;
+}
+.bench-port:focus-visible {
+  outline: 1px dashed #71d8d242;
+  outline-offset: -4px;
+}
+.bench-port::before,
+.bench-port::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 14px;
+  background:
+    linear-gradient(currentColor, currentColor) top left/14px 1px,
+    linear-gradient(currentColor, currentColor) top left/1px 14px,
+    linear-gradient(currentColor, currentColor) top right/14px 1px,
+    linear-gradient(currentColor, currentColor) top right/1px 14px;
+  background-repeat: no-repeat;
+  color: #71d8d262;
+}
+.bench-port::before {
+  top: 5%;
+}
+.bench-port::after {
+  bottom: 5%;
+  transform: scaleY(-1);
+}
+.bench-tools {
+  justify-content: center;
+  gap: 6px;
+}
+.bench-tools > span {
+  color: #aac5c8;
+  margin-right: 18px;
+  font-size: 14px;
+}
+.bench-tools > span svg {
+  width: 25px;
+  height: 25px;
+}
+.st-cutaway button {
+  background: #10212ccc;
+}
+.st-cutaway button:hover,
+.st-cutaway button:focus-visible {
+  background: #1c3543;
+  color: #fff5eb;
+  border-color: var(--sea);
+}
+.bench-notes {
+  align-self: center;
+  justify-self: center;
+  max-width: 460px;
+  width: 100%;
+}
+.bench-legend i {
+  height: 1px;
+  background: #90e3df50;
+  flex: 1;
+}
+.bench-legend b {
+  color: #fcf7eb;
+}
+.bench-parts {
+  margin: 21px 0 0;
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.bench-parts button {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 15px clamp(7px, 1.1vw, 18px);
+  color: #cae3e4;
+}
+.bench-parts small {
+  font: 500 12px var(--mono);
+  color: #86aaa9;
+}
+.bench-parts button[aria-pressed="true"] {
+  border-color: #ffad62;
+  color: #ffdfb9;
+  background: linear-gradient(125deg, #553422, #291f1b);
+  box-shadow: inset 0 -3px #ff913c;
+}
+.bench-parts button[aria-pressed="true"] small {
+  color: var(--peach);
+}
+.bench-notes h3 {
+  font-size: clamp(28px, 3.2vw, 56px);
+  font-weight: 630;
+  line-height: 1.12;
+  letter-spacing: -0.045em;
+  margin: clamp(26px, 5vh, 65px) 0 15px;
+}
+.bench-notes p {
+  color: #c7d9df;
+  font-size: clamp(16px, 1.26vw, 20px);
+  line-height: 1.56;
+  min-height: 6.24em;
+  margin: 0;
+}
+.bench-notes a {
+  background: #ff8e45;
+  color: #201309;
+  width: max-content;
+  min-height: 50px;
+  padding: 0 20px;
+  font-size: 16px;
+  margin-top: clamp(16px, 3vh, 40px);
+}
+.bench-notes a svg {
+  margin-left: 17px;
+}
+.station .bench-notes a:hover {
+  color: #291c0f;
+  background: #ffb571;
+}
+@media (max-height: 610px) {
+  .bench-key {
+    top: 66px;
+  }
+}
+@media (max-width: 570px) {
+  .bench-key {
+    top: 78px;
+    left: 14px;
+    padding: 0 9px;
+    gap: 7px;
+    font-size: 13px;
+  }
+}
+@media (pointer: coarse), (max-width: 660px) {
+  .bench-key kbd,
+  .st-cutaway kbd {
+    display: none;
+  }
+}
+@media (max-height: 500px) {
+  .bench-key {
+    top: 60px;
+    min-height: 38px;
+  }
+}
+@media (max-width: 1000px) {
+  .st-cutaway[open] {
+    grid-template-columns: 1.1fr 1fr;
+    column-gap: 3vw;
+    padding-inline: 4vw;
+  }
+  .bench-parts button {
+    font-size: 13px;
+  }
+  .bench-tools > span {
+    margin-right: 2px;
+    font-size: 13px;
+  }
+}
+@media (max-height: 640px) {
+  .st-cutaway[open] {
+    padding-bottom: 2vh;
+  }
+  .st-cutaway header {
+    padding: 9px 0;
+  }
+  .st-cutaway header h2 {
+    font-size: 22px;
+    margin-top: 2px;
+  }
+  .bench-notes h3 {
+    margin: 16px 0 8px;
+    font-size: 25px;
+  }
+  .bench-notes p {
+    font-size: 14px;
+    line-height: 1.42;
+    min-height: 0;
+  }
+  .bench-notes a {
+    margin-top: 14px;
+    min-height: 42px;
+    font-size: 14px;
+  }
+  .bench-parts {
+    margin: 8px 0 0;
+  }
+  .bench-parts button {
+    padding: 8px 4px;
+    align-items: center;
+    gap: 3px;
+  }
+}
+@media (max-width: 760px) and (min-height: 501px),
+  (max-aspect-ratio: 4/5),
+  (max-width: 530px) {
+  .st-cutaway[open] {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(130px, 1fr) auto;
+    padding: 0 5vw max(2vh, env(safe-area-inset-bottom));
+    overflow: auto;
+  }
+  .st-cutaway::before {
+    mask-image: radial-gradient(
+      ellipse 70% 36% at 50% 33%,
+      transparent 10%,
+      black 65%,
+      transparent
+    );
+  }
+  .st-cutaway header {
+    padding: 12px 0;
+  }
+  .st-cutaway header span {
+    font-size: 10px;
+  }
+  .st-cutaway header h2 {
+    font-size: clamp(18px, 5.6vw, 28px);
+  }
+  .st-cutaway header button {
+    min-width: 42px;
+    padding: 0 9px;
+  }
+  .bench-notes {
+    margin-top: 2vh;
+    max-width: 560px;
+  }
+  .bench-legend {
+    display: none;
+  }
+  .bench-parts {
+    margin: 0;
+  }
+  .bench-parts button {
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    padding: 0 2px;
+    min-height: 44px;
+  }
+  .bench-notes h3 {
+    margin: 2vh 0 5px;
+    font-size: 25px;
+  }
+  .bench-notes p {
+    font-size: 15px;
+    line-height: 1.43;
+    min-height: 5.72em;
+  }
+  .bench-notes a {
+    margin-top: 1.65vh;
+    width: 100%;
+    min-height: 45px;
+  }
+}
+@media (max-height: 440px),
+  (max-width: 660px),
+  (max-width: 760px) and (min-height: 501px) {
+  .bench-tools > span {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .bench-tools button {
+    padding: 0 9px;
+    font-size: 13px;
+    gap: 7px;
+  }
+}
+@media (max-height: 440px), (max-width: 530px) and (max-height: 660px) {
+  .st-cutaway header {
+    padding: 5px 0;
+  }
+  .st-cutaway header span,
+  .bench-legend,
+  .bench-parts small {
+    display: none;
+  }
+  .st-cutaway header h2 {
+    font-size: 18px;
+    margin: 0;
+  }
+  .bench-notes h3 {
+    font-size: 20px;
+    margin: 8px 0 4px;
+  }
+  .bench-notes {
+    margin-top: 0;
+  }
+  .bench-notes p {
+    font-size: 13px;
+    line-height: 1.33;
+    min-height: 0;
+  }
+  .bench-notes a {
+    margin-top: 7px;
+    min-height: 37px;
+  }
+  .bench-parts {
+    margin: 5px 0 0;
+  }
+  .bench-parts button,
+  .bench-tools button {
+    font-size: 12px;
+    min-height: 37px;
+  }
+  .bench-tools > span svg {
+    display: none;
+  }
+}
+.bench-trace {
+  position: absolute;
+  pointer-events: none;
+  height: 1px;
+  display: flex;
+  align-items: center;
+  background: #ffb05e;
+  filter: drop-shadow(0 1px 2px #301910);
+}
+.bench-trace:not([data-edge]) {
+  display: none;
+}
+.bench-trace[data-edge="left"] {
+  left: 0;
+}
+.bench-trace[data-edge="right"] {
+  right: 0;
+  flex-direction: row-reverse;
+}
+.bench-trace b {
+  font: 650 13px var(--mono);
+  border-radius: 3px;
+  padding: 4px 8px;
+  background: #ffac58;
+  color: #132230;
+}
+.bench-trace::after {
+  content: "";
+  margin-inline-start: auto;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ffb05e;
+  box-shadow:
+    0 0 0 3px #17252a,
+    0 0 0 4px #ffbd77;
+}
+.bench-trace[data-edge="right"]::after {
+  margin: 0 auto 0 0;
+}
+@media (max-width: 760px), (max-height: 500px) {
+  .bench-trace b {
+    font-size: 11px;
+    padding: 3px 6px;
+  }
+}

@@ -2,6 +2,10 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as T from "three";
+import { Cutaway, ModelButton, type BenchSession } from "./Cutaway";
+import { exhibitFor } from "./cutaway";
+import type { CutawayModel } from "./cutaway-model";
+import { articlePath } from "./catalog";
 import { LeafBook } from "./LeafBook";
 import { grove, inGrove, leafOrder, type LeafSession } from "./grove";
 import { readingSnapshot } from "./reading-log";
@@ -94,6 +98,8 @@ export default function World({
   }, [period]);
   const [index, setIndex] = useState(initial);
   const [near, setNear] = useState<Target | null>(null);
+  const [bench, setBench] = useState<BenchSession | null>(null);
+  const openBench = useRef(() => {});
   const [leaf, setLeaf] = useState<LeafSession | null>(null);
   const pickLeaf = useRef(() => {});
   const [talk, setTalk] = useState<Conversation | null>(null);
@@ -281,6 +287,8 @@ export default function World({
     let lastStep = 0;
     let photo: PhotoSession | null = null;
     let excursion: Tour | null = null;
+    let onBench = false;
+    let study: CutawayModel | null = null;
     let specimen: ReturnType<ReturnType<typeof plaza>["inspectLeaf"]> | null =
       null;
     let queuedPhoto = false;
@@ -333,6 +341,14 @@ export default function World({
       // second or third frame on 90/144 Hz screens.
       const elapsed = last ? now - last : 0;
       last = now;
+      if (onBench) {
+        if (study) {
+          const active = study.advance(elapsed * 0.001, reduce);
+          renderer.render(study.scene, study.camera);
+          if (active) frame = requestAnimationFrame(draw);
+        }
+        return;
+      }
       if (specimen) {
         const dt = Math.max(0, Math.min(0.1, elapsed * 0.001));
         renderer.render(scene, specimen.render(camera.aspect, dt, reduce));
@@ -611,6 +627,7 @@ export default function World({
       camera,
       {
         onFailure,
+        study: () => openBench.current(),
         zoom,
         atlas: () => showMap.current(),
         ride: () =>
@@ -957,6 +974,40 @@ export default function World({
         machine ? ".st-overlay,.st-atlas,.st-atlas-pending" : ".st-overlay",
       );
     let paused = blocked();
+    openBench.current = () => {
+      const item = rack.current[selection.current];
+      const exhibit = exhibitFor(item);
+      if (!machine || !exhibit || onBench || paused || blocked()) return;
+      input.pause();
+      onBench = true;
+      machine.cycle.suspend();
+      sound.silence();
+      sound.play("open");
+      last = 0;
+      setBench({
+        exhibit,
+        path: articlePath(item),
+        environment: light.texture,
+        canvas: el,
+        play: (cue) => sound.play(cue),
+        wake,
+        attach(model) {
+          study = model;
+          last = 0;
+          if (model) wake();
+        },
+        close() {
+          if (!onBench) return;
+          onBench = false;
+          study = null;
+          setBench(null);
+          machine.cycle.suspend();
+          sound.play("retract");
+          last = 0;
+          wake();
+        },
+      });
+    };
     if (trip && city) travel(trip);
     const panels = new MutationObserver(() => {
       const next = blocked();
@@ -1012,6 +1063,7 @@ export default function World({
     }
     document.addEventListener("visibilitychange", visibility);
     return () => {
+      openBench.current = () => {};
       cameraKey.current = () => {};
       illuminate.current = () => {};
       preserve();
@@ -1031,6 +1083,10 @@ export default function World({
   }, [walking, onVisit, onSelect, onFailure, sound, trip, cameraKey]);
   return (
     <div className="st-world" data-look={look}>
+      {bench && <Cutaway session={bench} />}
+      {!walking && exhibitFor(entry) && (
+        <ModelButton open={() => openBench.current()} />
+      )}
       {leaf && <LeafBook session={leaf} />}
       {tourSession && <SkyTour session={tourSession} />}
       {talk && (

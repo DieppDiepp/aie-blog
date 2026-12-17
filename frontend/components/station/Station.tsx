@@ -242,6 +242,8 @@ export default function Station({
   }, []);
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      // This document listener can run before React delegates the key.
+      if (document.querySelector(".st-cutaway[open]")) return;
       if (e.target instanceof HTMLInputElement && e.target.type === "search")
         return;
       if (

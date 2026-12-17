@@ -16,6 +16,7 @@ export function bindInput(
   actions: {
     zoom: (factor: number) => void;
     onFailure: () => void;
+    study: () => void;
     visit: () => void;
     hasChoices: () => boolean;
     atlas: () => void;
@@ -58,7 +59,7 @@ export function bindInput(
       e.metaKey ||
       e.altKey ||
       document.querySelector(
-        ".st-overlay,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
+        ".st-overlay,.st-cutaway,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
       )
     )
       return;
@@ -135,6 +136,8 @@ export function bindInput(
       e.preventDefault();
       if (key === "0") actions.reset();
       else actions.zoom(key === "-" ? 1 / 1.15 : 1.15);
+    } else if (key === "i") {
+      if (!e.repeat) actions.study();
     } else if (key === "r") actions.playback(true);
     else if (e.code === "Space") {
       if (e.target instanceof Element && e.target.closest("button,a")) return;
@@ -171,7 +174,7 @@ export function bindInput(
       e.ctrlKey ||
       !e.deltaY ||
       document.querySelector(
-        ".st-overlay,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
+        ".st-overlay,.st-cutaway,.st-tour,.st-leaf,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
       )
     )
       return;
