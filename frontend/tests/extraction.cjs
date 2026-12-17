@@ -570,12 +570,7 @@ test("telescoping channels keep a minimum overlap, fixed length and paired later
     telescopes,
   } = require("./.compiled/telescopes");
   const scene = new T.Scene();
-  const extend = telescopes(
-    scene,
-    new T.MeshBasicMaterial(),
-    new T.MeshBasicMaterial(),
-    new T.MeshBasicMaterial(),
-  );
+  const extend = telescopes(scene);
   const mesh = scene.children[0];
   assert.equal(mesh.count, 6);
   const matrix = new T.Matrix4();

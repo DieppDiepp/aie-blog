@@ -40,8 +40,7 @@ export function archive(
 ) {
   const steel = metal(0x393636, 0.82),
     dark = metal(0x181c22),
-    copper = metal(0xc77935, 0.76, 0.26),
-    gold = metal(0xffb655, 0.76, 0.23);
+    copper = metal(0xc77935, 0.76, 0.26);
   const amber = lit(0xffa32e),
     strip = lit(0xffe3a7);
   scene.background = new T.Color(0x1c222c);
@@ -190,7 +189,7 @@ export function archive(
     }`,
   });
   part(frame, new T.PlaneGeometry(1.6, 2.6), aperture, 0, 0, 4.575);
-  const extend = telescopes(scene, steel, gold, strip);
+  const extend = telescopes(scene);
   const mount = group(scene, ...shoulderPosition);
   mount.rotation.y = Math.PI / 4;
   box(mount, m.carbon, 0, 0, -0.31, 0.86, 0.74, 0.61);

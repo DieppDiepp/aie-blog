@@ -30,7 +30,7 @@ export class ArchiveView {
     elapsed: number,
     reduce: boolean,
     dolly = display,
-    feed?: Pick<ReturnType<typeof poseAt>, "gripView" | "tray">,
+    feed?: Pick<ReturnType<typeof poseAt>, "gripView" | "driveView" | "tray">,
   ) {
     // No frame clock runs when the drawer rests. Start a new gesture with
     // one ordinary step, even if the previous frame was several minutes ago.
@@ -60,17 +60,19 @@ export class ArchiveView {
     // A low establishing shot reveals the crown and the taper beneath
     // the carousel. Track the rails before turning to face the open book.
     const intro = 0.306 - this.orbit * 0.194;
-    // Sight down the rails until the indexer finishes its turn. A wide
-    // oblique approach hides the near gear behind its lifted cover.
-    const tracking = angle - 0.28 * wide;
+    // Ease below the lip after the jaws release and make room for the
+    // folding stays before coming back up to meet the opening cover.
+    const reveal = feed?.driveView ?? 0;
+    const boom = range + 0.96 + 0.95 * reveal;
+    const tracking = angle - 0.28 * wide + (0.14 + 0.095 * wide) * reveal;
     const x = MathUtils.lerp(
       -23.4 * Math.sin(intro),
-      -Math.sin(tracking) * (range + 0.96),
+      -Math.sin(tracking) * boom,
       dolly,
     );
     const z = MathUtils.lerp(
       23.4 * Math.cos(intro),
-      6.46 + Math.cos(tracking) * (range + 0.96),
+      6.46 + Math.cos(tracking) * boom,
       dolly,
     );
     const y = MathUtils.lerp(
@@ -80,13 +82,17 @@ export class ArchiveView {
     );
     camera.position.set(
       MathUtils.lerp(x, -Math.sin(angle) * range, display),
-      MathUtils.lerp(y, 0.6 + this.elevation * 1.55, display) + 1.26 * stroke,
+      MathUtils.lerp(y, 0.6 + this.elevation * 1.55, display) +
+        1.26 * stroke -
+        1.69 * reveal,
       MathUtils.lerp(z, 7.54 + Math.cos(angle) * range, display),
     );
     const focus = (-0.26 - (1 - wide) * 0.31) * (1 - inspect * 0.64);
     camera.lookAt(
       0.15 * display * wide * (1 - inspect),
-      MathUtils.lerp(-0.47 - (1 - wide) * 0.86, focus, dolly) + stroke * 0.073,
+      MathUtils.lerp(-0.47 - (1 - wide) * 0.86, focus, dolly) +
+        stroke * 0.073 -
+        0.38 * reveal,
       MathUtils.lerp(6.46 * dolly, 7.54, display) +
         stroke * ((feed?.tray ?? 6.58) - 6.58),
     );

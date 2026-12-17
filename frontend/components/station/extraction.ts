@@ -52,6 +52,7 @@ export function poseAt(ms: number) {
     fan: ease(ms, 2440, 2770),
     dolly,
     gripView,
+    driveView: ease(ms, 1410, 1880) - ease(ms, 1980, 2670),
     display,
     stage:
       ms < align ? "rack" : ms < 2070 ? "slide" : ms < 2790 ? "open" : "ready",
