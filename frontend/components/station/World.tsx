@@ -600,9 +600,16 @@ export default function World({
       projector.set(x, 2.08 + lastLift, z).project(camera);
       const actorX = (1 + projector.x) * width * 0.5;
       const aboveHead = Math.round((1 - projector.y) * height * 0.5) - 22;
+      // Anchor above the sun, except on shallow landscape displays where
+      // the tip of the marker would otherwise sit behind the header.
+      const coreAnchor = T.MathUtils.lerp(
+        2.6,
+        4.56,
+        T.MathUtils.smoothstep(height, 320, 520),
+      );
       const occupied: [number, number][] = [];
       zones.forEach(({ x, z, id }, i) => {
-        projector.set(x, id === "core" ? 2.9 : 3.2, z).project(camera);
+        projector.set(x, id === "core" ? coreAnchor : 3.2, z).project(camera);
         const label = labels[i];
         if (!label) return;
         const left = Math.round((1 + projector.x) * width * 0.5);
@@ -613,7 +620,10 @@ export default function World({
         const underRadar = left > radarLeft - halfWidth;
         const center = Math.abs(left - actorX) < 80 + height * 0.082;
         const top = center
-          ? Math.min(anchor, aboveHead)
+          ? Math.min(
+              anchor - (id === "core" ? height * lastLift * 0.067 : 0),
+              aboveHead,
+            )
           : underRadar
             ? Math.max(anchor, radarBottom + 42)
             : anchor;

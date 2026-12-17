@@ -97,6 +97,17 @@ module.exports = async function jumpCheck(t, browser, base) {
           requestAnimationFrame(() => requestAnimationFrame(r)),
         ),
     );
+    if (width === 480 || width === 844) {
+      const core = phone
+        .locator(".st-marker")
+        .filter({ hasText: "Lõi tri thức" });
+      await core.waitFor({ state: "visible" });
+      const marker = await core.boundingBox();
+      assert.ok(
+        marker.y > 42 && marker.y + marker.height < height * 0.51,
+        "landscape archive marker",
+      );
+    }
     const a = await button.boundingBox();
     assert.ok(
       a.width >= 44 &&

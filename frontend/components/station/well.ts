@@ -1,6 +1,6 @@
 import * as T from "three";
 
-const level = 0.85;
+const level = 0.025;
 const tau = 2 * Math.PI;
 
 // Reflect the axis of the machine analytically. No mirror camera, offscreen
@@ -35,7 +35,7 @@ const waterFragment = /* glsl */ `
     float t = clamp(-dot(p, ray.xz) / max(.001, dot(ray.xz, ray.xz)), 0., 10.);
     float miss = length(p + ray.xz * t);
     float beam = (1. - smoothstep(.16, 1.06, miss)) *
-                 (1. - smoothstep(5.8, 7., vWorld.y + ray.y * t));
+                 (1. - smoothstep(2.6, 3.6, vWorld.y + ray.y * t));
     float fresnel = pow(clamp(1. - dot(eye, normal), 0., 1.), 4.);
     vec3 sky = mix(vec3(.088, .48, .67), vec3(.53, .84, 1.),
                    smoothstep(-.1, .28, ray.y));

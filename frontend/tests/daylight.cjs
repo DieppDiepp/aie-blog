@@ -286,3 +286,44 @@ test("photographs from each arrival pad stay above the floor and clear of every 
     }
   }
 });
+
+test("the well camera clears the moving rings, gallery ribs and rear pylons, leaving the original shot intact", () => {
+  const camera = new T.PerspectiveCamera(53, 1.7, 0.1, 200);
+  camera.position.set(0, 2, 18);
+  const photo = new Viewfinder(camera, new T.Vector3(0, 1.66, 11), 6.95, 0.147);
+  photo.rotate(12, 10);
+  photo.zoom(1.34);
+  photo.subject = false;
+  const original = photo.place(1.7).clone();
+  photo.toggleWell();
+  const well = photo.well;
+  for (const aspect of [0.42, 1, 1.91]) {
+    for (const turn of [-2000, 250, 250, 2000]) {
+      photo.rotate(turn, 0);
+      for (let i = 0; i <= 100; i++) {
+        well.descend(i / 100);
+        const lens = photo.place(aspect);
+        const { x, y, z } = lens.position;
+        assert.ok(lens.projectionMatrix.elements.every(Number.isFinite));
+        assert.ok(z > 0 && Math.hypot(x, z) > 1.85);
+        if (y < 1.3) assert.ok(Math.hypot(x, z) < 2.58);
+        if (i === 100) assert.ok(y < -3 && y > -4);
+      }
+    }
+  }
+  photo.rotate(0, 1e4);
+  well.descend(NaN);
+  assert.equal(well.descent, 1);
+  photo.zoom(1.24);
+  photo.toggleWell();
+  assert.equal(photo.subject, false);
+  const restored = photo.place(1.7);
+  assert.equal(restored.zoom, 1.34);
+  assert.ok(restored.position.equals(original.position));
+  assert.ok(restored.quaternion.equals(original.quaternion));
+  photo.toggleWell();
+  assert.equal(photo.magnification, 1.24);
+  photo.reset();
+  assert.equal(well.descent, 0);
+  assert.equal(photo.magnification, 1);
+});

@@ -7,6 +7,7 @@ import "./viewfinder.css";
 
 const expressions = { calm: "Tự nhiên", wink: "Nháy mắt", smile: "Cười tươi" };
 const icons = {
+  well: "M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5",
   smile:
     "M22 12a10 10 0 1 1-20 0a10 10 0 0 1 20 0M8 14q4 5 8 0M8 9h.5M15.5 9h.5",
   face: "M8 3H4v4M16 3h4v4M8 21H4v-4M16 21h4v-4M8 10a4 4 0 1 0 8 0a4 4 0 1 0-8 0M6 18q6-7 12 0",
@@ -57,6 +58,8 @@ export function PhotoControls({
     refresh();
   }
   const [portrait, setPortrait] = useState(false);
+  const [well, setWell] = useState(false);
+  const [depth, setDepth] = useState(0);
   const [subject, showSubject] = useState(true);
   const [grid, showGrid] = useState(false);
   const [picture, review] = useState("");
@@ -97,6 +100,8 @@ export function PhotoControls({
   );
   function rotate(dx: number, dy: number) {
     view.rotate(dx, dy);
+    if ("subject" in view && view.well)
+      setDepth(Math.round(view.well.descent * 100));
     refresh();
   }
   function zoom(factor: number) {
@@ -108,10 +113,13 @@ export function PhotoControls({
     );
     refresh();
   }
-  function switchLens() {
+  function switchLens(mode: "portrait" | "well") {
     if (!("subject" in view) || pending || picture) return;
     gesture.cancel();
-    view.togglePortrait();
+    if (mode === "well") view.toggleWell();
+    else view.togglePortrait();
+    setWell(!!view.well);
+    setDepth(Math.round((view.well?.descent ?? 0) * 100));
     setPortrait(!!view.portrait);
     setScale(Math.round(view.magnification * 100));
     refresh();
@@ -147,10 +155,10 @@ export function PhotoControls({
         if (!e.repeat) changeExpression();
         return;
       }
-      if (!machine && e.code === "KeyV") {
+      if (!machine && (e.code === "KeyV" || e.code === "KeyG")) {
         e.preventDefault();
         e.stopPropagation();
-        if (!e.repeat) switchLens();
+        if (!e.repeat) switchLens(e.code === "KeyV" ? "portrait" : "well");
         return;
       }
       if (machine && /^Digit[1-4]$/.test(e.code)) {
@@ -160,7 +168,7 @@ export function PhotoControls({
         return;
       }
       if (
-        machine &&
+        (machine || well) &&
         e.target instanceof HTMLInputElement &&
         e.target.type === "range" &&
         e.code.startsWith("Arrow")
@@ -249,7 +257,9 @@ export function PhotoControls({
               download={
                 machine
                   ? "AIE-extraction-" + time + ".png"
-                  : (portrait ? "AIE-portrait-" : "AIE-") + period + ".png"
+                  : (portrait ? "AIE-portrait-" : well ? "AIE-well-" : "AIE-") +
+                    period +
+                    ".png"
               }
             >
               Lưu ảnh PNG ↓
@@ -293,6 +303,17 @@ export function PhotoControls({
             {"subject" in view && (
               <>
                 <button
+                  type="button"
+                  className="ph-well"
+                  title="Giếng lõi (G)"
+                  aria-pressed={well}
+                  aria-keyshortcuts="G"
+                  onClick={() => switchLens("well")}
+                >
+                  <Icon name="well" />
+                  Giếng lõi
+                </button>
+                <button
                   className="ph-light"
                   aria-label={"Đổi ánh sáng · " + lightName[period]}
                   onClick={light}
@@ -313,18 +334,20 @@ export function PhotoControls({
                     {expressions[expression]}
                   </button>
                 ) : (
-                  <button
-                    aria-pressed={subject}
-                    aria-label="Hiện nhân vật"
-                    title="Hiện nhân vật"
-                    onClick={() => {
-                      view.subject = !view.subject;
-                      showSubject(view.subject);
-                      refresh();
-                    }}
-                  >
-                    <Icon name="visible" />
-                  </button>
+                  !well && (
+                    <button
+                      aria-pressed={subject}
+                      aria-label="Hiện nhân vật"
+                      title="Hiện nhân vật"
+                      onClick={() => {
+                        view.subject = !view.subject;
+                        showSubject(view.subject);
+                        refresh();
+                      }}
+                    >
+                      <Icon name="visible" />
+                    </button>
+                  )
                 )}
               </>
             )}
@@ -341,6 +364,7 @@ export function PhotoControls({
               title="Đặt lại góc chụp"
               onClick={() => {
                 view.reset();
+                setDepth(0);
                 setScale(100);
                 refresh();
               }}
@@ -348,6 +372,27 @@ export function PhotoControls({
               <Icon name="reset" />
             </button>
           </div>
+          {well && "subject" in view && (
+            <label className="ph-descent">
+              <span>Miệng giếng</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={depth}
+                aria-label="Độ sâu máy ảnh"
+                aria-valuetext={depth + "% hành trình"}
+                disabled={pending}
+                onChange={(e) => {
+                  const value = e.currentTarget.valueAsNumber;
+                  view.well?.descend(value / 100);
+                  setDepth(value);
+                  refresh();
+                }}
+              />
+              <span>Tầng máy</span>
+            </label>
+          )}
           {machine && (
             <ArchiveFrames time={time} seek={seek} pending={pending} />
           )}
@@ -360,7 +405,7 @@ export function PhotoControls({
                 aria-keyshortcuts="V"
                 title="Chân dung (V)"
                 disabled={pending}
-                onClick={switchLens}
+                onClick={() => switchLens("portrait")}
               >
                 <Icon name="face" />
                 Chân dung
@@ -371,8 +416,12 @@ export function PhotoControls({
                 "Chưa lưu được ảnh. Thử chụp lại."
               ) : (
                 <>
-                  {portrait ? "Kéo để xoay nhân vật" : "Kéo để xoay"} ·{" "}
-                  <span className="ph-pointer-help">H ẩn nút · F chụp</span>
+                  {portrait
+                    ? "Kéo để xoay nhân vật"
+                    : well
+                      ? "Kéo dọc để lên xuống"
+                      : "Kéo để xoay"}{" "}
+                  · <span className="ph-pointer-help">H ẩn nút · F chụp</span>
                   <span className="ph-touch-help">Chạm để ẩn nút</span>
                 </>
               )}

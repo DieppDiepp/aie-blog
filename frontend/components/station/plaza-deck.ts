@@ -42,7 +42,7 @@ export function deck(parent: T.Group) {
         // Warm bevels face the sun on the northwest edges of each tile.
         c.fillStyle = "#fff4d8";
         c.fillRect(x + 0.017, z + 0.017, 1.463, 1.458);
-        c.fillStyle = ["#ddd7ce", "#d2c9c0", "#dae0dd", "#dcccc0", "#dad5ce"][
+        c.fillStyle = ["#dbd5cc", "#cec9c2", "#d3d9dc", "#d9d0c7", "#d5d1ce"][
           Math.floor(rand() * 5)
         ];
         c.fillRect(x + 0.04, z + 0.035, 1.445, 1.44);
@@ -162,12 +162,43 @@ export function deck(parent: T.Group) {
   });
   const material = new T.MeshStandardMaterial({
     map,
-    metalness: 0.16,
-    roughness: 0.37,
+    metalness: 0.12,
+    roughness: 0.32,
   });
+  // Broad, view-dependent reflections in the polished ceramic. Derive the
+  // contact point in metres from the original UVs even after batch packing.
+  // The emissive map already carries the same dusk/night interpolation.
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <opaque_fragment>",
+      /* glsl */ `
+      vec2 deckPoint=(vMapUv-.5)*vec2(${(deckRadius * 2).toFixed(3)},-${(deckRadius * 2).toFixed(3)});
+      vec2 panel=deckPoint/1.5;
+      vec2 border=abs(fract(panel)-.5);
+      float gloss=1.-smoothstep(.455,.492,max(border.x,border.y));
+      float grain=fract(dot(floor(panel),vec2(.314,.711)));
+      vec3 eye=cameraPosition-vec3(deckPoint.x,-.078,deckPoint.y);
+      vec3 ray=normalize(vec3(-eye.x,eye.y,-eye.z));
+      float spread=max(length(dFdx(deckPoint)),length(dFdy(deckPoint)));
+      float detail=1.-smoothstep(.025,.11,spread);
+      float pore=sin(42.*deckPoint.x+3.*sin(deckPoint.y*16.))*sin(48.*deckPoint.y);
+      float slope=(grain-.5)*.063+detail*pore*.023;
+      float streak=abs(dot(deckPoint,vec2(ray.z,-ray.x))+slope*6.);
+      float glint=1.-smoothstep(.03,.75+grain*.64,streak);
+      float height=length(deckPoint)*ray.y;
+      float face=smoothstep(.35,1.4,-dot(deckPoint,ray.xz));
+      float gold=glint*face*(1.-smoothstep(1.,5.5,abs(height-2.65)));
+      float sky=pow(1.-clamp(ray.y+slope,0.,1.),3.);
+      float power=gloss*(.5+.4*grain+.22*detail*pore);
+      outgoingLight+=vec3(.13,.22,.33)*sky*power*(1.-emissive.r);
+      outgoingLight+=vec3(1.,.54,.15)*gold*power*(.35+.25*emissive.r);
+      #include <opaque_fragment>
+      `,
+    );
+  };
   part(
     parent,
-    new T.CircleGeometry(deckRadius, 128),
+    new T.RingGeometry(4.71, deckRadius, 128),
     material,
     0,
     -0.078,

@@ -67,6 +67,49 @@ class PortraitLens {
   }
 }
 
+// The inspection camera rides between the inner lip (2.8 m) and the
+// rotating armature (1.73 m). Turn only across the front half of the well
+// to avoid the three rear pylons. The walking boom stays on its own track.
+class WellLens {
+  readonly camera = new T.PerspectiveCamera(54, 1, 0.045, 200);
+  private yaw = -0.61;
+  descent = 0;
+  rotate(dx: number, dy: number) {
+    this.yaw = T.MathUtils.clamp(this.yaw - dx * 0.006, -1.51, 1.51);
+    this.descend(this.descent + dy / 360);
+  }
+  descend(value: number) {
+    if (Number.isFinite(value)) this.descent = T.MathUtils.clamp(value, 0, 1);
+  }
+  reset() {
+    this.yaw = -0.61;
+    this.descent = 0;
+    this.camera.zoom = 1;
+  }
+  place(aspect: number) {
+    const { camera, descent: t, yaw } = this;
+    const r = 7.65 - 5.19 * T.MathUtils.smoothstep(t, 0, 0.46);
+    const y =
+      4.42 +
+      1.2 * Math.sin(Math.PI * T.MathUtils.smoothstep(t, 0, 0.56)) -
+      8.02 * T.MathUtils.smoothstep(t, 0.29, 1.12);
+    const aim = 1.52 - 4.78 * T.MathUtils.smoothstep(t, 0, 0.89);
+    camera.position.set(r * Math.sin(yaw), y, r * Math.cos(yaw));
+    camera.lookAt(0, aim, 0);
+    camera.aspect = aspect;
+    // Open the lens in the narrower lower gallery.
+    const wide = T.MathUtils.smoothstep(t, 0.26, 0.83);
+    camera.fov = T.MathUtils.clamp(
+      (57 + wide * 32) / Math.min(1, Math.sqrt(aspect)),
+      57,
+      82 + wide * 20,
+    );
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    return camera;
+  }
+}
+
 // A view through a second lens on the same scene. The gameplay camera,
 // input sensitivity and avatar pose are not overwritten during composition.
 export class Viewfinder {
@@ -79,17 +122,25 @@ export class Viewfinder {
   private pitch: number;
   subject = true;
   private closeUp?: PortraitLens;
-  private inPortrait = false;
+  private closeWell?: WellLens;
+  private mode: "walk" | "portrait" | "well" = "walk";
+  get well() {
+    return this.mode === "well" ? this.closeWell : undefined;
+  }
+  toggleWell() {
+    this.closeWell ??= new WellLens();
+    this.mode = this.mode === "well" ? "walk" : "well";
+  }
   get portrait() {
-    return this.inPortrait ? this.closeUp : undefined;
+    return this.mode === "portrait" ? this.closeUp : undefined;
   }
   get magnification() {
-    return (this.portrait?.camera ?? this.camera).zoom;
+    return (this.portrait?.camera ?? this.well?.camera ?? this.camera).zoom;
   }
   togglePortrait() {
     if (!this.model) return;
     this.closeUp ??= new PortraitLens(this.model, this.azimuth);
-    this.inPortrait = !this.inPortrait;
+    this.mode = this.mode === "portrait" ? "walk" : "portrait";
   }
   constructor(
     from: T.PerspectiveCamera,
@@ -107,12 +158,13 @@ export class Viewfinder {
   }
   rotate(dx: number, dy: number) {
     if (!Number.isFinite(dx + dy)) return;
+    if (this.well) return this.well.rotate(dx, dy);
     if (this.portrait) return this.portrait.rotate(dx, dy);
     this.yaw -= dx * 0.006;
     this.pitch = T.MathUtils.clamp(this.pitch + dy * 0.005, -0.18, 1.23);
   }
   zoom(factor: number) {
-    const camera = this.portrait?.camera ?? this.camera;
+    const camera = this.portrait?.camera ?? this.well?.camera ?? this.camera;
     if (Number.isFinite(factor) && factor > 0)
       camera.zoom = T.MathUtils.clamp(
         camera.zoom * factor,
@@ -121,12 +173,14 @@ export class Viewfinder {
       );
   }
   reset() {
+    if (this.well) return this.well.reset();
     if (this.portrait) return this.portrait.reset();
     this.yaw = this.azimuth;
     this.pitch = this.elevation;
     this.camera.zoom = 1;
   }
   place(aspect: number) {
+    if (this.well) return this.well.place(aspect);
     if (this.portrait) return this.portrait.place(aspect);
     const { camera, pivot, yaw, pitch, reach } = this;
     const ux = Math.sin(yaw),

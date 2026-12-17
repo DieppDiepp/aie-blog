@@ -6,7 +6,7 @@ import { relic } from "./relic";
 import { elder } from "./elder";
 import { elderRadius } from "./deck-bounds";
 import { promenadeEdge, observatoryTrim } from "./balcony";
-import { crownAssembly } from "./crown";
+import { archiveWell } from "./archive-well";
 import { canopies } from "./canopies";
 import { satellites } from "./satellites";
 import { promenade } from "./promenade";
@@ -28,7 +28,7 @@ import { addSky } from "./plaza-sky";
 import { dashEffects } from "./dash-fx";
 import { guide } from "./wayfinding";
 import { boomLimit, boomHeight, RouteCamera } from "./boom";
-import { deck, surface } from "./plaza-deck";
+import { deck } from "./plaza-deck";
 import { garden } from "./plaza-garden";
 import { spawn, Walker, type Pose } from "./movement";
 import { visitor } from "./visitor";
@@ -114,79 +114,7 @@ export function plaza(
     depthWrite: false,
     side: T.DoubleSide,
   });
-  const glowMap = surface(128, (c) => {
-    const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
-    g.addColorStop(0, "#fffad4");
-    g.addColorStop(0.28, "#ff9c24aa");
-    g.addColorStop(1, "#ff690000");
-    c.fillStyle = g;
-    c.fillRect(0, 0, 128, 128);
-  });
-  const halo = new T.MeshBasicMaterial({
-    map: glowMap,
-    blending: T.AdditiveBlending,
-    transparent: true,
-    depthWrite: false,
-  });
-  const bloom = part(scene, new T.PlaneGeometry(5, 8), halo, 0, 3.47, 0);
-  const rotor = group(scene);
-  function engine(p: T.Group) {
-    // Open motor, visible through a glass guard rail at player height.
-    drum(p, ink, 0, 0.28, 0, 4.82, 0.62, 72);
-    drum(p, ivory, 0, 0.55, 0, 4.85, 0.27, 72);
-    drum(p, glass, 0, 0.68, 0, 4.47, 0.12, 72);
-    ring(p, amber, 4.84, 0.33, 0.037);
-    drum(p, pane, 0, 1.06, 0, 4.73, 0.77, 72);
-    ring(p, brass, 4.74, 1.46, 0.046);
-    ring(p, ink, 4.74, 1.34, 0.026);
-    radial(p, 24, (arm, i) => {
-      box(arm, grey, 0, 1.02, 4.74, 0.085, 0.9, 0.09);
-      box(arm, brass, 0, 1.33, 4.74, 0.14, 0.17, 0.13);
-      box(arm, ink, 0, 0.5, 4.84, 0.42, 0.32, 0.09);
-      box(arm, i % 3 ? white : orange, 0, 0.51, 4.89, 0.28, 0.061, 0.018);
-    });
-    for (const top of [false, true]) {
-      const end = group(p, 0, top ? 6.49 : 0.75, 0);
-      if (top) end.rotation.x = Math.PI;
-      drum(end, ink, 0, 0.28, 0, 2.92, 0.56, 48);
-      ring(end, copper, 2.94, 0.35, 0.081);
-      ring(end, white, 2.93, 0.52, 0.035);
-      drum(end, grey, 0, 0.68, 0, 2.25, 0.27);
-      ring(end, brass, 2.29, 0.79, 0.066);
-      drum(end, ink, 0, 0.96, 0, 1.52, 0.33);
-      ring(end, amber, 1.54, 1, 0.068);
-      radial(end, 24, (a, i) => {
-        const block = group(a, 0, 0.72, 2.53);
-        box(block, i % 4 === 0 ? orange : ivory, 0, 0, 0, 0.51, 0.36, 0.56);
-        box(block, ink, 0, 0, 0.28, 0.36, 0.19, 0.041);
-        box(block, amber, 0, 0, 0.31, 0.19, 0.053, 0.02);
-        box(a, brass, 0, 1.14, 1.14, 0.18, 0.37, 0.25);
-      });
-    }
-    drum(p, white, 0, 3.6, 0, 0.32, 4.67, 24);
-    radial(p, 12, (a, i) => {
-      drum(a, amber, 0, 3.6, 0.39, 0.049, 4.67, 6);
-      drum(a, brass, 0, 3.6, 1.17, 0.043, 4.58, 6);
-      box(a, i % 3 ? amber : white, 0, 3.6, 0.6, 0.051, 3.1, 0.051);
-    });
-    for (let i = 0; i < 6; i++) {
-      const y = 2.14 + i * 0.56;
-      ring(p, i % 2 ? brass : ink, 1.25, y, 0.081);
-      ring(p, white, 1.26, y + 0.078, 0.019);
-    }
-    for (const sign of [-1, 1]) {
-      const axis = group(rotor, 0, 3.6, 0);
-      axis.rotation.z = 0.32 * sign;
-      const orbit = sign === 1 ? 2.45 : 1.96;
-      ring(axis, copper, orbit, 0, 0.071);
-      ring(axis, amber, orbit - 0.11, 0, 0.032);
-      radial(axis, 8, (a) => {
-        box(a, ink, 0, 0, orbit, 0.46, 0.21, 0.22);
-        box(a, white, 0, 0, orbit + 0.13, 0.31, 0.084, 0.047);
-      });
-    }
-    crownAssembly(p, palette);
-  }
+  const motor = archiveWell(scene, land, palette, pane);
   const eaves = terraces();
   foliage.push(eaves.material);
   for (const zone of zones) {
@@ -195,7 +123,6 @@ export function plaza(
     p.rotation.y = entranceYaw(zone);
     eaves.plant(p, id);
     if (id === "core") {
-      engine(p);
       continue;
     }
     drum(p, ink, 0, 0.07, 0, radius - 0.22, 0.34);
@@ -347,7 +274,6 @@ export function plaza(
   drum(roots, brass, 0, 0.112, 0, 2.16, 0.055, 40);
   drum(roots, ivory, 0, 0.159, 0, 2.09, 0.056, 40);
   elder(group(land, 0, 0, 23.4 - elderRadius), crown, palette);
-  bake(rotor, "compact");
   bake(land, "compact");
   shadeStructure(land, [lampGlass, glass]);
   const cull = plazaBatches(land);
@@ -410,7 +336,7 @@ export function plaza(
   marker.rotation.x = -Math.PI / 2;
   let distance = Infinity;
   const lens = new Lens();
-  const startingPitch = 0.074;
+  const startingPitch = 0.147;
   let pitch = startingPitch,
     desiredPitch = pitch,
     desiredYaw = pose.yaw;
@@ -521,17 +447,8 @@ export function plaza(
     camera.updateMatrixWorld();
     people.advance(walker.pose, dt, reduce);
     people.show(camera);
-    faceLight(camera);
-    if (!reduce) rotor.rotation.y += dt * 0.36;
+    motor(dt, reduce, walker.active === "core");
     return walker.active;
-  }
-  function faceLight(view: T.PerspectiveCamera) {
-    bloom.rotation.y = Math.atan2(view.position.x, view.position.z);
-    bloom.position.set(
-      Math.sin(bloom.rotation.y) * 1.08,
-      3.47,
-      Math.cos(bloom.rotation.y) * 1.08,
-    );
   }
   let sitter: T.Group | undefined;
   function compose(view: Viewfinder | null) {
@@ -542,12 +459,11 @@ export function plaza(
       sitter = snapshot;
       if (sitter) scene.add(sitter);
     }
-    subject.visible = !sitter && (view?.subject ?? true);
+    subject.visible = !sitter && !view?.well && (view?.subject ?? true);
     directions.visible = !view;
     if (view) {
       const lens = view.place(camera.aspect);
       people.show(lens, undefined, !!sitter);
-      faceLight(lens);
       return lens;
     }
     return camera;
@@ -568,7 +484,7 @@ export function plaza(
       petals(dt, reduce);
       pool(dt, reduce);
       people.advance(walker.pose, dt, reduce);
-      if (!reduce) rotor.rotation.y += dt * 0.36;
+      motor(dt, reduce, false);
     }
     tour.lens.step(dt, reduce);
     const fov = T.MathUtils.clamp(
@@ -600,7 +516,6 @@ export function plaza(
     windowView.rotation.x += tour.pitch;
     windowView.updateMatrixWorld();
     people.show(windowView);
-    faceLight(windowView);
     return windowView;
   }
   let specimen: ReturnType<typeof relic> | undefined;
@@ -611,7 +526,6 @@ export function plaza(
   function portrait(host: Host, height: number) {
     subject.visible = directions.visible = false;
     const view = people.frame(host, camera.aspect, height);
-    faceLight(view);
     return view;
   }
   function frame() {

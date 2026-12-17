@@ -392,3 +392,83 @@ test("sustained very slow motion frames still reduce resolution, isolated stalls
   for (let i = 0; i < 12; i++) b.sample(205, true);
   assert.ok(Math.abs(scale() - 0.7) < 1e-6);
 });
+
+function wellFixture() {
+  const { archiveWell } = require("./.compiled/archive-well.js");
+  const scene = new T.Scene();
+  const land = group(scene);
+  const m = Object.fromEntries(
+    [
+      "ivory",
+      "ink",
+      "grey",
+      "orange",
+      "glass",
+      "copper",
+      "brass",
+      "amber",
+      "white",
+    ].map((name) => [name, lit(0xffffff)]),
+  );
+  const step = archiveWell(scene, land, m, lit(0xffccaa));
+  bake(land, "compact");
+  scene.updateMatrixWorld();
+  return { scene, land, step, sun: scene.getObjectByName("Archive sun") };
+}
+
+test("the open guard and lily basin leave a clear view of the four-storey shaft", () => {
+  const { scene, land } = wellFixture();
+  const ray = new T.Raycaster();
+  for (let i = -7; i <= 7; i++) {
+    const angle = i * 0.19;
+    ray.set(
+      new T.Vector3(2.08 * Math.sin(angle), 7, 2.08 * Math.cos(angle)),
+      new T.Vector3(0, -1, 0),
+    );
+    const hit = ray.intersectObject(land)[0];
+    assert.ok(hit && hit.point.y < -4.5 && hit.point.y > -5);
+  }
+  let faces = 0,
+    draws = 0;
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const { index, attributes } = o.geometry;
+    assert.ok(attributes.position.array.every(Number.isFinite));
+    if (index)
+      assert.ok(index.array.every((i) => i < attributes.position.count));
+    faces += (index?.count ?? attributes.position.count) / 3;
+    draws++;
+  });
+  assert.ok(
+    faces < 27000 && draws <= 20,
+    faces + " triangles in " + draws + " batches",
+  );
+});
+
+test("approaching the archive raises the sun independently of frame rate and reduced motion freezes both rings", () => {
+  const heights = [];
+  for (const hz of [24, 60, 144]) {
+    const { scene, sun, step } = wellFixture();
+    const start = sun.position.y;
+    for (let i = 0; i < hz; i++) step(1 / hz, false, true);
+    assert.ok(sun.position.y > start + 0.65);
+    heights.push(sun.position.y);
+    const { phase, charge } = sun.material.uniforms;
+    const saved = phase.value;
+    step(0, true, true);
+    scene.updateMatrixWorld();
+    const matrices = scene.children.map((o) => o.matrixWorld.clone());
+    step(0.5, true, true);
+    scene.updateMatrixWorld();
+    assert.equal(phase.value, saved);
+    assert.equal(charge.value, 1);
+    assert.ok(
+      scene.children.every((o, i) => o.matrixWorld.equals(matrices[i])),
+    );
+    step(0, true, false);
+    assert.equal(charge.value, 0);
+    assert.equal(sun.scale.x, 1);
+    assert.ok(sun.position.y < start + 0.081);
+  }
+  assert.ok(Math.max(...heights) - Math.min(...heights) < 1e-6);
+});

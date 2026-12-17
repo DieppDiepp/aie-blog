@@ -38,13 +38,12 @@ function structures(c: CanvasRenderingContext2D) {
     const foot = new Path2D();
     const roof = new Path2D();
     if (id === "core") {
-      // The open motor admits sunlight between plinth and cap. Only the
-      // high sail on the right casts beyond the footprint or the cap.
-      disk(foot, 0.68, 4.85);
-      disk(roof, 6.49, 2.92);
-      roof.moveTo(3, -1.8);
-      roof.bezierCurveTo(6.3, -0.56, 9.4, 1.47, 11.84, 2.19);
-      roof.bezierCurveTo(9.33, 2.62, 6.91, 1.06, 3, 0.12);
+      // The open gimbals sit below the sails. Only the high fin on
+      // the eastern rim projects a long shadow outside the well.
+      disk(foot, 0.125, 4.85);
+      roof.moveTo(2.4, -3.6);
+      roof.bezierCurveTo(4.4, -2.56, 7.4, -0.77, 9.25, -0.18);
+      roof.bezierCurveTo(7.33, 0.08, 4.91, -1.06, 1, -1.71);
       roof.closePath();
 
       // The guard rail admits most of the sun between the posts.
@@ -53,13 +52,13 @@ function structures(c: CanvasRenderingContext2D) {
       c.globalAlpha = 0.28;
       c.lineWidth = 0.086;
       c.beginPath();
-      c.arc(1.54 * sunX, 1.54 * sunZ, 4.74, 0, tau);
+      c.arc(1.2 * sunX, 1.2 * sunZ, 4.74, 0, tau);
       for (let i = 0; i < 24; i++) {
         const a = (i * tau) / 24;
         const u = 4.74 * Math.sin(a);
         const v = 4.74 * Math.cos(a);
-        c.moveTo(u + 0.76 * sunX, v + 0.76 * sunZ);
-        c.lineTo(u + 1.54 * sunX, v + 1.54 * sunZ);
+        c.moveTo(u + 0.12 * sunX, v + 0.12 * sunZ);
+        c.lineTo(u + 1.2 * sunX, v + 1.2 * sunZ);
       }
       c.stroke();
       c.restore();

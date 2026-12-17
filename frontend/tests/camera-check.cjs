@@ -103,6 +103,37 @@ module.exports = async function cameraCheck(t, browser, base) {
   await avatar.click();
   assert.equal(await avatar.getAttribute("aria-pressed"), "false");
   await take(p, "framed");
+  const landscapeZoom = await p.locator(".ph-zoom output").textContent();
+  await p.keyboard.press("g");
+  const depth = p.getByRole("slider", { name: "Độ sâu máy ảnh" });
+  await depth.waitFor();
+  assert.equal(await avatar.count(), 0);
+  await depth.focus();
+  await p.keyboard.press("End");
+  assert.equal(await depth.inputValue(), "100");
+  await p.keyboard.press("ArrowLeft");
+  assert.equal(await depth.inputValue(), "99");
+  await p.keyboard.press("h");
+  await depth.waitFor({ state: "hidden" });
+  await p.keyboard.press("f");
+  await p.locator(".ph-review img").waitFor();
+  assert.equal(
+    await p.locator(".ph-review a").getAttribute("download"),
+    "AIE-well-dusk.png",
+  );
+  await p.keyboard.press("Escape");
+  await depth.waitFor();
+  await take(p, "shaft");
+  assert.equal(await depth.inputValue(), "99");
+  await p.keyboard.press("v");
+  await depth.waitFor({ state: "detached" });
+  await p.keyboard.press("g");
+  assert.equal(await depth.inputValue(), "99");
+  await p.getByRole("button", { name: "Đặt lại góc chụp" }).click();
+  assert.equal(await depth.inputValue(), "0");
+  await p.keyboard.press("g");
+  assert.equal(await avatar.getAttribute("aria-pressed"), "false");
+  assert.equal(await p.locator(".ph-zoom output").textContent(), landscapeZoom);
   await p.keyboard.press("f");
   const preview = p.locator(".ph-review img");
   await preview.waitFor();
@@ -237,6 +268,14 @@ module.exports = async function cameraCheck(t, browser, base) {
     if (width === 320 || width === 390 || width === 568)
       await take(phone, "phone-" + width);
   }
+  const well = phone.getByRole("button", { name: "Giếng lõi" });
+  await well.tap();
+  const trackDepth = phone.getByRole("slider", { name: "Độ sâu máy ảnh" });
+  await trackDepth.tap();
+  assert.ok(Number(await trackDepth.inputValue()) > 40);
+  await take(phone, "well");
+  await well.tap();
+  assert.equal(await phone.locator(".ph-zoom output").textContent(), "115%");
   const portrait = phone.getByRole("button", { name: "Chân dung" });
   await portrait.tap();
   assert.equal(await phone.locator(".ph-zoom output").textContent(), "100%");

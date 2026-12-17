@@ -131,8 +131,18 @@ export function terraces() {
         }
       }
       if (id === "core") {
-        for (let i = 0; i < 8; i++) {
-          bed(p, ((i + 0.5) * Math.PI) / 4, 2.97, 1.27, 1.81, 0.76, i % 2);
+        // Only the three rear sockets carry planted ledges. Keep the
+        // inspection shaft and the moving armature unobstructed.
+        for (const sign of [-1, 1]) {
+          bed(
+            p,
+            Math.PI + sign * 0.56,
+            3.99,
+            0.35,
+            1.74,
+            0.47,
+            sign === 1 ? 0 : 1,
+          );
         }
       }
     },

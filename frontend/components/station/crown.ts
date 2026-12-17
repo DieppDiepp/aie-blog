@@ -1,7 +1,7 @@
 import * as T from "three";
-import { box, drum, part, radial, ring } from "./parts";
+import { box, group, part } from "./parts";
 
-type Finish = Record<
+export type Finish = Record<
   | "ivory"
   | "ink"
   | "grey"
@@ -130,31 +130,26 @@ function spire(p: T.Group, m: Finish, sign: number) {
   }
 }
 
+// The fins sit on stepped masonry that continues down the inside of the
+// well. Keep their bases behind the moving rings even at full extension.
 export function crownAssembly(p: T.Group, m: Finish) {
-  spire(p, m, -1);
-  spire(p, m, 1);
-
-  // A low stepped bonnet over the motor. Keep the aperture visible from
-  // the train and carry the same twelve spokes as the vertical light cage.
-  ring(p, m.brass, 2.916, 6.42, 0.046);
-  drum(p, m.ivory, 0, 6.51, 0, 2.82, 0.1);
-  drum(p, m.ink, 0, 6.56, 0, 2.48, 0.08);
-  ring(p, m.copper, 2.46, 6.6, 0.048);
-  radial(p, 12, (arm, i) => {
-    box(arm, m.brass, 0, 6.62, 1.98, 0.09, 0.08, 0.84);
-    box(arm, i % 3 ? m.grey : m.orange, 0, 6.56, 2.66, 0.26, 0.06, 0.24);
-    for (let j = 1; j <= 3; j++) {
-      const angle = (j * Math.PI) / 24;
-      const x = 2 * Math.sin(angle);
-      const z = 2 * Math.cos(angle);
-      box(arm, m.grey, x, 6.61, z, 0.11, 0.055, 0.64).rotation.y = angle;
+  for (const sign of [-1, 1]) {
+    const fin = group(p, -sign * 1.16, -0.24, -1.55);
+    fin.scale.y = 0.84;
+    spire(fin, m, sign);
+    const foot = group(p, sign * 1.67, 0, -2.66);
+    foot.rotation.y = -sign * 0.56;
+    box(foot, m.ink, 0, -2.85, 0, 1.88, 6.35, 1.42);
+    box(foot, m.ivory, 0, 0.24, 0, 2.04, 0.23, 1.67);
+    box(foot, m.copper, 0, 0.12, 0, 2.09, 0.078, 1.74);
+    for (const x of [-0.69, 0.69]) {
+      box(foot, m.grey, x, -2.9, 0.74, 0.19, 6, 0.27);
+      box(foot, m.amber, x, -2.9, 0.88, 0.045, 6, 0.03);
     }
-  });
-  drum(p, m.grey, 0, 6.65, 0, 1.6, 0.16);
-  ring(p, m.amber, 1.6, 6.68, 0.045);
-  drum(p, m.glass, 0, 6.73, 0, 1.39, 0.11);
-  ring(p, m.brass, 1.37, 6.79, 0.053);
-  ring(p, m.white, 0.82, 6.79, 0.029);
-  drum(p, m.copper, 0, 6.82, 0, 0.53, 0.105, 24);
-  drum(p, m.amber, 0, 6.87, 0, 0.39, 0.07, 24);
+  }
+  const rear = group(p, -1.88, -0.13, -2.85);
+  rear.scale.set(0.64, 0.71, 0.6);
+  spire(rear, m, 1);
+  box(p, m.ink, 0, 0, -3.61, 1.43, 0.58, 1.58);
+  box(p, m.brass, 0, 0.28, -3.61, 1.46, 0.13, 1.63);
 }
