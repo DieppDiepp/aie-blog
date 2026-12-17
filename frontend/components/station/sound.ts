@@ -1,5 +1,6 @@
 import { StationScore } from "./score";
 export type Cue =
+  | "whale"
   | "leaf"
   | "boarding"
   | "station"
@@ -153,6 +154,12 @@ export class StationSound {
     )
       return;
     switch (cue) {
+      case "whale":
+        if (!document.hasFocus()) return;
+        this.voice(680, 218, 1.6, 0.14, "air", 0, 0.23);
+        this.voice(102, 72, 2.32, 0.067, "sine", 0.18, 0.54);
+        this.voice(211, 137, 2.64, 0.031, "sine", 0.23, 0.58);
+        break;
       case "boarding":
         this.voice(540, 1710, 0.65, 0.23, "air", 0, 0.18);
         this.voice(73, 146, 0.87, 0.095, "triangle", 0.06, 0.16);

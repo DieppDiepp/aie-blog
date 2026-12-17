@@ -1,6 +1,6 @@
 import * as T from "three";
 import type { ArchiveShot } from "./archive-view";
-import { boomHeight, boomLimit } from "./boom";
+import { boomHeight, boomLimit, clearEaves } from "./boom";
 import type { Expression } from "./portrait-face";
 
 type Subject = { body: T.Group; head: T.Group };
@@ -148,12 +148,13 @@ export class Viewfinder {
     reach: number,
     pitch: number,
     private readonly model?: Subject,
+    walkingYaw?: number,
   ) {
     this.camera = from.clone();
     this.pivot = target.clone();
     this.reach = reach;
     const v = from.position.clone().sub(target);
-    this.azimuth = this.yaw = Math.atan2(v.x, v.z);
+    this.azimuth = this.yaw = walkingYaw ?? Math.atan2(v.x, v.z);
     this.elevation = this.pitch = pitch;
   }
   rotate(dx: number, dy: number) {
@@ -194,6 +195,13 @@ export class Viewfinder {
       .set(ux * distance, boomHeight(distance, reach, rise), uz * distance)
       .add(pivot);
     camera.lookAt(pivot);
+    clearEaves(
+      camera.position,
+      pivot,
+      camera.position.y - pivot.y,
+      aspect,
+      camera.zoom,
+    );
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();

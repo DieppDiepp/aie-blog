@@ -27,6 +27,7 @@ import type { Leaf } from "./journal";
 import { entryLens, readingLens, socket, type Pavilion } from "./entry-lens";
 import { thresholds } from "./threshold";
 import { portals } from "./portals";
+import { cloudSea } from "./cloud-sea";
 import { cloudWhale } from "./cloud-whale";
 import { skyway } from "./skyway";
 import { railRadius, railHeight, type Tour } from "./tour";
@@ -37,7 +38,7 @@ import { glazing, objective } from "./glazing";
 import { addSky } from "./plaza-sky";
 import { dashEffects } from "./dash-fx";
 import { guide } from "./wayfinding";
-import { boomLimit, boomHeight, RouteCamera } from "./boom";
+import { boomLimit, boomHeight, clearEaves, RouteCamera } from "./boom";
 import { deck } from "./plaza-deck";
 import { garden } from "./plaza-garden";
 import { spawn, Walker, type Pose } from "./movement";
@@ -65,6 +66,8 @@ export function plaza(
   prefs: WalkOptions,
   renderer: T.WebGLRenderer,
   coarse: boolean,
+  wake: () => void,
+  breath: () => void,
 ) {
   const ivory = metal(0xd7c9b3, 0.12),
     orange = metal(0xd46022),
@@ -86,7 +89,8 @@ export function plaza(
   scene.add(source);
   const land = group(scene);
   const sky = addSky(scene);
-  const surfaceWhale = cloudWhale(scene, sky.uniforms);
+  const sea = cloudSea(scene, sky.uniforms, wake);
+  const surfaceWhale = cloudWhale(scene, sky.uniforms, sea, breath);
   const ambient = new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.94);
   scene.add(ambient);
   const stone = limestone();
@@ -472,6 +476,7 @@ export function plaza(
     );
     camera.position.copy(target).add(offset);
     camera.lookAt(target);
+    clearEaves(camera.position, target, offset.y, camera.aspect);
     camera.updateMatrixWorld();
     people.advance(walker.pose, dt, reduce);
     people.show(camera);
@@ -654,6 +659,7 @@ export function plaza(
       (camera.aspect < 1 ? 7.55 : 6.95) / lens.value,
       pitch,
       update,
+      walker.pose.yaw,
     );
   }
   function arrive(pose: Pose) {

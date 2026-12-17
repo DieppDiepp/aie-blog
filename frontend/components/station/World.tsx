@@ -318,6 +318,8 @@ export default function World({
           prefs,
           renderer,
           low,
+          wake,
+          () => sound.play("whale"),
         )
       : null;
     illuminate.current = (value) => {

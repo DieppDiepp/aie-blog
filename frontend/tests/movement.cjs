@@ -1228,3 +1228,49 @@ test("one click never repeats and a click during stowing reverses the reach", ()
   w.stop();
   assert.equal(s.carry, "back");
 });
+
+test("overhead walking and photo cameras clear hanging flowers without changing heading or moving the player", () => {
+  const { boomHeight, clearEaves } = require("./.compiled/boom.js");
+  const { Viewfinder } = require("./.compiled/viewfinder.js");
+  const T = require("three");
+  for (const id of ["plaza", "desk"]) {
+    const z = zones.find((site) => site.id === id);
+    for (const aspect of [390 / 844, 1360 / 820]) {
+      const reach = aspect < 1 ? 7.55 : 6.95;
+      const target = new T.Vector3(z.x, 1.66, z.z - z.radius),
+        original = target.clone();
+      for (const yaw of [0, 0.42, -0.67, 1.2, -1.2]) {
+        const pitch = 0.147,
+          ux = Math.sin(yaw),
+          uz = Math.cos(yaw);
+        const arm = boomLimit(target, ux, uz, reach * Math.cos(pitch));
+        const rise = boomHeight(
+          arm,
+          reach,
+          Math.sin(pitch) * Math.min(7.2, reach),
+        );
+        const cam = new T.PerspectiveCamera(53, aspect, 0.1, 200);
+        cam.position.set(ux * arm, rise, uz * arm).add(target);
+        cam.lookAt(target);
+        const rotation = cam.quaternion.clone();
+        clearEaves(cam.position, target, rise, aspect);
+        cam.updateMatrixWorld();
+        assert.deepEqual(target, original);
+        assert.ok(cam.quaternion.equals(rotation));
+        const head = target.clone().project(cam);
+        assert.ok(Math.abs(head.y) < 0.45 && Math.abs(head.x) < 0.69);
+        const atEave = target
+          .clone()
+          .lerp(cam.position, (3.6 - target.y) / rise);
+        assert.ok(Math.hypot(atEave.x - z.x, atEave.z - z.z) > 3.94);
+        const photo = new Viewfinder(cam, target, reach, pitch, undefined, yaw);
+        const copy = photo.place(aspect);
+        assert.ok(copy.position.distanceTo(cam.position) < 1e-6);
+        assert.ok(copy.quaternion.angleTo(rotation) < 1e-6);
+      }
+    }
+  }
+  const open = { x: 0, z: 17 };
+  clearEaves(open, spawn, 5, 1);
+  assert.deepEqual(open, { x: 0, z: 17 });
+});

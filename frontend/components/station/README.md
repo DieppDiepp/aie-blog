@@ -77,6 +77,9 @@ Sau khi sửa điều khiển, chạy npm run test:walk và npm run test:browser
 ## Quảng trường nổi
 
 - Cảnh tĩnh sau khi ghép có tùy chọn compact. UV của vật liệu có texture và thuộc tính shader riêng luôn được giữ. Với các lô cố định đã chọn, bỏ UV không dùng, nén pháp tuyến chiếu sáng về số nguyên 16 bit chuẩn hóa. Chỉ bật sau khi chốt toàn bộ texture và phép biến đổi hình học.
+- `cloud-sea.ts` dùng một lệnh vẽ cho ba lớp mây và hơi nước khi cá voi ngoi lên. Bốn mẫu trong `public/station/nimbus.webp` lưu độ sáng và độ trong của mây được tính trước bằng cách lấy mẫu trường mật độ ba chiều theo hướng nhìn và hướng nắng. Khi ảnh chưa tải xong, bầu trời vẫn có dải mây nền.
+- `whale-path.ts` tính đường bơi, độ cong của lưng và vị trí hai lỗ thở trên cùng một cung. Lượt đầu bắt đầu sau 5 giây tại quảng trường. Mỗi lượt dài 15 giây, cách nhau 87 giây tính từ lúc bắt đầu và thay đổi hướng. Đồng hồ chạy theo cảnh khi đi bộ hoặc đi tàu. Chụp ảnh giữ nguyên khoảnh khắc. Bật giảm chuyển động thì mây đứng yên, cá voi và tiếng thở đều tắt.
+- `clearEaves` dịch ngang ống kính khi đường nhìn từ trên cao tới đầu nhân vật vướng giàn hoa. Giữ nguyên góc điều khiển và điểm xoay của máy ảnh. Kiểm tra ở mặt sau nhà kính bằng cách đứng sát mép phía bắc rồi quay lưng về phía tòa nhà.
 - skyway đặt một tàu trên ray vòng ngoài, tính góc nghiêng theo tiếp tuyến. well mô phỏng phản xạ của cột sáng trên mặt nước mà không dựng cảnh lần thứ hai. petals dùng một lưới, tính chuyển động trong vertex shader. Cả ba dùng thời gian mô phỏng do plaza truyền xuống và dừng khi giảm chuyển động.
 - portals dùng một texture canvas chung cho ba tranh nội thất do alcoves vẽ, biển hiệu và cánh cửa. Bốn cánh mỗi phòng chạy trên hai ray. Chúng mở theo vùng tương tác của Walker rồi đóng khi rời vùng. Chỉ cập nhật ma trận instance trong lúc cửa chuyển động. Không thay đổi vùng va chạm. Dùng F hoặc chạm lựa chọn để vào phòng.
 

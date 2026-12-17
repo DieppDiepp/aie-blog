@@ -1,5 +1,7 @@
 import * as T from "three";
-import type { skyLighting } from "./glazing";
+import { sampleSky, type skyLighting } from "./glazing";
+import { duration, period, firstDelay, passage, blowTime } from "./whale-path";
+import type { cloudSea } from "./cloud-sea";
 
 // Ring lofts along the spine and across each fin. Local +X is the nose.
 function humpback() {
@@ -97,80 +99,133 @@ function humpback() {
 export function cloudWhale(
   scene: T.Scene,
   sky: ReturnType<typeof skyLighting>,
+  sea?: ReturnType<typeof cloudSea>,
+  breath?: () => void,
 ) {
-  const beat = { value: 0 };
+  const beat = { value: 0 },
+    bend = { value: 0.01 },
+    bankAngle = { value: 0 };
   const material = new T.ShaderMaterial({
-    uniforms: { skyWeights: sky.skyWeights, beat },
-    transparent: true,
-    depthWrite: false,
+    uniforms: { ...sky, beat, bend, bankAngle },
     vertexShader: `
- attribute vec2 mark; uniform float beat;
+ attribute vec2 mark;
+ uniform float beat, bend, bankAngle;
  varying vec3 point,N,world;
  varying vec2 skin;
+ mat2 turn(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
  void main(){
- vec3 p=position;
+ vec3 p=position,n=normal;
  point=p;skin=mark;
  float tail=smoothstep(2.,17.,-p.x);
- float wave=beat+.21*p.x;
- p.y+=tail*(2.8*sin(wave)+1.34)+smoothstep(3.,9.,abs(mark.y))*sin(.6*beat);
- p.z+=tail*.72*cos(.5*wave);
- vec3 n=normal;
- n.x-=n.y*tail*(.59*cos(wave)-.32*sin(wave));
+ float wave=beat+.217*p.x;
+ // A wave travels aft, then pitches the flukes at the end of the stroke.
+ float stroke=2.43*sin(wave)+.48;
+ p.y+=tail*stroke;
+ p.z+=tail*.63*cos(.5*wave);
+ float f=clamp((-p.x-2.)/15.,0.,1.);
+ n.x-=n.y*(.527*tail*cos(wave)-.4*f*(1.-f)*stroke);
+ if(mark.y!=0.&&p.x>-9.){
+    // Sweep the long pectoral fins down and back about their sockets.
+    float side=sign(mark.y);
+    mat2 tilt=turn(side*(.35+.37*sin(.53*beat+.28*side)));
+    vec2 pivot=vec2(-.53,2.5*side);
+    p.yz=pivot+tilt*(p.yz-pivot);
+    n.yz=tilt*n.yz;
+ }
+ mat2 roll=turn(bankAngle);
+ p.yz=roll*p.yz;
+ n.yz=roll*n.yz;
+ // Arc length is constant along the curved centreline. Both normal
+ // and tangent follow the same local frame during the dive.
+ float a=p.x*bend;
+ p.xy=vec2(sin(a),cos(a)-1.)/bend+turn(-a)*vec2(0.,p.y);
+ n.xy=turn(-a)*n.xy;
  N=mat3(modelMatrix)*n;
  world=(modelMatrix*vec4(p,1.)).xyz;
  gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
  }`,
     fragmentShader: `
  varying vec3 point,N,world;varying vec2 skin;
- uniform vec3 skyWeights;
+ ${sampleSky}
  float grain(vec3 v){
  vec3 q=fract(v*.1031);q+=dot(q,q.yzx+33.33);
  return fract((q.x+q.y)*q.z);
  }
+ float mottling(vec3 p){
+   vec3 i=floor(p),f=fract(p);
+   f=f*f*(3.-2.*f);
+   vec3 x=vec3(1.,0.,0.), y=x.yxz, z=x.yzx;
+   return mix(mix(mix(grain(i),grain(i+x),f.x),mix(grain(i+y),grain(i+y+x),f.x),f.y),
+      mix(mix(grain(i+z),grain(i+z+x),f.x),mix(grain(i+z+y),grain(i+z+y+x),f.x),f.y),f.z);
+ }
  void main(){
  vec3 n=normalize(N),v=normalize(cameraPosition-world);
  float edge=pow(1.-abs(clamp(dot(n,v),-1.,1.)),3.);
- float key=max(0.,dot(n,normalize(vec3(-16.,24.,-9.))));
- float fleck=grain(floor(point*6.));
- float spots=smoothstep(.9,1.,fleck)*smoothstep(.1,.7,cos(2.*point.x)*sin(point.y*4.));
- float belly=1.-smoothstep(-.51,-.16,skin.x+.045*sin(point.x*1.6));
- float grooves=cos(point.z*12.+point.x*.3)*smoothstep(1.,6.,point.x);
- vec3 paint=mix(vec3(.019,.072,.135)+vec3(.091,.15,.18)*spots,vec3(.64,.76,.78)*(.89+.11*grooves),max(belly,smoothstep(6.,8.7,abs(skin.y))));
- float jaw=smoothstep(8.5,9.,point.x)*(1.-smoothstep(.032,.11,abs(point.y+.25-.014*pow(max(0.,point.x-9.),2.))));
- float eye=1.-smoothstep(.13,.23,length(point.xy-vec2(8.71,-.49)));
- paint*=1.-max(eye,.8*jaw);
+ vec3 sun=normalize(vec3(-16.,24.,-9.));
+ float key=max(0.,dot(n,sun));
+ float m=mottling(point*1.34),speck=mottling(point*6.8);
+ float spots=smoothstep(.72,.91,speck+.15*m)*smoothstep(.45,.76,m);
+ float belly=1.-smoothstep(-.53,-.21,skin.x+.13*(m-.5)+.09*sin(point.x*1.6));
+ float ribs=point.z*12.+point.x*.3;
+ float grooves=cos(ribs)*smoothstep(1.,6.,point.x)*(1.-smoothstep(1.,3.2,fwidth(ribs)));
+ vec3 back=vec3(.006,.034,.074)*(.69+.63*m)+vec3(.21,.26,.28)*spots;
+ float pearl=smoothstep(5.3,8.,abs(skin.y)+m-.38);
+ vec3 paint=mix(back,vec3(.73,.81,.80)*(.86+.12*grooves+.08*speck),max(belly,pearl));
+ float line=abs(point.y+.25-.014*pow(max(0.,point.x-9.),2.));
+ float jaw=smoothstep(8.5,9.,point.x)*(1.-smoothstep(.036,.115,line));
+ float eyeDistance=length(point.xy-vec2(8.71,-.49));
+ float eye=1.-smoothstep(.14,.218,eyeDistance);
+ paint+=vec3(.18,.125,.056)*(1.-smoothstep(.18,.26,eyeDistance));
+ paint*=1.-max(eye,.87*jaw);
  vec3 light=skyWeights.x*vec3(1.,.96,.89)+skyWeights.y*vec3(1.,.52,.31)+skyWeights.z*vec3(.11,.21,.45);
  vec3 mist=skyWeights.x*vec3(.57,.77,.96)+skyWeights.y*vec3(.89,.48,.34)+skyWeights.z*vec3(.04,.09,.2);
- vec3 col=paint*(.42+key)*light+edge*(.14+.57*key)*light;
- col=mix(col,mist,.14+.23*(1.-smoothstep(2.,12.,world.y)));
+ float sheen=pow(max(0.,dot(reflect(-v,n),sun)),34.)*(.27+.6*speck);
+ vec3 col=paint*(.52+key)*light+(edge*(.25+.67*key)+sheen)*light;
+ col+=mist*(.1+.16*max(0.,n.y))*(.7+.42*m);
+ col=mix(col,mist,.062+.26*(1.-smoothstep(1.,12.,world.y)));
  float fog=sin(world.x*.74)+.68*sin(world.z*1.5+world.x*.33)+.28*cos(world.x*3.14);
- gl_FragColor=vec4(col,smoothstep(-1.,5.,world.y+fog));
+ float veil=smoothstep(.5,6.5,world.y+fog);
+ if(veil<=.001)discard;
+ if(veil<1.){
+    vec2 horizon=vec2(atan(-v.z,v.x+.000001)*.15915494,.5-.95492966*asin(clamp(v.y,-1.,1.)));
+    col=mix(skyColor(horizon),col,veil);
+ }
+ gl_FragColor=vec4(col,1.);
  #include <colorspace_fragment>
  }`,
   });
   const whale = new T.Mesh(humpback(), material);
   whale.visible = false;
-  whale.renderOrder = -3;
+  whale.renderOrder = 90;
   scene.add(whale);
-  let clock = -5;
+  let clock = -firstDelay;
   return function surface(dt: number, reduce: boolean) {
-    if (!reduce) clock += dt;
-    const t = (clock % 87) / 15;
-    whale.visible = !reduce && t > 0 && t < 1;
+    const step = reduce ? 0 : dt;
+    const before = clock;
+    clock += step;
+    const pass = Math.floor(clock / period);
+    const seconds = clock % period;
+    const angle = pass * 2.39996 - 0.44;
+    whale.visible = !reduce && seconds > 0 && seconds < duration;
+    sea?.(step, whale.visible ? seconds : -1, angle);
     if (!whale.visible) return;
-    const angle = Math.floor(clock / 87) * 2.39996 - 0.44;
-    const x = (t - 0.5) * 71;
+    const t = seconds / duration;
+    const { x, y, pitch, roll, bend: curvature } = passage(t);
     whale.position.set(
       73 * Math.sin(angle) + x * Math.cos(angle),
-      -14 + 31 * Math.sin(Math.PI * t),
+      y,
       -73 * Math.cos(angle) + x * Math.sin(angle),
     );
-    whale.rotation.set(
-      0.16 * Math.sin(t * 6.28),
-      -angle,
-      0.86 * Math.cos(t * Math.PI),
-      "YZX",
-    );
+    whale.rotation.set(0, -angle, pitch, "YZX");
     beat.value = t * 16;
+    bankAngle.value = roll;
+    bend.value = curvature;
+    // Trigger once even on a slow frame, never replay when a panel closes.
+    if (
+      before < pass * period + blowTime &&
+      seconds >= blowTime &&
+      seconds < blowTime + 0.25
+    )
+      breath?.();
   };
 }

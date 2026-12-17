@@ -54,6 +54,45 @@ export function boomHeight(distance: number, reach: number, natural: number) {
   return natural + Math.max(0, radius - natural) * t * t;
 }
 
+// When the boom is almost vertical, a wall can clear the lens but
+// still hide the player's head under its hanging garden. Translate the
+// lens after aiming, so movement and the compass keep the exact same yaw.
+// Never move the walker, the viewfinder pivot or the collision circles.
+export function clearEaves(
+  camera: Position,
+  player: Position,
+  rise: number,
+  aspect: number,
+  zoom = 1,
+) {
+  if (rise <= 2.25) return;
+  const dx = camera.x - player.x,
+    dz = camera.z - player.z;
+  const along = Math.min(0.76, 1.94 / rise);
+  const blend = (v: number) => v * v * (3 - 2 * v);
+  for (const wall of zones) {
+    if (wall.id !== "desk" && wall.id !== "plaza") continue;
+    const x = player.x + along * dx - wall.x,
+      z = player.z + along * dz - wall.z;
+    const r = Math.hypot(x, z);
+    const gap = r - wall.radius;
+    if (gap >= 0.66 || r < 0.001) continue;
+    const contact = blend(Math.min(1, (0.66 - gap) / 0.72));
+    const overhead = blend(Math.min(1, (rise - 2.25) / 1.5));
+    const sideways =
+      Math.abs(x * dz - z * dx) / (r * Math.max(0.001, Math.hypot(dx, dz)));
+    // Keep the sitter within the short edge, even on a portrait phone.
+    const margin = Math.min(
+      0.173,
+      (0.321 * aspect) / Math.max(0.001, sideways),
+    );
+    const shift = (contact * overhead * rise * margin) / Math.max(1, zoom);
+    camera.x += (shift * x) / r;
+    camera.z += (shift * z) / r;
+    return;
+  }
+}
+
 // Aim through an approaching bend so the camera doesn't chase each tiny
 // segment separately. A long straight needs only the next waypoint.
 export function routeYaw(
