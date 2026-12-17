@@ -321,6 +321,11 @@ export function indoorWalk(
           Math.abs(view.rotation.x + pitch) > 0.0001,
       );
     },
+    // The centre of the walk is the threshold. Drive both directions
+    // from the same clock, including an interrupted approach or a skip.
+    get aperture() {
+      return clamp((time + 0.46) / 0.9, 0, 1);
+    },
     get visible() {
       return time < crossing * 0.48;
     },

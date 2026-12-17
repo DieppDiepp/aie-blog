@@ -1,0 +1,96 @@
+import * as T from "three";
+import { alloy } from "../metalwork";
+import { drum, group, part, ring } from "../parts";
+import { roomInterior } from "../room-interior";
+import { roomFloor } from "../room-walk";
+import { planet, radius } from "./orbits";
+import {
+  dialHeight,
+  dialZ,
+  installObservatory,
+  restingScale,
+  restingTilt,
+} from "./observatory";
+
+const tint = [0x55979b, 0xd1b39a, 0xdf8544, 0x2ab9be, 0xeb592a, 0xa789eb];
+
+// The view from the promenade needs two draws, not the full set of
+// gears, individual ribbons, cloud textures and chart projection. Match
+// the centres and radii of the actual planets, even after choosing a topic.
+function distantDial(room: T.Group, count: number) {
+  const dial = group(room, 0, dialHeight, dialZ);
+  dial.name = "Observatory sightline";
+  dial.rotation.x = restingTilt;
+  dial.scale.setScalar(restingScale);
+  const { m, weld } = alloy();
+  const body = group(dial);
+  part(body, new T.IcosahedronGeometry(1.02, 2), m.fire, 0, 0, 0);
+  drum(body, m.copper, 0, -2.38, 0, 0.45, 3.43, 12);
+  ring(body, m.copper, 6.51, -0.81, 0.073);
+  ring(body, m.lamp, radius, -0.76, 0.045);
+  ring(body, m.copper, 3.6, 0, 0.052);
+  weld(body);
+  const orbs = new T.InstancedMesh(
+    new T.IcosahedronGeometry(1, 1),
+    new T.MeshStandardMaterial({ roughness: 0.59, emissive: 0x28170c }),
+    count,
+  );
+  orbs.name = "Parked planets";
+  dial.add(orbs);
+  const matrix = new T.Matrix4();
+  for (let i = 0; i < count; i++) {
+    const { x, z, size } = planet(i, -0.25, count);
+    orbs.setColorAt(i, new T.Color(tint[i % tint.length]));
+    orbs.setMatrixAt(
+      i,
+      matrix.makeScale(size, size, size).setPosition(x, 0, z),
+    );
+  }
+  orbs.boundingSphere = new T.Sphere(new T.Vector3(), radius + 1);
+  function align(model: T.Group) {
+    for (const g of model.children) {
+      const index = g.userData.topic;
+      if (index == null || index >= count) continue;
+      // The detailed dial and its lightweight version share the same
+      // local transform at rest. Carry the last parked turn across.
+      const s = g.scale.x;
+      orbs.setMatrixAt(
+        index,
+        matrix.makeScale(s, s, s).setPosition(g.position),
+      );
+    }
+    orbs.instanceMatrix.needsUpdate = true;
+  }
+  return { dial, align };
+}
+
+// Keep the furniture, telescope, floor and raised platform in place on
+// both sides of the crossing. The world owns the room until scene disposal.
+export function observatoryRoom(
+  scene: T.Scene,
+  site: T.Group,
+  count: number,
+  atlas?: T.Texture,
+) {
+  const room = roomInterior("sky", atlas);
+  room.position.copy(site.position);
+  room.position.y += roomFloor;
+  room.rotation.copy(site.rotation);
+  scene.add(room);
+  const preview = distantDial(room, count);
+  let instrument: ReturnType<typeof installObservatory> | undefined;
+  function enter() {
+    instrument ??= installObservatory(room, count);
+    preview.dial.visible = false;
+    instrument.root.visible = true;
+    return instrument;
+  }
+  function leave() {
+    if (!instrument || !instrument.root.visible) return;
+    instrument.park();
+    preview.align(instrument.model);
+    instrument.root.visible = false;
+    preview.dial.visible = true;
+  }
+  return { room, enter, leave };
+}

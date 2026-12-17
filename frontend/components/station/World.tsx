@@ -396,6 +396,7 @@ export default function World({
           low,
           wake,
           () => sound.play("whale"),
+          topicCount,
         )
       : null;
     const chessboard = city
@@ -719,12 +720,7 @@ export default function World({
         input.suspend();
         city.walker.stop();
         preserve();
-        room = city.visitRoom(
-          id,
-          topicCount,
-          journalPage.current,
-          () => rack.current,
-        );
+        room = city.visitRoom(id, journalPage.current, () => rack.current);
         if (room.library)
           wheel.current = librarySession(
             room.library,

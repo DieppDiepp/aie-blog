@@ -6,18 +6,25 @@ import { entranceYaw, type Landmark } from "./atlas";
 
 export type Pavilion = Exclude<Landmark["id"], "core">;
 
+export const barrelAngle = 0.89;
+export const barrelOrigin = 2.73;
 // The carriage runs along local +Z. The telescope is mounted along +Y
-// then tilted 0.89 rad towards the promenade in plaza.ts.
+// then tilted towards the promenade by the bearing in astronomy/shell.
 export const deployedReach = 1.57;
 // Measured from the carriage to the final focal plane of the object.
 export const focusDepth = { desk: 0.446, lab: 0.34, sky: 0.58, plaza: 0 };
 export function socket(site: Landmark) {
   const sky = site.id === "sky";
   const axis = new T.Quaternion().setFromEuler(
-    new T.Euler(sky ? 0.89 - Math.PI / 2 : 0, entranceYaw(site), 0, "YXZ"),
+    new T.Euler(
+      sky ? barrelAngle - Math.PI / 2 : 0,
+      entranceYaw(site),
+      0,
+      "YXZ",
+    ),
   );
   const base = new T.Vector3(0, 0, sky ? 3.29 : 2.86).applyQuaternion(axis);
-  base.add(new T.Vector3(site.x, sky ? 2.73 : 1.66, site.z));
+  base.add(new T.Vector3(site.x, sky ? barrelOrigin : 1.66, site.z));
   return { axis, base };
 }
 

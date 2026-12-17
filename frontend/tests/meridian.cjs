@@ -1,0 +1,190 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const T = require("three");
+const lib = (n) => require("./.compiled/" + n);
+const { shutterPose, domeShutters } = lib("astronomy/shutters");
+const { domeShell } = lib("astronomy/shell");
+const { observatoryRoom } = lib("astronomy/foyer");
+const { disposeScene } = lib("parts");
+const { roomSpace, indoorWalk } = lib("room-walk");
+const site = lib("zones").zones.find((s) => s.id === "sky");
+const space = roomSpace(site);
+function build() {
+  const root = new T.Scene(),
+    land = new T.Group(),
+    gate = new T.Group();
+  root.add(land, gate);
+  const m = Object.fromEntries(
+    "ink brass ivory orange glass copper grey amber white cyan"
+      .split(" ")
+      .map((k) => [k, new T.MeshStandardMaterial()]),
+  );
+  const pane = new T.MeshStandardMaterial({ transparent: true });
+  domeShell(
+    land,
+    m,
+    pane,
+    lib("glazing").skyLighting(new T.Texture(), new T.Vector3(1, 0, 0)),
+  );
+  const set = domeShutters(gate, land, m, pane);
+  const pose = (t) => {
+    set(t);
+    root.updateMatrixWorld(true);
+  };
+  pose(0);
+  return { root, land, gate, pose };
+}
+test("observatory catches lift out of their sockets before turning and the rack retraces both pinions", () => {
+  const { root, gate, pose } = build();
+  const lever = gate.getObjectByName("Meridian locks");
+  const wheel = gate.getObjectByName("Meridian pinions");
+  const read = (mesh, i) => {
+    const m = new T.Matrix4();
+    mesh.getMatrixAt(i, m);
+    return m;
+  };
+  const locked = [0, 1].map((i) => read(lever, i));
+  const atRest = read(wheel, 0);
+  pose(0.085);
+  for (const i of [0, 1]) {
+    const centre = (m) => new T.Vector3().setFromMatrixPosition(m);
+    assert.ok(
+      Math.abs(centre(locked[i]).distanceTo(centre(read(lever, i))) - 0.067) <
+        1e-6,
+    );
+  }
+  pose(0.3);
+  assert.ok(read(wheel, 0).equals(atRest));
+  assert.equal(shutterPose(0.3).release, 1);
+  const leaves = gate.getObjectsByProperty("name", "Spherical door");
+  assert.equal(leaves.length, 2);
+  let previous = 0;
+  for (const t of [0.3, 0.4, 0.6, 0.77, 1]) {
+    pose(t);
+    const { angle, spin } = shutterPose(t);
+    assert.ok(angle >= previous);
+    assert.ok(Math.abs(spin - (angle * 160) / 12) < 1e-8);
+    assert.equal(leaves[0].rotation.y, -angle);
+    assert.equal(leaves[1].rotation.y, angle);
+    previous = angle;
+  }
+  assert.ok(Math.abs(previous - (9 * Math.PI) / 80) < 1e-8);
+  assert.ok(!read(wheel, 0).equals(atRest));
+  const version = lever.instanceMatrix.version;
+  pose(1);
+  assert.equal(lever.instanceMatrix.version, version);
+  pose(0.5);
+  pose(0);
+  assert.ok(read(wheel, 0).equals(atRest));
+  for (const i of [0, 1]) assert.ok(read(lever, i).equals(locked[i]));
+  disposeScene(root);
+});
+test("the real shell, doors and suspended telescope leave the visitor corridor clear", () => {
+  const { root, gate, pose } = build();
+  const hit = (x, y) =>
+    new T.Raycaster(
+      new T.Vector3(x, y, 4.71),
+      new T.Vector3(0, 0, -1),
+      0,
+      3.7,
+    ).intersectObjects(root.children, true).length;
+  for (const x of [-0.3, 0.3]) assert.ok(hit(x, 1.54) > 0);
+  pose(1);
+  for (const x of [-0.58, 0, 0.58])
+    for (const y of [1.1, 1.7, 2.42])
+      assert.equal(hit(x, y), 0, JSON.stringify({ x, y }));
+  let triangles = 0,
+    draws = 0;
+  gate.traverse((m) => {
+    if (m.isMesh) {
+      draws++;
+      triangles +=
+        ((m.geometry.index ?? m.geometry.attributes.position).count / 3) *
+        (m.count ?? 1);
+    }
+  });
+  assert.ok(triangles < 10000 && draws <= 6);
+  disposeScene(root);
+});
+test("a camera crosses only the open aperture, including interrupted walks and skipped returns", () => {
+  for (const aspect of [390 / 844, 16 / 9])
+    for (const hz of [24, 60, 144])
+      for (const turn of [0.47, 1, 0]) {
+        const start = lib("atlas").landing(site);
+        const walker = new (lib("movement").Walker)({ ...start });
+        const cam = new T.PerspectiveCamera(53, aspect, 0.05, 140);
+        space.place(cam.position, 0, 11);
+        cam.position.y = 3;
+        cam.lookAt(site.x, 1.44, site.z);
+        cam.updateMatrixWorld();
+        const path = indoorWalk(site, walker, cam);
+        if (turn === 0) path.skip();
+        let last = 0;
+        const advance = () => {
+          const view = path.tick(1 / hz, false);
+          const { x, z } = space.local(view.position);
+          if (z < 3.7) {
+            assert.equal(path.aperture, 1);
+            assert.ok(Math.abs(x) < 0.1);
+            assert.ok(view.position.y < 2.86);
+          }
+        };
+        for (let i = 0; i < 5 * hz && !path.inside; i++) {
+          advance();
+          assert.ok(path.aperture >= last);
+          last = path.aperture;
+          if (turn === 0.47 && last >= turn) break;
+        }
+        assert.equal(path.inside, turn !== 0.47);
+        path.exit();
+        if (turn === 0) path.tick(0, true);
+        for (let i = 0; i < 5 * hz && !path.finished; i++) {
+          advance();
+          assert.ok(path.aperture <= last);
+          last = path.aperture;
+        }
+        assert.ok(path.finished);
+        assert.equal(path.aperture, 0);
+        assert.ok(
+          Math.hypot(walker.pose.x - start.x, walker.pose.z - start.z) < 1e-6,
+        );
+      }
+});
+test("the parked two-draw solar system keeps the last real orbit between visits", () => {
+  const scene = new T.Scene(),
+    base = new T.Group();
+  base.position.set(site.x, 0, site.z);
+  base.rotation.y = space.yaw;
+  const { room, enter, leave } = observatoryRoom(
+    scene,
+    base,
+    6,
+    new T.Texture(),
+  );
+  const spheres = room.getObjectByName("Parked planets");
+  const device = enter();
+  function same() {
+    scene.updateMatrixWorld(true);
+    const planets = device.model.children.filter((g) =>
+      Number.isInteger(g.userData.topic),
+    );
+    assert.equal(planets.length, 6);
+    for (const p of planets) {
+      const m = new T.Matrix4();
+      spheres.getMatrixAt(p.userData.topic, m);
+      const point = new T.Vector3()
+        .setFromMatrixPosition(m)
+        .applyMatrix4(spheres.matrixWorld);
+      assert.ok(point.distanceTo(p.getWorldPosition(new T.Vector3())) < 1e-5);
+    }
+  }
+  same();
+  device.update(1, 2.2, 1, false, 2.27);
+  leave();
+  same();
+  assert.equal(device.root.visible, false);
+  assert.equal(spheres.parent.visible, true);
+  assert.equal(enter(), device);
+  assert.equal(spheres.parent.visible, false);
+  disposeScene(scene);
+});

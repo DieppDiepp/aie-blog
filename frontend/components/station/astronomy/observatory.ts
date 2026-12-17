@@ -7,8 +7,8 @@ import { dialScale, pitch, radius, tau } from "./orbits";
 
 const { clamp, lerp, smoothstep } = T.MathUtils;
 
-const restingScale = 0.116;
-const restingTilt = 0.39;
+export const restingScale = 0.116;
+export const restingTilt = 0.39;
 // Fit the projected field between the pedestal and the doorway. Otherwise
 // wide charts pick up the bookcases and portrait charts clip the door posts.
 const projectionTravel = (focus: number) => smoothstep(focus, 0.17, 0.94);
@@ -123,8 +123,10 @@ function clockwork(root: T.Group, count: number) {
 // One assembly from first sight through inspection and the topic chart.
 // A lift raises the dial before it tilts. The bearing then withdraws and
 // the star field opens behind the same planets, ahead of the telescope.
+export const dialZ = -1.301;
+export const dialHeight = 1.462;
 export function installObservatory(interior: T.Group, count = 6) {
-  const root = group(interior, 0, 0, -1.301);
+  const root = group(interior, 0, 0, dialZ);
   root.name = "Brass observatory";
   const drive = clockwork(root, count);
   const cradle = group(root),
@@ -143,7 +145,7 @@ export function installObservatory(interior: T.Group, count = 6) {
     const tilt =
       lerp(restingTilt, pitch + 0.15, smoothstep(t, 0.34, 0.95)) - 0.15 * focus;
     const scale = lerp(restingScale, dialScale, focus);
-    const height = 1.462 + 0.196 * lift + 0.1 * focus;
+    const height = dialHeight + 0.196 * lift + 0.1 * focus;
     const release = smoothstep(focus, 0, 0.34);
     const turn = motion.turn(
       seconds,

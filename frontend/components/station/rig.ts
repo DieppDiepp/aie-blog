@@ -37,5 +37,5 @@ export function rigidCopies(
       mesh.instanceMatrix.needsUpdate = true;
     }
   }
-  return { pivots, update };
+  return { pivots, meshes, update };
 }

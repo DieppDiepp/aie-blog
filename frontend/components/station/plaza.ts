@@ -7,7 +7,10 @@ import { shadeStructure } from "./plaza-shade";
 import { relic } from "./relic";
 import { elder } from "./elder";
 import { elderRadius } from "./deck-bounds";
-import { promenadeEdge, observatoryTrim } from "./balcony";
+import { promenadeEdge } from "./balcony";
+import { domeShell } from "./astronomy/shell";
+import { domeShutters } from "./astronomy/shutters";
+import { observatoryRoom } from "./astronomy/foyer";
 import { roomShells } from "./room-shell";
 import { roomSheet } from "./room-art-sheets";
 import { roomDetail } from "./room-detail";
@@ -29,7 +32,10 @@ import { instrumentLayer } from "./instrument-layer";
 import { installLab, instrument } from "./instrument";
 import { installJournal, lecternLens } from "./lectern";
 import { labPair } from "./lab-scene";
-import { installObservatory, observatoryLens } from "./astronomy/observatory";
+import {
+  type installObservatory,
+  observatoryLens,
+} from "./astronomy/observatory";
 import { benchLens } from "./lab-lift";
 import type { InstrumentFrame, InstrumentSample } from "./instrument-frame";
 import type { Leaf } from "./journal";
@@ -50,7 +56,7 @@ import { railRadius, railHeight, type Tour } from "./tour";
 import { reflectingPool } from "./well";
 import { fallenPetals } from "./petals";
 import { Lens } from "./lens";
-import { glazing, objective } from "./glazing";
+import { glazing } from "./glazing";
 import { addSky } from "./plaza-sky";
 import { dashEffects } from "./dash-fx";
 import { guide } from "./wayfinding";
@@ -86,6 +92,7 @@ export function plaza(
   coarse: boolean,
   wake: () => void,
   breath: () => void,
+  topicCount = 6,
 ) {
   const ivory = metal(0xd7c9b3, 0.12),
     orange = metal(0xd46022),
@@ -149,6 +156,8 @@ export function plaza(
   const furniture = { ink, copper, brass, grey, lampGlass, cyan };
   const eaves = terraces();
   foliage.push(eaves.material);
+  let skyRoom!: ReturnType<typeof observatoryRoom>;
+  let shutters!: ReturnType<typeof domeShutters>;
   for (const zone of zones) {
     const { id, x, z, radius } = zone;
     const p = group(land, x, 0, z);
@@ -161,95 +170,12 @@ export function plaza(
     drum(p, ivory, 0, 0.31, 0, 3.54, 0.19);
     ring(p, copper, 3.56, 0.21, 0.052);
     if (id === "sky") {
-      const entryGap = Math.PI / 8;
-      const window = group(p);
-      part(
-        window,
-        new T.SphereGeometry(
-          3.45,
-          4,
-          14,
-          Math.PI / 2 - entryGap,
-          entryGap * 2,
-          0,
-          Math.PI / 2,
-        ),
-        pane,
-        0,
-        0.42,
-        0,
-      );
-      shells.mark(window, id);
-      part(
-        p,
-        new T.SphereGeometry(
-          3.45,
-          28,
-          14,
-          Math.PI / 2 + entryGap,
-          Math.PI * 2 - entryGap * 2,
-          0,
-          Math.PI / 2,
-        ),
-        pane,
-        0,
-        0.42,
-        0,
-      );
-      // Each arch spans a diameter. Rotating it through a second
-      // half turn would duplicate the same triangles in reverse order.
-      radial(p, 4, (g, i) => {
-        g.rotation.y = (i * Math.PI) / 4;
-        const rib = part(
-          g,
-          new T.TorusGeometry(3.514, 0.044, 6, 32, Math.PI),
-          brass,
-          0,
-          0.42,
-          0,
-        );
-        if (i === 2) shells.mark(rib, id);
-      });
-      for (const y of [0.54, 1.38, 2.62, 3.25]) {
-        const r = Math.sqrt(3.51 ** 2 - (y - 0.42) ** 2);
-        if (y > 3) {
-          ring(p, ink, r, y, 0.032);
-          continue;
-        }
-        for (const front of [true, false]) {
-          const arc = new T.TorusGeometry(
-            r,
-            0.032,
-            5,
-            front ? 6 : 42,
-            front ? entryGap * 2 : Math.PI * 2 - entryGap * 2,
-          );
-          arc
-            .rotateZ(Math.PI / 2 + (front ? -entryGap : entryGap))
-            .rotateX(Math.PI / 2);
-          const band = part(p, arc, ink, 0, y, 0);
-          if (front) shells.mark(band, id);
-        }
-      }
-      const telescopeBase = group(p);
-      drum(telescopeBase, ink, 0, 0.84, 0, 1.45, 0.92);
-      drum(telescopeBase, grey, 0, 1.8, 0, 0.62, 1.6);
-      ring(telescopeBase, orange, 0.62, 1.67, 0.083);
-      const scope = group(telescopeBase, 0, 2.73, 0);
-      scope.rotation.y = 0.49;
-      scope.rotation.x = 0.89;
-      drum(scope, ivory, 0, 0, 0, 0.54, 6.3);
-      for (const y of [-2.91, -1.84, 0.1, 0.48, 2.73, 3.1]) {
-        drum(scope, ink, 0, y, 0, 0.62, 0.22, 24);
-        ring(scope, brass, 0.62, y, 0.048);
-      }
-      drum(scope, ink, 0, 3.222, 0, 0.546, 0.032, 32);
-      ring(scope, brass, 0.502, 3.244, 0.032);
-      const lensGlass = objective(sky.uniforms);
-      lensGlass.position.y = 3.244;
-      scope.add(lensGlass);
-      observatoryTrim(telescopeBase, scope, palette);
-      shells.mark(telescopeBase, id);
+      domeShell(p, palette, pane, sky.uniforms);
+      // Keep pivots separate from the immutable, world-space plaza bake.
+      const gates = group(scene, x, 0, z);
+      gates.rotation.copy(p.rotation);
+      shutters = domeShutters(gates, p, palette, pane);
+      skyRoom = observatoryRoom(scene, p, topicCount);
       continue;
     }
     const flats = group(p);
@@ -455,17 +381,19 @@ export function plaza(
   let studio: ReturnType<typeof installJournal> | undefined;
   function visitRoom(
     id: Pavilion,
-    topicCount: number,
     first: Leaf | undefined,
     entries: () => Entry[],
   ) {
     const site = zones.find((z) => z.id === id)!;
-    const interior = roomInterior(id);
+    const dome = id === "sky";
+    const interior = dome ? skyRoom.room : roomInterior(id);
     const close = shells.open(id);
     const path = (indoors = indoorWalk(site, walker, camera, target.y));
-    interior.position.set(site.x, 0.42, site.z);
-    interior.rotation.y = entranceYaw(site);
-    scene.add(interior);
+    if (!dome) {
+      interior.position.set(site.x, 0.42, site.z);
+      interior.rotation.y = entranceYaw(site);
+      scene.add(interior);
+    }
     const detail = roomDetail(interior, id, path.view, (tile, row) =>
       roomSheet(id, tile, row),
     );
@@ -474,7 +402,7 @@ export function plaza(
         ? libraryCarousel(scene, interior, path.view, entries, wake)
         : undefined;
     if (id === "desk") studio = installJournal(interior, first);
-    if (id === "sky") observatory = installObservatory(interior, topicCount);
+    if (dome) observatory = skyRoom.enter();
     if (id === "lab") laboratory = { table: installLab(interior), detail };
     const lamp = new T.PointLight(0xffdea6, 3.6, 5.5, 1.65);
     lamp.position.set(0, 2.44, 0.1);
@@ -491,6 +419,10 @@ export function plaza(
         }
         const view = path.tick(dt, reduce);
         gates.update(id, dt, reduce);
+        if (dome) {
+          shutters(path.aperture);
+          lamp.intensity = 3.6 * T.MathUtils.smoothstep(path.aperture, 0.16, 1);
+        }
         subject.visible = path.visible;
         subject.position.y = path.floor;
         update(walker, now, dt, reduce);
@@ -502,8 +434,15 @@ export function plaza(
         library?.dispose();
         path.dispose();
         close();
-        interior.removeFromParent();
-        disposeScene(interior);
+        if (dome) {
+          shutters(0);
+          skyRoom.leave();
+          lamp.removeFromParent();
+          lamp.dispose();
+        } else {
+          interior.removeFromParent();
+          disposeScene(interior);
+        }
         subject.position.y = 0;
         indoors = undefined;
         laboratory = undefined;

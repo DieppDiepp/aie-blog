@@ -246,6 +246,12 @@ export function roomInterior(id: Interior, atlas: T.Texture = roomSheet(id)) {
   }
   for (const s of [-1, 1]) {
     const side = sky ? 1.6 : 2.83;
+    if (sky) {
+      metal(brass, s * 1.023, 1.607, 2.705, 0.149, 0.038, 0.263);
+      box(black, s * 1.023, 1.675, 2.705, 0.103, 0.116, 0.127);
+      glow(honey, s * 1.023, 1.69, 2.778, 0.079, 0.063, 0.036);
+      metal(copper, s * 1.023, 1.75, 2.705, 0.119, 0.035, 0.143);
+    }
     box(ink, s * 1.023, side / 2, 2.705, 0.124, side, 0.25);
     metal(brass, s * 1.023, side / 2, 2.572, 0.054, side, 0.024);
     glow(milk, s * 1.023, side / 2, 2.551, 0.018, side * 0.68, 0.016);
