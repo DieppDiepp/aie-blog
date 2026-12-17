@@ -39,10 +39,13 @@ export class ModelStand {
     this.restart();
   }
   apply(next: StageView) {
-    const reset = this.mode.action !== next.action;
+    const reset =
+      this.mode.action !== next.action ||
+      (next.action === "idle" && this.mode.near && !next.near);
+    const changed = this.mode.expression !== next.expression;
     this.mode = next;
     if (reset) this.restart();
-    else this.rig.express(next.expression);
+    else if (changed) this.rig.express(next.expression);
   }
   turn(dx: number) {
     if (Number.isFinite(dx)) this.angle += dx;
@@ -74,7 +77,8 @@ export class ModelStand {
     w.pose.x = this.rig.body.position.x = 0;
     this.time += dt;
     w.step(dt);
-    this.pose(w, this.time * 1000, dt, false);
+    this.pose(w, this.time * 1000, dt, false, -this.angle);
+    if (this.mode.expression !== "calm") this.rig.gaze.set(0, 0, 0);
     this.strip.position.set(-w.pose.x, 0.078, -w.pose.z);
   }
   private advance(duration: number) {
@@ -92,21 +96,23 @@ export class ModelStand {
     dt: number,
   ) {
     const { near, action, paused } = this.mode;
-    if (!paused && action !== "idle") {
+    const live = !paused && (action !== "idle" || near);
+    if (live) {
       this.advance(Math.min(dt, 0.1));
-      if (this.time > 1.55 && action !== "run") this.restart();
+      if (this.time > 1.55 && (action === "jump" || action === "dash"))
+        this.restart();
     }
     const jump = action === "jump";
     const centre = this.focus;
     if (near) {
-      this.rig.head.localToWorld(centre.set(0, 0.025, 0.034));
+      this.rig.head.localToWorld(centre.set(0, 0.094, 0.034));
     } else centre.set(0, jump ? 1.48 : 1.022, 0);
     const distance = near ? 3.1 : 5.8;
-    const span = near ? 1.02 : jump ? 3.39 : 2.34;
+    const span = near ? 0.72 : jump ? 3.39 : 2.34;
     const visible =
       Math.max(
         span / Math.max(1, area.height),
-        (near ? 0.74 : 1.48) / Math.max(1, area.width),
+        (near ? 0.57 : 1.48) / Math.max(1, area.width),
       ) * height;
     camera.position.copy(centre);
     camera.position.z += distance;
@@ -123,7 +129,7 @@ export class ModelStand {
       height,
     );
     camera.updateMatrixWorld();
-    return !paused && action !== "idle";
+    return live;
   }
   dispose() {
     disposeScene(this.root);

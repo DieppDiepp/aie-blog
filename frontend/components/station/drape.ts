@@ -62,6 +62,7 @@ export class Drape {
     landing: number,
     swing: number,
     breath: number,
+    headTurn = 0,
   ) {
     if (reduce) {
       if (this.ready) this.clear();
@@ -73,7 +74,11 @@ export class Drape {
     this.ready = true;
     const spin = clamp(turn / dt, -7, 7);
     const pull = 0.245 * run + 0.28 * dash + 0.052 * fall + 0.14 * landing;
-    const side = 0.054 * spin + 0.135 * swing + 0.034 * breath;
+    const side =
+      0.054 * spin +
+      0.135 * swing +
+      0.034 * breath +
+      0.043 * clamp(headTurn / dt, -3, 3);
     this.tie.step(pull, side, dt);
     this.end.step(
       this.tie.x + 0.12 * run + 0.1 * dash,

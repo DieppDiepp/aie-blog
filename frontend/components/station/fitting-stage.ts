@@ -213,11 +213,30 @@ export function mountStand(
   const stand = new ModelStand(view);
   scene.add(sky, plinth(), stand.root);
   let bounds = area.getBoundingClientRect();
+  let pending = 0,
+    dirty = true;
+  const refresh = () => {
+    dirty = true;
+    host(draw);
+  };
   const draw: StageFrame = (renderer, dt) => {
     const width = renderer.domElement.clientWidth,
       height = renderer.domElement.clientHeight;
     if (!width || !height) return false;
-    const active = stand.place(camera, bounds, width, height, dt);
+    // Animate the resting close-up at plaza idle cadence. Rotation,
+    // resize and explicit controls still draw on the very next frame.
+    pending += Math.max(0, dt);
+    if (
+      !dirty &&
+      view.action === "idle" &&
+      view.near &&
+      !view.paused &&
+      pending < 1 / 24
+    )
+      return true;
+    const active = stand.place(camera, bounds, width, height, pending);
+    pending = 0;
+    dirty = false;
     // Centre the engraving on the optical axis, at a constant screen size.
     const size =
       (10 * Math.tan((camera.fov * Math.PI) / 360) * bounds.height * 1.65) /
@@ -233,7 +252,7 @@ export function mountStand(
   };
   const resize = () => {
     bounds = area.getBoundingClientRect();
-    host(draw);
+    refresh();
   };
   const observer = new ResizeObserver(resize);
   observer.observe(area);
@@ -241,12 +260,13 @@ export function mountStand(
   host(draw);
   return {
     update(next: StageView) {
+      view = next;
       stand.apply(next);
-      host(draw);
+      refresh();
     },
     rotate(dx: number) {
       stand.turn(dx);
-      host(draw);
+      refresh();
     },
     dispose() {
       observer.disconnect();

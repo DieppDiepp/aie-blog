@@ -625,6 +625,7 @@ export function plaza(
     directions.visible = !view;
     if (view) {
       const lens = view.place(camera.aspect);
+      view.portrait?.aimEyes(update.gaze);
       people.show(
         lens,
         undefined,

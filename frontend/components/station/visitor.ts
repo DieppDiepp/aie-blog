@@ -1,6 +1,7 @@
 import * as T from "three";
 import { swordPose } from "./sword-pose";
 import { swordTrail } from "./sword-trail";
+import { Glance } from "./visitor-glance";
 import { Drape } from "./drape";
 import { visitorShadow } from "./visitor-shadow";
 import { RUN, SPRINT, type Walker } from "./movement";
@@ -13,6 +14,7 @@ import { clearShoulder } from "./companion";
 export function animateVisitor(rig: ReturnType<typeof explorer>) {
   const { body, torso, head, sash, limbs, bot } = rig;
   const drape = new Drape();
+  const look = new Glance();
   const wield = swordPose(rig);
   const legs = limbs.map((limb) => ({ ...limb, foot: new Footstep(limb.s) }));
   let previousPose: Walker["pose"] | undefined;
@@ -22,7 +24,13 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
     dash = 0,
     bank = 0,
     previousHeading: number | undefined;
-  function advance(walker: Walker, now: number, dt: number, reduce: boolean) {
+  function advance(
+    walker: Walker,
+    now: number,
+    dt: number,
+    reduce: boolean,
+    previewAngle?: number,
+  ) {
     const { x, z, heading, yaw } = walker.pose;
     const ease = (rate: number) => 1 - Math.exp(-rate * dt);
     // A teleport replaces the pose. No backwards lean or half-dash
@@ -33,6 +41,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       run = pace = dash = sprint = bank = 0;
       for (const leg of legs) leg.foot.reset();
       drape.clear();
+      look.reset();
     }
     const difference = heading - (previousHeading ?? heading);
     previousHeading = heading;
@@ -104,8 +113,6 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       -0.137 * swing + 0.88 * lean + 0.064 * breath,
       lean * 0.42,
     );
-    drape.step(dt, reduce, liftOff, turn, run, dash, settle, swing, breath);
-    rig.bend.set(drape.curl, drape.sway, drape.lift, drape.twist);
     // The attachment points follow the torso. The tips bend in the
     // vertex shader in local space, without streaming new vertex data.
     rig.tails.rotation.set(
@@ -113,18 +120,42 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       reduce ? 0 : -0.14 * swing,
       reduce ? 0 : 0.05 * swing - lean * 0.4,
     );
+    sash.rotation.x = -0.079 - 0.116 * dash - 0.13 * airborne;
+    const rest = (1 - run) * (1 - dash) * (1 - airborne) * (1 - planted);
+    head.rotation.z -= rest * (0.036 + 0.013 * breath);
+    torso.rotation.y -= rest * 0.085;
+    head.rotation.y += rest * 0.126;
+    const atRest =
+      walker.speed < 0.05 && !walker.airborne && !walker.dashing && !sword.busy;
+    const lastLook = look.yaw;
+    look.step(dt, (previewAngle ?? yaw) - heading, atRest, bot.visible, reduce);
+    // Let the ponytail trail the turn of the head. The skirt is driven
+    // only by the body, so looking aside never moves the hem.
+    drape.step(
+      dt,
+      reduce,
+      liftOff,
+      turn,
+      run,
+      dash,
+      settle,
+      swing,
+      breath,
+      look.yaw - lastLook,
+    );
+    rig.bend.set(drape.curl, drape.sway, drape.lift, drape.twist);
     rig.pony.rotation.set(drape.pitch, 0, 0.15 + drape.roll);
     sash.rotation.z = 0.064 * swing + 0.24 * drape.twist;
-    sash.rotation.x = -0.079 - 0.116 * dash - 0.13 * airborne;
     rig.skirt.rotation.set(
       -0.61 * torso.rotation.x,
       0.04 * swing + 0.16 * drape.twist,
       -0.052 * swing,
     );
-    const rest = (1 - run) * (1 - dash) * (1 - airborne) * (1 - planted);
-    head.rotation.z -= rest * (0.036 + 0.013 * breath);
-    torso.rotation.y -= rest * 0.085;
-    head.rotation.y += rest * 0.126;
+    head.rotation.y += look.yaw;
+    head.rotation.x += look.pitch;
+    rig.gaze.copy(look.eyes);
+    if (sword.busy || walker.dashing) rig.gaze.z = 0;
+    for (const light of rig.lights) light.scale.y = 1 - 0.86 * look.pulse;
     for (const { s, thigh, calf, boot, arm, forearm, foot } of legs) {
       const t = (phase + (s === 1 ? 0 : 0.5)) % 1;
       foot.step(t, pace, walker.striding, travel, dt);
@@ -202,9 +233,9 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
     );
     clearShoulder(bot.position, walker.pose, liftOff);
     bot.rotation.set(
-      0.058 * hover + 0.147 * run,
-      yaw + 0.594 + 0.101 * hover,
-      -0.23 * lean - 0.124 * dash,
+      0.058 * hover + 0.147 * run + look.reply * 0.1 - look.pulse * 0.17,
+      yaw + 0.594 + 0.101 * hover + 0.95 * look.reply,
+      -0.23 * lean - 0.124 * dash - 0.21 * look.reply,
     );
   }
   return advance;
@@ -237,5 +268,6 @@ export function visitor(scene: T.Object3D, sun: T.Vector3) {
     body: rig.body,
     head: rig.head,
     express: rig.express,
+    gaze: rig.gaze,
   });
 }

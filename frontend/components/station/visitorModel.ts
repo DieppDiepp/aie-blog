@@ -236,7 +236,19 @@ export function explorer(scene: T.Object3D) {
     panel(band, mantle, 0, 0, i * 0.008, 0.051, 0.051, 0.01);
     panel(band, piping, 0, 0, i * 0.014, 0.029, 0.029, 0.008);
   }
-  oval(torso, skin, 0, 0.626, 0, 0.069, 0.106, 0.064);
+  cut(
+    torso,
+    skin,
+    [
+      [0.56, 0.077, 0.069],
+      [0.609, 0.061, 0.056],
+      [0.638, 0.056, 0.055, 0, 0, 0, 0xffc1a4],
+      [0.668, 0.057, 0.057, 0, 0, 0, 0xe49882],
+      [0.733, 0.075, 0.062, 0, 0, 0, 0xce826a],
+    ],
+    1,
+    14,
+  );
   cut(
     torso,
     mantle,
@@ -425,7 +437,7 @@ export function explorer(scene: T.Object3D) {
     const pin = group(head, s * 0.14, 0.223, 0.079);
     pin.rotation.set(-0.21, s * 0.66, -0.07 * s);
     for (let j = 0; j < 4; j++) {
-      const leaf = group(pin, 0, 0, 0.009 + j * 0.002);
+      const leaf = group(pin, 0, 0, 0.014 + j * 0.002);
       leaf.rotation.z = s * (j * 0.49 - 0.96);
       const l = (s === 1 ? 0.113 : 0.078) * (1 - j * 0.151);
       cut(
@@ -442,15 +454,61 @@ export function explorer(scene: T.Object3D) {
       );
       panel(leaf, gold, 0, l * 0.4, 0.008, 0.003, l * 0.62, 0.003);
     }
-    const stone = group(pin, 0, 0, 0.028);
+    // Anchor the spray through the side lock. A faceted bezel catches
+    // the rim light instead of leaving a flat floating square.
+    const stone = group(pin, 0, 0, 0.031);
     stone.rotation.z = 0.785;
-    panel(stone, gold, 0, 0, 0, 0.041, 0.041, 0.01);
-    panel(stone, mantle, 0, 0, 0.008, 0.033, 0.033, 0.009);
-    panel(stone, piping, 0, 0, 0.016, 0.021, 0.021, 0.008);
+    panel(stone, mantle, 0, 0, -0.03, 0.031, 0.031, 0.069);
+    const bezel = group(stone);
+    bezel.rotation.x = Math.PI * 0.5;
+    cut(
+      bezel,
+      gold,
+      [
+        [-0.007, 0.029, 0.029],
+        [0.003, 0.029, 0.029],
+        [0.007, 0.026, 0.026, 0, 0, 0, accent],
+        [0.008, 0.024, 0.024, 0, 0, 0, mantle],
+        [0.009, 0.019, 0.019, 0, 0, 0, mantle],
+        [0.01, 0.016, 0.016, 0, 0, 0, 0x217fa6],
+        [0.016, 0.009, 0.009, 0, 0, 0, piping],
+        [0.017, 0.003, 0.003, 0, 0, 0, shell],
+      ],
+      0.73,
+      8,
+    );
+    panel(stone, shell, -0.007, 0.006, 0.016, 0.004, 0.004, 0.002);
   }
   for (const s of [-1, 1]) {
     // Enamel ear pendants are set behind the long strands.
-    const stud = group(head, s * 0.137, 0.108, 0.021);
+    const ear = group(head, s * 0.117, 0.122, 0.015);
+    ear.rotation.z = -s * 0.26;
+    cut(
+      ear,
+      skin,
+      [
+        [-0.027, 0.014, 0.013],
+        [-0.006, 0.023, 0.019],
+        [0.017, 0.025, 0.023],
+        [0.029, 0.019, 0.018],
+        [0.033, 0.01, 0.012],
+      ],
+      1,
+      10,
+    );
+    const hollow = group(ear, s * 0.021, 0, 0);
+    cut(
+      hollow,
+      0xda897a,
+      [
+        [-0.012, 0.002, 0.004],
+        [0.004, 0.004, 0.012],
+        [0.022, 0.002, 0.007],
+      ],
+      1,
+      8,
+    );
+    const stud = group(head, s * 0.129, 0.104, 0.022);
     cut(
       stud,
       gold,
@@ -476,7 +534,7 @@ export function explorer(scene: T.Object3D) {
     );
   }
   finishTrim(head);
-  const { face, express } = portraitFace("female");
+  const { face, express, gaze } = portraitFace("female");
   head.add(face);
 
   const pony = group(head, 0, 0.232, -0.161);
@@ -831,7 +889,7 @@ export function explorer(scene: T.Object3D) {
   ]);
   bake(bot, "painted");
   const lens = lit(0x86faff);
-  for (const s of [-1, 1])
+  const lights = [-1, 1].map((s) =>
     part(
       bot,
       new T.CapsuleGeometry(0.013, 0.037, 3, 6),
@@ -839,7 +897,8 @@ export function explorer(scene: T.Object3D) {
       s * 0.038,
       0.004,
       0.239,
-    );
+    ),
+  );
   part(
     bot,
     new T.ConeGeometry(0.048, 0.086, 12),
@@ -858,8 +917,10 @@ export function explorer(scene: T.Object3D) {
     sash,
     limbs,
     bot,
+    lights,
     fabric,
     face,
+    gaze,
     bend,
     stride,
     skirt,

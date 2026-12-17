@@ -1,0 +1,197 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const T = require("three");
+const { Walker, spawn } = require("./.compiled/movement.js");
+const { explorer } = require("./.compiled/visitorModel.js");
+const { animateVisitor } = require("./.compiled/visitor.js");
+const { Glance } = require("./.compiled/visitor-glance.js");
+const { Viewfinder } = require("./.compiled/viewfinder.js");
+const { ModelStand } = require("./.compiled/model-stand.js");
+
+test("both eyelids close and reopen at idle and active frame rates without drifting", () => {
+  for (const fps of [24, 30, 60, 144]) {
+    const g = new Glance();
+    const closures = [];
+    let last = 0;
+    for (let i = 1; i <= fps * 19; i++) {
+      g.step(1 / fps, 0.5, true, false, false);
+      const key = g.eyes.z;
+      assert.ok(Number.isInteger(key) && key >= 0 && key <= 4);
+      if (key === 4 && last !== 4) closures.push(i / fps);
+      last = key;
+    }
+    assert.equal(closures.length, 5);
+    for (const [i, time] of [2.41, 6.16, 11.28, 14.14, 18.69].entries()) {
+      assert.ok(Math.abs(closures[i] - time) < 0.05);
+    }
+  }
+});
+
+test("eyes lead the head, give up fixation behind the player and reset on reduced motion", () => {
+  const g = new Glance();
+  const step = (angle, n) => {
+    for (let i = 0; i < n; i++) g.step(1 / 60, angle, true, false, false);
+  };
+  step(0, 60);
+  step(0.65, 4);
+  assert.ok(g.eyes.x > 0.64 && g.yaw < 0.13);
+  step(0.65, 60);
+  assert.ok(g.eyes.x < 0.61 && g.yaw > 0.32);
+  const turn = g.yaw;
+  step(0.65 - 4 * Math.PI, 20);
+  assert.ok(Math.abs(g.yaw - turn) < 0.001);
+  step(-0.64, 56);
+  assert.ok(g.eyes.x < -0.5 && g.yaw < -0.31);
+  step(Math.PI, 120);
+  assert.ok(Math.abs(g.eyes.x) < 1e-4 && Math.abs(g.yaw) < 1e-4);
+  assert.equal(g.reply, 0);
+  g.step(0.1, 0.75, true, true, true);
+  assert.deepEqual(g.eyes.toArray(), [0, 0, 0]);
+  assert.equal(g.yaw, 0);
+});
+
+test("a glance cues the guide without moving the walker or stepping the hem, and attacking cancels it", () => {
+  const rig = explorer(new T.Scene()),
+    animate = animateVisitor(rig),
+    walker = new Walker({ ...spawn });
+  const saved = { ...walker.pose },
+    version = rig.face.material.version;
+  const sample = (frames, reduce = false) => {
+    for (let i = 0; i < frames; i++) animate(walker, 0, 1 / 60, reduce);
+  };
+  sample(240);
+  assert.ok(rig.gaze.x > 0.65 && rig.lights.every((m) => m.scale.y === 1));
+  sample(45);
+  assert.ok(rig.head.rotation.y > 0.56 && rig.gaze.x > 0.7);
+  assert.ok(
+    rig.bot.rotation.y > 1.4 && rig.lights.every((m) => m.scale.y < 0.2),
+  );
+  assert.equal(rig.bend.w, 0);
+  assert.deepEqual(walker.pose, saved);
+  assert.equal(walker.speed, 0);
+  assert.equal(walker.stride, 0);
+  walker.sword.press();
+  sample(24);
+  assert.ok(Math.abs(rig.gaze.x) < 0.02 && rig.gaze.z === 0);
+  assert.ok(rig.lights.every((m) => m.scale.y === 1));
+  assert.equal(rig.face.material.version, version);
+  walker.pose = { ...spawn };
+  sample(1);
+  assert.equal(rig.head.rotation.y, 0.126);
+  assert.deepEqual(rig.gaze.toArray(), [0, 0, 0]);
+  sample(285, true);
+  assert.deepEqual(rig.gaze.toArray(), [0, 0, 0]);
+  assert.ok(rig.lights.every((m) => m.scale.y === 1));
+});
+
+test("live close-ups fit the jaw, crest and both combs in the stand at every angle, and freeze on pause", () => {
+  const mode = {
+    action: "idle",
+    near: true,
+    paused: false,
+    expression: "calm",
+  };
+  const stand = new ModelStand(mode);
+  const point = new T.Vector3(),
+    camera = new T.PerspectiveCamera(25, 1, 0.05, 30);
+  const surface = stand.rig.face;
+  const { plazaSun } = require("./.compiled/sun-pass.js");
+  const floor = new T.MeshBasicMaterial();
+  const pass = plazaSun(
+    {},
+    new T.Group(),
+    floor,
+    new T.Vector3(-16, 24, -9),
+    true,
+  );
+  pass.receive(surface.material, "person");
+  const shader = {
+    uniforms: {},
+    vertexShader: T.ShaderLib.basic.vertexShader,
+    fragmentShader: T.ShaderLib.basic.fragmentShader,
+  };
+  surface.material.onBeforeCompile(shader, {});
+  assert.equal(shader.uniforms.eyes.value, stand.rig.gaze);
+  assert.ok(shader.uniforms.plazaDepth.value.isDepthTexture);
+  assert.ok(shader.fragmentShader.includes("plazaLight()"));
+  floor.dispose();
+  assert.ok(!shader.fragmentShader.includes("#include <map_fragment>"));
+  assert.ok(shader.fragmentShader.includes("#include <opaque_fragment>"));
+  const layouts = [
+    [1360, 820, { x: 435, y: 65, width: 667, height: 607 }],
+    [390, 844, { x: 20, y: 84, width: 350, height: 570 }],
+    [568, 320, { x: 170, y: 6, width: 301, height: 243 }],
+  ];
+  for (const action of ["idle", "run", "dash", "jump"]) {
+    stand.apply({ ...mode, action });
+    for (const [width, height, area] of layouts) {
+      for (let i = 0; i < 18; i++) {
+        stand.turn(Math.PI / 9);
+        assert.equal(stand.place(camera, area, width, height, 1 / 24), true);
+        stand.root.updateMatrixWorld(true);
+        for (const mesh of [surface, stand.rig.head.children[0]]) {
+          const pos = mesh.geometry.attributes.position;
+          for (let j = 0; j < pos.count; j++) {
+            point
+              .fromBufferAttribute(pos, j)
+              .applyMatrix4(mesh.matrixWorld)
+              .project(camera);
+            const x = ((point.x + 1) * width) / 2 - area.x,
+              y = ((1 - point.y) * height) / 2 - area.y;
+            assert.ok(x > 0 && x < area.width && y > 0 && y < area.height);
+          }
+        }
+      }
+    }
+  }
+  const [w, h, area] = layouts[1];
+  stand.apply(mode);
+  for (let i = 0; i < 59; i++) stand.place(camera, area, w, h, 1 / 24);
+  const paused = stand.rig.gaze.clone();
+  assert.equal(paused.z, 4);
+  stand.apply({ ...mode, paused: true });
+  assert.equal(stand.place(camera, area, w, h, 0.1), false);
+  assert.deepEqual(stand.rig.gaze, paused);
+  stand.apply({ ...mode, expression: "wink" });
+  for (let i = 0; i < 96; i++) {
+    stand.place(camera, area, w, h, 1 / 24);
+    assert.deepEqual(stand.rig.gaze.toArray(), [0, 0, 0]);
+  }
+  stand.apply({ ...mode, near: false });
+  assert.equal(stand.place(camera, area, w, h, 0.1), false);
+  stand.dispose();
+});
+
+test("a portrait follows the lens from the captured head angle without inheriting a blink", () => {
+  const rig = explorer(new T.Group());
+  rig.body.position.set(0, -0.069, 12);
+  rig.body.rotation.y = Math.PI;
+  rig.torso.position.y = 1;
+  rig.head.rotation.y = 0.51;
+  const camera = new T.PerspectiveCamera(53, 1.5, 0.1, 200);
+  camera.position.set(0, 2, 19);
+  const finder = new Viewfinder(
+    camera,
+    new T.Vector3(0, 1.66, 12),
+    7,
+    0.1,
+    rig,
+  );
+  finder.togglePortrait();
+  const aim = () => {
+    finder.place(390 / 844);
+    finder.portrait.aimEyes(rig.gaze);
+    return rig.gaze.x;
+  };
+  rig.gaze.z = 4;
+  assert.ok(aim() < -0.32);
+  assert.equal(rig.gaze.z, 0);
+  finder.rotate(-78, 0);
+  assert.ok(aim() > 0.56);
+  finder.rotate(430, 0);
+  assert.equal(Math.abs(aim()), 0);
+  assert.equal(rig.head.rotation.y, 0.51);
+  assert.equal(rig.body.rotation.y, Math.PI);
+  rig.express("calm");
+  assert.deepEqual(rig.gaze.toArray(), [0, 0, 0]);
+});

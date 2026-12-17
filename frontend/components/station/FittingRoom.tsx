@@ -237,11 +237,17 @@ export function FittingRoom({
         ))}
         <button
           type="button"
-          disabled={view.action === "idle"}
+          disabled={view.action === "idle" && !view.near}
           aria-label={view.paused ? "Phát chuyển động" : "Tạm dừng chuyển động"}
           onClick={() => update({ paused: !view.paused })}
         >
-          <Icon id={view.paused || view.action === "idle" ? "play" : "pause"} />
+          <Icon
+            id={
+              view.paused || (view.action === "idle" && !view.near)
+                ? "play"
+                : "pause"
+            }
+          />
         </button>
       </div>
     </dialog>

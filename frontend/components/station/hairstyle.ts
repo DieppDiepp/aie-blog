@@ -273,8 +273,8 @@ export function hairstyle(tail = false) {
       lock(
         [s * 96, 275, 94],
         [s * 161, 181, 130],
-        [s * 76, -19, 146],
-        [s * 161, -51, 103],
+        [s * 74, -9, 156],
+        [s * 149, -39, 121],
         19,
         [s * 0.44, 0.21, 1],
       );
@@ -340,16 +340,16 @@ export function hairstyle(tail = false) {
       lock(
         [108 * s, 235, 32],
         [211 * s, 146, 39],
-        [105 * s, -35, 167],
-        [189 * s, -121, 83],
+        [111 * s, 2, 183],
+        [183 * s, -42, 142],
         24,
         [0.53 * s, 0.05, 1],
       );
       lock(
         [113 * s, 206, 5],
         [223 * s, 132, 0],
-        [112 * s, -55, 135],
-        [184 * s, -89, 92],
+        [101 * s, -11, 160],
+        [185 * s, -35, 106],
         9,
         [0.6 * s, 0.08, 1],
       );
@@ -362,6 +362,62 @@ export function hairstyle(tail = false) {
         [0.78 * s, 0.46, -0.77],
       );
     }
+  if (!tail) {
+    // Wrap behind the comb and the ear. Keep the lower ends apart from
+    // the long locks so the pendant still peeks through in profile.
+    for (const s of [-1, 1]) {
+      lock(
+        [s * 67, 297, 80],
+        [s * 141, 276, 103],
+        [s * 144, 194, 83],
+        [s * 132, 136, 35],
+        28,
+        [s * 0.65, 0.2, 1],
+      );
+      lock(
+        [s * 83, 305, 8],
+        [s * 176, 254, 50],
+        [s * 132, 93, -77],
+        [s * 116, 40, -29],
+        31,
+        [s, 0.38, -0.27],
+      );
+      lock(
+        [s * 105, 270, 103],
+        [s * 152, 184, 162],
+        [s * 68, 67, 128],
+        [s * 141, 3, 110],
+        6,
+        [s * 0.4, 0.22, 1],
+      );
+      lock(
+        [s * 89, 290, 89],
+        [s * 181, 215, 109],
+        [s * 59, 116, 99],
+        [s * 109, 53, 91],
+        4,
+        [s * 0.4, 0.16, 1],
+      );
+    }
+    // A fine rising forelock follows the part instead of meeting the
+    // heavier sections at a hard point.
+    lock(
+      [-7, 348, 27],
+      [-5, 391, 64],
+      [112, 349, 127],
+      [121, 257, 100],
+      6,
+      forward,
+    );
+    lock(
+      [-6, 345, 22],
+      [32, 387, 109],
+      [-83, 257, 194],
+      [-52, 171, 140],
+      5,
+      forward,
+    );
+  }
   const geo = new T.BufferGeometry();
   geo.setAttribute("tailoring", new T.Int8BufferAttribute(strands, 4));
   geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));

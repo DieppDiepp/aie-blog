@@ -21,6 +21,7 @@ class PortraitLens {
   readonly sitter: T.Group;
   private readonly focus: T.Vector3;
   private readonly yaw: number;
+  private readonly headSpace = new T.Matrix4();
   private turn = -0.22;
   private pitch = 0.065;
   constructor({ body, head }: Subject, azimuth: number) {
@@ -30,7 +31,29 @@ class PortraitLens {
     this.focus = body.worldToLocal(
       head.localToWorld(new T.Vector3(0, 0.117, 0.035)),
     );
+    this.headSpace.copy(head.matrixWorld).invert().multiply(body.matrixWorld);
     this.yaw = sightline(body.position, azimuth);
+  }
+  // Express the portrait lens in the frozen head's frame, even if the
+  // sitter was already looking sideways when the photograph was opened.
+  // Release fixation in profile and always capture with open lids.
+  aimEyes(gaze: T.Vector3) {
+    this.sitter
+      .worldToLocal(gaze.copy(this.camera.position))
+      .applyMatrix4(this.headSpace);
+    const x = gaze.x,
+      y = gaze.y - 0.14,
+      z = gaze.z - 0.12;
+    const front = T.MathUtils.smootherstep(
+      z / Math.max(0.001, Math.hypot(x, y, z)),
+      0.17,
+      0.76,
+    );
+    gaze.set(
+      T.MathUtils.clamp(Math.atan2(x, z) * 1.77, -1, 1) * front,
+      T.MathUtils.clamp(Math.atan2(y, Math.hypot(x, z)) * 2.34, -1, 1) * front,
+      0,
+    );
   }
   rotate(dx: number, dy: number) {
     this.turn += dx * 0.009;

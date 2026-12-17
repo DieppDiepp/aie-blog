@@ -25,6 +25,15 @@ export function coatMaterial() {
      void main(){
        vec3 p=position, normalLocal=normal;
        strand=vec3(tailoring.xy,tailoring.w)*.01;
+       if(tailoring.z==1.){
+         // Only loose tips below the cheek can swing. The hairline,
+         // comb and roots stay pinned to the moving skull.
+         float freeEnd=1.-smoothstep(-.1,.15,p.y);
+         float loose=freeEnd*strand.y*strand.y*(.83+.16*strand.z);
+         p.x+=loose*(.078*bend.y+sign(p.x)*.048*bend.x);
+         p.z-=loose*.094*bend.x;
+         normalLocal.x+=loose*.22*bend.y;
+       }
        if(tailoring.z==2.||tailoring.z==3.){
          bool lock=tailoring.z==2.;
          float w=lock?strand.y:clamp(-p.y*1.85,0.,1.);
@@ -90,12 +99,19 @@ export function coatMaterial() {
          float mid=1.-smoothstep(.0,.105,stroke);
          col*=mix(vec3(.56,.43,.42),vec3(1.),ink);
          col*=1.-detail*(.18*mid+.09*smoothstep(.3,.42,stroke));
-         col+=edgeTone*(.07+.36*pigment)*glint*detail*(.28+.72*band);
+         // Broken, inked arcs follow the convex crest of each lock.
+         float pens=wave*9.+phase*13.+t*.53;
+         float filaments=smoothstep(.76,.98,cos(pens));
+         float cut=1.-.74*smoothstep(.55,.98,sin(2.53*pens));
+         float silk=glint*cut*(.75+.25*filaments);
+         float edge=1.-smoothstep(.012,.034,abs(delta-.043));
+         float thread=filaments*edge*(1.-smoothstep(.77,.96,abs(u)));
+         col+=edgeTone*(.12+.48*pigment)*(silk+.33*thread)*detail*(.41+.59*band);
        }else{
          // Fine woven lines follow each piece of cloth, fading before
          // the threads become smaller than a pixel on a moving traveller.
          float closeUp=1.-smoothstep(.0012,.004,max(fibre.x,max(fibre.y,fibre.z)));
-         float thread=sin((local.x+local.z)*1090.+local.y*1690.);
+         float thread=sin((local.x+local.z)*1090.+local.y*1690.)*(1.-smoothstep(.4,.61,pigment.r-pigment.b));
          col*=1.+.047*thread*closeUp;
        }
        float ink=smoothstep(.14-edgeWidth,.14+edgeWidth,facing);

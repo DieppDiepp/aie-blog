@@ -1,4 +1,5 @@
 import * as T from "three";
+import { installEyes } from "./portrait-eyes";
 import type { Avatar } from "./walk-options";
 
 // A continuous surface from chin to hairline. The side profile sweeps
@@ -20,6 +21,20 @@ const profile = [
   [0.256, 0.108, 0.098, -0.094, 0],
   [0.28, 0.075, 0.074, -0.069, 0],
 ];
+// More samples around the chin than the forehead. Keep the smaller
+// shared crowd mesh on the original profile and texture coordinates.
+const portraitRows = [
+  [0.024, 0.003, 0.103, 0.097, 0],
+  [0.026, 0.014, 0.11, 0.073, 0],
+  [0.032, 0.027, 0.117, 0.043, 0],
+  [0.042, 0.045, 0.121, 0.009, 0],
+  [0.054, 0.062, 0.123, -0.018, 0],
+  [0.066, 0.078, 0.125, -0.036, 0.002],
+  [0.078, 0.092, 0.128, -0.052, 0.002],
+  [0.089, 0.103, 0.128, -0.061, 0.001],
+  [0.097, 0.109, 0.129, -0.07, 0.003],
+  ...profile.slice(5),
+];
 export function faceSurface(avatar: Avatar, crowd = false) {
   const position: number[] = [],
     uv: number[] = [],
@@ -29,7 +44,9 @@ export function faceSurface(avatar: Avatar, crowd = false) {
   const heroine = avatar === "female" && !crowd;
   const rows = crowd
     ? [0, 2, 4, 6, 8, 9, 10, 11, 13].map((i) => profile[i])
-    : profile;
+    : heroine
+      ? portraitRows
+      : profile;
   for (const [row, [y, w, front, back, nose]] of rows.entries()) {
     const width =
       avatar === "female" && y < 0.12
@@ -47,7 +64,7 @@ export function faceSurface(avatar: Avatar, crowd = false) {
       // Narrow the bottom of the jaw, with a soft transition up to the
       // cheekbone. Keep the fitted hairline and shared crowd mesh intact.
       const taper = heroine
-        ? 1 - 0.084 * Math.exp(-(((y - 0.078) / 0.036) ** 2))
+        ? 1 - 0.06 * Math.exp(-(((y - 0.086) / 0.041) ** 2))
         : 1;
       const cheek = heroine
         ? 0.0032 *
@@ -57,7 +74,7 @@ export function faceSurface(avatar: Avatar, crowd = false) {
         : 0;
       position.push(
         x * width * taper,
-        heroine ? y + 0.004 * Math.max(0, 1 - (y - 0.024) / 0.056) : y,
+        heroine ? y + 0.009 * Math.max(0, 1 - (y - 0.024) / 0.06) ** 2 : y,
         z + cheek,
       );
       // The rear half is under the hair. Clamp to the skin at the temples.
@@ -81,6 +98,7 @@ export function faceSurface(avatar: Avatar, crowd = false) {
     new T.BufferAttribute(new Uint16Array(tone), 3, true),
   );
   geometry.setIndex(indices);
+  if (heroine) geometry.computeVertexNormals();
   return geometry;
 }
 
@@ -123,7 +141,7 @@ export function paintFace(
   // Keep the principal portrait independent of the atlas palettes used by
   // passing visitors. The iris is a layered wash over the same UV surface.
   const heroine = tied && !colors;
-  function oceanEye(side: number, closed: boolean) {
+  function oceanEye(closed: boolean, lid = 0) {
     const lash = "#291e35";
     // Whisper of color from the cheekbone, feathered across the temple.
     ctx.save();
@@ -142,9 +160,10 @@ export function paintFace(
       "#955532",
       closed
         ? "M32 210 Q70 184 125 208 Q82 193 39 214Z"
-        : "M34 213 C69 204 81 191 128 205 C83 198 68 212 42 217 Q38 217 34 213Z",
+        : "M32 198 C62 198 89 183 126 205 C88 193 62 205 36 203 Q33 202 32 198Z",
     );
     ctx.translate(73, 281);
+    ctx.scale(1, 1.055);
     if (closed) {
       fill("#cc786652", "M-46 7 Q-5 -30 44 -4 L36 10 Q-5 -8 -46 13");
       fill(
@@ -154,13 +173,66 @@ export function paintFace(
       fill("#c57668", "M16 19Q29 21 41 13Q32 23 16 19");
       return;
     }
-    const opening =
-      "M-50 -2 C-32 -37 10 -45 44 -27 C52 0 37 25 13 31 Q-24 38 -43 16Z";
-    fill("#d8847259", "M-52 -4 C-28 -57 18 -55 49 -30 L40 2 Q8 -26 -52 2");
+    // The top lash sweeps down over the iris, while the lower lid
+    // travels only a few pixels. Preserve the open eye's lower contour.
+    const x = 44 - lid * 3,
+      corner = -27 + 35 * lid;
+    const y = -2 + 9 * lid,
+      a = -37 + 65 * lid,
+      b = -45 + 72 * lid;
+    const upper = `M-50 ${y} C-32 ${a} 10 ${b} ${x} ${corner}`;
+    if (lid < 1) {
+      const opening =
+        upper +
+        ` C${52 - lid * 10} ${lid * 16} 37 ${25 - lid * 4} 13 ${31 - lid * 7} Q-24 ${38 - lid * 7} -43 ${16 + lid * 2}Z`;
+      fill(
+        "#d8847259",
+        upper +
+          ` L${x + 4} ${corner - 7} C10 ${b - 11} -32 ${a - 10} -53 ${y}Z`,
+      );
+      ctx.save();
+      ctx.clip(new Path2D(opening));
+      ctx.fillStyle = fade(-34 + lid * 44, 15 + lid * 14, [
+        "#aca2b7",
+        "#e2dbe7",
+        "#fffefe",
+        "#fffefe",
+      ]);
+      ctx.fillRect(-58, -52, 119, 110);
+      // Only the sclera is translucent. Use that alpha as an iris mask
+      // instead of sending a second texture or adding geometry.
+      ctx.globalCompositeOperation = "destination-out";
+      ctx.fillStyle = "rgba(0,0,0,0.75)";
+      ctx.fillRect(-58, -52, 119, 110);
+      ctx.restore();
+      fill(
+        "#81505a",
+        `M2 ${33 - lid * 7} Q29 ${30 - lid * 6} 42 ${8 + lid * 5} Q34 ${30 - lid * 6} 2 ${33 - lid * 7}Z`,
+      );
+      fill(
+        "#fff9f3",
+        `M-34 ${24 - lid * 3} Q-22 ${32 - lid * 6} -11 ${32 - lid * 6} Q-22 ${35 - lid * 6} -34 ${24 - lid * 3}`,
+      );
+    }
     ctx.save();
-    ctx.clip(new Path2D(opening));
-    ctx.fillStyle = fade(-34, 15, ["#aca2b7", "#e2dbe7", "#fffefe", "#fffefe"]);
-    ctx.fillRect(-58, -52, 119, 110);
+    ctx.translate(0, lid * 16);
+    fill("#b47063", "M-40 -25Q-22 -50 15 -47 Q-22 -45 -40 -25Z");
+    ctx.restore();
+    fill(
+      lash,
+      upper +
+        ` Q${x + 6} ${corner - 1} 59 ${corner - 11} Q${x + 10} ${corner + 3} ${x - 1} ${corner + 2} C10 ${b - 9} -32 ${a - 7} -52 ${y + 1}Z`,
+    );
+    ctx.translate(x, corner);
+    ctx.rotate(-0.65 * lid);
+    fill(
+      lash,
+      "M-28 -8 Q-12 -9 -8 -21 Q-9 -11 -16 -6Z M-15 -6 Q-1 -9 4 -18 Q2 -8 -5 -2Z M-6 -3 Q9 -4 20 -16 Q14 -3 1 0Z M1 0 Q14 1 20 -5 Q15 4 -1 4Z",
+    );
+    fill("#674253", "M1 6 Q12 9 15 5 Q11 12 2 10Z");
+    if (lid < 0.6) fill(lash, "M-5 0 Q2 9 1 22 Q8 8 3 -3Z");
+  }
+  function iris(side: number) {
     // Sapphire at the lash line, violet facets, turquoise near the lower
     // waterline. Leave a sliver of white under the tapered iris.
     oval(fade(-30, 32, ["#201432", "#142156", "#196080"]), -3, -7, 31.5, 38);
@@ -196,7 +268,7 @@ export function paintFace(
     }
     oval(fade(-18, 17, ["#1b1133", "#181942", "#144877"]), -3, -6, 12.7, 21.3);
     fill("#579adba8", "M-12 6 Q-3 17 7 5 Q-1 23 -12 6Z");
-    fill("#100c274c", "M-52 -6 Q-13 -28 49 -8 L50 -49H-52Z");
+    fill("#100c274c", "M-33 -6 Q-13 -28 27 -8 Q27 -42 -3 -44 Q-29 -41 -33 -6Z");
     // Match highlights across both eyes while keeping each lash mirrored.
     ctx.save();
     ctx.translate(-3, 0);
@@ -211,49 +283,55 @@ export function paintFace(
     );
     oval("#dde7ff", 9, -17, 2.3, 1.5);
     ctx.restore();
-    ctx.restore();
-    fill("#b47063", "M-40 -25Q-22 -50 15 -47 Q-22 -45 -40 -25Z");
-    fill(
-      lash,
-      "M-52 2 C-34 -42 7 -51 41 -35 Q47 -31 57 -37 Q53 -32 49 -28 Q52 -17 45 -3 Q46 -18 39 -25 C14 -41 -29 -37 -52 2Z",
-    );
-    // Separately tapered strokes lift away from the lid at different angles.
-    fill(lash, "M18 -40 Q32 -41 36 -51 Q35 -42 28 -38Z");
-    fill(lash, "M30 -37 Q44 -38 50 -48 Q47 -39 39 -34Z");
-    fill(lash, "M39 -33 Q53 -34 64 -43 Q58 -31 46 -28Z");
-    fill(lash, "M45 -27 Q58 -26 64 -32 Q60 -24 47 -22Z");
-    fill("#674253", "M45 -21 Q56 -18 59 -22 Q55 -15 46 -17Z");
-    fill(
-      "#81505a",
-      "M2 33 Q29 30 42 8Q34 30 2 33Z M32 23 L41 23 Q36 26 31 25Z M39 16 L46 14 Q43 17 38 18Z",
-    );
-    fill("#fff9f3", "M-34 24 Q-22 32 -11 32 Q-22 35 -34 24");
   }
-  ctx.fillStyle = fade(
-    105,
-    487,
-    heroine
-      ? ["#edb08e", "#ffdec7", "#ffe8d2", "#ffe4cf", "#ffe2c8"]
-      : (colors?.skin ?? [
-          "#e78f77",
-          "#ffceac",
-          "#ffdbbe",
-          "#ffd4ae",
-          "#ffddbd",
-        ]),
-  );
-  ctx.fillRect(0, 0, 512, 512);
-  // Soft cast shadow below the fringe, following the parting.
+  function skin() {
+    ctx.fillStyle = fade(
+      105,
+      487,
+      heroine
+        ? ["#edb08e", "#ffdec7", "#ffe8d2", "#ffe4cf", "#ffe2c8"]
+        : (colors?.skin ?? [
+            "#e78f77",
+            "#ffceac",
+            "#ffdbbe",
+            "#ffd4ae",
+            "#ffddbd",
+          ]),
+    );
+    ctx.fillRect(0, 0, 512, 512);
+    // Soft cast shadow below the fringe, following the parting.
+    if (heroine) {
+      fill(
+        fade(130, 245, ["#a33b4f34", "#aa48552b", "#da666411"]),
+        "M0 0H512V262Q452 241 397 181L412 244Q354 227 306 172L326 210Q280 197 249 166L211 209L215 181Q155 233 120 237L129 190Q94 252 0 270Z",
+      );
+    } else if (tied)
+      fill(
+        "#b9524226",
+        "M0 0H512V277L411 214L391 269L331 196L352 221L261 158L219 205L228 161L130 225L111 200L67 263L35 222L0 254Z",
+      );
+  }
   if (heroine) {
-    fill(
-      fade(130, 245, ["#a33b4f34", "#aa48552b", "#da666411"]),
-      "M0 0H512V262Q452 241 397 181L412 244Q354 227 306 172L326 210Q280 197 249 166L211 209L215 181Q155 233 120 237L129 190Q94 252 0 270Z",
-    );
-  } else if (tied)
-    fill(
-      "#b9524226",
-      "M0 0H512V277L411 214L391 269L331 196L352 221L261 158L219 205L228 161L130 225L111 200L67 263L35 222L0 254Z",
-    );
+    ctx.clearRect(0, 512, 512, 256);
+    // Two rows of 160 × 128 tiles below the face. Left and right
+    // catchlights share a light source. Lid phases are mirrored.
+    for (let i = 0; i < 6; i++) {
+      ctx.save();
+      ctx.translate(80 + (i % 3) * 160, 576 + 128 * Math.floor(i / 3));
+      if (i < 2) iris(i === 0 ? -1 : 1);
+      else {
+        ctx.beginPath();
+        ctx.rect(-80, -64, 160, 128);
+        ctx.clip();
+        ctx.translate(-329, -281);
+        skin();
+        ctx.translate(256, 0);
+        oceanEye(false, [0.27, 0.55, 0.81, 1][i - 2]);
+      }
+      ctx.restore();
+    }
+  }
+  skin();
   ctx.translate(256, 0);
   const contour = tied ? "#492338" : "#292039";
   for (const side of [-1, 1]) {
@@ -262,7 +340,7 @@ export function paintFace(
     const closed =
       expression === "smile" || (expression === "wink" && side === 1);
     if (heroine) {
-      oceanEye(side, closed);
+      oceanEye(closed);
       ctx.restore();
       continue;
     }
@@ -343,7 +421,8 @@ export function paintFace(
     ctx.restore();
   }
   if (heroine) {
-    fill("#bd7162", "M-4 345 Q-4 349 2 351 Q-5 351 -4 345Z");
+    fill("#c47a6e", "M-4 345 Q-4 349 3 351 Q-5 352 -4 345Z");
+    fill("#fff6e6", "M-1 337 Q-3 331 0 329 Q5 339 -1 337Z");
   } else {
     fill("#d07960", "M-7 347L0 338L-3 351L4 355Z");
     oval("#fff3d7", 2, 339, 3.3, 5);
@@ -353,7 +432,9 @@ export function paintFace(
     fill("#fb9486", "M-28 409Q0 399 26 410Q0 436 -28 409");
     fill("#fff4e5", "M-39 390Q0 394 39 390L34 397Q6 401 -33 397Z");
   } else if (heroine) {
-    fill("#e68d7540", "M-28 397 Q-3 402 28 396 Q4 409 -28 397");
+    ctx.translate(0, 6);
+    fill("#d35d6747", "M-28 397 Q-3 402 28 396 Q4 409 -28 397");
+    fill("#fff7e5", "M-10 405 Q-4 403 3 405 Q-4 408 -10 405");
     fill(
       "#953f44",
       expression === "wink"
@@ -374,17 +455,21 @@ export function portraitFace(avatar: Avatar) {
   const surface = faceSurface(avatar);
   let texture: T.CanvasTexture | null = null;
   let current: Expression = "calm";
+  const gaze = new T.Vector3();
   if (typeof document !== "undefined") {
     const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 512;
+    canvas.width = 512;
+    canvas.height = avatar === "female" ? 768 : 512;
     paintFace(canvas.getContext("2d")!, avatar, current);
     texture = new T.CanvasTexture(canvas);
     texture.colorSpace = T.SRGBColorSpace;
     texture.anisotropy = 2;
   }
   function express(next: Expression) {
-    if (!texture || current === next) return;
+    gaze.set(0, 0, 0);
+    if (current === next) return;
     current = next;
+    if (!texture) return;
     paintFace(texture.image.getContext("2d")!, avatar, current);
     texture.needsUpdate = true;
   }
@@ -393,5 +478,6 @@ export function portraitFace(avatar: Avatar) {
     map: texture,
     toneMapped: false,
   });
-  return { face: new T.Mesh(surface, material), express };
+  if (avatar === "female") installEyes(material, gaze);
+  return { face: new T.Mesh(surface, material), express, gaze };
 }
