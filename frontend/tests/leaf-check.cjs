@@ -77,6 +77,27 @@ module.exports = async function leaf(t, b, base) {
       await l(".st-leaf[open]").waitFor();
       await p.waitForFunction(() => !document.pointerLockElement);
     };
+    // Arrival precedes the last automatic camera turn. Wait for the
+    // actual compass to settle after pointer lock, including on slow GPUs.
+    if (!mobile) {
+      await p.evaluate(async () => {
+        const start = performance.now();
+        let last = "",
+          stable = 0,
+          draws = window.draws;
+        while (performance.now() - start < 8000) {
+          await new Promise(requestAnimationFrame);
+          if (draws === window.draws) continue;
+          draws = window.draws;
+          const pose =
+            document.querySelector(".st-compass span")?.style.transform;
+          stable = pose && pose === last ? stable + 1 : 0;
+          if (stable >= 4) return;
+          last = pose;
+        }
+        throw new Error("Grove approach camera did not settle");
+      });
+    }
     const state = await pose();
     await open();
     const title = () => l(".lf-copy h2").textContent();
