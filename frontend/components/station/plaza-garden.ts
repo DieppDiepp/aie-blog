@@ -15,11 +15,13 @@ export function garden(
   const lampGlass = metal(0xffe9bc, 0.08, 0.54);
   const bark = metal(0x674331, 0.02, 0.86);
   const foliage = [
-    ["#103634", "#226041", "#438439", "#78a83e", "#bed45b"],
-    ["#491f2a", "#aa3424", "#e74815", "#ff7221", "#ffac45"],
-    ["#172e30", "#1d5552", "#247852", "#55a852", "#97c448"],
+    ["#102b2b", "#294532", "#526436", "#86954f", "#b2ba75"],
+    ["#441e1a", "#793520", "#ad4826", "#d17639", "#ecab61"],
+    ["#152d29", "#234133", "#406344", "#648454", "#9aa760"],
   ].map((palette) => {
-    const map = surface(256, (c) => {
+    const map = surface(512, (c) => {
+      c.scale(2, 2);
+      const fleck = scatter(924);
       for (let i = 0; i < 110; i++) {
         const a = rand() * Math.PI * 2,
           r = Math.sqrt(rand()) * 93;
@@ -29,14 +31,15 @@ export function garden(
         for (let j = 0; j < 37; j++) {
           const b = rand() * Math.PI * 2,
             d = rand() * 28;
+          c.globalAlpha = 0.57 + fleck() * 0.43;
           c.fillStyle =
             palette[Math.min(4, level + (j > 28 ? 2 : j > 16 ? 1 : 0))];
           c.beginPath();
           c.ellipse(
             x + Math.cos(b) * d,
             y + Math.sin(b) * d - j * 0.22,
-            4 + rand() * 6,
-            2 + rand() * 3,
+            3 + rand() * 5,
+            1 + rand() * 2.5,
             b,
             0,
             2 * Math.PI,

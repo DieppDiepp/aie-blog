@@ -5,7 +5,11 @@ import * as T from "three";
 // eaves. No lightmaps are uploaded and moving objects never enter this grid.
 const row = 256,
   slice = row * row;
-export function shadeStructure(land: T.Group, exclude: T.Material[]) {
+export function shadeStructure(
+  land: T.Group,
+  exclude: T.Material[],
+  finish?: (mat: T.MeshStandardMaterial, source: T.Material) => void,
+) {
   const field = new Uint8Array(slice * 64);
   const a = new T.Vector3(),
     b = new T.Vector3(),
@@ -112,7 +116,9 @@ export function shadeStructure(land: T.Group, exclude: T.Material[]) {
       tint[3 * i + 2] = Math.round(255 * (1 - 0.72 * occlusion));
     }
     // The moving train also uses the palette, with no per-vertex tint.
-    mesh.material = mesh.material.clone();
+    const original = mesh.material;
+    mesh.material = original.clone();
+    finish?.(mesh.material, original);
     mesh.material.vertexColors = true;
     geo.setAttribute("color", new T.BufferAttribute(tint, 3, true));
   }

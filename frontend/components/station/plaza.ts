@@ -1,6 +1,7 @@
 import type { WalkOptions, Avatar } from "./walk-options";
 import { terraces } from "./plaza-vines";
 import { plazaBatches } from "./plaza-batches";
+import { limestone, patina } from "./limestone";
 import { shadeStructure } from "./plaza-shade";
 import { relic } from "./relic";
 import { elder } from "./elder";
@@ -60,13 +61,13 @@ export function plaza(
   prefs: WalkOptions,
 ) {
   const ivory = metal(0xd7c9b3, 0.12),
-    orange = metal(0xf45b18),
+    orange = metal(0xd46022),
     ink = metal(0x253244),
     glass = metal(0x256476, 0.51, 0.21);
-  const copper = metal(0xd2863e),
+  const copper = metal(0xb87940),
     amber = lit(0xffb127),
     grey = metal(0x607582);
-  scene.fog = new T.FogExp2(0xb2deef, 0.009);
+  scene.fog = new T.FogExp2(0xd2e3ec, 0.009);
   scene.background = new T.Color(0x8ecdea);
   const sun = new T.DirectionalLight(0xffe4bd, 1.69);
   sun.position.set(-16, 24, -9);
@@ -81,7 +82,9 @@ export function plaza(
   const sky = addSky(scene);
   const ambient = new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.94);
   scene.add(ambient);
-  const floor = deck(land);
+  const stone = limestone();
+  const floor = deck(land, stone);
+  floor.addEventListener("dispose", () => stone.dispose());
   const inlay = thresholds(scene);
   const { tree, crown, foliage, lampGlass } = garden(
     land,
@@ -280,7 +283,16 @@ export function plaza(
   drum(roots, ivory, 0, 0.159, 0, 2.09, 0.056, 40);
   elder(group(land, 0, 0, 23.4 - elderRadius), crown, palette);
   bake(land, "compact");
-  shadeStructure(land, [lampGlass, glass]);
+  shadeStructure(land, [lampGlass, glass], (mat, source) => {
+    if (source === ivory) patina(mat, stone, false);
+    if (
+      source === copper ||
+      source === brass ||
+      source === ink ||
+      source === grey
+    )
+      patina(mat, stone, true);
+  });
   const cull = plazaBatches(land);
   scene.onBeforeRender = (_renderer, _scene, view) => cull(view);
 

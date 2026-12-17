@@ -290,7 +290,15 @@ test("the whole outer canopy leaves room for the overhead camera", (t) => {
     if (original) Object.defineProperty(globalThis, "document", original);
     else delete globalThis.document;
   });
-  const ink = { beginPath() {}, ellipse() {}, fill() {} };
+  const ink = {
+    scale(x, y) {
+      assert.equal(x, 2);
+      assert.equal(y, 2);
+    },
+    beginPath() {},
+    ellipse() {},
+    fill() {},
+  };
   globalThis.document = { createElement: () => ({ getContext: () => ink }) };
   const root = new T.Group();
   const paint = lit(0xffffff);
@@ -1063,4 +1071,126 @@ test("the reading copy fills the real sliding board on portrait and landscape di
         );
       }
   }
+});
+
+test("both rack drives stay in mesh and the eccentric pin stays in its slot in both directions", () => {
+  const { instrument } = require("./.compiled/instrument.js");
+  const device = instrument("plaza");
+  const get = (name) => device.root.getObjectsByProperty("name", name);
+  const gears = get("drive-gear"),
+    pinions = get("pinion"),
+    racks = get("rack"),
+    slides = get("crosshead");
+  for (const list of [gears, pinions, racks, slides])
+    assert.equal(list.length, 2);
+  const baseline = new Map();
+  for (let i = 0; i <= 180; i++) {
+    const frame = i <= 90 ? i : 180 - i;
+    device.update(frame / 90, 0);
+    for (let j = 0; j < 2; j++) {
+      const big = gears[j],
+        small = pinions[j],
+        rack = racks[j],
+        slide = slides[j];
+      const radius = rack.position.y - big.position.y,
+        other = big.position.y - small.position.y - radius;
+      assert.ok(Math.abs(radius / other - 20 / 12) < 1e-6);
+      const travel = big.position.x - rack.position.x;
+      assert.ok(
+        Math.abs((big.rotation.z - Math.PI / 20) * radius - travel) < 1e-6,
+      );
+      assert.ok(Math.abs(small.rotation.z * other + travel) < 1e-6);
+      const pin = new T.Vector3(0, 0.055, 0)
+        .applyQuaternion(small.quaternion)
+        .add(small.position);
+      assert.ok(
+        Math.abs(pin.y - slide.position.y) < 1e-6 &&
+          Math.abs(pin.x - slide.position.x) < 0.07,
+      );
+      if (i <= 90) baseline.set(frame, travel);
+      else assert.equal(travel, baseline.get(frame));
+    }
+  }
+  assert.ok(baseline.get(54) > 0.29);
+  device.update(1, 0);
+  const angle = pinions[0].rotation.z;
+  device.rotate(87, 0);
+  device.update(1, 0);
+  assert.ok(Math.abs(pinions[0].rotation.z - angle) > 0.48);
+  require("./.compiled/parts.js").disposeScene(device.root);
+});
+test("the two lifters keep their link lengths and land on the full-size tray after a skip", () => {
+  const { loader } = require("./.compiled/loader.js");
+  for (const [gap, spacing] of [
+    [0.47, 0.36],
+    [0.37, 0.28],
+    [0.36, 0.28],
+    [0.51, 0.28],
+  ]) {
+    const head = new T.Group();
+    const lift = loader(head, gap, spacing);
+    const shoulders = head.getObjectsByProperty("name", "upper-arm");
+    const elbows = head.getObjectsByProperty("name", "forearm");
+    assert.equal(shoulders.length, 2);
+    const end = () =>
+      elbows.map((link) =>
+        new T.Vector3(0, 0.665, 0).applyMatrix4(link.matrix),
+      );
+    const advance = (t) => {
+      lift(
+        t,
+        0,
+        T.MathUtils.lerp(-0.35, 0.865, T.MathUtils.smoothstep(t, 0.38, 0.941)),
+        0,
+      );
+      head.updateMatrixWorld(true);
+    };
+    advance(1);
+    const instant = end();
+    for (let k = 0; k <= 60; k++) {
+      advance(k / 60);
+      const hands = end();
+      for (let j = 0; j < 2; j++) {
+        const joint = elbows[j].position;
+        const tip = new T.Vector3(0, 0.665, 0).applyMatrix4(
+          shoulders[j].matrix,
+        );
+        assert.ok(tip.distanceTo(joint) < 1e-7);
+        assert.ok(Math.abs(joint.distanceTo(hands[j]) - 0.456) < 1e-7);
+        if (k === 60) {
+          assert.ok(instant[j].distanceTo(hands[j]) < 1e-7);
+          assert.ok(
+            hands[j].distanceTo(
+              new T.Vector3((j ? 1 : -1) * spacing, -gap, 0.91),
+            ) < 1e-7,
+          );
+        }
+      }
+    }
+    require("./.compiled/parts.js").disposeScene(head);
+  }
+});
+
+test("the shared stone tile has stable pores, filtered slopes and no sampling seam", () => {
+  const { limestone } = require("./.compiled/limestone.js");
+  const a = limestone(),
+    b = limestone();
+  assert.equal(a.wrapS, T.RepeatWrapping);
+  assert.equal(a.wrapT, T.RepeatWrapping);
+  assert.equal(a.generateMipmaps, true);
+  assert.equal(a.minFilter, T.LinearMipmapLinearFilter);
+  const { data, width, height } = a.image;
+  assert.deepEqual(data, b.image.data);
+  assert.ok(data.byteLength <= 256 * 256 * 4);
+  let edge = 0,
+    pores = 0;
+  for (let i = 0; i < width; i++) {
+    edge += Math.abs(data[i * 4] - data[(i + width * (height - 1)) * 4]);
+    edge += Math.abs(data[i * width * 4] - data[(i * width + width - 1) * 4]);
+  }
+  assert.ok(edge / (2 * width) < 22);
+  for (let i = 3; i < data.length; i += 4) if (data[i] < 24) pores++;
+  assert.ok(pores > 800 && pores < 2300);
+  a.dispose();
+  b.dispose();
 });

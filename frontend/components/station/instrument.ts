@@ -1,4 +1,5 @@
 import * as T from "three";
+import { loader } from "./loader";
 import { telescope } from "./astronomy/dome";
 import {
   bake,
@@ -71,192 +72,84 @@ type Palette = ReturnType<typeof finishes>;
 // concentric collars. Its face splits out of the way of the instrument.
 function rail(root: T.Group, m: Palette, id: Pavilion) {
   const sky = id === "sky";
-  const fixed = group(root);
-  const shaft = group(fixed, 0, 0, -0.09);
-  shaft.rotation.x = Math.PI / 2;
-  drum(shaft, m.dark, 0, 0, 0, 0.73, 0.18);
-  for (const [r, y] of [
-    [0.71, 0.09],
-    [0.65, 0.1],
-    [0.43, 0.11],
-  ])
-    ring(shaft, m.gold, r, y, 0.012);
-  radial(shaft, 36, (g, i) =>
-    box(
-      g,
-      i % 3 ? m.ivory : m.amber,
-      0,
-      0.106,
-      0.61,
-      0.013,
-      0.01,
-      i % 3 ? 0.038 : 0.076,
-    ),
-  );
-  bake(fixed, "compact");
-  const boom = group(root);
-  boom.rotation.x = Math.PI / 2;
-  drum(boom, m.blue, 0, 0.5, 0, 0.32, 1);
-  radial(boom, 12, (g) => {
-    box(g, m.gold, 0, 0.5, 0.33, 0.045, 0.94, 0.046);
-    box(g, m.cyan, 0, 0.5, 0.356, 0.012, 0.85, 0.005);
-  });
-  for (let j = 0; j < 5; j++) ring(boom, m.dark, 0.37, 0.13 + j * 0.17, 0.035);
-  bake(boom, "compact");
   const head = group(root);
   const face = group(head);
   face.rotation.x = Math.PI / 2;
-  drum(face, m.blue, 0, -0.048, 0, 0.9, 0.1, 80);
-  drum(face, lit(0x071226), 0, 0.003, 0, 0.84, 0.012, 80);
+  // An open bore gives the full-size carriage a place to park. The
+  // graduations stay on the rim while the back wall recedes behind them.
+  const sleeve = new T.CylinderGeometry(0.665, 0.655, 0.65, 64, 1, true);
+  const liner = metal(0x424252, 0.68, 0.34);
+  liner.side = T.DoubleSide;
+  part(face, sleeve, liner, 0, -0.32, 0);
+  part(face, new T.RingGeometry(0.664, 0.9, 80), m.dark, 0, 0, 0).rotation.x =
+    -Math.PI / 2;
+  part(
+    face,
+    new T.CylinderGeometry(0.9, 0.86, 0.65, 64, 1, true),
+    m.blue,
+    0,
+    -0.32,
+    0,
+  );
+  const back = group(face, 0, -0.644, 0);
+  drum(back, lit(0x071226), 0, 0, 0, 0.658, 0.01, 64);
   for (const r of [0.83, 0.89]) ring(face, m.gold, r, 0.014, 0.016);
-  for (const r of [0.54, 0.66, 0.745])
-    ring(face, lit(0x244566), r, 0.017, 0.002);
+  ring(face, m.gold, 0.661, 0.01, 0.009);
+  ring(face, m.amber, 0.644, -0.078, 0.007);
+  ring(face, m.gold, 0.642, -0.47, 0.011);
+  radial(face, 24, (g, i) => {
+    box(g, m.dark, 0, -0.318, 0.65, 0.081, 0.619, 0.047);
+    box(g, i % 3 ? m.gold : m.milk, 0, -0.258, 0.623, 0.012, 0.35, 0.009);
+  });
   ring(face, sky ? m.cyan : m.milk, 0.785, 0.013, 0.006);
   radial(face, 72, (g, i) => {
-    box(
+    part(
       g,
-      i % 6 === 0 ? m.milk : m.gold,
+      new T.PlaneGeometry(0.007, i % 6 ? 0.022 : 0.063),
+      i % 6 ? m.gold : m.milk,
       0,
-      0.017,
+      0.021,
       0.713,
-      0.007,
-      0.012,
-      i % 6 ? 0.022 : 0.063,
-    );
-    if (i % 6 === 0) {
-      box(g, m.dark, 0, 0.013, 0.864, 0.12, 0.064, 0.071);
-      box(g, m.amber, 0, 0.05, 0.864, 0.074, 0.014, 0.017);
-    }
+    ).rotation.x = -Math.PI / 2;
   });
   if (id === "lab") {
     // Graduated backplate in the same plane as the clockwork dial.
     const grid = lit(0x10314c);
     for (let n = -7; n <= 7; n++) {
       const edge = Math.sqrt(0.647 * 0.647 - (n * 0.082) ** 2);
-      box(face, grid, n * 0.082, 0.018, 0, 0.002, 0.001, edge * 2);
-      box(face, grid, 0, 0.018, n * 0.082, edge * 2, 0.001, 0.002);
+      box(back, grid, n * 0.082, 0.018, 0, 0.002, 0.001, edge * 2);
+      box(back, grid, 0, 0.018, n * 0.082, edge * 2, 0.001, 0.002);
       if (n % 2 === 0) {
-        box(face, m.gold, n * 0.082, 0.02, -edge, 0.023, 0.002, 0.004);
-        box(face, m.gold, -edge, 0.02, n * 0.082, 0.004, 0.002, 0.023);
+        box(back, m.gold, n * 0.082, 0.02, -edge, 0.023, 0.002, 0.004);
+        box(back, m.gold, -edge, 0.02, n * 0.082, 0.004, 0.002, 0.023);
       }
     }
   }
   if (sky)
     for (let i = 0; i < 135; i++) {
-      const r = 0.72 * Math.sqrt((i + 1) / 136);
+      const r = 0.635 * Math.sqrt((i + 1) / 136);
       const w = i % 5 ? 0.003 : 0.007;
-      box(
-        face,
+      part(
+        back,
+        new T.PlaneGeometry(w, w),
         i % 7 ? m.milk : m.cyan,
         Math.sin(2.4 * i) * r,
         0.02,
         Math.cos(2.4 * i) * r,
-        w,
-        0.003,
-        w,
-      );
+      ).rotation.x = -Math.PI / 2;
     }
   bake(face, "compact");
-  const shutters = [-1, 1].map((side) => {
-    // Hinge each leaf at the outer edge, keeping the two jaws visible
-    // at the end of the stroke instead of clipping them into the plate.
-    const blade = group(head, side * 0.808, 0, 0.055);
-    const lid = group(blade, -side * 0.808);
-    lid.rotation.x = Math.PI / 2;
-    const sector = new T.CylinderGeometry(
-      0.795,
-      0.795,
-      0.06,
-      48,
-      1,
-      false,
-      side > 0 ? 0 : Math.PI,
-      Math.PI,
-    );
-    part(lid, sector, m.blue, 0, 0, 0);
-    box(lid, m.gold, 0.032 * side, 0.033, 0, 0.045, 0.008, 1.54);
-    box(lid, m.cyan, 0.035 * side, 0.04, 0, 0.012, 0.008, 1.16);
-    for (let i = -3; i <= 3; i++)
-      box(
-        lid,
-        i ? m.dark : m.red,
-        0.35 * side,
-        0.04,
-        i * 0.14,
-        0.41,
-        0.025,
-        0.064,
-      );
-    // Interior ribs, contact strip and fasteners rotate with the iris.
-    for (const x of [0.039, 0.066])
-      box(
-        lid,
-        x < 0.05 ? m.gold : m.dark,
-        side * x,
-        -0.034,
-        0,
-        0.011,
-        0.011,
-        1.495,
-      );
-    for (let i = -5; i <= 5; i++) {
-      const z = i * 0.112;
-      const width = Math.sqrt(0.735 ** 2 - z * z) - 0.126;
-      box(
-        lid,
-        m.dark,
-        side * (0.109 + width * 0.5),
-        -0.035,
-        z,
-        width,
-        0.016,
-        0.074,
-      );
-      box(
-        lid,
-        i % 4 ? m.blue : m.gold,
-        side * (0.146 + width * 0.43),
-        -0.047,
-        z,
-        width * 0.8,
-        0.013,
-        0.018,
-      );
-      box(
-        lid,
-        Math.abs(i) < 2 ? m.cyan : m.gold,
-        side * 0.132,
-        -0.046,
-        z,
-        0.015,
-        0.012,
-        0.034,
-      );
-    }
-    bake(blade, "compact");
-    return blade;
-  });
-  return (t: number, focus: number) => {
-    const extend = smooth(t, 0.1, 0.69);
-    boom.scale.y = 0.025 + extend * 0.68;
-    head.position.z = boom.scale.y;
-    const split = smooth(t, 0.29, 0.71);
-    shutters.forEach((s, i) => {
-      s.rotation.y = (i ? 1 : -1) * split * (1.71 + focus * 0.65);
-      if (sky) s.position.z = 0.055 - 0.43 * smooth(focus, 0.48, 0.97);
-    });
-    return head.position.z;
-  };
+  return head;
 }
 
-// Twin linear guides carry the model out of the split disk. The last
-// joint slides under the cradle while it turns about the vertical bearing.
-function guides(root: T.Group, m: Palette, id: Pavilion) {
-  const slide = group(root);
+function guides(head: T.Group, m: Palette, id: Pavilion) {
+  const slide = group(head);
   const fork = group(slide);
+  fork.name = "carriage";
   const gap =
     id === "desk" ? 0.47 : id === "lab" ? 0.37 : id === "plaza" ? 0.36 : 0.51;
   const spacing = id === "desk" ? 0.36 : 0.28;
+  const load = loader(head, gap, spacing);
   for (const s of [-1, 1]) {
     const x = s * spacing;
     box(fork, m.dark, x, -gap, -0.416, 0.083, 0.09, 0.864);
@@ -277,10 +170,22 @@ function guides(root: T.Group, m: Palette, id: Pavilion) {
   } else if (id === "plaza") drum(fork, m.gold, 0, -0.238, 0, 0.11, 0.119);
   else if (id === "lab") drum(fork, m.dark, 0, -0.255, 0, 0.114, 0.107);
   bake(fork, "compact");
-  return (lift: number, z: number, focus: number) => {
-    slide.visible = lift > 0.03;
-    slide.position.z = z - (id === "sky" ? 1.24 * focus : 0);
-    slide.scale.set(0.42 + lift * 0.58, lift, lift);
+  return (t: number, focus: number, feed: number) => {
+    const extend = smooth(t, 0.077, 0.621);
+    const retract = id === "sky" ? 0.83 * smooth(focus, 0.08, 0.97) : 0;
+    // The hub backs into its socket as the star chart unfolds.
+    head.position.z = 0.705 - 0.94 * (1 - extend) - retract;
+    // Once behind the expanded opaque star field the carriage and its
+    // arms can be culled as a unit, including the return trip.
+    head.visible = !(id === "sky" && focus >= 0.94);
+    const z = T.MathUtils.lerp(
+      -0.35,
+      deployedReach - 0.705,
+      smooth(t, 0.38, 0.941),
+    );
+    slide.position.z = z;
+    load(t, focus, z, feed);
+    return head.position.z + retract + z;
   };
 }
 function labModel(p: T.Group, m: Palette) {
@@ -354,8 +259,7 @@ function plazaModel(p: T.Group, m: Palette) {
 export function instrument(id: Pavilion, entry?: Leaf, topicCount = 6) {
   const root = new T.Group();
   const m = finishes();
-  const advance = rail(root, m, id);
-  const tracks = guides(root, m, id);
+  const tracks = guides(rail(root, m, id), m, id);
   const cradle = group(root);
   const model = group(cradle);
   const book = id === "desk" ? journal(model, m, entry) : null;
@@ -395,18 +299,24 @@ export function instrument(id: Pavilion, entry?: Leaf, topicCount = 6) {
       pageScale = 1,
     ) {
       root.visible = t > 0.06;
-      const distance = advance(t, focus);
       const lift = smooth(t, 0.37, 0.94);
       cradle.position.z =
-        distance +
-        0.095 +
-        lift * (deployedReach - 0.8) +
-        (id === "desk" ? 0 : focusDepth[id] * focus);
-      tracks(lift, cradle.position.z, focus);
-
-      cradle.visible = lift > 0.01;
-      cradle.scale.setScalar(0.04 + 0.96 * lift);
-      model.rotation.set(pitch, yaw + (1 - lift) * -0.93, 0, "YXZ");
+        tracks(
+          t,
+          focus,
+          ((0.083 * Math.sin(yaw * 2) + 0.046 * Math.sin(pitch * 3)) *
+            (1 - focus) +
+            (book?.feed(seconds) ?? 0) +
+            0.071 * Math.sin(focus * Math.PI * 2)) *
+            lift,
+        ) + (id === "desk" ? 0 : focusDepth[id] * focus);
+      cradle.visible = t > 0.246;
+      model.rotation.set(
+        pitch,
+        yaw + (1 - lift) * (id === "desk" ? -0.43 : -0.76),
+        0,
+        "YXZ",
+      );
       if (focus) model.quaternion.slerp(forward, focus);
       if (book)
         book.animate(

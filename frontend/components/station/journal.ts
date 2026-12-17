@@ -299,6 +299,11 @@ export function journal(p: T.Group, m: Binding, first?: Leaf) {
       imprintPage(spare.image, page);
     },
     change,
+    feed(seconds: number) {
+      if (!leaf.visible) return 0;
+      const phase = T.MathUtils.smoothstep(seconds - started, 0, 0.53);
+      return (forward ? 1 : -1) * 0.14 * Math.sin(Math.PI * phase);
+    },
     get turning() {
       return leaf.visible;
     },

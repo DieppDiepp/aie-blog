@@ -235,3 +235,9 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 - Ví dụ dừng khi chuyển tab. Với tùy chọn giảm chuyển động, bước đầu tiên chờ người đọc và mũi tên đứng yên. Có thể chủ động phát lần lượt. Khi WebGL không khả dụng, nút chọn, chỉ dẫn các bước và liên kết đề mục vẫn dùng được trên sơ đồ 2D.
 - ReaderModels chỉ gắn canvas khi người đọc mở mô hình. ReaderStage giới hạn bộ đệm ở 1,55 triệu điểm ảnh, ngừng vẽ khi mô hình đứng yên và giải phóng WebGL khi đóng. Trong kho, Cutaway dùng lại canvas và ánh sáng sẵn có. Cả hai dùng chung hình học, dữ liệu và điều khiển. Mỗi bước chỉ đánh thức cảnh khi cần cập nhật hình học hoặc góc nhìn.
 - tests/cutaway.cjs kiểm tra vị trí hai đầu đường nối và giới hạn tài nguyên. tests/reader-model-check.cjs kiểm tra 15 nút trong bài, tương tác trên điện thoại, phát và dừng, mất WebGL, giữ chỗ đọc và nhảy tới đúng đề mục. tests/cutaway-check.cjs kiểm tra ví dụ trong kho vẫn giữ nguyên thời điểm trích xuất.
+
+## Truyền động tại cửa
+
+- Cụm máy ở bốn cửa chỉ được dựng khi vào phòng. Hai lớp giáp trượt trên các ray riêng. Độ lệch giữa hai lớp kéo thanh răng, bánh đồng 20 răng truyền sang bánh thép 12 răng. Chốt lệch tâm chạy trong rãnh ngang và kéo hai cần pít-tông. Có thể xoay mô hình hoặc lật trang để quan sát thêm một hành trình.
+- `transmission.ts` dùng chung bước răng cho cả ba chi tiết. `loader.ts` tính vị trí khuỷu từ hai đầu mút, giữ chiều dài khâu khi trả máy và bỏ qua hoạt cảnh. `metalwork.ts` gộp các bề mặt cùng chuyển động vào một lệnh vẽ, giữ màu, độ nhám và độ kim loại trên từng đỉnh. Mô hình đi ra từ trong khoang theo kích thước thật. Khi vòm sao che kín khoang, bộ truyền được loại khỏi lượt vẽ.
+- Hai bài kiểm tra trong `tests/scene.cjs` đo hành trình khứ hồi của thanh răng, vị trí chốt trong rãnh và điểm tiếp xúc của hai tay nâng với bệ tại cả bốn cửa. Chạy `npm run test:walk` và `node tests/entrance-browser.cjs` sau khi chỉnh thông số.

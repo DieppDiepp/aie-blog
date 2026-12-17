@@ -27,7 +27,7 @@ export function surface(
 
 // Paint in deck coordinates so every approach and contact shadow lines up
 // with the navigation circles. No dynamic shadow-map pass on mobile.
-export function deck(parent: T.Group) {
+export function deck(parent: T.Group, stone: T.DataTexture) {
   const rand = scatter(11);
   const map = surface(2048, (c) => {
     c.translate(1024, 1024);
@@ -42,7 +42,7 @@ export function deck(parent: T.Group) {
         // Warm bevels face the sun on the northwest edges of each tile.
         c.fillStyle = "#fff4d8";
         c.fillRect(x + 0.017, z + 0.017, 1.463, 1.458);
-        c.fillStyle = ["#dbd5cc", "#cec9c2", "#d3d9dc", "#d9d0c7", "#d5d1ce"][
+        c.fillStyle = ["#c3b8a8", "#b9b6ae", "#bdc1c2", "#c8c1b7", "#bcb8b4"][
           Math.floor(rand() * 5)
         ];
         c.fillRect(x + 0.04, z + 0.035, 1.445, 1.44);
@@ -88,7 +88,7 @@ export function deck(parent: T.Group) {
         c.fillRect(-0.025, r + 0.2, 0.05, i % 6 ? 0.16 : 0.34);
         if (i % 6 === 0) {
           c.transform(1, 0, -0.32, 1, 0, 0);
-          c.fillStyle = "#ee5c13";
+          c.fillStyle = "#b95b29";
           for (let j = 0; j < 3; j++)
             c.fillRect(
               (r + 0.91) * 0.32 + j * 0.21 - 0.27,
@@ -133,13 +133,13 @@ export function deck(parent: T.Group) {
     for (let j = 0; j < 440; j++) {
       const a = rand() * 6.28,
         d = 14 + rand() * 8;
-      c.fillStyle = j % 3 ? "#cd5830" : "#de9e38";
+      c.fillStyle = j % 3 ? "#a2502d" : "#be8039";
       c.beginPath();
       c.ellipse(
         Math.sin(a) * d,
         Math.cos(a) * d,
-        0.071,
-        0.033,
+        0.051,
+        0.022,
         a + j,
         0,
         Math.PI * 2,
@@ -162,16 +162,58 @@ export function deck(parent: T.Group) {
   });
   const material = new T.MeshStandardMaterial({
     map,
-    metalness: 0.12,
-    roughness: 0.32,
+    metalness: 0.055,
+    roughness: 0.422,
   });
   // Broad, view-dependent reflections in the polished ceramic. Derive the
   // contact point in metres from the original UVs even after batch packing.
   // The emissive map already carries the same dusk/night interpolation.
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <opaque_fragment>",
-      /* glsl */ `
+    shader.uniforms.strata = { value: stone };
+    shader.fragmentShader =
+      "uniform sampler2D strata;\n" +
+      shader.fragmentShader
+        .replace(
+          "#include <color_fragment>",
+          `
+      #include <color_fragment>
+      vec2 slab=(vMapUv-.5)*vec2(${deckRadius * 2},-${deckRadius * 2});
+      vec2 uv=slab/1.5;
+      vec2 panelId=floor(uv);
+      vec2 seam=fract(uv)-.5;
+      vec2 edge=abs(seam);
+      float joint=max(edge.x,edge.y);
+      vec4 sampleStone=texture2D(strata,slab*.47+panelId*.374);
+      vec4 sediment=texture2D(strata,mat2(.72,.68,-.68,.72)*slab*vec2(.18,.53)+sampleStone.r*.063);
+      float chalk=sampleStone.r-.5;
+      float flecks=sampleStone.a-.54;
+      float wear=smoothstep(.435,.499,joint);
+      float fissure=1.-smoothstep(.0,.04,abs(sediment.r-.394));
+      float clarity=1.-smoothstep(.009,.057,max(fwidth(uv.x),fwidth(uv.y)));
+      diffuseColor.rgb*=.98+.29*chalk+.28*flecks+.29*(sediment.r-.5);
+      diffuseColor.rgb*=1.-.088*fissure-.23*wear*clarity;
+      diffuseColor.rgb+=vec3(.025,.014,.002)*max(0.,chalk);
+    `,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `
+     #include <roughnessmap_fragment>
+     roughnessFactor=clamp(.43+.13*chalk+.19*flecks+.19*wear,.31,.74);
+    `,
+        )
+        .replace(
+          "#include <normal_fragment_maps>",
+          `
+     #include <normal_fragment_maps>
+     vec2 bevel=sign(seam)*smoothstep(vec2(.467),vec2(.494),edge);
+     vec2 ripple=(sampleStone.gb-.5)*.18+(sediment.gb-.5)*.083;
+     normal=normalize(normal+mat3(viewMatrix)*vec3(bevel.x*.27+ripple.x,0.,bevel.y*.27+ripple.y)*clarity);
+    `,
+        )
+        .replace(
+          "#include <opaque_fragment>",
+          /* glsl */ `
       vec2 deckPoint=(vMapUv-.5)*vec2(${(deckRadius * 2).toFixed(3)},-${(deckRadius * 2).toFixed(3)});
       vec2 panel=deckPoint/1.5;
       vec2 border=abs(fract(panel)-.5);
@@ -181,7 +223,7 @@ export function deck(parent: T.Group) {
       vec3 ray=normalize(vec3(-eye.x,eye.y,-eye.z));
       float spread=max(length(dFdx(deckPoint)),length(dFdy(deckPoint)));
       float detail=1.-smoothstep(.025,.11,spread);
-      float pore=sin(42.*deckPoint.x+3.*sin(deckPoint.y*16.))*sin(48.*deckPoint.y);
+      float pore=chalk+flecks;
       float slope=(grain-.5)*.063+detail*pore*.023;
       float streak=abs(dot(deckPoint,vec2(ray.z,-ray.x))+slope*6.);
       float glint=1.-smoothstep(.03,.75+grain*.64,streak);
@@ -194,7 +236,7 @@ export function deck(parent: T.Group) {
       outgoingLight+=vec3(1.,.54,.15)*gold*power*(.35+.25*emissive.r);
       #include <opaque_fragment>
       `,
-    );
+        );
   };
   part(
     parent,

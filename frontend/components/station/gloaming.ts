@@ -173,11 +173,11 @@ export function plazaLighting(s: {
     const day = 1 - d - n;
     for (const apply of palettes) apply(day, d, n);
     sun.intensity = day * 1.9 + d * 2.18 + n * 0.76;
-    fill.intensity = day * 0.57 + d * 0.48 + n * 0.71;
-    ambient.intensity = day * 0.85 + d * 0.76 + n * 0.52;
+    fill.intensity = day * 0.44 + d * 0.48 + n * 0.71;
+    ambient.intensity = day * 0.74 + d * 0.76 + n * 0.52;
     source.intensity = day * 18 + d * 24 + n * 32;
     scene.environmentIntensity = day * 0.52 + d * 0.27 + n * 0.085;
-    fog.density = day * 0.012 + d * 0.016 + n * 0.017;
+    fog.density = day * 0.0165 + d * 0.016 + n * 0.017;
     s.floor.emissiveIntensity = d * 0.26 + n * 0.81;
     s.lamp.emissiveIntensity = d * 1.6 + n * 2.15;
     s.pane.opacity = 0.32 * day + 0.38 * d + 0.26 * n;

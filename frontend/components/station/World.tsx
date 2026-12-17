@@ -456,7 +456,8 @@ export default function World({
     let crossing: ReturnType<typeof passage> | null = null;
     let exhibit: ReturnType<ReturnType<typeof plaza>["enter"]> | null = null;
     let shown: Pavilion | undefined;
-    let rackCue = false;
+    let rackCue = false,
+      latchStep = 0;
     let caseFrame = 0;
     let pane: InstrumentFrame | undefined;
     let paperPane: InstrumentFrame | undefined;
@@ -554,6 +555,7 @@ export default function World({
       shown = id;
       fromPlaza = true;
       rackCue = false;
+      latchStep = 0;
       if (reduce) {
         renderer.render(scene, exhibit.render(1, 0, true));
         onVisit(id);
@@ -658,6 +660,11 @@ export default function World({
       if (!exhibit || !shown) return;
       if (crossing) {
         const t = crossing.step(now);
+        // Collar release, crosshead engagement, then final detent.
+        // Never replay missed clicks after a skipped or throttled frame.
+        const step = t < 0.249 ? 0 : t < 0.57 ? 1 : t < 0.914 ? 2 : 3;
+        if (t < 1 && step > latchStep) sound.play("pawl");
+        latchStep = step;
         if (!rackCue && t > 0.35 && t < 1) {
           sound.play("rack");
           rackCue = true;
