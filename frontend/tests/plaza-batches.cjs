@@ -12,6 +12,77 @@ const {
   bake,
   disposeScene,
 } = require("./.compiled/parts.js");
+test("one local light slot covers every room without overlapping the core or changing the outdoor programs", () => {
+  const { pavilionLight } = require("./.compiled/pavilion-light");
+  const { zones } = require("./.compiled/zones");
+  const { entranceYaw } = require("./.compiled/atlas");
+  const scene = new T.Scene(),
+    core = new T.PointLight(0xff8b14, 18, 7.8);
+  core.position.set(0, 3.2, 0);
+  scene.add(core);
+  const copper = metal(0xb07f47);
+  const oldKey = copper.customProgramCacheKey();
+  const compose = (shader) => {
+    shader.uniforms.worktop = { value: 1 };
+  };
+  copper.onBeforeCompile = compose;
+  box(group(scene), copper, 0, 0, 0, 1, 1, 1);
+  const lamp = pavilionLight();
+  lamp.bind(scene);
+  const key = copper.customProgramCacheKey();
+  assert.notEqual(key, oldKey);
+  function program(material) {
+    const shader = { ...T.ShaderLib.standard, uniforms: {} };
+    material.onBeforeCompile(shader, {});
+    return shader;
+  }
+  const shader = program(copper);
+  assert.equal(shader.uniforms.worktop.value, 1);
+  assert.ok(shader.fragmentShader.includes("pointLight.color = roomTint"));
+  assert.equal(
+    shader.fragmentShader.split("if (directLight.visible) RE_Direct").length,
+    2,
+  );
+  const slot = shader.uniforms.roomLamp;
+  const lens = new T.PerspectiveCamera();
+  for (const site of zones.filter((z) => z.id !== "core")) {
+    const room = group(scene, site.x, 0.42, site.z);
+    room.rotation.y = entranceYaw(site);
+    const print = metal(0x9673ae);
+    box(room, print, 0, 1, 0, 1, 1, 1);
+    lamp.enter(room);
+    lamp.bind(scene);
+    assert.equal(program(print).uniforms.roomLamp, slot);
+    const origin = room.localToWorld(new T.Vector3(0, 2.44, 0.1));
+    assert.ok(core.position.distanceTo(origin) > core.distance + slot.value.w);
+    for (const yaw of [0, 1, 2, 3]) {
+      lens.position.set(
+        site.x + 9 * Math.cos(yaw),
+        1 + yaw,
+        site.z + 9 * Math.sin(yaw),
+      );
+      lens.lookAt(origin);
+      lens.updateMatrixWorld();
+      lamp.view(lens);
+      const world = new T.Vector3()
+        .copy(slot.value)
+        .applyMatrix4(lens.matrixWorld);
+      assert.ok(origin.distanceTo(world) < 1e-5);
+      assert.equal(slot.value.w, 5.5);
+    }
+    assert.equal(copper.customProgramCacheKey(), key);
+    assert.equal(program(copper).fragmentShader, shader.fragmentShader);
+    assert.equal(scene.getObjectsByProperty("isPointLight", true).length, 1);
+    assert.equal(shader.uniforms.roomTint.value.r, 3.6);
+    lamp.fade(0.25);
+    assert.equal(shader.uniforms.roomTint.value.r, 0.9);
+    lamp.leave();
+    lamp.view(lens);
+    assert.equal(slot.value.w, 0);
+  }
+  disposeScene(scene);
+});
+
 test("133 metre island batches keep millimetre precision and share the packed plaza layout", () => {
   const { packPosition } = require("./.compiled/plaza-batches.js");
   const g = new T.CylinderGeometry(66.5, 66.5, 18, 96);

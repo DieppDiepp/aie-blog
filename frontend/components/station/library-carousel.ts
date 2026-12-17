@@ -260,6 +260,7 @@ export function libraryCarousel(
   seat: T.PerspectiveCamera,
   getEntries: () => Entry[],
   wake: () => void,
+  onPage?: (root: T.Group) => void,
 ) {
   const drum = drumIndex(room);
   const pages = group(scene);
@@ -422,7 +423,10 @@ export function libraryCarousel(
       return !ready() || !entries.length;
     },
     read() {
-      page ??= archivePage(pages, face(), wake, "library");
+      if (!page) {
+        page = archivePage(pages, face(), wake, "library");
+        onPage?.(pages);
+      }
       return page.open(face());
     },
     putBack() {

@@ -1,6 +1,6 @@
 import * as T from "three";
 import { scatter, surface } from "./plaza-deck";
-import { group, part } from "./parts";
+import { part } from "./parts";
 
 // Layer branching fronds, then sunlit terminal clusters on the flame
 // trees. The ground is visible through gaps between adjacent shoots.
@@ -194,6 +194,24 @@ export function foliageCanopy() {
     };
     return mat;
   });
+  // Each crown has the same two folded sprays and one plane on top. Use
+  // the three tiny templates only to define vertex order and texture UVs.
+  // The temporary crowns share one immutable UV and triangle stream.
+  const templates = [2, 2, 1].map((n) => new T.PlaneGeometry(1, 1, n));
+  const coords = new T.Uint8BufferAttribute(new Uint8Array(16 * 2), 2, true);
+  const faces: number[] = [];
+  let first = 0;
+  for (const g of templates) {
+    const uv = g.attributes.uv;
+    for (let j = 0; j < uv.count; j++)
+      coords.setXY(first + j, uv.getX(j), uv.getY(j));
+    for (const index of g.index!.array) faces.push(first + index);
+    first += uv.count;
+  }
+  const index = new T.Uint16BufferAttribute(faces, 1);
+  const orient = new T.Euler(0, 0, 0, "YXZ"),
+    turn = new T.Quaternion(),
+    point = new T.Vector3();
   function crown(
     p: T.Group,
     x: number,
@@ -202,48 +220,54 @@ export function foliageCanopy() {
     r: number,
     i: number,
   ) {
-    const b = group(p, x, y, z);
-    b.rotation.y = rand() * Math.PI;
+    const yaw = rand() * Math.PI;
     const brightness = 0.64 + 0.36 * rand();
-    for (let k = 0; k < 3; k++) {
+    const geo = new T.BufferGeometry();
+    const color = new T.BufferAttribute(new Uint8Array(3 * first), 3, true);
+    const position = new T.BufferAttribute(new Float32Array(3 * first), 3);
+    let offset = 0;
+    for (let k = 0; k < templates.length; k++) {
       const top = k === 2;
-      const geo = new T.PlaneGeometry(2.28 * r, 1.56 * r, top ? 1 : 2, 1);
-      const { position, uv } = geo.attributes;
-      const color = new T.BufferAttribute(
-        new Uint8Array(3 * position.count),
-        3,
-        true,
-      );
-      const coords = new T.BufferAttribute(
-        new Uint8Array(2 * position.count),
-        2,
-        true,
-      );
+      const uv = templates[k].attributes.uv;
       const fold = (0.23 + rand() * 0.21) * r;
-      for (let j = 0; j < position.count; j++) {
+      for (let j = 0; j < uv.count; j++) {
         const u = uv.getX(j),
           v = uv.getY(j);
         const light = Math.min(
           1,
           brightness * (0.45 + 0.54 * v + 0.22 * rand() + (top ? 0.1 : 0)),
         );
-        color.setXYZ(j, light, light * 0.94 + 0.036, 0.89 * light + 0.07);
-        coords.setXY(j, u, v);
-        position.setZ(
-          j,
+        color.setXYZ(
+          offset + j,
+          light,
+          light * 0.94 + 0.036,
+          0.89 * light + 0.07,
+        );
+        position.setXYZ(
+          offset + j,
+          (u - 0.5) * 2.28 * r,
+          (v - 0.5) * 1.56 * r,
           fold * (1 - Math.abs(u - 0.5) * 2) + r * (rand() - 0.5) * 0.19,
         );
       }
-      geo.setAttribute("color", color);
-      geo.setAttribute("uv", coords);
-      const leaf = part(b, geo, foliage[i], 0, top ? r * 0.18 : 0, 0);
-      leaf.rotation.set(
+      orient.set(
         top ? 0.81 + rand() * 0.41 : (rand() - 0.5) * 0.51,
         k * 1.41 + rand() * 0.27,
         rand() * 0.61 - 0.305,
         "YXZ",
       );
+      turn.setFromEuler(orient);
+      for (let j = offset; j < offset + uv.count; j++) {
+        point.fromBufferAttribute(position, j).applyQuaternion(turn);
+        position.setXYZ(j, point.x, point.y + (top ? r * 0.18 : 0), point.z);
+      }
+      offset += uv.count;
     }
+    geo.setAttribute("color", color);
+    geo.setAttribute("uv", coords);
+    geo.setAttribute("position", position);
+    geo.setIndex(index);
+    part(p, geo, foliage[i], x, y, z).rotation.y = yaw;
   }
   function breeze(dt: number, reduce: boolean) {
     if (!reduce) time.value += dt;

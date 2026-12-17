@@ -1,5 +1,5 @@
 import * as T from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeAttributes } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 export type Paint = T.Material;
 export const metal = (color: number, metalness = 0.45, roughness = 0.42) =>
@@ -70,56 +70,91 @@ export function radial(
     build(g, i);
   }
 }
-// Join attributes once, keeping the source vertex sharing of tubes, curved
-// surfaces and boxes. Non-indexed triangles (e.g. extrusions) use a straight
-// run in the same index. The temporary geometries belong to this batch.
-function joinRigid(items: T.BufferGeometry[]) {
-  if (items.length === 1) return items[0];
-  let vertices = 0,
-    count = 0,
-    indexed = false;
-  for (const geo of items) {
-    vertices += geo.attributes.position.count;
-    count += geo.index?.count ?? geo.attributes.position.count;
-    if (geo.index) indexed = true;
+type Layout = "full" | "compact" | "painted";
+
+// Merge once per finish. The plaza contains thousands of small tools.
+// Transform each slice of the final buffers in place so sharing a tool does
+// not require a temporary BufferGeometry or a second attribute allocation.
+function joinRigid(
+  items: T.Mesh[],
+  inverse: T.Matrix4,
+  layout: Layout,
+  paint: Paint,
+) {
+  const sources: T.BufferGeometry[] = items.map((o) => o.geometry);
+  const basic = paint instanceof T.MeshBasicMaterial;
+  const compact =
+    layout === "compact" && (basic || paint instanceof T.MeshStandardMaterial);
+  const skipUV =
+    layout === "painted" ||
+    (compact && !Object.values(paint).some((v) => v instanceof T.Texture));
+  const skipNormal = compact && basic && !paint.envMap;
+  const out = new T.BufferGeometry();
+  for (const name of Object.keys(sources[0].attributes)) {
+    if ((name === "uv" && skipUV) || (name === "normal" && skipNormal))
+      continue;
+    const attr = mergeAttributes(
+      sources.map((g) => g.attributes[name] as T.BufferAttribute),
+    );
+    out.setAttribute(name, attr);
   }
-  if (!indexed) return mergeGeometries(items);
-  // 0xffff is reserved for primitive restart in WebGL2.
+  const { position, normal, tangent } = out.attributes;
+  // Preserve non-indexed triangle lists unless one of the parts needs a
+  // reflected winding or shares vertices. 0xffff is primitive restart.
+  const handedness = inverse.determinant();
+  const indexed =
+    sources.some((g) => g.index) ||
+    items.some((o) => o.matrixWorld.determinant() * handedness < 0);
+  const count = indexed
+    ? sources.reduce(
+        (sum, g) => sum + (g.index?.count ?? g.attributes.position.count),
+        0,
+      )
+    : 0;
   const indices =
-    vertices <= 65535 ? new Uint16Array(count) : new Uint32Array(count);
+    position.count <= 65535 ? new Uint16Array(count) : new Uint32Array(count);
+  const matrix = new T.Matrix4(),
+    transform = new T.Matrix3(),
+    v = new T.Vector3();
   let offset = 0,
     cursor = 0;
-  for (const geo of items) {
-    const index = geo.index;
-    const length = geo.attributes.position.count;
-    if (index) {
-      for (let i = 0; i < index.count; i++)
-        indices[cursor++] = index.getX(i) + offset;
-      geo.setIndex(null);
-    } else {
-      for (let i = 0; i < length; i++) indices[cursor++] = i + offset;
+  for (let i = 0; i < items.length; i++) {
+    const g = sources[i];
+    const end = offset + g.attributes.position.count;
+    matrix.multiplyMatrices(inverse, items[i].matrixWorld);
+    if (normal) transform.getNormalMatrix(matrix);
+    for (let j = offset; j < end; j++) {
+      v.fromBufferAttribute(position, j).applyMatrix4(matrix);
+      position.setXYZ(j, v.x, v.y, v.z);
+      if (normal) {
+        v.fromBufferAttribute(normal, j).applyNormalMatrix(transform);
+        normal.setXYZ(j, v.x, v.y, v.z);
+      }
+      if (tangent) {
+        v.fromBufferAttribute(tangent, j).transformDirection(matrix);
+        tangent.setXYZ(j, v.x, v.y, v.z);
+      }
     }
-    offset += length;
+    if (indexed) {
+      const start = cursor;
+      const src = g.index?.array;
+      if (src)
+        for (let k = 0; k < src.length; k++)
+          indices[cursor++] = offset + src[k];
+      else for (let k = offset; k < end; k++) indices[cursor++] = k;
+      if (matrix.determinant() < 0) {
+        for (let k = start; k < cursor; k += 3) {
+          const first = indices[k];
+          indices[k] = indices[k + 1];
+          indices[k + 1] = first;
+        }
+      }
+    }
+    offset = end;
   }
-  const joined = mergeGeometries(items);
-  joined.setIndex(new T.BufferAttribute(indices, 1));
-  return joined;
-}
-
-// Only use this on finished rigid batches whose material maps are fixed.
-// Texture coordinates may carry values outside [0,1], so preserve them
-// verbatim when sampled. Custom shaders retain their vertex layout unless
-// the caller explicitly opts into the painted (colour + normal) layout.
-function compact(geo: T.BufferGeometry, material: Paint) {
-  const basic = material instanceof T.MeshBasicMaterial;
-  if (!basic && !(material instanceof T.MeshStandardMaterial)) return;
-  if (!Object.values(material).some((v) => v instanceof T.Texture))
-    geo.deleteAttribute("uv");
-  if (basic && !material.envMap) {
-    geo.deleteAttribute("normal");
-    return;
-  }
-  packNormals(geo);
+  if (indexed) out.setIndex(new T.BufferAttribute(indices, 1));
+  if (layout === "painted" || compact) packNormals(out);
+  return { out, sources };
 }
 function packNormals(geo: T.BufferGeometry) {
   const normal = geo.getAttribute("normal");
@@ -133,47 +168,24 @@ function packNormals(geo: T.BufferGeometry) {
 // Bake all rigid parts sharing a material in local space into one draw call.
 export function bake(
   parent: T.Group,
-  layout: "full" | "compact" | "painted" = "full",
+  layout: Layout = "full",
   merged?: (mesh: T.BufferGeometry, parts: T.BufferGeometry[]) => void,
 ) {
   parent.updateWorldMatrix(true, true);
   const inverse = parent.matrixWorld.clone().invert();
-  const local = new T.Matrix4();
-  const batches = new Map<Paint, T.BufferGeometry[]>();
+  const batches = new Map<Paint, T.Mesh[]>();
   parent.traverse((o) => {
     if (!(o instanceof T.Mesh)) return;
-    const geo = o.geometry as T.BufferGeometry;
-    const out = new T.BufferGeometry().copy(geo);
-    out.applyMatrix4(local.multiplyMatrices(inverse, o.matrixWorld));
-    // The renderer flips front faces for a mirrored object. Once the
-    // transform is baked the object no longer carries that reflection.
-    if (local.determinant() < 0) {
-      if (!out.index)
-        out.setIndex(
-          Array.from({ length: out.attributes.position.count }, (_, i) => i),
-        );
-      const index = out.index!;
-      for (let i = 0; i < index.count; i += 3) {
-        const first = index.getX(i);
-        index.setX(i, index.getX(i + 1));
-        index.setX(i + 1, first);
-      }
-    }
-    if (!batches.has(o.material)) batches.set(o.material, []);
-    batches.get(o.material)!.push(out);
-    geo.dispose();
+    const bucket = batches.get(o.material);
+    if (bucket) bucket.push(o);
+    else batches.set(o.material, [o]);
   });
   parent.clear();
   for (const [mat, items] of batches) {
-    const mesh = joinRigid(items);
-    merged?.(mesh, items);
-    if (layout === "compact") compact(mesh, mat);
-    if (layout === "painted") {
-      mesh.deleteAttribute("uv");
-      packNormals(mesh);
-    }
-    part(parent, mesh, mat, 0, 0, 0);
-    if (items.length > 1) items.forEach((g) => g.dispose());
+    const { out, sources } = joinRigid(items, inverse, layout, mat);
+    merged?.(out, sources);
+    part(parent, out, mat, 0, 0, 0);
+    for (const g of sources) g.dispose();
   }
 }
 // Three's raycaster tests children of hidden groups, including closed

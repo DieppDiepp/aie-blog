@@ -64,6 +64,41 @@ test("large batches do not wrap indices or mutate source vertices", () => {
   );
 });
 
+test("shared non-indexed stencils keep mirrored winding and packed attributes without modifying the template", () => {
+  const tool = new T.PlaneGeometry(2, 2).toNonIndexed();
+  const color = new T.Uint8BufferAttribute(
+    new Uint8Array(18).fill(174),
+    3,
+    true,
+  );
+  tool.setAttribute("color", color);
+  const tangent = new T.Float32BufferAttribute(
+    Array(6).fill([1, 0, 0, -1]).flat(),
+    4,
+  );
+  tool.setAttribute("tangent", tangent);
+  const original = tool.attributes.position.array.slice();
+  const scene = new T.Scene(),
+    root = group(scene, 4, 0, 0);
+  const print = lit(0xffffee);
+  root.scale.x = -2;
+  const p = part(root, tool, print, -2, 0, 0);
+  p.scale.x = -1;
+  part(root, tool, print, 2, 0, 0);
+  bake(root);
+  const g = root.children[0].geometry;
+  assert.deepEqual([...g.index.array], [1, 0, 2, 4, 3, 5, 6, 7, 8, 9, 10, 11]);
+  assert.equal(g.attributes.tangent.getX(0), -1);
+  assert.equal(g.attributes.tangent.getX(7), 1);
+  assert.equal(g.attributes.tangent.getW(0), -1);
+  assert.equal(g.attributes.color.normalized, true);
+  assert.ok(g.attributes.color.array.every((n) => n === 174));
+  assert.equal(tool.index, null);
+  assert.deepEqual(tool.attributes.position.array, original);
+  assert.equal(tangent.getX(0), 1);
+  require("./.compiled/parts.js").disposeScene(scene);
+});
+
 test("camera zoom is bounded and independent of display rate and wheel units", () => {
   assert.equal(wheelFactor(32, 0), wheelFactor(1, 1));
   assert.ok(wheelFactor(-1, 2) > 1);

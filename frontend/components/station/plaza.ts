@@ -2,6 +2,7 @@ import type { WalkOptions } from "./walk-options";
 import { terraces } from "./plaza-vines";
 import { plazaBatches } from "./plaza-batches";
 import { limestone, patina } from "./limestone";
+import { pavilionLight } from "./pavilion-light";
 import { plazaSun } from "./sun-pass";
 import { shadeStructure } from "./plaza-shade";
 import { relic } from "./relic";
@@ -297,7 +298,11 @@ export function plaza(
   );
   if (tiles) tiles.renderOrder = 90;
   const cull = plazaBatches(land, shells.sorted);
-  scene.onBeforeRender = (_renderer, _scene, view) => cull(view);
+  const lamp = pavilionLight();
+  scene.onBeforeRender = (_renderer, _scene, view) => {
+    cull(view);
+    lamp.view(view);
+  };
 
   const sunlight = plazaSun(renderer, land, floor, sun.position, coarse);
   sunlight.receive(inlay, "ground");
@@ -339,6 +344,7 @@ export function plaza(
       water: pool.illuminate,
     }),
   );
+  lamp.bind(scene);
   const target = new T.Vector3();
   const offset = new T.Vector3();
   const marker = part(
@@ -406,14 +412,12 @@ export function plaza(
     );
     const library =
       id === "plaza"
-        ? libraryCarousel(scene, interior, path.view, entries, wake)
+        ? libraryCarousel(scene, interior, path.view, entries, wake, lamp.bind)
         : undefined;
     if (id === "desk") studio = installJournal(interior, first);
     if (dome) observatory = skyRoom.enter();
     if (id === "lab") laboratory = { table: installLab(interior), detail };
-    const lamp = new T.PointLight(0xffdea6, 3.6, 5.5, 1.65);
-    lamp.position.set(0, 2.44, 0.1);
-    interior.add(lamp);
+    lamp.enter(interior);
     directions.visible = false;
     return {
       path,
@@ -428,7 +432,7 @@ export function plaza(
         gates.update(id, dt, reduce);
         if (dome) {
           shutters(path.aperture);
-          lamp.intensity = 3.6 * T.MathUtils.smoothstep(path.aperture, 0.16, 1);
+          lamp.fade(T.MathUtils.smoothstep(path.aperture, 0.16, 1));
         }
         subject.visible = path.visible;
         subject.position.y = path.floor;
@@ -439,13 +443,12 @@ export function plaza(
       },
       dispose() {
         library?.dispose();
+        lamp.leave();
         path.dispose();
         close();
         if (dome) {
           shutters(0);
           skyRoom.leave();
-          lamp.removeFromParent();
-          lamp.dispose();
         } else {
           interior.removeFromParent();
           disposeScene(interior);
@@ -717,7 +720,10 @@ export function plaza(
       view.updateMatrixWorld();
       return view;
     }
-    if (!mounted) scene.add(device.root);
+    if (!mounted) {
+      if (seat) lamp.bind(device.root);
+      scene.add(device.root);
+    }
     const layer =
       id === "lab" || id === "sky" || id === "desk"
         ? instrumentLayer(scene, device.model)
