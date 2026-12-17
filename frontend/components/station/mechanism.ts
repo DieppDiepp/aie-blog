@@ -1,4 +1,5 @@
-import { enamelMap, doorPlate } from "./finish";
+import { bookLocks } from "./book-locks";
+import { carriageFinish, enamelMap } from "./finish";
 import { rigidCopies } from "./rig";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -16,8 +17,7 @@ import {
 import { armLength } from "./arm";
 import { engraving } from "./engraving";
 
-// Subassemblies are baked independently. Only the two covers, tray, links
-// and bearings need separate transforms during extraction.
+// Rigid parts share draws within each moving assembly.
 export function mechanism(scene: T.Scene) {
   const ceramic = metal(0xe0cdb4, 0.46, 0.38),
     gunmetal = metal(0x2b2522, 0.78, 0.28),
@@ -29,6 +29,15 @@ export function mechanism(scene: T.Scene) {
     lamp = lit(0xffd990),
     edge = lit(0xffad2c);
   ceramic.map = enamelMap();
+  const footprint = carriageFinish([
+    ceramic,
+    gunmetal,
+    brass,
+    copper,
+    plate,
+    enamel,
+    black,
+  ]);
   function shell(
     g: T.Group,
     m: T.Material,
@@ -92,7 +101,7 @@ export function mechanism(scene: T.Scene) {
       0.006,
     ).rotation.z = -0.47;
   for (const s of [-1, 1]) {
-    bolt(base, s * 0.49, -0.844, 0.635);
+    bolt(base, s * 0.45, -0.844, 0.635);
     shell(base, plate, s * 0.656, -0.825, 0, 0.165, 0.31, 1.22);
     shell(base, black, s * 0.656, -0.824, 0.611, 0.112, 0.212, 0.036, 0.018);
     shell(base, enamel, s * 0.656, -0.833, 0.639, 0.084, 0.15, 0.025, 0.012);
@@ -131,11 +140,67 @@ export function mechanism(scene: T.Scene) {
     for (const y of [-0.77, -0.935]) {
       box(base, brass, 0.23 * s, y, 0.635, 0.325, 0.006, 0.004);
     }
-    bolt(base, s * 0.49, -0.91, 0.635, 0.014);
+    bolt(base, s * 0.45, -0.91, 0.635, 0.014);
     box(base, lamp, s * 0.344, -0.675, 0.463, 0.248, 0.02, 0.02);
   }
   box(base, brass, 0, -0.691, 0.407, 0.915, 0.018, 0.09);
   box(base, lamp, 0, -0.677, 0.417, 0.709, 0.014, 0.033);
+  for (const side of [-1, 1]) {
+    // Guide pins in split collars and a replaceable wear strip at the
+    // extreme front of the tray, just below the edge of the book.
+    const x = side * 0.532;
+    drum(base, gunmetal, x, -0.855, 0.645, 0.039, 0.245, 14);
+    drum(base, plate, x, -0.852, 0.645, 0.042, 0.106, 14);
+    for (const y of [-0.771, -0.935]) {
+      drum(base, brass, x, y, 0.645, 0.046, 0.023, 14);
+      box(base, gunmetal, x + side * 0.045, y, 0.634, 0.106, 0.033, 0.074);
+    }
+    box(base, black, side * 0.274, -0.987, 0.453, 0.46, 0.041, 0.22);
+    for (let k = 0; k < 8; k++)
+      box(
+        base,
+        plate,
+        side * (0.089 + k * 0.052),
+        -1.008,
+        0.457,
+        0.021,
+        0.022,
+        0.187,
+      );
+    box(
+      base,
+      black,
+      side * 0.178,
+      -0.85,
+      0.633,
+      0.005,
+      0.144,
+      0.004,
+    ).rotation.z = -0.45;
+    box(
+      base,
+      black,
+      side * 0.031,
+      side * 0.065 - 0.85,
+      0.633,
+      0.356,
+      0.005,
+      0.005,
+    );
+    box(base, plate, side * 0.766, -0.841, 0.242, 0.018, 0.128, 0.388);
+    box(base, black, side * 0.777, -0.841, 0.242, 0.007, 0.093, 0.352);
+    for (let k = 0; k < 8; k++)
+      box(
+        base,
+        gunmetal,
+        side * 0.783,
+        -0.841,
+        0.102 + k * 0.04,
+        0.009,
+        0.083,
+        0.019,
+      ).rotation.x = 0.34;
+  }
   bake(base, "compact");
   const volume = group(carriage);
   const { texture, write } = engraving();
@@ -243,104 +308,7 @@ export function mechanism(scene: T.Scene) {
   glow(carriage, 0, -0.638, 0.66, 1.53, 0.23);
   for (const side of [-1, 1]) glow(gleam, side * 0.49, 0.01, 0.032, 0.13, 1.73);
   bake(gleam, "compact");
-  const covers = [-1, 1].map((s) => {
-    const flap = group(volume, s * 0.535, 0, 0.079);
-    part(flap, doorPlate(s, 0.493, 1.392, 0.102), gunmetal, -s * 0.258, 0, 0);
-    for (const f of [-1, 1]) {
-      part(
-        flap,
-        doorPlate(s, 0.421, 1.34, 0.047),
-        ceramic,
-        -s * 0.272,
-        0,
-        f * 0.058,
-      );
-      // Thin recessed seams on the enamel, with a small safety catch.
-      for (const y of [-0.21, 0.21]) {
-        box(flap, plate, -s * 0.39, y, f * 0.083, 0.17, 0.005, 0.003);
-        box(
-          flap,
-          plate,
-          -s * 0.27,
-          y * 0.87,
-          f * 0.083,
-          0.077,
-          0.005,
-          0.003,
-        ).rotation.z = -s * Math.sign(y) * 0.38;
-      }
-      box(flap, black, -s * 0.256, -0.492, f * 0.094, 0.147, 0.045, 0.006);
-      for (let i = 0; i < 6; i++)
-        box(
-          flap,
-          brass,
-          -s * (0.205 + i * 0.021),
-          -0.492,
-          f * 0.099,
-          0.009,
-          0.027,
-          0.003,
-        ).rotation.z = -0.2;
-      shell(
-        flap,
-        plate,
-        -s * 0.219,
-        -0.49,
-        f * 0.084,
-        0.235,
-        0.084,
-        0.016,
-        0.008,
-      );
-      for (let i = 0; i < 3; i++)
-        box(
-          flap,
-          enamel,
-          -s * (0.214 + i * 0.045),
-          0.05,
-          f * 0.086,
-          0.032,
-          0.113,
-          0.007,
-        ).rotation.z = -0.42;
-      for (const y of [-0.57, 0.57])
-        for (const x of [0.12, 0.387])
-          drum(
-            flap,
-            gunmetal,
-            -s * x,
-            y,
-            f * 0.085,
-            0.015,
-            0.012,
-            6,
-          ).rotation.x = Math.PI / 2;
-    }
-    for (const sign of [-1, 1]) {
-      for (const x of [0.08, 0.465])
-        box(flap, copper, -s * x, 0, sign * 0.083, 0.009, 1.012, 0.008);
-      for (const y of [-0.39, 0.39])
-        box(flap, brass, -s * 0.278, y, sign * 0.083, 0.29, 0.007, 0.006);
-      for (let k = 0; k < 5; k++)
-        box(
-          flap,
-          gunmetal,
-          -s * (0.19 + 0.042 * k),
-          0.49,
-          sign * 0.084,
-          0.017,
-          0.065,
-          0.007,
-        ).rotation.z = -0.46;
-    }
-    drum(flap, brass, 0, 0, 0, 0.044, 1.42, 16);
-    for (let k = -2; k <= 2; k++) {
-      drum(flap, k % 2 ? plate : copper, 0, k * 0.256, 0, 0.058, 0.203, 12);
-      drum(flap, brass, 0, k * 0.256 + 0.105, 0, 0.06, 0.018, 12);
-    }
-    bake(flap, "compact");
-    return flap;
-  });
+  const locks = bookLocks(volume);
   const arms = rigidCopies(scene, 2, (g) => {
     shell(g, black, 0, 0, 0, 0.346, 0.378, 2.45, 0.08);
     for (const side of [-1, 1]) {
@@ -367,6 +335,30 @@ export function mechanism(scene: T.Scene) {
         ].map(([z, y]) => new T.Vector3(0.076 * side, y, z)),
       );
       part(g, new T.TubeGeometry(hose, 18, 0.046, 8, false), black, 0, 0, 0);
+      const tangent = new T.Vector3(),
+        axis = new T.Vector3(0, 1, 0);
+      // Flexible conduit ribbing follows the hose rather than the link.
+      for (let k = 0; k < 22; k++) {
+        const t = 0.135 + (0.73 * k) / 21;
+        const collar = part(
+          g,
+          new T.CylinderGeometry(
+            0.051,
+            0.051,
+            k % 7 ? 0.016 : 0.038,
+            8,
+            1,
+            true,
+          ),
+          k % 7 ? gunmetal : brass,
+          0,
+          0,
+          0,
+        );
+        hose.getPointAt(t, collar.position);
+        hose.getTangentAt(t, tangent);
+        collar.quaternion.setFromUnitVectors(axis, tangent);
+      }
       for (const z of [-0.74, 0.74]) {
         for (const edge of [-1, 1]) {
           const pin = drum(
@@ -407,6 +399,16 @@ export function mechanism(scene: T.Scene) {
       drum(hub, plate, 0, 0.14, 0, 0.085, 0.04, 8);
       radial(hub, 10, (o) => drum(o, black, 0, 0.036, 0.295, 0.018, 0.02, 6));
       ring(hub, brass, 0.23, 0.094, 0.012);
+      drum(hub, gunmetal, 0, 0.162, 0, 0.05, 0.009, 8);
+      drum(hub, black, 0, 0.168, 0, 0.033, 0.006, 6);
+      drum(hub, plate, 0, 0.106, 0, 0.158, 0.014, 28);
+      radial(hub, 8, (o, i) => {
+        drum(o, gunmetal, 0, 0.102, 0.194, 0.017, 0.014, 6);
+        box(o, i % 2 ? plate : brass, 0, 0.114, 0.14, 0.012, 0.006, 0.023);
+      });
+      radial(hub, 14, (o) =>
+        box(o, plate, 0, -0.266, 0.338, 0.023, 0.084, 0.011),
+      );
     }
   });
   function syncArm() {
@@ -417,7 +419,8 @@ export function mechanism(scene: T.Scene) {
     carriage,
     write,
     volume,
-    covers,
+    locks,
+    footprint,
     links: arms.pivots,
     joints: bearings.pivots,
     face,

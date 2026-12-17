@@ -345,3 +345,96 @@ test("the suspended crown shares the hose bundles and keeps a bounded triangle c
   assert.ok(sectors > 0);
   assert.ok(triangles > 0 && triangles <= 50000, triangles + " triangles");
 });
+
+test("the two rack shoes clear the centre pin before swinging, then close on the same axis in reverse", () => {
+  const T = require("three");
+  const { bookLocks } = require("./.compiled/book-locks.js");
+  const volume = new T.Group(),
+    locks = bookLocks(volume);
+  const [left, right] = locks.wings;
+  const tip = new T.Vector3(),
+    mouth = new T.Vector3();
+  const motion = (ms) => {
+    const p = poseAt(ms);
+    locks.set(p.unlock, p.covers);
+    volume.updateMatrixWorld(true);
+    left.catchPlate.localToWorld(tip.set(0.265, -0.075, 0.108));
+    right.catchPlate.localToWorld(mouth.set(0.265, 0.046, 0.108));
+    for (const wing of locks.wings) {
+      const stroke = wing.upper.position.y;
+      assert.ok(Math.abs(stroke + wing.lower.position.y) < 1e-10);
+      assert.ok(Math.abs(stroke - 0.105 * wing.pinion.rotation.z) < 1e-10);
+      assert.ok(
+        Math.abs(wing.pinion.rotation.z - p.unlock * ((5 * 2 * Math.PI) / 16)) <
+          1e-10,
+      );
+      assert.ok(
+        Math.abs(wing.hinge.rotation.y - wing.side * 2.43 * p.covers) < 1e-10,
+      );
+      if (p.covers) assert.equal(p.unlock, 1);
+      if (p.unlock) assert.equal(p.card, p.tray);
+    }
+    if (!p.covers) {
+      assert.ok(Math.abs(tip.x) < 1e-8 && Math.abs(mouth.x) < 1e-8);
+      assert.ok(Math.abs(tip.z - mouth.z) < 1e-8);
+      assert.ok(
+        Math.abs(tip.y - mouth.y - (left.upper.position.y * 2 - 0.029)) < 1e-8,
+      );
+    } else assert.ok(tip.y - mouth.y > 0.37);
+    return [...tip.toArray(), ...mouth.toArray()];
+  };
+  const samples = Array.from({ length: 301 }, (_, i) => motion(i * 10));
+  for (let i = 300; i >= 0; i--) assert.deepEqual(motion(i * 10), samples[i]);
+  assert.ok(
+    samples[183][1] > samples[163][1] && samples[183][1] < samples[206][1],
+  );
+  assert.ok(samples[279][0] < -0.98);
+  const buffers = new Set();
+  let draws = 0,
+    triangles = 0;
+  volume.traverse((o) => {
+    if (!o.isMesh) return;
+    const a = o.geometry.attributes;
+    assert.equal(a.finish.count, a.position.count);
+    assert.equal(a.normal.count, a.position.count);
+    assert.ok(a.finish.normalized);
+    buffers.add(o.geometry);
+    triangles += (o.geometry.index?.count ?? a.position.count) / 3;
+    draws++;
+  });
+  assert.ok(draws <= 14 && draws >= 8, draws + " draw calls");
+  assert.ok(buffers.size <= 5, buffers.size + " buffers");
+  assert.ok(triangles < 24500, triangles + " triangles");
+});
+test("the sky wakes a paused extraction once and never wakes a disposed scene", () => {
+  const T = require("three");
+  const { windowSky } = require("./.compiled/clerestory.js");
+  const { disposeScene } = require("./.compiled/parts.js");
+  for (const late of [false, true]) {
+    let complete,
+      wakes = 0,
+      fallbackDisposed = 0,
+      textureDisposed = 0;
+    const sky = windowSky(() => wakes++, {
+      load(url, ok) {
+        assert.equal(url, "/station/cloud-deck.webp");
+        complete = ok;
+      },
+    });
+    const fallback = sky.map,
+      clouds = new T.Texture();
+    fallback.addEventListener("dispose", () => fallbackDisposed++);
+    clouds.addEventListener("dispose", () => textureDisposed++);
+    const scene = new T.Scene();
+    scene.add(new T.Mesh(new T.PlaneGeometry(), sky));
+    assert.equal(wakes, 0);
+    assert.ok(fallback.isDataTexture);
+    if (late) disposeScene(scene);
+    complete(clouds);
+    assert.equal(wakes, late ? 0 : 1);
+    assert.equal(fallbackDisposed, 1);
+    assert.equal(sky.map, late ? fallback : clouds);
+    if (!late) disposeScene(scene);
+    assert.equal(textureDisposed, 1);
+  }
+});

@@ -5,6 +5,18 @@ module.exports = async function checkMachine(t, browser, base) {
   t.after(() => p.close());
   p.setDefaultTimeout(12000);
   const errors = [];
+  let skyReady = false;
+  p.on("response", (res) => {
+    if (res.url().endsWith("/station/cloud-deck.webp") && res.ok())
+      skyReady = true;
+  });
+  p.on("console", (msg) => {
+    if (
+      msg.type() === "error" &&
+      /Shader Error|VALIDATE_STATUS/.test(msg.text())
+    )
+      errors.push(msg.text());
+  });
   p.on("pageerror", (error) => errors.push(error.message));
   await p.addInitScript(() => {
     window.draws = 0;
@@ -94,6 +106,7 @@ module.exports = async function checkMachine(t, browser, base) {
   await waitAction("Xem lại");
   await still();
   await take("ready");
+  assert.ok(skyReady, "the local cloud deck should load during extraction");
   // Count one fully opened frame, excluding the initial lighting passes.
   const { calls, triangles } = await p.evaluate(() => window.frame);
   assert.ok(calls > 0 && calls <= 116, "archive calls " + calls);

@@ -188,5 +188,40 @@ export function spineFaces(rack: T.Group, levels: number[]) {
   const map = new T.CanvasTexture(canvas);
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 4;
-  rack.add(new T.Mesh(geometry, new T.MeshBasicMaterial({ map })));
+  // A narrow moving reflection follows the glass facets as the archive
+  // turns. Use the cylinder for the normal, leaving the etched addresses
+  // and the colour atlas independent of the camera.
+  const panes = new T.MeshBasicMaterial({ map });
+  panes.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      "varying vec3 paneNormal; varying vec3 toEye;\n" +
+      shader.vertexShader.replace(
+        "#include <project_vertex>",
+        `
+      #include <project_vertex>
+      paneNormal=normalMatrix*vec3(position.x,0.,position.z);
+      toEye=-mvPosition.xyz;
+    `,
+      );
+    shader.fragmentShader =
+      "varying vec3 paneNormal; varying vec3 toEye;\n" +
+      shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `
+      vec3 n=normalize(paneNormal),eye=normalize(toEye);
+      vec3 r=reflect(-eye,n);
+      float glass=pow(1.-clamp(dot(n,eye),0.,1.),4.);
+      float beam=abs(r.x+.24*r.y+.47);
+      float trim=abs(r.x-.13*r.y-.16);
+      float warm=.25*exp(-19.*trim)+.39*exp(-177.*trim);
+      float cool=.29*exp(-12.*beam)+.46*exp(-115.*abs(beam-.031));
+      float v=fract(vMapUv.y*3.);
+      float inset=smoothstep(.02,.14,min(v,1.-v));
+      outgoingLight*=.44+.35*inset;
+      outgoingLight+=vec3(1.,.59,.21)*warm+vec3(.65,.82,1.)*(.28*glass+cool);
+      #include <opaque_fragment>
+    `,
+      );
+  };
+  rack.add(new T.Mesh(geometry, panes));
 }

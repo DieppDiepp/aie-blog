@@ -38,6 +38,26 @@ function arch(
       box(bay, steel, 10.46, 0, 0, 0.36, 2.75, 0.93);
       box(bay, dark, 9.35, 0, 0.54, 0.31, 1.34, 0.08);
       box(bay, i % 2 ? light : copper, 9.35, 0, 0.6, 0.15, 1.13, 0.06);
+      // Segmented ribs meet across a dark gasket. The outer conduit
+      // sits behind a row of small retaining tabs.
+      for (const y of [-1, 1]) {
+        box(bay, steel, 9.331, 1.195 * y, 0.496, 0.975, 0.046, 0.026);
+        box(bay, copper, 9.331, 1.161 * y, 0.502, 0.964, 0.016, 0.02);
+        box(bay, dark, 9.35, 0.73 * y, 0.493, 0.29, 0.106, 0.048);
+        for (let k = 0; k < 4; k++)
+          box(
+            bay,
+            steel,
+            9.245 + k * 0.066,
+            0.73 * y,
+            0.521,
+            0.028,
+            0.082,
+            0.016,
+          ).rotation.z = -0.18;
+      }
+      box(bay, steel, 8.943, 0, 0.504, 0.025, 1.941, 0.021);
+      box(bay, copper, 9.815, 0, 0.504, 0.038, 2.26, 0.049);
       for (const y of [-1, 1]) {
         box(bay, steel, 9.1, y, 0.52, 0.057, 0.057, 0.042);
         box(bay, steel, 9.65, y, 0.52, 0.057, 0.057, 0.042);
@@ -47,7 +67,7 @@ function arch(
   panel.dispose();
 }
 
-export function vault(scene: T.Scene) {
+export function vault(scene: T.Scene, wake: () => void) {
   const gallery = group(scene);
   const steel = metal(0x242932, 0.7, 0.39),
     sill = metal(0x605755, 0.57, 0.35),
@@ -56,6 +76,30 @@ export function vault(scene: T.Scene) {
     warm = lit(0xffac46),
     light = lit(0xffffe2);
   const enamel = metal(0xeadbc8, 0.22, 0.36);
+  // Contact in the recess behind each balcony, with a cool grazing
+  // light from the skylight. The steel is already baked in room space.
+  steel.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      "varying vec3 galleryPoint;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\ngalleryPoint=position;",
+      );
+    shader.fragmentShader =
+      "varying vec3 galleryPoint;\n" +
+      shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `
+      float r=length(galleryPoint.xz);
+      float recess=smoothstep(24.,27.8,r);
+      float lintel=abs(mod(galleryPoint.y-1.26,4.6)-2.3);
+      float shadow=mix(.22,.82,smoothstep(.14,1.75,lintel));
+      outgoingLight*=mix(1.,shadow,recess);
+      outgoingLight+=vec3(.046,.068,.097)*smoothstep(3.,13.,galleryPoint.y);
+      #include <opaque_fragment>
+    `,
+      );
+  };
   arch(gallery, steel, copper, dark, light, enamel);
   // Skylight above the galleries. Keep the panes bright through distant fog.
   const glass = lit(0xd9ecff);
@@ -133,7 +177,7 @@ export function vault(scene: T.Scene) {
     rail(gallery, steel, 25.31, i * 4.6 - 1.64, 0.34);
     rail(gallery, copper, 25.04, i * 4.6 - 1.57, 0.09);
   }
-  clerestory(gallery, steel, copper, light, enamel);
+  clerestory(gallery, steel, copper, light, enamel, wake);
   bake(gallery, "compact");
   // Transparency is depth tested against the mechanism. Noise-free falloff
   // avoids texture downloads and full-screen blur on mobile.

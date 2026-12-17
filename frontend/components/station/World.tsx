@@ -393,7 +393,7 @@ export default function World({
     };
     const machine = walking
       ? null
-      : archive(scene, camera, sound, (i) => rack.current[i]);
+      : archive(scene, camera, sound, (i) => rack.current[i], wake);
     let lastStep = 0;
     let held = "";
     let photo: PhotoSession | null = null;

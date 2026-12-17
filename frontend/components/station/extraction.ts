@@ -29,6 +29,7 @@ export function poseAt(ms: number) {
     tray,
     card: tray - 1.7 * (1 - feed),
     pivot: ease(ms, 1510, 2280),
+    unlock: ease(ms, 1630, 2060),
     covers: ease(ms, 2070, 2790),
     dolly,
     display,

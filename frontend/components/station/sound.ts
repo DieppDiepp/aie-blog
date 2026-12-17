@@ -14,6 +14,7 @@ export type Cue =
   | "near"
   | "pick"
   | "confirm"
+  | "detent"
   | "pawl"
   | "rack"
   | "retract"
@@ -233,6 +234,10 @@ export class StationSound {
         break;
       case "confirm":
         this.voice(440, 660, 0.17, 0.16);
+        break;
+      case "detent":
+        this.voice(1670 + form * 57, 380, 0.044, 0.105, "air");
+        this.voice(360 + form * 19, 144, 0.036, 0.061, "triangle");
         break;
       case "pawl":
         this.voice(195, 58, 0.13, 0.25, "triangle");

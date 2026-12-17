@@ -113,7 +113,7 @@ function shields(head: T.Group, m: Metals, weld: Weld, side: number) {
   box(inner, m.copper, 0.067, 0, 0.062, 0.046, 1.147, 0.03);
   box(inner, m.fire, 0.064, 0, 0.082, 0.018, 1.038, 0.018);
   box(inner, m.lamp, 0.064, 0, 0.093, 0.008, 0.745, 0.004);
-  weld(inner, true);
+  weld(inner, "loader");
   const shift = transmission(inner, m, weld);
   return (t: number, focus: number, feed: number) => {
     const separation = T.MathUtils.smoothstep(t, 0.254, 0.592);

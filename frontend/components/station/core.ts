@@ -1,3 +1,4 @@
+import { lockStrokeTeeth } from "./book-locks";
 import { telescopes } from "./telescopes";
 import { suspension } from "./suspension";
 import { reserved, bays, perQuadrant, quadrants } from "./extraction";
@@ -30,6 +31,7 @@ export function archive(
   camera: T.PerspectiveCamera,
   sound: StationSound,
   entryAt: (index: number) => Entry,
+  wake: () => void,
 ) {
   const steel = metal(0x393636, 0.82),
     ivory = metal(0xffefd6),
@@ -41,7 +43,7 @@ export function archive(
     strip = lit(0xffe3a7);
   scene.background = new T.Color(0x1c222c);
   scene.fog = new T.FogExp2(0x48596e, 0.0178);
-  const clipShaft = vault(scene);
+  const clipShaft = vault(scene, wake);
   const clipGallery = galleryDetail(scene);
   const frustum = new T.Frustum();
   const projection = new T.Matrix4();
@@ -141,7 +143,8 @@ export function archive(
     syncArm,
     carriage,
     volume,
-    covers,
+    locks,
+    footprint,
     links,
     joints,
     write,
@@ -200,6 +203,7 @@ export function archive(
   const cycle = new Extraction();
   let engraved = -1;
   let audible: Step | null = null;
+  let lastTooth = 0;
   function select(index: number, instant: boolean) {
     sound.silence();
     cycle.select(index, instant);
@@ -234,6 +238,18 @@ export function archive(
         sound.play(stage === "return" ? "retract" : stage);
       audible = stage;
     }
+    if (!shot) {
+      // Never cue on scrub, photo or reduced-motion jumps. If the
+      // renderer skips teeth, do not play the missing sounds in a burst.
+      const tooth = Math.round(pose.unlock * lockStrokeTeeth);
+      if (
+        cycle.playing &&
+        tooth !== lastTooth &&
+        (stage === "slide" || stage === "return")
+      )
+        sound.play("detent", tooth);
+      lastTooth = tooth;
+    }
     power(ms);
     aperture.uniforms.power.value = 0.44 + 0.47 * pose.shutter;
     rack.rotation.y = pose.rack;
@@ -265,9 +281,8 @@ export function archive(
     clipGallery(frustum);
     readyIndex = !shot && stage === "ready" ? cycle.index : -1;
     volume.rotation.y = T.MathUtils.lerp(-Math.PI / 2, -yaw * 0.58, pose.pivot);
-    covers.forEach((c, i) => {
-      c.rotation.y = (i ? 1 : -1) * 2.43 * pose.covers;
-    });
+    footprint(volume.rotation.y, volume.position.z);
+    locks.set(pose.unlock, pose.covers);
     if (lastTray !== pose.tray) {
       lastTray = pose.tray;
       extend(pose.tray);

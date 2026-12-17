@@ -16,6 +16,7 @@ const finishes = {
 };
 type Finish = keyof typeof finishes;
 export function alloy() {
+  const clearance = new T.Vector3(0, 0, 1);
   const hingeShadow = new T.Vector4(),
     fingers = new T.Vector2();
   const stock = new T.MeshStandardMaterial({
@@ -26,6 +27,7 @@ export function alloy() {
   // Use the plaza probe and lights. Two narrow reflection strips model
   // the local inspection lamps, which are absent from the outdoor probe.
   stock.onBeforeCompile = (shader) => {
+    shader.uniforms.clearance = { value: clearance };
     shader.uniforms.hingeShadow = { value: hingeShadow };
     shader.uniforms.fingers = { value: fingers };
     shader.vertexShader =
@@ -36,6 +38,7 @@ export function alloy() {
       );
     shader.fragmentShader =
       `varying vec3 surface; varying vec3 mill;
+      uniform vec3 clearance;
       uniform vec4 hingeShadow;
       uniform vec2 fingers;
       float linkDistance(vec2 point, vec2 start, vec2 end) {
@@ -50,6 +53,8 @@ export function alloy() {
       vec3 cell = fract(floor(mill * vec3(185., 950., 430.)) * .1031);
       cell += dot(cell,cell.yzx + 33.33);
       float grain = fract((cell.x+cell.y)*cell.z) - .5;
+      // Suppress subpixel grain as the camera pulls away.
+      grain /= 1. + 280. * length(fwidth(mill));
       diffuseColor.rgb *= 1. + grain * .105;
       roughnessFactor = max(.16,surface.y + grain * .095);`,
         )
@@ -76,6 +81,17 @@ export function alloy() {
         outgoingLight *= mix(.24,.88,ao);
         outgoingLight += vec3(.18,.065,.009)*exp(-16.*abs(mill.x-.064));
       }
+      // Project the pinion into the stationary frame before evaluating
+      // the distance to the two translating lips.
+      if(surface.z > .2 && surface.z < .8){
+        float y = surface.z > .5 ? dot(mill.xy,clearance.yz) : mill.y;
+        float gap = clearance.x + .02 - abs(y);
+        float side = abs(mill.x);
+        float shade = smoothstep(-.01,.09,gap);
+        float exposure = smoothstep(.184,.235,side);
+        float caseLight = mix(.32,.82,shade);
+        outgoingLight *= mix(caseLight, .69, exposure);
+      }
       if (surface.y == 0.) outgoingLight = diffuseColor.rgb * 1.65;
       #include <opaque_fragment>`,
         );
@@ -87,7 +103,8 @@ export function alloy() {
     const paint = (m[key] = new T.MeshBasicMaterial());
     swatches.set(paint, finishes[key]);
   }
-  function weld(body: T.Group, shadow = false) {
+  const masks = { plain: 0, housing: 1 / 3, pinion: 2 / 3, loader: 1 };
+  function weld(body: T.Group, shadow: keyof typeof masks = "plain") {
     body.traverse((o) => {
       if (!(o instanceof T.Mesh)) return;
       const [hex, metal, rough] = swatches.get(o.material)!;
@@ -97,7 +114,7 @@ export function alloy() {
       const finish = new T.BufferAttribute(new Uint8Array(n * 3), 3, true);
       for (let i = 0; i < n; i++) {
         color.setXYZ(i, rgb.r, rgb.g, rgb.b);
-        finish.setXYZ(i, metal, rough, Number(shadow));
+        finish.setXYZ(i, metal, rough, masks[shadow]);
       }
       o.geometry.setAttribute("color", color);
       o.geometry.setAttribute("finish", finish);
@@ -105,7 +122,7 @@ export function alloy() {
     });
     bake(body, "painted");
   }
-  return { m, weld, hingeShadow, fingers };
+  return { m, weld, hingeShadow, fingers, clearance };
 }
 export type Metals = ReturnType<typeof alloy>["m"];
 
