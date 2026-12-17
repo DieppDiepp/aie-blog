@@ -62,7 +62,7 @@ export default function SunDial({
         e.isComposing ||
         !document.hasFocus() ||
         document.querySelector(
-          ".st-overlay,.st-photo,.st-atlas,.st-atlas-pending",
+          ".st-overlay,.st-tour,.st-photo,.st-atlas,.st-atlas-pending",
         ) ||
         (e.target instanceof Element &&
           e.target.closest("input,textarea,select,[contenteditable]"))

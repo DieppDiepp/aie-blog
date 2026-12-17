@@ -1,3 +1,9 @@
+import { elder } from "./elder";
+import { elderRadius } from "./deck-bounds";
+import { promenadeEdge, observatoryTrim } from "./balcony";
+import { crownAssembly } from "./crown";
+import { canopies } from "./canopies";
+import { satellites } from "./satellites";
 import { promenade } from "./promenade";
 import type { Host } from "./crew";
 import { Viewfinder } from "./viewfinder";
@@ -9,6 +15,7 @@ import { landing, entranceYaw, type Destination } from "./atlas";
 import { thresholds } from "./threshold";
 import { portals } from "./portals";
 import { skyway } from "./skyway";
+import { railRadius, railHeight, type Tour } from "./tour";
 import { reflectingPool } from "./well";
 import { fallenPetals } from "./petals";
 import { Lens } from "./lens";
@@ -62,30 +69,6 @@ export function plaza(
   const sky = addSky(scene);
   const ambient = new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.94);
   scene.add(ambient);
-  // Satellite gardens float beyond the balustrade, under the horizon.
-  radial(land, 9, (g, i) => {
-    const island = group(g, 0, 1 + Math.sin(i * 53) * 2.7, 49 + (i % 3) * 9);
-    drum(island, grey, 0, -0.26, 0, 4.8, 0.76, 20);
-    drum(island, ivory, 0, 0.17, 0, 5.22, 0.39, 20);
-    drum(island, amber, 0, -0.43, 0, 4.91, 0.08, 20);
-    part(
-      island,
-      new T.CylinderGeometry(4.74, 1.17, 3.72, 16),
-      ink,
-      0,
-      -2.41,
-      0,
-    );
-    drum(island, glass, 0, 1.42, 0, 3.46, 2.25, 16);
-    drum(island, ivory, 0, 2.63, 0, 3.71, 0.32, 16);
-    for (let j = 0; j < 3; j++) {
-      const tower = group(island, (j - 1) * 1.69, 2.8, 0);
-      const height = 2 + ((i + j) % 3) * 1.89;
-      box(tower, ivory, 0, height / 2, 0, 1.34, height, 2.1);
-      box(tower, grey, 0, height / 2, -1.058, 0.62, height - 0.34, 0.07);
-      box(tower, orange, 0, height - 0.73, -1.1, 0.26, 0.69, 0.04);
-    }
-  });
   const floor = deck(land);
   const inlay = thresholds(scene);
   const { tree, crown, foliage, lampGlass } = garden(
@@ -98,16 +81,20 @@ export function plaza(
   const brass = metal(0xe8a55c, 0.68, 0.28);
   const white = lit(0xfff4bf);
   const cyan = lit(0x73f5ff);
-  const transit = skyway(scene, land, {
+  const palette = {
     ivory,
     ink,
-    orange,
-    glass,
-    copper,
     grey,
-    amber,
+    copper,
+    brass,
+    glass,
     white,
-  });
+    amber,
+    cyan,
+    orange,
+  };
+  promenadeEdge(land, palette);
+  const transit = skyway(scene, land, palette);
   const pool = reflectingPool(scene, land);
   const gates = portals(scene, { ink, brass, ivory, orange, white, grey });
   const petals = fallenPetals(scene);
@@ -191,42 +178,7 @@ export function plaza(
         box(a, white, 0, 0, orbit + 0.13, 0.31, 0.084, 0.047);
       });
     }
-    // Swept structural fins, socketed into the back half of the plinth.
-    const blade = new T.Shape();
-    blade.moveTo(-1.37, 0);
-    blade.bezierCurveTo(0.46, 2.8, -0.86, 8.99, 1.48, 11.32);
-    blade.bezierCurveTo(0.43, 7.5, 1.36, 1.95, 1.04, 0);
-    blade.closePath();
-    for (const s of [-1, 1]) {
-      const f = group(p, 3.03 * s, 0.7, -1.55);
-      f.rotation.y = s * 0.17;
-      f.scale.y = s < 0 ? 0.83 : 1;
-      for (const [material, depth, width] of [
-        [ivory, 0.94, 1.12],
-        [brass, 1, 1.054],
-        [ink, 1.07, 1],
-      ] as const) {
-        const shell = part(
-          f,
-          new T.ExtrudeGeometry(blade, {
-            depth,
-            curveSegments: 10,
-            bevelEnabled: false,
-          }),
-          material,
-          -depth / 2,
-          0,
-          0,
-        );
-        shell.rotation.y = Math.PI / 2;
-        shell.scale.x = width;
-      }
-      for (let j = 0; j < 3; j++)
-        box(f, orange, (j - 1) * 0.24, 2.3, 0.54, 0.14, 0.87, 0.09).rotation.z =
-          -0.32;
-      box(f, ink, 0, 0.8, 1, 1.12, 1.57, 0.4);
-      box(f, amber, 0, 0.77, 1.21, 0.081, 1.28, 0.04);
-    }
+    crownAssembly(p, palette);
   }
   for (const zone of zones) {
     const { id, x, z, radius } = zone;
@@ -273,6 +225,7 @@ export function plaza(
       }
       drum(scope, glass, 0, 3.22, 0, 0.51, 0.038);
       ring(scope, cyan, 0.48, 3.25, 0.035);
+      observatoryTrim(p, scope, palette);
       continue;
     }
     drum(p, glass, 0, 1.91, 0, 2.76, 3, 24);
@@ -326,6 +279,7 @@ export function plaza(
       }
     });
     gates.mount(p, id);
+    if (id === "desk" || id === "lab") canopies(p, id, palette);
     if (id === "plaza") {
       const roof = group(p, 0, 3.85, 0);
       const bonsai = group(roof);
@@ -376,6 +330,13 @@ export function plaza(
     }
   }
 
+  satellites(land, palette, crown);
+  // Keep the entire trunk and planter outside the walking and camera limits.
+  const roots = group(land, 0, 0, -elderRadius);
+  drum(roots, ink, 0, 0.009, 0, 2.13, 0.18, 40);
+  drum(roots, brass, 0, 0.112, 0, 2.16, 0.055, 40);
+  drum(roots, ivory, 0, 0.159, 0, 2.09, 0.056, 40);
+  elder(group(land, 0, 0, 23.4 - elderRadius), crown, palette);
   bake(rotor, "compact");
   bake(land, "compact");
 
@@ -546,6 +507,57 @@ export function plaza(
     }
     return camera;
   }
+  // A second lens, not a second WebGL scene. No walking input, jump,
+  // cooldown or route advances while the traveller is aboard.
+  const windowView = new T.PerspectiveCamera(33, 1, 0.1, 200);
+  windowView.rotation.order = "YXZ";
+  const sight = new T.Vector3();
+  function ride(tour: Tour, dt: number, reduce: boolean) {
+    subject.visible = directions.visible = false;
+    const angle = tour.angle;
+    transit(0, reduce, angle);
+    daylight.advance(dt, reduce);
+    const playing = tour.snapshot().playing;
+    if (playing) {
+      glow.advance(dt, reduce);
+      petals(dt, reduce);
+      pool(dt, reduce);
+      people.advance(walker.pose, dt, reduce);
+      if (!reduce) rotor.rotation.y += dt * 0.36;
+    }
+    tour.lens.step(dt, reduce);
+    const fov = T.MathUtils.clamp(
+      39 / Math.min(1, camera.aspect ** 0.58),
+      39,
+      68,
+    );
+    if (
+      windowView.aspect !== camera.aspect ||
+      windowView.fov !== fov ||
+      windowView.zoom !== tour.lens.value
+    ) {
+      windowView.aspect = camera.aspect;
+      windowView.fov = fov;
+      windowView.zoom = tour.lens.value;
+      windowView.updateProjectionMatrix();
+    }
+    // Sit just inside the inner window line, with a level horizon even on
+    // a steep grade. The hidden car reappears on this exact span on exit.
+    const r = railRadius - 1.14;
+    windowView.position.set(
+      Math.sin(angle) * r,
+      railHeight(angle) + 1.57,
+      Math.cos(angle) * r,
+    );
+    tour.aim(sight);
+    windowView.lookAt(sight);
+    windowView.rotation.y += tour.yaw;
+    windowView.rotation.x += tour.pitch;
+    windowView.updateMatrixWorld();
+    people.show(windowView);
+    faceLight(windowView);
+    return windowView;
+  }
   function portrait(host: Host, height: number) {
     subject.visible = directions.visible = false;
     const view = people.frame(host, camera.aspect, height);
@@ -565,7 +577,10 @@ export function plaza(
     walker.stop();
     walker.pose = { ...pose };
     desiredYaw = pose.yaw;
-    pitch = desiredPitch = startingPitch;
+    pitch = desiredPitch =
+      pose.z < -12 && Math.abs(pose.x) < 2 && Math.abs(pose.yaw) < 0.01
+        ? -0.125
+        : startingPitch;
     boost = 0;
     distance = Infinity;
   }
@@ -577,6 +592,7 @@ export function plaza(
     walker,
     daylight,
     compose,
+    ride,
     portrait,
     frame,
     lens,

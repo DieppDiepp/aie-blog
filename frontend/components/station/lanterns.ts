@@ -1,3 +1,4 @@
+import { deckRadius, lampRadius } from "./deck-bounds";
 import * as T from "three";
 import { entranceYaw } from "./atlas";
 import { zones } from "./zones";
@@ -59,7 +60,12 @@ export function lanterns(scene: T.Scene) {
     const s = Math.sin(a),
       c = Math.cos(a);
     // Garden posts are offset along the tangent of each planted bed.
-    positions.push(21 * s + 2.82 * c, 3.21, 21 * c - 2.82 * s, 1.28);
+    positions.push(
+      lampRadius * s + 2.82 * c,
+      3.21,
+      lampRadius * c - 2.82 * s,
+      1.28,
+    );
     colors.push(1, 0.58, 0.21, 0.21);
     if (i % 3) {
       // Only the lit white rail inserts on the central engine.
@@ -117,7 +123,7 @@ export function lanterns(scene: T.Scene) {
   );
   geo.instanceCount = positions.length / 4;
   // The base quad alone cannot describe the bounds of billboard instances.
-  geo.boundingSphere = new T.Sphere(new T.Vector3(), 24);
+  geo.boundingSphere = new T.Sphere(new T.Vector3(), deckRadius);
   const power = { value: 0 };
   const mesh = new T.Mesh(
     geo,

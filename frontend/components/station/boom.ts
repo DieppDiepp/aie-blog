@@ -1,3 +1,4 @@
+import { cameraEdge } from "./deck-bounds";
 import { zones } from "./zones";
 import type { Pose, Position, Walker } from "./movement";
 
@@ -13,7 +14,7 @@ export function boomLimit(
   const dot = x * ux + z * uz;
   let limit = Math.min(
     reach,
-    -dot + Math.sqrt(Math.max(0, dot * dot + 20.35 ** 2 - x * x - z * z)),
+    -dot + Math.sqrt(Math.max(0, dot * dot + cameraEdge ** 2 - x * x - z * z)),
   );
   for (const zone of zones) {
     const dx = zone.x - x,

@@ -312,8 +312,11 @@ test("the whole outer canopy leaves room for the overhead camera", (t) => {
       }
     });
   }
-  assert.equal(count, 24 * 15 * 3 * 4);
-  assert.ok(nearest > 20.49, "leaf overhang " + nearest);
+  assert.equal(count, 23 * 15 * 3 * 4);
+  assert.ok(
+    nearest > require("./.compiled/deck-bounds.js").cameraEdge + 0.1,
+    "leaf overhang " + nearest,
+  );
 });
 test("rig colours stay linear with 16-bit normalized components", () => {
   const { explorer } = require("./.compiled/visitorModel.js");

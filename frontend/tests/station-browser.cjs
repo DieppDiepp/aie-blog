@@ -51,13 +51,25 @@ async function screenshot(page, name) {
     await page.screenshot({ path: name + ".png" });
 }
 
-test("station interactions in Chrome", { timeout: 225000 }, async (t) => {
+test("station interactions in Chrome", { timeout: 300000 }, async (t) => {
   const browser = await chromium.launch({
     channel: "chrome",
     headless: true,
     args: ["--enable-unsafe-swiftshader"],
   });
   t.after(() => browser.close());
+  await t.test(
+    "touch release, joystick cancellation, score and tree waypoint",
+    async (t) => {
+      await require("./grove-check.cjs")(t, browser, base);
+    },
+  );
+  await t.test(
+    "sky train, pause, five stops, controls, land and resume on desktop and touch",
+    async (t) => {
+      await require("./tour-check.cjs")(t, browser, base);
+    },
+  );
   await t.test(
     "reading preferences, paragraph resume and local history controls",
     async (t) => {

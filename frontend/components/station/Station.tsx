@@ -75,6 +75,11 @@ export default function Station({
     sound.unlock();
     sound.play("pick");
   }
+  const [music, setMusic] = useState(true);
+  const toggleMusic = useCallback(() => {
+    setMusic((value) => !value);
+    sound.unlock();
+  }, [sound]);
   const [muted, setMuted] = useState(false);
   const toggleSound = useCallback(() => {
     sound.muted = !sound.muted;
@@ -90,10 +95,26 @@ export default function Station({
   }, [sound]);
   useEffect(() => {
     try {
+      setMusic(localStorage.getItem("aie.music") !== "off");
       sound.muted = localStorage.getItem("aie.muted") === "true";
     } catch {}
     setMuted(sound.muted);
     function activate(e: Event) {
+      if (
+        e instanceof KeyboardEvent &&
+        e.code === "KeyB" &&
+        !e.repeat &&
+        !e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.isComposing &&
+        document.querySelector(".st-world") &&
+        !document.querySelector(".st-overlay") &&
+        !(e.target instanceof HTMLInputElement)
+      ) {
+        toggleMusic();
+        return;
+      }
       if (
         document.querySelector(".st-overlay") ||
         (e.target instanceof HTMLInputElement && e.target.type === "search")
@@ -123,23 +144,29 @@ export default function Station({
       )
         sound.unlock();
     }
+    function resume() {
+      sound.background(true);
+    }
     function quiet() {
       sound.silence();
+      sound.background(!document.hidden && document.hasFocus());
     }
     window.addEventListener("pointerdown", activate, true);
     window.addEventListener("keydown", activate, true);
     window.addEventListener("click", activate, true);
+    window.addEventListener("focus", resume);
     window.addEventListener("blur", quiet);
     document.addEventListener("visibilitychange", quiet);
     return () => {
       window.removeEventListener("pointerdown", activate, true);
       window.removeEventListener("keydown", activate, true);
       window.removeEventListener("click", activate, true);
+      window.removeEventListener("focus", resume);
       window.removeEventListener("blur", quiet);
       document.removeEventListener("visibilitychange", quiet);
       sound.dispose();
     };
-  }, [sound, toggleSound]);
+  }, [sound, toggleSound, toggleMusic]);
   const [view, setView] = useState<View>("home");
   const [menu, setMenu] = useState(false);
   const [returning, fromWalk] = useState(false);
@@ -153,6 +180,19 @@ export default function Station({
   const [chart, showChart] = useState<Site | null>(null);
   const [trip, startTrip] = useState<Trip | null>(null);
   const world = view === "walk" || (view === "machine" && articles.length > 0);
+  useEffect(() => {
+    sound.music(world && !failed && music);
+  }, [world, failed, music, sound]);
+  const initialized = useRef(false);
+  useEffect(() => {
+    if (!initialized.current) {
+      initialized.current = true;
+      return;
+    }
+    try {
+      localStorage.setItem("aie.music", music ? "on" : "off");
+    } catch {}
+  }, [music]);
   const mapped = view === "home" || (view === "walk" && failed);
   const mapSite: Site =
     view === "walk" || view === "machine" || view === "home" ? "core" : view;
@@ -354,6 +394,34 @@ export default function Station({
           )}
           {view === "walk" && !failed && (
             <SunDial period={period} change={cycleLight} />
+          )}
+          {world && !failed && (
+            <button
+              className="st-score"
+              type="button"
+              onClick={toggleMusic}
+              aria-pressed={music}
+              aria-keyshortcuts="B"
+              aria-label={music ? "Tắt nhạc nền" : "Bật nhạc nền"}
+              title={(music ? "Tắt nhạc nền" : "Bật nhạc nền") + " (B)"}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="19"
+                height="19"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                fill="none"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M8 18V6l12-3v13M8 10l12-3" />
+                <ellipse cx="5" cy="18" rx="3" ry="2.45" fill="currentColor" />
+                <ellipse cx="17" cy="16" rx="3" ry="2.45" fill="currentColor" />
+                {(!music || muted) && <path d="M3 3l18 18" strokeWidth="2.4" />}
+              </svg>
+            </button>
           )}
           {world && !failed && (
             <button

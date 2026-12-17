@@ -34,6 +34,8 @@ type Contact = { x: number; y: number };
 // Otherwise releasing one finger can fling the camera or start a walk.
 export class OrbitGesture {
   private points = new Map<number, Contact>();
+  private started = 0;
+  private canTap = false;
   private startX = 0;
   private startY = 0;
   private pinching = false;
@@ -43,8 +45,13 @@ export class OrbitGesture {
     private zoom: (factor: number) => void,
     private tap: (x: number, y: number) => void,
   ) {}
-  begin(id: number, x: number, y: number) {
+  suppressTap() {
+    this.canTap = false;
+  }
+  begin(id: number, x: number, y: number, time = 0) {
     if (!this.points.size) {
+      this.started = time;
+      this.canTap = true;
       this.startX = x;
       this.startY = y;
       this.pinching = this.dragged = false;
@@ -72,9 +79,12 @@ export class OrbitGesture {
     old.x = x;
     old.y = y;
   }
-  end(id: number, x: number, y: number) {
+  end(id: number, x: number, y: number, time = 0) {
     if (!this.points.delete(id)) return;
     if (
+      this.canTap &&
+      time >= this.started &&
+      time - this.started <= 320 &&
       !this.pinching &&
       !this.dragged &&
       Math.hypot(x - this.startX, y - this.startY) < 6

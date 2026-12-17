@@ -57,7 +57,7 @@ export function bindLook(
       e.key !== "Alt" ||
       e.ctrlKey ||
       e.metaKey ||
-      document.querySelector(".st-overlay,.st-photo,.st-talk,.st-atlas")
+      document.querySelector(".st-overlay,.st-tour,.st-photo,.st-talk,.st-atlas")
     )
       return;
     e.preventDefault();
@@ -73,7 +73,7 @@ export function bindLook(
     if (
       restoreLook &&
       document.hasFocus() &&
-      !document.querySelector(".st-overlay,.st-photo,.st-talk,.st-atlas")
+      !document.querySelector(".st-overlay,.st-tour,.st-photo,.st-talk,.st-atlas")
     )
       enter();
     restoreLook = false;

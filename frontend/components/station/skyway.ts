@@ -1,4 +1,5 @@
 import * as T from "three";
+import { railGrade, railHeight, railRadius as radius } from "./tour";
 import { bake, box, group, part } from "./parts";
 
 type Paints = Record<
@@ -6,10 +7,7 @@ type Paints = Record<
   T.Material
 >;
 
-const radius = 37;
 const turn = Math.PI * 2;
-const railHeight = (a: number) =>
-  9.25 + 1.6 * Math.sin(2 * a - 0.35) + Math.cos(3 * a + 0.15);
 
 // Sweep one panel at a time. Adjacent panels keep their hard bevels but
 // vertices on a panel are shared all the way along the curve.
@@ -188,13 +186,16 @@ export function skyway(scene: T.Scene, land: T.Group, palette: Paints) {
     car.position.set(radius * Math.sin(a), railHeight(a), radius * Math.cos(a));
     car.rotation.y = a;
     // Differentiate the grade, independent of frame rate or a paused clock.
-    car.rotation.z = Math.atan2(
-      3.2 * Math.cos(2 * a - 0.35) - 3 * Math.sin(3 * a + 0.15),
-      radius,
-    );
+    car.rotation.z = railGrade(a);
   }
   place();
-  return (dt: number, reduce: boolean) => {
+  return (dt: number, reduce: boolean, passengerAngle?: number) => {
+    car.visible = passengerAngle === undefined;
+    if (passengerAngle !== undefined) {
+      a = ((passengerAngle % turn) + turn) % turn;
+      place();
+      return;
+    }
     if (reduce || dt <= 0) return;
     a -= dt * 0.066;
     if (a < 0) a += turn;

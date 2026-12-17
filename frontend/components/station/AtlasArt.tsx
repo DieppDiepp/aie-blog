@@ -222,38 +222,52 @@ function Sky() {
 function Gardens() {
   return (
     <>
-      <circle r="408" cy="20" fill="#1a3b47" stroke="#264d54" strokeWidth="5" />
-      <circle r="409" cy="13" fill="#365361" stroke="#b46b32" strokeWidth="4" />
-      <circle
-        r="406"
-        cy="10"
-        fill="#365361"
-        stroke="#f6bb62"
-        strokeWidth="5"
-        strokeDasharray="25 6 3 6"
-      />
-      <circle r="408" fill="url(#a-stone)" stroke="#835030" strokeWidth="4" />
-      <circle r="405" fill="url(#a-tile)" stroke="#fffcdf" strokeWidth="4" />
-      <circle r="400" fill="none" stroke="#d06931" strokeWidth="3" />
-      <circle r="370" fill="none" stroke="#93633b" strokeWidth="44" />
-      <circle r="370" fill="none" stroke="url(#a-grass)" strokeWidth="40" />
-      {steps(4).map((i) => (
-        <g key={i} transform={`rotate(${90 * i})`}>
-          <use href="#a-port" />
-          {steps(7).map((j) => (
-            <g
-              key={j}
-              transform={`rotate(${11.25 * (j + 1)}) translate(0 -370)`}
-            >
-              <use
-                href="#a-terrace"
-                fill={j % 3 === 1 ? "url(#a-flame)" : "url(#a-green)"}
-              />
-            </g>
-          ))}
-        </g>
-      ))}
-      <circle r="338" fill="none" stroke="#9d6839" strokeWidth="2" />
+      <g transform="scale(1.104)">
+        <circle
+          r="408"
+          cy="20"
+          fill="#1a3b47"
+          stroke="#264d54"
+          strokeWidth="5"
+        />
+        <circle
+          r="409"
+          cy="13"
+          fill="#365361"
+          stroke="#b46b32"
+          strokeWidth="4"
+        />
+        <circle
+          r="406"
+          cy="10"
+          fill="#365361"
+          stroke="#f6bb62"
+          strokeWidth="5"
+          strokeDasharray="25 6 3 6"
+        />
+        <circle r="408" fill="url(#a-stone)" stroke="#835030" strokeWidth="4" />
+        <circle r="405" fill="url(#a-tile)" stroke="#fffcdf" strokeWidth="4" />
+        <circle r="400" fill="none" stroke="#d06931" strokeWidth="3" />
+        <circle r="370" fill="none" stroke="#93633b" strokeWidth="44" />
+        <circle r="370" fill="none" stroke="url(#a-grass)" strokeWidth="40" />
+        {steps(4).map((i) => (
+          <g key={i} transform={`rotate(${90 * i})`}>
+            <use href="#a-port" />
+            {steps(7).map((j) => (
+              <g
+                key={j}
+                transform={`rotate(${11.25 * (j + 1)}) translate(0 -370)`}
+              >
+                <use
+                  href="#a-terrace"
+                  fill={j % 3 === 1 ? "url(#a-flame)" : "url(#a-green)"}
+                />
+              </g>
+            ))}
+          </g>
+        ))}
+        <circle r="338" fill="none" stroke="#9d6839" strokeWidth="2" />
+      </g>
       <circle r="310" fill="url(#a-marble)" stroke="#a47043" strokeWidth="5" />
       <circle r="307" fill="url(#a-mosaic)" stroke="#fff5cf" strokeWidth="3" />
       <circle r="298" fill="none" stroke="#658d92" strokeWidth="2" />
@@ -555,6 +569,17 @@ export default function AtlasArt() {
         <Sky />
         <Gardens />
         <Landmarks />
+        <g transform="translate(0 -400)">
+          <ellipse cx="0" cy="7" rx="67" ry="40" fill="#68452660" />
+          {steps(8).map((i) => (
+            <use
+              key={i}
+              transform={polar(i * 45, 36)}
+              href="#a-terrace"
+              fill="url(#a-flame)"
+            />
+          ))}
+        </g>
       </g>
     </svg>
   );

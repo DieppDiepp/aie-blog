@@ -697,3 +697,102 @@
     display: none;
   }
 }
+
+/* The survey train stops at pavilions, never at a free pin or crew member. */
+.at-go .at-ride {
+  color: #145c59;
+  background: #1479690f;
+  border: 1px solid #25776863;
+}
+.at-ride kbd {
+  font:
+    600 12px var(--font-geist-mono),
+    monospace;
+  border: 1px solid #25776863;
+  padding: 3px 5px;
+  border-radius: 3px;
+}
+.at-go .at-ride:hover {
+  background: #d2ebe0;
+}
+@media (min-width: 761px) and (max-height: 810px) {
+  .at-info:has(.at-ride) .at-preview {
+    height: 27vh;
+  }
+  .at-info:has(.at-ride) .at-text {
+    padding: 16px 21px;
+  }
+  .at-info:has(.at-ride) .at-distance {
+    margin-top: 8px;
+  }
+  .at-info:has(.at-ride) .at-go {
+    padding: 0 21px 16px;
+    gap: 7px;
+  }
+  .at-info:has(.at-ride) .at-go button {
+    height: 43px;
+  }
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  .at-go:has(.at-ride) {
+    grid-template-columns: 0.79fr 1fr 1.2fr;
+    gap: 6px;
+  }
+  .at-ride span span {
+    display: none;
+  }
+  .at-go:has(.at-ride) button {
+    gap: 5px;
+    font-size: clamp(12px, 3.65vw, 15px);
+  }
+}
+@media (orientation: landscape) and (max-height: 580px) {
+  .at-info:has(.at-ride) .at-go {
+    padding: 0 10px 8px;
+    gap: 5px;
+    grid-template-columns: 1fr 1fr;
+  }
+  .at-info:has(.at-ride) .at-go button {
+    gap: 5px;
+    height: 36px;
+    font-size: 13px;
+  }
+  .at-ride {
+    grid-column: 1/-1;
+  }
+  .at-go kbd {
+    display: none;
+  }
+  .at-info:has(.at-ride) .at-preview {
+    height: min(28vh, calc(100dvh - 202px));
+  }
+  .at-info:has(.at-ride) .at-text {
+    padding: 6px 12px;
+  }
+}
+@media (orientation: landscape) and (max-width: 560px) {
+  .at-go:has(.at-ride) .at-jump svg {
+    display: none;
+  }
+}
+.at-grove {
+  position: absolute;
+  left: 50%;
+  top: 10%;
+  transform: translate(-50%, -50%);
+  border: 2px solid #ffdf90;
+  border-radius: 50%;
+  background: #144540;
+  color: #ffebbf;
+  box-shadow:
+    0 0 0 3px #53351880,
+    0 3px 8px #10263775;
+  display: grid;
+  place-items: center;
+  width: clamp(30px, 4.7vw, 42px);
+  aspect-ratio: 1;
+}
+.station .at-grove:is(:hover, [aria-pressed="true"]) {
+  background: #ffda92;
+  color: #0a3138;
+}

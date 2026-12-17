@@ -85,3 +85,40 @@
     gap: 3px;
   }
 }
+.st-score {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid #ffffff7a;
+  background: #13293c97;
+}
+.st-score[aria-pressed="true"] {
+  color: #ffdb97;
+  border-color: #eec78aaa;
+  background: #102a3cce;
+}
+.station .st-score:hover {
+  color: white;
+  border-color: #ffd48d;
+}
+@media (max-width: 460px) {
+  .station:has(.st-world) .st-top:has(.st-camera) .st-logo {
+    font-size: clamp(11px, 3.3vw, 15px);
+    gap: 6px;
+  }
+  .station:has(.st-camera) .st-tools {
+    gap: 3px;
+  }
+}
+@media (max-width: 368px) {
+  .station:has(.st-world) .st-top:has(.st-camera) .st-logo {
+    font-size: 0;
+    gap: 0;
+  }
+  .station:has(.st-world) .st-top:has(.st-camera) .st-logo i {
+    width: 42px;
+    height: 19px;
+  }
+}

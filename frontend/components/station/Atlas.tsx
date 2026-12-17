@@ -226,7 +226,7 @@ export default function Atlas({
     <dialog
       className="st-atlas"
       aria-label="Bản đồ trạm"
-      aria-keyshortcuts="G Shift+ArrowLeft Shift+ArrowRight Shift+ArrowDown Shift+ArrowUp"
+      aria-keyshortcuts="V G Shift+ArrowLeft Shift+ArrowRight Shift+ArrowDown Shift+ArrowUp"
       ref={dialog}
       onCancel={(e) => {
         e.preventDefault();
@@ -238,6 +238,10 @@ export default function Atlas({
           e.stopPropagation();
           e.preventDefault();
           if (!e.repeat) close();
+        } else if (e.code === "KeyV" && !point && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.repeat) close("ride", chosen);
         } else if (e.code === "KeyG") {
           e.preventDefault();
           if (!e.repeat) layer();
@@ -426,6 +430,19 @@ export default function Atlas({
                 transform: "translate(-50%,-50%) rotate(" + -pose.yaw + "rad)",
               }}
             />
+            {!person && (
+              <button
+                className="at-grove"
+                title="Cây cổ thụ"
+                aria-label="Cây cổ thụ"
+                aria-pressed={!!point?.grove}
+                onClick={() =>
+                  place({ id: "pin", grove: true, x: 0, z: -14.5 })
+                }
+              >
+                <Icon d="M12 21v-9m0 5-4-4m4 2 4-5M4 14a4 4 0 0 1 1-7 7 7 0 0 1 14 0 4 4 0 0 1 0 8M8 21h8" />
+              </button>
+            )}
           </div>
         </div>
         <header className="at-title">
@@ -552,7 +569,11 @@ export default function Atlas({
                 <small> · {person.role}</small>
               </>
             ) : point ? (
-              "Mốc tự đặt"
+              point.grove ? (
+                "Cây cổ thụ"
+              ) : (
+                "Mốc tự đặt"
+              )
             ) : (
               room.name
             )}
@@ -560,9 +581,11 @@ export default function Atlas({
           <p>
             {person
               ? person.note
-              : point
-                ? "Chọn một chỗ khác trên lối đi hoặc giữ Shift và nhấn phím mũi tên để dịch mốc từng mét."
-                : notes[site]}
+              : point?.grove
+                ? "Ghé lối đi phía bắc để ngắm tán cây và nghe nhạc giữa những đốm đèn."
+                : point
+                  ? "Chọn một chỗ khác trên lối đi hoặc giữ Shift và nhấn phím mũi tên để dịch mốc từng mét."
+                  : notes[site]}
           </p>
           <div className="at-distance">
             <Icon d="M4 17a2 2 0 1 0 0 4 2 2 0 1 0 0-4M6 19h9a4 4 0 0 0 0-8H9a3 3 0 0 1 0-6h8m-1-3 4 3-4 3" />{" "}
@@ -572,6 +595,22 @@ export default function Atlas({
           </div>
         </div>
         <div className="at-go">
+          {!point && (
+            <button
+              className="at-ride"
+              type="button"
+              onClick={() => close("ride", chosen)}
+              aria-label={"Ngắm " + room.name + " từ tàu trên mây"}
+              title="Tàu trên mây (V)"
+              aria-keyshortcuts="V"
+            >
+              <Icon d="M5 16V6q0-3 7-3t7 3v10q0 2-2 2H7q-2 0-2-2z M5 11h14M6 6h12m-10 8h1m6 0h1m-7 4-4 4m10-4 4 4M8 21h8" />
+              <span>
+                Tàu<span> trên mây</span>
+              </span>
+              <kbd>V</kbd>
+            </button>
+          )}
           <button className="at-guide" onClick={() => close("walk", chosen)}>
             <kbd>F</kbd> Dẫn đường
           </button>

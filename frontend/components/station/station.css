@@ -896,3 +896,10 @@
     top: 91px;
   }
 }
+
+.station:has(.st-tour) .st-top,
+.st-world:has(.st-tour) > :not(canvas, .st-tour),
+.st-world:has(.st-tour)::before,
+.st-world:has(.st-tour) .st-marker {
+  visibility: hidden;
+}

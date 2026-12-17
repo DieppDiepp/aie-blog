@@ -1,3 +1,4 @@
+import { deckRadius, gardenRadius, elderRadius } from "./deck-bounds";
 import * as T from "three";
 import { deckLight } from "./deck-light";
 import { part } from "./parts";
@@ -30,11 +31,12 @@ export function deck(parent: T.Group) {
   const rand = scatter(11);
   const map = surface(2048, (c) => {
     c.translate(1024, 1024);
-    c.scale(2048 / 48, 2048 / 48);
+    const scale = 1024 / deckRadius;
+    c.scale(scale, scale);
     c.fillStyle = "#8a827f";
-    c.fillRect(-24, -24, 48, 48);
-    for (let i = -16; i < 16; i++)
-      for (let j = -16; j < 16; j++) {
+    c.fillRect(-deckRadius, -deckRadius, 2 * deckRadius, 2 * deckRadius);
+    for (let i = -18; i < 18; i++)
+      for (let j = -18; j < 18; j++) {
         const x = i * 1.5,
           z = j * 1.5;
         c.fillStyle = "#fff9eb";
@@ -64,7 +66,7 @@ export function deck(parent: T.Group) {
       c.fillStyle = g;
       c.fillRect(x - r, z - r, 2 * r, 2 * r);
     };
-    for (const r of [9.45, 18.6]) {
+    for (const r of [9.45, 18.6, 22.1]) {
       orbit(r, 0.32, "#817773");
       orbit(r, 0.24, "#c9aa81");
       orbit(r, 0.12, "#514e50");
@@ -112,8 +114,8 @@ export function deck(parent: T.Group) {
     // Dappled canopy shadows cast inward from the edge of the station.
     for (let i = 0; i < 24; i++) {
       const t = (i * Math.PI) / 12,
-        x = 22 * Math.sin(t) + 3,
-        z = 22 * Math.cos(t) + 1.65;
+        x = gardenRadius * Math.sin(t) + 3,
+        z = gardenRadius * Math.cos(t) + 1.65;
       shade(x, z, 3.2, 0.36);
       for (let j = 0; j < 112; j++) {
         const a = rand() * 6.28,
@@ -142,6 +144,18 @@ export function deck(parent: T.Group) {
       );
       c.fill();
     }
+    shade(0, -elderRadius, 4.4, 0.6);
+    shade(3, -elderRadius + 3.8, 6.8, 0.37);
+    for (let j = 0; j < 340; j++) {
+      const a = rand() * Math.PI * 2,
+        d = Math.sqrt(rand()) * 7;
+      shade(
+        3 + d * Math.cos(a),
+        -elderRadius + 3.8 + d * 0.79 * Math.sin(a),
+        0.08 + rand() * 0.61,
+        0.28,
+      );
+    }
     deckLight(c, rand);
   });
   const material = new T.MeshStandardMaterial({
@@ -151,7 +165,7 @@ export function deck(parent: T.Group) {
   });
   part(
     parent,
-    new T.CircleGeometry(24, 128),
+    new T.CircleGeometry(deckRadius, 128),
     material,
     0,
     -0.078,

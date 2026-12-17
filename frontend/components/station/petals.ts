@@ -1,3 +1,4 @@
+import { lampRadius } from "./deck-bounds";
 import * as T from "three";
 
 // Each face shares its tree's direction of travel. The closed 120-second
@@ -24,7 +25,7 @@ export function fallenPetals(scene: T.Scene) {
     const start = random();
     for (let j = 0; j < count; j++) {
       const lateral = (random() - 0.5) * 3.4;
-      const r = 21 + random() * 1.8;
+      const r = lampRadius + random() * 1.8;
       const x = r * dx + lateral * dz;
       const z = r * dz - lateral * dx;
       const height = 3.8 + random() * 1.6;

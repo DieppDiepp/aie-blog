@@ -411,7 +411,7 @@ test("flying carries velocity, obeys walls and preserves the guide route", () =>
   w.keys.clear();
   w.jump();
   w.step(0.1);
-  assert.ok(w.speed > RUN * 0.5);
+  assert.ok(w.speed > 0 && w.speed < RUN * 0.25);
   w.dash();
   for (let i = 0; i < 50; i++) {
     w.step(1 / 60);
@@ -504,7 +504,8 @@ test("pick a path or a building on a shifted, scaled chart", () => {
     const end = landing(pin);
     assert.ok(Math.hypot(end.x + 7, end.z + 10) < 1e-6);
     assert.ok(itinerary(spawn, pin).points.length > 2);
-    assert.equal(pickDestination(map(0), map(21), size), null);
+    assert.equal(pickDestination(map(0), map(21), size)?.id, "pin");
+    assert.equal(pickDestination(map(0), map(edge + 0.01), size), null);
   }
   assert.equal(pickDestination(0, 0, 0), null);
   assert.equal(pickDestination(NaN, 0, 1), null);
@@ -617,4 +618,93 @@ test("compressed camera clears the runner, including the middle of the turn", ()
       );
     }
   }
+});
+
+test("wall contact frees reverse input on frame one without side drift", () => {
+  for (const hz of [10, 30, 60, 144]) {
+    const w = new Walker(spawn);
+    w.keys.add("w");
+    for (let i = 0; i < 2 * hz; i++) w.step(1 / hz);
+    assert.ok(Math.abs(w.velocity.z) < 1e-6);
+    assert.ok(Math.abs(w.pose.x) < 1e-6);
+    const z = w.pose.z;
+    w.keys.delete("w");
+    w.keys.add("s");
+    w.step(1 / hz);
+    assert.ok(w.pose.z > z);
+    valid(w.pose);
+    w.stop();
+    w.pose.z = z;
+    w.pose.yaw = 0.018;
+    w.keys.add("w");
+    for (let i = 0; i < hz / 2; i++) {
+      w.step(1 / hz);
+      valid(w.pose);
+    }
+    assert.ok(Math.abs(w.pose.x) > 0.5);
+  }
+});
+test("releasing direction mid jump brakes within half a metre", () => {
+  const w = new Walker(spawn);
+  w.keys.add("d");
+  w.step(0.1);
+  w.step(0.1);
+  const x = w.pose.x;
+  w.jump();
+  w.keys.clear();
+  for (let i = 0; i < 10; i++) w.step(0.1);
+  assert.ok(w.pose.x > x && w.pose.x - x < 0.5);
+  assert.ok(w.speed < 0.001);
+});
+test("held touches and overlapping controls cannot issue a floor tap", () => {
+  const { OrbitGesture: Gesture } = require("./.compiled/lens.js");
+  let taps = 0;
+  const g = new Gesture(
+    () => {},
+    () => {},
+    () => taps++,
+  );
+  g.begin(1, 30, 30, 100);
+  g.end(1, 30, 30, 1200);
+  g.begin(2, 30, 30, 1300);
+  g.suppressTap();
+  g.end(2, 30, 30, 1350);
+  assert.equal(taps, 0);
+  g.begin(3, 30, 30, 1400);
+  g.end(3, 30, 30, 1490);
+  assert.equal(taps, 1);
+});
+
+test("turn away immediately from every building at varied frame rates", () => {
+  for (const zone of zones)
+    for (const hz of [10, 24, 30, 60, 144]) {
+      for (let i = 0; i < 40; i++) {
+        const yaw = (i * Math.PI) / 20,
+          dx = Math.sin(yaw),
+          dz = Math.cos(yaw);
+        const w = new Walker({
+          x: zone.x + dx * (zone.radius + 0.6),
+          z: zone.z + dz * (zone.radius + 0.6),
+          yaw,
+          heading: yaw + Math.PI,
+        });
+        w.keys.add("w");
+        if (i % 2) w.dash();
+        for (let j = 0; j < hz * 0.55; j++) {
+          w.step(1 / hz);
+          valid(w.pose);
+        }
+        const x = w.pose.x,
+          z = w.pose.z;
+        assert.ok(
+          Math.abs(Math.hypot(x - zone.x, z - zone.z) - zone.radius) < 1e-6,
+        );
+        w.keys.delete("w");
+        w.keys.add("s");
+        if (i % 3 === 0) w.jump();
+        w.step(1 / hz);
+        assert.ok(dx * (w.pose.x - x) + dz * (w.pose.z - z) > 0);
+        valid(w.pose);
+      }
+    }
 });

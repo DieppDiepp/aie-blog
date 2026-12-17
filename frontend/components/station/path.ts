@@ -1,7 +1,8 @@
 import { zones } from "./zones";
 import type { Position } from "./movement";
 
-export const perimeter = 19.85;
+import { perimeter } from "./deck-bounds";
+export { perimeter };
 const distance = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.z - b.z);
 function segmentFree(a: Position, b: Position) {
   const dx = b.x - a.x,

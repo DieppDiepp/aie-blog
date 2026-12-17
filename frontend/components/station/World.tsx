@@ -3,6 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as T from "three";
 import CrewTalk from "./CrewTalk";
+import SkyTour from "./SkyTour";
+import { stops, Tour, type TourSession } from "./tour";
 import { hosts, meeting, suggestions, hostInReach, type Host } from "./crew";
 import "./encounters.css";
 import RadarPlate from "./RadarPlate";
@@ -76,6 +78,11 @@ export default function World({
   onFailure,
   onVisit,
 }: Props) {
+  const [tourSession, setTourSession] = useState<TourSession | null>(null);
+  const lightKey = useRef(cycleLight);
+  useLayoutEffect(() => {
+    lightKey.current = cycleLight;
+  }, [cycleLight]);
   const [framing, setFraming] = useState<PhotoSession | null>(null);
   const [map, setMap] = useState<{ pose: Pose; start: Site | Waypoint } | null>(
     null,
@@ -283,6 +290,7 @@ export default function World({
       : archive(scene, camera, sound, (i) => rack.current[i]);
     let lastStep = 0;
     let photo: PhotoSession | null = null;
+    let excursion: Tour | null = null;
     let queuedPhoto = false;
     let shutter: ((blob: Blob | null) => void) | null = null;
     function resizeBuffer() {
@@ -333,6 +341,16 @@ export default function World({
       // second or third frame on 90/144 Hz screens.
       const elapsed = last ? now - last : 0;
       last = now;
+      if (excursion && city) {
+        const dt = Math.min(0.1, Math.max(0, elapsed * 0.001));
+        if (excursion.advance(dt)) sound.play("station");
+        const active = excursion.snapshot().playing;
+        if (budget.sample(elapsed, active)) resizeBuffer();
+        renderer.render(scene, city.ride(excursion, dt, reduce));
+        if (active || excursion.lens.moving || city.daylight.moving)
+          frame = requestAnimationFrame(draw);
+        return;
+      }
       if (talking && city) {
         renderer.render(scene, city.portrait(talking, height));
         return;
@@ -561,7 +579,7 @@ export default function World({
     }
     let hideZoom = 0;
     function zoom(factor: number) {
-      if (atlasOpen || paused) return;
+      if (atlasOpen || paused || excursion) return;
       if (machine) {
         machine.view.lens.change(factor);
         if (percentage.current)
@@ -594,6 +612,12 @@ export default function World({
         onFailure,
         zoom,
         atlas: () => showMap.current(),
+        ride: () =>
+          board(
+            typeof current === "string" && current !== "home"
+              ? current
+              : "core",
+          ),
         photo: () => cameraKey.current(),
         hasChoices: () => !!current,
         visit: () => {
@@ -629,7 +653,7 @@ export default function World({
       },
     );
     meet.current = (host, option) => {
-      if (!city || paused || atlasOpen || photo || talking) return;
+      if (!city || paused || atlasOpen || photo || talking || excursion) return;
       if (current !== host || option === 1) {
         const zone =
           option === 1 ? zones.find((z) => z.id === host.room) : meeting(host);
@@ -669,7 +693,7 @@ export default function World({
       wake();
     };
     cameraKey.current = () => {
-      if (!city || paused || atlasOpen || photo || talking) return;
+      if (!city || paused || atlasOpen || photo || talking || excursion) return;
       // Closing Atlas resets the timestamp before the next frame. Keep a
       // fast P press, but wait for the landing pose and lens to be current.
       if (!last) {
@@ -705,7 +729,7 @@ export default function World({
       wake();
     };
     showMap.current = () => {
-      if (!city || atlasOpen || paused || photo || talking) return;
+      if (!city || atlasOpen || paused || photo || talking || excursion) return;
       queuedPhoto = false;
       atlasOpen = true;
       restoreMouse = input.suspend();
@@ -720,9 +744,74 @@ export default function World({
               "core");
       setMap({ pose: { ...city.walker.pose }, start });
     };
+    function board(site: Site) {
+      if (!city || paused || photo || talking || excursion) return;
+      // From Atlas we inherit the capture decision from the first suspend.
+      // Suspending twice would lose the user's requested pointer mode.
+      if (!atlasOpen) restoreMouse = input.suspend();
+      else {
+        atlasOpen = false;
+        setMap(null);
+      }
+      queuedPhoto = false;
+      sound.silence();
+      sound.play("boarding");
+      const ride = new Tour(site, reduce);
+      excursion = ride;
+      last = 0;
+      function finish(disembark: boolean) {
+        if (!city || excursion !== ride) return;
+        excursion = null;
+        setTourSession(null);
+        city.compose(null);
+        if (disembark) {
+          travel({ mode: "jump", zone: stops[ride.snapshot().index].zone });
+          sound.play("station");
+        }
+        last = 0;
+        labelsDirty = true;
+        if (restoreMouse && document.hasFocus()) input.restore();
+        wake();
+      }
+      setTourSession({
+        subscribe: ride.subscribe,
+        snapshot: ride.snapshot,
+        close: () => finish(false),
+        land: () => finish(true),
+        light: () => lightKey.current(),
+        pan: (x, y) => {
+          ride.pan(x, y);
+          wake();
+        },
+        zoom: (factor) => {
+          ride.lens.change(factor);
+          wake();
+        },
+        center: () => {
+          ride.center();
+          wake();
+        },
+        toggle: () => {
+          if (excursion !== ride) return;
+          ride.toggle();
+          last = 0;
+          sound.play("pick");
+          wake();
+        },
+        select: (index) => {
+          if (excursion !== ride) return;
+          ride.select(index);
+          last = 0;
+          sound.play("pick");
+          wake();
+        },
+      });
+      wake();
+    }
     // The overview and the in-world atlas enter via the same route.
     function travel({ mode, zone }: Trip) {
       if (!city) return;
+      if (mode === "ride") return board(zone.id === "pin" ? "core" : zone.id);
       if (mode === "jump") {
         const end = landing(zone);
         city.arrive(end);
@@ -739,9 +828,10 @@ export default function World({
       setDestination(requested);
       wake();
     }
-    if (trip && city) travel(trip);
+
     closeMap.current = (mode, zone) => {
       if (!city || !atlasOpen) return;
+      if (mode === "ride" && zone) return travel({ mode, zone });
       if (zone && mode) {
         travel({ mode, zone });
         sound.play("confirm");
@@ -761,6 +851,7 @@ export default function World({
         machine ? ".st-overlay,.st-atlas,.st-atlas-pending" : ".st-overlay",
       );
     let paused = blocked();
+    if (trip && city) travel(trip);
     const panels = new MutationObserver(() => {
       const next = blocked();
       if (next === paused) return;
@@ -826,7 +917,7 @@ export default function World({
       cancelAnimationFrame(frame);
       document.removeEventListener("visibilitychange", visibility);
       input.dispose();
-      if (machine) sound.silence();
+      if (machine || excursion) sound.silence();
       disposeScene(scene);
       light.dispose();
       renderer.dispose();
@@ -834,6 +925,7 @@ export default function World({
   }, [walking, onVisit, onSelect, onFailure, sound, trip, cameraKey]);
   return (
     <div className="st-world" data-look={look}>
+      {tourSession && <SkyTour session={tourSession} />}
       {talk && (
         <CrewTalk
           guide={talk.host}

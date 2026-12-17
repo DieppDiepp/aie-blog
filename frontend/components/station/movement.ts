@@ -234,7 +234,7 @@ export class Walker {
       // In free flight the walker carries momentum but can still steer.
       // Assisted routes keep their braking model to avoid overshooting.
       const response =
-        this.airborne && !this.goal ? (x || z ? 9 : 4) : x || z ? 23 : 32;
+        this.airborne && !this.goal ? (x || z ? 9 : 18) : x || z ? 23 : 32;
       const blend = 1 - Math.exp(-dt * response);
       const ax = x * m - this.velocity.x,
         az = z * m - this.velocity.z;
@@ -243,7 +243,43 @@ export class Walker {
       this.velocity.x += ax * blend;
       this.velocity.z += az * blend;
     }
+    const bx = p.x,
+      bz = p.z;
     resolve(p);
+    // Project out only the velocity blocked by a wall. Retain tangential
+    // motion so reversing or peeling off works on the very next step.
+    const rx = p.x - bx,
+      rz = p.z - bz,
+      r2 = rx * rx + rz * rz;
+    if (r2 > 1e-16) {
+      const v = this.velocity;
+      const k = Math.min(0, (rx * v.x + rz * v.z) / r2);
+      v.x -= rx * k;
+      v.z -= rz * k;
+      // Assist shallow steering along facades, without picking a side
+      // for a straight-on push, an automatic route or a dash.
+      const input = Math.hypot(this.axisX, this.axisZ);
+      if (
+        input &&
+        !bursting &&
+        Math.hypot(p.x, p.z) < edge - 0.001 &&
+        this.axisX * rx + this.axisZ * rz < 0
+      ) {
+        const r = Math.sqrt(r2);
+        const turn = (rz * this.axisX - rx * this.axisZ) / (r * input);
+        if (Math.abs(turn) > 0.01 && Math.abs(turn) < 0.35) {
+          const slide =
+            (Math.sign(turn) *
+              (0.35 - Math.abs(turn)) *
+              Math.min(1, input) *
+              pace *
+              (1 - Math.exp(-23 * dt))) /
+            r;
+          v.x += rz * slide;
+          v.z -= rx * slide;
+        }
+      }
+    }
     const dx = p.x - oldX,
       dz = p.z - oldZ,
       distance = Math.hypot(dx, dz);

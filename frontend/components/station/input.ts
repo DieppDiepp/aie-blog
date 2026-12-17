@@ -17,6 +17,7 @@ export function bindInput(
     visit: () => void;
     hasChoices: () => boolean;
     atlas: () => void;
+    ride: () => void;
     photo: () => void;
     dash: () => void;
     jump: () => void;
@@ -46,7 +47,7 @@ export function bindInput(
       e.metaKey ||
       e.altKey ||
       document.querySelector(
-        ".st-overlay,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
+        ".st-overlay,.st-tour,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
       )
     )
       return;
@@ -77,6 +78,10 @@ export function bindInput(
       if (key === "+" || key === "=" || key === "-") {
         e.preventDefault();
         actions.zoom(key === "-" ? 1 / 1.15 : 1.15);
+      }
+      if (key === "v") {
+        e.preventDefault();
+        actions.ride();
       }
       if (key === "p") {
         e.preventDefault();
@@ -133,7 +138,7 @@ export function bindInput(
       e.ctrlKey ||
       !e.deltaY ||
       document.querySelector(
-        ".st-overlay,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
+        ".st-overlay,.st-tour,.st-photo,.st-talk,.st-atlas,.st-atlas-pending",
       )
     )
       return;
@@ -185,6 +190,7 @@ export function bindInput(
         actions.inspect(ray, true);
         return;
       }
+      if (stickPointer !== null || city.walker.keys.size) return;
       if (ray.ray.intersectPlane(floor, projector)) {
         actions.cancel();
         city.steer(projector.x, projector.z);
@@ -206,6 +212,7 @@ export function bindInput(
       return;
     dashPad.setPointerCapture(e.pointerId);
     sprintFinger = e.pointerId;
+    gesture.suppressTap();
     city.walker.keys.add("touchSprint");
   }
   function releaseSprint(e?: PointerEvent) {
@@ -224,7 +231,8 @@ export function bindInput(
     if (e.pointerType === "mouse" && (city || e.button !== 0)) return;
     if (city) e.preventDefault();
     el.setPointerCapture(e.pointerId);
-    gesture.begin(e.pointerId, e.clientX, e.clientY);
+    gesture.begin(e.pointerId, e.clientX, e.clientY, city ? e.timeStamp : 0);
+    if (city && (!e.isPrimary || stickPointer !== null)) gesture.suppressTap();
   }
   function drag(e: PointerEvent) {
     if (!city && e.pointerType === "mouse" && !e.buttons) {
@@ -237,7 +245,7 @@ export function bindInput(
     gesture.move(e.pointerId, e.clientX, e.clientY);
   }
   function up(e: PointerEvent) {
-    gesture.end(e.pointerId, e.clientX, e.clientY);
+    gesture.end(e.pointerId, e.clientX, e.clientY, city ? e.timeStamp : 0);
   }
   function lost(e: PointerEvent) {
     gesture.cancel(e.pointerId);
@@ -247,6 +255,11 @@ export function bindInput(
     if (e.type === "pointerdown" && stickPointer === null) {
       pad.setPointerCapture(e.pointerId);
       stickPointer = e.pointerId;
+      gesture.suppressTap();
+      if (city.walker.goal) {
+        actions.cancel();
+        city.walker.cancelRoute();
+      }
     }
     if (stickPointer !== e.pointerId || !pad.hasPointerCapture(e.pointerId))
       return;
@@ -271,6 +284,8 @@ export function bindInput(
   dashPad?.addEventListener("pointercancel", releaseSprint);
   pad?.addEventListener("pointerdown", stick);
   pad?.addEventListener("pointermove", stick);
+  pad?.addEventListener("pointerup", center);
+  pad?.addEventListener("pointercancel", center);
   pad?.addEventListener("lostpointercapture", center);
   window.addEventListener("keydown", press);
   window.addEventListener("keyup", release);
@@ -322,6 +337,8 @@ export function bindInput(
       dashPad?.removeEventListener("pointercancel", releaseSprint);
       pad?.removeEventListener("pointerdown", stick);
       pad?.removeEventListener("pointermove", stick);
+      pad?.removeEventListener("pointerup", center);
+      pad?.removeEventListener("pointercancel", center);
       pad?.removeEventListener("lostpointercapture", center);
     },
   };

@@ -1,0 +1,113 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const T = require("three");
+const {
+  Tour,
+  stops,
+  railGrade,
+  railHeight,
+  railRadius,
+} = require("./.compiled/tour.js");
+const { landing } = require("./.compiled/atlas.js");
+const { withinReach } = require("./.compiled/movement.js");
+const { skyway } = require("./.compiled/skyway.js");
+const { lit, group, disposeScene } = require("./.compiled/parts.js");
+
+test("every scenic stop frames the correct pavilion and lands in F range", () => {
+  const t = new Tour("lab", true);
+  assert.equal(t.snapshot().playing, false);
+  const frozen = t.snapshot();
+  t.advance(25);
+  assert.equal(t.snapshot(), frozen);
+  const aim = new T.Vector3();
+  for (let i = -1; i <= stops.length; i++) {
+    t.select(i);
+    const site = stops[(i + stops.length) % stops.length];
+    assert.equal(stops[t.snapshot().index], site);
+    assert.equal(t.angle, -site.angle);
+    t.aim(aim);
+    assert.deepEqual(aim.toArray(), [site.zone.x, site.height, site.zone.z]);
+    assert.equal(withinReach(landing(site.zone)), site.id);
+  }
+});
+
+test("passenger view and shuttle share one grade even when reduced motion is paused", () => {
+  const scene = new T.Scene(),
+    land = group(scene);
+  const p = Object.fromEntries(
+    ["ivory", "ink", "orange", "glass", "copper", "grey", "amber", "white"].map(
+      (k) => [k, lit(0xffffff)],
+    ),
+  );
+  const move = skyway(scene, land, p);
+  const car = scene.children.find((node) => node !== land && node.isGroup);
+  for (const stop of stops) {
+    const a = -stop.angle;
+    move(0, true, a);
+    assert.equal(car.visible, false);
+    const expected = new T.Vector3(
+      railRadius * Math.sin(a),
+      railHeight(a),
+      railRadius * Math.cos(a),
+    );
+    assert.ok(car.position.distanceTo(expected) < 1e-10);
+    assert.ok(Math.abs(car.rotation.z - railGrade(a)) < 1e-10);
+    move(0, true);
+    assert.equal(car.visible, true);
+    assert.ok(car.position.distanceTo(expected) < 1e-10);
+  }
+  disposeScene(scene);
+});
+
+test("one uninterrupted orbit, no discontinuity at the seam, independent of display refresh", () => {
+  const final = [];
+  for (const fps of [24, 60, 144]) {
+    const t = new Tour("core", false);
+    let bells = 0,
+      updates = 0;
+    const off = t.subscribe(() => updates++);
+    const before = new T.Vector3(),
+      after = new T.Vector3();
+    for (let i = 0; i < fps * 55; i++) {
+      const a = t.angle;
+      t.aim(before);
+      if (t.advance(1 / fps)) bells++;
+      t.aim(after);
+      const da = Math.atan2(Math.sin(a - t.angle), Math.cos(a - t.angle));
+      assert.ok(da > 0 && da * fps < 0.19);
+      assert.ok(before.distanceTo(after) * fps < 5);
+      assert.ok(t.snapshot().progress >= 0 && t.snapshot().progress < 1);
+    }
+    assert.equal(bells, 5);
+    assert.ok(updates <= 420, "HUD should not refresh every frame");
+    final.push(t.angle);
+    const saved = t.angle;
+    t.toggle();
+    t.advance(987);
+    t.advance(NaN);
+    t.select(1.5);
+    assert.equal(t.angle, saved);
+    off();
+    const count = updates;
+    t.toggle();
+    t.advance(1000);
+    assert.ok(Math.abs(t.angle - saved) < 0.02);
+    assert.equal(updates, count);
+  }
+  assert.ok(Math.max(...final) - Math.min(...final) < 1e-9);
+});
+test("looking through the carriage window cannot move a stop or alter the walking lens", () => {
+  const ride = new Tour("core", true);
+  const state = ride.snapshot();
+  ride.lens.change(30);
+  ride.lens.step(0, true);
+  assert.equal(ride.lens.value, 1.46);
+  ride.pan(10000, -10000);
+  assert.equal(ride.yaw, 0.83);
+  assert.equal(ride.pitch, -0.38);
+  ride.pan(NaN, NaN);
+  assert.equal(ride.yaw, 0.83);
+  assert.equal(ride.snapshot(), state);
+  ride.select(1);
+  assert.deepEqual([ride.lens.value, ride.yaw, ride.pitch], [1, 0, 0]);
+});

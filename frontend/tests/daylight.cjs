@@ -148,7 +148,10 @@ test("photographs from each arrival pad stay above the floor and clear of every 
       photo.rotate((2 * Math.PI) / (72 * 0.006), i < 72 ? -100 : 100);
       const pos = photo.place(1.6).position;
       assert.ok(pos.y >= 0.419);
-      assert.ok(Math.hypot(pos.x, pos.z) < 20.351);
+      assert.ok(
+        Math.hypot(pos.x, pos.z) <
+          require("./.compiled/deck-bounds.js").cameraEdge + 0.001,
+      );
       for (const other of zones)
         assert.ok(
           Math.hypot(pos.x - other.x, pos.z - other.z) > other.radius - 0.121,

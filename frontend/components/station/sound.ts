@@ -1,4 +1,7 @@
+import { StationScore } from "./score";
 export type Cue =
+  | "boarding"
+  | "station"
   | "step"
   | "dash"
   | "jump"
@@ -16,7 +19,7 @@ export type Cue =
   | "bounce"
   | "ready";
 
-// One small synthesizer per station. No network requests, loops or audio
+// One small synthesizer per station. No network requests or audio
 // context before a gesture. Delay only short note pairs within one cue.
 export class StationSound {
   private ctx?: AudioContext;
@@ -24,7 +27,37 @@ export class StationSound {
   private noise?: AudioBuffer;
   private live = new Set<AudioScheduledSourceNode>();
   private left = false;
-  muted = false;
+  private score?: StationScore;
+  private enabled = false;
+  private quiet = false;
+  get muted() {
+    return this.quiet;
+  }
+  set muted(value: boolean) {
+    this.quiet = value;
+    this.syncMusic();
+  }
+  music(enabled: boolean) {
+    this.enabled = enabled;
+    this.syncMusic();
+  }
+  private syncMusic() {
+    if (
+      !this.enabled ||
+      this.muted ||
+      document.hidden ||
+      !document.hasFocus()
+    ) {
+      this.score?.stop();
+    } else if (this.ctx && this.master) {
+      this.score ??= new StationScore(this.ctx, this.master);
+      this.score.start();
+    }
+  }
+  background(active: boolean) {
+    if (!active) this.score?.stop();
+    else this.syncMusic();
+  }
 
   unlock() {
     if (this.muted || document.hidden || typeof AudioContext === "undefined")
@@ -45,6 +78,7 @@ export class StationSound {
       }
       if (this.ctx.state === "suspended")
         void this.ctx.resume().catch(() => {});
+      this.syncMusic();
     } catch {
       this.dispose();
     }
@@ -54,6 +88,8 @@ export class StationSound {
     this.live.clear();
   }
   dispose() {
+    this.score?.dispose();
+    this.score = undefined;
     this.silence();
     void this.ctx?.close().catch(() => {});
     this.ctx = this.master = this.noise = undefined;
@@ -112,6 +148,16 @@ export class StationSound {
     )
       return;
     switch (cue) {
+      case "boarding":
+        this.voice(540, 1710, 0.65, 0.23, "air", 0, 0.18);
+        this.voice(73, 146, 0.87, 0.095, "triangle", 0.06, 0.16);
+        this.voice(554, 554, 0.47, 0.082, "sine", 0.08);
+        this.voice(830, 830, 0.62, 0.076, "sine", 0.22);
+        break;
+      case "station":
+        this.voice(830, 830, 0.38, 0.068);
+        this.voice(659, 659, 0.55, 0.078, "sine", 0.125);
+        break;
       case "step":
         this.left = !this.left;
         this.voice(this.left ? 152 : 136, 62, 0.115, 0.18);
