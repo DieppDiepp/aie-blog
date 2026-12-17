@@ -27,6 +27,7 @@ import type { Leaf } from "./journal";
 import { entryLens, readingLens, socket, type Pavilion } from "./entry-lens";
 import { thresholds } from "./threshold";
 import { portals } from "./portals";
+import { cloudWhale } from "./cloud-whale";
 import { skyway } from "./skyway";
 import { railRadius, railHeight, type Tour } from "./tour";
 import { reflectingPool } from "./well";
@@ -85,6 +86,7 @@ export function plaza(
   scene.add(source);
   const land = group(scene);
   const sky = addSky(scene);
+  const surfaceWhale = cloudWhale(scene, sky.uniforms);
   const ambient = new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.94);
   scene.add(ambient);
   const stone = limestone();
@@ -417,6 +419,7 @@ export function plaza(
     walker.step(dt);
     daylight.advance(dt, reduce);
     transit(dt, reduce);
+    surfaceWhale(dt, reduce);
     glow.advance(dt, reduce);
     petals(dt, reduce);
     breeze(dt, reduce);
@@ -505,6 +508,7 @@ export function plaza(
     daylight.advance(dt, reduce);
     const playing = tour.snapshot().playing;
     if (playing) {
+      surfaceWhale(dt, reduce);
       glow.advance(dt, reduce);
       petals(dt, reduce);
       breeze(dt, reduce);
