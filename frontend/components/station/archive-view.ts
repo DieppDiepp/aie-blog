@@ -52,7 +52,9 @@ export class ArchiveView {
     // A low establishing shot reveals the crown and the taper beneath
     // the carousel. Track the rails before turning to face the open book.
     const intro = 0.306 - this.orbit * 0.194;
-    const tracking = angle + 0.22 * wide;
+    // Sight down the rails until the indexer finishes its turn. A wide
+    // oblique approach hides the near gear behind its lifted cover.
+    const tracking = angle - 0.28 * wide;
     const x = MathUtils.lerp(
       -23.4 * Math.sin(intro),
       -Math.sin(tracking) * (range + 0.96),

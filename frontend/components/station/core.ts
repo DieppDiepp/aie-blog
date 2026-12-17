@@ -1,3 +1,4 @@
+import { alloy } from "./metalwork";
 import { lockStrokeTeeth } from "./book-locks";
 import { telescopes } from "./telescopes";
 import { suspension } from "./suspension";
@@ -108,42 +109,53 @@ export function archive(
     box(g, shield, 0, 0, 4.32, 0.69, 1.72, 0.08);
     for (const sign of [-1, 1]) {
       box(g, copper, sign * 0.34, 0, 4.41, 0.025, 1.69, 0.083);
-      box(g, ivory, sign * 0.29, 0, 4.427, 0.011, 1.58, 0.03);
+      // These thin inlays sit flush on opaque metal. Only their forward
+      // face is exposed, repeated on eighty drawers.
+      part(g, new T.PlaneGeometry(0.011, 1.58), ivory, sign * 0.29, 0, 4.442);
       for (const end of [-1, 1]) {
         box(g, steel, sign * 0.31, end * 0.73, 4.44, 0.09, 0.16, 0.055);
-        box(g, gold, sign * 0.31, end * 0.73, 4.472, 0.042, 0.042, 0.008);
+        part(
+          g,
+          new T.PlaneGeometry(0.042, 0.042),
+          gold,
+          sign * 0.31,
+          end * 0.73,
+          4.476,
+        );
       }
       box(g, gold, 0, sign * 0.817, 4.42, 0.6, 0.021, 0.02);
     }
-    box(g, glint, 0, -0.76, 4.444, 0.238, 0.028, 0.033);
+    part(g, new T.PlaneGeometry(0.238, 0.028), glint, 0, -0.76, 4.4605);
     // The atlas supplies the recessed vents and inscriptions. Keep
     // the latch raised so that its edges catch the moving highlights.
     box(g, dark, 0, -0.543, 4.53, 0.16, 0.121, 0.04);
-    box(g, amber, 0, -0.53, 4.556, 0.064, 0.024, 0.01);
+    part(g, new T.PlaneGeometry(0.064, 0.024), amber, 0, -0.53, 4.561);
     box(g, orange, 0, -0.53, 4.43, 0.26, 0.305, 0.15);
     repeatAround(rack, bays, g, levels, reserved);
   }
   rack.add(...shutters);
   spineFaces(rack, levels);
   const power = powerColumns(rack, levels);
+  const { m, weld } = alloy();
   const frame = group(scene);
   for (const x of [-0.41, 0.41])
-    box(frame, amber, x, 0, 4.47, 0.052, 1.98, 0.055);
+    box(frame, m.fire, x, 0, 4.47, 0.052, 1.98, 0.055);
   for (const y of [-0.97, 0.97])
-    box(frame, amber, 0, y, 4.47, 0.84, 0.055, 0.055);
+    box(frame, m.fire, 0, y, 4.47, 0.84, 0.055, 0.055);
   for (const sign of [-1, 1]) {
-    box(frame, steel, sign * 0.438, 0, 4.495, 0.052, 1.87, 0.17);
+    box(frame, m.carbon, sign * 0.438, 0, 4.495, 0.052, 1.87, 0.17);
     for (const y of [-0.71, 0.71]) {
-      box(frame, copper, sign * 0.436, y, 4.588, 0.12, 0.16, 0.044);
-      box(frame, strip, sign * 0.436, y, 4.619, 0.058, 0.067, 0.017);
+      box(frame, m.copper, sign * 0.436, y, 4.588, 0.12, 0.16, 0.044);
+      box(frame, m.lamp, sign * 0.436, y, 4.619, 0.058, 0.067, 0.017);
     }
-    box(frame, strip, sign * 0.376, 0, 4.509, 0.012, 1.85, 0.024);
-    box(frame, strip, 0, sign * 0.935, 4.509, 0.768, 0.011, 0.024);
+    box(frame, m.lamp, sign * 0.376, 0, 4.509, 0.012, 1.85, 0.024);
+    box(frame, m.lamp, 0, sign * 0.935, 4.509, 0.768, 0.011, 0.024);
   }
   const {
     unfold,
     syncArm,
     carriage,
+    drive,
     volume,
     locks,
     footprint,
@@ -152,7 +164,7 @@ export function archive(
     write,
     face,
   } = mechanism(scene);
-  bake(frame, "compact");
+  weld(frame);
   // A single depth-tested rectangular aureole around the docking gate.
   const aperture = new T.ShaderMaterial({
     transparent: true,
@@ -173,14 +185,14 @@ export function archive(
   const extend = telescopes(scene, steel, gold, strip);
   const mount = group(scene, ...shoulderPosition);
   mount.rotation.y = Math.PI / 4;
-  box(mount, steel, 0, 0, -0.31, 0.86, 0.74, 0.61);
-  box(mount, ivory, 0, 0, -0.075, 0.9, 0.58, 0.14);
+  box(mount, m.carbon, 0, 0, -0.31, 0.86, 0.74, 0.61);
+  box(mount, m.white, 0, 0, -0.075, 0.9, 0.58, 0.14);
   for (const side of [-1, 1]) {
-    box(mount, orange, side * 0.395, 0, 0.01, 0.04, 0.42, 0.034);
+    box(mount, m.red, side * 0.395, 0, 0.01, 0.04, 0.42, 0.034);
     for (const y of [-0.17, 0.17])
-      box(mount, gold, side * 0.32, y, 0.012, 0.05, 0.05, 0.03);
+      box(mount, m.copper, side * 0.32, y, 0.012, 0.05, 0.05, 0.03);
   }
-  bake(mount, "compact");
+  weld(mount);
   const lamp = new T.PointLight(0xff8016, 14, 9);
   lamp.position.set(-1.72, 0.6, 5.94);
   scene.add(lamp);
@@ -205,7 +217,9 @@ export function archive(
   const cycle = new Extraction();
   let engraved = -1;
   let audible: Step | null = null;
-  let lastTooth = 0;
+  let lastTooth = 0,
+    lastSplit = 0,
+    lastLift = 0;
   let picker: ReturnType<typeof rackPicker> | undefined;
   function beginBrowse(index = 0) {
     sound.silence();
@@ -284,6 +298,17 @@ export function archive(
         (stage === "slide" || stage === "return")
       )
         sound.play("detent", tooth);
+      // Mechanical stops use actual travel. A seek or a still photo must
+      // never queue old impacts for the first frame after playback resumes.
+      if (
+        cycle.playing &&
+        !cycle.returning &&
+        ((lastSplit < 1 && pose.split === 1) ||
+          (lastLift > 0 && pose.lift === 0 && stage === "open"))
+      )
+        sound.play("pawl");
+      lastSplit = pose.split;
+      lastLift = pose.lift;
       lastTooth = tooth;
     }
     power(ms);
@@ -321,7 +346,7 @@ export function archive(
     clipShaft(frustum);
     clipGallery(frustum);
     readyIndex = !shot && stage === "ready" ? cycle.index : -1;
-    volume.rotation.y = T.MathUtils.lerp(-Math.PI / 2, -yaw * 0.58, pose.pivot);
+    volume.rotation.y = drive.set(pose, yaw);
     footprint(volume.rotation.y, volume.position.z);
     locks.set(pose.unlock, pose.covers);
     if (lastTray !== pose.tray) {

@@ -1,3 +1,4 @@
+import { indexDrive } from "./index-drive";
 import { bookLocks } from "./book-locks";
 import { carriageFinish, enamelMap } from "./finish";
 import { rigidCopies } from "./rig";
@@ -76,40 +77,16 @@ export function mechanism(scene: T.Scene) {
   }
   const carriage = group(scene),
     base = group(carriage);
-  shell(base, gunmetal, 0, -0.84, 0, 1.52, 0.28, 1.13, 0.06);
-  shell(base, ceramic, 0, -0.85, 0.57, 1.26, 0.21, 0.12);
-  for (let i = 0; i < 3; i++)
-    box(
-      base,
-      enamel,
-      (i - 1) * 0.057,
-      -0.85,
-      0.632,
-      0.038,
-      0.085,
-      0.006,
-    ).rotation.z = -0.47;
-  for (let i = 0; i < 6; i++)
-    box(
-      base,
-      black,
-      0.26 + i * 0.032,
-      -0.874,
-      0.634,
-      0.017,
-      0.052,
-      0.006,
-    ).rotation.z = -0.47;
+  const drive = indexDrive(carriage);
+  shell(base, gunmetal, 0, -0.885, 0, 1.52, 0.19, 1.13, 0.04);
   for (const s of [-1, 1]) {
-    bolt(base, s * 0.45, -0.844, 0.635);
     shell(base, plate, s * 0.656, -0.825, 0, 0.165, 0.31, 1.22);
     shell(base, black, s * 0.656, -0.824, 0.611, 0.112, 0.212, 0.036, 0.018);
     shell(base, enamel, s * 0.656, -0.833, 0.639, 0.084, 0.15, 0.025, 0.012);
     for (const z of [-0.48, 0.48])
       shell(base, gunmetal, 0.67 * s, -0.664, z, 0.18, 0.086, 0.105, 0.012);
-    box(base, brass, 0, -0.703, s * 0.23, 1.14, 0.05, 0.062);
+    box(base, brass, s * 0.485, -0.765, 0, 0.06, 0.05, 0.924);
   }
-  box(base, lamp, 0, -0.679, 0.21, 1.08, 0.028, 0.044);
   shell(base, plate, 1.12, -0.82, 0.18, 1.06, 0.185, 0.2);
   shell(base, ceramic, 1.042, -0.82, 0.293, 0.475, 0.16, 0.084);
   for (const s of [-1, 1]) {
@@ -137,14 +114,8 @@ export function mechanism(scene: T.Scene) {
       );
     box(base, black, 0.675 * s, -0.834, 0.657, 0.06, 0.094, 0.008);
     bolt(base, 0.675 * s, -0.83, 0.662, 0.019);
-    for (const y of [-0.77, -0.935]) {
-      box(base, brass, 0.23 * s, y, 0.635, 0.325, 0.006, 0.004);
-    }
-    bolt(base, s * 0.45, -0.91, 0.635, 0.014);
-    box(base, lamp, s * 0.344, -0.675, 0.463, 0.248, 0.02, 0.02);
+    box(base, lamp, s * 0.366, -0.741, 0.47, 0.212, 0.022, 0.022);
   }
-  box(base, brass, 0, -0.691, 0.407, 0.915, 0.018, 0.09);
-  box(base, lamp, 0, -0.677, 0.417, 0.709, 0.014, 0.033);
   for (const side of [-1, 1]) {
     // Guide pins in split collars and a replaceable wear strip at the
     // extreme front of the tray, just below the edge of the book.
@@ -167,26 +138,6 @@ export function mechanism(scene: T.Scene) {
         0.022,
         0.187,
       );
-    box(
-      base,
-      black,
-      side * 0.178,
-      -0.85,
-      0.633,
-      0.005,
-      0.144,
-      0.004,
-    ).rotation.z = -0.45;
-    box(
-      base,
-      black,
-      side * 0.031,
-      side * 0.065 - 0.85,
-      0.633,
-      0.356,
-      0.005,
-      0.005,
-    );
     box(base, plate, side * 0.766, -0.841, 0.242, 0.018, 0.128, 0.388);
     box(base, black, side * 0.777, -0.841, 0.242, 0.007, 0.093, 0.352);
     for (let k = 0; k < 8; k++)
@@ -417,6 +368,7 @@ export function mechanism(scene: T.Scene) {
   }
   return {
     carriage,
+    drive,
     write,
     volume,
     locks,

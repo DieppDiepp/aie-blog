@@ -28,7 +28,11 @@ export function poseAt(ms: number) {
     pull: slide,
     tray,
     card: tray - 1.7 * (1 - feed),
-    pivot: ease(ms, 1510, 2280),
+    // Lift the faceplates over their guide pins before spreading them.
+    // The transfer stops before the index table and the leaves take turns.
+    lift: ease(ms, 1080, 1240) - ease(ms, 2390, 2550),
+    split: ease(ms, 1240, 1490) - ease(ms, 2100, 2390),
+    pivot: ease(ms, 1510, 2060),
     unlock: ease(ms, 1630, 2060),
     covers: ease(ms, 2070, 2790),
     dolly,

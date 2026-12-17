@@ -21,6 +21,132 @@ test("rack locks before withdrawal, carriage stops before covers deploy", () => 
   assert.equal(previous.stage, "ready");
 });
 
+test("guard plates clear the posts before indexing and seat only after both shafts stop", () => {
+  const { Group, Box3 } = require("three");
+  const { indexDrive } = require("./.compiled/index-drive.js");
+  const root = new Group(),
+    drive = indexDrive(root);
+  const [left, right] = drive.sides;
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-8, a + " ≠ " + b);
+  const yaw = 0.62;
+  const initial = drive.set(poseAt(0), yaw);
+  const spindle = drive.motor.rotation.y;
+  const axis = drive.motor.position.clone().sub(drive.turntable.position);
+  const contact = Math.atan2(axis.x, axis.z);
+  near(axis.length(), 0.36 + 0.108);
+  near(left.gear.position.distanceTo(right.gear.position), 0.18);
+  const poses = new Map();
+  let maxSpeed = 0,
+    prev = initial;
+  for (let ms = 0; ms <= duration; ms += 5) {
+    const pose = poseAt(ms);
+    const angle = drive.set(pose, yaw);
+    maxSpeed = Math.max(maxSpeed, Math.abs(angle - prev));
+    prev = angle;
+    near(angle, drive.turntable.rotation.y);
+    near(40 * (angle - initial), -12 * (drive.motor.rotation.y - spindle));
+    // Phase at the line of contact stays half a pitch apart on both axes.
+    near(left.gear.rotation.z + right.gear.rotation.z, Math.PI / 16);
+    near(
+      (angle - contact) * 40 +
+        (drive.motor.rotation.y - contact - Math.PI) * 12,
+      Math.PI,
+    );
+    near(left.guard.position.x, -right.guard.position.x);
+    near(left.guard.position.z, right.guard.position.z);
+    if (pose.split > 0) assert.equal(pose.lift, 1);
+    if (pose.pivot > 0 && pose.pivot < 1) {
+      assert.equal(pose.split, 1);
+      assert.equal(pose.tray, pose.card);
+      assert.equal(pose.covers, 0);
+      assert.ok(right.guard.position.x > 0.19);
+    }
+    if (pose.covers > 0) assert.equal(pose.pivot, 1);
+    if (pose.lift < 1) assert.equal(right.guard.position.x, 0);
+    if (ms % 50 === 0) {
+      root.updateMatrixWorld(true);
+      const matrices = [];
+      root.traverse((o) => {
+        if (o.isMesh) matrices.push(o.matrixWorld.toArray());
+      });
+      poses.set(ms, matrices);
+    }
+  }
+  assert.ok(maxSpeed > 0.01 && maxSpeed < 0.025);
+  near(prev, -0.58 * yaw);
+  const closed = new Box3().setFromObject(right.guard);
+  assert.ok(closed.min.x > 0 && closed.max.x < 0.486);
+  for (const [ms, expected] of [...poses].reverse()) {
+    drive.set(poseAt(ms), yaw);
+    root.updateMatrixWorld(true);
+    const got = [];
+    root.traverse((o) => {
+      if (o.isMesh) got.push(o.matrixWorld.toArray());
+    });
+    assert.deepEqual(got, expected);
+  }
+  let draws = 0,
+    triangles = 0;
+  root.traverse((o) => {
+    if (o.isMesh) {
+      draws++;
+      triangles +=
+        (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3;
+    }
+  });
+  assert.ok(
+    draws <= 7 && triangles <= 6200,
+    draws + " draws, " + triangles + " triangles",
+  );
+  assert.equal(
+    left.guard.children[0].geometry,
+    right.guard.children[0].geometry,
+  );
+  assert.equal(left.gear.children[0].geometry, right.gear.children[0].geometry);
+});
+
+test("the two exposed drive wheels remain visible through the approach on narrow and wide screens", () => {
+  const { Group, PerspectiveCamera, Raycaster } = require("three");
+  const { indexDrive } = require("./.compiled/index-drive.js");
+  const { ArchiveView } = require("./.compiled/archive-view.js");
+  const root = new Group(),
+    drive = indexDrive(root);
+  for (const direct of [true, false])
+    for (const aspect of [390 / 844, 844 / 390, 1366 / 820]) {
+      const camera = new PerspectiveCamera(39, aspect, 0.1, 200);
+      const view = new ArchiveView();
+      for (let t = 1520; t <= 2060; t += 30) {
+        const p = poseAt(t);
+        root.position.z = p.tray;
+        drive.set(
+          p,
+          view.frame(camera, p.display, 16, true, direct ? p.dolly : 1),
+        );
+        root.updateMatrixWorld(true);
+        camera.updateMatrixWorld();
+        for (const { gear } of drive.sides) {
+          const mid = gear.getWorldPosition(new Vector3());
+          const ndc = mid.clone().project(camera);
+          assert.ok(
+            Math.abs(ndc.x) < 0.94 &&
+              Math.abs(ndc.y) < 0.94 &&
+              Math.abs(ndc.z) < 1,
+            "outside frame at " + t + " with aspect " + aspect,
+          );
+          const ray = new Raycaster(
+            camera.position,
+            mid.sub(camera.position).normalize(),
+          );
+          assert.equal(
+            ray.intersectObject(root, true)[0]?.object.parent === gear,
+            true,
+            "occluded at " + t + " with aspect " + aspect,
+          );
+        }
+      }
+    }
+});
+
 test("arm links keep constant length and a common hinge axis across the stroke", () => {
   const solve = armSolver();
   const elbow = new Vector3(),
