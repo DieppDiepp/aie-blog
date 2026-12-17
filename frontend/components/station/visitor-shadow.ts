@@ -10,10 +10,11 @@ export function visitorShadow(
   sun: T.Vector3,
 ) {
   const joints = Array.from({ length: 18 }, () => new T.Vector2());
+  const contact = new T.Vector2();
   const material = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { joints: { value: joints } },
+    uniforms: { joints: { value: joints }, contact: { value: contact } },
     vertexShader: `
       varying vec2 deck;
       void main(){
@@ -23,6 +24,7 @@ export function visitorShadow(
     fragmentShader: `
       varying vec2 deck;
       uniform vec2 joints[18];
+      uniform vec2 contact;
       float capsule(vec2 a,vec2 b,float r,float blur) {
         vec2 d=b-a, q=deck-a;
         float k=clamp(dot(q,d)/max(0.00001,dot(d,d)),0.0,1.0);
@@ -31,17 +33,20 @@ export function visitorShadow(
       void main(){
         float body=capsule(joints[0],joints[1],0.25,0.118);
         body=max(body,capsule(joints[1],joints[2],0.195,0.14));
-        float feet=0.0;
+        float feet=0.0, ambient=0.0;
         for(int i=3;i<=9;i+=6){
           body=max(body,capsule(joints[i],joints[i+1],0.104,0.068));
           body=max(body,capsule(joints[i+1],joints[i+2],0.082,0.058));
           body=max(body,capsule(joints[0],joints[i+3],0.116,0.069));
           body=max(body,capsule(joints[i+3],joints[i+4],0.092,0.046));
           feet=max(feet,capsule(joints[i+4],joints[i+5],0.097,0.04));
+          float grounded=i==3?contact.x:contact.y;
+          ambient=max(ambient,grounded*capsule(joints[i+4],joints[i+5],.14,.18));
         }
         body=max(body,capsule(joints[16],joints[17],0.034,0.047));
         float drone=1.0-smoothstep(0.05,0.35,length(deck-joints[15]));
-        float alpha=max(0.31*body,max(0.39*feet,0.22*drone));
+        float alpha=max(.42*body,max(.47*feet,.22*drone));
+        alpha+=.52*ambient*(1.-alpha);
         gl_FragColor=vec4(0.016,0.035,0.085,alpha);
         #include <colorspace_fragment>
       }`,
@@ -82,7 +87,18 @@ export function visitorShadow(
       joint(k + 2, forearm, -0.39);
       joint(k + 3, calf);
       joint(k + 4, boot, -0.064, -0.046);
+      const heel = sample.y;
       joint(k + 5, boot, -0.075, 0.16);
+      // A boot lifted during a stride loses its contact shadow independently.
+      contact.setComponent(
+        i,
+        1 -
+          T.MathUtils.smoothstep(
+            Math.min(heel, sample.y) - patch.position.y,
+            0.035,
+            0.235,
+          ),
+      );
     }
     joint(15, bot);
     // The hilt is attached to the pack while resting, not the wrist.

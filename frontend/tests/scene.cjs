@@ -291,18 +291,29 @@ test("the whole outer canopy leaves room for the overhead camera", (t) => {
     else delete globalThis.document;
   });
   const ink = {
-    scale(x, y) {
-      assert.equal(x, 2);
-      assert.equal(y, 2);
-    },
     beginPath() {},
-    ellipse() {},
     fill() {},
+    moveTo() {},
+    quadraticCurveTo() {},
+    lineTo() {},
+    stroke() {},
   };
   globalThis.document = { createElement: () => ({ getContext: () => ink }) };
   const root = new T.Group();
   const paint = lit(0xffffff);
-  garden(root, paint, paint, paint, paint);
+  const { foliage, breeze } = garden(root, paint, paint, paint, paint);
+  const uniforms = foliage.map((leaf) => {
+    const shader = { uniforms: {}, vertexShader: "#include <project_vertex>" };
+    leaf.onBeforeCompile(shader);
+    assert.ok(shader.vertexShader.includes("canopyWorld"));
+    return shader.uniforms.breeze;
+  });
+  breeze(0.125, false);
+  breeze(0.25, true);
+  for (const uniform of uniforms) {
+    assert.equal(uniform, uniforms[0]);
+    assert.equal(uniform.value, 0.125);
+  }
   root.updateMatrixWorld(true);
   const v = new T.Vector3();
   let count = 0,
@@ -311,7 +322,7 @@ test("the whole outer canopy leaves room for the overhead camera", (t) => {
     if (!arm.isGroup) continue;
     const normal = new T.Vector3(0, 0, 1).applyQuaternion(arm.quaternion);
     arm.traverse((o) => {
-      if (!o.isMesh || !o.material.map) return;
+      if (!o.isMesh || !o.material.alphaTest) return;
       const positions = o.geometry.attributes.position;
       for (let i = 0; i < positions.count; i++) {
         v.fromBufferAttribute(positions, i).applyMatrix4(o.matrixWorld);
@@ -320,9 +331,9 @@ test("the whole outer canopy leaves room for the overhead camera", (t) => {
       }
     });
   }
-  assert.equal(count, 23 * 15 * 3 * 4);
+  assert.equal(count, 23 * 15 * (6 + 6 + 4));
   assert.ok(
-    nearest > require("./.compiled/deck-bounds.js").cameraEdge + 0.1,
+    nearest > require("./.compiled/deck-bounds.js").cameraEdge + 0.1 + 0.057,
     "leaf overhang " + nearest,
   );
 });
@@ -486,7 +497,7 @@ test("entrance cameras start on the walk lens and frame the extended instrument 
   const { entranceYaw } = require("./.compiled/atlas.js");
   const { zones } = require("./.compiled/zones.js");
   for (const site of zones.filter((z) => z.id !== "core"))
-    for (const aspect of [0.45, 1.8]) {
+    for (const aspect of [0.38, 0.45, 1, 1.29, 1.41, 1.8]) {
       const a = entranceYaw(site);
       const camera = new T.PerspectiveCamera(53, aspect, 0.1, 200);
       camera.position.set(
@@ -518,6 +529,23 @@ test("entrance cameras start on the walk lens and frame the extended instrument 
           center.z > 0 &&
           center.z < 1,
       );
+      // Rim of each fully deployed 20-tooth wheel, before entering a page.
+      for (const side of [-1, 1])
+        for (let i = 0; i < 40; i++) {
+          const a = (i * Math.PI) / 20;
+          const tooth = new T.Vector3(
+            side * 1.161 + 0.19 * Math.cos(a),
+            0.319 + 0.19 * Math.sin(a),
+            1.085,
+          )
+            .applyQuaternion(axis)
+            .add(base)
+            .project(eye);
+          assert.ok(
+            Math.abs(tooth.x) < 0.97 && Math.abs(tooth.y) < 0.95,
+            site.id + " gear " + tooth.x + " " + tooth.y,
+          );
+        }
       // The full radial envelope remains tappable on portrait and landscape.
       for (const side of [-1, 1]) {
         const rim = new T.Vector3(side * 0.8, 0, 1.57)
@@ -1193,4 +1221,42 @@ test("the shared stone tile has stable pores, filtered slopes and no sampling se
   assert.ok(pores > 800 && pores < 2300);
   a.dispose();
   b.dispose();
+});
+
+test("a curving limb keeps bark grain, lighting and colour continuous across the UV seam", () => {
+  const { grow, barkMaterial } = require("./.compiled/wood.js");
+  const { scatter } = require("./.compiled/plaza-deck.js");
+  const bark = barkMaterial();
+  const tree = new T.Group();
+  const limb = grow(tree, bark, scatter(71))(
+    [
+      [0, 0, 0, 1.1],
+      [-0.4, 2, 0.5, 0.74],
+      [0.6, 3.4, -0.8, 0.29],
+      [1.1, 4, -0.9, 0.12],
+    ],
+    9,
+    3,
+  );
+  const { position, normal, uv, color } = limb.geometry.attributes;
+  assert.equal(bark.map, bark.bumpMap);
+  assert.equal(bark.map.wrapS, T.RepeatWrapping);
+  const turn = bark.map.repeat.x;
+  let along = -1;
+  for (let j = 0; j < position.count; j += 10) {
+    for (const attr of [position, normal, color]) {
+      const start = new T.Vector3().fromBufferAttribute(attr, j);
+      const end = new T.Vector3().fromBufferAttribute(attr, j + 9);
+      assert.deepEqual(start, end);
+      if (attr === normal) assert.ok(Math.abs(start.length() - 1) < 1e-5);
+    }
+    assert.ok(uv.getY(j) > along);
+    along = uv.getY(j);
+    assert.equal(along, uv.getY(j + 9));
+    assert.ok(Math.abs((uv.getX(j + 9) - uv.getX(j)) * turn - 4) < 0.001);
+  }
+  let freed = 0;
+  bark.map.addEventListener("dispose", () => freed++);
+  require("./.compiled/parts.js").disposeScene(tree);
+  assert.equal(freed, 1);
 });

@@ -46,7 +46,9 @@ export function entryLens(origin: T.PerspectiveCamera, site: Landmark) {
     const aspect = origin.aspect;
     const distance = 2.65;
     const pitch = site.id === "sky" ? -0.08 : site.id === "desk" ? 0.25 : 0.32;
-    const pan = 0.45 * Math.sin(t * Math.PI) - 0.12;
+    const pan =
+      0.45 * Math.sin(t * Math.PI) -
+      T.MathUtils.lerp(0.048, 0.12, smooth(aspect, 1.29, 1.56));
     eye
       .set(
         distance * Math.sin(pan) * Math.cos(pitch),
@@ -76,7 +78,10 @@ export function entryLens(origin: T.PerspectiveCamera, site: Landmark) {
       .add(base);
     lens.lookAt(target);
     lens.quaternion.slerp(rotation, 1 - smooth(t, 0, 0.46));
-    const fov = (2 * Math.atan(0.387 / Math.min(1, aspect)) * 180) / Math.PI;
+    // The socket stays centred while the open shields expose the two
+    // drive gears. Keep both outer rows of teeth inside a portrait frame.
+    const fov =
+      (2 * Math.atan(Math.max(0.387, 0.501 / aspect)) * 180) / Math.PI;
     lens.fov = T.MathUtils.lerp(origin.fov, fov, move);
     lens.setViewOffset(
       aspect,

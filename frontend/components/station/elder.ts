@@ -1,5 +1,6 @@
 import * as T from "three";
 import { group, part } from "./parts";
+import { grow, type Limb } from "./wood";
 import { scatter } from "./plaza-deck";
 
 type Palette = Record<
@@ -14,7 +15,6 @@ type Palette = Record<
   | "glass",
   T.Material
 >;
-type Limb = [x: number, y: number, z: number, radius: number];
 
 export function elder(
   land: T.Group,
@@ -27,75 +27,12 @@ export function elder(
     i: number,
   ) => void,
   palette: Palette,
+  bark: T.Material,
 ) {
   const tree = group(land, 0, 0.15, -23.4);
   const rand = scatter(7729);
-  const bark = new T.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.93,
-  });
-  const shade = new T.Color(0x432527),
-    ridge = new T.Color(0xa56943);
-  const turn = 2 * Math.PI;
-
-  // Transport a fluted cross-section along each limb. The same grooves
-  // wind continuously from the root collar into the forks of the trunk.
-  function limb(knots: Limb[], sides = 7, density = 2) {
-    const path = new T.CatmullRomCurve3(
-      knots.map(([x, y, z]) => new T.Vector3(x, y, z)),
-    );
-    const steps = (knots.length - 1) * density;
-    const tangent = path.getTangent(0);
-    const axis =
-      Math.abs(tangent.x) < 0.9
-        ? new T.Vector3(1, 0, 0)
-        : new T.Vector3(0, 0, 1);
-    const normal = new T.Vector3().crossVectors(tangent, axis).normalize();
-    const binormal = new T.Vector3();
-    const rotation = new T.Quaternion();
-    const v: number[] = [],
-      indices: number[] = [],
-      colors: number[] = [];
-    const flutes = Array.from({ length: sides }, () => rand());
-    const point = new T.Vector3(),
-      paint = new T.Color();
-    for (let i = 0; i <= steps; i++) {
-      const center = path.getPoint(i / steps);
-      const next = path.getTangent(i / steps);
-      normal.applyQuaternion(rotation.setFromUnitVectors(tangent, next));
-      tangent.copy(next);
-      binormal.crossVectors(tangent, normal);
-      const k = Math.min(knots.length - 2, Math.floor(i / density));
-      const width = T.MathUtils.lerp(
-        knots[k][3],
-        knots[k + 1][3],
-        i / density - k,
-      );
-      for (let j = 0; j < sides; j++) {
-        const angle = (turn * j) / sides + (0.68 * i) / steps;
-        const grain = 0.72 * flutes[j] + 0.28 * rand();
-        const r = width * (0.85 + 0.29 * grain);
-        point
-          .copy(center)
-          .addScaledVector(normal, r * Math.cos(angle))
-          .addScaledVector(binormal, r * Math.sin(angle));
-        v.push(point.x, point.y, point.z);
-        paint.copy(shade).lerp(ridge, grain * (0.55 + (0.45 * i) / steps));
-        colors.push(255 * paint.r, 255 * paint.g, 255 * paint.b);
-        if (!i) continue;
-        const a = i * sides + j,
-          b = i * sides + ((j + 1) % sides);
-        indices.push(a - sides, b - sides, b, a - sides, b, a);
-      }
-    }
-    const geo = new T.BufferGeometry();
-    geo.setAttribute("position", new T.Float32BufferAttribute(v, 3));
-    geo.setAttribute("color", new T.Uint8BufferAttribute(colors, 3, true));
-    geo.setIndex(indices);
-    geo.computeVertexNormals();
-    part(tree, geo, bark, 0, 0, 0);
-  }
-
+  const limb = grow(tree, bark, rand);
+  const turn = Math.PI * 2;
   limb(
     [
       [-0.08, -0.13, 0, 1.75],
@@ -118,7 +55,7 @@ export function elder(
     const h = 2.9 + rand() * 1.8;
     limb(
       [
-        [-0.44, h, 0.18, 0.6],
+        [-0.44, h, 0.18, 0.26],
         [-0.44 + 0.83 * Math.sin(a), h * 0.71, 0.82 * Math.cos(a) + 0.16, 0.54],
         [1.44 * Math.sin(a + 0.19), 0.89, 1.44 * Math.cos(a + 0.19), 0.43],
         [1.79 * Math.sin(a + 0.26), 0.29, 1.79 * Math.cos(a + 0.26), 0.22],

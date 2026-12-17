@@ -399,6 +399,9 @@ test("the sword casts from its own hilt and the light trail clears during sprint
     animate(w, (i * 1000) / 60, 1 / 60, i >= 100);
     shadow();
     trail(w, 1 / 60, i >= 100);
+    const contact = patch.material.uniforms.contact.value;
+    if (i === 0 || i === 259) assert.ok(contact.x > 0.95 && contact.y > 0.95);
+    if (w.altitude > 0.6) assert.equal(contact.lengthSq(), 0);
     const joints = patch.material.uniforms.joints.value;
     for (const [j, d] of [
       [16, -0.16],

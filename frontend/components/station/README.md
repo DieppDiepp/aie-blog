@@ -188,6 +188,9 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 
 ## Dưới tán cây và trên tàu
 
+- `wood.ts` dùng chung một bản đồ màu và độ nổi của vỏ cây. Vân chạy dọc thân, rễ và các nhánh. `foliage.ts` ghép lá và hoa thành ba lớp trên từng cành. Gió dùng chung đồng hồ của cảnh, dừng khi bật giảm chuyển động. Khi thay dáng cây cần chừa khoảng trống cho camera và cả biên độ gió.
+- Bóng dưới mỗi chiếc giày thay đổi theo độ cao của gót và mũi chân. Bóng chân đèn và bồn cây được vẽ sẵn trên nền. Chạy `npm run test:walk` để kiểm tra vị trí bóng, đường nối vân gỗ và khoảng trống quanh vành đài.
+
 - Từ quảng trường, nhấn M, chọn Cây cổ thụ và chọn dẫn đường hoặc dịch chuyển. Đến huy hiệu chiếc lá, nhấn F để hái lá. Kéo ngang để xoay, nhấn Q hoặc ← và → để đổi bài. F lần nữa chuyển bài đã chọn sang máy trích xuất. Đọc ngay mở bài trực tiếp. Đọc tiếp dùng cùng mốc `#aie-read` với thư viện. Esc trả lại nhân vật, vị trí và chế độ chuột.
 - `grove.ts` dùng ngày trên thiết bị để luân phiên bài chưa đọc, kế đến là bài đọc dở rồi bài đã đọc. Nếu tắt lịch sử, mọi bài có cùng độ ưu tiên. Danh sách chỉ gồm bài công khai tại thời điểm mở. Khi trích xuất, tìm lại bài theo slug trong danh sách mới nhất. Không gửi tiến độ đọc ra ngoài trình duyệt.
 - `relic.ts` dựng lá men và mặt đồng hồ khi mở lần đầu. Hai phần nằm trong cảnh quảng trường, dùng chung renderer. Camera riêng lấy tỉ lệ và tâm từ vùng thao tác trong hộp thoại. Đứng yên thì ngừng vẽ. Chế độ giảm chuyển động bỏ hiệu ứng lật lá.

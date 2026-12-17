@@ -1,4 +1,9 @@
-import { deckRadius, gardenRadius, elderRadius } from "./deck-bounds";
+import {
+  deckRadius,
+  gardenRadius,
+  elderRadius,
+  lampRadius,
+} from "./deck-bounds";
 import * as T from "three";
 import { deckLight } from "./deck-light";
 import { part } from "./parts";
@@ -117,7 +122,19 @@ export function deck(parent: T.Group, stone: T.DataTexture) {
       const bed = gardenRadius + (i % 3 ? 0 : 0.39);
       const u = bed * Math.sin(t);
       const v = bed * Math.cos(t);
-      if (i !== 12) shade(u + 0.26, v + 0.15, i % 3 ? 2.25 : 2, 0.48);
+      const lx = lampRadius * Math.sin(t) + 2.82 * Math.cos(t),
+        lz = lampRadius * Math.cos(t) - 2.82 * Math.sin(t);
+      shade(lx, lz, 0.29, 0.74);
+      if (i !== 12) {
+        const r = i % 3 ? 1.71 : 1.46;
+        shade(u + 0.32, v + 0.18, r + 0.78, 0.56);
+        const foot = c.createRadialGradient(u, v, r - 0.16, u, v, r + 0.36);
+        foot.addColorStop(0, "rgba(9,15,26,.85)");
+        foot.addColorStop(0.32, "rgba(18,23,37,.42)");
+        foot.addColorStop(1, "rgba(23,33,49,0)");
+        c.fillStyle = foot;
+        c.fillRect(u - r - 0.4, v - r - 0.4, 2 * r + 0.8, 2 * r + 0.8);
+      }
       const x = u + 3;
       const z = v + 1.69;
       // The elder has its own canopy. Avoid stacking two dense patches

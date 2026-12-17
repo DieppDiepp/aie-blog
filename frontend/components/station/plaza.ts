@@ -86,7 +86,7 @@ export function plaza(
   const floor = deck(land, stone);
   floor.addEventListener("dispose", () => stone.dispose());
   const inlay = thresholds(scene);
-  const { tree, crown, foliage, lampGlass } = garden(
+  const { tree, crown, foliage, lampGlass, bark, breeze, undergrowth } = garden(
     land,
     ivory,
     copper,
@@ -281,7 +281,8 @@ export function plaza(
   drum(roots, ink, 0, 0.009, 0, 2.13, 0.18, 40);
   drum(roots, brass, 0, 0.112, 0, 2.16, 0.055, 40);
   drum(roots, ivory, 0, 0.159, 0, 2.09, 0.056, 40);
-  elder(group(land, 0, 0, 23.4 - elderRadius), crown, palette);
+  undergrowth(roots);
+  elder(group(land, 0, 0, 23.4 - elderRadius), crown, palette, bark);
   bake(land, "compact");
   shadeStructure(land, [lampGlass, glass], (mat, source) => {
     if (source === ivory) patina(mat, stone, false);
@@ -413,6 +414,7 @@ export function plaza(
     transit(dt, reduce);
     glow.advance(dt, reduce);
     petals(dt, reduce);
+    breeze(dt, reduce);
     pool(dt, reduce);
     gates.update(walker.active, dt, reduce);
     dashTrail(walker, dt, reduce);
@@ -500,6 +502,7 @@ export function plaza(
     if (playing) {
       glow.advance(dt, reduce);
       petals(dt, reduce);
+      breeze(dt, reduce);
       pool(dt, reduce);
       people.advance(walker.pose, dt, reduce);
       motor(dt, reduce, false);
@@ -603,6 +606,7 @@ export function plaza(
         if (progress < 1) {
           glow.advance(dt, still);
           petals(dt, still);
+          breeze(dt, still);
         } else if (!still) seconds += dt;
         device.update(
           progress,

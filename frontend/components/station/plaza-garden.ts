@@ -2,7 +2,9 @@ import { deckRadius, gardenRadius, lampRadius } from "./deck-bounds";
 import { lounge, lilies } from "./lounge";
 import * as T from "three";
 import { box, drum, group, metal, part, radial, ring } from "./parts";
-import { scatter, surface } from "./plaza-deck";
+import { barkMaterial, grow, type Limb } from "./wood";
+import { foliageCanopy } from "./foliage";
+import { scatter } from "./plaza-deck";
 
 export function garden(
   land: T.Group,
@@ -11,99 +13,62 @@ export function garden(
   ink: T.Material,
   orange: T.Material,
 ) {
-  const rand = scatter(523);
   const lampGlass = metal(0xffe9bc, 0.08, 0.54);
-  const bark = metal(0x674331, 0.02, 0.86);
-  const foliage = [
-    ["#102b2b", "#294532", "#526436", "#86954f", "#b2ba75"],
-    ["#441e1a", "#793520", "#ad4826", "#d17639", "#ecab61"],
-    ["#152d29", "#234133", "#406344", "#648454", "#9aa760"],
-  ].map((palette) => {
-    const map = surface(512, (c) => {
-      c.scale(2, 2);
-      const fleck = scatter(924);
-      for (let i = 0; i < 110; i++) {
-        const a = rand() * Math.PI * 2,
-          r = Math.sqrt(rand()) * 93;
-        const x = 128 + r * Math.sin(a),
-          y = 128 + r * Math.cos(a);
-        const level = Math.min(2, Math.floor((256 - y) / 84 + rand() * 0.7));
-        for (let j = 0; j < 37; j++) {
-          const b = rand() * Math.PI * 2,
-            d = rand() * 28;
-          c.globalAlpha = 0.57 + fleck() * 0.43;
-          c.fillStyle =
-            palette[Math.min(4, level + (j > 28 ? 2 : j > 16 ? 1 : 0))];
-          c.beginPath();
-          c.ellipse(
-            x + Math.cos(b) * d,
-            y + Math.sin(b) * d - j * 0.22,
-            3 + rand() * 5,
-            1 + rand() * 2.5,
-            b,
-            0,
-            2 * Math.PI,
-          );
-          c.fill();
-        }
-      }
-    });
-    return new T.MeshBasicMaterial({
-      map,
-      alphaTest: 0.48,
-      side: T.DoubleSide,
-    });
-  });
-  // Cross the cutout clusters through each branch so the silhouettes hold
-  // up from the overlook as well as at eye level.
-  function crown(
-    p: T.Group,
-    x: number,
-    y: number,
-    z: number,
-    r: number,
-    i: number,
-  ) {
-    const b = group(p, x, y, z);
-    b.rotation.y = rand() * Math.PI;
-    for (let k = 0; k < 3; k++) {
-      const leaf = part(
-        b,
-        new T.PlaneGeometry(r * 2.35, r * 1.63),
-        foliage[i],
-        0,
-        0,
-        0,
-      );
-      leaf.rotation.order = "YXZ";
-      leaf.rotation.set(k === 2 ? 1.35 : 0.22, k * 1.57, rand() * 0.45 - 0.23);
-    }
-  }
+  const bark = barkMaterial();
+  const { foliage, crown, breeze } = foliageCanopy();
+  const habit = scatter(33214);
   function tree(p: T.Group, i: number) {
-    const h = 2.5 + rand() * 1.43;
-    part(p, new T.CylinderGeometry(0.1, 0.23, h, 7), bark, 0, h * 0.5, 0);
-    radial(p, 6, (arm, j) => {
-      const length = 1 + rand() * 0.62;
-      drum(
-        arm,
-        bark,
-        0,
-        h - 0.24,
-        length * 0.51,
-        0.085,
-        length * 1.45,
-        6,
-      ).rotation.x = 0.79;
-      crown(
-        arm,
-        0,
-        h + 0.33 + rand() * 0.75,
-        length,
-        1.26 + rand() * 0.48,
-        j === 0 ? 0 : i,
-      );
-    });
-    crown(p, 0, h + 1.49, 0, 1.42, i);
+    const rand = habit;
+    const h = 2.56 + rand() * 1.22;
+    const lean = rand() * 0.49 - 0.24;
+    const limb = grow(p, bark, rand);
+    limb(
+      [
+        [0, -0.1, 0, 0.31],
+        [lean * 0.64, 0.42, -0.06, 0.204],
+        [-lean * 0.53, h * 0.45, 0.05, 0.162],
+        [lean, h * 0.78, 0.03, 0.129],
+        [lean * 1.9, h + 0.62, 0.11, 0.044],
+      ],
+      7,
+      1,
+    );
+    const offset = rand() * Math.PI * 2;
+    for (let j = 0; j < 6; j++) {
+      const angle = offset + j * 2.4,
+        bend = angle + rand() * 0.59 - 0.29;
+      const length = 1 + rand() * 0.7;
+      const rise = h + 0.24 + (j % 3) * 0.49 + rand() * 0.57;
+      const from: Limb =
+        j % 2
+          ? [lean, h * 0.78, 0.03, 0.085]
+          : [-lean * 0.53, h * 0.45, 0.05, 0.108];
+      const mid: Limb = [
+        lean + length * 0.53 * Math.sin(bend),
+        from[1] + (rise - from[1]) * 0.48,
+        0.49 * length * Math.cos(bend),
+        0.061,
+      ];
+      const x = length * Math.sin(angle),
+        z = length * Math.cos(angle);
+      limb([from, mid, [x, rise, z, 0.019]], 4, 1);
+      if (j % 2 === 0)
+        limb(
+          [
+            mid,
+            [
+              x * 0.73 + Math.cos(angle) * 0.49,
+              rise + 0.1,
+              z * 0.79 - 0.41 * Math.sin(angle),
+              0.013,
+            ],
+          ],
+          3,
+          1,
+        );
+      crown(p, x, rise, z, 0.9 + rand() * 0.61, j === 0 ? 0 : i);
+    }
+    crown(p, lean * 1.9, h + 1.55, 0.11, 1.24, i);
   }
   const botanic = new T.MeshStandardMaterial({
     vertexColors: true,
@@ -115,9 +80,61 @@ export function garden(
       const seating = i % 3 === 0;
       const bed = group(arm, 0, 0, gardenRadius + (seating ? 0.39 : 0));
       const radius = seating ? 1.46 : 1.71;
-      drum(bed, ink, 0, 0.12, 0, radius - 0.11, 0.36, 16);
-      drum(bed, ivory, 0, 0.42, 0, radius, 0.42, 16);
-      drum(bed, copper, 0, 0.63, 0, radius + 0.03, 0.07, 16);
+      // Recess the compost below the rolled edge. Open profiles share
+      // the same stone and bronze batches as the rest of the plaza.
+      function wall(
+        mat: T.Material,
+        r1: number,
+        y1: number,
+        r2: number,
+        y2: number,
+      ) {
+        part(
+          bed,
+          new T.CylinderGeometry(r2, r1, y2 - y1, 16, 1, true),
+          mat,
+          0,
+          (y1 + y2) * 0.5,
+          0,
+        );
+      }
+      wall(ink, radius - 0.13, -0.08, radius - 0.14, 0.19);
+      wall(copper, radius - 0.14, 0.19, radius - 0.07, 0.235);
+      wall(ivory, radius - 0.07, 0.235, radius, 0.57);
+      wall(ink, radius, 0.57, radius, 0.608);
+      wall(copper, radius, 0.608, radius + 0.025, 0.67);
+      const rim = new T.RingGeometry(radius - 0.13, radius + 0.025, 16);
+      part(bed, rim, copper, 0, 0.67, 0).rotation.x = -Math.PI / 2;
+      const recess = new T.CylinderGeometry(
+        radius - 0.13,
+        radius - 0.15,
+        0.08,
+        16,
+        1,
+        true,
+      );
+      // Invert the winding and the normals so the inside faces the soil.
+      const idx = recess.index!;
+      for (let n = 0; n < idx.count; n += 3) {
+        const a = idx.getX(n);
+        idx.setX(n, idx.getX(n + 1));
+        idx.setX(n + 1, a);
+      }
+      recess.computeVertexNormals();
+      part(bed, recess, ink, 0, 0.63, 0);
+      const soil = new T.CircleGeometry(radius - 0.15, 16);
+      soil.deleteAttribute("uv");
+      const tint = new T.Uint8BufferAttribute(
+        new Uint8Array(soil.attributes.position.count * 3),
+        3,
+        true,
+      );
+      for (let k = 0; k < tint.count; k++) {
+        const v = k ? 0.035 + 0.014 * Math.cos(k * 2.36) : 0.009;
+        tint.setXYZ(k, v, v * 0.68, v * 0.35);
+      }
+      soil.setAttribute("color", tint);
+      part(bed, soil, botanic, 0, 0.59, 0).rotation.x = -Math.PI / 2;
       if (seating) lounge(bed, ivory, ink, copper, orange);
       // The four outer pavilions need an open sightline from the viaduct.
       // Use smaller flowering trees at those bearings in every view.
@@ -134,22 +151,53 @@ export function garden(
       // the camera as it swings overhead. No per-frame foliage masking.
       const border = group(bed, 0, 0.65, 0);
       border.rotation.x = 0.225;
-      if (low) border.scale.set(0.54, 0.19, 0.29);
+      if (low) border.scale.set(0.54, 0.27, 0.29);
       else border.scale.z = 0.52;
       tree(border, i % 3);
       const shrubs = group(bed);
       shrubs.scale.z = seating ? 0.55 : 0.74;
       radial(shrubs, 8, (p, j) =>
-        crown(p, 0, 0.85, 1.06, 0.74, j % 4 === 0 ? 1 : 2),
+        crown(
+          p,
+          0,
+          0.79 + 0.072 * Math.sin(i + 2 * j),
+          1.06,
+          0.74,
+          j % 4 === 0 ? 1 : 2,
+        ),
       );
     }
     const lamp = group(arm, 2.82, 0, lampRadius);
-    drum(lamp, ink, 0, 0.075, 0, 0.146, 0.3, 8);
-    drum(lamp, copper, 0, 0.234, 0, 0.127, 0.048, 8);
-    drum(lamp, ink, 0, 1.39, 0, 0.056, 2.92, 6);
-    drum(lamp, copper, 0, 2.94, 0, 0.19, 0.13, 8);
-    drum(lamp, lampGlass, 0, 3.21, 0, 0.14, 0.44, 8);
-    drum(lamp, ink, 0, 3.45, 0, 0.19, 0.07, 8);
+    // Turned post, flared pedestal and cage around the frosted cylinder.
+    // Omit internal caps where adjacent metal profiles meet.
+    function collar(
+      mat: T.Material,
+      base: number,
+      top: number,
+      y: number,
+      h: number,
+      n = 8,
+    ) {
+      part(
+        lamp,
+        new T.CylinderGeometry(top, base, h, n, 1, true),
+        mat,
+        0,
+        y + h * 0.5,
+        0,
+      );
+    }
+    collar(ink, 0.19, 0.19, -0.08, 0.105);
+    collar(copper, 0.19, 0.116, 0.025, 0.053);
+    collar(ink, 0.116, 0.09, 0.078, 0.257);
+    collar(copper, 0.103, 0.067, 0.335, 0.054);
+    collar(ink, 0.067, 0.043, 0.389, 2.445);
+    collar(ink, 0.043, 0.182, 2.834, 0.13);
+    drum(lamp, copper, 0, 2.988, 0, 0.182, 0.048, 8);
+    collar(lampGlass, 0.144, 0.144, 3.012, 0.404);
+    radial(lamp, 4, (p) => box(p, ink, 0, 3.21, 0.145, 0.023, 0.42, 0.017));
+    collar(copper, 0.176, 0.184, 3.416, 0.032);
+    part(lamp, new T.CylinderGeometry(0.052, 0.213, 0.115, 8), ink, 0, 3.5, 0);
     if (i % 3 === 0) {
       box(lamp, copper, 0.46, 2.84, 0, 1, 0.07, 0.09);
       box(lamp, orange, 0.54, 1.98, 0, 0.71, 1.64, 0.04);
@@ -170,5 +218,15 @@ export function garden(
   radial(land, 72, (p) =>
     box(p, ink, 0, 0.48, deckRadius - 0.13, 0.09, 1.16, 0.09),
   );
-  return { tree, crown, foliage, lampGlass };
+  function undergrowth(base: T.Group) {
+    const rand = scatter(685);
+    for (let j = 0; j < 13; j++) {
+      const a = j * 2.4,
+        d = 1.69 + rand() * 0.14;
+      const sprout = group(base, d * Math.sin(a), 0.174, d * Math.cos(a));
+      sprout.scale.setScalar(0.4 + rand() * 0.41);
+      lilies(sprout, botanic, j);
+    }
+  }
+  return { tree, crown, foliage, lampGlass, bark, breeze, undergrowth };
 }
