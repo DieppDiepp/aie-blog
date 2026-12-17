@@ -1,4 +1,5 @@
 import { MathUtils, type PerspectiveCamera } from "three";
+import type { poseAt } from "./extraction";
 import { Lens } from "./lens";
 
 // Optical zoom rather than dollying through the arch, arm or glass. Keep
@@ -29,6 +30,7 @@ export class ArchiveView {
     elapsed: number,
     reduce: boolean,
     dolly = display,
+    feed?: Pick<ReturnType<typeof poseAt>, "gripView" | "tray">,
   ) {
     // No frame clock runs when the drawer rests. Start a new gesture with
     // one ordinary step, even if the previous frame was several minutes ago.
@@ -37,12 +39,18 @@ export class ArchiveView {
     // The gallery behind the viewer limits the opening camera radius.
     // Widen the field on tall phones instead of backing through the wall.
     const fit = MathUtils.clamp(camera.aspect * 1.44, 0.54, 0.855);
-    const optical = zoom * MathUtils.lerp(fit, 1, dolly);
+    const wide = MathUtils.smoothstep(camera.aspect, 0.55, 1.5);
+    // Rise just enough to see both forks take the hinge, then follow the
+    // carriage out. The temporary framing leaves the user's zoom untouched.
+    const stroke = feed?.gripView ?? 0;
+    const portrait = MathUtils.smoothstep(camera.aspect, 0.36, 0.48);
+    const detail = MathUtils.lerp(0.2 + 0.13 * portrait, 0.76, wide);
+    const optical =
+      zoom * MathUtils.lerp(fit, 1, dolly) * (1 + detail * stroke);
     if (camera.zoom !== optical) {
       camera.zoom = optical;
       camera.updateProjectionMatrix();
     }
-    const wide = MathUtils.smoothstep(camera.aspect, 0.55, 1.5);
     const yaw = 0.14 + 0.48 * wide;
     const angle = yaw - this.orbit * 0.54;
     // Taller windows need a longer boom. The card sits just above centre
@@ -72,14 +80,15 @@ export class ArchiveView {
     );
     camera.position.set(
       MathUtils.lerp(x, -Math.sin(angle) * range, display),
-      MathUtils.lerp(y, 0.6 + this.elevation * 1.55, display),
+      MathUtils.lerp(y, 0.6 + this.elevation * 1.55, display) + 1.26 * stroke,
       MathUtils.lerp(z, 7.54 + Math.cos(angle) * range, display),
     );
     const focus = (-0.26 - (1 - wide) * 0.31) * (1 - inspect * 0.64);
     camera.lookAt(
       0.15 * display * wide * (1 - inspect),
-      MathUtils.lerp(-0.47 - (1 - wide) * 0.86, focus, dolly),
-      MathUtils.lerp(6.46 * dolly, 7.54, display),
+      MathUtils.lerp(-0.47 - (1 - wide) * 0.86, focus, dolly) + stroke * 0.073,
+      MathUtils.lerp(6.46 * dolly, 7.54, display) +
+        stroke * ((feed?.tray ?? 6.58) - 6.58),
     );
     return yaw;
   }

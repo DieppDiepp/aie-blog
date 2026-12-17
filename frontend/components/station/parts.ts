@@ -145,6 +145,20 @@ export function bake(
     const geo = o.geometry as T.BufferGeometry;
     const out = new T.BufferGeometry().copy(geo);
     out.applyMatrix4(local.multiplyMatrices(inverse, o.matrixWorld));
+    // The renderer flips front faces for a mirrored object. Once the
+    // transform is baked the object no longer carries that reflection.
+    if (local.determinant() < 0) {
+      if (!out.index)
+        out.setIndex(
+          Array.from({ length: out.attributes.position.count }, (_, i) => i),
+        );
+      const index = out.index!;
+      for (let i = 0; i < index.count; i += 3) {
+        const first = index.getX(i);
+        index.setX(i, index.getX(i + 1));
+        index.setX(i + 1, first);
+      }
+    }
     if (!batches.has(o.material)) batches.set(o.material, []);
     batches.get(o.material)!.push(out);
     geo.dispose();

@@ -184,12 +184,12 @@ export function bookLocks(volume: T.Group) {
   shoeFace(shoe, m);
   weld(frame, "housing");
   weld(wheel, "pinion");
-  weld(shoe);
-  // The reverse face rides on the same rack. Mirror the baked mesh so
-  // Three can flip the winding at draw time without duplicating vertices.
+  // Both faces ride on the same rack. Bake their mirrored triangles
+  // together so all four articulated shoes reuse one two-sided casting.
   const back = shoe.clone();
   back.scale.z = -1;
   shoe.add(back);
+  weld(shoe);
   const wings = [-1, 1].map((side) => {
     const hinge = group(volume, side * 0.535, 0, 0.116);
     hinge.scale.x = -side;

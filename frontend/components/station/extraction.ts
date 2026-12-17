@@ -1,6 +1,7 @@
 // Milliseconds on the same timeline drive the mechanism, camera, audio and scrubber.
 export const duration = 3000;
 export const align = 760;
+export const haulStroke = 0.935;
 // Four matching gates are registered a quarter-turn apart. The next
 // closed quadrant can replace the current one without a visible jump.
 export const quadrants = 4;
@@ -16,18 +17,28 @@ function ease(t: number, start: number, end: number) {
   return x * x * x * (x * (x * 6 - 15) + 10);
 }
 export function poseAt(ms: number) {
-  const feed = ease(ms, 910, 1480);
+  // The rack ejects the leading hinge into the waiting forks. Stop
+  // briefly so both jaws can seat before the crossheads take the load.
+  const eject = ease(ms, 950, 1140);
+  const grip = ease(ms, 950, 1170) - ease(ms, 1410, 1510);
+  const haul = ease(ms, 1170, 1410);
+  const approach = ease(ms, 760, 950) - ease(ms, 1510, 1860);
   const slide = ease(ms, 1260, 2030);
   const tray = 5.24 + 2.3 * slide;
   // The incoming and outgoing quarter-turns meet at the same wide shot.
-  const dolly = ease(ms, align, 1920);
+  const dolly = ease(ms, align, 1490);
+  const gripView = ease(ms, align, 1320) - ease(ms, 1380, 2020);
   const display = ease(ms, 1670, 2700);
   return {
     rack: ((Math.PI * 2) / quadrants) * (1 - ease(ms, 0, align)),
     shutter: ease(ms, align, 1070),
     pull: slide,
     tray,
-    card: tray - 1.7 * (1 - feed),
+    card: tray - (1.7 - haulStroke) * (1 - eject) - haulStroke * (1 - haul),
+    grip,
+    haul,
+    approach,
+    stow: ease(ms, 1670, 2040),
     // Lift the faceplates over their guide pins before spreading them.
     // The transfer stops before the index table and the leaves take turns.
     lift: ease(ms, 1080, 1240) - ease(ms, 2390, 2550),
@@ -40,6 +51,7 @@ export function poseAt(ms: number) {
     takeUp: ease(ms, 2250, 2440),
     fan: ease(ms, 2440, 2770),
     dolly,
+    gripView,
     display,
     stage:
       ms < align ? "rack" : ms < 2070 ? "slide" : ms < 2790 ? "open" : "ready",
@@ -53,6 +65,21 @@ export const steps: Record<Step, string> = {
   ready: "Đã mở",
   return: "Thu thẻ",
 };
+
+// Points of interest on the same 10 ms scale as the range control.
+export const inspectionStops = [align, 1320, 1770, 2390, 2680] as const;
+export function inspectionTime(time: number, direction: -1 | 1) {
+  if (direction === 1)
+    return inspectionStops.find((ms) => ms > time) ?? duration;
+  for (let i = inspectionStops.length - 1; i >= 0; i--)
+    if (inspectionStops[i] < time) return inspectionStops[i];
+  return 0;
+}
+export function extractionLabel(stage: Step, ms: number) {
+  if (stage === "slide" && ms < 1510) return "Kẹp thẻ";
+  if (stage === "open" && ms >= 2440) return "Xòe kính";
+  return steps[stage];
+}
 
 // On a selection change, first retract the exposed card. While the slot
 // is shut every bay looks the same and we can replace its inscription.

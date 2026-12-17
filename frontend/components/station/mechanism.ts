@@ -1,22 +1,13 @@
 import { fanGuide, glassFan } from "./glass-fan";
 import type { poseAt } from "./extraction";
+import { feedGrip } from "./feed-grip";
 import { indexDrive } from "./index-drive";
 import { bookLocks } from "./book-locks";
 import { carriageFinish, enamelMap } from "./finish";
 import { rigidCopies } from "./rig";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import {
-  bake,
-  box,
-  drum,
-  group,
-  lit,
-  metal,
-  part,
-  radial,
-  ring,
-} from "./parts";
+import { bake, box, drum, group, lit, metal, part, radial } from "./parts";
 import { armLength } from "./arm";
 import { engraving } from "./engraving";
 
@@ -80,6 +71,7 @@ export function mechanism(scene: T.Scene) {
   const carriage = group(scene),
     base = group(carriage);
   const drive = indexDrive(carriage);
+  const forks = feedGrip(carriage);
   shell(base, gunmetal, 0, -0.885, 0, 1.52, 0.19, 1.13, 0.04);
   for (const s of [-1, 1]) {
     shell(base, plate, s * 0.656, -0.825, 0, 0.165, 0.31, 1.22);
@@ -88,6 +80,16 @@ export function mechanism(scene: T.Scene) {
     for (const z of [-0.48, 0.48])
       shell(base, gunmetal, 0.67 * s, -0.664, z, 0.18, 0.086, 0.105, 0.012);
     box(base, brass, s * 0.485, -0.765, 0, 0.06, 0.05, 0.924);
+    // The track's front and rear stops both remain outside this saddle.
+    box(base, gunmetal, s * 0.774, -0.697, -0.419, 0.255, 0.071, 0.204);
+    for (const x of [0.752, 0.884]) {
+      box(base, plate, s * x, -0.65, -0.419, 0.019, 0.049, 0.198);
+      box(base, brass, s * x, -0.623, -0.419, 0.016, 0.006, 0.14);
+    }
+    for (const z of [-0.485, -0.355]) {
+      drum(base, copper, s * 0.869, -0.695, z, 0.021, 0.019, 10).rotation.z =
+        Math.PI / 2;
+    }
   }
   shell(base, plate, 1.12, -0.82, 0.18, 1.06, 0.185, 0.2);
   shell(base, ceramic, 1.042, -0.82, 0.293, 0.475, 0.16, 0.084);
@@ -207,6 +209,7 @@ export function mechanism(scene: T.Scene) {
   });
   part(volume, new T.PlaneGeometry(1.022, 1.392), sweep, 0, 0, 0.026);
   function unfold(pose: ReturnType<typeof poseAt>) {
+    forks.set(pose);
     sweep.uniforms.open.value = pose.covers;
     fan.set(pose);
   }
@@ -298,13 +301,19 @@ export function mechanism(scene: T.Scene) {
     }
   });
   for (const pivot of arms.pivots) pivot.scale.z = armLength / 2.45;
+  // Narrow brass inlays on the hub use a four-facet radial section.
+  // Retain all 24 segments around the circumference.
+  function inlay(hub: T.Group, r: number, y: number, t: number) {
+    part(hub, new T.TorusGeometry(r, t, 4, 24), brass, 0, y, 0).rotation.x =
+      Math.PI / 2;
+  }
   const bearings = rigidCopies(scene, 3, (g) => {
     drum(g, gunmetal, 0, 0, 0, 0.335, 0.5, 32).rotation.z = Math.PI / 2;
     for (const s of [-1, 1]) {
       for (const band of [0.066, 0.194]) {
         const belt = group(g, band * s, 0, 0);
         belt.rotation.z = Math.PI / 2;
-        ring(belt, brass, 0.335, 0, 0.011);
+        inlay(belt, 0.335, 0, 0.011);
       }
       const hub = group(g, s * 0.26, 0, 0);
       hub.rotation.z = (-s * Math.PI) / 2;
@@ -314,7 +323,7 @@ export function mechanism(scene: T.Scene) {
       drum(hub, black, 0, 0.1, 0, 0.127, 0.06, 24);
       drum(hub, plate, 0, 0.14, 0, 0.085, 0.04, 8);
       radial(hub, 10, (o) => drum(o, black, 0, 0.036, 0.295, 0.018, 0.02, 6));
-      ring(hub, brass, 0.23, 0.094, 0.012);
+      inlay(hub, 0.23, 0.094, 0.012);
       drum(hub, gunmetal, 0, 0.162, 0, 0.05, 0.009, 8);
       drum(hub, black, 0, 0.168, 0, 0.033, 0.006, 6);
       drum(hub, plate, 0, 0.106, 0, 0.158, 0.014, 28);

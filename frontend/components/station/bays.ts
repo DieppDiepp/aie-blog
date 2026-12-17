@@ -9,8 +9,9 @@ export function repeatAround(
   model: T.Group,
   heights: readonly number[] = [0],
   omit?: (sector: number, height: number) => boolean,
+  batch: (model: T.Group) => void = (g) => bake(g, "compact"),
 ) {
-  bake(model, "compact");
+  batch(model);
   const batches: T.InstancedMesh[] = [];
   const transform = new T.Matrix4();
   for (const mesh of model.children) {

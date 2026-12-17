@@ -2,7 +2,15 @@
 
 import { articlePath } from "./catalog";
 import { useImperativeHandle, useRef, useState, type Ref } from "react";
-import { duration, steps, type Step, type Extraction } from "./extraction";
+import {
+  duration,
+  steps,
+  extractionLabel,
+  inspectionStops,
+  inspectionTime,
+  type Step,
+  type Extraction,
+} from "./extraction";
 import type { Entry } from "./zones";
 import "./archive.css";
 
@@ -31,12 +39,12 @@ export default function ArchiveControls({
 }: Props) {
   const reader = useRef<HTMLAnchorElement>(null);
   const scrubber = useRef<HTMLInputElement>(null);
-  const [state, setState] = useState<{ stage: Step; action: string }>({
-    stage: "rack",
+  const [state, setState] = useState({
+    label: steps.rack,
     action: "Tạm dừng",
   });
   useImperativeHandle(ref, () => {
-    let lastStage: Step | undefined,
+    let lastLabel = "",
       lastAction = "",
       lastMs = -1;
     return {
@@ -54,10 +62,11 @@ export default function ArchiveControls({
           slider.style.setProperty("--elapsed", (ms / duration) * 100 + "%");
           lastMs = ms;
         }
-        if (stage !== lastStage || action !== lastAction) {
-          lastStage = stage;
+        const label = extractionLabel(stage, ms);
+        if (label !== lastLabel || action !== lastAction) {
+          lastLabel = label;
           lastAction = action;
-          setState({ stage, action });
+          setState({ label, action });
         }
       },
     };
@@ -65,18 +74,43 @@ export default function ArchiveControls({
   return (
     <>
       <label className="st-timeline">
-        <span>{steps[state.stage]}</span>
-        <input
-          type="range"
-          aria-label="Tiến trình trích xuất"
-          aria-valuetext={steps[state.stage]}
-          ref={scrubber}
-          min={0}
-          max={duration}
-          step={10}
-          defaultValue={0}
-          onChange={(e) => seek(e.currentTarget.valueAsNumber)}
-        />
+        <span>{state.label}</span>
+        <span className="st-stroke">
+          <i aria-hidden="true">
+            {inspectionStops.map((ms) => (
+              <b key={ms} style={{ left: (100 * ms) / duration + "%" }} />
+            ))}
+          </i>
+          <input
+            type="range"
+            aria-label="Tiến trình trích xuất"
+            aria-valuetext={state.label}
+            title="Page Up và Page Down để chuyển giữa các mốc cơ khí"
+            aria-keyshortcuts="PageUp PageDown"
+            onKeyDown={(e) => {
+              if (
+                e.altKey ||
+                e.metaKey ||
+                e.ctrlKey ||
+                (e.key !== "PageUp" && e.key !== "PageDown")
+              )
+                return;
+              e.preventDefault();
+              seek(
+                inspectionTime(
+                  e.currentTarget.valueAsNumber,
+                  e.key === "PageUp" ? 1 : -1,
+                ),
+              );
+            }}
+            ref={scrubber}
+            min={0}
+            max={duration}
+            step={10}
+            defaultValue={0}
+            onChange={(e) => seek(e.currentTarget.valueAsNumber)}
+          />
+        </span>
       </label>
       <button
         className="st-control"

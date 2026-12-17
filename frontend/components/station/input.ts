@@ -90,7 +90,6 @@ export function bindInput(
     const key = control(e);
     // Preserve native keyboard seeking on the extraction timeline.
     if (
-      !city &&
       e.target instanceof HTMLInputElement &&
       e.target.type === "range" &&
       key.startsWith("arrow")

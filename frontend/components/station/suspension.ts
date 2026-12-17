@@ -40,6 +40,52 @@ function pipe(
   );
 }
 
+// Both axial sections are fixed in archive space. Queue the lower parts
+// first in every material batch. A close shot can then skip the plumbing
+// above the frame without splitting the batch or uploading new indices.
+function axialRange(mesh: T.Mesh) {
+  const g = mesh.geometry;
+  const p = g.attributes.position;
+  const index = g.index!;
+  let split = 0;
+  while (split < index.count && p.getY(index.getX(split)) < 0) split += 3;
+  function section(start: number, end: number) {
+    let bottom = Infinity,
+      top = -Infinity,
+      r2 = 0;
+    for (let i = start; i < end; i++) {
+      const j = index.getX(i),
+        x = p.getX(j),
+        y = p.getY(j),
+        z = p.getZ(j);
+      r2 = Math.max(r2, x * x + z * z);
+      bottom = Math.min(bottom, y);
+      top = Math.max(top, y);
+    }
+    const radius = Math.sqrt(r2) + 0.001;
+    // The ten instances rotate around Y. One cylinder encloses every
+    // copy, including the bent hose tips on the far side of the drum.
+    return (view: T.Frustum) => {
+      if (start === end) return false;
+      for (const plane of view.planes) {
+        const n = plane.normal;
+        const edge = n.y * (n.y < 0 ? bottom : top) + plane.constant;
+        if (edge < 0 && edge * edge > radius * radius * (n.x * n.x + n.z * n.z))
+          return false;
+      }
+      return true;
+    };
+  }
+  const low = section(0, split),
+    high = section(split, index.count);
+  return (view: T.Frustum) => {
+    const start = low(view) ? 0 : split;
+    const end = high(view) ? index.count : split;
+    mesh.visible = end > start;
+    g.setDrawRange(start, end - start);
+  };
+}
+
 export function suspension(scene: T.Scene) {
   const gun = metal(0x29272a, 0.78, 0.34);
   const brass = metal(0xf7ad4d, 0.81, 0.23);
@@ -176,7 +222,8 @@ export function suspension(scene: T.Scene) {
     drum(body, light, 0, y, 0, 0.582, 0.048);
   bake(body, "compact");
 
-  const slice = new T.Group();
+  const slice = new T.Group(),
+    lower = group(slice);
   // Parallel goosenecks flare out from the hot column into socket strips.
   for (let i = -2; i <= 2; i++) {
     const x = i * 0.137;
@@ -256,7 +303,7 @@ export function suspension(scene: T.Scene) {
       sign * 0.41,
     );
     pipe(
-      slice,
+      lower,
       brass,
       [
         [3.83, -3.49],
@@ -268,12 +315,12 @@ export function suspension(scene: T.Scene) {
       12,
       sign * 0.118,
     );
-    drum(slice, bronze, sign * 0.118, -3.77, 3.83, 0.103, 0.24, 8);
-    drum(slice, brass, sign * 0.118, -3.9, 3.83, 0.111, 0.055, 8);
+    drum(lower, bronze, sign * 0.118, -3.77, 3.83, 0.103, 0.24, 8);
+    drum(lower, brass, sign * 0.118, -3.9, 3.83, 0.111, 0.055, 8);
   }
   // Lower feed loops follow the cold stages down instead of mirroring the roof.
   pipe(
-    slice,
+    lower,
     brass,
     [
       [2.08, -4.16],
@@ -285,7 +332,7 @@ export function suspension(scene: T.Scene) {
     11,
   );
   pipe(
-    slice,
+    lower,
     bronze,
     [
       [1.09, -5.18],
@@ -303,9 +350,9 @@ export function suspension(scene: T.Scene) {
     [0.25, -6.94, 0.51],
     [0.62, 4.7, 1.15],
   ])
-    drum(slice, brass, 0, y, r, 0.034, h, 7);
+    drum(y < 0 ? lower : slice, brass, 0, y, r, 0.034, h, 7);
   box(slice, light, 0, 4.66, 0.581, 0.073, 0.83, 0.039);
-  box(slice, hot, 0, -5.52, 1.081, 0.058, 0.38, 0.045);
+  box(lower, hot, 0, -5.52, 1.081, 0.058, 0.38, 0.045);
   const tile = group(slice);
   tile.rotation.y = Math.PI / 10;
   box(tile, gun, 0, 6.26, 3.55, 2.17, 1.07, 0.33);
@@ -329,5 +376,11 @@ export function suspension(scene: T.Scene) {
       0.32,
       0.018,
     ).rotation.z = -0.54;
-  repeatAround(scene, 10, slice);
+  const bundles = repeatAround(scene, 10, slice);
+  const clip = [...body.children, ...bundles].map((mesh) =>
+    axialRange(mesh as T.Mesh),
+  );
+  return (view: T.Frustum) => {
+    for (const update of clip) update(view);
+  };
 }

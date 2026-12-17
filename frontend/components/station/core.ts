@@ -1,6 +1,7 @@
 import { archivePage } from "./archive-page";
 import { alloy } from "./metalwork";
 import { lockStrokeTeeth } from "./book-locks";
+import { tambour } from "./tambour";
 import { telescopes } from "./telescopes";
 import { suspension } from "./suspension";
 import { reserved, bays, perQuadrant, quadrants } from "./extraction";
@@ -38,12 +39,10 @@ export function archive(
   count: () => number = () => 1,
 ) {
   const steel = metal(0x393636, 0.82),
-    ivory = metal(0xffefd6),
     dark = metal(0x181c22),
     copper = metal(0xc77935, 0.76, 0.26),
     gold = metal(0xffb655, 0.76, 0.23);
-  const orange = metal(0xf0580c),
-    amber = lit(0xffa32e),
+  const amber = lit(0xffa32e),
     strip = lit(0xffe3a7);
   scene.background = new T.Color(0x1c222c);
   scene.fog = new T.FogExp2(0x48596e, 0.0178);
@@ -51,10 +50,22 @@ export function archive(
   const clipGallery = galleryDetail(scene);
   const frustum = new T.Frustum();
   const projection = new T.Matrix4();
-  suspension(scene);
+  const clipSuspension = suspension(scene);
+  // The shaft flight and the reader can both replace the framing chosen
+  // by the extraction clock. Cull only after the final lens is known.
+  scene.onBeforeRender = (_renderer, _scene, lens) => {
+    frustum.setFromProjectionMatrix(
+      projection.multiplyMatrices(
+        lens.projectionMatrix,
+        lens.matrixWorldInverse,
+      ),
+    );
+    clipSuspension(frustum);
+    clipShaft(frustum);
+    clipGallery(frustum);
+  };
   const rack = group(scene);
-  const shield = metal(0x28252a, 0.58, 0.26);
-  const glint = lit(0xffbd68);
+  const { m, weld } = alloy();
   const levels = [-2.42, 0, 2.42];
   for (const tier of levels) {
     for (const s of [-1, 1]) {
@@ -65,22 +76,18 @@ export function archive(
     }
     radial(rack, bays, (g, i) => {
       if (reserved(i, tier)) return;
-      box(
+      // The luminous inset is flush with the glass spine.
+      part(
         g,
+        new T.PlaneGeometry(0.36, 0.042),
         (i % perQuadrant) % 3 === 0 ? strip : amber,
         0,
         tier + 0.57,
-        4.42,
-        0.36,
-        0.042,
-        0.03,
+        4.435,
       );
     });
   }
-  const shutters: T.Group[] = [];
-  radial(rack, quadrants, (gate, i) => {
-    // All quadrants have identical doors. Only the pair at the active
-    // feed needs separate transforms, the others bake into the drum.
+  radial(rack, quadrants, (gate) => {
     box(gate, dark, 0, 0, 3.12, 0.85, 1.88, 0.12);
     for (const side of [-1, 1]) {
       box(gate, steel, side * 0.39, 0, 3.72, 0.055, 1.86, 1.21);
@@ -88,56 +95,55 @@ export function archive(
       for (let i = 0; i < 5; i++)
         box(gate, copper, side * 0.35, 0, 3.38 + i * 0.2, 0.027, 1.68, 0.043);
     }
-
-    for (const sign of [-1, 1]) {
-      const leaf = new T.Group();
-      leaf.position.set(sign * 0.176, 0, 4.365);
-      if (i) gate.add(leaf);
-      box(leaf, shield, 0, 0, 0, 0.35, 1.72, 0.09);
-      box(leaf, gold, -sign * 0.161, 0, 0.05, 0.02, 1.69, 0.02);
-      for (const y of [-0.71, 0.71])
-        box(leaf, strip, 0, y, 0.05, 0.24, 0.023, 0.018);
-      if (!i) {
-        bake(leaf, "compact");
-        shutters.push(leaf);
-      }
-    }
   });
   bake(rack, "compact");
   {
     const g = new T.Group();
-    box(g, dark, 0, 0, 3.8, 0.74, 1.77, 1);
-    box(g, shield, 0, 0, 4.32, 0.69, 1.72, 0.08);
+    // All eighty drawer fronts share a painted casting. Only the
+    // raised parts need side walls. Their backs seat against the case.
+    function fitting(
+      paint: T.Material,
+      x: number,
+      y: number,
+      z: number,
+      w: number,
+      h: number,
+      d: number,
+    ) {
+      const geo = new T.BoxGeometry(w, h, d);
+      const n = geo.attributes.normal;
+      geo.setIndex(
+        Array.from(geo.index!.array).filter((i) => n.getZ(i) !== -1),
+      );
+      part(g, geo, paint, x, y, z);
+    }
+    box(g, m.void, 0, 0, 3.83, 0.74, 1.77, 1.06);
+    part(g, new T.PlaneGeometry(0.69, 1.72), m.carbon, 0, 0, 4.361);
     for (const sign of [-1, 1]) {
-      box(g, copper, sign * 0.34, 0, 4.41, 0.025, 1.69, 0.083);
-      // These thin inlays sit flush on opaque metal. Only their forward
-      // face is exposed, repeated on eighty drawers.
-      part(g, new T.PlaneGeometry(0.011, 1.58), ivory, sign * 0.29, 0, 4.442);
+      fitting(m.copper, sign * 0.34, 0, 4.41, 0.025, 1.69, 0.083);
+      part(g, new T.PlaneGeometry(0.011, 1.58), m.white, sign * 0.29, 0, 4.442);
       for (const end of [-1, 1]) {
-        box(g, steel, sign * 0.31, end * 0.73, 4.44, 0.09, 0.16, 0.055);
+        fitting(m.carbon, sign * 0.31, end * 0.73, 4.44, 0.09, 0.16, 0.055);
         part(
           g,
           new T.PlaneGeometry(0.042, 0.042),
-          gold,
+          m.copper,
           sign * 0.31,
           end * 0.73,
           4.476,
         );
       }
-      box(g, gold, 0, sign * 0.817, 4.42, 0.6, 0.021, 0.02);
+      part(g, new T.PlaneGeometry(0.6, 0.021), m.copper, 0, sign * 0.817, 4.43);
     }
-    part(g, new T.PlaneGeometry(0.238, 0.028), glint, 0, -0.76, 4.4605);
-    // The atlas supplies the recessed vents and inscriptions. Keep
-    // the latch raised so that its edges catch the moving highlights.
-    box(g, dark, 0, -0.543, 4.53, 0.16, 0.121, 0.04);
-    part(g, new T.PlaneGeometry(0.064, 0.024), amber, 0, -0.53, 4.561);
-    box(g, orange, 0, -0.53, 4.43, 0.26, 0.305, 0.15);
-    repeatAround(rack, bays, g, levels, reserved);
+    part(g, new T.PlaneGeometry(0.238, 0.028), m.fire, 0, -0.76, 4.4605);
+    fitting(m.void, 0, -0.543, 4.53, 0.16, 0.121, 0.04);
+    part(g, new T.PlaneGeometry(0.064, 0.024), m.fire, 0, -0.53, 4.561);
+    fitting(m.red, 0, -0.53, 4.43, 0.26, 0.305, 0.15);
+    repeatAround(rack, bays, g, levels, reserved, weld);
   }
-  rack.add(...shutters);
+  const shutters = tambour(rack);
   spineFaces(rack, levels);
   const power = powerColumns(rack, levels);
-  const { m, weld } = alloy();
   const frame = group(scene);
   for (const x of [-0.41, 0.41])
     box(frame, m.fire, x, 0, 4.47, 0.052, 1.98, 0.055);
@@ -220,7 +226,8 @@ export function archive(
   const cycle = new Extraction();
   let engraved = -1;
   let audible: Step | null = null;
-  let lastTooth = 0,
+  let lastGrip = 0,
+    lastTooth = 0,
     lastSplit = 0,
     lastLift = 0,
     lastTakeUp = 0;
@@ -310,7 +317,9 @@ export function archive(
         sound.play("detent", tooth);
       // Mechanical stops use actual travel. A seek or a still photo must
       // never queue old impacts for the first frame after playback resumes.
-      if (
+      if (cycle.playing && !cycle.returning && lastGrip < 1 && pose.grip === 1)
+        sound.play("detent", 1);
+      else if (
         cycle.playing &&
         !cycle.returning &&
         ((lastSplit < 1 && pose.split === 1) ||
@@ -325,6 +334,7 @@ export function archive(
         stage === "open"
       )
         sound.play("detent", 6);
+      lastGrip = pose.grip;
       lastTakeUp = pose.takeUp;
       lastSplit = pose.split;
       lastLift = pose.lift;
@@ -335,11 +345,7 @@ export function archive(
     picker?.draw(ms, elapsed, reduce, !!shot);
     rack.rotation.y =
       picker?.browsing || picker?.carrying ? picker.rotation(ms) : pose.rack;
-    shutters.forEach((leaf, i) => {
-      leaf.position.x = (i ? 1 : -1) * (0.176 + 0.39 * pose.shutter);
-      leaf.position.z = 4.365 - 0.24 * pose.shutter;
-      leaf.visible = pose.shutter < 1;
-    });
+    shutters.set(pose.shutter);
     carriage.position.z = pose.tray;
     volume.position.z = pose.card - pose.tray;
     volume.visible = pose.stage !== "rack";
@@ -353,17 +359,10 @@ export function archive(
       // After descending, start at the rotary index rather than the
       // far establishing lens used by a direct machine link.
       picker ? 1 : pose.dolly,
+      pose,
     );
     picker?.frame(camera, (shot ?? view).lens.value, ms);
     camera.updateMatrixWorld();
-    frustum.setFromProjectionMatrix(
-      projection.multiplyMatrices(
-        camera.projectionMatrix,
-        camera.matrixWorldInverse,
-      ),
-    );
-    clipShaft(frustum);
-    clipGallery(frustum);
     readyIndex = !shot && stage === "ready" ? cycle.index : -1;
     volume.rotation.y = drive.set(pose, yaw);
     footprint(volume.rotation.y, volume.position.z);

@@ -120,7 +120,7 @@ test("the two exposed drive wheels remain visible through the approach on narrow
         root.position.z = p.tray;
         drive.set(
           p,
-          view.frame(camera, p.display, 16, true, direct ? p.dolly : 1),
+          view.frame(camera, p.display, 16, true, direct ? p.dolly : 1, p),
         );
         root.updateMatrixWorld(true);
         camera.updateMatrixWorld();
@@ -524,10 +524,10 @@ test("the camera tracks the drawer after alignment and composing a shot never ch
     view.rotate(48, 13);
     view.lens.change(1.1);
     const pose = poseAt(saved);
-    view.frame(camera, pose.display, 0, true, pose.dolly);
+    view.frame(camera, pose.display, 0, true, pose.dolly, pose);
     const original = camera.position.clone();
     const shot = view.snapshot(saved);
-    shot.frame(camera, pose.display, 0, true, pose.dolly);
+    shot.frame(camera, pose.display, 0, true, pose.dolly, pose);
     assert.ok(camera.position.equals(original));
     assert.equal(camera.zoom, 1.1);
     shot.reset();
@@ -541,7 +541,7 @@ test("the camera tracks the drawer after alignment and composing a shot never ch
       if (ms <= 760) assert.equal(p.dolly, 0);
       if (p.covers) assert.equal(p.dolly, 1);
       previous = p.dolly;
-      shot.frame(camera, p.display, 16, true, p.dolly);
+      shot.frame(camera, p.display, 16, true, p.dolly, p);
       camera.updateMatrixWorld();
       const center = new T.Vector3(0, 0, p.card).project(camera);
       assert.ok(
@@ -551,7 +551,7 @@ test("the camera tracks the drawer after alignment and composing a shot never ch
         "card left frame at " + ms + "ms, aspect " + aspect,
       );
     }
-    view.frame(camera, pose.display, 0, true, pose.dolly);
+    view.frame(camera, pose.display, 0, true, pose.dolly, pose);
     assert.equal(camera.zoom, 1.1);
     assert.ok(camera.position.equals(original));
   }

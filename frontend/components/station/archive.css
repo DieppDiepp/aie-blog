@@ -54,8 +54,28 @@ body:has(.station) .reader-bar,
   padding: 0 1px;
   text-shadow: 0 1px 3px #0a0c11;
 }
-.st-timeline span {
+.st-timeline > span:first-child {
   width: 72px;
+}
+.st-stroke {
+  display: flex;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.st-stroke i {
+  position: absolute;
+  inset: 50% 6px auto;
+  pointer-events: none;
+}
+.st-stroke b {
+  position: absolute;
+  top: 4px;
+  width: 2px;
+  height: 5px;
+  transform: translateX(-50%) skew(-16deg);
+  background: #ffd699;
+  box-shadow: 0 1px 3px #10151c;
 }
 .st-timeline input {
   flex: 1;
@@ -162,7 +182,7 @@ body:has(.station) .reader-bar,
   .st-extraction .st-timeline {
     font-size: 12px;
   }
-  .st-extraction .st-timeline span {
+  .st-extraction .st-timeline > span:first-child {
     width: 63px;
   }
 }
