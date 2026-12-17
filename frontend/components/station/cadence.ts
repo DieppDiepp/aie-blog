@@ -1,24 +1,62 @@
-// Sample input on every display tick. Once the camera and avatar settle,
-// only the rotor, breathing and hovering need occasional updates. Never
-// charge the first movement frame for time spent waiting while idle.
+// Read controls every refresh during motion, but avoid submitting two
+// near-identical worlds per 60 Hz frame on fast displays. Accumulate only
+// skipped *motion* time. An idle interval never becomes a long first step.
 export class Cadence {
   private activeUntil = 0;
   private painted = 0;
   private next = 0;
-  tick(now: number, elapsed: number, moving: boolean, reduced: boolean) {
+  private skipped = 0;
+  private settled = false;
+  wait = 0;
+  get resting() {
+    return this.settled;
+  }
+  tick(
+    now: number,
+    elapsed: number,
+    moving: boolean,
+    reduced: boolean,
+    mode: "auto" | "light" | "sharp" = "sharp",
+    focused = true,
+  ) {
+    this.wait = 0;
+    const wake = elapsed <= 0 || this.next !== 0 || this.settled;
     if (moving || elapsed <= 0) {
       this.activeUntil = now + 600;
       this.next = 0;
+      this.settled = false;
     }
     let dt = elapsed;
     if (now > this.activeUntil) {
-      if (reduced || now < this.next) return -1;
+      this.skipped = 0;
+      const deep = now >= this.activeUntil + 1900 || reduced || !focused;
+      const stop = reduced || !focused;
+      const period = 1000 / (deep ? 12 : 24);
+      if (this.settled && stop) {
+        this.wait = Infinity;
+        return -1;
+      }
+      if (now < this.next && this.settled === deep) {
+        this.wait = this.next - now;
+        return -1;
+      }
       dt = now - this.painted;
-      const period = 1000 / 24;
       this.next =
-        this.next > 0 && now - this.next < period
+        this.settled === deep && this.next > 0 && now - this.next < period
           ? this.next + period
           : now + period;
+      this.settled = deep;
+      this.wait = stop ? Infinity : this.next - now;
+    } else {
+      // A 120/144 Hz display draws at 60/72 Hz in Auto. Leave 60 and
+      // 90 Hz untouched, and keep native refresh as an explicit option.
+      const minPeriod = mode === "light" ? 19 : mode === "auto" ? 9.25 : 0;
+      if (!wake && elapsed + this.skipped < minPeriod) {
+        this.skipped += elapsed;
+        return -1;
+      }
+      dt = wake ? Math.min(elapsed, 1000 / 60) : elapsed + this.skipped;
+      this.skipped = 0;
     }
     this.painted = now;
     return Math.max(0, Math.min(0.1, dt / 1000));
@@ -29,6 +67,20 @@ export class Cadence {
 // a tab switch or a single shader compile is not a measure of GPU load.
 export class RenderBudget {
   private level = 0;
+  private still = false;
+  // A slow pan must not leave the scene blurry indefinitely. Preserve
+  // the learned motion level for the next walk, including brief stops.
+  settle(value: boolean) {
+    if (this.still === value) return false;
+    this.still = value;
+    return this.level !== 0;
+  }
+  reset() {
+    this.level = this.stalls = this.pressure = this.spare = 0;
+    this.recovery = 2800;
+    this.sinceUpgrade = Infinity;
+    this.still = false;
+  }
   private stalls = 0;
   private pressure = 0;
   private spare = 0;
@@ -47,6 +99,7 @@ export class RenderBudget {
       cap,
       Math.sqrt(pixels / Math.max(1, width * height)),
     );
+    if (this.still) return native;
     const floor = Math.min(0.7, native * 0.74);
     return native - ((native - floor) * this.level) / 3;
   }

@@ -45,10 +45,14 @@ vec3 nearer(vec3 a,vec3 b){return dot(a.xy,a.xy)<dot(b.xy,b.xy)?a:b;}
 vec3 galleryBounce(vec2 slab,vec3 ray,vec2 noise,float night,vec3 light){
    vec3 nearestWall=vec3(80.);
    ${facade}
+   // No wall beyond this radius can contribute. The closest hit is at
+   // most sqrt(11.83) from its centre, plus the small noise offset.
+   if(dot(nearestWall.xy,nearestWall.xy)>110.)return vec3(0.);
    vec2 dir=ray.xz*inversesqrt(max(.001,dot(ray.xz,ray.xz)));
    vec2 delta=nearestWall.xy;
    float along=dot(delta,dir);
    float across=dot(delta,vec2(dir.y,-dir.x))+noise.x*.21;
+   if(along<-.07||abs(across)>=3.59)return vec3(0.);
    float dist=along-sqrt(max(.0,11.83-across*across));
    float y=dist*ray.y/max(.05,length(ray.xz))+.17*noise.y;
    float wall=(1.-smoothstep(2.77,3.59,abs(across)))*smoothstep(-.07,.25,dist)
@@ -210,7 +214,11 @@ export function deck(parent: T.Group, stone: T.DataTexture) {
       vec2 seam=fract(uv)-.5;
       vec2 edge=abs(seam);
       float joint=max(edge.x,edge.y);
-      vec4 sampleStone=texture2D(strata,slab*.47+panelId*.374);
+      // The per-tile offset jumps at grout lines. Keep the continuous
+      // slope for mip selection so the stone stays sharp on both edges.
+      vec2 slopeX=dFdx(slab);
+      vec2 slopeY=dFdy(slab);
+      vec4 sampleStone=textureGrad(strata,slab*.47+panelId*.374,slopeX*.47,slopeY*.47);
       vec4 sediment=texture2D(strata,mat2(.72,.68,-.68,.72)*slab*vec2(.18,.53)+sampleStone.r*.063);
       float chalk=sampleStone.r-.5;
       float flecks=sampleStone.a-.54;
@@ -241,14 +249,12 @@ export function deck(parent: T.Group, stone: T.DataTexture) {
         .replace(
           "#include <opaque_fragment>",
           /* glsl */ `
-      vec2 deckPoint=(vMapUv-.5)*vec2(${(deckRadius * 2).toFixed(3)},-${(deckRadius * 2).toFixed(3)});
-      vec2 panel=deckPoint/1.5;
-      vec2 border=abs(fract(panel)-.5);
-      float gloss=1.-smoothstep(.455,.492,max(border.x,border.y));
-      float grain=fract(dot(floor(panel),vec2(.314,.711)));
+      vec2 deckPoint=slab;
+      float gloss=1.-smoothstep(.455,.492,joint);
+      float grain=fract(dot(panelId,vec2(.314,.711)));
       vec3 eye=cameraPosition-vec3(deckPoint.x,-.078,deckPoint.y);
       vec3 ray=normalize(vec3(-eye.x,eye.y,-eye.z));
-      float spread=max(length(dFdx(deckPoint)),length(dFdy(deckPoint)));
+      float spread=max(length(slopeX),length(slopeY));
       float detail=1.-smoothstep(.025,.11,spread);
       float pore=chalk+flecks;
       float slope=(grain-.5)*.063+detail*pore*.023;

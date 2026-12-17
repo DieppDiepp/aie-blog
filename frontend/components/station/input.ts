@@ -14,6 +14,7 @@ export function bindInput(
   city: ReturnType<typeof plaza> | null,
   camera: T.PerspectiveCamera,
   actions: {
+    activity?: () => void;
     zoom: (factor: number) => void;
     onFailure: () => void;
     study: () => void;
@@ -45,9 +46,12 @@ export function bindInput(
     releaseSprint();
     gesture.cancel();
   }
-  const look = city
-    ? bindLook(el, city.rotate, actions.look, releaseManual)
-    : null;
+  function rotate(dx: number, dy: number) {
+    if (!city) return actions.rotate(dx, dy);
+    city.rotate(dx, dy);
+    actions.activity?.();
+  }
+  const look = city ? bindLook(el, rotate, actions.look, releaseManual) : null;
   let stickPointer: number | null = null;
   const ray = new T.Raycaster();
   // A numpad key can change meaning between down and up. Keep the
@@ -160,6 +164,7 @@ export function bindInput(
         if (city.walker.goal) actions.cancel();
         look?.startMoving();
         city.walker.keys.add(key, e.timeStamp);
+        actions.activity?.();
       }
     } else if (key === "+" || key === "=" || key === "-" || key === "0") {
       e.preventDefault();
@@ -272,32 +277,24 @@ export function bindInput(
     ray.setFromCamera(pointAt(px, py), camera);
     return ray;
   }
-  const gesture = new OrbitGesture(
-    (dx, dy) => (city ? city.rotate(dx, dy) : actions.rotate(dx, dy)),
-    actions.zoom,
-    (px, py) => {
-      if (
-        city &&
-        el.parentElement?.dataset?.inside &&
-        actions.furniture?.(pointAt(px, py), true)
-      )
-        return;
-      aim(px, py);
-      if (!city) {
-        actions.inspect(ray, true);
-        return;
-      }
-      if (!city.acceptTap() || stickPointer !== null || city.walker.keys.size)
-        return;
-      const point = pickWalk(
-        ray.ray.origin,
-        ray.ray.direction,
-        city.walker.pose,
-      );
-      if (point) actions.steer(point);
-      else if (city.walker.goal) actions.cancel();
-    },
-  );
+  const gesture = new OrbitGesture(rotate, actions.zoom, (px, py) => {
+    if (
+      city &&
+      el.parentElement?.dataset?.inside &&
+      actions.furniture?.(pointAt(px, py), true)
+    )
+      return;
+    aim(px, py);
+    if (!city) {
+      actions.inspect(ray, true);
+      return;
+    }
+    if (!city.acceptTap() || stickPointer !== null || city.walker.keys.size)
+      return;
+    const point = pickWalk(ray.ray.origin, ray.ray.direction, city.walker.pose);
+    if (point) actions.steer(point);
+    else if (city.walker.goal) actions.cancel();
+  });
   // The button becomes disabled during cooldown. Capture on the pad
   // so the finger can slide off the button or outlive the burst.
   let sprintFinger: number | null = null;
@@ -423,6 +420,7 @@ export function bindInput(
       z = e.clientY - rect.top - rect.height / 2;
     const norm = Math.max(31, Math.hypot(x, z));
     stickAxis(x, z, city.walker.stick);
+    actions.activity?.();
     const steering = !!(city.walker.stick.x || city.walker.stick.z);
     pad.toggleAttribute("data-steering", steering);
     if (steering) pad.style.setProperty("--bearing", Math.atan2(x, -z) + "rad");

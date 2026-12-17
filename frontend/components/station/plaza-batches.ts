@@ -132,7 +132,9 @@ export function packPosition(mesh: T.Mesh) {
   const center = box.getCenter(new T.Vector3());
   const size = box.getSize(new T.Vector3());
   const scale = Math.max(size.x, size.y, size.z) / 2;
-  if (!(scale > 0) || scale > 64) return;
+  // The outer islands reach a span of 133 m. Keep half a quantization
+  // step below 1.1 mm per axis, within the 4 mm culling margin.
+  if (!(scale > 0) || scale > 72) return;
   const data = new Int16Array(3 * p.count);
   const k = 32767 / scale;
   for (let i = 0; i < p.count; i++) {

@@ -110,7 +110,8 @@ export function alloy() {
       const [hex, metal, rough] = swatches.get(o.material)!;
       const rgb = new T.Color(hex);
       const n = o.geometry.attributes.position.count;
-      const color = new T.BufferAttribute(new Float32Array(n * 3), 3);
+      // Keep linear dark finishes precise while halving colour bandwidth.
+      const color = new T.BufferAttribute(new Uint16Array(n * 3), 3, true);
       const finish = new T.BufferAttribute(new Uint8Array(n * 3), 3, true);
       for (let i = 0; i < n; i++) {
         color.setXYZ(i, rgb.r, rgb.g, rgb.b);

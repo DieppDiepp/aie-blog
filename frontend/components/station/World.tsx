@@ -361,6 +361,9 @@ export default function World({
       audible = 0,
       boosted = false;
     const budget = new RenderBudget();
+    const cadence = new Cadence();
+    let ambientTimer = 0;
+    let asleep = false;
     let last = 0,
       frame = 0;
     let dirty = true,
@@ -556,7 +559,6 @@ export default function World({
     }
     let atlasOpen = false,
       restoreMouse = false;
-    const cadence = new Cadence();
     let legLength = 0,
       lastBearing = -1,
       lastProgress = -1;
@@ -988,8 +990,47 @@ export default function World({
       wake();
     }
     el.addEventListener("webglcontextrestored", restoreLight);
+    // While standing still, schedule just the next ambient paint. A control
+    // event cancels the wait immediately. No polling in a background window.
+    function scheduleWalk() {
+      if (frame || ambientTimer || document.hidden) return;
+      if (cadence.wait > 0 && !dirty) {
+        asleep = true;
+        if (!Number.isFinite(cadence.wait)) return;
+        const wait = cadence.wait - (performance.now() - last) - 12;
+        if (wait > 3) {
+          ambientTimer = window.setTimeout(() => {
+            ambientTimer = 0;
+            if (!frame && !document.hidden) frame = requestAnimationFrame(draw);
+          }, wait);
+          return;
+        }
+      }
+      frame = requestAnimationFrame(draw);
+    }
+    function walkDelta(now: number, elapsed: number, active: boolean) {
+      const dt = cadence.tick(
+        now,
+        elapsed,
+        dirty || active,
+        reduce,
+        prefs.quality,
+        document.hasFocus(),
+      );
+      if (dt < 0) {
+        scheduleWalk();
+        return dt;
+      }
+      const resized = budget.settle(
+        (cadence.resting || (!!room?.detail.active && !active)) &&
+          prefs.quality !== "light",
+      );
+      if (budget.sample(elapsed, active) || resized) resizeBuffer();
+      return dt;
+    }
     function draw(now: number) {
       frame = 0;
+      asleep = false;
       if (document.hidden || atlasOpen) return;
       city?.sunlight.prepare();
       if (
@@ -1078,8 +1119,7 @@ export default function World({
         }
         return;
       }
-      // Follow the display cadence. A millisecond cutoff would skip every
-      // second or third frame on 90/144 Hz screens.
+      // Measure callback intervals before the walking clock combines them.
       const elapsed = last ? now - last : 0;
       last = now;
       if (chessboard?.active) {
@@ -1147,14 +1187,16 @@ export default function World({
         const active =
           (readingPanel ? room.detail.moving : room.path.moving) ||
           city.daylight.moving;
-        const dt = cadence.tick(now, elapsed, dirty || active, reduce);
-        if (dt < 0) {
-          frame = requestAnimationFrame(draw);
-          return;
-        }
-        if (budget.sample(elapsed, active)) resizeBuffer();
+        const dt = walkDelta(now, elapsed, active);
+        if (dt < 0) return;
         dirty = false;
         const view = room.render(now, Math.min(dt, 0.075), reduce);
+        // A settled close-up has no subsequent ambient tick on which
+        // to restore print detail. Restore before its final draw.
+        const reading =
+          room.detail.active && !room.detail.moving && !city.daylight.moving;
+        if (reading && prefs.quality !== "light" && budget.settle(true))
+          resizeBuffer();
         renderer.render(scene, view);
         if (readingPanel && !room.detail.active) {
           setDetailTile(null);
@@ -1162,11 +1204,7 @@ export default function World({
         }
         // A stationary close-up has no idle animation. Gestures, resize and
         // daylight changes wake it through the normal invalidation path.
-        if (
-          room.detail.active &&
-          !room.detail.moving &&
-          !city.daylight.moving
-        ) {
+        if (reading) {
           last = 0;
           return;
         }
@@ -1195,7 +1233,7 @@ export default function World({
         )
           sound.play("step");
         lastStep = step;
-        if (!frame) frame = requestAnimationFrame(draw);
+        scheduleWalk();
         return;
       }
       if (tuning && city) {
@@ -1260,12 +1298,9 @@ export default function World({
         return;
       }
       const active = city ? city.moving() : !!machine?.cycle.playing;
-      const dt = city ? cadence.tick(now, elapsed, dirty || active, reduce) : 0;
-      if (dt < 0) {
-        frame = requestAnimationFrame(draw);
-        return;
-      }
-      if (budget.sample(elapsed, active)) resizeBuffer();
+      const dt = city ? walkDelta(now, elapsed, active) : 0;
+      if (dt < 0) return;
+      if (!city && budget.sample(elapsed, active)) resizeBuffer();
       dirty = false;
       if (city) {
         const zone = city.render(dt, now, reduce);
@@ -1419,9 +1454,10 @@ export default function World({
         queuedPhoto = false;
         cameraKey.current();
       }
-      if (
+      if (city) scheduleWalk();
+      else if (
         !frame &&
-        (city || machine?.cycle.playing || machine?.view.lens.moving || dirty)
+        (machine?.cycle.playing || machine?.view.lens.moving || dirty)
       )
         frame = requestAnimationFrame(draw);
     }
@@ -1525,6 +1561,14 @@ export default function World({
       }
     }
     function wake() {
+      if (asleep) {
+        if (ambientTimer) window.clearTimeout(ambientTimer);
+        ambientTimer = 0;
+        asleep = false;
+        // Charge no more than one step for any idle wait, even if an
+        // input arrived just before the pending ambient callback.
+        if (last) last = Math.max(last, performance.now() - 1000 / 60);
+      }
       dirty = true;
       if (!frame && !document.hidden) frame = requestAnimationFrame(draw);
     }
@@ -1563,6 +1607,9 @@ export default function World({
         lower?.camera ?? camera,
         {
           onFailure,
+          activity: () => {
+            if (asleep || !frame) wake();
+          },
           study: () => openBench.current(),
           tune: () => !room && tuneKey.current(),
           zoom,
@@ -2201,6 +2248,7 @@ export default function World({
           value.labels !== prefs.labels ||
           value.tap !== prefs.tap ||
           value.framing !== prefs.framing;
+        if (value.quality !== prefs.quality) budget.reset();
         Object.assign(prefs, value);
         if (flags) showLabels();
         if (change) {
@@ -2331,6 +2379,10 @@ export default function World({
       queuedPhoto = false;
       restoreMouse = false;
     }
+    function resumeWalk() {
+      if (asleep) wake();
+    }
+    window.addEventListener("focus", resumeWalk);
     window.addEventListener("blur", cancelRestore);
     function visibility() {
       machine?.cycle.suspend();
@@ -2354,6 +2406,8 @@ export default function World({
       illuminate.current = () => {};
       preserve();
       window.removeEventListener("pagehide", preserve);
+      window.removeEventListener("focus", resumeWalk);
+      window.clearTimeout(ambientTimer);
       window.removeEventListener("blur", cancelRestore);
       panels.disconnect();
       observer.disconnect();

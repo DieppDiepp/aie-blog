@@ -59,8 +59,9 @@ export function saveOptions(value: WalkOptions) {
 }
 export function displayLimit(quality: WalkOptions["quality"], coarse: boolean) {
   if (quality === "light") return { cap: 0.85, pixels: 1000000 };
-  if (quality === "sharp") return { cap: coarse ? 1.35 : 1.5, pixels: 2450000 };
-  return { cap: coarse ? 1 : 1.25, pixels: 2000000 };
+  if (quality === "sharp")
+    return { cap: 2, pixels: coarse ? 2450000 : 3686400 };
+  return { cap: coarse ? 1.5 : 1.35, pixels: coarse ? 1536000 : 2304000 };
 }
 // Use an off-axis frustum. The collision boom, yaw, floor picking and
 // avatar heading still use the same world coordinates.

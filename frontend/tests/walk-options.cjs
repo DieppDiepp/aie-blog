@@ -9,6 +9,81 @@ const {
   displayLimit,
   composeWalk,
 } = require("./.compiled/walk-options");
+const { Cadence, RenderBudget } = require("./.compiled/cadence.js");
+test("auto pacing preserves full walking time when it combines fast refreshes", () => {
+  for (const [hz, hits] of [
+    [30, 30],
+    [60, 60],
+    [90, 90],
+    [120, 60],
+    [144, 72],
+    [165, 82.5],
+    [240, 80],
+  ]) {
+    for (const quality of ["auto", "sharp", "light"]) {
+      const c = new Cadence(),
+        frame = 1000 / hz;
+      c.tick(0, 0, true, false, quality);
+      let n = 0,
+        sum = 0;
+      for (let i = 1; i <= hz * 4; i++) {
+        const dt = c.tick(frame * i, frame, true, false, quality);
+        assert.equal(c.wait, 0);
+        if (dt < 0) continue;
+        n++;
+        sum += dt;
+      }
+      assert.ok(Math.abs(4 - sum) < 0.04);
+      if (quality === "auto") assert.equal(n, hits * 4);
+      if (quality === "sharp") assert.equal(n, hz * 4);
+      if (quality === "light") assert.ok(n <= 4 * 53);
+    }
+  }
+});
+test("deep idle halves ambient draws, stops outside the focused window and wakes without a long first step", () => {
+  for (const hz of [60, 90, 120, 144]) {
+    const c = new Cadence(),
+      frame = 1000 / hz;
+    let paints = 0;
+    for (let i = 0; i < 6 * hz; i++) {
+      const dt = c.tick(frame * i, i ? frame : 0, false, false, "auto");
+      if (i >= 4 * hz && dt >= 0) paints++;
+    }
+    assert.equal(paints, 24);
+    assert.ok(c.resting && c.wait > 0);
+    assert.equal(c.tick(6000, frame, false, false, "auto", false), -1);
+    assert.equal(c.wait, Infinity);
+    const dt = c.tick(11000, 5000, true, false, "auto");
+    assert.ok(dt > 0 && dt <= 0.017);
+    assert.equal(c.wait, 0);
+    assert.equal(c.resting, false);
+    c.tick(12000, 1000, false, true, "auto");
+    assert.equal(c.wait, Infinity);
+    assert.equal(c.tick(15000, 0, true, true, "auto"), 0);
+    assert.equal(c.wait, 0);
+  }
+});
+test("full HD and high density portrait views regain native detail at rest without losing the measured movement budget", () => {
+  const b = new RenderBudget();
+  const view = (w, h, d, mode = "auto", touch = false) => {
+    const { cap, pixels } = displayLimit(mode, touch);
+    return b.ratio(w, h, d, cap, pixels);
+  };
+  assert.equal(view(1920, 1080, 1), 1);
+  assert.equal(view(2560, 1440, 1, "sharp"), 1);
+  assert.equal(view(390, 844, 3, "auto", true), 1.5);
+  assert.equal(view(390, 844, 3, "sharp", true), 2);
+  for (let i = 0; i < 80; i++) b.sample(33, true);
+  const moving = view(1920, 1080, 1);
+  assert.ok(moving < 0.8);
+  assert.equal(b.settle(true), true);
+  assert.equal(view(1920, 1080, 1), 1);
+  assert.equal(b.settle(true), false);
+  assert.equal(b.settle(false), true);
+  assert.equal(view(1920, 1080, 1), moving);
+  b.reset();
+  assert.equal(view(1920, 1080, 1), 1);
+});
 test("walk preferences recover from damaged data and denied storage", (t) => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   t.after(() => {

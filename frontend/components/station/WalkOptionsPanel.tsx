@@ -28,9 +28,9 @@ function Toggle({
 const frameNames = { left: "Trái", center: "Giữa", right: "Phải" } as const;
 const modes = { light: "Nhẹ", auto: "Tự động", sharp: "Sắc nét" } as const;
 const hints = {
-  light: "Giảm độ phân giải để máy đỡ nóng khi di chuyển.",
-  auto: "Tự điều chỉnh theo tốc độ dựng hình của máy.",
-  sharp: "Tăng độ phân giải tối đa trên màn hình mật độ cao.",
+  light: "Giảm số khung hình và độ phân giải để máy đỡ nóng.",
+  auto: "Ưu tiên di chuyển mượt, tăng lại độ nét khi đứng yên.",
+  sharp: "Tăng giới hạn độ phân giải và dùng nhịp quét của màn hình.",
 };
 export function WalkOptionsPanel({ session }: { session: AdjustSession }) {
   const ref = useRef<HTMLDialogElement>(null);

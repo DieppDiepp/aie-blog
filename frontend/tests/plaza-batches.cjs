@@ -12,6 +12,26 @@ const {
   bake,
   disposeScene,
 } = require("./.compiled/parts.js");
+test("133 metre island batches keep millimetre precision and share the packed plaza layout", () => {
+  const { packPosition } = require("./.compiled/plaza-batches.js");
+  const g = new T.CylinderGeometry(66.5, 66.5, 18, 96);
+  g.translate(4, 3, -6);
+  const mesh = new T.Mesh(g, metal(0x958675));
+  const original = g.attributes.position.clone();
+  packPosition(mesh);
+  assert.ok(g.attributes.position.array instanceof Int16Array);
+  const p = new T.Vector3(),
+    delta = new T.Vector3();
+  for (let i = 0; i < original.count; i++) {
+    p.fromBufferAttribute(g.attributes.position, i).applyMatrix4(mesh.matrix);
+    delta.fromBufferAttribute(original, i).sub(p);
+    assert.ok(
+      Math.max(Math.abs(delta.x), Math.abs(delta.y), Math.abs(delta.z)) <=
+        0.0011,
+    );
+  }
+  disposeScene(mesh);
+});
 
 test("sort cells conservatively across the angle seam, wide floor triangles and moving sight lines", () => {
   for (const indexed of [true, false]) {

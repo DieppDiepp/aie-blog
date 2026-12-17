@@ -289,6 +289,13 @@ export function plaza(
     )
       patina(mat, stone, true);
   });
+  // The tiled floor covers most of a downward view and evaluates several
+  // reflection and shadow samples. Let opaque actors, walls and railings
+  // write depth first, then the floor, then the sky (order 100).
+  const tiles = land.children.find(
+    (o) => o instanceof T.Mesh && o.material === floor,
+  );
+  if (tiles) tiles.renderOrder = 90;
   const cull = plazaBatches(land, shells.sorted);
   scene.onBeforeRender = (_renderer, _scene, view) => cull(view);
 
