@@ -39,8 +39,14 @@ test("passenger view and shuttle share one grade even when reduced motion is pau
       (k) => [k, lit(0xffffff)],
     ),
   );
-  const move = skyway(scene, land, p);
+  const { skyLighting } = require("./.compiled/glazing.js");
+  const sky = skyLighting(new T.Texture(), new T.Vector3(1, 0, 0));
+  const move = skyway(scene, land, p, sky);
   const car = scene.children.find((node) => node !== land && node.isGroup);
+  const shell = car.children.find((o) => o.material.name === "Skyway cabin");
+  assert.equal(shell.material.uniforms.skyAtlas, sky.skyAtlas);
+  assert.equal(shell.material.uniforms.skyWeights, sky.skyWeights);
+  assert.ok(car.children.length <= 6, "one merged draw per finish");
   for (const stop of stops) {
     const a = -stop.angle;
     move(0, true, a);

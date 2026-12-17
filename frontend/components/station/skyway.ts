@@ -1,9 +1,10 @@
 import * as T from "three";
 import { railGrade, railHeight, railRadius as radius } from "./tour";
-import { bake, box, group, part } from "./parts";
+import { bake, box, drum, group, part } from "./parts";
+import { sampleSky, type skyLighting } from "./glazing";
 
 type Paints = Record<
-  "ivory" | "ink" | "orange" | "glass" | "copper" | "grey" | "amber" | "white",
+  "ivory" | "ink" | "orange" | "copper" | "grey" | "amber" | "white",
   T.Material
 >;
 
@@ -102,12 +103,80 @@ function viaduct(land: T.Group, p: Paints) {
       const marker = group(span, 0, railHeight(a + offset), 0);
       marker.rotation.y = offset;
       box(marker, p.ink, 0, -0.27, radius - 0.74, 0.55, 0.38, 0.12);
-      box(marker, p.amber, 0, -0.24, radius - 0.81, 0.32, 0.14, 0.04);
+      // The housing already has depth. Only its inward-facing lens is lit.
+      part(
+        marker,
+        new T.PlaneGeometry(0.32, 0.14),
+        p.amber,
+        0,
+        -0.24,
+        radius - 0.82,
+      ).rotation.y = Math.PI;
     }
   }
 }
 
-function shuttle(car: T.Group, p: Paints) {
+// Reflect the same sky as the glass domes. The far wall, lights and
+// seat backs sit at different depths behind a single opaque surface.
+function carriageGlass(sky: ReturnType<typeof skyLighting>) {
+  return new T.ShaderMaterial({
+    name: "Skyway cabin",
+    uniforms: sky,
+    vertexShader: /* glsl */ `
+      varying vec3 pane, eye, axis, localEye;
+      void main(){
+        vec3 world=(modelMatrix*vec4(position,1.)).xyz;
+        pane=position;
+        axis=mat3(modelMatrix)*normal;
+        eye=cameraPosition-world;
+        localEye=eye*mat3(modelMatrix);
+        gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+      }
+    `,
+    fragmentShader:
+      sampleSky +
+      /* glsl */ `
+      varying vec3 pane, eye, axis, localEye;
+      // Soft edges on subpixel metalwork at the far side of the ring.
+      float band(float x,float size){
+        float aa=max(.004, .55*fwidth(x));
+        return 1.-smoothstep(size-aa,size+aa,abs(x));
+      }
+      void main(){
+        vec3 n=normalize(axis), v=normalize(eye);
+        vec3 ray=reflect(-v,n);
+        vec2 skyUV=vec2(atan(ray.z,-ray.x+.00001)*.15915494,
+          .5+.95492966*asin(clamp(ray.y,-1.,1.)));
+        float rim=pow(1.-clamp(dot(n,v),0.,1.),3.);
+        vec3 tint=skyColor(skyUV)*vec3(.32,.68,.79);
+        vec2 slope=localEye.xy/max(abs(localEye.z),.38*length(eye));
+        vec2 wall=pane.xy-1.45*slope;
+        vec2 seat=pane.xy-.38*slope;
+        float bay=abs(fract(wall.x/1.38+.5)-.5);
+        float light=band(wall.y-1.92,.075)*band(bay,.39);
+        float divider=band(.5-bay,.05);
+        float cushion=length(vec2(fract(seat.x/1.38+.5)-.5,max(0.,seat.y-1.17)*1.55));
+        float back=1.-smoothstep(.22,.34,cushion);
+        float warmth=.09*skyWeights.x+.69*skyWeights.y+skyWeights.z;
+        vec3 cabin=mix(vec3(.012,.036,.047),vec3(1.,.48,.125)*warmth,
+          min(1.,.6*band(wall.y-1.48,.52)+light));
+        cabin*=1.-.81*max(divider,back);
+        float border=band(pane.y-.99,.062)+band(pane.y-1.88,.052);
+        float endCap=smoothstep(3.13,3.37,abs(pane.x));
+        vec3 col=mix(cabin,vec3(.003,.013,.027),max(endCap,min(1.,border)));
+        col+=tint*(.15+.52*rim+.2*smoothstep(1.38,1.89,pane.y));
+        float sun=pow(max(dot(ray,normalize(vec3(-16.,24.,-9.))),0.),180.);
+        col+=vec3(1.,.83,.55)*sun*(1.-skyWeights.z);
+        vec3 haze=skyWeights.x*vec3(.64,.77,.84)+skyWeights.y*vec3(1.,.48,.23)+skyWeights.z*vec3(.021,.036,.14);
+        gl_FragColor=vec4(mix(haze,col,exp(-.00014*dot(eye,eye))),1.);
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
+function shuttle(car: T.Group, p: Paints, sky: ReturnType<typeof skyLighting>) {
+  const glass = carriageGlass(sky);
   // The nose faces the negative tangent. Bend the body in plan so the
   // wheel housings stay over the beam even in a close view from the rim.
   const stations = [
@@ -126,13 +195,16 @@ function shuttle(car: T.Group, p: Paints) {
   const skin: [number, number, T.Material][] = [
     [0.59, 2.14, p.ivory],
     [-0.59, 2.14, p.ivory],
-    [-0.93, 1.89, p.glass],
-    [-1.07, 0.98, p.ivory],
+    [-0.89, 1.97, p.ink],
+    [-0.93, 1.89, glass],
+    [-1.07, 0.98, p.ink],
+    [-1.105, 0.92, p.ivory],
     [-1.08, 0.66, p.orange],
+    [-0.99, 0.45, p.ink],
     [-0.88, 0.28, p.ink],
     [0.88, 0.28, p.orange],
     [1.08, 0.66, p.ivory],
-    [1.07, 0.98, p.glass],
+    [1.07, 0.98, glass],
     [0.93, 1.89, p.ivory],
   ];
   skin.forEach(([, , paint], j) => {
@@ -161,25 +233,61 @@ function shuttle(car: T.Group, p: Paints) {
   }
   for (const sign of [-1, 1]) {
     const bogie = section(sign * 2.75);
-    box(bogie, p.ink, 0, 0.23, 0, 1.28, 0.42, 1.43);
-    box(bogie, p.orange, 0, 0.16, -0.73, 0.76, 0.12, 0.07);
-    const lamp = section(sign * 4.6);
-    box(lamp, sign < 0 ? p.white : p.orange, 0, 0.91, -0.9, 0.39, 0.14, 0.19);
+    // Exposed guide rollers and a suspended fairing follow the tangent
+    // at each end to stay clear of the inside of a curved rail.
+    box(bogie, p.ink, 0, 0.21, 0, 1.63, 0.37, 1.62);
+    box(bogie, p.ink, 0, 0.12, -0.85, 1.37, 0.34, 0.16);
+    box(bogie, p.orange, 0, 0.14, -0.95, 0.6, 0.17, 0.08);
+    for (const offset of [-0.54, 0.54]) {
+      drum(bogie, p.ink, offset, 0.14, -0.95, 0.205, 0.12, 10).rotation.x =
+        Math.PI / 2;
+      part(
+        bogie,
+        new T.CircleGeometry(0.116, 8),
+        p.ivory,
+        offset,
+        0.14,
+        -1.025,
+      ).rotation.y = Math.PI;
+    }
+    const lamp = section(sign * 4.57);
+    const mount = group(lamp, 0, 0.89, -0.84);
+    mount.rotation.y = -sign * 0.43;
+    box(mount, p.ink, 0, 0, 0, 0.63, 0.25, 0.18);
+    box(mount, sign < 0 ? p.white : p.amber, 0, 0, -0.096, 0.46, 0.11, 0.05);
+    box(mount, p.white, -sign * 0.21, -0.025, -0.103, 0.06, 0.12, 0.05);
+    // End doors with raised jambs and a lower step.
+    for (const x of [2.14, 3.15]) {
+      const rib = section(sign * x);
+      box(rib, p.ink, 0, 1.4, -1, 0.13, 1.04, 0.14).rotation.x = 0.15;
+      box(rib, p.ink, 0, 0.71, -1.076, 0.064, 0.46, 0.09).rotation.x = -0.18;
+    }
+    const door = section(sign * 2.645);
+    box(door, p.ivory, 0, 1.42, -1.024, 0.074, 0.98, 0.136).rotation.x = 0.15;
+    box(door, p.white, 0, 1.964, -0.928, 0.66, 0.055, 0.06);
+    box(door, p.orange, 0, 0.51, -1.057, 0.99, 0.069, 0.15);
   }
-  for (const x of [-3.21, -1.78, -0.34, 1.09, 2.52]) {
+  for (const x of [-0.72, 0.72]) {
     const rib = section(x);
-    box(rib, p.ivory, 0, 1.42, -1, 0.098, 0.97, 0.14).rotation.x = 0.15;
+    box(rib, p.ink, 0, 1.42, -1, 0.084, 0.97, 0.14).rotation.x = 0.15;
   }
-  box(car, p.orange, 0, 2.14, 0, 3.92, 0.16, 0.94);
-  for (const x of [-0.53, -0.24, 0.05])
-    box(car, p.orange, x, 0.84, -1.09, 0.15, 0.32, 0.05).rotation.z = -0.43;
+  box(car, p.ink, 0, 2.15, 0, 4.15, 0.19, 1.04);
+  for (const x of [-1.5, -0.9, -0.3, 0.3, 0.9, 1.5])
+    box(car, p.ivory, x, 2.25, 0, 0.38, 0.099, 0.96).rotation.z = -0.11;
+  for (const x of [-0.29, 0, 0.29])
+    box(car, p.orange, x, 0.79, -1.109, 0.15, 0.26, 0.05).rotation.z = -0.43;
   bake(car, "compact");
 }
 
-export function skyway(scene: T.Scene, land: T.Group, palette: Paints) {
+export function skyway(
+  scene: T.Scene,
+  land: T.Group,
+  palette: Paints,
+  sky: ReturnType<typeof skyLighting>,
+) {
   viaduct(land, palette);
   const car = group(scene);
-  shuttle(car, palette);
+  shuttle(car, palette, sky);
   let a = Math.PI + 0.71;
   car.rotation.order = "YXZ";
   function place() {

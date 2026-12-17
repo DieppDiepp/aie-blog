@@ -120,7 +120,7 @@ export function plaza(
     orange,
   };
   promenadeEdge(land, palette);
-  const transit = skyway(scene, land, palette);
+  const transit = skyway(scene, land, palette, sky.uniforms);
   const pool = reflectingPool(scene, land);
   const gates = portals(scene, { ink, brass, ivory, orange, white, grey });
   const petals = fallenPetals(scene);

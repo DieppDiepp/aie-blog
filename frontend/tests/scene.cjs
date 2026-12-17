@@ -243,7 +243,13 @@ test("plaza animation stays light, advances by elapsed time, and freezes on redu
         "white",
       ].map((key) => [key, lit(0xffffff)]),
     );
-    const travel = skyway(scene, land, palette);
+    const { skyLighting } = require("./.compiled/glazing.js");
+    const travel = skyway(
+      scene,
+      land,
+      palette,
+      skyLighting(new T.Texture(), new T.Vector3(1, 0, 0)),
+    );
     const train = scene.children.find((node) => node !== land && node.isGroup);
     const water = reflectingPool(scene, land);
     const pool = scene.children.find((node) => node.material?.uniforms?.phase);
