@@ -60,7 +60,6 @@ import {
   type BookPort,
 } from "./instrument-frame";
 import { type LabPort } from "./lab-scene";
-import { prepareGlobes } from "./astronomy/globes";
 import type { Leaf } from "./journal";
 import { passage, contentShot, type OpenInstrument } from "./passage";
 import { bindInput } from "./input";
@@ -205,9 +204,6 @@ export default function World({
   const [chessFailed, setChessFailed] = useState(false);
   const sitDown = useRef<(_side: "w" | "b") => void>(() => {});
   const [near, setNear] = useState<Target | null>(null);
-  useEffect(() => {
-    if (near === "sky" && !pavilion) return prepareGlobes();
-  }, [near, pavilion]);
   const [adjust, setAdjust] = useState<AdjustSession | null>(null);
   const [unsaved, showUnsaved] = useState(false);
   const [bench, setBench] = useState<BenchSession | null>(null);
@@ -416,6 +412,9 @@ export default function World({
           () => sound.play("whale"),
           topicCount,
           scenery?.load,
+          scenery
+            ? () => new Worker(new URL("./pavilion.worker.ts", import.meta.url))
+            : undefined,
         )
       : null;
     const chessboard = city

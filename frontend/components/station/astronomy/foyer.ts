@@ -1,4 +1,5 @@
 import * as T from "three";
+import { assembly } from "../assembly";
 import { alloy } from "../metalwork";
 import { drum, group, part, ring } from "../parts";
 import { packPosition, shareCapCentres } from "../plaza-batches";
@@ -8,7 +9,7 @@ import { planet, radius } from "./orbits";
 import {
   dialHeight,
   dialZ,
-  installObservatory,
+  assembleObservatory,
   restingScale,
   restingTilt,
 } from "./observatory";
@@ -106,9 +107,15 @@ export function observatoryRoom(
   scene.add(room);
   const preview = outline?.preview ?? distantDial(room, count);
   if (outline) room.add(preview.dial);
-  let instrument: ReturnType<typeof installObservatory> | undefined;
+  // Invisible meshes still participate in Three's matrix updates. Keep
+  // the moving parts off the walking scene, especially before the welds
+  // combine hundreds of individual teeth and graduations into meshes.
+  const standby = new T.Group();
+  const build = assembly(assembleObservatory(standby, count, preview.position));
+  let instrument: ReturnType<typeof build.finish> | undefined;
   function enter() {
-    instrument ??= installObservatory(room, count, preview.position);
+    instrument ??= build.finish();
+    if (instrument.root.parent !== room) room.add(instrument.root);
     preview.dial.visible = false;
     instrument.root.visible = true;
     return instrument;
@@ -118,7 +125,8 @@ export function observatoryRoom(
     preview.position = instrument.park();
     preview.align(instrument.model);
     instrument.root.visible = false;
+    if (outline) standby.add(instrument.root);
     preview.dial.visible = true;
   }
-  return { room, enter, leave };
+  return { room, standby, prepare: build.advance, enter, leave };
 }

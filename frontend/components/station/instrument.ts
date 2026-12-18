@@ -189,11 +189,11 @@ function guides(head: T.Group, m: Palette, id: Pavilion) {
     return head.position.z + retract + z;
   };
 }
-function labModel(p: T.Group, m: Palette) {
+function labModel(p: T.Group, m: Palette, table?: T.Group) {
   const shot = labExample;
   const stage = group(p, 0, -0.195, 0);
   stage.scale.setScalar(0.112);
-  const solve = labBench(stage);
+  const solve = labBench(stage, table);
   const plaque = group(p, 0, -0.302, 0.25);
   box(plaque, m.gold, 0, 0, -0.014, 0.809, 0.129, 0.018);
   print(plaque, 0.79, 0.111, (c) => {
@@ -239,9 +239,9 @@ function labModel(p: T.Group, m: Palette) {
 }
 // Construct just one working instrument on entering the laboratory. It
 // belongs to the room and survives closing or cancelling the experiment.
-export function installLab(room: T.Group) {
+export function installLab(room: T.Group, table?: T.Group) {
   const { root, model, set } = labLift(room);
-  const animate = labModel(model, finishes());
+  const animate = labModel(model, finishes(), table);
   const duration = labExample.duration;
   let reference: Flight | undefined;
   function update(

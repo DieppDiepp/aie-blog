@@ -1,6 +1,7 @@
 import * as T from "three";
 import { bake, group, lit, metal, part } from "../parts";
-import { assembleOrrery } from "./model";
+import { assembly } from "../assembly";
+import { orrerySteps } from "./model";
 import { closestTurn, pitch, dialScale } from "./orbits";
 
 // A brass-edged field stop expands behind the telescope's original armillary.
@@ -121,8 +122,8 @@ export function canopy(parent: T.Group) {
   };
 }
 // Keep the axial spin continuous, including a return across topic zero.
-export function dialMotion(dial: T.Group, count: number, initial = -0.25) {
-  const rotate = assembleOrrery(dial, count);
+export function* assembleDial(dial: T.Group, count: number, initial = -0.25) {
+  const rotate = yield* orrerySteps(dial, count);
   const period = Math.max(1, count);
   let rest = initial,
     previous = rest;
@@ -147,7 +148,7 @@ export function dialMotion(dial: T.Group, count: number, initial = -0.25) {
 
 export function telescope(model: T.Group, cradle: T.Group, count: number) {
   const dial = group(model);
-  const motion = dialMotion(dial, count);
+  const motion = assembly(assembleDial(dial, count)).finish();
   const open = canopy(cradle);
   return (
     seconds: number,

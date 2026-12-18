@@ -2,7 +2,8 @@ import * as T from "three";
 import { focusDepth } from "./entry-lens";
 import { finishes } from "./instrument";
 import type { InstrumentSample } from "./instrument-frame";
-import { journal, type Leaf } from "./journal";
+import { assembly } from "./assembly";
+import { bindJournal, type Leaf } from "./journal";
 import { alloy } from "./metalwork";
 import { box, drum, group, part } from "./parts";
 
@@ -106,11 +107,15 @@ function linkage(root: T.Group, spine: T.Group) {
 }
 
 export function installJournal(interior: T.Group, first?: Leaf) {
+  return assembly(assembleLectern(interior, first)).finish();
+}
+export function* assembleLectern(interior: T.Group, first?: Leaf) {
   const root = group(interior, 0.438, 0.856, -1.026);
   root.name = "Studio lectern";
   const model = group(root);
   model.scale.setScalar(size);
-  const book = journal(model, finishes(), first);
+  const book = yield* bindJournal(model, finishes(), first);
+  yield;
   const carry = linkage(root, book.spine);
   function update(
     t: number,

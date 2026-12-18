@@ -96,6 +96,7 @@ export function plaza(
   breath: () => void,
   topicCount = 6,
   load?: LoadSheet,
+  launch?: () => Worker,
 ) {
   const ivory = metal(0xd7c9b3, 0.12),
     orange = metal(0xd46022),
@@ -348,7 +349,15 @@ export function plaza(
       water: pool.illuminate,
     }),
   );
-  const rooms = pavilionStream(scene, skySite, topicCount, lamp.bind, wake);
+  const rooms = pavilionStream(
+    scene,
+    skySite,
+    topicCount,
+    lamp.bind,
+    wake,
+    undefined,
+    launch,
+  );
   lamp.bind(scene);
   const target = new T.Vector3();
   const offset = new T.Vector3();
@@ -403,7 +412,13 @@ export function plaza(
     entries: () => Entry[],
   ) {
     const site = zones.find((z) => z.id === id)!;
-    const { room: interior, dome } = rooms.enter(id);
+    const {
+      room: interior,
+      dome,
+      table,
+      lectern,
+      library: indexBuild,
+    } = rooms.enter(id);
     const close = shells.open(id);
     const path = (indoors = indoorWalk(site, walker, camera, target.y));
     if (!dome) {
@@ -416,11 +431,24 @@ export function plaza(
     );
     const library =
       id === "plaza"
-        ? libraryCarousel(scene, interior, path.view, entries, wake, lamp.bind)
+        ? libraryCarousel(
+            scene,
+            interior,
+            path.view,
+            entries,
+            wake,
+            lamp.bind,
+            indexBuild,
+          )
         : undefined;
-    if (id === "desk") studio = installJournal(interior, first);
+    if (id === "desk") {
+      // The live shelf can change between stepping onto the bridge and F.
+      studio = lectern?.finish() ?? installJournal(interior, first);
+      if (lectern && first) studio.book.change(first, 0, true);
+    }
     if (dome) observatory = dome.enter();
-    if (id === "lab") laboratory = { table: installLab(interior), detail };
+    if (id === "lab")
+      laboratory = { table: installLab(interior, table?.finish()), detail };
     lamp.enter(interior);
     directions.visible = false;
     return {

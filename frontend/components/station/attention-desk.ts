@@ -1,3 +1,4 @@
+import type { Brush } from "./paint-paper";
 // Each word is a token in this deliberately small, single-head example.
 // Q = K. All four desk surfaces use the same row and the same values.
 export const words = ["Mây", "qua", "cầu"] as const;
@@ -58,11 +59,7 @@ export function wordAt(tile: Surface, x: number, y: number, row: number) {
   if (i >= 0 && i < words.length && Math.abs(y - first - i * spacing) <= half)
     return i === 0 ? 0 : i;
 }
-export function paintAttention(
-  c: CanvasRenderingContext2D,
-  tile: Surface,
-  index: number,
-) {
+export function paintAttention(c: Brush, tile: Surface, index: number) {
   const { query, scores, weights, terms, result } = attention(index);
   const word = words[index];
   const fill = (color: string, x: number, y: number, w: number, h: number) => {

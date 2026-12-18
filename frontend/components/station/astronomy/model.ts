@@ -10,10 +10,11 @@ import {
   radial,
   ring,
 } from "../parts";
+import { assembly } from "../assembly";
 import { createGlobe, createSun } from "./globes";
 import { planet, radius } from "./orbits";
 
-function mechanism(scene: T.Object3D) {
+function* mechanism(scene: T.Object3D) {
   const base = group(scene);
   const gold = metal(0xbd7130, 0.53, 0.33);
   const goldLight = metal(0xf6c58a, 0.32, 0.29);
@@ -42,6 +43,7 @@ function mechanism(scene: T.Object3D) {
     if (i % 15 === 0)
       part(g, new T.OctahedronGeometry(0.065), star, 0, -0.055, 6.02);
   });
+  yield;
   ring(rails, gold, radius, -0.026, 0.043);
   ring(rails, light, radius, 0.02, 0.013);
   ring(rails, goldLight, radius - 0.19, 0, 0.009);
@@ -77,14 +79,22 @@ function mechanism(scene: T.Object3D) {
   radial(base, 12, (g) =>
     part(g, new T.OctahedronGeometry(0.05), star, 0, 1.62, 0.89),
   );
+  yield;
   bake(base);
 }
 
+// The standalone graph starts fully assembled. Only the walking route
+// spreads the same steps across idle slots on the bridge.
 export function assembleOrrery(scene: T.Object3D, count: number) {
+  return assembly(orrerySteps(scene, count)).finish();
+}
+export function* orrerySteps(scene: T.Object3D, count: number) {
   const sun = createSun();
   sun.scale.setScalar(1.02);
   scene.add(sun);
-  mechanism(scene);
+  yield;
+  yield* mechanism(scene);
+  yield;
   const globes = Array.from({ length: count }, (_, i) => {
     const globe = createGlobe(i);
     globe.userData.topic = i;

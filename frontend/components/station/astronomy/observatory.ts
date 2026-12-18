@@ -2,7 +2,8 @@ import * as T from "three";
 import { alloy } from "../metalwork";
 import { box, drum, group, radial, ring } from "../parts";
 import type { InstrumentSample } from "../instrument-frame";
-import { canopy, dialMotion } from "./dome";
+import { assembly } from "../assembly";
+import { canopy, assembleDial } from "./dome";
 import { dialScale, pitch, radius, tau } from "./orbits";
 
 const { clamp, lerp, smoothstep } = T.MathUtils;
@@ -16,7 +17,7 @@ const fieldScale = (focus: number) => 1 - 0.5 * projectionTravel(focus);
 
 // Three wheels share the same pitch. Both pinions sit half a tooth out
 // of phase with the crown. A quarter turn drives the lift to its stop.
-function clockwork(root: T.Group, count: number) {
+function* clockwork(root: T.Group, count: number) {
   const { m, weld } = alloy();
   const wheels = [-1, 0, 1].map((side) => {
     const n = side ? 16 : 48;
@@ -38,6 +39,7 @@ function clockwork(root: T.Group, count: number) {
     weld(wheel);
     return wheel;
   });
+  yield;
   const fixed = group(root);
   for (const x of [-0.416, 0, 0.416])
     drum(fixed, m.iron, x, 0.89, 0, 0.048, 0.048, 20);
@@ -68,6 +70,7 @@ function clockwork(root: T.Group, count: number) {
     Math.PI / 2;
   drum(bearing, m.iron, 0, 0, -0.104, 0.029, 0.19, 16).rotation.z = Math.PI / 2;
   for (const g of [sleeve, rod, bearing]) weld(g);
+  yield;
   // An articulated fork supports each globe. The entire carrier stays
   // attached to the bearing when the sky opens and the dial is projected.
   const pivot = group(bearing, 0, 0, -0.104);
@@ -126,17 +129,24 @@ function clockwork(root: T.Group, count: number) {
 export const dialZ = -1.301;
 export const dialHeight = 1.462;
 export function installObservatory(
+  ...args: Parameters<typeof assembleObservatory>
+) {
+  return assembly(assembleObservatory(...args)).finish();
+}
+export function* assembleObservatory(
   interior: T.Group,
   count = 6,
   initial?: number,
 ) {
   const root = group(interior, 0, 0, dialZ);
   root.name = "Brass observatory";
-  const drive = clockwork(root, count);
+  const drive = yield* clockwork(root, count);
+  yield;
   const cradle = group(root),
     model = group(cradle);
-  const motion = dialMotion(model, count, initial),
-    open = canopy(cradle);
+  const motion = yield* assembleDial(model, count, initial);
+  yield;
+  const open = canopy(cradle);
   function update(
     t: number,
     seconds: number,

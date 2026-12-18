@@ -1,8 +1,9 @@
+import type { Brush } from "./paint-paper";
 import { labExample as shot, labPair as other } from "./lab-scene";
 import { gravity, sample } from "./physics";
 
 // The wall panel compares two complementary angles at the same speed.
-export function labComparison(c: CanvasRenderingContext2D) {
+export function labComparison(c: Brush) {
   const amber = "#ffb851",
     mint = "#89e5d4";
   const x = (m: number) => 25 + m * 3.31,
@@ -58,7 +59,7 @@ export function labComparison(c: CanvasRenderingContext2D) {
 
 // A fixed calibration run, separate from the two adjustable curves.
 // Shared by the monitor and its 2x close-up on the wall.
-export function labChart(c: CanvasRenderingContext2D) {
+export function labChart(c: Brush) {
   const text = "#f3eddf",
     amber = "#ffb750",
     green = "#8edde0",

@@ -5,6 +5,12 @@ import { roomInterior } from "./room-interior";
 import { roomSheet } from "./room-art-sheets";
 import { disposeScene } from "./parts";
 import { bridges } from "./archipelago";
+import { assembly } from "./assembly";
+import { libraryIndex } from "./library-carousel";
+import { assembleLectern, type installJournal } from "./lectern";
+import { assembleTable } from "./lab-table";
+import { requestSheet } from "./pavilion-paint";
+import { globesReady, prepareGlobes } from "./astronomy/globes";
 
 type Position = { x: number; z: number };
 type Schedule = (run: () => void) => () => void;
@@ -13,7 +19,14 @@ const schedule: Schedule = (run) => {
     typeof requestIdleCallback === "function" &&
     typeof cancelIdleCallback === "function"
   ) {
-    const id = requestIdleCallback(run, { timeout: 180 });
+    const until = performance.now() + 180;
+    let id = requestIdleCallback(atRest, { timeout: 180 });
+    function atRest(slot: IdleDeadline) {
+      const remaining = until - performance.now();
+      if (!slot.didTimeout && slot.timeRemaining() < 5 && remaining > 0) {
+        id = requestIdleCallback(atRest, { timeout: Math.ceil(remaining) });
+      } else run();
+    }
     return () => cancelIdleCallback(id);
   }
   const timer = setTimeout(run, 48);
@@ -44,7 +57,13 @@ export function nearbyPavilion(point: Position, previous?: Pavilion) {
   return keep;
 }
 
-type LocalRoom = { room: T.Group; dome?: ReturnType<typeof observatoryRoom> };
+type LocalRoom = {
+  room: T.Group;
+  dome?: ReturnType<typeof observatoryRoom>;
+  table?: ReturnType<typeof assembly<T.Group>>;
+  library?: ReturnType<typeof libraryIndex>;
+  lectern?: ReturnType<typeof assembly<ReturnType<typeof installJournal>>>;
+};
 export function pavilionStream(
   scene: T.Scene,
   skySite: T.Group,
@@ -52,28 +71,34 @@ export function pavilionStream(
   bind: (room: T.Group) => void,
   wake: () => void,
   defer: Schedule = schedule,
+  launch?: () => Worker,
 ) {
   const outline = observatoryOutline(scene, skySite, count);
   let region: Pavilion | undefined;
   let pending: (() => void) | undefined;
   let atlas: T.Texture | undefined;
+  let glass: Uint8Array | undefined;
   let prepared: LocalRoom | undefined;
   let generation = 0;
   function release() {
     generation++;
     pending?.();
     pending = undefined;
+    glass = undefined;
     atlas?.dispose();
     atlas = undefined;
     if (prepared) {
-      if (prepared.dome) outline.recover();
+      if (prepared.dome) {
+        outline.recover();
+        disposeScene(prepared.dome.standby);
+      }
       prepared.room.removeFromParent();
       disposeScene(prepared.room);
       prepared = undefined;
     }
     region = undefined;
   }
-  function build(id: Pavilion): LocalRoom {
+  function build(id: Pavilion, warm = false): LocalRoom {
     const sheet = atlas ?? roomSheet(id);
     atlas = undefined;
     if (id === "sky") {
@@ -83,7 +108,18 @@ export function pavilionStream(
     }
     // Keep the near room detached until the door opens. Its inexpensive
     // window scenery is already part of the outdoor geometry batch.
-    return { room: roomInterior(id, sheet) };
+    const room = roomInterior(id, sheet);
+    if (warm && id === "desk")
+      return { room, lectern: assembly(assembleLectern(room)) };
+    if (warm && id === "plaza") return { room, library: libraryIndex(room) };
+    if (id === "lab" && glass) {
+      const base = new T.Group();
+      room.add(base);
+      const table = assembly(assembleTable(base, glass));
+      glass = undefined;
+      return { room, table };
+    }
+    return { room };
   }
   function approach(point: Position) {
     const next = nearbyPavilion(point, region);
@@ -92,16 +128,47 @@ export function pavilionStream(
     if (!next) return;
     region = next;
     const ticket = generation;
-    pending = defer(() => {
-      if (ticket !== generation) return;
-      atlas = roomSheet(next);
+    function assemble(step: () => boolean) {
       pending = defer(() => {
         if (ticket !== generation) return;
         pending = undefined;
-        prepared = build(next);
-        if (prepared.dome) wake();
+        if (!step()) assemble(step);
       });
-    });
+    }
+    const furnish = (warm = false) => {
+      pending = defer(() => {
+        if (ticket !== generation) return;
+        prepared = build(next, warm);
+        pending = undefined;
+        if (prepared.dome) {
+          if (globesReady()) assemble(prepared.dome.prepare);
+          else pending = prepareGlobes();
+          wake();
+        } else {
+          const device = prepared.table ?? prepared.library ?? prepared.lectern;
+          if (device) assemble(device.advance);
+        }
+      });
+    };
+    const receive = (sheet?: T.Texture, plate?: Uint8Array) => {
+      if (ticket !== generation) {
+        sheet?.dispose();
+        return;
+      }
+      if (sheet) {
+        glass = plate;
+        atlas = sheet;
+        furnish(true);
+      } else {
+        pending = defer(() => {
+          if (ticket !== generation) return;
+          atlas = roomSheet(next);
+          furnish();
+        });
+      }
+    };
+    pending = launch && requestSheet(next, launch, receive);
+    if (!pending) receive();
   }
   function enter(id: Pavilion) {
     if (region !== id) release();

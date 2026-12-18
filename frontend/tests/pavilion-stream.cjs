@@ -12,7 +12,7 @@ const { disposeScene } = require("./.compiled/parts");
 const site = (id) => zones.find((s) => s.id === id);
 const hub = site("core");
 
-function setup(t) {
+function setup(t, launch) {
   const scene = new T.Scene(),
     sky = new T.Group(),
     loc = site("sky");
@@ -41,6 +41,7 @@ function setup(t) {
         job.cancelled = true;
       };
     },
+    launch,
   );
   t.after(() => {
     stream.dispose();
@@ -136,4 +137,167 @@ test("evicting the observatory retains its two-draw outline and restores the par
   bodies(next).forEach((v, i) => assert.ok(v.distanceTo(before[i]) < 1e-6));
   assert.deepEqual(painted, ["sky", "sky"]);
   again.dome.leave();
+});
+function workers(t) {
+  const list = [];
+  const original = global.document;
+  const noop = () => {};
+  const brush = new Proxy(
+    {
+      createLinearGradient: () => ({ addColorStop: noop }),
+      createRadialGradient: () => ({ addColorStop: noop }),
+      measureText: () => ({ width: 12 }),
+    },
+    { get: (o, k) => o[k] ?? noop },
+  );
+  global.document = {
+    createElement: () => ({
+      getContext: (k) => (k === "bitmaprenderer" ? null : brush),
+    }),
+  };
+  t.after(() => {
+    if (original) global.document = original;
+    else delete global.document;
+  });
+  const launch = () => {
+    const painter = {
+      postMessage(query) {
+        this.id = query.id;
+        this.reply = this.onmessage;
+      },
+      terminate() {
+        this.stopped = true;
+      },
+    };
+    list.push(painter);
+    return painter;
+  };
+  const state = setup(t, launch);
+  function finish(painter = list.at(-1)) {
+    const image = {
+      width: 1024,
+      height: 1024,
+      close() {
+        this.closed = true;
+      },
+    };
+    const maps =
+      painter.id === "sky"
+        ? Array.from({ length: 7 }, () => new Uint8Array(256 * 128 * 4))
+        : undefined;
+    const glass =
+      painter.id === "lab" ? new Uint8Array(1536 * 448 * 4) : undefined;
+    painter.reply({ data: { image, glass, maps } });
+    assert.ok(painter.stopped && image.closed);
+    return glass;
+  }
+  return { ...state, finish, list };
+}
+
+test("dashing across a bridge, reversing and instant F never wait for a worker or attach its stale room", (t) => {
+  const { stream, finish, list, jobs, painted } = workers(t);
+  stream.approach(hub);
+  assert.equal(list.length, 0);
+  stream.approach(landing(site("sky")));
+  stream.approach(landing(site("sky")));
+  assert.equal(list.length, 1);
+  stream.approach(landing(site("lab")));
+  assert.ok(list[0].stopped);
+  finish(list[0]);
+  assert.equal(jobs.length, 0);
+  const visit = stream.enter("lab");
+  assert.ok(list[1].stopped);
+  finish(list[1]);
+  assert.equal(jobs.length, 0);
+  assert.deepEqual(painted, ["lab"]);
+  disposeScene(visit.room);
+  stream.approach(landing(site("desk")));
+  list[2].onmessageerror();
+  jobs[0].run();
+  stream.approach(hub);
+  assert.ok(jobs[1].cancelled);
+  assert.deepEqual(painted, ["lab", "desk"]);
+});
+
+test("F takes over the real mechanism at any idle boundary and never rebuilds an installed part", (t) => {
+  const { stream, scene, finish, jobs, painted } = workers(t);
+  for (const id of ["lab", "sky", "desk", "plaza"]) {
+    for (const steps of [2, 100]) {
+      stream.approach(landing(site(id)));
+      const glass = finish();
+      for (let i = 0; i < steps && jobs.length; i++) jobs.shift().run();
+      if (steps === 2) assert.equal(jobs.length, 1);
+      else assert.equal(jobs.length, 0);
+      assert.equal(scene.getObjectByName("Brass observatory"), undefined);
+      const local = stream.enter(id);
+      for (const job of jobs.splice(0)) {
+        assert.ok(job.cancelled);
+        job.run();
+      }
+      const room = local.room;
+      if (id === "sky") {
+        const brass = local.dome.standby.getObjectByName("Brass observatory");
+        const live = local.dome.enter();
+        assert.equal(live.root.parent, room);
+        assert.equal(live.root, brass);
+        assert.ok(brass.visible);
+        assert.equal(
+          live.model.children.filter((x) => x.userData.topic != null).length,
+          6,
+        );
+        local.dome.leave();
+      } else {
+        const device = local.table ?? local.lectern ?? local.library;
+        const built = device.finish();
+        assert.equal(device.finish(), built);
+        if (id === "lab") {
+          let map;
+          built.traverse((o) => {
+            if (o.material?.map) map = o.material.map;
+          });
+          assert.equal(map.image.data, glass);
+        } else if (id === "desk") {
+          built.book.change(
+            {
+              entry: { title: "Mới", slug: "new", minutes: 2 },
+              direction: 1,
+              number: 1,
+            },
+            0,
+            true,
+          );
+          assert.ok(room.getObjectByName("journal-article"));
+        } else
+          assert.equal(room.getObjectByName("Library carousel"), built.root);
+        disposeScene(room);
+      }
+      stream.approach(hub);
+      assert.equal(scene.getObjectByName("Brass observatory"), undefined);
+    }
+  }
+  assert.deepEqual(painted, []);
+});
+test("leaving a half-assembled observatory frees the hidden gears and cancels the next step", (t) => {
+  const { stream, scene, jobs, finish } = workers(t);
+  stream.approach(landing(site("sky")));
+  finish();
+  jobs.shift().run();
+  jobs.shift().run();
+  const parts = require("./.compiled/parts");
+  let released = 0;
+  const dispose = parts.disposeScene;
+  t.mock.method(parts, "disposeScene", (root) => {
+    root
+      .getObjectByName("Brass observatory")
+      ?.traverse((o) =>
+        o.geometry?.addEventListener("dispose", () => released++),
+      );
+    dispose(root);
+  });
+  stream.approach(hub);
+  assert.ok(released > 0);
+  assert.ok(jobs[0].cancelled);
+  jobs[0].run();
+  assert.equal(scene.getObjectByName("Brass observatory"), undefined);
+  assert.ok(scene.getObjectByName("Parked planets").parent.visible);
 });

@@ -13,11 +13,11 @@ export type LoadSheet = typeof localSheet;
 // WebGL ignores UNPACK_FLIP_Y_WEBGL on a raw ImageBitmap. Transfer its
 // backing store to a canvas instead so UV orientation, colour space and
 // context restoration match the synchronous path.
-function take(image: ImageBitmap) {
+export function take(image: ImageBitmap, mutable = false) {
   const canvas = document.createElement("canvas");
   canvas.width = image.width;
   canvas.height = image.height;
-  const receiver = canvas.getContext("bitmaprenderer");
+  const receiver = !mutable && canvas.getContext("bitmaprenderer");
   if (receiver) receiver.transferFromImageBitmap(image);
   else canvas.getContext("2d")!.drawImage(image, 0, 0);
   return canvas;

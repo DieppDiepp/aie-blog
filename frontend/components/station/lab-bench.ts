@@ -1,5 +1,6 @@
 import * as T from "three";
-import { createTable } from "./lab-table";
+import { assembleTable } from "./lab-table";
+import { assembly } from "./assembly";
 import { alloy } from "./metalwork";
 import { box, drum, group, lit, part, ring } from "./parts";
 import { point, type Flight, type Layout } from "./physics";
@@ -171,8 +172,8 @@ function quadrant(parent: T.Object3D) {
 
 // One rig for the miniature and the solver. The caller owns the parent and
 // releases it with disposeScene. Scrubbing never rebuilds the trajectory.
-export function labBench(scene: T.Object3D) {
-  scene.add(createTable());
+export function labBench(scene: T.Object3D, table?: T.Group) {
+  scene.add(table ?? assembly(assembleTable(new T.Group())).finish());
   const calibrate = quadrant(scene);
   const main = trace(scene, amber, true),
     reference = trace(scene, mint, false);

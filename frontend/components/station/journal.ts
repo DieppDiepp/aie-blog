@@ -1,4 +1,5 @@
 import * as T from "three";
+import { assembly } from "./assembly";
 import { box, group, part, bake, drum } from "./parts";
 import type { BookPose } from "./instrument-frame";
 import { sheetRoller } from "./sheet-roller";
@@ -148,11 +149,15 @@ export function foldPage(geometry: T.PlaneGeometry, turn: number, tilt = 0.15) {
   attrs.needsUpdate = true;
 }
 export function journal(p: T.Group, m: Binding, first?: Leaf) {
+  return assembly(bindJournal(p, m, first)).finish();
+}
+export function* bindJournal(p: T.Group, m: Binding, first?: Leaf) {
   const spine = group(p);
   const author = paper(),
     face = paper(),
     reverse = paper();
   print(author);
+  yield;
   print(face, first);
   let current = first;
   const covers = [-1, 1].map((side) => {
@@ -214,6 +219,7 @@ export function journal(p: T.Group, m: Binding, first?: Leaf) {
     );
     return { panel, sheet };
   });
+  yield;
   const roll = sheetRoller(covers[1].panel, covers[1].sheet, m);
   const binding = group(spine);
   drum(binding, m.blue, 0, 0, 0.022, 0.031, 0.778, 16);
@@ -222,6 +228,7 @@ export function journal(p: T.Group, m: Binding, first?: Leaf) {
   ])
     drum(binding, m.gold, 0, y, 0.022, 0.036, 0.007, 16);
   bake(binding, "compact");
+  yield;
   const dial = makeDial(covers[0].panel, m);
   const right = covers[1].sheet.material as T.MeshBasicMaterial;
   const bookmark = box(spine, m.red, 0.48, -0.409, 0.114, 0.061, 0.189, 0.011);
@@ -245,6 +252,7 @@ export function journal(p: T.Group, m: Binding, first?: Leaf) {
   });
   // Reuse the flexible geometry and the selected article's exact print.
   // The underside of that page becomes the left plate as the book opens.
+  yield;
   const register = paper();
   print(register, null);
   let stamped = false;

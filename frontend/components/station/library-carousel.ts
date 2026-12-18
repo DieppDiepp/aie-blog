@@ -1,4 +1,5 @@
 import * as T from "three";
+import { assembly } from "./assembly";
 import { archivePage } from "./archive-page";
 import { alloy } from "./metalwork";
 import { box, drum, group, part, disposeScene, visibleHit } from "./parts";
@@ -95,7 +96,10 @@ function letter(map: T.CanvasTexture, entry: Entry, index: number) {
   map.needsUpdate = true;
 }
 
-function drumIndex(room: T.Group) {
+export function libraryIndex(room: T.Group) {
+  return assembly(drumIndex(room));
+}
+function* drumIndex(room: T.Group) {
   const root = group(room, 0, 1.023, -1.16);
   root.name = "Library carousel";
   const { m, weld } = alloy();
@@ -119,6 +123,7 @@ function drumIndex(room: T.Group) {
   for (const x of [-0.023, 0, 0.023])
     box(base, m.fire, x, 0.042, 0.367, 0.012, 0.034, 0.004).rotation.z = -0.48;
   weld(base);
+  yield;
   function teeth(g: T.Group, r: number, count: number) {
     drum(g, m.carbon, 0, 0.041, 0, r - 0.006, 0.026, count);
     drum(g, m.copper, 0, 0.055, 0, r - 0.009, 0.004, count);
@@ -148,6 +153,7 @@ function drumIndex(room: T.Group) {
     }
   }
   weld(rotor);
+  yield;
   const drivers = [-1, 1].map((s) => {
     const pinion = group(root, s * 0.385);
     pinion.name = "Library pinion";
@@ -165,6 +171,7 @@ function drumIndex(room: T.Group) {
     weld(clamp);
     return clamp;
   });
+  yield;
   const books = Array.from({ length: slots }, (_, i) => {
     const pivot = group(rotor);
     pivot.rotation.y = i * step;
@@ -261,8 +268,9 @@ export function libraryCarousel(
   getEntries: () => Entry[],
   wake: () => void,
   onPage?: (root: T.Group) => void,
+  indexBuild = libraryIndex(room),
 ) {
-  const drum = drumIndex(room);
+  const drum = indexBuild.finish();
   const pages = group(scene);
   const eye = seat.clone();
   const aim = new T.Vector3(),

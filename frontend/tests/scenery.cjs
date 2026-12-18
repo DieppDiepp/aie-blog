@@ -186,3 +186,140 @@ test("leaving the station during initialization cancels the worker and its pendi
   assert.equal(texture.version, version);
   texture.dispose();
 });
+const { requestSheet } = require("./.compiled/pavilion-paint");
+const { roomSheet, writeStudy } = require("./.compiled/room-art-sheets");
+test("island workers only paint their destination, transfer full precision and leave the study writable", (t) => {
+  install(t, "OffscreenCanvas", Paper);
+  let packet;
+  install(t, "self", {
+    postMessage(data, { transfer }) {
+      const images = [data.image, ...(data.maps ?? []).map((a) => a.buffer)];
+      if (data.glass) images.push(data.glass.buffer);
+      assert.deepEqual(transfer, images);
+      packet = data;
+    },
+  });
+  require("./.compiled/pavilion.worker.js");
+  class Receiver extends Paper {
+    getContext(k) {
+      if (k === "bitmaprenderer") {
+        this.locked = true;
+        return { transferFromImageBitmap: (image) => (this.copied = image) };
+      }
+      return this.locked ? null : super.getContext(k);
+    }
+  }
+  install(t, "document", { createElement: () => new Receiver() });
+  let skyReady = false;
+  for (const id of ["desk", "lab", "plaza", "sky", "sky"]) {
+    let worker = {
+      terminate() {
+        this.done = true;
+      },
+      postMessage(value) {
+        this.request = value;
+      },
+    };
+    let map, plate;
+    const cancel = requestSheet(
+      id,
+      () => worker,
+      (sheet, glass) => {
+        map = sheet;
+        plate = glass;
+      },
+    );
+    assert.deepEqual(worker.request, {
+      id,
+      planets: id === "sky" && !skyReady,
+    });
+    self.onmessage({ data: worker.request });
+    assert.equal(
+      packet.maps?.length,
+      id === "sky" && !skyReady ? 7 : undefined,
+    );
+    for (const bytes of packet.maps ?? [])
+      assert.equal(bytes.length, 256 * 128 * 4);
+    worker.onmessage({ data: packet });
+    assert.ok(worker.done && packet.image.closed);
+    assert.equal(packet.glass, plate);
+    assert.equal(plate?.length, id === "lab" ? 1536 * 448 * 4 : undefined);
+    assert.equal(map.image.copied, packet.image);
+    assert.equal(map.colorSpace, T.SRGBColorSpace);
+    assert.equal(map.anisotropy, 4);
+    assert.equal(map.flipY, true);
+    const direct = roomSheet(id);
+    assert.equal(direct.image.commands, packet.image.commands);
+    if (id === "desk") {
+      const before = map.version;
+      writeStudy(map, 2);
+      assert.equal(map.version, before + 1);
+      assert.ok(map.image.commands > 1);
+    } else assert.ok(map.image.locked);
+    if (id === "sky") {
+      skyReady = true;
+      const { createGlobe } = require("./.compiled/astronomy/globes");
+      if (packet.maps)
+        assert.equal(
+          createGlobe(1).children[0].material.map.image.data,
+          packet.maps[1],
+        );
+    }
+    map.dispose();
+    direct.dispose();
+    cancel();
+  }
+});
+
+test("an island painter that fails or times out falls back once and closes late packets", (t) => {
+  let expire;
+  t.mock.method(global, "setTimeout", (cb) => {
+    expire = cb;
+    return 1;
+  });
+  for (const scenario of [
+    "timeout",
+    "error",
+    "missing",
+    "invalid",
+    "cancel",
+    "post",
+  ]) {
+    const worker = {
+      terminate() {
+        this.stops = (this.stops ?? 0) + 1;
+      },
+      postMessage() {
+        if (scenario === "post") throw Error("blocked");
+      },
+    };
+    let replies = 0;
+    const cancel = requestSheet(
+      "lab",
+      () => worker,
+      (sheet) => {
+        assert.equal(sheet, undefined);
+        replies++;
+      },
+    );
+    const send = worker.onmessage;
+    if (scenario === "post") {
+      assert.equal(cancel, undefined);
+      assert.equal(worker.stops, 1);
+      continue;
+    }
+    const image = new Paper(1024, 1024).transferToImageBitmap();
+    if (scenario === "cancel") cancel();
+    if (scenario === "timeout") expire();
+    if (scenario === "invalid")
+      send({ data: { image: new Paper(12, 24).transferToImageBitmap() } });
+    if (scenario === "missing") worker.onmessageerror();
+    if (scenario === "error") worker.onerror({ preventDefault() {} });
+    send({ data: { image } });
+    expire();
+    cancel();
+    assert.ok(image.closed);
+    assert.equal(replies, scenario === "cancel" ? 0 : 1);
+    assert.equal(worker.stops, 1);
+  }
+});
