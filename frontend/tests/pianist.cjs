@@ -58,6 +58,78 @@ test("the grand fits its plinth and plays 88 individually hinged keys in one ins
   disposeScene(scene);
 });
 
+test("both faces of the lid illuminate the same pitch classes without re-uploading held notes", () => {
+  const scene = new T.Scene(),
+    { root, play } = grandPiano(scene, 0, 0);
+  root.updateMatrixWorld(true);
+  const lamp = root.children.find((o) => o.material.isMeshBasicMaterial),
+    { color, position } = lamp.geometry.attributes;
+  const idle = color.array.slice(),
+    ray = new T.Raycaster();
+  for (let midi = 60; midi < 72; midi++) {
+    play([midi], 1 / 60, false);
+    const range = color.updateRanges[0];
+    assert.equal(range.count * color.array.BYTES_PER_ELEMENT, 576);
+    const slot = (midi * 7) % 12;
+    for (let j = 0; j < 96; j++)
+      assert.equal(
+        color.getY(range.start / 3 + j) > 0.9,
+        Math.floor(j / 8) === slot,
+      );
+    for (let face = 0; face < 2; face++) {
+      const start = range.start / 3 + slot * 8 + face * 4;
+      const at = new T.Vector3();
+      for (let i = 0; i < 3; i++)
+        at.add(new T.Vector3().fromBufferAttribute(position, start + i));
+      at.divideScalar(3).applyMatrix4(lamp.matrixWorld);
+      const normal = new T.Vector3(
+        Math.sin(0.659),
+        Math.cos(0.659),
+        0,
+      ).multiplyScalar(face ? 1 : -1);
+      ray.set(at.clone().addScaledVector(normal, 0.014), normal.negate());
+      ray.far = 0.02;
+      const [hit] = ray.intersectObject(root, true);
+      assert.ok(
+        hit && hit.object === lamp && Math.abs(hit.distance - 0.014) < 1e-5,
+      );
+    }
+    const current = color.version;
+    play([midi, midi - 12], 1 / 60, false);
+    assert.equal(color.version, current);
+  }
+  play([60, 64, 67], 1 / 60, false);
+  let lit = 0;
+  for (let j = 0; j < 96; j++)
+    if (color.getY(color.updateRanges[0].start / 3 + j) > 0.9) lit++;
+  assert.equal(lit, 24);
+  play([60], 1 / 60, true);
+  assert.deepEqual(color.array, idle);
+  const settled = color.version;
+  play([], 0, true);
+  assert.equal(color.version, settled);
+  disposeScene(scene);
+});
+
+test("the sit and stand transitions keep the current eyelid frame", () => {
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    sit = pianist(rig, 0, 0);
+  for (const [blend, lid] of [
+    [0.03, 4],
+    [0.38, 2],
+    [0.6, 0],
+    [1, 1],
+    [0.5, 0],
+  ]) {
+    rig.gaze.z = lid;
+    sit.step([], 1 / 60, false, blend);
+    assert.equal(rig.gaze.z, lid);
+  }
+  sit.leave();
+  disposeScene(scene);
+});
+
 test("seated hands follow the bass and treble, boots stay planted and leaving gives the walking rig back", () => {
   const scene = new T.Scene(),
     rig = explorer(scene),

@@ -1,5 +1,5 @@
 import * as T from "three";
-import type { HandLead } from "./recital";
+import type { RecitalCue } from "./recital";
 import type { explorer } from "./visitorModel";
 import { deck, keyX, seatZ, sharp } from "./grand-piano";
 
@@ -108,14 +108,20 @@ export function pianist(rig: Rig, x: number, z: number) {
   const target = new T.Vector3(),
     inverse = new T.Matrix4();
   let age = 0,
-    look = 0;
+    look = 0,
+    eyes = 0,
+    turn = 0,
+    sway = 0,
+    effort = 0,
+    release = 0,
+    intent = 0;
   // Call after the standing animation and before projecting the shadow.
   function step(
     keys: readonly number[],
     dt: number,
     reduced: boolean,
     seated = 1,
-    lead?: HandLead,
+    lead?: RecitalCue,
   ) {
     const blend = T.MathUtils.clamp(seated, 0, 1);
     if (!entered) {
@@ -155,19 +161,52 @@ export function pianist(rig: Rig, x: number, z: number) {
     const spread = Math.max(0, (0.086 - leftX + rightX) * 0.5);
     const playing = bass !== Infinity || treble !== -Infinity;
     const ease = (rate: number) => (reduced ? 1 : 1 - Math.exp(-rate * tick));
-    const beat = reduced ? 0 : Math.sin(age * 3.1);
-    look += ((playing ? (hands[0].x + hands[1].x) * 0.5 : 0) - look) * ease(5);
+    // Read ahead with the eyes, then follow with the chin. The torso
+    // stays over both wrists so wide bass intervals do not pull the pose.
+    const phrasing = !reduced && lead && lead.bar >= 0;
+    const bar = phrasing ? lead.bar : 0;
+    const ending = phrasing ? lead.ending : 0;
+    const cadence = T.MathUtils.smootherstep(ending, 0.21, 0.84);
+    const pulse = phrasing ? lead.accent : 0;
+    const breath = reduced ? 0 : Math.sin(age * 1.81);
+    const gazeKey = Number.isFinite(rightKey) ? rightX : leftX;
+    const center = (hands[0].x + hands[1].x) * 0.5;
+    const focus = phrasing ? 1 - cadence : 0;
+    const follow =
+      playing || Number.isFinite(rightKey) || Number.isFinite(leftKey);
+    eyes += ((follow ? gazeKey * focus : 0) - eyes) * ease(13);
+    turn += (eyes - turn) * ease(5);
+    look += ((playing && !reduced ? center : 0) - look) * ease(5);
+    sway += (Math.sin(Math.PI * bar) * focus - sway) * ease(5);
+    effort += (pulse - effort) * ease(pulse > effort ? 11 : 4);
+    intent += (focus - intent) * ease(4);
+    release += (cadence - release) * ease(cadence > release ? 5 : 1.65);
+    const lift = release + 0.15 * (1 - intent) * (1 - release);
+    const beat = 0.55 * breath + 0.45 * sway;
     body.position.set(x, deck, z + seatZ);
     body.rotation.set(0, 0, 0);
     torso.position.set(look * 0.19, 0.639, 0);
-    torso.rotation.set(0.123 + 0.026 * beat, look * 0.21, -look * 0.23);
-    head.rotation.set(0.232 + 0.042 * beat, look * 0.78, -0.058);
+    torso.rotation.set(
+      0.115 + 0.012 * beat + 0.033 * effort - 0.041 * release,
+      look * 0.21 + 0.028 * sway,
+      -look * 0.23 - 0.025 * sway,
+    );
+    head.rotation.set(
+      0.23 + 0.017 * breath + 0.053 * effort - 0.154 * lift,
+      look * 0.31 + turn * 0.55 - 0.21 * release,
+      -0.052 + 0.045 * sway + 0.077 * release,
+    );
     rig.gaze.set(
-      T.MathUtils.clamp(look * 3, -1, 1),
-      -0.69,
+      T.MathUtils.clamp(3.1 * eyes - 1.3 * turn - 0.52 * release, -1, 1),
+      -0.68 + 0.69 * lift - 0.12 * effort,
       reduced ? 0 : rig.gaze.z,
     );
-    rig.mood.set(0.38 + 0.092 * beat, 0.14, 0, 0);
+    rig.mood.set(
+      0.4 + 0.07 * beat - 0.13 * intent + 0.39 * release,
+      0.04 + 0.15 * intent + 0.32 * effort,
+      0.06 + 0.2 * release + 0.1 * Math.max(0, sway),
+      0,
+    );
     skirt.scale.y = 0.691;
     skirt.rotation.set(-0.38, 0, 0);
     tails.rotation.set(0.25, 0, 0);
@@ -249,14 +288,16 @@ export function pianist(rig: Rig, x: number, z: number) {
         node.quaternion.slerp(quaternion, 1 - blend);
         node.scale.lerp(scale, 1 - blend);
       }
-      rig.gaze.lerp(gaze, 1 - blend);
+      // Z selects a discrete eyelid frame. Only blend the gaze direction.
+      rig.gaze.x = T.MathUtils.lerp(gaze.x, rig.gaze.x, blend);
+      rig.gaze.y = T.MathUtils.lerp(gaze.y, rig.gaze.y, blend);
       rig.mood.lerp(mood, 1 - blend);
     }
   }
   function leave() {
     if (!entered) return;
     entered = false;
-    age = look = 0;
+    age = look = eyes = turn = sway = effort = release = intent = 0;
     for (const hand of hands) {
       hand.press = hand.black = 0;
       hand.x = hand.s * 0.124;

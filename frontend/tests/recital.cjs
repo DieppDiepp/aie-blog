@@ -173,6 +173,45 @@ test("hands reach new attacks before the key sounds without fast snaps between h
   require("./.compiled/parts").disposeScene(rig.body.parent);
 });
 
+test("phrasing follows the audio clock, lifts at each cadence and rests in reduced motion", (t) => {
+  const T = require("three"),
+    scene = new T.Scene();
+  const rig = require("./.compiled/visitorModel").explorer(scene);
+  const sit = require("./.compiled/pianist").pianist(rig, 0, 0);
+  const { player, advance } = stage(t);
+  const bars = [240 / 88, 240 / 72, 180 / 66, 240 / 102];
+  for (const [i, piece] of pieces.entries()) {
+    player.start(i);
+    let peak = 0;
+    for (let tick = 1; tick / 30 < piece.duration - 0.31; tick++) {
+      advance(1 / 30, tick % 3 === 0);
+      sit.step(player.keys, 1 / 30, false, 1, player.lead);
+      assert.ok(
+        Math.abs(player.lead.bar - Math.max(0, (tick / 30 - 0.045) / bars[i])) <
+          1e-6,
+      );
+      peak = Math.max(peak, rig.mood.y);
+    }
+    assert.ok(peak > 0.26);
+    assert.ok(
+      rig.mood.x > 0.64 && rig.gaze.y > -0.16 && rig.head.rotation.x < 0.13,
+      piece.title,
+    );
+    sit.step(player.keys, 1 / 30, true, 1, player.lead);
+    const still = () => [...rig.head.quaternion, ...rig.gaze, ...rig.mood];
+    const pose = still();
+    player.stop();
+    assert.equal(player.lead.bar, -1);
+    assert.equal(player.lead.accent, 0);
+    assert.equal(player.lead.ending, 0);
+    sit.step(player.keys, 1 / 30, true, 1, player.lead);
+    assert.deepEqual(still(), pose);
+    sit.leave();
+  }
+  player.dispose();
+  require("./.compiled/parts").disposeScene(scene);
+});
+
 test("four two-handed scores keep keys on the audio clock, reuse samples and come to rest", (t) => {
   const { player, advance, timers, nodes, sources, buffers, budget } = stage(t);
   assert.equal(pieces.length, 4);

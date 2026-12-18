@@ -11,12 +11,13 @@ type Piece = {
   title: string;
   composer: string;
   duration: number;
+  bar: number;
   notes: Strike[];
 };
 
 // A finger can leave its key well before the pedal damps the strings.
 // Use seconds for both timelines, so dropped visual frames cannot skew the music.
-function score(title: string, composer: string, bpm: number) {
+function score(title: string, composer: string, bpm: number, beatsPerBar = 4) {
   const beat = 60 / bpm;
   const notes: Strike[] = [];
   function play(
@@ -40,7 +41,13 @@ function score(title: string, composer: string, bpm: number) {
   function finish(): Piece {
     notes.sort((a, b) => a.at - b.at);
     const end = notes.reduce((max, n) => Math.max(n.damp, max), 0);
-    return { title, composer, duration: end + 0.84, notes };
+    return {
+      title,
+      composer,
+      duration: end + 0.84,
+      bar: beat * beatsPerBar,
+      notes,
+    };
   }
   return { play, chord, finish };
 }
@@ -169,7 +176,12 @@ function prelude() {
 
 const station = "AIE · Sáng tác mới";
 function rain() {
-  const { play, chord, finish } = score("Hạt mưa trên vành sao", station, 66);
+  const { play, chord, finish } = score(
+    "Hạt mưa trên vành sao",
+    station,
+    66,
+    3,
+  );
   const harmonies = [
     [39, 46, 53, 55],
     [34, 41, 48, 50],
@@ -377,7 +389,13 @@ export class Soundboard {
   }
 }
 export type HandCue = { key: number; delay: number };
-export type HandLead = { left: HandCue; right: HandCue };
+export type RecitalCue = {
+  left: HandCue;
+  right: HandCue;
+  bar: number;
+  accent: number;
+  ending: number;
+};
 
 type Voice = {
   source: AudioBufferSourceNode;
@@ -387,7 +405,10 @@ type Voice = {
 };
 
 export class Recital {
-  readonly lead: HandLead = {
+  readonly lead: RecitalCue = {
+    bar: -1,
+    accent: 0,
+    ending: 0,
     left: { key: 0, delay: Infinity },
     right: { key: 0, delay: Infinity },
   };
@@ -421,17 +442,31 @@ export class Recital {
     const t = this.ctx.currentTime - this.startTime;
     const { left, right } = this.lead;
     left.delay = right.delay = Infinity;
+    const cue = this.lead;
+    const piece = this.piece;
+    cue.accent = cue.ending = 0;
+    cue.bar = -1;
+    if (!piece || t >= piece.duration) return this.held;
+    // Follow the score clock even when the visual clock drops a frame.
+    // The last rolled chord has a different length in every piece.
+    cue.bar = Math.max(0, t / piece.bar);
+    const last = piece.notes[piece.notes.length - 1].at;
+    cue.ending = Math.max(0, (t - last) / (piece.duration - last));
     let bassUntil = 0,
       trebleUntil = 0;
     for (const { note } of this.live) {
       const delay = note.at - t;
+      if (delay <= 0 && delay > -0.46) {
+        const decay = 1 + delay / 0.46;
+        cue.accent = Math.max(cue.accent, note.level * decay * decay);
+      }
       // Keep the physical key down until its notated lift. Wrists can
       // already be crossing to the next group during the sustain.
       if (delay > 0 && delay < 0.152) {
-        const cue = note.key < 60 ? left : right;
-        if (delay < cue.delay) {
-          cue.key = note.key;
-          cue.delay = delay;
+        const hand = note.key < 60 ? left : right;
+        if (delay < hand.delay) {
+          hand.key = note.key;
+          hand.delay = delay;
         }
       }
       if (t >= note.at && t < note.lift) {
@@ -460,6 +495,9 @@ export class Recital {
     if (this.timer !== undefined) clearInterval(this.timer);
     this.timer = undefined;
     this.piece = undefined;
+    this.lead.left.delay = this.lead.right.delay = Infinity;
+    this.lead.accent = this.lead.ending = 0;
+    this.lead.bar = -1;
     this.held.length = 0;
     const now = this.ctx.currentTime;
     for (const voice of this.live) {

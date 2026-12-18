@@ -1,4 +1,5 @@
 import * as T from "three";
+import { harmonicDial } from "./harmonic-dial";
 import { bake, group, part } from "./parts";
 
 export const deck = -0.078,
@@ -256,6 +257,8 @@ export function grandPiano(scene: T.Object3D, x: number, z: number) {
   lid.rotation.z = -0.659;
   const leaf = group(lid, -0.77, 0, 0);
   board(ebony, 0.041, 0.039, 1.014, leaf);
+  const dial = harmonicDial();
+  add(dial.geometry, light, 0.16, 0, 0.06, true, leaf);
   binding(0.021, 0.013, brass, 1.016, leaf);
   binding(-0.002, 0.008, brass, 0.932, leaf);
   for (const z of [-0.29, 0.17, 0.83])
@@ -402,11 +405,12 @@ export function grandPiano(scene: T.Object3D, x: number, z: number) {
       star.rotation.y = a;
     }
   }
-  bake(root, "painted");
+  bake(root, "painted", dial.bind);
   const press = keyboard(root);
   let pulse = 0;
   function play(keys: readonly number[], dt: number, reduce: boolean) {
     press(keys, dt, reduce);
+    dial.play(keys, reduce);
     // Light the etched orbit with each chord using the existing enamel batch.
     const strength = Math.min(1, keys.length * 0.29);
     pulse = reduce
