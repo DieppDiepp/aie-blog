@@ -7,7 +7,7 @@ import { roomSheet } from "./room-art-sheets";
 import { disposeScene } from "./parts";
 import { bridges } from "./archipelago";
 import { assembly } from "./assembly";
-import type { installLab } from "./instrument";
+import { assembleLab, type installLab } from "./instrument";
 import { libraryIndex } from "./library-carousel";
 import type { Entry } from "./zones";
 import type { Leaf } from "./journal";
@@ -102,12 +102,21 @@ export function nearbyPavilion(point: Position, previous?: Pavilion) {
 type LocalRoom = {
   room: T.Group;
   journal?: ReturnType<typeof installJournal>;
-  bench?: ReturnType<typeof installLab>;
+  bench?: ReturnType<typeof assembly<ReturnType<typeof installLab>>>;
   dome?: ReturnType<typeof observatoryRoom>;
-  table?: ReturnType<typeof assembly<T.Group>>;
   library?: ReturnType<typeof libraryIndex>;
   lectern?: ReturnType<typeof assembly<ReturnType<typeof installJournal>>>;
 };
+// Keep partial work under the detached room so cancellation frees the
+// etched insert, lift and sights even in the middle of an assembly step.
+function* experiment(room: T.Group, glass?: Uint8Array) {
+  const base = new T.Group();
+  room.add(base);
+  const table = yield* assembleTable(base, glass);
+  yield;
+  return yield* assembleLab(room, table);
+}
+
 export function pavilionStream(
   scene: T.Scene,
   skySite: T.Group,
@@ -172,12 +181,10 @@ export function pavilionStream(
       };
     if (warm && id === "plaza")
       return { room, library: libraryIndex(room, reading?.entries) };
-    if (id === "lab" && (warm || glass)) {
-      const base = new T.Group();
-      room.add(base);
-      const table = assembly(assembleTable(base, glass));
+    if (id === "lab") {
+      const bench = assembly(experiment(room, glass));
       glass = undefined;
-      return { room, table };
+      return { room, bench };
     }
     return { room };
   }
@@ -210,7 +217,7 @@ export function pavilionStream(
           assemble((until) => prepareGlobes(until) && dome.prepare());
           wake();
         } else {
-          const device = prepared.table ?? prepared.library ?? prepared.lectern;
+          const device = prepared.bench ?? prepared.library ?? prepared.lectern;
           if (device) assemble(device.advance);
         }
         return true;

@@ -31,7 +31,7 @@ import { lanterns } from "./lanterns";
 import { beacon } from "./beacon";
 import { landing, entranceYaw, type Destination } from "./atlas";
 import { instrumentLayer } from "./instrument-layer";
-import { installLab, instrument } from "./instrument";
+import { type installLab, instrument } from "./instrument";
 import { installJournal, lecternLens } from "./lectern";
 import { labPair } from "./lab-scene";
 import {
@@ -424,6 +424,9 @@ export function plaza(
     function mount() {
       const local = rooms.enter(id);
       const { room: interior, dome } = local;
+      // Finish the lift in the same room coordinates as a bridge build.
+      // World transforms would introduce rounding in its baked normals.
+      const bench = local.bench?.finish();
       const close = shells.open(id);
       if (!dome) {
         interior.position.set(site.x, 0.42, site.z);
@@ -454,10 +457,7 @@ export function plaza(
         studio.book.reopen(first);
       }
       if (dome) observatory = dome.enter();
-      if (id === "lab") {
-        local.bench ??= installLab(interior, local.table?.finish());
-        laboratory = { table: local.bench, detail };
-      }
+      if (bench) laboratory = { table: bench, detail };
       lamp.enter(interior);
       return {
         detail,

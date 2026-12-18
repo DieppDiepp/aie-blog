@@ -368,13 +368,13 @@ test("paint failure still prepares each island in stages and F finishes the exac
       stale.run();
       assert.equal(jobs.length, 0);
     }
-    const device = local.table ?? local.lectern ?? local.library;
+    const device = local.bench ?? local.lectern ?? local.library;
     assert.ok(device);
     const built = device.finish();
     if (id === "lab") {
       let data;
-      built.traverse((o) => {
-        if (o.material?.map) data = o.material.map.image.data;
+      built.root.traverse((o) => {
+        if (o.material?.map?.isDataTexture) data = o.material.map.image.data;
       });
       assert.ok(Buffer.from(pixels).equals(data));
     }
@@ -382,6 +382,67 @@ test("paint failure still prepares each island in stages and F finishes the exac
     stream.approach(hub);
   }
   assert.deepEqual(freed, ["desk", "plaza", "lab", "lab"]);
+});
+
+test("a half-built lab lift releases its glass and joints and cannot continue on a different island", (t) => {
+  const { stream, finish, jobs } = workers(t);
+  const parts = require("./.compiled/parts");
+  const make = t.mock.method(parts, "group");
+  stream.prepare("lab");
+  const glass = finish();
+  let screw;
+  for (let step = 0; step < 60 && !screw; step++) {
+    jobs.shift().run();
+    screw = make.mock.calls.find(
+      ({ result }) => result.name === "Lead screw",
+    )?.result;
+  }
+  assert.ok(screw && !stream.ready);
+  const room = screw.parent.parent;
+  assert.equal(room.parent, null);
+  let pane,
+    disposed = 0;
+  room.traverse((o) => {
+    if (o.material?.map?.image.data === glass) pane = o.material.map;
+  });
+  assert.ok(pane);
+  const joint = screw.getObjectsByProperty("isMesh", true)[0];
+  pane.addEventListener("dispose", () => disposed++);
+  joint.geometry.addEventListener("dispose", () => disposed++);
+  const late = jobs.shift();
+  stream.prepare("desk");
+  assert.equal(disposed, 2);
+  assert.ok(late.cancelled);
+  late.run();
+  assert.equal(jobs.length, 0);
+  assert.equal(room.getObjectByName("Flight marker"), undefined);
+  stream.dispose();
+});
+
+test("the laboratory shares rigid moulds until its final geometry merge", () => {
+  const table = new T.Group();
+  const { assembleTable } = require("./.compiled/lab-table");
+  const { glassWidth, glassHeight } = require("./.compiled/lab-glass");
+  const work = assembleTable(
+    table,
+    new Uint8Array(glassWidth * glassHeight * 4),
+  );
+  const memory = new Set();
+  while (!work.next().done)
+    table.traverse((o) => {
+      if (!o.isMesh) return;
+      for (const a of [
+        o.geometry.index,
+        ...Object.values(o.geometry.attributes),
+      ])
+        if (a) memory.add(a.array.buffer);
+    });
+  const bytes = Array.from(memory).reduce(
+    (total, b) => total + b.byteLength,
+    0,
+  );
+  assert.ok(bytes > 0 && bytes <= 80000, "source geometry bytes " + bytes);
+  disposeScene(table);
 });
 
 test("a crossing prepares only local covers, reuses hardware and reconciles edits before the first room frame", (t) => {
@@ -489,13 +550,14 @@ test("F takes over the real mechanism at any idle boundary and never rebuilds an
         );
         local.dome.leave();
       } else {
-        const device = local.table ?? local.lectern ?? local.library;
+        const device = local.bench ?? local.lectern ?? local.library;
         const built = device.finish();
         assert.equal(device.finish(), built);
         if (id === "lab") {
           let map;
-          built.traverse((o) => {
-            if (o.material?.map) map = o.material.map;
+          assert.equal(room.getObjectByName("Physics workbench"), built.root);
+          built.root.traverse((o) => {
+            if (o.material?.map?.isDataTexture) map = o.material.map;
           });
           assert.equal(map.image.data, glass);
         } else if (id === "desk") {

@@ -1,5 +1,5 @@
 import * as T from "three";
-import { bake, box, drum, group, lit, metal, part } from "./parts";
+import { bake, rigidTools, group, lit, metal, part } from "./parts";
 
 import { etchBands, glassWidth, glassHeight } from "./lab-glass";
 function glass(pixels: Uint8Array) {
@@ -47,6 +47,7 @@ function shell(
 
 export function* assembleTable(table: T.Group, pixels?: Uint8Array) {
   pixels ??= yield* etchBands();
+  const { box, drum } = rigidTools();
   const ivory = metal(0xffeed1, 0.21, 0.4),
     steel = metal(0x96a1a9, 0.42, 0.32);
   const ink = metal(0x19252d, 0.3, 0.52),
@@ -58,8 +59,10 @@ export function* assembleTable(table: T.Group, pixels?: Uint8Array) {
     white = lit(0xfff3c8);
   shell(table, ink, 13.16, 4.08, -0.42, 0.16, 0.37);
   shell(table, steel, 13.36, 4.3, -0.36, 0.095, 0.32);
+  yield;
   shell(table, ink, 13.49, 4.42, -0.12, 0.26, 0.27);
   shell(table, ivory, 13.6, 4.6, -0.052, 0.104, 0.24);
+  yield;
   shell(table, brass, 12.24, 3.62, -0.03, 0.057, 0.072);
   shell(table, ink, 12.13, 3.56, -0.012, 0.04, 0.048);
   const insert = new T.PlaneGeometry(12, 3.5);
@@ -96,6 +99,7 @@ export function* assembleTable(table: T.Group, pixels?: Uint8Array) {
       box(end, orange, 6.72, -0.25, z, 0.14, 0.28, 0.39);
       box(end, ink, 6.789, -0.25, z, 0.018, 0.114, 0.22);
     }
+    yield;
     // A removable front panel repeated on the far side.
     for (const x of [-5.56, -3.24, 3.24, 5.56]) {
       box(end, ivory, x, -0.265, 2.22, 1.65, 0.242, 0.11);

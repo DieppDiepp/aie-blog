@@ -73,7 +73,7 @@ function displayLift(room: T.Object3D) {
     last = dy;
   };
 }
-export function labLift(room: T.Group) {
+export function* assembleLift(room: T.Group) {
   const root = group(room);
   const display = displayLift(room);
   root.name = "Physics workbench";
@@ -117,7 +117,9 @@ export function labLift(room: T.Group) {
   }
   weld(foot);
   weld(shaft);
-  const arms = [-1, 1].map((side) => {
+  yield;
+  const arms: { bar: T.Group; nut: T.Group; side: number }[] = [];
+  for (const side of [-1, 1]) {
     const bar = group(root);
     bar.name = "Cross link";
     for (const depth of [-1, 1]) {
@@ -170,8 +172,9 @@ export function labLift(room: T.Group) {
     for (const dx of [-0.031, 0.031])
       drum(nut, brass, dx, 0, 0, 0.026, 0.01, 16).rotation.z = Math.PI / 2;
     weld(nut);
-    return { bar, nut, side };
-  });
+    arms.push({ bar, nut, side });
+    yield;
+  }
   const frame = group(root),
     rails = group(root),
     cart = group(root);

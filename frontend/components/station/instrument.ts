@@ -14,8 +14,9 @@ import {
 } from "./parts";
 import { flight, layout, type Flight } from "./physics";
 import { labExample, labYaw, returnSample, type LabSample } from "./lab-scene";
-import { labLift } from "./lab-lift";
-import { labBench } from "./lab-bench";
+import { assembleLift } from "./lab-lift";
+import { assembly } from "./assembly";
+import { assembleBench } from "./lab-bench";
 import type { InstrumentSample } from "./instrument-frame";
 import { journal, type Leaf } from "./journal";
 import { zones } from "./zones";
@@ -189,11 +190,11 @@ function guides(head: T.Group, m: Palette, id: Pavilion) {
     return head.position.z + retract + z;
   };
 }
-function labModel(p: T.Group, m: Palette, table?: T.Group) {
+function* assembleLabModel(p: T.Group, m: Palette, table?: T.Group) {
   const shot = labExample;
   const stage = group(p, 0, -0.195, 0);
   stage.scale.setScalar(0.112);
-  const solve = labBench(stage, table);
+  const solve = yield* assembleBench(stage, table);
   const plaque = group(p, 0, -0.302, 0.25);
   box(plaque, m.gold, 0, 0, -0.014, 0.809, 0.129, 0.018);
   print(plaque, 0.79, 0.111, (c) => {
@@ -240,8 +241,12 @@ function labModel(p: T.Group, m: Palette, table?: T.Group) {
 // Construct just one working instrument on entering the laboratory. It
 // belongs to the room and survives closing or cancelling the experiment.
 export function installLab(room: T.Group, table?: T.Group) {
-  const { root, model, set } = labLift(room);
-  const animate = labModel(model, finishes(), table);
+  return assembly(assembleLab(room, table)).finish();
+}
+export function* assembleLab(room: T.Group, table?: T.Group) {
+  const { root, model, set } = yield* assembleLift(room);
+  yield;
+  const animate = yield* assembleLabModel(model, finishes(), table);
   const duration = labExample.duration;
   let reference: Flight | undefined;
   function update(
@@ -344,7 +349,7 @@ export function instrument(id: Pavilion, entry?: Leaf, topicCount = 6) {
       ) => void)
     | undefined =
     id === "lab"
-      ? labModel(model, m)
+      ? assembly(assembleLabModel(model, m)).finish()
       : id === "plaza"
         ? plazaModel(model, m)
         : undefined;
