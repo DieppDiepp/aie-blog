@@ -245,6 +245,30 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     let freed = 0;
     sheet.addEventListener("dispose", () => freed++);
     const inside = print.parent;
+    // A room and the traveller should write depth before the island
+    // facades. Glass still uses Three's separate transparent pass.
+    const paint = inside.getObjectByName("paint");
+    const fittings = inside.getObjectByName("metal");
+    const hero = scene.getObjectByName("Traveller tailoring");
+    for (const mesh of [print, fittings, paint, hero]) {
+      assert.ok(mesh.material.depthWrite && mesh.material.depthTest);
+      assert.equal(mesh.material.transparent, false);
+    }
+    assert.ok(print.renderOrder < fittings.renderOrder);
+    assert.equal(fittings.renderOrder, paint.renderOrder);
+    for (const mesh of floor.parent.children) {
+      if (!mesh.isMesh || mesh === floor) continue;
+      const material = Array.isArray(mesh.material)
+        ? mesh.material[0]
+        : mesh.material;
+      if (material.transparent) assert.equal(mesh.renderOrder, 0);
+      else {
+        assert.ok(
+          mesh.renderOrder > Math.max(paint.renderOrder, hero.renderOrder),
+        );
+        assert.ok(mesh.renderOrder < floor.renderOrder);
+      }
+    }
     const countMeshes = () =>
       inside.getObjectsByProperty("isMesh", true).length;
     const built = countMeshes();

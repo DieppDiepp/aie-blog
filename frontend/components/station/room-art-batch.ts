@@ -289,6 +289,11 @@ export function furnishing(atlas: T.Texture) {
       const { g, sectors } = yield* stamp(data, finish, slides.get(finish));
       const mesh = part(result, g, materials[finish], 0, 0, 0);
       mesh.name = finish;
+      // Print, lights and the moving instrument are in front of most
+      // metal fittings and painted panels. Fill their depth first so the
+      // shaded surfaces behind the screen can fail the depth test early.
+      // Preserve the relative order of flush metal and painted edges.
+      if (finish === "metal" || finish === "paint") mesh.renderOrder = 1;
       sectors?.install(mesh, result);
       if (slides.has(finish)) {
         mesh.userData.slide = slides.get(finish);
