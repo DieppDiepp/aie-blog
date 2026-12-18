@@ -134,7 +134,7 @@ function* buildConcert(
     if (player) return;
     sound.hush();
     city.walker.stop();
-    city.reaction.voice = 0;
+    city.reaction.voice = undefined;
     player = pianist(subject, x, z);
     if (!sound.muted) bank = new Soundboard(launch);
     const p = city.walker.pose;
@@ -198,7 +198,7 @@ function* buildConcert(
     music = undefined;
     sound.leaveConcert();
     grand.play(silent, 0, true);
-    city.reaction.voice = 0;
+    city.reaction.voice = undefined;
   }
   const controls: Program = {
     pieces,

@@ -16,6 +16,7 @@ export const lines = {
   piano: "Một cây đàn giữa biển mây. Thử một khúc nhé?",
 } as const;
 export type Line = keyof typeof lines;
+export type Phrase = { line: Line; progress: number; mouth: number };
 
 // Only the currently heard phrase is ever decoded. Keep the gain profile
 // on the same audio clock as the recording even at a low idle frame rate.
@@ -47,14 +48,19 @@ export class Aside {
   get caption() {
     return this.text;
   }
-  get mouth() {
-    if (!this.levels || !this.source) return 0;
-    const at = Math.max(0, (this.source.context.currentTime - this.start) * 30);
+  private playing?: Phrase;
+  // One sample for the entire pose. A quiet syllable and a gap between
+  // clips are different: keep the expression through the former.
+  get phrase(): Readonly<Phrase> | undefined {
+    const frame = this.playing,
+      levels = this.levels;
+    if (!frame || !levels || !this.source) return;
+    const at = (this.ctx.currentTime - this.start) * 30;
+    if (at < 0 || at >= levels.length) return;
     const i = Math.floor(at);
-    return (
-      (this.levels[i] ?? 0) * (1 - at + i) +
-      (this.levels[i + 1] ?? 0) * (at - i)
-    );
+    frame.progress = at / levels.length;
+    frame.mouth = levels[i] * (1 - at + i) + (levels[i + 1] ?? 0) * (at - i);
+    return frame;
   }
   constructor(
     private ctx: AudioContext,
@@ -76,6 +82,7 @@ export class Aside {
     if (this.text) this.captionChange("");
     this.text = "";
     this.levels = undefined;
+    this.playing = undefined;
   }
   speak(line: Line, volume: number) {
     const now = this.ctx.currentTime;
@@ -121,6 +128,7 @@ export class Aside {
         return;
       const source = this.ctx.createBufferSource();
       this.levels = contour(buffer);
+      this.playing = { line, progress: 0, mouth: 0 };
       source.buffer = buffer;
       this.source = source;
       this.start = now + 0.035;

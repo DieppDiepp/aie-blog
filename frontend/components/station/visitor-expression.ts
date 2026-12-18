@@ -1,4 +1,5 @@
 import { MathUtils, Vector4, Vector3, type Euler } from "three";
+import type { Line, Phrase } from "./aside";
 import type { Position, Walker } from "./movement";
 import { piano } from "./piano-place";
 import { table } from "./chess-place";
@@ -9,11 +10,42 @@ type Subject = Position | Room | "chess" | "piano" | "grove" | null;
 const tree = { x: 0, z: -elderRadius };
 const { smoothstep, clamp, lerp } = MathUtils;
 
+// The turn of thought in each recording, as a fraction of its duration.
+// Eyes find the subject of the first clause, then shift ahead of the
+// chin for the answer. Positive elevations look above the horizon.
+type Delivery = {
+  turn: number;
+  from: number;
+  to: number;
+  tilt: number;
+  brow: number;
+  smile: number;
+};
+// prettier-ignore
+const readings: Record<Line, Delivery> = {
+  signal: { turn: 0.52, from: 0.33, to: 0.02, tilt: -0.083, brow: 0.68, smile: 0.74 },
+  core:   { turn: 0.5, from: -0.55, to: -0.23, tilt: 0.075, brow: 0.66, smile: 0.23 },
+  sky:    { turn: 0.35, from: 0.28, to: 0.81, tilt: -0.078, brow: 0.42, smile: 0.32 },
+  lab:    { turn: 0.26, from: -0.29, to: 0.23, tilt: 0.053, brow: 0.36, smile: 0.66 },
+  desk:   { turn: 0.53, from: -0.52, to: 0.14, tilt: 0.105, brow: 0.39, smile: 0.45 },
+  plaza:  { turn: 0.5, from: -0.39, to: -0.11, tilt: -0.071, brow: 0.27, smile: 0.65 },
+  grove:  { turn: 0.26, from: 0.12, to: 0.77, tilt: 0.091, brow: 0.53, smile: 0.61 },
+  chess:  { turn: 0.64, from: -0.62, to: -0.07, tilt: -0.11, brow: 0.26, smile: 0.42 },
+  whale:  { turn: 0.27, from: 0.88, to: 0.47, tilt: -0.069, brow: 0.93, smile: 0.78 },
+  wind:   { turn: 0.47, from: 0.24, to: -0.33, tilt: 0.114, brow: 0.47, smile: 0.49 },
+  orbit:  { turn: 0.43, from: 0.78, to: 0.49, tilt: 0.092, brow: 0.59, smile: 0.2 },
+  blade:  { turn: 0.22, from: -0.18, to: 0.52, tilt: -0.053, brow: 0.43, smile: 0.72 },
+  piano:  { turn: 0.58, from: -0.51, to: 0.16, tilt: -0.096, brow: 0.37, smile: 0.73 },
+};
+
 // Use the same target selected for F. Looking back over the shoulder
 // shouldn't re-trigger a greeting or affect the player's bearing.
 export class Reactions {
   private target?: Position;
-  voice = 0;
+  voice?: Readonly<Phrase>;
+  private sight = 0;
+  private chin = 0;
+  private lean = 0;
   private rest = 0;
   private person = false;
   private elevation = 0;
@@ -49,6 +81,7 @@ export class Reactions {
     this.age = 0;
   }
   clear() {
+    this.sight = this.chin = this.lean = 0;
     this.rest = 0;
     this.age = 0;
     this.attention =
@@ -122,13 +155,46 @@ export class Reactions {
     const t = this.rest % 17.4;
     const easeIn = smoothstep(t, 0.65, 1.8) * (1 - smoothstep(t, 2.35, 3.65));
     const lift = smoothstep(t, 8.15, 9.35) * (1 - smoothstep(t, 10.3, 11.8));
+    // The audio clock drives the two clauses, never the frame counter.
+    // Filter the head separately so it won't bob to every syllable.
+    const voice = this.voice;
+    let look = 0,
+      lean = 0,
+      smile = 0,
+      brow = 0;
+    if (voice && canLook) {
+      const p = voice.progress,
+        d = readings[voice.line];
+      const weight =
+        (1 - smoothstep(w.speed, 0.1, 3)) *
+        smoothstep(p, 0, 0.09) *
+        (1 - smoothstep(p, 0.84, 1));
+      const answer = smoothstep(p, d.turn - 0.07, d.turn + 0.09);
+      look = weight * lerp(d.from, d.to, answer);
+      lean = weight * d.tilt * answer;
+      smile = weight * d.smile * (0.26 + 0.74 * answer);
+      brow = weight * d.brow * (1 - 0.57 * answer);
+    }
+    if (voice || this.sight || this.chin || this.lean) {
+      const rate = canLook ? 9 : 24;
+      this.sight = lerp(this.sight, look, ease(24));
+      this.chin = lerp(this.chin, this.sight, ease(rate));
+      this.lean = lerp(this.lean, lean, ease(rate));
+      if (
+        !voice &&
+        Math.abs(this.chin) + Math.abs(this.sight) + Math.abs(this.lean) <
+          0.0001
+      )
+        this.sight = this.chin = this.lean = 0;
+      head.x -= 0.21 * this.chin;
+      head.z += this.lean;
+    }
     const alone = (1 - cue) * (1 - focus);
-    const speech = this.voice * (1 - focus);
     const delight =
       (1 - focus) *
       Math.max(
         alone * (0.46 * easeIn + 0.52 * lift),
-        0.23 * speech,
+        smile,
         greeting,
         0.76 * reply,
         0.31 * wonder,
@@ -138,16 +204,21 @@ export class Reactions {
       wonder * (1 - smoothstep(this.age, 0.48, 1.44)),
       w.airborne ? 0.52 : 0,
       0.39 * alone * lift,
-      0.19 * speech,
+      brow,
     );
     const opening = clamp(
       0.75 * surprise + 0.66 * this.nod + 0.46 * reply,
       0,
       1,
     );
-    head.x += 0.021 * alone * (easeIn - lift) + 0.019 * speech;
+    head.x += 0.021 * alone * (easeIn - lift);
     head.z -= 0.035 * alone * easeIn;
-    eyes.y += alone * lift * 0.25;
+    eyes.y = clamp(
+      (eyes.y + alone * lift * 0.25) * (1 - Math.abs(this.sight)) +
+        0.8 * this.sight,
+      -1,
+      1,
+    );
     const k = ease(12);
     m.set(
       lerp(m.x, delight, k),
@@ -155,8 +226,8 @@ export class Reactions {
       lerp(m.z, surprise, k),
       lerp(
         m.w,
-        Math.max(opening, 0.94 * speech),
-        this.voice ? ease(33) : ease(18),
+        voice ? 0.94 * voice.mouth * (1 - 0.38 * focus) : opening,
+        voice ? ease(60) : ease(18),
       ),
     );
   }

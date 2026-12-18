@@ -82,8 +82,8 @@ export class StationSound {
     }
     return this.speech.speak(line, volume);
   }
-  get mouth() {
-    return this.speech?.mouth ?? 0;
+  get phrase() {
+    return this.speech?.phrase;
   }
   get subtitle() {
     return this.speech?.caption ?? "";

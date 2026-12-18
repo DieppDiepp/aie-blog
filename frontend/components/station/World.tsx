@@ -1534,7 +1534,7 @@ function MountedWorld({
       }
       if (city) {
         dirty = false;
-        city.reaction.voice = sound.mouth;
+        city.reaction.voice = sound.phrase;
         const zone = city.render(dt, now, reduce);
         approachPiano(now);
         if (!saveData && rack.current.length)

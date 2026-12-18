@@ -342,10 +342,18 @@ test("self-talk loads one local clip, follows speech energy and cancels even dur
   assert.equal(aside.speak("core", 75), true);
   await tick();
   assert.equal(aside.caption, lines.core);
+  assert.equal(aside.phrase, undefined, "waiting for the scheduled start");
   ctx.currentTime = 1.035 + 1 / 30;
-  assert.ok(aside.mouth > 0.95);
-  ctx.currentTime += 0.1;
-  assert.equal(aside.mouth, 0);
+  const spoken = aside.phrase;
+  assert.equal(spoken.line, "core");
+  assert.ok(spoken.mouth > 0.95);
+  assert.ok(Math.abs(spoken.progress - 0.25) < 1e-6);
+  ctx.currentTime += 0.05;
+  assert.equal(aside.phrase, spoken);
+  assert.equal(spoken.mouth, 0);
+  assert.ok(Math.abs(spoken.progress - 0.625) < 1e-6);
+  ctx.currentTime += 0.06;
+  assert.equal(aside.phrase, undefined);
   assert.equal(aside.speak("wind", 75), false);
   aside.stop();
   assert.deepEqual(gains, [0.36, 1]);
@@ -357,6 +365,7 @@ test("self-talk loads one local clip, follows speech energy and cancels even dur
   aside.stop();
   await tick();
   assert.equal(aside.caption, "");
+  assert.equal(aside.phrase, undefined);
   assert.equal(mock.mock.calls[1].arguments[1].signal.aborted, true);
   assert.equal(decodes, 1, "do not decode an interrupted response");
   ctx.currentTime += 18;
@@ -367,6 +376,7 @@ test("self-talk loads one local clip, follows speech energy and cancels even dur
   aside.stop();
   await tick();
   assert.equal(aside.caption, "");
+  assert.equal(aside.phrase, undefined);
   assert.equal(count, 1);
   assert.equal(stops, 1);
   for (const key of Object.keys(lines)) {
@@ -374,6 +384,83 @@ test("self-talk loads one local clip, follows speech energy and cancels even dur
     assert.ok(fs.statSync(path).size < 26000 && fs.statSync(path).size > 5000);
   }
 });
+test("a remark follows its subject, with independent lips and no transfer into a sword pose", () => {
+  const { Reactions } = lib("visitor-expression");
+  const walker = new Walker({ ...spawn });
+  const pose = { ...walker.pose };
+  const actor = () => {
+    const mood = new T.Vector4(0, 0, 0, 0),
+      eyes = new T.Vector3(),
+      head = new T.Euler();
+    const motion = new Reactions(mood);
+    return (line, progress, mouth, dt, reduced = false) => {
+      motion.voice = line ? { line, progress, mouth } : undefined;
+      eyes.set(0, 0, 3);
+      head.set(0, 0, 0);
+      motion.step(walker, dt, reduced, eyes, head, 0);
+      assert.equal(eyes.z, 3);
+      return {
+        look: eyes.y,
+        pitch: head.x,
+        roll: head.z,
+        smile: mood.x,
+        brow: mood.z,
+        gap: mood.w,
+      };
+    };
+  };
+  const snapshots = [];
+  for (const hz of [24, 60, 120]) {
+    const keys = actor(),
+      cloud = actor(),
+      quiet = actor();
+    const dt = 1 / hz;
+    let invitation, first;
+    for (let i = 0; i <= hz * 1.6; i++) {
+      const p = (i * dt) / 2;
+      const loud = i % 2;
+      const a = keys("piano", p, loud, dt);
+      const b = quiet("piano", p, 0, dt);
+      const c = cloud("whale", p, loud, dt);
+      assert.equal(a.pitch, b.pitch);
+      assert.equal(a.roll, b.roll);
+      assert.equal(b.gap, 0);
+      if (i === hz / 2) {
+        first = a;
+        assert.ok(c.look > 0.5 && c.pitch < -0.13 && c.brow > 0.75);
+        assert.ok(a.look < -0.35 && a.pitch > 0.09);
+      }
+      invitation = a;
+    }
+    assert.ok(invitation.look > 0.09 && invitation.pitch < 0.03);
+    assert.ok(invitation.roll < -0.07 && invitation.smile > first.smile + 0.38);
+    snapshots.push(invitation);
+    let relaxed;
+    for (let i = 0; i < hz; i++) relaxed = keys(null, 0, 0, dt);
+    assert.ok(Math.abs(relaxed.look) < 0.001 && relaxed.gap < 0.001);
+    const reduced = cloud("whale", 0.35, 1, dt, true);
+    assert.ok(Object.values(reduced).every((v) => v === 0));
+  }
+  for (const key of ["look", "pitch", "roll", "smile"]) {
+    const samples = snapshots.map((s) => s[key]);
+    assert.ok(Math.max(...samples) - Math.min(...samples) < 0.025, key);
+  }
+  const voice = actor();
+  for (let i = 0; i < 18; i++) voice("sky", 0.68, 1, 1 / 60);
+  walker.sword.press();
+  let action;
+  for (let i = 0; i < 18; i++) {
+    walker.step(1 / 60);
+    action = voice("sky", 0.7, 0.5, 1 / 60);
+  }
+  assert.ok(
+    Math.abs(action.look) < 0.01 &&
+      Math.abs(action.pitch) < 0.01 &&
+      action.brow < 0.03,
+  );
+  assert.deepEqual(walker.pose, pose);
+});
+
 test("a single remark on arrival, with mouth closure in silence and reduced motion", () => {
   const actor = lib("visitorModel").explorer(new T.Scene()),
     animate = lib("visitor").animateVisitor(actor);
@@ -389,13 +476,13 @@ test("a single remark on arrival, with mouth closure in silence and reduced moti
   };
   sample(49);
   assert.ok(actor.mood.x > 0.4);
-  animate.reaction.voice = 0.95;
+  animate.reaction.voice = { line: "piano", progress: 0.22, mouth: 0.95 };
   sample(4);
   assert.ok(actor.mood.w > 0.8);
-  animate.reaction.voice = 0;
+  animate.reaction.voice = undefined;
   sample(10);
   assert.ok(actor.mood.w < 0.02);
-  animate.reaction.voice = 1;
+  animate.reaction.voice = { line: "piano", progress: 0.71, mouth: 1 };
   sample(1, true);
   assert.equal(actor.mood.length(), 0);
 });
