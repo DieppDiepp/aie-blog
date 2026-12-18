@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { pieces, Recital } = require("./.compiled/recital.js");
+const { pieces, preparation, Recital } = require("./.compiled/recital.js");
 
 // Advance the wall timer and the audio clock independently.
 function stage(t, bank) {
@@ -291,44 +291,128 @@ test("opening samples transfer once per root, and neither a failed worker nor an
   assert.equal(terminated, 2);
 });
 
-test("hands reach new attacks before the key sounds without fast snaps between held notes", (t) => {
+// Measure the nearest fingertip vertex against the moving top face of
+// an actual key, including its hinge, scale and the height of the plinth.
+function contactProbe(board) {
   const T = require("three");
-  const { keyX } = require("./.compiled/grand-piano");
-  const rig = require("./.compiled/visitorModel").explorer(new T.Scene());
-  const { player, advance } = stage(t);
-  const tip = new T.Vector3();
-  const errors = [];
-  let fastest = 0;
-  const hz = 60;
-  for (let i = 0; i < pieces.length; i++) {
-    const sit = require("./.compiled/pianist").pianist(rig, 0, 0);
-    const last = [0, 0];
-    let held = new Set();
-    player.start(i);
-    for (let tick = 0; tick < hz * pieces[i].duration; tick++) {
-      advance(1 / hz, tick % 6 === 0);
-      const keys = player.keys;
-      sit.step(keys, 1 / hz, false, 1, player.lead);
-      for (const { s, forearm } of rig.limbs) {
-        forearm.localToWorld(tip.set(0, -0.45, 0.025));
-        const index = s > 0 ? 1 : 0;
-        if (tick)
-          fastest = Math.max(fastest, Math.abs(tip.x - last[index]) * hz);
-        last[index] = tip.x;
-        const attack = keys.filter((n) => (s > 0 ? n < 60 : n >= 60));
-        if (!attack.length || attack.some((n) => held.has(n))) continue;
-        errors.push(Math.min(...attack.map((n) => Math.abs(tip.x - keyX(n)))));
-      }
-      held = new Set(keys);
+  const keys = board.root.getObjectByName("Concert keys");
+  keys.updateWorldMatrix(true, false);
+  const transform = new T.Matrix4(),
+    scale = new T.Vector3(),
+    point = new T.Vector3();
+  return (forearm, note) => {
+    keys.getMatrixAt(note - 21, transform);
+    transform.premultiply(keys.matrixWorld);
+    scale.setFromMatrixScale(transform);
+    transform.invert().multiply(forearm.matrixWorld);
+    const pos = forearm.children[0].geometry.attributes.position;
+    let gap = Infinity;
+    for (let j = 0; j < pos.count; j++) {
+      if (pos.getY(j) > -0.425) continue;
+      point.fromBufferAttribute(pos, j).applyMatrix4(transform);
+      const dx = Math.max(0, Math.abs(point.x) - 0.5) * scale.x;
+      const dy = point.y * scale.y;
+      const dz = Math.max(0, point.z, -1 - point.z) * scale.z;
+      gap = Math.min(gap, Math.hypot(dx, dy, dz));
     }
-    sit.leave();
-  }
-  assert.ok(errors.length > 530);
-  errors.sort((a, b) => a - b);
-  assert.ok(errors[Math.floor(errors.length * 0.95)] < 0.015);
-  assert.ok(fastest < 2.65);
+    return gap;
+  };
+}
+
+for (const hz of [24, 30, 60]) {
+  test(
+    "fingers meet the moving keys without wrist snaps across all four scores at " +
+      hz +
+      " Hz",
+    (t) => {
+      const T = require("three");
+      const { keyX } = require("./.compiled/grand-piano");
+      const rig = require("./.compiled/visitorModel").explorer(new T.Scene());
+      const { player, advance } = stage(t);
+      const tip = new T.Vector3();
+      const errors = [];
+      let fastest = 0;
+      const board = require("./.compiled/grand-piano").grandPiano(
+        rig.body.parent,
+        0,
+        0,
+      );
+      const probe = contactProbe(board);
+      const gaps = [];
+      for (let i = 0; i < pieces.length; i++) {
+        const sit = require("./.compiled/pianist").pianist(rig, 0, 0);
+        const last = [0, 0];
+        let held = new Set();
+        player.start(i);
+        for (let tick = 0; tick < hz * pieces[i].duration; tick++) {
+          advance(
+            1 / hz,
+            Math.floor((tick * 10) / hz) > Math.floor(((tick - 1) * 10) / hz),
+          );
+          const keys = player.keys;
+          board.play(keys, 1 / hz, false);
+          sit.step(keys, 1 / hz, false, 1, player.lead);
+          for (const { s, forearm } of rig.limbs) {
+            forearm.localToWorld(tip.set(0, -0.45, 0.025));
+            const index = s > 0 ? 1 : 0;
+            if (tick)
+              fastest = Math.max(fastest, Math.abs(tip.x - last[index]) * hz);
+            last[index] = tip.x;
+            const attack = keys.filter((n) => (s > 0 ? n < 60 : n >= 60));
+            if (!attack.length || attack.some((n) => held.has(n))) continue;
+            gaps.push(Math.min(...attack.map((n) => probe(forearm, n))));
+            errors.push(
+              Math.min(...attack.map((n) => Math.abs(tip.x - keyX(n)))),
+            );
+          }
+          held = new Set(keys);
+        }
+        sit.leave();
+      }
+      assert.ok(errors.length > 530);
+      errors.sort((a, b) => a - b);
+      assert.ok(errors[Math.floor(errors.length * 0.95)] < 0.008);
+      gaps.sort((a, b) => a - b);
+      const p95 = gaps[Math.floor(gaps.length * 0.95)];
+      assert.ok(p95 < 0.005, "p95 contact error " + p95);
+      assert.ok(gaps.at(-1) < 0.012, "worst attack " + gaps.at(-1));
+      assert.ok(fastest < 2.65);
+      player.dispose();
+      require("./.compiled/parts").disposeScene(rig.body.parent);
+    },
+  );
+}
+
+test("rolled octaves keep their leading hand through the upper note and reset on stop", (t) => {
+  const { player, advance } = stage(t);
+  player.start(0);
+  const beat = 60 / 88;
+  const first = preparation + 12 * 4 * beat;
+  // Refill the scheduler ahead of the octave, then cross it in short frames.
+  advance(first - 0.12);
+  assert.equal(player.keys.length, 0);
+  assert.equal(player.lead.right.key, 64);
+  advance(0.123, false);
+  assert.deepEqual(
+    player.keys.filter((n) => n >= 60),
+    [64],
+  );
+  advance(0.01, false);
+  assert.deepEqual(
+    player.keys.filter((n) => n >= 60),
+    [64, 76],
+  );
+  assert.equal(player.lead.right.held, 64);
+  advance(0.9 * beat - 0.01, false);
+  assert.deepEqual(
+    player.keys.filter((n) => n >= 60),
+    [76],
+  );
+  assert.equal(player.lead.right.held, 64);
+  player.stop();
+  assert.equal(player.lead.right.held, 0);
+  assert.equal(player.lead.left.held, 0);
   player.dispose();
-  require("./.compiled/parts").disposeScene(rig.body.parent);
 });
 
 test("phrasing follows the audio clock, lifts at each cadence and rests in reduced motion", (t) => {
@@ -345,8 +429,9 @@ test("phrasing follows the audio clock, lifts at each cadence and rests in reduc
       advance(1 / 30, tick % 3 === 0);
       sit.step(player.keys, 1 / 30, false, 1, player.lead);
       assert.ok(
-        Math.abs(player.lead.bar - Math.max(0, (tick / 30 - 0.045) / bars[i])) <
-          1e-6,
+        Math.abs(
+          player.lead.bar - Math.max(0, (tick / 30 - preparation) / bars[i]),
+        ) < 1e-6,
       );
       peak = Math.max(peak, rig.mood.y);
     }
@@ -423,11 +508,11 @@ test("changing pieces, stopping in the middle of a chord, and disposal release q
   player.start(-1);
   assert.equal(timers.size, 0);
   player.start(0);
-  advance(0.07);
+  advance(preparation + 0.025);
   assert.deepEqual([...player.keys], [64, 36]);
   player.start(1);
   assert.deepEqual(player.keys, []);
-  advance(0.07);
+  advance(preparation + 0.025);
   assert.deepEqual([...player.keys], [48]);
   player.stop();
   assert.deepEqual(player.keys, []);
@@ -448,7 +533,7 @@ test("changing pieces, stopping in the middle of a chord, and disposal release q
 test("a late scheduler skips missed strikes instead of firing a backlog", (t) => {
   const { player, advance, sources, ctx } = stage(t);
   player.start(1);
-  advance(0.15, false);
+  advance(preparation + 0.105, false);
   assert.deepEqual([...player.keys], [48]);
   const first = sources.length;
   advance(17.35);
@@ -461,9 +546,9 @@ test("a late scheduler skips missed strikes instead of firing a backlog", (t) =>
 test("disposal during an overlap detaches both the old release and the current attack", (t) => {
   const { player, advance, nodes, timers } = stage(t);
   player.start(0);
-  advance(0.08);
+  advance(preparation + 0.035);
   player.start(2);
-  advance(0.05);
+  advance(preparation + 0.005);
   player.dispose();
   assert.equal(nodes.size, 0);
   assert.equal(timers.size, 0);

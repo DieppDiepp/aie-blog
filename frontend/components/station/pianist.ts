@@ -1,5 +1,5 @@
 import * as T from "three";
-import type { RecitalCue } from "./recital";
+import { preparation, type RecitalCue } from "./recital";
 import type { explorer } from "./visitorModel";
 import { deck, keyX, seatZ, sharp } from "./grand-piano";
 
@@ -30,7 +30,9 @@ function reach({ arm, forearm, s }: Rig["limbs"][number]) {
     );
     direction.normalize();
     const along = (upper * upper - lower * lower + d * d) / (2 * d);
-    pole.set(0.23 * s, -1, -0.31);
+    // Open the elbows beside the ribs. With the elbow below the keys,
+    // the heel of the palm struck first and the fingertips pointed up.
+    pole.set(2.15 * s, -1, -0.31);
     pole.addScaledVector(direction, -pole.dot(direction)).normalize();
     elbow
       .copy(direction)
@@ -150,12 +152,18 @@ export function pianist(rig: Rig, x: number, z: number) {
       if (note < 60) bass = Math.min(bass, note);
       else treble = Math.max(treble, note);
     }
+    if (lead && !reduced) {
+      bass = lead.left.held || bass;
+      treble = lead.right.held || treble;
+    }
     // Middle C belongs to the melody. Slide the gap between the thumbs
     // as a pair so a solo can reach the centre of its actual key.
     const leftKey =
-      !reduced && lead && lead.left.delay < 0.152 ? lead.left.key : bass;
+      !reduced && lead && lead.left.delay <= preparation ? lead.left.key : bass;
     const rightKey =
-      !reduced && lead && lead.right.delay < 0.152 ? lead.right.key : treble;
+      !reduced && lead && lead.right.delay <= preparation
+        ? lead.right.key
+        : treble;
     const leftX = Number.isFinite(leftKey) ? keyX(leftKey) : hands[1].x;
     const rightX = Number.isFinite(rightKey) ? keyX(rightKey) : hands[0].x;
     const spread = Math.max(0, (0.086 - leftX + rightX) * 0.5);
@@ -229,10 +237,13 @@ export function pianist(rig: Rig, x: number, z: number) {
       const active = Number.isFinite(note);
       const cue = s > 0 ? lead?.left : lead?.right;
       const advance =
-        cue && !reduced && cue.delay < 0.152 && (!active || cue.key !== note);
+        cue &&
+        !reduced &&
+        cue.delay <= preparation &&
+        (!active || cue.key !== note);
       const aim = s > 0 ? leftX + spread : rightX - spread;
       const progress = advance
-        ? T.MathUtils.smoothstep(0.152 - cue.delay, 0, 0.122)
+        ? T.MathUtils.smoothstep(preparation - cue.delay, 0, preparation - 0.03)
         : 0;
       // Use the scheduled note's time, not a frame counter. A travelling
       // wrist lifts away from the old key and settles just before attack.
@@ -241,11 +252,11 @@ export function pianist(rig: Rig, x: number, z: number) {
       const limit = 2.45 * tick;
       hand.x += reduced ? step : T.MathUtils.clamp(step, -limit, limit);
       const attack = advance
-        ? 1 - T.MathUtils.smoothstep(cue.delay, 0, 0.056)
+        ? 1 - T.MathUtils.smoothstep(cue.delay, 0, 0.068)
         : Number(active);
       hand.press +=
         (attack - hand.press) *
-        ease(attack > hand.press ? 42 : advance ? 25 : 12);
+        ease(attack > hand.press ? 62 : advance ? 25 : 12);
       hand.black +=
         (Number(advance ? sharp(cue.key) : active && sharp(note)) -
           hand.black) *
@@ -254,9 +265,11 @@ export function pianist(rig: Rig, x: number, z: number) {
         Math.min(0.061, Math.abs(aim - hand.x) * 0.33) +
         (advance ? 0.014 * Math.sin(progress * Math.PI) : 0);
       const height =
-        0.836 +
-        0.025 * hand.black -
-        0.017 * T.MathUtils.smoothstep(Math.abs(hand.x), 0.35, 0.6) +
+        // Contact at the underside of the curved finger pad. The
+        // black key tops sit 15 mm above the near row of naturals.
+        0.818 +
+        0.016 * hand.black -
+        0.002 * T.MathUtils.smoothstep(Math.abs(hand.x), 0.35, 0.6) +
         0.042 * (1 - hand.press) +
         lift;
       target

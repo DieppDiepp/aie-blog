@@ -1,6 +1,7 @@
 import { frames, rate, synthesize } from "./piano-wave";
 type Strike = {
   key: number;
+  anchor: number;
   at: number;
   lift: number;
   damp: number;
@@ -29,6 +30,7 @@ function score(title: string, composer: string, bpm: number, beatsPerBar = 4) {
   ) {
     notes.push({
       key,
+      anchor: key,
       at: at * beat,
       lift: (at + length * 0.9) * beat,
       damp: Math.max(at + length, pedal) * beat,
@@ -40,6 +42,16 @@ function score(title: string, composer: string, bpm: number, beatsPerBar = 4) {
   }
   function finish(): Piece {
     notes.sort((a, b) => a.at - b.at);
+    // An octave roll can straddle two render frames. Keep the wrist on
+    // the leading finger even during the few ms only the last note rings.
+    // Individual hammers, lights and strings retain their own timings.
+    const first: (Strike | undefined)[] = [];
+    for (const note of notes) {
+      const side = note.key < 60 ? 0 : 1;
+      const start = first[side];
+      if (start && note.at - start.at <= 0.055) note.anchor = start.key;
+      else first[side] = note;
+    }
     const end = notes.reduce((max, n) => Math.max(n.damp, max), 0);
     return {
       title,
@@ -388,7 +400,9 @@ export class Soundboard {
     this.ready.clear();
   }
 }
-export type HandCue = { key: number; delay: number };
+// The hands get one preparation arc before the first downbeat.
+export const preparation = 0.15;
+export type HandCue = { key: number; delay: number; held: number };
 export type RecitalCue = {
   left: HandCue;
   right: HandCue;
@@ -409,8 +423,8 @@ export class Recital {
     bar: -1,
     accent: 0,
     ending: 0,
-    left: { key: 0, delay: Infinity },
-    right: { key: 0, delay: Infinity },
+    left: { key: 0, delay: Infinity, held: 0 },
+    right: { key: 0, delay: Infinity, held: 0 },
   };
   private readonly live = new Set<Voice>();
   private readonly fading = new Set<Voice>();
@@ -442,6 +456,7 @@ export class Recital {
     const t = this.ctx.currentTime - this.startTime;
     const { left, right } = this.lead;
     left.delay = right.delay = Infinity;
+    left.held = right.held = 0;
     const cue = this.lead;
     const piece = this.piece;
     cue.accent = cue.ending = 0;
@@ -462,14 +477,16 @@ export class Recital {
       }
       // Keep the physical key down until its notated lift. Wrists can
       // already be crossing to the next group during the sustain.
-      if (delay > 0 && delay < 0.152) {
+      if (delay > 0 && delay <= preparation) {
         const hand = note.key < 60 ? left : right;
         if (delay < hand.delay) {
-          hand.key = note.key;
+          hand.key = note.anchor;
           hand.delay = delay;
         }
       }
       if (t >= note.at && t < note.lift) {
+        const hand = note.key < 60 ? left : right;
+        hand.held ||= note.anchor;
         if (!this.held.includes(note.key)) this.held.push(note.key);
         if (note.key < 60) bassUntil = Math.max(bassUntil, note.lift);
         else trebleUntil = Math.max(trebleUntil, note.lift);
@@ -486,7 +503,7 @@ export class Recital {
     this.stop();
     this.piece = repertoire[index];
     this.bank.prepare(this.piece);
-    this.startTime = this.ctx.currentTime + 0.045;
+    this.startTime = this.ctx.currentTime + preparation;
     this.index = 0;
     this.timer = setInterval(this.schedule, 100);
     this.schedule();
@@ -496,6 +513,7 @@ export class Recital {
     this.timer = undefined;
     this.piece = undefined;
     this.lead.left.delay = this.lead.right.delay = Infinity;
+    this.lead.left.held = this.lead.right.held = 0;
     this.lead.accent = this.lead.ending = 0;
     this.lead.bar = -1;
     this.held.length = 0;
