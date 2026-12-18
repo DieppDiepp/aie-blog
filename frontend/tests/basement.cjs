@@ -2,13 +2,20 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const T = require("three");
 const { basement } = require("./.compiled/basement");
+const { archiveStandby } = require("./.compiled/archive-standby");
 const { archiveLoader } = require("./.compiled/archive-loader");
 const loadedWithWalk = !!require.cache[require.resolve("./.compiled/core")];
 const core = require("./.compiled/core");
 const { archive } = core;
 const { disposeScene } = require("./.compiled/parts");
 
-function setup(t, aspect = 1.6, inside = false, source = { current: core }) {
+function setup(
+  t,
+  aspect = 1.6,
+  inside = false,
+  source = { current: core },
+  prepare,
+) {
   const state = { wakes: 0, maps: 0, released: 0, surface: 0, underground: 0 };
   let time = 0;
   // Each construction step consumes the frame budget, regardless of CPU speed.
@@ -71,17 +78,20 @@ function setup(t, aspect = 1.6, inside = false, source = { current: core }) {
       scene.onBeforeRender(this, scene, camera);
     },
   };
+  const wake = () => {
+    state.wakes++;
+  };
+  const plan = prepare?.(sound, () => entries, wake, state);
   const room = basement(
     renderer,
     plaza,
     surface,
     sound,
     () => entries,
-    () => {
-      state.wakes++;
-    },
+    wake,
     3,
     source,
+    plan,
   );
   return { room, state, renderer, entries, sound, surface };
 }
@@ -211,6 +221,148 @@ test("F gives the deck its first frame before assembly and Escape releases a par
   room.dispose();
   assert.equal(state.released, 1);
 });
+
+function standbyFixture(sound, entries, wake, source = { current: core }) {
+  const jobs = [];
+  let idle = true;
+  const standby = archiveStandby(
+    sound,
+    entries,
+    wake,
+    () => idle,
+    source,
+    (run) => {
+      const job = { run: (spare = true) => run(spare), cancelled: false };
+      jobs.push(job);
+      return () => {
+        job.cancelled = true;
+      };
+    },
+  );
+  return {
+    jobs,
+    standby,
+    busy(value) {
+      idle = !value;
+    },
+  };
+}
+
+test("standby yields to motion and island streaming and does not retry a missing kit", (t) => {
+  const source = {};
+  const { jobs, standby, busy } = standbyFixture(
+    {},
+    () => [],
+    () => {},
+    source,
+  );
+  const well = { x: 0, z: 6.66 };
+  standby.approach(well, true, false);
+  assert.equal(jobs.length, 0);
+  let steps = 0,
+    freed = 0;
+  source.current = {
+    *assembleArchive(scene) {
+      const box = new T.BoxGeometry();
+      box.addEventListener("dispose", () => freed++);
+      scene.add(new T.Mesh(box, new T.MeshBasicMaterial()));
+      for (let i = 0; i < 3; i++) {
+        steps++;
+        yield;
+      }
+      return {};
+    },
+  };
+  standby.approach({ x: 0, z: 11 }, true, false);
+  standby.approach(well, false, false);
+  standby.approach(well, true, true);
+  assert.equal(jobs.length, 0);
+  const request = () => standby.approach(well, true, false);
+  request();
+  jobs.shift().run(false);
+  busy(true);
+  request();
+  jobs.shift().run();
+  assert.equal(steps, 0);
+  busy(false);
+  request();
+  request();
+  assert.equal(jobs.length, 1);
+  jobs.shift().run();
+  const late = jobs.shift();
+  standby.approach(well, false, false);
+  late.run();
+  assert.ok(late.cancelled);
+  assert.equal(steps, 1);
+  assert.equal(freed, 0);
+  request();
+  jobs.shift().run();
+  assert.equal(steps, 2);
+  standby.approach(well, true, true);
+  assert.equal(freed, 1);
+  jobs.shift().run();
+  assert.equal(steps, 2);
+  request();
+  jobs.shift().run();
+  standby.approach({ x: 8, z: 0 }, false, false);
+  assert.equal(freed, 2);
+  jobs.shift().run();
+  assert.equal(jobs.length, 0);
+  standby.dispose();
+});
+
+for (const steps of [2, 8, 100])
+  test(
+    "F continues the detached hall after " +
+      steps +
+      " idle slots with no early panorama or probe",
+    (t) => {
+      let plan;
+      const { room, state } = setup(
+        t,
+        0.47,
+        false,
+        { current: core },
+        (sound, entries, wake, initial) => {
+          const { jobs, standby } = standbyFixture(sound, entries, wake);
+          const well = { x: 0, z: 5.7 };
+          standby.approach(well, true, false);
+          for (let i = 0; i < steps && jobs.length; i++) jobs.shift().run();
+          assert.equal(initial.maps + initial.wakes, 0);
+          assert.equal(T.TextureLoader.prototype.load.mock.callCount(), 0);
+          plan = standby.take();
+          assert.ok(plan.hall.children.length);
+          assert.equal(!!plan.ready, steps === 100);
+          for (const job of jobs.splice(0)) {
+            assert.ok(job.cancelled);
+            job.run();
+          }
+          standby.approach(well, true, false);
+          assert.equal(jobs.length, 0);
+          standby.dispose();
+          return plan;
+        },
+      );
+      assert.equal(room.camera, plan.camera);
+      assert.equal(room.camera.aspect, 0.47);
+      assert.equal(room.machine, null);
+      room.render(0, 0, false);
+      assert.equal(state.maps, 0);
+      room.render(16, 16, false);
+      assert.equal(state.maps, 1);
+      room.render(32, 16, false);
+      assert.equal(!!room.machine, steps === 100);
+      room.skip();
+      room.render(48, 16, false);
+      assert.equal(room.machine, plan.ready);
+      assert.equal(room.machine.focused, 3);
+      assert.equal(state.hall, plan.hall);
+      assert.equal(T.TextureLoader.prototype.load.mock.callCount(), 1);
+      assert.equal(state.underground, 1);
+      room.dispose();
+      assert.equal(state.released, 1);
+    },
+  );
 
 test("portrait descent finishes before the lip and matches every geometry buffer of the direct archive", (t) => {
   const { room, state, entries, sound, renderer } = setup(t, 0.47);

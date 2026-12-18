@@ -1,5 +1,11 @@
 import { galleryVisibility, repeatAround } from "./bays";
-import { clerestory, openBay, balconyRing, windowSector } from "./clerestory";
+import {
+  clerestory,
+  windowSky,
+  openBay,
+  balconyRing,
+  windowSector,
+} from "./clerestory";
 import * as T from "three";
 import { bake, box, group, lit, metal, part, radial, ring } from "./parts";
 
@@ -67,7 +73,11 @@ function arch(
   panel.dispose();
 }
 
-export function* vault(scene: T.Scene, wake: () => void) {
+export function* vault(
+  scene: T.Scene,
+  wake: () => void,
+  onEntry?: (load: () => void) => void,
+) {
   const gallery = group(scene);
   const steel = metal(0x242932, 0.7, 0.39),
     sill = metal(0x605755, 0.57, 0.35),
@@ -182,7 +192,14 @@ export function* vault(scene: T.Scene, wake: () => void) {
     rail(gallery, copper, 25.04, i * 4.6 - 1.57, 0.09);
   }
   yield;
-  clerestory(gallery, steel, copper, light, enamel, wake);
+  clerestory(
+    gallery,
+    steel,
+    copper,
+    light,
+    enamel,
+    windowSky(wake, undefined, onEntry),
+  );
   yield;
   bake(gallery, "compact");
   // Transparency is depth tested against the mechanism. Noise-free falloff

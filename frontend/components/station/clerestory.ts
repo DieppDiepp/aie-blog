@@ -15,6 +15,7 @@ export const openBay = (sector: number, height: number) =>
 export function windowSky(
   wake: () => void,
   loader: Pick<T.TextureLoader, "load"> = new T.TextureLoader(),
+  onEntry: (load: () => void) => void = (load) => load(),
 ) {
   const air = new T.DataTexture(
     new Uint8Array([
@@ -37,16 +38,20 @@ export function windowSky(
   sky.addEventListener("dispose", () => {
     disposed = true;
   });
-  loader.load("/station/cloud-deck.webp", (texture) => {
-    if (disposed) {
-      texture.dispose();
-      return;
-    }
-    texture.colorSpace = T.SRGBColorSpace;
-    sky.map = texture;
-    air.dispose();
-    wake();
-  });
+  // A detached hall may be discarded before F. Keep its gradient
+  // local and wait for an actual visit to fetch the panorama.
+  onEntry(() =>
+    loader.load("/station/cloud-deck.webp", (texture) => {
+      if (disposed) {
+        texture.dispose();
+        return;
+      }
+      texture.colorSpace = T.SRGBColorSpace;
+      sky.map = texture;
+      air.dispose();
+      wake();
+    }),
+  );
   return sky;
 }
 
@@ -78,9 +83,8 @@ export function clerestory(
   copper: T.Material,
   light: T.Material,
   ivory: T.Material,
-  wake: () => void,
+  sky: T.MeshBasicMaterial,
 ) {
-  const sky = windowSky(wake);
   part(
     p,
     new T.CylinderGeometry(42, 42, 36, 28, 1, true, 5 * step, 5 * step),

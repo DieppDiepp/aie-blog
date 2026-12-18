@@ -78,6 +78,7 @@ import { foundryProbe } from "./foundry-light";
 import { archiveReading, type ArchiveSession } from "./archive-reading";
 import { archiveSource, type ArchiveKit } from "./archive-loader";
 import { basement } from "./basement";
+import { archiveStandby } from "./archive-standby";
 import "./explore.css";
 import LibraryWheel from "./LibraryWheel";
 import { librarySession, type WheelControls } from "./library-session";
@@ -534,6 +535,25 @@ function MountedWorld({
       if (next) travel({ mode: "walk", zone: next });
     };
     let lower: ReturnType<typeof basement> | null = null;
+    const standby =
+      city &&
+      !saveData &&
+      typeof requestIdleCallback === "function" &&
+      typeof cancelIdleCallback === "function"
+        ? archiveStandby(
+            sound,
+            () => rack.current,
+            wake,
+            () =>
+              canAct() &&
+              !room &&
+              !lower &&
+              !exhibit &&
+              document.hasFocus() &&
+              !city.moving() &&
+              !!rack.current.length,
+          )
+        : undefined;
     let listRequested = false;
     let modeBelow: "deck" | "flight" | "slots" | "book" = "deck";
     function changeDepth(next: typeof modeBelow) {
@@ -764,6 +784,7 @@ function MountedWorld({
         input.suspend();
         city.walker.stop();
         preserve();
+        standby?.dispose();
         room = city.visitRoom(id, journalPage.current, () => rack.current);
         if (room.library)
           wheel.current = librarySession(
@@ -1370,6 +1391,11 @@ function MountedWorld({
         const zone = city.render(dt, now, reduce);
         if (!saveData && rack.current.length)
           archiveSource.approach(city.walker.pose);
+        standby?.approach(
+          city.walker.pose,
+          zone === "core" && focused && cadence.resting && !active,
+          city.nearPavilion,
+        );
         // Reduced motion can park immediately on arrival. Finish the last
         // few visible carvings before putting the canvas to sleep.
         if (
@@ -1856,6 +1882,8 @@ function MountedWorld({
           () => rack.current,
           wake,
           selection.current,
+          archiveSource,
+          standby?.take(),
         );
         sound.silence();
         lastFocus = -1;
@@ -2504,6 +2532,7 @@ function MountedWorld({
       onSkyReady(null);
       retract();
       undoRoom();
+      standby?.dispose();
       city?.disposeRooms();
       cross.current = () => {};
       reader.dispose();

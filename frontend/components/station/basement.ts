@@ -2,7 +2,7 @@ import * as T from "three";
 import { archiveSource, type ArchiveKit } from "./archive-loader";
 import { browseFrame } from "./rack-picker";
 import { foundryProbe } from "./foundry-light";
-import { disposeScene } from "./parts";
+import { archivePlan } from "./archive-standby";
 import { machineDepth, shaftFlight } from "./shaft-flight";
 import type { Entry } from "./zones";
 import type { StationSound } from "./sound";
@@ -18,9 +18,12 @@ export function basement(
   wake: () => void,
   selection: number,
   source = archiveSource,
+  plan = archivePlan(sound, entries, wake),
 ) {
-  const hall = new T.Scene();
-  const camera = new T.PerspectiveCamera(39, surface.aspect, 0.1, 200);
+  const { hall, camera } = plan;
+  camera.aspect = surface.aspect;
+  camera.updateProjectionMatrix();
+  plan.enter();
   const lens = surface.clone(),
     lower = camera.clone();
   let map: T.WebGLRenderTarget | undefined;
@@ -60,14 +63,8 @@ export function basement(
     hall.environmentIntensity = 1.05;
     hall.add(new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.55));
     yield;
-    const ready = yield* kit!.assembleArchive(
-      hall,
-      camera,
-      sound,
-      (i) => entries()[i],
-      wake,
-      () => entries().length,
-    );
+    while (!plan.advance(kit!)) yield;
+    const ready = plan.ready!;
     ready.beginBrowse(selection);
     machine = ready;
   }
@@ -197,7 +194,7 @@ export function basement(
       renderer.toneMapping = tone;
       renderer.toneMappingExposure = exposure;
       construction.return();
-      disposeScene(hall);
+      plan.dispose();
       map?.dispose();
     },
   };

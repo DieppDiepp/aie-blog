@@ -241,5 +241,13 @@ export function pavilionStream(
     if (region === id && !prepared) prepared = local;
     else if (prepared !== local) disposeScene(local.room);
   }
-  return { approach, enter, park, dispose: release };
+  return {
+    approach,
+    enter,
+    park,
+    dispose: release,
+    get local() {
+      return !!region;
+    },
+  };
 }

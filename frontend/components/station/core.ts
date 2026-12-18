@@ -46,6 +46,7 @@ export function* assembleArchive(
   entryAt: (index: number) => Entry,
   wake: () => void,
   count: () => number = () => 1,
+  onEntry?: (load: () => void) => void,
 ) {
   const steel = metal(0x393636, 0.82),
     dark = metal(0x181c22),
@@ -54,7 +55,7 @@ export function* assembleArchive(
     strip = lit(0xffe3a7);
   scene.background = new T.Color(0x1c222c);
   scene.fog = new T.FogExp2(0x48596e, 0.0178);
-  const clipShaft = yield* vault(scene, wake);
+  const clipShaft = yield* vault(scene, wake, onEntry);
   yield;
   const clipGallery = galleryDetail(scene);
   yield;

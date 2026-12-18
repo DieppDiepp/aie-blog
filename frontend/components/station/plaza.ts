@@ -892,6 +892,9 @@ export function plaza(
     enter,
     visitRoom,
     disposeRooms: rooms.dispose,
+    get nearPavilion() {
+      return rooms.local;
+    },
     portrait,
     inspectLeaf,
     frame,
