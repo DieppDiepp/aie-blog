@@ -78,7 +78,62 @@ export function composeWalk(
   else camera.setViewOffset(width, height, width * shift, 0, width, height);
 }
 
+// Keep only the most recent motion intervals, locally. Nothing is sampled
+// on a timer. Only opening the controls computes or displays a summary.
+export class WalkMeter {
+  private intervals = new Float32Array(240);
+  private count = 0;
+  private cursor = 0;
+  private quality?: WalkOptions["quality"];
+  private width = 0;
+  private height = 0;
+
+  record(
+    ms: number,
+    width: number,
+    height: number,
+    quality: WalkOptions["quality"],
+  ) {
+    if (!(ms > 0) || !Number.isFinite(ms)) return;
+    if (quality !== this.quality) {
+      this.count = this.cursor = 0;
+      this.quality = quality;
+    }
+    this.width = width;
+    this.height = height;
+    this.intervals[this.cursor] = ms;
+    this.cursor = (this.cursor + 1) % this.intervals.length;
+    if (this.count < this.intervals.length) this.count++;
+  }
+
+  snapshot() {
+    if (this.count < 12 || !this.quality) return;
+    let elapsed = 0,
+      longest = 0,
+      samples = 0;
+    while (samples < this.count && elapsed < 5000) {
+      const i =
+        (this.cursor + this.intervals.length - 1 - samples) %
+        this.intervals.length;
+      const ms = this.intervals[i];
+      elapsed += ms;
+      longest = Math.max(ms, longest);
+      samples++;
+    }
+    if (Math.round(elapsed) < 500) return;
+    return {
+      quality: this.quality,
+      width: this.width,
+      height: this.height,
+      seconds: elapsed / 1000,
+      rate: Math.round((samples * 1000) / elapsed),
+      longest: Math.round(longest),
+    };
+  }
+}
+
 export type AdjustSession = {
+  motion?: ReturnType<WalkMeter["snapshot"]>;
   exhibit: import("./model-stand").StageHost;
   current: WalkOptions;
   preview: (value: WalkOptions) => void;

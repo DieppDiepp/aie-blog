@@ -35,7 +35,7 @@ const hints = {
 export function WalkOptionsPanel({ session }: { session: AdjustSession }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [prefs, set] = useState(session.current);
-  const { close, preview } = session;
+  const { close, preview, motion } = session;
   useLayoutEffect(() => {
     const node = ref.current!;
     node.showModal();
@@ -168,6 +168,34 @@ export function WalkOptionsPanel({ session }: { session: AdjustSession }) {
             ))}
           </div>
           <p>{hints[prefs.quality]}</p>
+          {motion && (
+            <details className="wo-meter">
+              <summary>
+                Tốc độ dựng hình <strong>{motion.rate} khung/s</strong>
+              </summary>
+              <dl>
+                <div>
+                  <dt>Chế độ đã đo</dt>
+                  <dd>{modes[motion.quality]}</dd>
+                </div>
+                <div>
+                  <dt>Độ phân giải cuối</dt>
+                  <dd>
+                    {motion.width} × {motion.height} px
+                  </dd>
+                </div>
+                <div>
+                  <dt>Khoảng ngắt dài nhất</dt>
+                  <dd>{motion.longest} ms</dd>
+                </div>
+              </dl>
+              <p>
+                Tính theo số khung hình gửi tới trình duyệt trong{" "}
+                {motion.seconds.toFixed(1).replace(".", ",")} giây gần nhất khi
+                đi hoặc xoay camera ngoài trời.
+              </p>
+            </details>
+          )}
         </fieldset>
       </div>
       <footer>

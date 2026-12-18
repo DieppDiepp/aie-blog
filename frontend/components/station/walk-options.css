@@ -226,6 +226,37 @@
   color: #515d60;
   margin: 9px 0 19px;
 }
+.wo-meter {
+  margin: -5px 0 18px;
+  border-top: 1px solid #ddd4c4;
+  font-size: 13px;
+}
+.wo-meter summary {
+  cursor: pointer;
+  padding-block: 12px;
+  color: var(--teal);
+  font-weight: 650;
+}
+.wo-meter summary strong {
+  float: right;
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.wo-meter dl {
+  margin: 0;
+}
+.wo-meter dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding-block: 3px;
+}
+.wo-meter dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 .st-tune footer {
   padding: 15px 26px max(15px, env(safe-area-inset-bottom));
   border-top: 1px solid #cac6bb;

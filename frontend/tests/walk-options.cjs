@@ -8,6 +8,7 @@ const {
   saveOptions,
   displayLimit,
   composeWalk,
+  WalkMeter,
 } = require("./.compiled/walk-options");
 const {
   Cadence,
@@ -176,6 +177,68 @@ test("docked instruments reserve native input and page turns while idle rates fo
   assert.equal(book.wait, Infinity);
   book.reset();
   assert.equal(book.tick(61000, false, false, 12), 0);
+});
+test("movement readings count only submitted views and keep the last buffer size and any long gap", () => {
+  for (const [hz, rate] of [
+    [60, 60],
+    [90, 90],
+    [120, 60],
+    [144, 72],
+    [240, 80],
+  ]) {
+    const report = new WalkMeter(),
+      cadence = new Cadence();
+    let previous;
+    for (let i = 0; i < hz * 6; i++) {
+      const now = (1000 * i) / hz;
+      const dt = cadence.tick(now, i ? 1000 / hz : 0, true, false, "auto");
+      if (dt < 0) continue;
+      if (previous !== undefined)
+        report.record(now - previous, 1920, 1080, "auto");
+      previous = now;
+    }
+    const before = report.snapshot();
+    assert.equal(before.rate, rate);
+    assert.equal(before.longest, Math.round(1000 / rate));
+    assert.ok(Math.abs(before.seconds - 240 / rate) < 0.001);
+    report.record(134, 1400, 788, "auto");
+    const slow = report.snapshot();
+    assert.equal(slow.longest, 134);
+    assert.ok(slow.rate < rate);
+    assert.deepEqual([slow.width, slow.height], [1400, 788]);
+    assert.equal(before.width, 1920);
+    for (let k = 0; k < 240; k++)
+      report.record(1000 / rate, 1920, 1080, "auto");
+    assert.deepEqual(report.snapshot(), before);
+  }
+});
+
+test("a new quality gets a fresh sample and old stalls expire after five seconds of motion", () => {
+  const report = new WalkMeter();
+  for (const invalid of [-1, 0, NaN, Infinity])
+    report.record(invalid, 1, 1, "light");
+  assert.equal(report.snapshot(), undefined);
+  report.record(410, 390, 844, "light");
+  for (let i = 0; i < 125; i++) report.record(40, 330, 717, "light");
+  assert.deepEqual(report.snapshot(), {
+    quality: "light",
+    width: 330,
+    height: 717,
+    seconds: 5,
+    rate: 25,
+    longest: 40,
+  });
+  for (let i = 0; i < 49; i++) report.record(10, 780, 1688, "sharp");
+  assert.equal(report.snapshot(), undefined);
+  report.record(10, 780, 1688, "sharp");
+  assert.deepEqual(report.snapshot(), {
+    quality: "sharp",
+    width: 780,
+    height: 1688,
+    seconds: 0.5,
+    rate: 100,
+    longest: 10,
+  });
 });
 test("auto pacing preserves full walking time when it combines fast refreshes", () => {
   for (const [hz, hits] of [

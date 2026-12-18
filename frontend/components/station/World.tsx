@@ -8,6 +8,7 @@ import {
   saveOptions,
   displayLimit,
   composeWalk,
+  WalkMeter,
   type WalkOptions,
   type AdjustSession,
 } from "./walk-options";
@@ -381,6 +382,8 @@ function MountedWorld({
       boosted = false;
     const budget = new RenderBudget();
     const cadence = new Cadence();
+    const meter = walking ? new WalkMeter() : null;
+    let movingFrame: number | undefined;
     const frames = new FrameQueue(draw, window);
     let last = 0;
     let dirty = true,
@@ -1045,14 +1048,19 @@ function MountedWorld({
     function beforePaint(elapsed: number, moving: boolean) {
       if (budget.present(elapsed, moving, prefs.quality)) resizeBuffer();
     }
-    function walkDelta(now: number, elapsed: number, active: boolean) {
+    function walkDelta(
+      now: number,
+      elapsed: number,
+      active: boolean,
+      focused = document.hasFocus(),
+    ) {
       const dt = cadence.tick(
         now,
         elapsed,
         active,
         reduce,
         prefs.quality,
-        document.hasFocus(),
+        focused,
         budget.limited,
         dirty,
       );
@@ -1068,6 +1076,10 @@ function MountedWorld({
       return dt;
     }
     function draw(now: number) {
+      // Only measure consecutive moving views of the plaza. A skipped
+      // refresh is part of the interval, a menu or another camera is not.
+      const previousMotion = last ? movingFrame : undefined;
+      movingFrame = undefined;
       if (document.hidden || atlasOpen || scenery?.wait()) return;
       city?.sunlight.prepare();
       if (
@@ -1343,8 +1355,12 @@ function MountedWorld({
         return;
       }
       const active = city ? city.moving() : !!machine?.cycle.playing;
-      const dt = city ? walkDelta(now, elapsed, active) : 0;
-      if (dt < 0) return;
+      const focused = !!city && document.hasFocus();
+      const dt = city ? walkDelta(now, elapsed, active, focused) : 0;
+      if (dt < 0) {
+        movingFrame = previousMotion;
+        return;
+      }
       dirty = false;
       if (city) {
         const zone = city.render(dt, now, reduce);
@@ -1355,7 +1371,7 @@ function MountedWorld({
         if (
           chessboard?.nearby(camera, false, city.walker.pose) &&
           cadence.wait === Infinity &&
-          document.hasFocus()
+          focused
         )
           wake();
         const directions = city.walker.keys.directions;
@@ -1483,12 +1499,19 @@ function MountedWorld({
             lastProgress = progress;
           }
         }
-        if (
-          labelsDirty ||
-          lastLift !== city.walker.altitude ||
-          !previousView.equals(camera.matrixWorld) ||
-          lastFov !== camera.fov
-        ) {
+        const moved =
+          !previousView.equals(camera.matrixWorld) || lastFov !== camera.fov;
+        if (active && moved && meter && focused) {
+          if (previousMotion !== undefined)
+            meter.record(
+              now - previousMotion,
+              el.width,
+              el.height,
+              prefs.quality,
+            );
+          movingFrame = now;
+        }
+        if (labelsDirty || lastLift !== city.walker.altitude || moved) {
           lastLift = city.walker.altitude;
           lastFov = camera.fov;
           labelsDirty = false;
@@ -2311,6 +2334,7 @@ function MountedWorld({
       }
       setAdjust({
         current,
+        motion: meter?.snapshot(),
         preview: apply,
         exhibit(paint) {
           if (!tuning) return;
@@ -2430,6 +2454,7 @@ function MountedWorld({
     resize();
     replay.current();
     function cancelRestore() {
+      movingFrame = undefined;
       queuedPhoto = false;
       restoreMouse = false;
     }
