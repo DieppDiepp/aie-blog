@@ -1,5 +1,5 @@
 import * as T from "three";
-import { assembleArchive, type archive } from "./core";
+import { archiveSource, type ArchiveKit } from "./archive-loader";
 import { browseFrame } from "./rack-picker";
 import { foundryProbe } from "./foundry-light";
 import { disposeScene } from "./parts";
@@ -17,13 +17,36 @@ export function basement(
   entries: () => Entry[],
   wake: () => void,
   selection: number,
+  source = archiveSource,
 ) {
   const hall = new T.Scene();
   const camera = new T.PerspectiveCamera(39, surface.aspect, 0.1, 200);
   const lens = surface.clone(),
     lower = camera.clone();
   let map: T.WebGLRenderTarget | undefined;
-  let machine: ReturnType<typeof archive> | null = null;
+  let machine: ReturnType<ArchiveKit["archive"]> | null = null;
+  let kit = source.current;
+  let disposed = false,
+    failed = false,
+    skip = false,
+    waiting = false;
+  let progress = 0,
+    direction = 1;
+  if (!kit) {
+    source.load().then(
+      (ready) => {
+        if (disposed || direction < 0) return;
+        kit = ready;
+        wake();
+      },
+      () => {
+        if (disposed || direction < 0) return;
+        failed = true;
+        direction = -1;
+        wake();
+      },
+    );
+  }
   function* assemble() {
     const light = new T.PMREMGenerator(renderer);
     const probe = foundryProbe();
@@ -37,7 +60,7 @@ export function basement(
     hall.environmentIntensity = 1.05;
     hall.add(new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.55));
     yield;
-    const ready = yield* assembleArchive(
+    const ready = yield* kit!.assembleArchive(
       hall,
       camera,
       sound,
@@ -62,8 +85,9 @@ export function basement(
   const background = plaza.background;
   const tone = renderer.toneMapping,
     exposure = renderer.toneMappingExposure;
-  let progress = 0,
-    direction = 1;
+  // The second knot looks down from the deck and still leaves time for
+  // staged assembly. Never point the lens into an unloaded shaft.
+  const overlook = 3 / 16;
   function inWell() {
     return (
       lens.position.y < 1.85 &&
@@ -80,26 +104,32 @@ export function basement(
       camera.aspect = surface.aspect;
       camera.updateProjectionMatrix();
     }
-    progress = reduce
-      ? Number(direction > 0)
-      : T.MathUtils.clamp(
-          progress +
-            (direction * Math.min(80, elapsed)) / (direction > 0 ? 3300 : 2400),
-          0,
-          1,
-        );
+    const pending = direction > 0 && !kit;
+    if (reduce || skip) {
+      if (!pending) progress = Number(direction > 0);
+    } else {
+      progress = T.MathUtils.clamp(
+        progress +
+          (direction * Math.min(80, elapsed)) / (direction > 0 ? 3300 : 2400),
+        0,
+        pending ? overlook : 1,
+      );
+    }
+    waiting = pending && (reduce || skip || progress === overlook);
     if (!machine) {
       // Use the same endpoint (including portrait zoom) while the rack
       // is still being assembled. No partial hall reaches the renderer.
       browseFrame(camera);
       path(lens, camera, progress);
-      if (lens.position.y <= -6.95 || inWell()) assembleFrame(true);
-      else if (direction > 0 && progress > 0) assembleFrame(false);
+      if (kit) {
+        if (lens.position.y <= -6.95 || inWell()) assembleFrame(true);
+        else if (direction > 0 && progress > 0) assembleFrame(false);
+      }
     }
     const stage = machine?.render(now, elapsed, reduce) ?? "rack";
     if (machine) path(lens, camera, progress);
-    const above = lens.position.y > -6.95;
-    const both = above && inWell();
+    const above = !machine || lens.position.y > -6.95;
+    const both = !!machine && above && inWell();
     // A buffer resize clears depth. Both halves of the shaft must use
     // the same resolution, including the final frame at the reader.
     beforePaint?.(
@@ -142,10 +172,17 @@ export function basement(
     get moving() {
       return direction < 0 ? progress > 0 : progress < 1;
     },
+    get waiting() {
+      return waiting;
+    },
+    get failed() {
+      return failed;
+    },
     get outside() {
       return direction < 0 && progress === 0;
     },
     ascend() {
+      if (direction > 0) skip = false;
       direction = -1;
       if (machine) {
         machine.cycle.playing = false;
@@ -153,9 +190,10 @@ export function basement(
       }
     },
     skip() {
-      progress = direction < 0 ? 0 : 1;
+      skip = true;
     },
     dispose() {
+      disposed = true;
       renderer.toneMapping = tone;
       renderer.toneMappingExposure = exposure;
       construction.return();

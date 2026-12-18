@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { archiveSource } from "./archive-loader";
 import { loadSheet } from "./sheet-data";
 import type { GraphData } from "@/lib/graph";
 import type { BookPort, SkyPort } from "./instrument-frame";
@@ -604,6 +605,25 @@ export default function Station({
   const unavailable = useCallback(() => {
     setFailed(true);
   }, []);
+  // Fetch the direct link's machinery in parallel with World. The normal
+  // walk starts with neither the archive code nor a hidden second scene.
+  const [direct, setDirect] = useState(() => archiveSource.current);
+  const needsArchive = view === "machine" && !failed && articles.length > 0;
+  useEffect(() => {
+    if (!needsArchive || direct) return;
+    let active = true;
+    archiveSource.load().then(
+      (kit) => {
+        if (active) setDirect(kit);
+      },
+      () => {
+        if (active) unavailable();
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [needsArchive, direct, unavailable]);
   const core =
     view === "core" || (view === "machine" && (failed || !articles.length));
   const browsing =
@@ -764,6 +784,7 @@ export default function Station({
         <World
           key={view === "machine" ? "machine" : "walk"}
           mode={view === "machine" ? "machine" : "walk"}
+          direct={needsArchive ? direct : undefined}
           pavilion={pavilion}
           present={present}
           onLabReady={onLabReady}

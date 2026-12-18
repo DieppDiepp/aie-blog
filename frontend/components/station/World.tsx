@@ -69,7 +69,7 @@ import { Cadence, RenderBudget } from "./cadence";
 import ArchiveControls, { type ArchiveDisplay } from "./ArchiveControls";
 import { foundryProbe } from "./foundry-light";
 import { archiveReading, type ArchiveSession } from "./archive-reading";
-import { archive } from "./core";
+import { archiveSource, type ArchiveKit } from "./archive-loader";
 import { basement } from "./basement";
 import "./explore.css";
 import LibraryWheel from "./LibraryWheel";
@@ -94,6 +94,7 @@ type Props = {
   cameraKey: React.RefObject<() => void>;
   cycleLight: () => void;
   mode: "walk" | "machine";
+  direct?: ArchiveKit;
   pavilion?: Pavilion;
   present: React.RefObject<OpenInstrument | null>;
   topicCount: number;
@@ -111,13 +112,23 @@ type Props = {
   vaultMenu: (active: boolean, list?: boolean) => void;
   onVisit: (room: Room | "machine") => void;
 };
-export default function World({
+export default function World(props: Props) {
+  if (props.mode === "machine" && !props.direct)
+    return (
+      <div role="status" className="st-loading">
+        Đang dựng kho…
+      </div>
+    );
+  return <MountedWorld {...props} />;
+}
+function MountedWorld({
   sound,
   period,
   tuneKey,
   cameraKey,
   cycleLight,
   mode,
+  direct,
   pavilion,
   present,
   topicCount,
@@ -205,7 +216,8 @@ export default function World({
   const sitDown = useRef<(_side: "w" | "b") => void>(() => {});
   const [near, setNear] = useState<Target | null>(null);
   const [adjust, setAdjust] = useState<AdjustSession | null>(null);
-  const [unsaved, showUnsaved] = useState(false);
+  const [noticeText, setNoticeText] = useState("");
+  const [waiting, setWaiting] = useState(false);
   const [bench, setBench] = useState<BenchSession | null>(null);
   const openBench = useRef(() => {});
   const [leaf, setLeaf] = useState<LeafSession | null>(null);
@@ -333,6 +345,9 @@ export default function World({
       camera = new T.PerspectiveCamera(walking ? 53 : 39, 1, 0.1, 200);
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const low = matchMedia("(pointer:coarse)").matches;
+    const saveData = (
+      navigator as Navigator & { connection?: { saveData?: boolean } }
+    ).connection?.saveData;
     const prefs = loadOptions();
     let limits = displayLimit(prefs.quality, low);
     let fitting: import("./model-stand").StageFrame | null = null;
@@ -516,7 +531,7 @@ export default function World({
     }
     let machine = walking
       ? null
-      : archive(
+      : direct!.archive(
           scene,
           camera,
           sound,
@@ -1168,8 +1183,15 @@ export default function World({
       }
       if (lower && !onBench) {
         dirty = false;
+        const heldForKit = lower.waiting;
         const stage = lower.render(now, elapsed, reduce, beforePaint);
+        if (heldForKit !== lower.waiting) setWaiting(lower.waiting);
+        if (lower.waiting) last = 0;
         if (lower.outside) {
+          if (lower.failed)
+            showNotice(
+              "Chưa tải được kho. Đến gần giếng và nhấn F để thử lại.",
+            );
           lower.dispose();
           lower = null;
           machine = null;
@@ -1199,7 +1221,7 @@ export default function World({
         }
         if (
           !frame &&
-          (lower.moving ||
+          ((lower.moving && !lower.waiting) ||
             machine?.moving ||
             machine?.view.lens.moving ||
             dirty)
@@ -1326,6 +1348,8 @@ export default function World({
       dirty = false;
       if (city) {
         const zone = city.render(dt, now, reduce);
+        if (!saveData && rack.current.length)
+          archiveSource.approach(city.walker.pose);
         chessboard?.nearby(camera);
         const directions = city.walker.keys.directions;
         if (directions !== held) {
@@ -1782,6 +1806,11 @@ export default function World({
       setChess({ side, controls: chessboard.controls });
       chessboard.enter(side);
     };
+    function showNotice(text: string) {
+      clearTimeout(notice);
+      setNoticeText(text);
+      if (text) notice = window.setTimeout(() => setNoticeText(""), 3600);
+    }
     shaft.current = {
       enter(list) {
         if (!city || lower || !canAct() || exhibit) return;
@@ -1789,6 +1818,7 @@ export default function World({
         input.dispose();
         city.walker.stop();
         preserve();
+        showNotice("");
         listRequested = list;
         vaultMenu(true);
         changeDepth("flight");
@@ -2294,10 +2324,11 @@ export default function World({
           apply(value ?? current);
           if (value) {
             const saved = saveOptions(value);
-            clearTimeout(notice);
-            showUnsaved(!saved);
-            if (!saved)
-              notice = window.setTimeout(() => showUnsaved(false), 3600);
+            showNotice(
+              saved
+                ? ""
+                : "Trình duyệt không cho lưu. Cài đặt chỉ dùng trong lần đi này.",
+            );
             if (!value.tap && tapRoute && city.walker.goal) stopRoute.current();
           }
           sound.play(value ? "confirm" : "retract");
@@ -2474,6 +2505,7 @@ export default function World({
     };
   }, [
     walking,
+    direct,
     vaultMenu,
     onVisit,
     onSelect,
@@ -2575,9 +2607,9 @@ export default function World({
         />
       )}
       {adjust && <WalkOptionsPanel session={adjust} />}
-      {unsaved && (
+      {(noticeText || (waiting && depth === "flight")) && (
         <div className="st-options-note" role="status">
-          Trình duyệt không cho lưu. Cài đặt chỉ dùng trong lần đi này.
+          {noticeText || "Đang tải kho tri thức…"}
         </div>
       )}
       {bench && <Cutaway session={bench} />}
