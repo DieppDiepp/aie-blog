@@ -25,7 +25,11 @@ const shell = 0xf6f7ff,
   orange = 0xff6811,
   gold = 0xe6c798;
 
-export function explorer(scene: T.Object3D, wake?: () => void) {
+export function explorer(
+  scene: T.Object3D,
+  wake?: () => void,
+  mode: "walk" | "stand" = "walk",
+) {
   const hair = 0xb0bce3,
     skin = 0xffeae6;
   const mantle = 0x202853,
@@ -92,37 +96,59 @@ export function explorer(scene: T.Object3D, wake?: () => void) {
     m.scale.set(w, h, d);
     return m;
   }
+  // Sleeves, boots and trim reuse the same few cross-sections. Compute
+  // the signed powers once per profile, then write each ring in place.
+  const profiles = new Map<string, Float64Array>();
   function cut(p: T.Group, c: number, rings: Ring[], power = 1, n = 12) {
-    const verts: number[] = [],
-      indices: number[] = [];
-    const shape = (v: number) => Math.sign(v) * Math.abs(v) ** power;
-    for (const [y, w, d, z = 0, slope = 0, dip = 0] of rings) {
-      const start = verts.length / 3;
+    const key = n + "/" + power;
+    let section = profiles.get(key);
+    if (!section) {
+      section = new Float64Array(n * 2);
+      const shape = (v: number) => Math.sign(v) * Math.abs(v) ** power;
       for (let i = 0; i < n; i++) {
         const a = (2 * Math.PI * i) / n;
-        const x = shape(Math.cos(a));
-        verts.push(
-          w * x,
-          y + slope * x - dip * (1 - x * x),
-          z + d * shape(Math.sin(a)),
-        );
-        const j = start + i,
-          k = start + ((i + 1) % n);
-        if (start) indices.push(j - n, j, k, j - n, k, k - n);
+        section[2 * i] = shape(Math.cos(a));
+        section[2 * i + 1] = shape(Math.sin(a));
       }
+      profiles.set(key, section);
     }
-    const end = verts.length / 3 - n;
-    for (let i = 1; i < n - 1; i++)
-      indices.push(0, i, i + 1, end, end + i + 1, end + i);
+    const count = rings.length * n;
+    const verts = new Float32Array(count * 3);
+    // Two triangles per span and two fans of n - 2 triangles at the ends.
+    const indices = new Uint16Array(6 * (count - 2));
+    let cursor = 0,
+      start = 0;
+    for (const [y, w, d, z = 0, slope = 0, dip = 0] of rings) {
+      for (let i = 0; i < n; i++) {
+        const x = section[2 * i],
+          j = start + i;
+        verts[3 * j] = w * x;
+        verts[3 * j + 1] = y + slope * x - dip * (1 - x * x);
+        verts[3 * j + 2] = z + d * section[2 * i + 1];
+        if (!start) continue;
+        const k = start + ((i + 1) % n);
+        indices[cursor++] = j - n;
+        indices[cursor++] = j;
+        indices[cursor++] = k;
+        indices[cursor++] = j - n;
+        indices[cursor++] = k;
+        indices[cursor++] = k - n;
+      }
+      start += n;
+    }
+    const end = count - n;
+    for (let i = 1; i < n - 1; i++) {
+      indices[cursor++] = 0;
+      indices[cursor++] = i;
+      indices[cursor++] = i + 1;
+      indices[cursor++] = end;
+      indices[cursor++] = end + i + 1;
+      indices[cursor++] = end + i;
+    }
     const geo = new T.BufferGeometry();
-    geo.setAttribute("position", new T.Float32BufferAttribute(verts, 3));
-    geo.setIndex(indices);
+    geo.setAttribute("position", new T.BufferAttribute(verts, 3));
+    geo.setIndex(new T.BufferAttribute(indices, 1));
     geo.computeVertexNormals();
-    // Match the stock geometries for batching.
-    geo.setAttribute(
-      "uv",
-      new T.BufferAttribute(new Float32Array((verts.length / 3) * 2), 2),
-    );
     const mesh = tint(p, geo, c);
     const paint = geo.attributes.color;
     for (const [i, ring] of rings.entries()) {
@@ -677,59 +703,66 @@ export function explorer(scene: T.Object3D, wake?: () => void) {
     return { s, thigh, calf, boot, arm, forearm };
   });
 
+  // The fitting room only displays the dancer. Retain the empty joint
+  // for the shared pose solver, without building a hidden companion.
   const bot = group(scene);
-  oval(bot, shell, 0, 0, 0, 0.188, 0.18, 0.198);
-  function bezel(c: number, r: number, z: number, d: number) {
-    return (tint(
-      bot,
-      new T.CylinderGeometry(r, r, d, 20),
-      c,
-      0,
-      0,
-      z,
-    ).rotation.x = Math.PI / 2);
-  }
-  bezel(lining, 0.15, 0.13, 0.059);
-  bezel(orange, 0.141, 0.16, 0.026);
-  bezel(ink, 0.123, 0.181, 0.044);
-  oval(bot, 0x144052, 0, 0, 0.202, 0.102, 0.102, 0.04);
-  for (const s of [-1, 1]) {
-    oval(bot, ink, s * 0.173, 0, 0, 0.025, 0.074, 0.071);
-    oval(bot, orange, s * 0.19, 0, 0, 0.02, 0.041, 0.042);
-  }
-  const fin = group(bot, 0, 0.165, 0);
-  fin.rotation.z = 0.56;
-  panel(fin, orange, 0, 0.061, 0, 0.145, 0.132, 0.03);
-  for (let i = -1; i <= 1; i++)
-    panel(fin, shell, i * 0.033, 0.065, 0.016, 0.014, 0.08, 0.006);
-  cut(bot, ink, [
-    [-0.201, 0.077, 0.077],
-    [-0.146, 0.116, 0.116],
-  ]);
-  cut(bot, gold, [
-    [-0.21, 0.068, 0.068],
-    [-0.196, 0.08, 0.08],
-  ]);
-  bake(bot, "painted");
-  const lens = lit(0x86faff);
-  const lights = [-1, 1].map((s) =>
+  bot.visible = mode === "walk";
+  const lights = bot.visible ? buildGuide() : [];
+  function buildGuide() {
+    oval(bot, shell, 0, 0, 0, 0.188, 0.18, 0.198);
+    function bezel(c: number, r: number, z: number, d: number) {
+      return (tint(
+        bot,
+        new T.CylinderGeometry(r, r, d, 20),
+        c,
+        0,
+        0,
+        z,
+      ).rotation.x = Math.PI / 2);
+    }
+    bezel(lining, 0.15, 0.13, 0.059);
+    bezel(orange, 0.141, 0.16, 0.026);
+    bezel(ink, 0.123, 0.181, 0.044);
+    oval(bot, 0x144052, 0, 0, 0.202, 0.102, 0.102, 0.04);
+    for (const s of [-1, 1]) {
+      oval(bot, ink, s * 0.173, 0, 0, 0.025, 0.074, 0.071);
+      oval(bot, orange, s * 0.19, 0, 0, 0.02, 0.041, 0.042);
+    }
+    const fin = group(bot, 0, 0.165, 0);
+    fin.rotation.z = 0.56;
+    panel(fin, orange, 0, 0.061, 0, 0.145, 0.132, 0.03);
+    for (let i = -1; i <= 1; i++)
+      panel(fin, shell, i * 0.033, 0.065, 0.016, 0.014, 0.08, 0.006);
+    cut(bot, ink, [
+      [-0.201, 0.077, 0.077],
+      [-0.146, 0.116, 0.116],
+    ]);
+    cut(bot, gold, [
+      [-0.21, 0.068, 0.068],
+      [-0.196, 0.08, 0.08],
+    ]);
+    bake(bot, "painted");
+    const lens = lit(0x86faff);
+    const lights = [-1, 1].map((s) =>
+      part(
+        bot,
+        new T.CapsuleGeometry(0.013, 0.037, 3, 6),
+        lens,
+        s * 0.038,
+        0.004,
+        0.239,
+      ),
+    );
     part(
       bot,
-      new T.CapsuleGeometry(0.013, 0.037, 3, 6),
-      lens,
-      s * 0.038,
-      0.004,
-      0.239,
-    ),
-  );
-  part(
-    bot,
-    new T.ConeGeometry(0.048, 0.086, 12),
-    lit(0xffdd95),
-    0,
-    -0.237,
-    0,
-  ).rotation.x = Math.PI;
+      new T.ConeGeometry(0.048, 0.086, 12),
+      lit(0xffdd95),
+      0,
+      -0.237,
+      0,
+    ).rotation.x = Math.PI;
+    return lights;
+  }
   return {
     body,
     blade: sword(body),

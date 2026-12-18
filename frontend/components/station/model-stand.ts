@@ -2,6 +2,7 @@ import * as T from "three";
 import { Walker } from "./movement";
 import { explorer } from "./visitorModel";
 import { animateVisitor } from "./visitor";
+import { batchOutfit } from "./outfit";
 import { disposeScene } from "./parts";
 import type { Expression } from "./portrait-face";
 
@@ -44,7 +45,10 @@ export class ModelStand {
     this.mode = mode;
     this.root.add(this.strip);
     this.strip.add(this.actor);
-    this.rig = explorer(this.actor, wake);
+    this.rig = explorer(this.actor, wake, "stand");
+    // Use the walking shader here too. The camera can orbit the whole
+    // platform, so bind the current joint matrices at render time.
+    batchOutfit(this.actor, this.rig.body, this.rig.fabric, "stand");
     this.pose = animateVisitor(this.rig);
     this.restart();
   }
@@ -69,7 +73,6 @@ export class ModelStand {
     }));
     const { action, expression, paused } = this.mode;
     this.root.rotation.y = this.angle;
-    this.rig.bot.visible = false;
     this.rig.express(expression);
     this.step(0);
     if (action === "run") w.stick.z = -1;

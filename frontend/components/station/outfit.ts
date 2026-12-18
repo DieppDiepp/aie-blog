@@ -63,6 +63,35 @@ function tailoredGeometry(pieces: T.Mesh[]) {
   return g;
 }
 
+// In the fitting room a tight portrait can leave the boots, legs and
+// sleeves entirely outside the lens. Trim only a contiguous run of rigid
+// joints from the end, never the wind-deformed cloth or hair. Keep bounds
+// alone after baking, and allow for rounding to normalized shorts.
+function previewRange(pieces: T.Mesh[]) {
+  const tail: { i: number; bounds: T.Box3; count: number }[] = [];
+  for (let i = pieces.length - 1; i >= 0; i--) {
+    const g = pieces[i].geometry;
+    if (g.attributes.tailoring) break;
+    const bounds = new T.Box3().setFromBufferAttribute(
+      g.attributes.position as T.BufferAttribute,
+    );
+    bounds.expandByScalar(1 / 32767);
+    tail.push({ i, bounds, count: g.index!.count });
+  }
+  const lens = new T.Frustum(),
+    box = new T.Box3();
+  return (camera: T.Camera, views: T.Matrix4[], geometry: T.BufferGeometry) => {
+    lens.setFromProjectionMatrix(camera.projectionMatrix);
+    let count = geometry.index!.count;
+    for (const part of tail) {
+      box.copy(part.bounds).applyMatrix4(views[part.i]);
+      if (lens.intersectsBox(box)) break;
+      count -= part.count;
+    }
+    geometry.setDrawRange(0, count);
+  };
+}
+
 // The traveller's pieces are rigid between pivots. Keep their authored local
 // coordinates (the hem, braid and embroidery use them) and gather only the
 // matrices at draw time. The face, sword, eyes and trail are independent.
@@ -70,6 +99,7 @@ export function batchOutfit(
   root: T.Object3D,
   body: T.Group,
   fabric: T.ShaderMaterial,
+  mode: "walk" | "stand" = "walk",
 ) {
   const pieces: T.Mesh[] = [];
   root.traverse((o) => {
@@ -80,6 +110,7 @@ export function batchOutfit(
   if (pieces.length < 2 || pieces.length > 28) return;
   const geometry = tailoredGeometry(pieces);
   if (!geometry) return;
+  const crop = mode === "stand" ? previewRange(pieces) : undefined;
   const pivots = pieces.map((o) => o.parent!);
   // Each source is the identity mesh produced by bake() at its joint.
   const views = pivots.map(() => new T.Matrix4());
@@ -106,6 +137,7 @@ export function batchOutfit(
         else views[i].makeTranslation(0, 0, 10);
         normals[i].getNormalMatrix(views[i]);
       }
+      crop?.(camera, views, target.geometry);
     };
   }
   bind(mesh, pivots);

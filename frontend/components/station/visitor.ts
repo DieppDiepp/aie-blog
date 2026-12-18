@@ -285,6 +285,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       0.04 * swing - 0.25 * drape.twist,
       -0.052 * swing,
     );
+    if (!bot.visible) return;
     const hover = reduce ? 0 : Math.sin(now * 0.003);
     const side = 0.756 + 0.064 * hover;
     const trail = run * 0.229 + dash * 0.404;

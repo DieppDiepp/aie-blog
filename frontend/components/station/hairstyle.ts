@@ -99,7 +99,13 @@ export function hairstyle(tail = false) {
         ? j / 8
         : T.MathUtils.lerp(stops[left], stops[right], j - left);
       curve.getPoint(t, p);
-      curve.getTangent(t, tan);
+      // Match Three's centred tangent sample without two fresh vectors
+      // per row. v is free until the section is swept below.
+      curve.getPoint(Math.max(0, t - 0.0001), v);
+      curve
+        .getPoint(Math.min(1, t + 0.0001), tan)
+        .sub(v)
+        .normalize();
       lateral.crossVectors(tan, front).normalize();
       normal.crossVectors(lateral, tan);
       const width =
@@ -487,10 +493,6 @@ export function hairstyle(tail = false) {
   const geo = new T.BufferGeometry();
   geo.setAttribute("tailoring", new T.Int8BufferAttribute(strands, 4));
   geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
-  geo.setAttribute(
-    "uv",
-    new T.BufferAttribute(new Float32Array((pos.length / 3) * 2), 2),
-  );
   geo.setAttribute(
     "color",
     new T.BufferAttribute(new Uint16Array(colors), 3, true),

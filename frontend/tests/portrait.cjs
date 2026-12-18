@@ -478,6 +478,8 @@ test("live close-ups fit the jaw, lifted curl and both sidelocks in the stand at
   const point = new T.Vector3(),
     camera = new T.PerspectiveCamera(25, 1, 0.05, 30);
   const surface = stand.rig.face;
+  const batch = stand.rig.body.getObjectByName("Traveller tailoring");
+  const headView = new T.Matrix4();
   const { plazaSun } = require("./.compiled/sun-pass.js");
   const floor = new T.MeshBasicMaterial();
   const pass = plazaSun(
@@ -513,17 +515,32 @@ test("live close-ups fit the jaw, lifted curl and both sidelocks in the stand at
         stand.turn(Math.PI / 9);
         assert.equal(stand.place(camera, area, width, height, 1 / 24), true);
         stand.root.updateMatrixWorld(true);
-        for (const mesh of [surface, stand.rig.head.children[0]]) {
-          const pos = mesh.geometry.attributes.position;
+        batch.onBeforeRender(null, stand.root, camera);
+        headView.multiplyMatrices(
+          camera.matrixWorldInverse,
+          stand.rig.head.matrixWorld,
+        );
+        const joint = stand.rig.fabric.uniforms.outfitView.value.findIndex(
+          (m) => m.equals(headView),
+        );
+        assert.ok(joint >= 0);
+        for (const mesh of [surface, batch]) {
+          const { position: pos, stitch } = mesh.geometry.attributes;
+          let tested = 0;
           for (let j = 0; j < pos.count; j++) {
-            point
-              .fromBufferAttribute(pos, j)
-              .applyMatrix4(mesh.matrixWorld)
-              .project(camera);
+            if (stitch && stitch.getX(j) !== joint) continue;
+            tested++;
+            point.fromBufferAttribute(pos, j);
+            if (stitch)
+              point
+                .applyMatrix4(headView)
+                .applyMatrix4(camera.projectionMatrix);
+            else point.applyMatrix4(mesh.matrixWorld).project(camera);
             const x = ((point.x + 1) * width) / 2 - area.x,
               y = ((1 - point.y) * height) / 2 - area.y;
             assert.ok(x > 0 && x < area.width && y > 0 && y < area.height);
           }
+          assert.ok(tested > 0);
         }
       }
     }

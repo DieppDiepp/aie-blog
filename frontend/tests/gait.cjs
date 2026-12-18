@@ -386,12 +386,18 @@ test("paused motion studies frame the actual rig at phone, landscape and desktop
           bottom = 0;
         stand.root.traverseVisible((node) => {
           if (!node.isMesh) return;
-          const pos = node.geometry.attributes.position;
+          const { position: pos, stitch } = node.geometry.attributes;
+          // The batch stores joint-local coordinates. Replay its shader's
+          // view transform before projecting each vertex.
+          if (stitch) node.onBeforeRender(null, stand.root, camera);
+          const views = node.material.uniforms?.outfitView?.value;
           for (let j = 0; j < pos.count; j++) {
-            point
-              .fromBufferAttribute(pos, j)
-              .applyMatrix4(node.matrixWorld)
-              .project(camera);
+            point.fromBufferAttribute(pos, j);
+            if (stitch)
+              point
+                .applyMatrix4(views[stitch.getX(j)])
+                .applyMatrix4(camera.projectionMatrix);
+            else point.applyMatrix4(node.matrixWorld).project(camera);
             const x = ((point.x + 1) * width) / 2,
               y = ((1 - point.y) * height) / 2;
             left = Math.min(left, x);
@@ -409,6 +415,85 @@ test("paused motion studies frame the actual rig at phone, landscape and desktop
   }
   stand.dispose();
 });
+test("fitting mode keeps the full outfit in one draw and omits the hidden guide", () => {
+  const { ModelStand } = require("./.compiled/model-stand.js");
+  const stand = new ModelStand({
+    action: "dance",
+    paused: false,
+    near: false,
+    expression: "calm",
+  });
+  const { body, bot, fabric } = stand.rig;
+  assert.equal(bot.visible, false);
+  assert.equal(bot.children.length, 0);
+  const mesh = body.getObjectByName("Traveller tailoring");
+  assert.ok(mesh && mesh.material === fabric);
+  let draws = 0,
+    triangles = 0,
+    bytes = 0;
+  stand.root.traverseVisible((node) => {
+    if (!node.isMesh) return;
+    draws++;
+    const g = node.geometry;
+    triangles += (g.index ?? g.attributes.position).count / 3;
+    for (const a of [g.index, ...Object.values(g.attributes)])
+      if (a) bytes += a.array.byteLength;
+  });
+  assert.equal(draws, 4);
+  assert.ok(triangles >= 18748);
+  assert.ok(bytes < 390000);
+  assert.equal(fabric.uniforms.outfitView.value.length, 16);
+  stand.dispose();
+});
+
+test("zoom trims only offscreen rigid joints and restores the entire dance on zoom out", () => {
+  const { ModelStand } = require("./.compiled/model-stand");
+  const mode = {
+    action: "dance",
+    paused: false,
+    near: false,
+    expression: "calm",
+  };
+  const stand = new ModelStand(mode),
+    camera = new T.PerspectiveCamera();
+  const mesh = stand.rig.body.getObjectByName("Traveller tailoring");
+  const { index, attributes, drawRange } = mesh.geometry;
+  const { position, stitch, tailoring } = attributes;
+  const views = mesh.material.uniforms.outfitView.value;
+  const point = new T.Vector3();
+  for (const [width, height] of [
+    [1360, 820],
+    [390, 844],
+    [568, 320],
+  ]) {
+    let cropped = 0;
+    for (let frame = 0; frame < 84; frame++) {
+      const zoom = frame % 7 === 6 ? 1 : 2 + (frame % 4);
+      stand.apply({ ...mode, near: zoom > 1, zoom });
+      stand.turn(0.43);
+      stand.place(camera, { x: 0, y: 0, width, height }, width, height, 0.05);
+      stand.root.updateMatrixWorld(true);
+      mesh.onBeforeRender(null, stand.root, camera);
+      if (zoom === 1) assert.equal(drawRange.count, index.count);
+      if (drawRange.count === index.count) continue;
+      cropped++;
+      for (let i = drawRange.count; i < index.count; i++) {
+        const k = index.getX(i);
+        assert.equal(tailoring.getZ(k), 0);
+        point
+          .fromBufferAttribute(position, k)
+          .applyMatrix4(views[stitch.getX(k)])
+          .applyMatrix4(camera.projectionMatrix);
+        assert.ok(
+          Math.max(Math.abs(point.x), Math.abs(point.y), Math.abs(point.z)) > 1,
+        );
+      }
+    }
+    assert.ok(cropped > 0);
+  }
+  stand.dispose();
+});
+
 test("changing motion reuses the rig, pausing freezes it and closing releases all meshes", () => {
   const { ModelStand } = require("./.compiled/model-stand.js");
   const camera = new T.PerspectiveCamera();
