@@ -46,10 +46,10 @@ function concertRig() {
     actor,
     walker,
     reaction: animate.reaction,
-    render(dt, time, reduced, perform, steps) {
+    render(dt, time, reduced, staging) {
       walker.step(dt);
-      animate(walker, time, dt, reduced, undefined, steps);
-      perform();
+      animate(walker, time, dt, reduced, undefined, staging?.steps);
+      staging?.pose();
     },
   };
   const session = lib("concert").concert(

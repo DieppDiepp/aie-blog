@@ -273,6 +273,78 @@ test("the four silhouette buffers stay light and returning reproduces every flow
   assert.equal(total, 28572 * 3);
 });
 
+test("turns trim the landmark draw without dropping any packed triangle in the view", () => {
+  const camera = new T.PerspectiveCamera(53, 1, 0.04, 300),
+    frustum = new T.Frustum(),
+    projection = new T.Matrix4();
+  const point = new T.Vector3(),
+    bounds = new T.Box3();
+  for (const { bridge } of woods) {
+    const story = lib("island-stories").islandStory(bridge),
+      { mesh } = story;
+    lib("plaza-batches").packPosition(mesh);
+    mesh.updateMatrixWorld();
+    const g = mesh.geometry,
+      index = g.index.array,
+      pos = g.attributes.position;
+    const vertices = Array.from({ length: pos.count }, (_, i) =>
+      new T.Vector3()
+        .fromBufferAttribute(pos, i)
+        .applyMatrix4(mesh.matrixWorld),
+    );
+    let hidden = 0,
+      trimmed = 0,
+      shown = 0;
+    for (const aspect of [16 / 9, 390 / 844])
+      for (const radius of [19, 60]) {
+        camera.aspect = aspect;
+        camera.updateProjectionMatrix();
+        for (let i = 0; i < 18; i++) {
+          const a = (Math.PI * i) / 9;
+          camera.position.set(
+            bridge.site.x + radius * Math.sin(a),
+            3,
+            bridge.site.z + radius * Math.cos(a),
+          );
+          camera.lookAt(point.set(bridge.site.x, 5, bridge.site.z));
+          if (i % 4 === 1) camera.rotateY(1.28);
+          camera.updateMatrixWorld();
+          frustum.setFromProjectionMatrix(
+            projection.multiplyMatrices(
+              camera.projectionMatrix,
+              camera.matrixWorldInverse,
+            ),
+          );
+          story.clip(camera.position, frustum);
+          const { start, count } = g.drawRange,
+            end = start + count;
+          assert.equal(story.near, radius === 19);
+          assert.equal(mesh.visible, count > 0);
+          const max = story.near ? index.length : g.userData.farCount;
+          assert.ok(
+            start >= 0 && end <= max && start % 3 === 0 && end % 3 === 0,
+          );
+          if (!mesh.visible) hidden++;
+          else if (count < max) trimmed++;
+          else shown++;
+          for (let j = 0; j < max; j += 3) {
+            if (j >= start && j < end) continue;
+            bounds.makeEmpty();
+            for (let k = 0; k < 3; k++)
+              bounds.expandByPoint(vertices[index[j + k]]);
+            assert.ok(
+              !frustum.intersectsBox(bounds),
+              bridge.site.id + " lost triangle " + j / 3,
+            );
+          }
+        }
+      }
+    assert.ok(hidden && trimmed && shown, bridge.site.id);
+    assert.equal(g.index.version, 0);
+    disposeScene(mesh);
+  }
+});
+
 test("only one hillside meadow is built in idle slices, clipped, reused and retired safely", () => {
   const idle = slots(),
     land = new T.Group();
@@ -309,24 +381,21 @@ test("only one hillside meadow is built in idle slices, clipped, reused and reti
   const aim = (y) => {
     camera.lookAt(site.x, y, site.z + 0.02);
     camera.updateMatrixWorld();
-    stream.view(
-      new T.Frustum().setFromProjectionMatrix(
-        new T.Matrix4().multiplyMatrices(
-          camera.projectionMatrix,
-          camera.matrixWorldInverse,
-        ),
+    const f = new T.Frustum().setFromProjectionMatrix(
+      new T.Matrix4().multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
       ),
     );
+    stories[1].clip(camera.position, f);
+    stream.view(f);
     return mesh.geometry.groups.reduce((n, p) => n + p.count, 0);
   };
   assert.equal(aim(0), mesh.geometry.index.count);
-  stories[1].mesh.geometry.setDrawRange(
-    0,
-    stories[1].mesh.geometry.userData.farCount,
-  );
+  camera.position.x = site.x + 60;
   aim(0);
   assert.equal(mesh.visible, false);
-  stories[1].mesh.geometry.setDrawRange(0, Infinity);
+  camera.position.x = site.x;
   assert.equal(aim(90), 0);
   assert.equal(mesh.visible, true);
   assert.equal(aim(0), mesh.geometry.index.count);

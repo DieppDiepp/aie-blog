@@ -51,8 +51,7 @@ export function meadowStream(
       if (!grass) return;
       // Keep the buffer warm across the bridge, but submit it only at
       // the same camera threshold as the landmark's close details.
-      grass.visible =
-        stories[current].mesh.geometry.drawRange.count === Infinity;
+      grass.visible = stories[current].near;
       if (grass.visible) clip?.(frustum);
     },
     dispose: release,

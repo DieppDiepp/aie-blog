@@ -314,26 +314,13 @@ export function plaza(
   // A static index prefix keeps distant landmarks legible. Warm the
   // meadow before the lens reaches shore and retain it on U-turns.
   const stories = bridges.map((bridge) => {
-    const { mesh, meadow } = islandStory(bridge);
+    const story = islandStory(bridge);
+    const { mesh } = story;
     const sight = gardenSight(mesh.material);
     packPosition(mesh);
     mesh.renderOrder = 10;
     land.add(mesh);
-    let near = false;
-    return {
-      mesh,
-      meadow,
-      view(view: T.Camera, at: T.Vector3) {
-        sight(view, at);
-        const x = view.position.x - bridge.site.x,
-          z = view.position.z - bridge.site.z;
-        near = x * x + z * z < (bridge.radius + (near ? 16 : 10)) ** 2;
-        mesh.geometry.setDrawRange(
-          0,
-          near ? Infinity : mesh.geometry.userData.farCount,
-        );
-      },
-    };
+    return Object.assign(story, { sight });
   });
   const meadows = meadowStream(land, stories, wake);
   // The station's origin stays fixed. Rebuilding its matrix would force
@@ -343,8 +330,12 @@ export function plaza(
   const lamp = pavilionLight();
   scene.onBeforeRender = (_renderer, _scene, view) => {
     gardenView(view, target);
-    for (const story of stories) story.view(view, target);
-    meadows.view(woodland.view(view, target));
+    const frustum = woodland.view(view, target);
+    for (const story of stories) {
+      story.sight(view, target);
+      story.clip(view.position, frustum);
+    }
+    meadows.view(frustum);
     cull(view);
     lamp.view(view);
   };
@@ -632,8 +623,7 @@ export function plaza(
     dt: number,
     now: number,
     reduce: boolean,
-    perform?: () => void,
-    steps?: Footwork,
+    staging?: { pose: () => void; steps: Footwork; view: T.Camera },
   ) {
     if (approachVista) {
       const distance = Math.hypot(
@@ -702,7 +692,7 @@ export function plaza(
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
-    update(walker, now, dt, reduce, perform, steps);
+    update(walker, now, dt, reduce, staging?.pose, staging?.steps);
     marker.visible = !!walker.goal;
     if (endpoint)
       marker.position.set(
@@ -735,8 +725,14 @@ export function plaza(
     if (limit - distance < 0.0001) distance = limit;
     frameBoom(camera, target, ux, uz, distance, reach, pitch);
     camera.updateMatrixWorld();
-    people.advance(walker.pose, dt, reduce);
-    people.show(camera, undefined, false, update.body.position);
+    if (staging) target.copy(update.body.position).y += 1.28;
+    people.advance(staging?.steps.pose ?? walker.pose, dt, reduce);
+    people.show(
+      staging?.view ?? camera,
+      undefined,
+      false,
+      update.body.position,
+    );
     motor(dt, reduce, walker.active === "core");
     return walker.active;
   }

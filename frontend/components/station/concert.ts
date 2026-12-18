@@ -173,7 +173,10 @@ export function concert(
       const seated = smooth(elapsed, travel, travel + 0.52);
       player?.step(nowKeys, dt, reduced, seated, music?.lead);
     }
+    frame();
   }
+  // Resolve the camera after the pose and before the plaza culls the crowd.
+  const staging = { pose, steps: walk, view };
   function render(delta: number, now: number, reduce: boolean) {
     dt = Math.min(0.1, delta);
     reduced = reduce;
@@ -197,21 +200,25 @@ export function concert(
     grand.play(nowKeys, dt, reduced);
     if (elapsed < travel) player?.leave();
     walk.step(elapsed, dt, closing, reduced);
-    city.render(dt, now, reduced, pose, walk);
     if (closing && elapsed === 0) {
+      city.render(dt, now, reduced);
       leave();
       return camera;
     }
-    blend = smooth(elapsed / duration, 0, 1);
+    city.render(dt, now, reduced, staging);
+    return view;
+  }
+  function frame() {
+    blend = smooth(elapsed / (travel + 0.52), 0, 1);
     const targetAngle = angles[angle];
     // Ease the camera into each shot instead of spending most of the
     // turn on the first couple of frames. A second click continues here.
     turnTime += dt;
     const span = 0.5 + 0.29 * Math.abs(targetAngle - fromAngle);
-    turn = reduce
+    turn = reduced
       ? targetAngle
       : lerp(fromAngle, targetAngle, smooth(turnTime, 0, span));
-    idleTime += reduce ? 0 : dt;
+    idleTime += reduced ? 0 : dt;
     const portrait = Math.max(0, turn);
     const keys = Math.max(0, -turn);
     const a = bearing(turn) + 0.024 * Math.sin(idleTime * 0.25);
@@ -273,7 +280,6 @@ export function concert(
       1000,
     );
     view.updateMatrixWorld();
-    return view;
   }
   return {
     controls,

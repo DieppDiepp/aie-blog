@@ -21,7 +21,7 @@ type Bridge = (typeof bridges)[number];
 // Record the random stream after the permanent landmarks. A revisit
 // reproduces every tuft exactly without rebuilding the towers or trees.
 export function islandStory(bridge: Bridge) {
-  const { geometry, seed } = assembly(storyGeometry(bridge)).finish();
+  const { geometry, seed, hills } = assembly(storyGeometry(bridge)).finish();
   const material = new T.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.75,
@@ -30,7 +30,38 @@ export function islandStory(bridge: Bridge) {
   });
   const mesh = new T.Mesh(geometry, material);
   mesh.name = "Island story " + bridge.site.id;
-  return { mesh, meadow: () => storyGeometry(bridge, seed) };
+  let near = false;
+  const prefix = geometry.userData.farCount as number;
+  // Keep a single submission. The three landmarks are tens of metres
+  // apart, so the island's shared sphere often surrounds an empty shot.
+  function clip(eye: T.Vector3, frustum: T.Frustum) {
+    const x = eye.x - bridge.site.x,
+      z = eye.z - bridge.site.z;
+    near = x * x + z * z < (bridge.radius + (near ? 16 : 10)) ** 2;
+    let start = prefix,
+      end = 0;
+    for (const hill of hills) {
+      if (!frustum.intersectsBox(hill.bounds)) continue;
+      start = Math.min(start, hill.first);
+      end = Math.max(
+        end,
+        near && hill.detail ? prefix + hill.detail : hill.last,
+      );
+    }
+    mesh.visible = end > start;
+    geometry.setDrawRange(
+      mesh.visible ? start : 0,
+      mesh.visible ? end - start : 0,
+    );
+  }
+  return {
+    mesh,
+    meadow: () => storyGeometry(bridge, seed),
+    clip,
+    get near() {
+      return near;
+    },
+  };
 }
 
 function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
@@ -40,6 +71,12 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
     colors: number[] = [],
     far: number[] = [],
     near: number[] = [];
+  const hills: {
+    bounds: T.Box3;
+    first: number;
+    last: number;
+    detail: number;
+  }[] = [];
   const palette = new Map<number, T.Color>();
   let indices = far;
   let ox = 0,
@@ -823,6 +860,9 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
   }[id];
   if (!followSlope)
     anchors.forEach(({ x, z, radius }, i) => {
+      const vertexStart = positions.length,
+        first = far.length,
+        detailStart = near.length;
       base(x, z);
       // Face the bridge, angled out so the story also reads from the pavilion.
       const a =
@@ -887,6 +927,18 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
         tome([0.28, 4, 1.02], 0.79, -0.37);
         pine([0.14, 0.14, -1.25], i === 1 ? 4.18 : 7.18, jade, 0xaec847);
       }
+      // Capture world bounds before position packing, allowing for its
+      // quantization error. Both index lists are built in hill order.
+      const bounds = new T.Box3(),
+        point = new T.Vector3();
+      for (let j = vertexStart; j < positions.length; j += 3)
+        bounds.expandByPoint(point.fromArray(positions, j));
+      hills.push({
+        bounds: bounds.expandByScalar(0.004),
+        first,
+        last: far.length,
+        detail: near.length > detailStart ? near.length : 0,
+      });
     });
   // Wind-combed ground cover. Plant every tuft against the same triangle
   // used by the walker. The centre promenade and door apron stay clear.
@@ -951,5 +1003,5 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
   for (let i = 0; i < normals.count; i++)
     packed.setXYZ(i, normals.getX(i), normals.getY(i), normals.getZ(i));
   geometry.setAttribute("normal", packed);
-  return { geometry, seed: rand.snapshot() };
+  return { geometry, seed: rand.snapshot(), hills };
 }

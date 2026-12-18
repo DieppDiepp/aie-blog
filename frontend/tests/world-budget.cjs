@@ -256,7 +256,11 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
           const p = point.vista.anchor;
           const mesh = scene.getObjectByName("Island story " + p.site);
           const g = mesh.geometry;
-          assert.equal(g.drawRange.count, Infinity);
+          assert.ok(mesh.visible && g.drawRange.start === 0);
+          assert.ok(
+            g.drawRange.count > g.userData.farCount &&
+              g.drawRange.count <= g.index.count,
+          );
           // The full scene ratio, including the separately loaded
           // ground cover, is checked in woodland.cjs.
           assert.ok(
@@ -277,7 +281,10 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
             const far = scene.getObjectByName(
               "Island story " + other.vista.anchor.site,
             ).geometry;
-            assert.equal(far.drawRange.count, far.userData.farCount);
+            assert.ok(
+              far.drawRange.start + far.drawRange.count <=
+                far.userData.farCount,
+            );
           }
         }
       }
@@ -1236,6 +1243,44 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       assert.ok(project.mock.callCount() > 0);
       assert.ok(writes() > initial);
       assert.equal(radar.style.writes, 2);
+    },
+  );
+  await t.test(
+    "the overhead piano camera culls the crowd independently and returns to the live walking lens",
+    () => {
+      const { pianoSeat } = lib("piano-place");
+      const heads = scene.children.find(
+        (o) => o.isMesh && o.geometry.attributes.haircut,
+      );
+      const stage = lib("concert").concert(
+        scene,
+        city,
+        cam,
+        { hush: noop, leaveConcert: noop, muted: true },
+        noop,
+      );
+      for (const aspect of [16 / 9, 390 / 844]) {
+        cam.aspect = aspect;
+        cam.clearViewOffset();
+        cam.updateProjectionMatrix();
+        city.arrive({ ...lib("atlas").landing(pianoSeat), yaw: 0.58 });
+        city.render(0, 0, true);
+        const original = heads.count;
+        assert.ok(original > 0);
+        stage.enter();
+        stage.controls.angle();
+        stage.controls.angle();
+        const overhead = stage.render(0.016, 10, true);
+        assert.notEqual(overhead, cam);
+        assert.equal(heads.count, 0);
+        const version = heads.instanceMatrix.version;
+        for (let i = 1; i <= 12; i++)
+          stage.render(1 / 60, 10 + (1000 * i) / 60, false);
+        assert.equal(heads.instanceMatrix.version, version);
+        stage.controls.close();
+        assert.equal(stage.render(0.016, 250, true), cam);
+        assert.equal(heads.count, original);
+      }
     },
   );
 });

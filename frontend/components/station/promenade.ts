@@ -97,16 +97,19 @@ export function promenade(
     for (let i = 0; i < count; i++) {
       const actor = actors[i],
         host = hosts[i];
-      const coverage = speaker
-        ? 1
-        : crewVisibility(camera.position, actor, player);
       body.center.set(actor.x, 0.9, actor.z);
       if (
         hideCrowd ||
         (speaker && speaker !== host) ||
-        !frustum.intersectsSphere(body) ||
-        coverage < 0.005
+        !frustum.intersectsSphere(body)
       ) {
+        model.hide(i);
+        continue;
+      }
+      const coverage = speaker
+        ? 1
+        : crewVisibility(camera.position, actor, player);
+      if (coverage < 0.005) {
         model.hide(i);
         continue;
       }
