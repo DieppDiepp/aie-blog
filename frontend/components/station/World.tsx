@@ -65,6 +65,7 @@ import type { Leaf } from "./journal";
 import { passage, contentShot, type OpenInstrument } from "./passage";
 import { bindInput } from "./input";
 import { radarTrail, routeBearing } from "./wayfinding";
+import { projectedLabels } from "./projected-labels";
 import { onLand } from "./archipelago";
 import {
   Cadence,
@@ -396,7 +397,7 @@ function MountedWorld({
     const speech = Array.from(
       el.parentElement!.querySelectorAll<HTMLButtonElement>(".st-speech"),
     );
-    const projector = new T.Vector3();
+    const markers = projectedLabels(camera, labels, speech, marker.current);
     const previousView = new T.Matrix4();
     let labelsDirty = true,
       lastLift = 0,
@@ -514,15 +515,12 @@ function MountedWorld({
         setDestination(null);
       }
     };
-    const radar = marker.current;
     const drawTrail = radarTrail();
-    const radarPanel = radar?.closest<HTMLElement>(".st-radar");
-    let radarLeft = Infinity,
-      radarBottom = 0;
+    const radarPanel = marker.current?.closest<HTMLElement>(".st-radar");
     function measureRadar() {
       if (!radarPanel) return;
-      radarLeft = radarPanel.offsetLeft;
-      radarBottom = radarPanel.offsetTop + radarPanel.offsetHeight;
+      markers.radarLeft = radarPanel.offsetLeft;
+      markers.radarBottom = radarPanel.offsetTop + radarPanel.offsetHeight;
       labelsDirty = true;
       wake();
     }
@@ -608,6 +606,8 @@ function MountedWorld({
       measureRadar();
       const w = (width = Math.max(1, el.clientWidth));
       const h = (height = Math.max(1, el.clientHeight));
+      markers.width = w;
+      markers.height = h;
       resizeBuffer();
       if (shown === "lab" || shown === "sky" || shown === "desk")
         pane = measureInstrument(el);
@@ -1568,95 +1568,9 @@ function MountedWorld({
       else if (machine?.cycle.playing || machine?.view.lens.moving || dirty)
         frames.request();
     }
-    function updateLabels({ x, z, yaw }: Pose) {
-      if (radar)
-        radar.style.transform =
-          "translate(" + x * 2 + "px," + z * 2 + "px) rotate(" + -yaw + "rad)";
+    function updateLabels(pose: Pose) {
       if (radarPath.current && city) drawTrail(radarPath.current, city.walker);
-      // Keep labels clear of the header, radar and route controls.
-      // Keep projected prompts above the avatar, including when the player
-      // looks up at a tower or zooms in. Project the crown once per view.
-      projector.set(x, 2.08 + lastLift, z).project(camera);
-      const actorX = (1 + projector.x) * width * 0.5;
-      const aboveHead = Math.round((1 - projector.y) * height * 0.5) - 22;
-      // Anchor above the sun, except on shallow landscape displays where
-      // the tip of the marker would otherwise sit behind the header.
-      const coreAnchor = T.MathUtils.lerp(
-        2.6,
-        4.56,
-        T.MathUtils.smoothstep(height, 320, 520),
-      );
-      const occupied: [number, number][] = [];
-      zones.forEach(({ x, z, id }, i) => {
-        projector.set(x, id === "core" ? coreAnchor : 3.2, z).project(camera);
-        const label = labels[i];
-        if (!label) return;
-        const left = Math.round((1 + projector.x) * width * 0.5);
-        const anchor = Math.round((1 - projector.y) * height * 0.5);
-        // The radar changes height when a touch interaction opens. Cache
-        // its bounds on resize so moving the camera never forces layout.
-        const halfWidth = id === "core" ? (width <= 850 ? 52 : 70) : 80;
-        const underRadar = left > radarLeft - halfWidth;
-        const center = Math.abs(left - actorX) < 80 + height * 0.082;
-        const top = center
-          ? Math.min(
-              anchor - (id === "core" ? height * lastLift * 0.067 : 0),
-              aboveHead,
-            )
-          : underRadar
-            ? Math.max(anchor, radarBottom + 42)
-            : anchor;
-        const hide =
-          id === current ||
-          projector.z > 1 ||
-          projector.z < 0 ||
-          left < 80 ||
-          left > width - 80 ||
-          top < (width < 850 ? 104 : 116) ||
-          top > height * 0.74 ||
-          (underRadar &&
-            (anchor < radarBottom - 38 || top < radarBottom + 39)) ||
-          (requested &&
-            left < width * 0.04 + 300 &&
-            top < (height <= 500 ? 150 : 204)) ||
-          occupied.some(
-            ([lx, ly]) => Math.abs(left - lx) < 156 && Math.abs(top - ly) < 52,
-          );
-        if (label.hidden !== hide) label.hidden = hide;
-        if (hide) return;
-        occupied.push([left, top]);
-        label.style.transform =
-          "translate(" + left + "px," + Math.round(top) + "px)";
-      });
-      for (let i = 0; i < speech.length; i++) {
-        const host = hosts[i];
-        const label = speech[i];
-        const distance = (x - host.x) ** 2 + (z - host.z) ** 2;
-        let visible = !current && !requested && distance < 9.5 ** 2;
-        if (visible) {
-          projector.set(host.x, 1.945, host.z).project(camera);
-          const left = Math.round((1 + projector.x) * width * 0.5);
-          const top = Math.round((1 - projector.y) * height * 0.5);
-          visible =
-            projector.z > 0 &&
-            projector.z < 1 &&
-            left >= 25 &&
-            left <= width - 25 &&
-            top > (width < 850 ? 110 : 143) &&
-            top < height * 0.73 &&
-            !(left > radarLeft - 26 && top < radarBottom + 50) &&
-            !(Math.abs(left - actorX) < 55 && top > aboveHead - 5) &&
-            !occupied.some(
-              ([lx, ly]) =>
-                Math.abs(left - lx) < 96 &&
-                Math.abs(top - ly) < (Math.abs(left - lx) < 28 ? 57 : 42),
-            );
-          if (visible)
-            label.style.transform =
-              "translate(-50%,-100%) translate(" + left + "px," + top + "px)";
-        }
-        if (label.hidden === visible) label.hidden = !visible;
-      }
+      markers.update(pose, lastLift, current, !!requested, prefs.labels);
     }
     function wake() {
       // A pending ambient timer cannot delay input or charge its idle time.
@@ -2345,13 +2259,17 @@ function MountedWorld({
       function apply(value: WalkOptions) {
         const change =
           value.quality !== prefs.quality || value.framing !== prefs.framing;
+        const reveal = value.labels && !prefs.labels;
         const flags =
           value.labels !== prefs.labels ||
           value.tap !== prefs.tap ||
           value.framing !== prefs.framing;
         if (value.quality !== prefs.quality) budget.reset();
         Object.assign(prefs, value);
-        if (flags) showLabels();
+        if (flags) {
+          showLabels();
+          if (reveal) wake();
+        }
         if (change) {
           limits = displayLimit(value.quality, low);
           resize();

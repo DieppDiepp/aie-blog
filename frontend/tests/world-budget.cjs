@@ -726,4 +726,92 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       }
     },
   );
+
+  await t.test(
+    "the well marker clears the radar in all three shoulder views on narrow phones",
+    () => {
+      const { projectedLabels } = lib("projected-labels");
+      const { composeWalk } = lib("walk-options");
+      const { zones } = lib("zones");
+      const labels = zones.map(() => ({ style: {}, hidden: false }));
+      const layout = projectedLabels(cam, labels, [], null);
+      city.reset();
+      for (const [width, height] of [
+        [320, 568],
+        [360, 780],
+        [390, 844],
+        [480, 320],
+        [844, 390],
+        [1366, 768],
+      ]) {
+        const radarLeft = Math.floor(width * 0.96) - 104;
+        const radarBottom = height < 500 ? 140 : 258;
+        Object.assign(layout, { width, height, radarLeft, radarBottom });
+        for (const frame of ["left", "center", "right"]) {
+          composeWalk(cam, frame, width, height);
+          city.render(0, 0, true);
+          layout.update(city.walker.pose, 0, null, false, true);
+          const well = labels[zones.findIndex((z) => z.id === "core")];
+          assert.equal(well.hidden, false, width + " " + frame);
+          const [, x, y] = well.style.transform.match(
+            /^translate\((\d+)px,(\d+)px\)$/,
+          );
+          assert.ok(
+            +x + (width <= 850 ? 56 : 74) <= radarLeft ||
+              +y >= radarBottom + 39,
+          );
+          assert.ok(+y >= 104 && +y < height * 0.51);
+          layout.update(city.walker.pose, 0, "core", false, true);
+          assert.ok(well.hidden);
+        }
+      }
+    },
+  );
+
+  await t.test(
+    "unchanged label pixels skip style writes and hidden markers skip projection without freezing the compass",
+    (t) => {
+      const { projectedLabels } = lib("projected-labels");
+      const { composeWalk } = lib("walk-options");
+      const buttons = () => ({
+        hidden: false,
+        style: {
+          set transform(v) {
+            this.writes++;
+          },
+          writes: 0,
+        },
+      });
+      const labels = lib("zones").zones.map(buttons),
+        speech = lib("crew").hosts.map(buttons),
+        radar = buttons();
+      const layout = projectedLabels(cam, labels, speech, radar);
+      const writes = () =>
+        [...labels, ...speech].reduce((sum, b) => sum + b.style.writes, 0);
+      Object.assign(layout, { width: 1440, height: 900 });
+      composeWalk(cam, "center", 1440, 900);
+      city.reset();
+      city.render(0, 0, true);
+      const pose = city.walker.pose;
+      layout.update(pose, 0, null, false, true);
+      const initial = writes();
+      assert.ok(initial > 0);
+      assert.equal(radar.style.writes, 1);
+      layout.update(pose, 0, null, false, true);
+      layout.update(pose, 1e-7, null, false, true);
+      assert.equal(writes(), initial);
+      assert.equal(radar.style.writes, 1);
+      city.rotate(76, 0);
+      city.render(0, 0, true);
+      const project = t.mock.method(T.Vector3.prototype, "project");
+      layout.update(pose, 0, null, false, false);
+      assert.equal(project.mock.callCount(), 0);
+      assert.equal(radar.style.writes, 2);
+      assert.equal(writes(), initial);
+      layout.update(pose, 0, null, false, true);
+      assert.ok(project.mock.callCount() > 0);
+      assert.ok(writes() > initial);
+      assert.equal(radar.style.writes, 2);
+    },
+  );
 });
