@@ -8,6 +8,39 @@ export function routeBearing(pose: Pose, next: Position) {
   return ((Math.round((a * 180) / Math.PI) % 360) + 360) % 360;
 }
 
+// The compass is 100 CSS pixels across. Its arrow tracks every frame,
+// but the end of the route underneath it can move up to half a pixel
+// before the browser needs to parse and paint a new SVG polyline.
+export function radarTrail() {
+  let route: readonly Position[] | undefined,
+    legs = 0;
+  let x = 0,
+    z = 0,
+    suffix = "";
+  let previous: SVGPolylineElement | undefined;
+  return (line: SVGPolylineElement, walker: Walker) => {
+    const points = walker.waypoints;
+    if (!points.length) {
+      if (route) line.removeAttribute("points");
+      route = undefined;
+      previous = undefined;
+      return;
+    }
+    if (points !== route || legs !== points.length || previous !== line) {
+      previous = line;
+      route = points;
+      legs = points.length;
+      suffix = "";
+      for (const pt of points)
+        suffix += " " + (50 + pt.x * 2) + "," + (50 + pt.z * 2);
+    } else if ((x - walker.pose.x) ** 2 + (z - walker.pose.z) ** 2 < 0.25 ** 2)
+      return;
+    x = walker.pose.x;
+    z = walker.pose.z;
+    line.setAttribute("points", 50 + x * 2 + "," + (50 + z * 2) + suffix);
+  };
+}
+
 // Draw a single set of inlaid chevrons for the remaining route. Place them
 // from the destination back so they stay fixed on the floor as we advance.
 export function guide(scene: T.Object3D) {
@@ -39,18 +72,40 @@ export function guide(scene: T.Object3D) {
     new T.MeshBasicMaterial({ side: T.DoubleSide, vertexColors: true }),
     64,
   );
+  marks.count = 0;
   marks.visible = false;
   marks.frustumCulled = false;
   marks.instanceMatrix.setUsage(T.DynamicDrawUsage);
   scene.add(marks);
   const transform = new T.Matrix4();
+  const matrix = marks.instanceMatrix;
+  // Walker replaces the route on a new trip and shifts the first point
+  // on a turn. The legs between later waypoints remain fixed in the world.
+  let route: readonly Position[] | undefined;
+  let legs = 0,
+    fixed = 0,
+    carry = 0;
   return (walker: Walker) => {
     const points = walker.waypoints;
     marks.visible = !!points.length;
-    if (!marks.visible) return;
-    let offset = 0.72,
-      count = 0;
-    for (let i = points.length - 1; i >= 0 && count < 64; i--) {
+    if (!marks.visible) {
+      route = undefined;
+      return;
+    }
+    const reuse = route === points && legs === points.length;
+    route = points;
+    legs = points.length;
+    // A long route may fill the buffer before we reach the first leg.
+    if (!reuse) fixed = matrix.count;
+    let offset = reuse ? carry : 0.72,
+      count = reuse ? fixed : 0,
+      first = matrix.count,
+      end = 0;
+    for (let i = reuse ? 0 : legs - 1; i >= 0 && count < matrix.count; i--) {
+      if (i === 0) {
+        fixed = count;
+        carry = offset;
+      }
       const a = points[i],
         b = i ? points[i - 1] : walker.pose;
       const dx = a.x - b.x,
@@ -58,25 +113,49 @@ export function guide(scene: T.Object3D) {
         length = Math.hypot(dx, dz);
       if (length < 0.0001) continue;
       transform.makeRotationY(Math.atan2(dx, dz));
-      while (offset < length && count < 64) {
+      while (offset < length && count < matrix.count) {
         if (i || length - offset > 0.54) {
-          transform.setPosition(
-            a.x - (dx * offset) / length,
-            -0.051,
-            a.z - (dz * offset) / length,
-          );
-          marks.setMatrixAt(count++, transform);
+          const x = a.x - (dx * offset) / length;
+          const z = a.z - (dz * offset) / length;
+          const k = count * 16;
+          // Along a straight leg the next arrow normally just disappears
+          // behind the boots. Compare only the four varying components.
+          if (
+            count >= marks.count ||
+            matrix.array[k] !== Math.fround(transform.elements[0]) ||
+            matrix.array[k + 2] !== Math.fround(transform.elements[2]) ||
+            matrix.array[k + 12] !== Math.fround(x) ||
+            matrix.array[k + 14] !== Math.fround(z)
+          ) {
+            transform.setPosition(x, -0.051, z);
+            first = Math.min(first, count);
+            end = count + 1;
+            marks.setMatrixAt(count, transform);
+          }
+          count++;
         }
         offset += 1.08;
       }
       offset -= length;
     }
     marks.count = count;
-    // The remainder of this fixed capacity buffer is unused.
-    marks.instanceMatrix.clearUpdateRanges();
-    if (count) {
-      marks.instanceMatrix.addUpdateRange(0, count * 16);
-      marks.instanceMatrix.needsUpdate = true;
+    // A hidden view might not have consumed the previous upload yet.
+    // Preserve the pending prefix, clipping only arrows no longer drawn.
+    const changed = end > first;
+    const pending = matrix.updateRanges[0];
+    if (!changed && (!pending || pending.start + pending.count <= count * 16))
+      return;
+    if (pending) {
+      first = Math.min(first, pending.start / 16);
+      end = Math.min(
+        count,
+        Math.max(end, (pending.start + pending.count) / 16),
+      );
+      matrix.clearUpdateRanges();
+    }
+    if (end > first) {
+      matrix.addUpdateRange(first * 16, (end - first) * 16);
+      if (changed) matrix.needsUpdate = true;
     }
   };
 }

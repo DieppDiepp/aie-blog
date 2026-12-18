@@ -389,7 +389,7 @@ test("idle rendering is capped and input wakes the next frame at native cadence"
 
 const { Scene, Matrix4 } = require("three");
 const { dashEffects } = require("./.compiled/dash-fx.js");
-const { guide } = require("./.compiled/wayfinding.js");
+const { guide, radarTrail } = require("./.compiled/wayfinding.js");
 
 test("dash ribbons follow the actual run and clear on expiry, reduced motion and relocation", () => {
   const scene = new Scene();
@@ -448,6 +448,106 @@ test("a single set of ground arrows stays anchored at the destination", () => {
   w.cancelRoute();
   update(w);
   assert.equal(marks.visible, false);
+});
+
+test("route arrows update only changed matrices through island turns, reroutes and missed draws", () => {
+  const scene = new Scene(),
+    update = guide(scene);
+  const [marks] = scene.children;
+  const mat = marks.instanceMatrix,
+    visible = new Float32Array(mat.array.length);
+  const walker = new Walker(spawn);
+  let changes = 0,
+    total = 0,
+    frames = 0;
+  for (const site of zones) {
+    walker.approach(site.id);
+    for (let i = 0; walker.goal && i < 800; i++) {
+      update(walker);
+      const version = mat.version;
+      update(walker);
+      assert.equal(mat.version, version);
+      // The renderer can miss a frame while a dialog or camera is active.
+      if (i % 7 !== 1) {
+        for (const { start, count } of mat.updateRanges) {
+          assert.ok(start + count <= marks.count * 16);
+          visible.set(mat.array.subarray(start, start + count), start);
+          changes += count;
+        }
+        mat.clearUpdateRanges();
+        total += marks.count * 16;
+        assert.deepEqual(
+          visible.subarray(0, marks.count * 16),
+          mat.array.subarray(0, marks.count * 16),
+        );
+        frames++;
+      }
+      walker.step(1 / 60);
+    }
+    assert.equal(walker.goal, null);
+    update(walker);
+    assert.ok(!marks.visible);
+  }
+  assert.ok(
+    frames > 300 && changes > 0 && changes < total * 0.4,
+    changes + "/" + total,
+  );
+  const points = [
+    { x: 0, z: 8 },
+    { x: 100, z: 8 },
+  ];
+  update({ pose: spawn, waypoints: points });
+  update({ pose: { ...spawn, z: 9 }, waypoints: points });
+  assert.equal(marks.count, mat.count);
+  const single = [{ x: 0, z: 3 }];
+  update({ pose: spawn, waypoints: single });
+  mat.clearUpdateRanges();
+  const count = marks.count;
+  update({ pose: { ...spawn, z: 9 }, waypoints: single });
+  assert.ok(marks.count < count && !mat.updateRanges.length);
+});
+
+test("the compass keeps subpixel accuracy and redraws on a turn, retarget or cancel", () => {
+  let path,
+    writes = 0;
+  const line = {
+    setAttribute(name, value) {
+      assert.equal(name, "points");
+      path = value;
+      writes++;
+    },
+    removeAttribute(name) {
+      assert.equal(name, "points");
+      path = undefined;
+    },
+  };
+  const update = radarTrail();
+  const w = new Walker(spawn);
+  w.walkTo({ x: 0, z: 9 });
+  update(line, w);
+  assert.equal(path, "50,72 50,68");
+  w.walkTo({ x: 0, z: 10 });
+  update(line, w);
+  assert.equal(path, "50,72 50,70");
+  w.approach("sky");
+  let frames = 0;
+  while (w.goal && frames++ < 600) {
+    update(line, w);
+    const [start, ...legs] = path.split(" ");
+    const [u, v] = start.split(",").map(Number);
+    assert.ok(Math.hypot(u - 50 - 2 * w.pose.x, v - 50 - 2 * w.pose.z) < 0.5);
+    assert.deepEqual(
+      legs,
+      w.waypoints.map((p) => [50 + p.x * 2, 50 + p.z * 2].join(",")),
+    );
+    w.step(1 / 60);
+  }
+  assert.ok(frames > 60 && frames < 600 && writes < frames / 2);
+  w.approach("desk");
+  update(line, w);
+  w.cancelRoute();
+  update(line, w);
+  assert.equal(path, undefined);
 });
 
 test("jump follows the same arc at different display rates, lands once and cannot double jump", () => {

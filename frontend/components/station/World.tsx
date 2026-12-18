@@ -64,7 +64,7 @@ import { type LabPort } from "./lab-scene";
 import type { Leaf } from "./journal";
 import { passage, contentShot, type OpenInstrument } from "./passage";
 import { bindInput } from "./input";
-import { routeBearing } from "./wayfinding";
+import { radarTrail, routeBearing } from "./wayfinding";
 import { onLand } from "./archipelago";
 import {
   Cadence,
@@ -515,6 +515,7 @@ function MountedWorld({
       }
     };
     const radar = marker.current;
+    const drawTrail = radarTrail();
     const radarPanel = radar?.closest<HTMLElement>(".st-radar");
     let radarLeft = Infinity,
       radarBottom = 0;
@@ -1571,16 +1572,7 @@ function MountedWorld({
       if (radar)
         radar.style.transform =
           "translate(" + x * 2 + "px," + z * 2 + "px) rotate(" + -yaw + "rad)";
-      const points = city?.walker.waypoints;
-      if (radarPath.current) {
-        if (points?.length) {
-          let path = 50 + x * 2 + "," + (50 + z * 2);
-          for (const pt of points)
-            path += " " + (50 + pt.x * 2) + "," + (50 + pt.z * 2);
-          radarPath.current.setAttribute("points", path);
-        } else if (radarPath.current.hasAttribute("points"))
-          radarPath.current.removeAttribute("points");
-      }
+      if (radarPath.current && city) drawTrail(radarPath.current, city.walker);
       // Keep labels clear of the header, radar and route controls.
       // Keep projected prompts above the avatar, including when the player
       // looks up at a tower or zooms in. Project the crown once per view.
