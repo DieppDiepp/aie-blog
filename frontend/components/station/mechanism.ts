@@ -1,18 +1,19 @@
-import { fanGuide, glassFan } from "./glass-fan";
+import { fanGuide, assembleFan } from "./glass-fan";
 import type { poseAt } from "./extraction";
 import { feedGrip } from "./feed-grip";
-import { indexDrive } from "./index-drive";
-import { bookLocks } from "./book-locks";
+import { assembleDrive } from "./index-drive";
+import { assembleLocks } from "./book-locks";
 import { carriageFinish, enamelMap } from "./finish";
 import { rigidCopies } from "./rig";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { bake, box, drum, group, lit, metal, part, radial } from "./parts";
+import { bake, rigidTools, group, lit, metal, part, radial } from "./parts";
 import { armLength } from "./arm";
 import { engraving } from "./engraving";
 
 // Rigid parts share draws within each moving assembly.
 export function* mechanism(scene: T.Scene) {
+  const { box, drum } = rigidTools();
   const ceramic = metal(0xe0cdb4, 0.46, 0.38),
     gunmetal = metal(0x2b2522, 0.78, 0.28),
     copper = metal(0xb26530, 0.84, 0.24),
@@ -32,6 +33,7 @@ export function* mechanism(scene: T.Scene) {
     enamel,
     black,
   ]);
+  const molds = new Map<string, RoundedBoxGeometry>();
   function shell(
     g: T.Group,
     m: T.Material,
@@ -43,7 +45,13 @@ export function* mechanism(scene: T.Scene) {
     d: number,
     b = 0.03,
   ) {
-    return part(g, new RoundedBoxGeometry(w, h, d, 1, b), m, x, y, z);
+    const key = [w, h, d, b].join("/");
+    let mold = molds.get(key);
+    if (!mold) {
+      mold = new RoundedBoxGeometry(w, h, d, 1, b);
+      molds.set(key, mold);
+    }
+    return part(g, mold, m, x, y, z);
   }
   function bolt(g: T.Group, x: number, y: number, z: number, r = 0.023) {
     drum(g, black, x, y, z, r, 0.013, 8).rotation.x = Math.PI / 2;
@@ -71,7 +79,7 @@ export function* mechanism(scene: T.Scene) {
   const carriage = group(scene),
     base = group(carriage);
   yield;
-  const drive = indexDrive(carriage);
+  const drive = yield* assembleDrive(carriage);
   yield;
   const forks = feedGrip(carriage);
   yield;
@@ -103,6 +111,7 @@ export function* mechanism(scene: T.Scene) {
       drum(base, brass, s * 0.744, -0.835, z, 0.051, 0.023, 10).rotation.z =
         Math.PI / 2;
   }
+  yield;
   // Twin clamps, stop plates and a light well underneath the book.
   for (const s of [-1, 1]) {
     shell(base, ceramic, 0.675 * s, -0.842, 0.252, 0.172, 0.275, 0.56, 0.032);
@@ -188,7 +197,7 @@ export function* mechanism(scene: T.Scene) {
   fanGuide(binding, gunmetal, brass);
   bake(binding, "compact");
   yield;
-  const fan = glassFan(volume);
+  const fan = yield* assembleFan(volume);
   const sweep = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -233,9 +242,11 @@ export function* mechanism(scene: T.Scene) {
   for (const side of [-1, 1]) glow(gleam, side * 0.49, 0.01, 0.032, 0.13, 1.73);
   bake(gleam, "compact");
   yield;
-  const locks = bookLocks(volume);
+  const locks = yield* assembleLocks(volume);
   yield;
   const arms = rigidCopies(scene, 2, (g) => {
+    const ridges = new T.CylinderGeometry(0.051, 0.051, 0.016, 8, 1, true);
+    const ferrules = new T.CylinderGeometry(0.051, 0.051, 0.038, 8, 1, true);
     shell(g, black, 0, 0, 0, 0.346, 0.378, 2.45, 0.08);
     for (const side of [-1, 1]) {
       shell(g, ceramic, side * 0.19, 0, 0, 0.096, 0.424, 2.16, 0.046);
@@ -268,14 +279,7 @@ export function* mechanism(scene: T.Scene) {
         const t = 0.135 + (0.73 * k) / 21;
         const collar = part(
           g,
-          new T.CylinderGeometry(
-            0.051,
-            0.051,
-            k % 7 ? 0.016 : 0.038,
-            8,
-            1,
-            true,
-          ),
+          k % 7 ? ridges : ferrules,
           k % 7 ? gunmetal : brass,
           0,
           0,
@@ -307,6 +311,7 @@ export function* mechanism(scene: T.Scene) {
           Math.PI / 2;
     }
   });
+  molds.clear();
   for (const pivot of arms.pivots) pivot.scale.z = armLength / 2.45;
   // Narrow brass inlays on the hub use a four-facet radial section.
   // Retain all 24 segments around the circumference.

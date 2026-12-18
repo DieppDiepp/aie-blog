@@ -1,6 +1,7 @@
 import * as T from "three";
+import { assembly } from "./assembly";
 import { repeatAround } from "./bays";
-import { bake, box, drum, group, lit, metal, part } from "./parts";
+import { bake, rigidTools, group, lit, metal, part } from "./parts";
 
 // Fixed parts above and below the three rotating magazines. Each hose
 // bundle shares its geometry with the other nine sectors. Round fittings
@@ -87,6 +88,11 @@ function axialRange(mesh: T.Mesh) {
 }
 
 export function suspension(scene: T.Scene) {
+  return assembly(assembleSuspension(scene)).finish();
+}
+
+export function* assembleSuspension(scene: T.Scene) {
+  const { box, drum } = rigidTools();
   const gun = metal(0x29272a, 0.78, 0.34);
   const brass = metal(0xf7ad4d, 0.81, 0.23);
   const bronze = metal(0x9a5022, 0.76, 0.29);
@@ -221,6 +227,7 @@ export function suspension(scene: T.Scene) {
   for (const y of [4.23, 4.41, 5.07, 5.24])
     drum(body, light, 0, y, 0, 0.582, 0.048);
   bake(body, "compact");
+  yield;
 
   const slice = new T.Group(),
     lower = group(slice);
@@ -318,6 +325,7 @@ export function suspension(scene: T.Scene) {
     drum(lower, bronze, sign * 0.118, -3.77, 3.83, 0.103, 0.24, 8);
     drum(lower, brass, sign * 0.118, -3.9, 3.83, 0.111, 0.055, 8);
   }
+  yield;
   // Lower feed loops follow the cold stages down instead of mirroring the roof.
   pipe(
     lower,

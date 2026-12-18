@@ -1,4 +1,5 @@
 import * as T from "three";
+import { assembly } from "./assembly";
 import type { poseAt } from "./extraction";
 import { alloy, cap, shell, type Metals } from "./metalwork";
 import { box, group, part } from "./parts";
@@ -212,6 +213,10 @@ function tab(frame: T.Group, m: Metals, follower: boolean) {
 }
 
 export function glassFan(volume: T.Group) {
+  return assembly(assembleFan(volume)).finish();
+}
+
+export function* assembleFan(volume: T.Group) {
   const { m, weld } = alloy();
   const glass = new T.MeshStandardMaterial({
     color: 0xf6860a,
@@ -256,8 +261,9 @@ export function glassFan(volume: T.Group) {
     weld(frame);
     return { pivot, sheet };
   }
-  const near = leaf(true),
-    far = leaf(false);
+  const near = leaf(true);
+  yield;
+  const far = leaf(false);
   function set(
     pose: Pick<ReturnType<typeof poseAt>, "hoist" | "takeUp" | "fan">,
   ) {

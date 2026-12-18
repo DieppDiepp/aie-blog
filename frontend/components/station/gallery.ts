@@ -1,7 +1,7 @@
 import * as T from "three";
 import { galleryVisibility, repeatAround } from "./bays";
 import { openBay } from "./clerestory";
-import { bake, box, group, lit, metal, part } from "./parts";
+import { bake, rigidTools, group, lit, metal, part } from "./parts";
 
 // Two book stacks, the lift glazing and the balcony fascia share an atlas.
 // Paint the light on the back wall so it survives downsampling to a few pixels.
@@ -145,6 +145,8 @@ function galleryAtlas() {
 }
 
 export function galleryDetail(scene: T.Scene) {
+  const { box } = rigidTools();
+  const panels = new Map<string, T.PlaneGeometry>();
   const details = group(scene);
   const wall = new T.MeshBasicMaterial({
     map: galleryAtlas(),
@@ -164,18 +166,25 @@ export function galleryDetail(scene: T.Scene) {
     th: number,
     gain = 1,
   ) {
-    const geo = new T.PlaneGeometry(w, h);
-    const uv = geo.attributes.uv;
-    for (let i = 0; i < 4; i++)
-      uv.setXY(
-        i,
-        (u + uv.getX(i) * tw) / 512,
-        1 - (v + (1 - uv.getY(i)) * th) / 512,
+    // A panel can move to another bay without changing its cut,
+    // atlas rectangle or the light behind the glass.
+    const key = [w, h, u, v, tw, th, gain].join("/");
+    let geo = panels.get(key);
+    if (!geo) {
+      geo = new T.PlaneGeometry(w, h);
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < 4; i++)
+        uv.setXY(
+          i,
+          (u + uv.getX(i) * tw) / 512,
+          1 - (v + (1 - uv.getY(i)) * th) / 512,
+        );
+      geo.setAttribute(
+        "color",
+        new T.BufferAttribute(new Float32Array(12).fill(gain), 3),
       );
-    geo.setAttribute(
-      "color",
-      new T.BufferAttribute(new Float32Array(12).fill(gain), 3),
-    );
+      panels.set(key, geo);
+    }
     const mesh = part(parent, geo, wall, 0, y, z);
     mesh.rotation.y = Math.PI;
     return mesh;

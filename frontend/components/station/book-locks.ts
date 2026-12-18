@@ -1,4 +1,5 @@
 import * as T from "three";
+import { assembly } from "./assembly";
 import { doorPlate } from "./finish";
 import { alloy, cap, shell, type Metals } from "./metalwork";
 import { box, drum, group, part } from "./parts";
@@ -169,11 +170,17 @@ function latch(plate: T.Group, side: number, m: Metals) {
 }
 
 export function bookLocks(volume: T.Group) {
+  return assembly(assembleLocks(volume)).finish();
+}
+
+export function* assembleLocks(volume: T.Group) {
   const { m, weld, clearance } = alloy();
   const frame = new T.Group(),
     wheel = new T.Group(),
     shoe = new T.Group();
   housing(frame, m);
+  weld(frame, "housing");
+  yield;
   drum(wheel, m.iron, 0, 0, 0, 0.026, 0.077, 16).rotation.x = Math.PI / 2;
   for (const side of [-1, 1]) {
     // The second rim is keyed to the same shaft.
@@ -181,15 +188,17 @@ export function bookLocks(volume: T.Group) {
     if (side < 0) gear.rotation.x = Math.PI;
     wheelFace(gear, m);
   }
-  shoeFace(shoe, m);
-  weld(frame, "housing");
+
   weld(wheel, "pinion");
+  yield;
   // Both faces ride on the same rack. Bake their mirrored triangles
   // together so all four articulated shoes reuse one two-sided casting.
+  shoeFace(shoe, m);
   const back = shoe.clone();
   back.scale.z = -1;
   shoe.add(back);
   weld(shoe);
+  yield;
   const wings = [-1, 1].map((side) => {
     const hinge = group(volume, side * 0.535, 0, 0.116);
     hinge.scale.x = -side;

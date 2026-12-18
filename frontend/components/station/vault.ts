@@ -7,7 +7,7 @@ import {
   windowSector,
 } from "./clerestory";
 import * as T from "three";
-import { bake, box, group, lit, metal, part, radial, ring } from "./parts";
+import { bake, rigidTools, group, lit, metal, part, radial } from "./parts";
 
 // Curved enamel panels on a recessed steel frame. Leave the crown and
 // foot open for the vertical pipework and the shaft below the archive.
@@ -19,6 +19,7 @@ function arch(
   light: T.Material,
   enamel: T.Material,
 ) {
+  const { box } = rigidTools();
   const frame = group(gallery, -1.1, 0, 6.4);
   frame.rotation.y = -0.17;
   const step = Math.PI / 12;
@@ -38,7 +39,7 @@ function arch(
     for (let i = -4; i <= 4; i++) {
       const bay = group(frame);
       bay.rotation.z = side + i * step;
-      part(bay, panel.clone(), enamel, 0, 0, -0.45);
+      part(bay, panel, enamel, 0, 0, -0.45);
       box(bay, steel, 9.73, 0, -0.61, 1.49, 2.58, 0.41);
       box(bay, copper, 10.16, 0, -0.12, 0.12, 2.7, 0.17);
       box(bay, steel, 10.46, 0, 0, 0.36, 2.75, 0.93);
@@ -70,7 +71,6 @@ function arch(
       }
     }
   }
-  panel.dispose();
 }
 
 export function* vault(
@@ -78,6 +78,7 @@ export function* vault(
   wake: () => void,
   onEntry?: (load: () => void) => void,
 ) {
+  const { box, ring } = rigidTools();
   const gallery = group(scene);
   const steel = metal(0x242932, 0.7, 0.39),
     sill = metal(0x605755, 0.57, 0.35),
@@ -123,6 +124,8 @@ export function* vault(
   });
   for (const radius of [6, 11, 16, 21])
     ring(roof, steel, radius, -0.25, radius === 21 ? 0.44 : 0.11);
+  const post = new T.PlaneGeometry(0.043, 0.71);
+  const pin = new T.PlaneGeometry(0.069, 0.067);
   function wall(g: T.Group, cut: boolean) {
     // Keep the wall continuous above the opening. Reuse the gallery
     // materials for these three shorter sections in the static batch.
@@ -148,14 +151,7 @@ export function* vault(
       for (let j = 0; j < 8; j++) {
         const x = (j - 3.5) * 0.84;
         // Thin posts face inwards. Their backs never face the visitor.
-        part(
-          g,
-          new T.PlaneGeometry(0.043, 0.71),
-          steel,
-          x,
-          y - 0.84,
-          25.32,
-        ).rotation.y = Math.PI;
+        part(g, post, steel, x, y - 0.84, 25.32).rotation.y = Math.PI;
       }
     }
   }
@@ -176,7 +172,7 @@ export function* vault(
         if ((bay * 91 + deck * 43 + j * 19) % 3) continue;
         part(
           g,
-          new T.PlaneGeometry(0.069, 0.067),
+          pin,
           light,
           (j - 3.5) * 0.84,
           deck * 4.6 - 0.49,

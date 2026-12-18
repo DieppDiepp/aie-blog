@@ -364,6 +364,48 @@ for (const steps of [2, 8, 100])
     },
   );
 
+test("cold 30 Hz descent keeps the handoff bounded and shares tools across the vault", (t) => {
+  const parts = require("./.compiled/parts");
+  const bake = parts.bake,
+    buffers = new Set();
+  let stages = 0;
+  t.mock.method(parts, "bake", (root, ...args) => {
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      const g = o.geometry;
+      for (const a of [g.index, ...Object.values(g.attributes)])
+        if (a) buffers.add(a.array.buffer);
+    });
+    return bake(root, ...args);
+  });
+  const kit = {
+    ...core,
+    *assembleArchive(...args) {
+      const steps = core.assembleArchive(...args);
+      for (;;) {
+        stages++;
+        const step = steps.next();
+        if (step.done) return step.value;
+        yield;
+      }
+    },
+  };
+  const { room, state } = setup(t, 16 / 9, false, { current: kit });
+  let max = 0;
+  room.render(0, 0, false);
+  for (let i = 1; i <= 45 && !state.underground; i++) {
+    const before = stages;
+    room.render((i * 1000) / 30, 1000 / 30, false);
+    max = Math.max(max, stages - before);
+  }
+  assert.equal(state.underground, 1);
+  assert.ok(room.machine.browsing);
+  assert.ok(max <= 2, "assembly steps in one frame " + max);
+  const bytes = [...buffers].reduce((sum, a) => sum + a.byteLength, 0);
+  assert.ok(bytes > 0 && bytes < 3100000, "temporary source buffers " + bytes);
+  room.dispose();
+});
+
 test("portrait descent finishes before the lip and matches every geometry buffer of the direct archive", (t) => {
   const { room, state, entries, sound, renderer } = setup(t, 0.47);
   for (let i = 0; i < 220; i++) {

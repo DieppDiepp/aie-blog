@@ -3,7 +3,7 @@ import { alloy } from "./metalwork";
 import { lockStrokeTeeth } from "./book-locks";
 import { tambour } from "./tambour";
 import { telescopes } from "./telescopes";
-import { suspension } from "./suspension";
+import { assembleSuspension } from "./suspension";
 import { reserved, bays, perQuadrant, quadrants } from "./extraction";
 import { powerColumns } from "./bus";
 import { galleryDetail } from "./gallery";
@@ -16,13 +16,12 @@ import * as T from "three";
 import {
   bake,
   box,
-  drum,
+  rigidTools,
   group,
   lit,
   metal,
   part,
   radial,
-  ring,
 } from "./parts";
 import { mechanism } from "./mechanism";
 import { type Entry } from "./zones";
@@ -61,7 +60,7 @@ export function* assembleArchive(
   yield;
   const frustum = new T.Frustum();
   const projection = new T.Matrix4();
-  const clipSuspension = suspension(scene);
+  const clipSuspension = yield* assembleSuspension(scene);
   // The shaft flight and the reader can both replace the framing chosen
   // by the extraction clock. Cull only after the final lens is known.
   scene.onBeforeRender = (_renderer, _scene, lens) => {
@@ -79,36 +78,42 @@ export function* assembleArchive(
   const rack = group(scene);
   const { m, weld } = alloy();
   const levels = [-2.42, 0, 2.42];
-  for (const tier of levels) {
-    for (const s of [-1, 1]) {
-      const y = tier + s * 1.05;
-      drum(rack, steel, 0, y, 0, 4.45, 0.21, 80);
-      ring(rack, copper, 4.44, y, 0.065);
-      ring(rack, strip, 4.43, y + s * 0.1, 0.018);
+  {
+    // The frame below the rack gets individual paint attributes.
+    // Share templates only across the static shelves and gates.
+    const { box, ring, drum } = rigidTools();
+    const tag = new T.PlaneGeometry(0.36, 0.042);
+    for (const tier of levels) {
+      for (const s of [-1, 1]) {
+        const y = tier + s * 1.05;
+        drum(rack, steel, 0, y, 0, 4.45, 0.21, 80);
+        ring(rack, copper, 4.44, y, 0.065);
+        ring(rack, strip, 4.43, y + s * 0.1, 0.018);
+      }
+      radial(rack, bays, (g, i) => {
+        if (reserved(i, tier)) return;
+        // The luminous inset is flush with the glass spine.
+        part(
+          g,
+          tag,
+          (i % perQuadrant) % 3 === 0 ? strip : amber,
+          0,
+          tier + 0.57,
+          4.435,
+        );
+      });
     }
-    radial(rack, bays, (g, i) => {
-      if (reserved(i, tier)) return;
-      // The luminous inset is flush with the glass spine.
-      part(
-        g,
-        new T.PlaneGeometry(0.36, 0.042),
-        (i % perQuadrant) % 3 === 0 ? strip : amber,
-        0,
-        tier + 0.57,
-        4.435,
-      );
+    radial(rack, quadrants, (gate) => {
+      box(gate, dark, 0, 0, 3.12, 0.85, 1.88, 0.12);
+      for (const side of [-1, 1]) {
+        box(gate, steel, side * 0.39, 0, 3.72, 0.055, 1.86, 1.21);
+        box(gate, strip, side * 0.345, 0, 3.26, 0.026, 1.6, 0.06);
+        for (let i = 0; i < 5; i++)
+          box(gate, copper, side * 0.35, 0, 3.38 + i * 0.2, 0.027, 1.68, 0.043);
+      }
     });
+    bake(rack, "compact");
   }
-  radial(rack, quadrants, (gate) => {
-    box(gate, dark, 0, 0, 3.12, 0.85, 1.88, 0.12);
-    for (const side of [-1, 1]) {
-      box(gate, steel, side * 0.39, 0, 3.72, 0.055, 1.86, 1.21);
-      box(gate, strip, side * 0.345, 0, 3.26, 0.026, 1.6, 0.06);
-      for (let i = 0; i < 5; i++)
-        box(gate, copper, side * 0.35, 0, 3.38 + i * 0.2, 0.027, 1.68, 0.043);
-    }
-  });
-  bake(rack, "compact");
   yield;
   {
     const g = new T.Group();

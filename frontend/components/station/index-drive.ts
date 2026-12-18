@@ -1,4 +1,5 @@
 import * as T from "three";
+import { assembly } from "./assembly";
 import { alloy, cap, shell, type Metals } from "./metalwork";
 import { box, drum, group, part } from "./parts";
 import type { poseAt } from "./extraction";
@@ -85,6 +86,10 @@ function panel(m: Metals) {
 }
 
 export function indexDrive(carriage: T.Group) {
+  return assembly(assembleDrive(carriage)).finish();
+}
+
+export function* assembleDrive(carriage: T.Group) {
   const { m, weld } = alloy();
   const fixed = group(carriage);
   box(fixed, m.void, 0, faceY, 0.567, 0.978, 0.17, 0.024);
@@ -121,6 +126,7 @@ export function indexDrive(carriage: T.Group) {
   drum(fixed, m.void, 0, -0.782, 0, 0.392, 0.014, 40);
   drum(fixed, m.carbon, frontRadius, -0.785, spindleZ, 0.08, 0.021, 16);
   weld(fixed);
+  yield;
 
   const turntable = group(carriage, 0, shaftY, 0);
   const motor = group(carriage, frontRadius, shaftY, spindleZ);
@@ -135,6 +141,7 @@ export function indexDrive(carriage: T.Group) {
     // All caps face up. A half turn keeps the mesh registration unchanged.
     rim.rotation.x = -Math.PI / 2;
     rim.rotation.z = Math.PI;
+    if (body === turntable) yield;
   }
   drum(turntable, m.copper, 0, 0.029, 0, 0.314, 0.012, 40);
   // Two tracks seat the book's spine flush with the bearing at y=-.715.
@@ -173,6 +180,7 @@ export function indexDrive(carriage: T.Group) {
   drum(motor, m.copper, 0, 0, 0, 0.033, 0.045, 8);
   weld(turntable);
   weld(motor);
+  yield;
 
   const wheelBody = new T.Group();
   wheel(wheelBody, m, frontRadius, pairTeeth);
