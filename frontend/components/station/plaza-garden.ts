@@ -14,9 +14,10 @@ export function garden(
   ink: T.Material,
   orange: T.Material,
   load?: LoadSheet,
+  barkMap?: T.DataTexture,
 ) {
   const lampGlass = metal(0xffe9bc, 0.08, 0.54);
-  const bark = barkMaterial();
+  const bark = barkMaterial(barkMap);
   const { foliage, crown, breeze } = foliageCanopy(load);
   const habit = scatter(33214);
   function tree(p: T.Group, i: number) {
@@ -77,67 +78,131 @@ export function garden(
     roughness: 0.69,
     side: T.DoubleSide,
   });
+  // Only the plants vary per bearing. Keep a pair of reusable planters
+  // and posts until the plaza bake folds them into the static batches.
+  function planter(seating: boolean) {
+    const bed = new T.Group();
+    bed.position.z = gardenRadius + (seating ? 0.39 : 0);
+    const radius = seating ? 1.46 : 1.71;
+    // Recess the compost below the rolled edge. Open profiles share
+    // the same stone and bronze batches as the rest of the plaza.
+    function wall(
+      mat: T.Material,
+      r1: number,
+      y1: number,
+      r2: number,
+      y2: number,
+    ) {
+      part(
+        bed,
+        new T.CylinderGeometry(r2, r1, y2 - y1, 16, 1, true),
+        mat,
+        0,
+        (y1 + y2) * 0.5,
+        0,
+      );
+    }
+    wall(ink, radius - 0.13, -0.08, radius - 0.14, 0.19);
+    wall(copper, radius - 0.14, 0.19, radius - 0.07, 0.235);
+    wall(ivory, radius - 0.07, 0.235, radius, 0.57);
+    wall(ink, radius, 0.57, radius, 0.608);
+    wall(copper, radius, 0.608, radius + 0.025, 0.67);
+    const rim = new T.RingGeometry(radius - 0.13, radius + 0.025, 16);
+    part(bed, rim, copper, 0, 0.67, 0).rotation.x = -Math.PI / 2;
+    const recess = new T.CylinderGeometry(
+      radius - 0.13,
+      radius - 0.15,
+      0.08,
+      16,
+      1,
+      true,
+    );
+    // Invert the winding and the normals so the inside faces the soil.
+    const idx = recess.index!;
+    for (let n = 0; n < idx.count; n += 3) {
+      const a = idx.getX(n);
+      idx.setX(n, idx.getX(n + 1));
+      idx.setX(n + 1, a);
+    }
+    recess.computeVertexNormals();
+    part(bed, recess, ink, 0, 0.63, 0);
+    const soil = new T.CircleGeometry(radius - 0.15, 16);
+    soil.deleteAttribute("uv");
+    const tint = new T.Uint8BufferAttribute(
+      new Uint8Array(soil.attributes.position.count * 3),
+      3,
+      true,
+    );
+    for (let k = 0; k < tint.count; k++) {
+      const v = k ? 0.035 + 0.014 * Math.cos(k * 2.36) : 0.009;
+      tint.setXYZ(k, v, v * 0.68, v * 0.35);
+    }
+    soil.setAttribute("color", tint);
+    part(bed, soil, botanic, 0, 0.59, 0).rotation.x = -Math.PI / 2;
+    if (seating) lounge(bed, ivory, ink, copper, orange);
+
+    return bed;
+  }
+  function post(banner: boolean) {
+    const lamp = new T.Group();
+    lamp.position.set(2.82, 0, lampRadius);
+    // Turned post, flared pedestal and cage around the frosted cylinder.
+    // Omit internal caps where adjacent metal profiles meet.
+    function collar(
+      mat: T.Material,
+      base: number,
+      top: number,
+      y: number,
+      h: number,
+      n = 8,
+    ) {
+      part(
+        lamp,
+        new T.CylinderGeometry(top, base, h, n, 1, true),
+        mat,
+        0,
+        y + h * 0.5,
+        0,
+      );
+    }
+    collar(ink, 0.19, 0.19, -0.08, 0.105);
+    collar(copper, 0.19, 0.116, 0.025, 0.053);
+    collar(ink, 0.116, 0.09, 0.078, 0.257);
+    collar(copper, 0.103, 0.067, 0.335, 0.054);
+    collar(ink, 0.067, 0.043, 0.389, 2.445);
+    collar(ink, 0.043, 0.182, 2.834, 0.13);
+    drum(lamp, copper, 0, 2.988, 0, 0.182, 0.048, 8);
+    collar(lampGlass, 0.144, 0.144, 3.012, 0.404);
+    radial(lamp, 4, (p) => box(p, ink, 0, 3.21, 0.145, 0.023, 0.42, 0.017));
+    collar(copper, 0.176, 0.184, 3.416, 0.032);
+    part(lamp, new T.CylinderGeometry(0.052, 0.213, 0.115, 8), ink, 0, 3.5, 0);
+    if (banner) {
+      box(lamp, copper, 0.46, 2.84, 0, 1, 0.07, 0.09);
+      box(lamp, orange, 0.54, 1.98, 0, 0.71, 1.64, 0.04);
+      for (let j = 0; j < 3; j++)
+        box(
+          lamp,
+          ivory,
+          0.37 + j * 0.16,
+          2.16,
+          0,
+          0.089,
+          0.53,
+          0.059,
+        ).rotation.z = -0.38;
+    }
+
+    return lamp;
+  }
+  const bench = planter(true),
+    plain = planter(false);
+  const flagged = post(true),
+    simple = post(false);
   radial(land, 24, (arm, i) => {
+    const seating = i % 3 === 0;
     if (i !== 12) {
-      const seating = i % 3 === 0;
-      const bed = group(arm, 0, 0, gardenRadius + (seating ? 0.39 : 0));
-      const radius = seating ? 1.46 : 1.71;
-      // Recess the compost below the rolled edge. Open profiles share
-      // the same stone and bronze batches as the rest of the plaza.
-      function wall(
-        mat: T.Material,
-        r1: number,
-        y1: number,
-        r2: number,
-        y2: number,
-      ) {
-        part(
-          bed,
-          new T.CylinderGeometry(r2, r1, y2 - y1, 16, 1, true),
-          mat,
-          0,
-          (y1 + y2) * 0.5,
-          0,
-        );
-      }
-      wall(ink, radius - 0.13, -0.08, radius - 0.14, 0.19);
-      wall(copper, radius - 0.14, 0.19, radius - 0.07, 0.235);
-      wall(ivory, radius - 0.07, 0.235, radius, 0.57);
-      wall(ink, radius, 0.57, radius, 0.608);
-      wall(copper, radius, 0.608, radius + 0.025, 0.67);
-      const rim = new T.RingGeometry(radius - 0.13, radius + 0.025, 16);
-      part(bed, rim, copper, 0, 0.67, 0).rotation.x = -Math.PI / 2;
-      const recess = new T.CylinderGeometry(
-        radius - 0.13,
-        radius - 0.15,
-        0.08,
-        16,
-        1,
-        true,
-      );
-      // Invert the winding and the normals so the inside faces the soil.
-      const idx = recess.index!;
-      for (let n = 0; n < idx.count; n += 3) {
-        const a = idx.getX(n);
-        idx.setX(n, idx.getX(n + 1));
-        idx.setX(n + 1, a);
-      }
-      recess.computeVertexNormals();
-      part(bed, recess, ink, 0, 0.63, 0);
-      const soil = new T.CircleGeometry(radius - 0.15, 16);
-      soil.deleteAttribute("uv");
-      const tint = new T.Uint8BufferAttribute(
-        new Uint8Array(soil.attributes.position.count * 3),
-        3,
-        true,
-      );
-      for (let k = 0; k < tint.count; k++) {
-        const v = k ? 0.035 + 0.014 * Math.cos(k * 2.36) : 0.009;
-        tint.setXYZ(k, v, v * 0.68, v * 0.35);
-      }
-      soil.setAttribute("color", tint);
-      part(bed, soil, botanic, 0, 0.59, 0).rotation.x = -Math.PI / 2;
-      if (seating) lounge(bed, ivory, ink, copper, orange);
+      const bed = (seating ? bench : plain).clone();
+      arm.add(bed);
       // The four outer pavilions need an open sightline from the viaduct.
       // Use smaller flowering trees at those bearings in every view.
       const low =
@@ -169,57 +234,12 @@ export function garden(
         ),
       );
     }
-    const lamp = group(arm, 2.82, 0, lampRadius);
-    // Turned post, flared pedestal and cage around the frosted cylinder.
-    // Omit internal caps where adjacent metal profiles meet.
-    function collar(
-      mat: T.Material,
-      base: number,
-      top: number,
-      y: number,
-      h: number,
-      n = 8,
-    ) {
-      part(
-        lamp,
-        new T.CylinderGeometry(top, base, h, n, 1, true),
-        mat,
-        0,
-        y + h * 0.5,
-        0,
-      );
-    }
-    collar(ink, 0.19, 0.19, -0.08, 0.105);
-    collar(copper, 0.19, 0.116, 0.025, 0.053);
-    collar(ink, 0.116, 0.09, 0.078, 0.257);
-    collar(copper, 0.103, 0.067, 0.335, 0.054);
-    collar(ink, 0.067, 0.043, 0.389, 2.445);
-    collar(ink, 0.043, 0.182, 2.834, 0.13);
-    drum(lamp, copper, 0, 2.988, 0, 0.182, 0.048, 8);
-    collar(lampGlass, 0.144, 0.144, 3.012, 0.404);
-    radial(lamp, 4, (p) => box(p, ink, 0, 3.21, 0.145, 0.023, 0.42, 0.017));
-    collar(copper, 0.176, 0.184, 3.416, 0.032);
-    part(lamp, new T.CylinderGeometry(0.052, 0.213, 0.115, 8), ink, 0, 3.5, 0);
-    if (i % 3 === 0) {
-      box(lamp, copper, 0.46, 2.84, 0, 1, 0.07, 0.09);
-      box(lamp, orange, 0.54, 1.98, 0, 0.71, 1.64, 0.04);
-      for (let j = 0; j < 3; j++)
-        box(
-          lamp,
-          ivory,
-          0.37 + j * 0.16,
-          2.16,
-          0,
-          0.089,
-          0.53,
-          0.059,
-        ).rotation.z = -0.38;
-    }
+
+    arm.add((seating ? flagged : simple).clone());
   });
   for (const y of [0.42, 1.08]) ring(land, copper, deckRadius - 0.14, y, 0.05);
-  radial(land, 72, (p) =>
-    box(p, ink, 0, 0.48, deckRadius - 0.13, 0.09, 1.16, 0.09),
-  );
+  const rail = new T.BoxGeometry(0.09, 1.16, 0.09);
+  radial(land, 72, (p) => part(p, rail, ink, 0, 0.48, deckRadius - 0.13));
   function undergrowth(base: T.Group) {
     const rand = scatter(685);
     for (let j = 0; j < 13; j++) {

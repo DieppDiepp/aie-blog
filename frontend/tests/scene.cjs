@@ -324,6 +324,54 @@ test("plaza animation stays light, advances by elapsed time, and freezes on redu
   for (const p of poses) assert.ok(poses[0].distanceTo(p) < 1e-6);
 });
 
+test("the outer garden shares its repeated fixtures and keeps one worker bark map through the static bake", () => {
+  const { garden } = require("./.compiled/plaza-garden.js");
+  const { bake, metal, disposeScene } = require("./.compiled/parts.js");
+  const { barkTexture } = require("./.compiled/wood.js");
+  const root = new T.Group();
+  const atlas = barkTexture(null);
+  const { bark } = garden(
+    root,
+    metal(1),
+    metal(2),
+    metal(3),
+    metal(4),
+    () => new T.Texture(),
+    atlas,
+  );
+  assert.equal(bark.map, atlas);
+  assert.equal(bark.bumpMap, atlas);
+  const arrays = new Set();
+  let meshes = 0,
+    indices = 0;
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    meshes++;
+    const g = o.geometry;
+    indices += g.index?.count ?? g.attributes.position.count;
+    for (const a of [...Object.values(g.attributes), g.index])
+      if (a) arrays.add(a.array.buffer);
+  });
+  const size = Array.from(arrays).reduce((s, b) => s + b.byteLength, 0);
+  assert.ok(meshes > 1300);
+  assert.ok(size < 500000, "temporary garden attributes " + size);
+  bake(root, "compact");
+  assert.equal(root.children.length, 10);
+  assert.equal(
+    root.children.reduce(
+      (n, o) =>
+        n + (o.geometry.index?.count ?? o.geometry.attributes.position.count),
+      0,
+    ),
+    indices,
+  );
+  assert.equal(
+    root.children.find((o) => o.material === bark).material.map,
+    atlas,
+  );
+  disposeScene(root);
+});
+
 test("the whole outer canopy leaves room for the overhead camera", (t) => {
   const { garden } = require("./.compiled/plaza-garden.js");
   const original = Object.getOwnPropertyDescriptor(globalThis, "document");

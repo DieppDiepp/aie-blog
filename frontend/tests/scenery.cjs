@@ -70,6 +70,7 @@ function harness(t) {
   t.after(() => {
     job.dispose();
     job.stone.dispose();
+    job.bark.dispose();
     maps.forEach((m) => m.dispose());
   });
   return {
@@ -79,6 +80,7 @@ function harness(t) {
     verify() {
       assert.equal(job.wait(), false);
       assert.equal(job.stone.image.data.length, 256 * 256 * 4);
+      assert.equal(job.bark.image.data.length, 256 * 256 * 4);
       assert.equal(wakes, 1);
       assert.equal(stops, 1);
       assert.equal(worker.onmessage, null);
@@ -139,6 +141,11 @@ test("the scenery worker sends full-resolution sheets before raw stone channels 
   );
   const stone = packet.pop();
   assert.equal(stone.id, "stone");
+  const bark = packet.pop();
+  assert.equal(bark.id, "bark");
+  const original = require("./.compiled/wood").barkTexture();
+  assert.deepEqual(bark.pixels, original.image.data);
+  original.dispose();
   const control = require("./.compiled/limestone").limestone();
   assert.deepEqual(stone.pixels, control.image.data);
   control.dispose();
@@ -168,8 +175,13 @@ test("the scenery worker sends full-resolution sheets before raw stone channels 
       worker.onmessage({ data: { id: sheets[i], image } });
       assert.ok(job.wait());
     });
+    worker.onmessage({ data: bark });
+    assert.ok(job.wait());
+    assert.equal(job.bark.image.data, bark.pixels);
     worker.onmessage({ data: stone });
     assert.equal(job.stone.image.data, stone.pixels);
+    assert.equal(job.bark.image.data, bark.pixels);
+    assert.equal(job.bark.colorSpace, T.SRGBColorSpace);
     verify();
     for (const [i, key] of sheets.entries()) {
       const plain = localSheet(key);
@@ -217,6 +229,24 @@ test("a blocked worker, lost image, broken transfer or missing reply cannot leav
     assert.ok(maps.every((m) => m.image.commands > 500));
   }
 });
+test("a missing or malformed bark map is replaced once, and a transferred map survives worker failure", (t) => {
+  paths(t);
+  install(t, "document", { createElement: () => new Paper() });
+  const original = require("./.compiled/bark-paint").barkPixels();
+  for (const pixels of [undefined, new Uint8Array(12), original]) {
+    const { job, worker, verify } = harness(t);
+    const reply = worker.onmessage;
+    if (pixels) reply({ data: { id: "bark", pixels } });
+    worker.onmessageerror();
+    verify();
+    const map = job.bark.image.data;
+    assert.deepEqual(map, original);
+    if (pixels === original) assert.equal(map, pixels);
+    reply({ data: { id: "bark", pixels: new Uint8Array(original.length) } });
+    assert.equal(job.bark.image.data, map);
+  }
+});
+
 test("losing the end of the scenery stream never repaints a received map", (t) => {
   paths(t);
   install(t, "document", { createElement: () => new Paper() });

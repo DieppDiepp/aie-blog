@@ -1,10 +1,12 @@
 import { paint, sheets, type Sheet } from "./paint-sheets";
 import { bakeOcclusion, type Surface } from "./occlusion";
+import { barkPixels } from "./bark-paint";
 import { stonePixels } from "./stone-paint";
 
 export type SceneryPacket =
   | { id: Sheet; image: ImageBitmap }
   | { id: "stone"; pixels: Uint8Array }
+  | { id: "bark"; pixels: Uint8Array }
   | { id: "occlusion"; colors: Uint8Array[] };
 
 // The main thread queues the merged land while the sheets are painting.
@@ -28,6 +30,11 @@ for (const id of sheets) {
     transfer: [image],
   });
 }
+// The trunk and branches share a single repeating colour and relief map.
+const wood = barkPixels();
+self.postMessage({ id: "bark", pixels: wood } satisfies SceneryPacket, {
+  transfer: [wood.buffer],
+});
 const pixels = stonePixels();
 self.postMessage({ id: "stone", pixels } satisfies SceneryPacket, {
   transfer: [pixels.buffer],

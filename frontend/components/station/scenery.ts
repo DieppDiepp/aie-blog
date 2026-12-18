@@ -1,6 +1,8 @@
 import * as T from "three";
 import type { SceneryPacket } from "./scenery.worker";
 import type { Surface } from "./occlusion";
+import { barkPixels, barkSize } from "./bark-paint";
+import { barkTexture } from "./wood";
 import { limestone } from "./limestone";
 import { stoneSize, stonePixels } from "./stone-paint";
 import { paint, sizes, type Sheet } from "./paint-sheets";
@@ -17,6 +19,7 @@ type ReceiveShade = (colors?: Uint8Array[]) => void;
 export type Scenery = {
   load: LoadSheet;
   stone: T.DataTexture;
+  bark: T.DataTexture;
   shade?: (surfaces: Surface[], receive: ReceiveShade) => boolean;
 };
 
@@ -47,6 +50,7 @@ export function prepareScenery(launch: () => Worker, wake: () => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const maps = new Map<Sheet, T.CanvasTexture>();
   const stone = limestone(null);
+  const bark = barkTexture(null);
   function dispose() {
     if (!pending) return;
     pending = false;
@@ -67,6 +71,8 @@ export function prepareScenery(launch: () => Worker, wake: () => void) {
       map.image = paint(id);
       map.needsUpdate = true;
     }
+    bark.image.data ??= barkPixels();
+    bark.needsUpdate = true;
     stone.image.data =
       pixels instanceof Uint8Array &&
       pixels.length === 4 * stoneSize * stoneSize
@@ -79,6 +85,14 @@ export function prepareScenery(launch: () => Worker, wake: () => void) {
     if (!pending) {
       if (data && typeof data === "object" && "image" in data)
         data.image?.close?.();
+      return;
+    }
+    if (data?.id === "bark") {
+      if (
+        data.pixels instanceof Uint8Array &&
+        data.pixels.length === 4 * barkSize * barkSize
+      )
+        bark.image.data = data.pixels;
       return;
     }
     if (data?.id === "stone") {
@@ -116,6 +130,7 @@ export function prepareScenery(launch: () => Worker, wake: () => void) {
   worker.onmessageerror = () => finish();
   return {
     stone,
+    bark,
     shade(surfaces: Surface[], receive: ReceiveShade) {
       if (!pending || receiveShade) return false;
       try {

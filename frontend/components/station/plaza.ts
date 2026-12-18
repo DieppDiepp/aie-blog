@@ -134,6 +134,7 @@ export function plaza(
     ink,
     orange,
     load,
+    scenery?.bark,
   );
   const brass = metal(0xe8a55c, 0.68, 0.28);
   const white = lit(0xfff4bf);
