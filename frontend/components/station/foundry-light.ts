@@ -9,12 +9,21 @@ export function foundryProbe() {
     h = 256,
     data = new Uint16Array(w * h * 4);
   const half = T.DataUtils.toHalfFloat;
+  const opaque = half(1);
   let i = 0;
   for (let y = 0; y < h; y++) {
     const elevation = (y + 0.5) / h - 0.5;
     const roof = elevation > 0.21 && elevation < 0.42;
     const balcony = Math.abs(elevation) < 0.29 && y % 19 < 2;
     const strip = y === 115 || y === 116 || y === 151;
+    const ambient = roof ? 0.2 : elevation > 0 ? 0.056 : 0.022;
+    // Adjacent texels in a band usually see the same lamps and windows.
+    // Convert a new colour to half-float only at their boundaries.
+    let lastCool = -1,
+      lastWarm = -1,
+      r = 0,
+      g = 0,
+      b = 0;
     for (let x = 0; x < w; x++) {
       const sector = x % 64;
       const panes = roof && sector % 16 > 1 && y % 15 > 1;
@@ -36,11 +45,17 @@ export function foundryProbe() {
         (((x > 414 && x < 434) || (x > 166 && x < 175)) && y > 60 && y < 162
           ? 2.9
           : 0);
-      const ambient = roof ? 0.2 : elevation > 0 ? 0.056 : 0.022;
-      data[i++] = half(ambient + cool * 0.76 + warm);
-      data[i++] = half(ambient + cool * 0.89 + warm * 0.48);
-      data[i++] = half(ambient * 1.22 + cool + warm * 0.155);
-      data[i++] = half(1);
+      if (cool !== lastCool || warm !== lastWarm) {
+        lastCool = cool;
+        lastWarm = warm;
+        r = half(ambient + cool * 0.76 + warm);
+        g = half(ambient + cool * 0.89 + warm * 0.48);
+        b = half(ambient * 1.22 + cool + warm * 0.155);
+      }
+      data[i++] = r;
+      data[i++] = g;
+      data[i++] = b;
+      data[i++] = opaque;
     }
   }
   const hdr = new T.DataTexture(data, w, h, T.RGBAFormat, T.HalfFloatType);

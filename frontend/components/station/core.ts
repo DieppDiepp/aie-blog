@@ -30,7 +30,16 @@ import { type Entry } from "./zones";
 import { duration, Extraction, poseAt, type Step } from "./extraction";
 import { rackPicker, browseFrame } from "./rack-picker";
 import { armSolver, shoulderPosition } from "./arm";
-export function archive(
+// Deep links start downstairs. The plaza instead consumes these exact same
+// build steps over the approach, before the shaft is visible.
+export function archive(...args: Parameters<typeof assembleArchive>) {
+  const build = assembleArchive(...args);
+  for (;;) {
+    const step = build.next();
+    if (step.done) return step.value;
+  }
+}
+export function* assembleArchive(
   scene: T.Scene,
   camera: T.PerspectiveCamera,
   sound: StationSound,
@@ -45,8 +54,10 @@ export function archive(
     strip = lit(0xffe3a7);
   scene.background = new T.Color(0x1c222c);
   scene.fog = new T.FogExp2(0x48596e, 0.0178);
-  const clipShaft = vault(scene, wake);
+  const clipShaft = yield* vault(scene, wake);
+  yield;
   const clipGallery = galleryDetail(scene);
+  yield;
   const frustum = new T.Frustum();
   const projection = new T.Matrix4();
   const clipSuspension = suspension(scene);
@@ -63,6 +74,7 @@ export function archive(
     clipShaft(frustum);
     clipGallery(frustum);
   };
+  yield;
   const rack = group(scene);
   const { m, weld } = alloy();
   const levels = [-2.42, 0, 2.42];
@@ -96,6 +108,7 @@ export function archive(
     }
   });
   bake(rack, "compact");
+  yield;
   {
     const g = new T.Group();
     // All eighty drawer fronts share a painted casting. Only the
@@ -140,8 +153,11 @@ export function archive(
     fitting(m.red, 0, -0.53, 4.43, 0.26, 0.305, 0.15);
     repeatAround(rack, bays, g, levels, reserved, weld);
   }
+  yield;
   const shutters = tambour(rack);
+  yield;
   spineFaces(rack, levels);
+  yield;
   const power = powerColumns(rack, levels);
   const frame = group(scene);
   for (const x of [-0.41, 0.41])
@@ -170,7 +186,8 @@ export function archive(
     write,
     face,
     fan,
-  } = mechanism(scene);
+  } = yield* mechanism(scene);
+  yield;
   weld(frame);
   // A single depth-tested rectangular aureole around the docking gate.
   const aperture = new T.ShaderMaterial({
@@ -232,7 +249,6 @@ export function archive(
     lastTakeUp = 0;
   let picker: ReturnType<typeof rackPicker> | undefined;
   function beginBrowse(index = 0) {
-    sound.silence();
     if (picker && !picker.browsing && cycle.time > 0) {
       // Scrub backwards through the same arm, locks and camera. Keep the
       // inscription on the moving book until the aperture has shut.

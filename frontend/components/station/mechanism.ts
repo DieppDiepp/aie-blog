@@ -12,7 +12,7 @@ import { armLength } from "./arm";
 import { engraving } from "./engraving";
 
 // Rigid parts share draws within each moving assembly.
-export function mechanism(scene: T.Scene) {
+export function* mechanism(scene: T.Scene) {
   const ceramic = metal(0xe0cdb4, 0.46, 0.38),
     gunmetal = metal(0x2b2522, 0.78, 0.28),
     copper = metal(0xb26530, 0.84, 0.24),
@@ -70,8 +70,11 @@ export function mechanism(scene: T.Scene) {
   }
   const carriage = group(scene),
     base = group(carriage);
+  yield;
   const drive = indexDrive(carriage);
+  yield;
   const forks = feedGrip(carriage);
+  yield;
   shell(base, gunmetal, 0, -0.885, 0, 1.52, 0.19, 1.13, 0.04);
   for (const s of [-1, 1]) {
     shell(base, plate, s * 0.656, -0.825, 0, 0.165, 0.31, 1.22);
@@ -157,6 +160,7 @@ export function mechanism(scene: T.Scene) {
       ).rotation.x = 0.34;
   }
   bake(base, "compact");
+  yield;
   const volume = group(carriage);
   const { texture, write } = engraving();
   // The engraved plate stays fixed while the two backing leaves deploy.
@@ -183,6 +187,7 @@ export function mechanism(scene: T.Scene) {
   }
   fanGuide(binding, gunmetal, brass);
   bake(binding, "compact");
+  yield;
   const fan = glassFan(volume);
   const sweep = new T.ShaderMaterial({
     transparent: true,
@@ -227,7 +232,9 @@ export function mechanism(scene: T.Scene) {
   glow(carriage, 0, -0.638, 0.66, 1.53, 0.23);
   for (const side of [-1, 1]) glow(gleam, side * 0.49, 0.01, 0.032, 0.13, 1.73);
   bake(gleam, "compact");
+  yield;
   const locks = bookLocks(volume);
+  yield;
   const arms = rigidCopies(scene, 2, (g) => {
     shell(g, black, 0, 0, 0, 0.346, 0.378, 2.45, 0.08);
     for (const side of [-1, 1]) {
@@ -307,6 +314,7 @@ export function mechanism(scene: T.Scene) {
     part(hub, new T.TorusGeometry(r, t, 4, 24), brass, 0, y, 0).rotation.x =
       Math.PI / 2;
   }
+  yield;
   const bearings = rigidCopies(scene, 3, (g) => {
     drum(g, gunmetal, 0, 0, 0, 0.335, 0.5, 32).rotation.z = Math.PI / 2;
     for (const s of [-1, 1]) {

@@ -274,6 +274,10 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 - `walk-options.ts` kiểm tra dữ liệu đọc từ `aie.walk.options.v1`. Thay góc bố cục bằng phép chiếu lệch tâm để giữ nguyên tia chọn mặt sàn, hướng chạy và va chạm. `WalkOptionsPanel` dùng bản nháp. World chỉ ghi sau khi xác nhận, tạm ngưng mô phỏng khi chỉnh và giữ nguyên WebGL context.
 - Khi nhấn Esc để nhả chuột hoặc hệ thống thu hồi quyền điều khiển, bỏ các phím di chuyển và lệnh lướt đang giữ. Alt cũng ngắt thao tác thủ công, giữ lộ trình đã chọn và trả lại chế độ xoay khi nhả. Khi nhấn phím hướng, hủy dẫn đường ngay trước khung hình kế tiếp. Lưu mã phím vật lý lúc nhấn và dùng tên phím khi bàn phím ảo bỏ qua mã lúc nhả.
 
+## Hạ camera vào kho
+
+Nhấn F sẽ bắt đầu đường bay ngay trên quảng trường. Trong đoạn tiếp cận miệng giếng, mỗi khung hình dựng một cụm lớn hoặc vài cụm nhỏ của phòng máy. Mốc 3 ms chỉ dùng để quyết định có bắt đầu cụm tiếp theo hay không. Nếu nhấn Space, bật giảm chuyển động hoặc đến miệng giếng sớm, cảnh được dựng xong trước lần vẽ kho đầu tiên. Esc giữa chừng sẽ ngừng dựng và thu hồi cả bản đồ ánh sáng. Đường dẫn `#machine` dựng đồng bộ từ cùng một chuỗi thao tác. Bộ kiểm thử `tests/basement.cjs` so sánh dữ liệu hình học của hai đường vào.
+
 ## Chi phí hiển thị quảng trường
 
 Khi vào quảng trường, một Web Worker vẽ bầu trời, ba lớp lá và dây leo bằng OffscreenCanvas trong lúc luồng chính dựng hình 3D. Hai đường vẽ dùng chung mã và hạt giống. Worker gửi cả năm ImageBitmap trong một lần rồi được dừng. Bên nhận chuyển ảnh sang canvas để WebGL giữ đúng chiều UV. Chỉ chờ tối đa 200 ms kể từ lúc cảnh sẵn sàng vẽ khung đầu tiên. Nếu trình duyệt thiếu API, chặn worker hoặc trả ảnh lỗi, luồng chính tự vẽ lại phần còn thiếu. Rời cảnh sẽ hủy tác vụ đang chờ.

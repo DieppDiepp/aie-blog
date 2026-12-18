@@ -1188,19 +1188,20 @@ export default function World({
           sound.play("ready");
           if (listRequested) vaultMenu(true, true);
         }
-        if (lower.machine.browsing) {
-          if (lastFocus !== lower.machine.focused) {
-            lastFocus = lower.machine.focused;
+        machine = lower.machine;
+        if (machine?.browsing) {
+          if (lastFocus !== machine.focused) {
+            lastFocus = machine.focused;
             setSlot(lastFocus);
           }
-        } else {
-          display.current?.update(stage, lower.machine.cycle);
+        } else if (machine) {
+          display.current?.update(stage, machine.cycle);
         }
         if (
           !frame &&
           (lower.moving ||
-            lower.machine.moving ||
-            lower.machine.view.lens.moving ||
+            machine?.moving ||
+            machine?.view.lens.moving ||
             dirty)
         )
           frame = requestAnimationFrame(draw);
@@ -1806,9 +1807,9 @@ export default function World({
           sound,
           () => rack.current,
           wake,
+          selection.current,
         );
-        machine = lower.machine;
-        machine.beginBrowse(selection.current);
+        sound.silence();
         lastFocus = -1;
         last = 0;
         sound.play("slide");

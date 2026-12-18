@@ -67,7 +67,7 @@ function arch(
   panel.dispose();
 }
 
-export function vault(scene: T.Scene, wake: () => void) {
+export function* vault(scene: T.Scene, wake: () => void) {
   const gallery = group(scene);
   const steel = metal(0x242932, 0.7, 0.39),
     sill = metal(0x605755, 0.57, 0.35),
@@ -101,6 +101,7 @@ export function vault(scene: T.Scene, wake: () => void) {
       );
   };
   arch(gallery, steel, copper, dark, light, enamel);
+  yield;
   // Skylight above the galleries. Keep the panes bright through distant fog.
   const glass = lit(0xd9ecff);
   glass.fog = false;
@@ -148,11 +149,13 @@ export function vault(scene: T.Scene, wake: () => void) {
       }
     }
   }
+  yield;
   const stack = new T.Group();
   wall(stack, false);
   const clip = galleryVisibility(
     repeatAround(scene, 24, stack, [0], windowSector),
   );
+  yield;
   // Window lights are baked into the bookcase atlas. Keep only the
   // pin lights on the balcony rail in front of those panes.
   radial(gallery, 24, (g, bay) => {
@@ -172,12 +175,15 @@ export function vault(scene: T.Scene, wake: () => void) {
       }
     }
   });
+  yield;
   for (let i = -3; i <= 2; i++) {
     const rail = i < 0 ? balconyRing : ring;
     rail(gallery, steel, 25.31, i * 4.6 - 1.64, 0.34);
     rail(gallery, copper, 25.04, i * 4.6 - 1.57, 0.09);
   }
+  yield;
   clerestory(gallery, steel, copper, light, enamel, wake);
+  yield;
   bake(gallery, "compact");
   // Transparency is depth tested against the mechanism. Noise-free falloff
   // avoids texture downloads and full-screen blur on mobile.
