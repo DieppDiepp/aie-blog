@@ -45,35 +45,33 @@ function band(a: T.Vector3, b: T.Vector3, c: T.Vector3) {
 function cell(x: number, z: number) {
   const r2 = x * x + z * z;
   const angle = Math.atan2(z, -x) / (Math.PI * 2);
-  const a = angle < 0 ? Math.min(1 - Number.EPSILON, 1 + angle) : angle;
-  // Walk along each arc, keeping different depths of the same sector
-  // adjacent. Otherwise a nearby bush can keep a whole distant island
-  // alive. Reverse alternate arcs to keep the visible ranges together.
-  if (r2 < 6 * 6)
-    return 3 * Math.floor(a * 12) + (r2 < 4 ? 0 : r2 < 16 ? 1 : 2);
-  if (r2 < 13 * 13) return 36 + (59 - Math.floor(a * 60));
-  // Separate near shores, pavilions, far shores, garden and railway.
-  const strip =
-    r2 < 30 ** 2
-      ? 0
-      : r2 < 45 ** 2
-        ? 1
-        : r2 < 58 ** 2
-          ? 2
-          : r2 < 65 ** 2
-            ? 3
-            : r2 < 73 ** 2
-              ? 4
-              : r2 < 86 ** 2
-                ? 5
-                : r2 < 100 ** 2
-                  ? 6
-                  : r2 < 108 ** 2
-                    ? 7
-                    : r2 < 116 ** 2
-                      ? 8
-                      : 9;
-  return 96 + 10 * Math.floor(a * 128) + strip;
+  if (r2 < 13 ** 2) {
+    // Reverse the inner arcs so a view of the well and the adjacent
+    // paving can usually share a single range.
+    const a = angle < 0 ? Math.min(1 - Number.EPSILON, 1 + angle) : angle;
+    if (r2 < 6 ** 2)
+      return 3 * Math.floor(a * 12) + (r2 < 4 ? 0 : r2 < 16 ? 1 : 2);
+    return 36 + (59 - Math.floor(a * 60));
+  }
+  // Keep the last span of the bridges and the elder tree together.
+  // Interleaving them with the islands at the same bearing forced
+  // entire off-screen pavilions into the three available draw ranges.
+  // Start this sweep on the east seam, away from the opening sight line.
+  const bearing = Math.min(255, Math.floor((angle + 0.5) * 256));
+  if (r2 < 30 ** 2) return 96 + (bearing >> 1);
+  // Only the two strips containing building facades benefit from
+  // half-width sectors. Keep broader cells over the hills and railway.
+  const half = bearing & 1;
+  const start = 224 + 11 * (bearing >> 1);
+  if (r2 < 45 ** 2) return start;
+  if (r2 < 58 ** 2) return start + 1;
+  if (r2 < 65 ** 2) return start + 2 + half;
+  if (r2 < 73 ** 2) return start + 4 + half;
+  if (r2 < 86 ** 2) return start + 6;
+  if (r2 < 100 ** 2) return start + 7;
+  if (r2 < 108 ** 2) return start + 8;
+  if (r2 < 116 ** 2) return start + 9;
+  return start + 10;
 }
 type Span = { start: number; count: number; materialIndex: number };
 type Patch = { ceiling: number; box: T.Box3; start: number; end: number };
@@ -163,7 +161,9 @@ export function partition(
     hull.max.toArray(hulls, k + 3);
   }
   const spans = [newSpan(), newSpan(), newSpan()];
-  const gapFloor = 3 * 300;
+  // Splitting small gaps costs an extra draw. Reserve the two cuts
+  // for runs large enough to matter while turning on a bridge.
+  const gapFloor = 3 * 400;
   return (frustum: T.Frustum, hidden = -Infinity) => {
     let first = -1,
       last = -1;

@@ -290,11 +290,11 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   function checkOpening() {
     const { draws, tris, bytes } = estimate(cam);
     assert.ok(
-      draws > 0 && draws <= (cam.aspect > 1 ? 86 : 68),
+      draws > 0 && draws <= (cam.aspect > 1 ? 79 : 66),
       "visible mesh draws " + draws,
     );
     assert.ok(
-      tris > 0 && tris <= (cam.aspect > 1 ? 156000 : 108000),
+      tris > 0 && tris <= (cam.aspect > 1 ? 125000 : 91000),
       "triangles " + tris,
     );
     assert.ok(bytes > 0 && bytes <= 4600000, "visible geometry bytes " + bytes);
@@ -1010,7 +1010,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
             }
           }
         }
-        const maxFaces = a > 1 ? 45500 : 25500;
+        const maxFaces = a > 1 ? 37500 : 20700;
         assert.ok(
           faces > 0 && faces <= maxFaces * samples,
           "mean triangles " + faces / samples,
@@ -1020,6 +1020,68 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
           "mean draws " + draws / samples,
         );
       }
+    },
+  );
+
+  await t.test(
+    "bridge and facade culling keeps every above-ground triangle touching a landscape or portrait view",
+    () => {
+      const point = new T.Vector3();
+      const box = new T.Box3();
+      const lens = new T.PerspectiveCamera(53, 1, 0.1, 200);
+      const matrix = new T.Matrix4();
+      const frustum = new T.Frustum();
+      const batches = floor.parent.children.filter((mesh) =>
+        Array.isArray(mesh.material),
+      );
+      let checked = 0;
+      scene.updateMatrixWorld(true);
+      for (const { x, z, start, length, site } of lib("archipelago").bridges) {
+        const radius = Math.hypot(site.x, site.z);
+        for (const d of [start + length / 2, radius - 7, radius + 13]) {
+          lens.position.set(x * d, 3, z * d);
+          for (const ratio of [16 / 9, 390 / 844])
+            for (const sign of [-1, 1]) {
+              lens.aspect = ratio;
+              lens.updateProjectionMatrix();
+              lens.lookAt(site.x + z * sign * 4, 2, site.z - x * sign * 4);
+              lens.updateMatrixWorld(true);
+              scene.onBeforeRender(null, scene, lens);
+              frustum.setFromProjectionMatrix(
+                matrix.multiplyMatrices(
+                  lens.projectionMatrix,
+                  lens.matrixWorldInverse,
+                ),
+              );
+              for (const mesh of batches) {
+                const { index, attributes, groups } = mesh.geometry;
+                let first = 0;
+                for (let i = 0; i <= groups.length; i++) {
+                  const last = groups[i]?.start ?? index.count;
+                  for (let k = first; k < last; k += 3) {
+                    box.makeEmpty();
+                    for (let j = k; j < k + 3; j++) {
+                      point
+                        .fromBufferAttribute(attributes.position, index.getX(j))
+                        .applyMatrix4(mesh.matrixWorld);
+                      box.expandByPoint(point);
+                    }
+                    // The shaft has its own occlusion test under the floor.
+                    if (box.max.y < -0.1) continue;
+                    checked++;
+                    if (frustum.intersectsBox(box))
+                      assert.fail(
+                        "culled visible triangle " + box.min.toArray(),
+                      );
+                  }
+                  if (i < groups.length) first = last + groups[i].count;
+                }
+              }
+            }
+        }
+      }
+      assert.ok(checked > 1e6);
+      scene.onBeforeRender(null, scene, cam);
     },
   );
 

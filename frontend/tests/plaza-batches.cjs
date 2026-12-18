@@ -143,8 +143,14 @@ test("sort cells conservatively across the angle seam, wide floor triangles and 
     }
     for (let i = 0; i < 150; i++) {
       let a = (i * Math.PI) / 75;
-      for (const r of [1, 3, 4, 12, 14, 16, 20, 25, 34, 55])
+      for (const r of [1, 3, 4, 12, 14, 16, 20, 25, 29.99, 30.01, 34, 55, 58, 62, 65, 70, 73, 86, 95, 101, 116])
         emit(r * Math.sin(a), 0, r * Math.cos(a), 0.23);
+    }
+    // East-facing triangles straddling +/- pi, on both sides of
+    // the bridge cutoff and the finer facade wedges.
+    for (const r of [29.9, 30.1, 58, 64.9, 65.1, 73]) {
+      emit(r, 0, -0.0333334, 1);
+      emit(r, 0, -0.0333332, 1);
     }
     emit(-1e-17, 0, 38, 0);
     emit(9, 2, 2, 32);
@@ -157,7 +163,7 @@ test("sort cells conservatively across the angle seam, wide floor triangles and 
       Array.from(idx.array).sort((a, b) => a - b),
       Array.from({ length: idx.count }, (_, i) => i),
     );
-    const camera = new T.PerspectiveCamera(53, 0.58, 0.1, 70);
+    const camera = new T.PerspectiveCamera(53, 0.58, 0.1, 170);
     const f = new T.Frustum();
     const p = new T.Vector3();
     for (let i = 0; i < 16; i++) {
