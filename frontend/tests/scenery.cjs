@@ -293,7 +293,14 @@ test("losing the end of the scenery stream never repaints a received map", (t) =
 test("the first paint waits for the packed land and recovers missing or malformed tints before waking", (t) => {
   paths(t);
   install(t, "document", { createElement: () => new Paper() });
-  const { bake, drum, metal, box, disposeScene } = require("./.compiled/parts");
+  const {
+    bake,
+    drum,
+    part,
+    metal,
+    box,
+    disposeScene,
+  } = require("./.compiled/parts");
   const { shadeStructure } = require("./.compiled/plaza-shade");
   const { plazaBatches } = require("./.compiled/plaza-batches");
   const { bakeOcclusion } = require("./.compiled/occlusion");
@@ -303,7 +310,11 @@ test("the first paint waits for the packed land and recovers missing or malforme
       light = metal(0xaaddff);
     for (let i = 0; i < 16; i++) {
       const a = (i * Math.PI) / 8;
-      drum(root, wall, Math.cos(a) * 9, 1, Math.sin(a) * 9, 0.6, 2, 24);
+      // Mix a general cylinder with repeated centres and the compact
+      // station tools so the worker must still delay the final weld.
+      if (i === 0)
+        part(root, new T.CylinderGeometry(0.6, 0.6, 2, 24), wall, 9, 1, 0);
+      else drum(root, wall, Math.cos(a) * 9, 1, Math.sin(a) * 9, 0.6, 2, 24);
     }
     box(root, light, 0, 2.1, 9, 2, 0.1, 2);
     bake(root, "compact");

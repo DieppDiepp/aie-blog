@@ -230,6 +230,31 @@ test("compact rigid batches keep mapped UVs, custom attributes and rotated unit 
   assert.equal(surface.attributes.normal.normalized, false);
 });
 
+test("closed drums keep cap winding, flat normals and seam UVs while sharing each centre", () => {
+  const { closedCylinder } = require("./.compiled/closed-cylinder");
+  for (const n of [3, 6, 8, 10, 12, 16, 24, 48, 64])
+    for (const [top, bottom, height] of [
+      [0.5, 0.5, 1],
+      [0.31, 1, 1],
+      [0.18, 0.08, 2.4],
+      [0, 1, 2],
+    ]) {
+      const g = closedCylinder(top, bottom, height, n);
+      const reference = new T.CylinderGeometry(top, bottom, height, n);
+      assert.deepEqual(g.groups, reference.groups);
+      assert.equal(g.index.count, reference.index.count);
+      if (top)
+        assert.equal(
+          reference.attributes.position.count - g.attributes.position.count,
+          2 * (n - 1),
+        );
+      const a = g.toNonIndexed(),
+        b = reference.toNonIndexed();
+      for (const key of ["position", "normal", "uv"])
+        assert.deepEqual(a.attributes[key].array, b.attributes[key].array);
+    }
+});
+
 test("reused plaza tools keep local transforms, material cuts and original packed normals", () => {
   const tools = require("./.compiled/parts.js");
   const stamp = tools.rigidTools();

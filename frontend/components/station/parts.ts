@@ -1,4 +1,5 @@
 import * as T from "three";
+import { closedCylinder } from "./closed-cylinder";
 import { mergeAttributes } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 // Cache a rigid node's local transform. Parent motion and explicit
@@ -51,7 +52,7 @@ export const drum = (
   r: number,
   h: number,
   n = 48,
-) => part(p, new T.CylinderGeometry(r, r, h, n), m, x, y, z);
+) => part(p, closedCylinder(r, r, h, n), m, x, y, z);
 function tube(r: number, t: number, sides: number) {
   // Keep the chord error under 5 mm for rails up to 6 m. Smaller lamp
   // tubes don't need as many segments as the outer rim of the gallery.
@@ -97,7 +98,7 @@ export function rigidTools() {
   const cylinder: typeof drum = (p, m, x, y, z, r, h, n = 48) =>
     part(
       p,
-      reuse(`d/${r}/${h}/${n}`, () => new T.CylinderGeometry(r, r, h, n)),
+      reuse(`d/${r}/${h}/${n}`, () => closedCylinder(r, r, h, n)),
       m,
       x,
       y,

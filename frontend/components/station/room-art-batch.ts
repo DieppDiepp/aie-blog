@@ -1,4 +1,5 @@
 import * as T from "three";
+import { closedCylinder } from "./closed-cylinder";
 import type { Panel } from "./room-detail";
 import { roomSectors } from "./room-sectors";
 import { part } from "./parts";
@@ -113,8 +114,8 @@ export function furnishing(atlas: T.Texture) {
     print: stock(),
   };
   const cube = new T.BoxGeometry(),
-    tube = new T.CylinderGeometry(1, 1, 1, 12),
-    cone = new T.CylinderGeometry(0.31, 1, 1, 16),
+    tube = closedCylinder(1, 1, 1, 12),
+    cone = closedCylinder(0.31, 1, 1, 16),
     globe = new T.SphereGeometry(1, 14, 9),
     bead = new T.IcosahedronGeometry(1),
     leaf = new T.OctahedronGeometry(),

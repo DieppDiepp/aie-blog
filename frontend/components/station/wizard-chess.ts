@@ -1,4 +1,5 @@
 import * as T from "three";
+import { closedCylinder } from "./closed-cylinder";
 import { paradePieces } from "./chess-parade";
 import { boardShade, carvedStone, gilding, inlayStrips } from "./chess-inlay";
 import { bake, fixLocal, group, part } from "./parts";
@@ -62,7 +63,7 @@ function atelier(parent: T.Group, material: T.Material) {
     top: number,
     h: number,
     n = 12,
-  ) => shape(new T.CylinderGeometry(top, bottom, h, n), c, x, y, z);
+  ) => shape(closedCylinder(top, bottom, h, n), c, x, y, z);
   function oval(
     c: number,
     x: number,

@@ -509,20 +509,19 @@ test("packed end caps keep every corner, hard normal, shadow tint and culling sp
     sharePackedVertices,
     partition,
   } = require("./.compiled/plaza-batches.js");
-  const { drum } = require("./.compiled/parts.js");
+  // Use the general Three primitive to exercise coincident cap vertices.
+  const { part } = require("./.compiled/parts.js");
   const root = new T.Group(),
     paint = metal(0x958675);
   for (let i = 0; i < 12; i++) {
     const theta = (i * Math.PI) / 6;
-    drum(
+    part(
       root,
+      new T.CylinderGeometry(0.45, 0.45, 2, 24),
       paint,
       10 * Math.cos(theta),
       2,
       10 * Math.sin(theta),
-      0.45,
-      2,
-      24,
     );
   }
   bake(root, "compact");

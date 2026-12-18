@@ -1,4 +1,5 @@
 import * as T from "three";
+import { closedCylinder } from "./closed-cylinder";
 import { fixLocal } from "./parts";
 import { uploadPanels } from "./crew-sheet";
 import { crewCloth } from "./crew-cloth";
@@ -98,8 +99,8 @@ export function crewModel(
   const sleeves = crewProfiles(sleeve(8), sleeve(6));
   const tailored = sleeves.geometry;
   const bands = crewProfiles(
-    new T.CylinderGeometry(0.5, 0.5, 1, 8),
-    new T.CylinderGeometry(0.5, 0.5, 1, 6),
+    closedCylinder(0.5, 0.5, 1, 8),
+    closedCylinder(0.5, 0.5, 1, 6),
   );
   const heads = crewHeads(count);
   const shapes = [
