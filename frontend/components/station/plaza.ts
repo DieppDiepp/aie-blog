@@ -564,10 +564,12 @@ export function plaza(
     );
   }
   function moving() {
+    return walker.sword.busy || movingWithoutSword();
+  }
+  function movingWithoutSword() {
     return !!(
       daylight.moving ||
       lens.moving ||
-      walker.sword.busy ||
       walker.airborne ||
       walker.compression > 0 ||
       walker.locomotionActive ||
@@ -952,6 +954,9 @@ export function plaza(
     enter,
     visitRoom,
     disposeRooms: rooms.dispose,
+    get holdingSword() {
+      return walker.sword.holdingPose && !movingWithoutSword();
+    },
     get recovering() {
       return recovering;
     },

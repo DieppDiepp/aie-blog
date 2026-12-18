@@ -1108,6 +1108,7 @@ function MountedWorld({
         budget.limited,
         dirty,
         !room && city?.recovering,
+        !room && city?.holdingSword,
       );
       if (dt < 0) {
         scheduleWalk();

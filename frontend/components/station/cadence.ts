@@ -196,6 +196,7 @@ export class Cadence {
     limited = false,
     redraw = false,
     recovering = false,
+    holdingPose = false,
   ) {
     // When Auto already identified a slow device, pay for the sharper
     // resting image with fewer ambient frames, not fewer movement frames.
@@ -207,11 +208,14 @@ export class Cadence {
     const wake = elapsed <= 0 || this.next !== 0 || this.settled;
     // A label, bitmap or resize needs one paint at reading resolution.
     // It must not restart the high-frequency motion interval every time.
-    const refresh = redraw && !moving;
-    if (refresh && elapsed <= 0) this.activeUntil = now - 1;
+    // A held pose still owns a running timer. Coast at ambient speed
+    // without sleeping, resizing or sampling the wait as GPU pressure.
+    const coast = moving && holdingPose && !recovering && mode !== "sharp";
+    const refresh = redraw && (!moving || coast);
+    if (refresh && !moving && elapsed <= 0) this.activeUntil = now - 1;
     else if (moving || elapsed <= 0) {
       this.activeUntil = now + holdMs;
-      this.next = 0;
+      if (!coast || elapsed <= 0) this.next = 0;
       this.settled = false;
     }
     let dt = elapsed;
@@ -223,7 +227,7 @@ export class Cadence {
       !recovering &&
       mode !== "sharp" &&
       now >= this.activeUntil - holdMs + 180;
-    if (!holding || easing) {
+    if (!holding || easing || coast) {
       this.motion.park();
       const delay =
         mode === "light" || conserve ? 0 : mode === "auto" ? 900 : 1900;

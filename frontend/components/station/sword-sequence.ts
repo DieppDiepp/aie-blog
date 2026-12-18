@@ -1,5 +1,6 @@
 // One press per cut. Carry leftover time into the next pose so fast clicks
 // behave the same on 30 Hz and 144 Hz displays. No hit targets or impulses.
+const readySeconds = 1.05;
 const duration = [0.43, 0.42, 0.46, 0.39, 0.61];
 export class SwordSequence {
   // Reversing mid-return continues from the exact current reach.
@@ -10,6 +11,11 @@ export class SwordSequence {
   }
   get busy() {
     return this.current !== 0 || this.reach > 0;
+  }
+  // Keep the trail and cloth at full speed after the cut. Resume a few
+  // frames early so returning the blade always starts at motion cadence.
+  get holdingPose() {
+    return this.rest <= readySeconds - 0.18 && this.rest > 0.1;
   }
   get carry() {
     if (this.current) return this.reach < 1 ? "drawing" : "swing";
@@ -65,7 +71,7 @@ export class SwordSequence {
       if (!this.pending) {
         const leftover = this.elapsed;
         this.cancel();
-        this.rest = 1.05;
+        this.rest = readySeconds;
         return this.holster(leftover);
       }
       this.pending--;
