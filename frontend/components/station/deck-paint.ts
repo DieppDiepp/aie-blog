@@ -1,10 +1,13 @@
 import type { Brush } from "./paint-paper";
 import {
   deckRadius,
+  deckOpening,
+  gardenInner,
   gardenRadius,
   elderRadius,
   lampRadius,
 } from "./deck-bounds";
+import { shore } from "./archipelago";
 import { deckLight } from "./deck-light";
 import { scatter } from "./scatter";
 import { zones } from "./zones";
@@ -130,4 +133,26 @@ export function paintDeck(c: Brush) {
   }
   shade(0, -elderRadius, 4.4, 0.6);
   deckLight(c, rand);
+  markGaps(c);
+}
+
+// The floor is opaque. Reserve half alpha in the unused parts of its
+// atlas for the gap between islands and for the well. Keep RGB padding
+// around every edge so mip filtering never pulls in black texels.
+export function markGaps(c: Brush) {
+  c.save();
+  c.beginPath();
+  c.arc(0, 0, gardenInner, 0, 2 * Math.PI);
+  c.closePath();
+  c.moveTo(shore[0].x, shore[0].z);
+  for (let i = 1; i < shore.length; i++) c.lineTo(shore[i].x, shore[i].z);
+  c.closePath();
+  c.moveTo(deckOpening, 0);
+  c.arc(0, 0, deckOpening, 0, 2 * Math.PI);
+  c.closePath();
+  c.globalCompositeOperation = "destination-out";
+  c.globalAlpha = 0.5;
+  c.fillStyle = "#000";
+  c.fill("evenodd");
+  c.restore();
 }

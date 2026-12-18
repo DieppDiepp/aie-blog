@@ -30,9 +30,14 @@ function joint(parent: T.Object3D, x: number, y: number, z: number) {
 
 // Rigid joints live off scene. Group the parts by shape across the entire
 // crowd so a cuff costs one extra matrix, independent of its colour.
-export function crewModel(scene: T.Object3D, count: number, slope?: T.Vector2) {
+export function crewModel(
+  scene: T.Object3D,
+  count: number,
+  slope?: T.Vector2,
+  deck?: T.Texture | null,
+) {
   const fabric = new T.MeshStandardMaterial({ roughness: 0.82 });
-  const shade = crewShadow(count, slope),
+  const shade = crewShadow(count, slope, deck),
     patch = shade.geometry;
   // Soft shoulders, full through the upper sleeve and narrower at the wrist.
   function sleeve(sides: number) {

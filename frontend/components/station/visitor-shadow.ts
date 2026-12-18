@@ -1,4 +1,5 @@
 import * as T from "three";
+import { ShadowFootprint, shadowVertex, receiver } from "./shadow-footprint";
 import { tip } from "./sword";
 import type { explorer } from "./visitorModel";
 
@@ -8,20 +9,34 @@ export function visitorShadow(
   scene: T.Object3D,
   rig: ReturnType<typeof explorer>,
   sun: T.Vector3,
+  deck?: T.Texture | null,
 ) {
   const joints = Array.from({ length: 18 }, () => new T.Vector2());
   const contact = new T.Vector2();
+  const footprint = new ShadowFootprint(-sun.x, -sun.z);
+  // Largest radius + blur touching each joint, in the order used below.
+  const side = [0.172, 0.172, 0.14, 0.185, 0.32, 0.32];
+  const radii = [0.368, 0.368, 0.335, ...side, ...side, 0.35, 0.081, 0.081];
   const material = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { joints: { value: joints }, contact: { value: contact } },
+    uniforms: {
+      paving: { value: deck },
+      joints: { value: joints },
+      contact: { value: contact },
+      shadowAxis: { value: footprint.axis },
+      shadowBounds: { value: footprint.bounds },
+    },
     vertexShader: `
+      ${shadowVertex}
+      uniform vec4 shadowBounds;
       varying vec2 deck;
       void main(){
-        deck=vec2(position.x,-position.y);
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+        deck=fitShadow(shadowBounds,modelMatrix[3].xz);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(deck.x,0.,deck.y,1.);
       }`,
     fragmentShader: `
+      ${receiver(deck)}
       varying vec2 deck;
       uniform vec2 joints[18];
       uniform vec2 contact;
@@ -47,12 +62,13 @@ export function visitorShadow(
         float drone=1.0-smoothstep(0.05,0.35,length(deck-joints[15]));
         float alpha=max(.42*body,max(.47*feet,.22*drone));
         alpha+=.52*ambient*(1.-alpha);
-        gl_FragColor=vec4(0.016,0.035,0.085,alpha);
+        gl_FragColor=vec4(0.016,0.035,0.085,alpha*onDeck());
         #include <colorspace_fragment>
       }`,
   });
-  const patch = new T.Mesh(new T.PlaneGeometry(4.5, 4.2), material);
-  patch.rotation.x = -Math.PI / 2;
+  const geometry = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const sphere = (geometry.boundingSphere = new T.Sphere());
+  const patch = new T.Mesh(geometry, material);
   scene.add(patch);
   const sample = new T.Vector3();
   function joint(index: number, node: T.Group, y = 0, z = 0) {
@@ -62,6 +78,7 @@ export function visitorShadow(
       sample.x - patch.position.x - sun.x * t,
       sample.z - patch.position.z - sun.z * t,
     );
+    footprint.include(joints[index].x, joints[index].y, radii[index]);
   }
   const { body, torso, head, limbs, bot } = rig;
   // Parents precede their children, so each joint needs one matrix update.
@@ -76,6 +93,7 @@ export function visitorShadow(
   return () => {
     patch.position.set(body.position.x + 0.52, -0.063, body.position.z + 0.32);
     for (const node of nodes) node.updateWorldMatrix(false, false);
+    footprint.reset();
     joint(0, torso);
     joint(1, torso, 0.48);
     joint(2, head, 0.16);
@@ -104,5 +122,6 @@ export function visitorShadow(
     // The hilt is attached to the pack while resting, not the wrist.
     joint(16, rig.blade, 0, -0.16);
     joint(17, rig.blade, 0, tip);
+    footprint.sphere(sphere);
   };
 }

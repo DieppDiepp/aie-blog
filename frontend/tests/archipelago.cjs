@@ -92,6 +92,59 @@ test("four continuous bridges connect actual raycastable floor, map destinations
   for (const g of floor) g.dispose();
 });
 
+test("the contact shadow mask covers bridge gaps and the well, keeping both the deck and outer garden opaque", () => {
+  const { markGaps } = lib("deck-paint");
+  const rings = [],
+    outline = [];
+  let filled = false;
+  markGaps({
+    save() {},
+    restore() {},
+    beginPath() {},
+    closePath() {},
+    arc(x, z, r, start, end) {
+      assert.deepEqual([x, z, start, end], [0, 0, 0, Math.PI * 2]);
+      rings.push(r);
+    },
+    moveTo(x, z) {
+      if (!outline.length) outline.push({ x, z });
+    },
+    lineTo(x, z) {
+      outline.push({ x, z });
+    },
+    fill(rule) {
+      assert.equal(this.globalCompositeOperation, "destination-out");
+      assert.equal(this.globalAlpha, 0.5);
+      assert.equal(rule, "evenodd");
+      filled = true;
+    },
+  });
+  assert.ok(filled);
+  assert.deepEqual(outline, shore);
+  function gap(x, z) {
+    let inside = false;
+    for (const radius of rings) if (Math.hypot(x, z) < radius) inside = !inside;
+    for (let i = 0; i < outline.length; i++) {
+      const a = outline[i],
+        b = outline[(i + 1) % outline.length];
+      if (
+        a.z > z !== b.z > z &&
+        x < a.x + ((b.x - a.x) * (z - a.z)) / (b.z - a.z)
+      )
+        inside = !inside;
+    }
+    return inside;
+  }
+  assert.ok(gap(0, 0) && gap(4.6, 0));
+  assert.ok(!gap(5.2, 0) && !gap(24, 0));
+  for (const { x, z } of stops) assert.ok(!gap(x, z));
+  for (const { x, z, start, length, half } of bridges) {
+    const r = start + length * 0.5;
+    for (const off of [-2.05, -half, 0, half, 2.05])
+      assert.equal(gap(x * r - z * off, z * r + x * off), Math.abs(off) > half);
+  }
+});
+
 test("bridge sides stop a jump and dash without sliding across the cloud gap", () => {
   for (const { x, z, start, length, half } of bridges)
     for (const side of [-1, 1])

@@ -471,6 +471,28 @@ test("the sword casts from its own hilt and the light trail clears during sprint
     if (i === 0 || i === 259) assert.ok(contact.x > 0.95 && contact.y > 0.95);
     if (w.altitude > 0.6) assert.equal(contact.lengthSq(), 0);
     const joints = patch.material.uniforms.joints.value;
+    const { shadowAxis, shadowBounds } = patch.material.uniforms;
+    const axis = shadowAxis.value,
+      box = shadowBounds.value;
+    const sphere = patch.geometry.boundingSphere;
+    assert.ok(Math.abs(axis.length() - 1) < 1e-7);
+    const radii = [
+      0.368, 0.368, 0.335, 0.172, 0.172, 0.14, 0.185, 0.32, 0.32, 0.172, 0.172,
+      0.14, 0.185, 0.32, 0.32, 0.35, 0.081, 0.081,
+    ];
+    for (const [j, p] of joints.entries()) {
+      const u = axis.dot(p),
+        v = axis.cross(p),
+        r = radii[j];
+      assert.ok(
+        box.x <= u - r && box.z >= u + r && box.y <= v - r && box.w >= v + r,
+      );
+      assert.ok(
+        Math.hypot(p.x - sphere.center.x, p.y - sphere.center.z) + r <=
+          sphere.radius,
+      );
+    }
+    if (i === 0 || i === 259) assert.ok((box.z - box.x) * (box.w - box.y) < 5);
     for (const [j, d] of [
       [16, -0.16],
       [17, tip],

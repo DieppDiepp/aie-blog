@@ -1,9 +1,12 @@
 import * as T from "three";
 import { bridges, coastline, shore } from "./archipelago";
-import { deckOpening, deckRadius, deckY } from "./deck-bounds";
+import {
+  deckOpening,
+  deckRadius,
+  deckY,
+  gardenInner as garden,
+} from "./deck-bounds";
 import { box, group, part, type Paint } from "./parts";
-
-const garden = 22.95;
 
 // Preserve world-space paving and baked lighting across the separate
 // garden ring, the four causeways and their island landings.

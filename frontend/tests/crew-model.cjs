@@ -229,6 +229,62 @@ test("a passerby's shadow follows the feet, stays on the sun axis and repacks wi
   assert.ok(Math.abs(attrs.joint6.getZ(0) - ref[6][2]) > 0.9);
 });
 
+test("moving crew stay inside the sunlight strip after a turn or a change of instance order", () => {
+  const scene = new T.Scene();
+  const crew = crewModel(scene, 7);
+  const shadow = scene.children.find((o) => o.material.transparent);
+  const g = shadow.geometry.attributes;
+  const axis = shadow.material.uniforms.shadowAxis.value;
+  let area = 0,
+    submitted = 0;
+  for (let i = 0; i < 64; i++) {
+    for (let j = 0; j < 7; j++) {
+      if ((i + j) % 3 === 0) crew.hide(j);
+      else crew.pose(j, 2 * j, 1, 0.23 * i + j, 0.19 * i + j, 1, 0, 0.1 * i);
+    }
+    crew.commit();
+    assert.deepEqual(g.shadowBounds.updateRanges, [
+      { start: 0, count: 4 * shadow.count },
+    ]);
+    for (let j = 0; j < shadow.count; j++) {
+      const [lo, bot, hi, top] = g.shadowBounds.array.subarray(
+        j * 4,
+        j * 4 + 4,
+      );
+      function inside(x, z, r) {
+        const u = axis.x * x + axis.y * z,
+          v = axis.x * z - axis.y * x;
+        assert.ok(lo <= u - r && hi >= u + r && bot <= v - r && top >= v + r);
+      }
+      const points = [];
+      for (let k = 0; k <= 6; k++) {
+        const b = g["joint" + k];
+        points.push([b.getX(j), b.getY(j)], [b.getZ(j), b.getW(j)]);
+      }
+      const radii = [
+        0.317, 0.28, 0.177, 0.177, 0.177, 0.177, 0.171, 0.171, 0.171, 0.171,
+        0.146, 0.146,
+      ];
+      radii.forEach((r, k) => inside(...points[k], r));
+      inside(
+        (points[2][0] + points[4][0]) * 0.5,
+        (points[2][1] + points[4][1]) * 0.5,
+        0.317,
+      );
+      for (const k of [7, 9])
+        inside(
+          points[k][0] + points[12][0],
+          points[k][1] + points[12][1],
+          0.171,
+        );
+      area += (hi - lo) * (top - bot);
+      submitted++;
+    }
+  }
+  // The old fixed shadow plane covered 6.256 square metres per pedestrian.
+  assert.ok(submitted > 200 && area / submitted < 2.25, area / submitted);
+});
+
 const { crewVisibility } = require("./.compiled/crew-view.js");
 
 test("Mai clears the walk camera without vanishing from portraits or overhead views", () => {

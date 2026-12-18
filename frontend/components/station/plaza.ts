@@ -326,10 +326,10 @@ export function plaza(
   const dashTrail = dashEffects(subject);
   const showPath = guide(directions);
   const showBeacon = beacon(directions);
-  const update = visitor(group(subject), sun.position);
+  const update = visitor(group(subject), sun.position, floor.map);
   sunlight.receive(update.fabric, "coat");
   sunlight.receive(update.portrait, "person");
-  const people = promenade(scene, sunlight.slope);
+  const people = promenade(scene, sunlight.slope, floor.map);
   for (const material of people.paints) sunlight.receive(material, "person");
   const glow = lanterns(scene);
   const daylight = new Daylight(

@@ -104,6 +104,21 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     return { draws, tris, bytes };
   }
 
+  const shadows = scene
+    .getObjectsByProperty("isMesh", true)
+    .filter((o) => o.material?.uniforms?.shadowAxis);
+  assert.equal(shadows.length, 2);
+  const floor = scene
+    .getObjectsByProperty("isMesh", true)
+    .find((o) => o.renderOrder === 90);
+  const tiles = (
+    Array.isArray(floor.material) ? floor.material[0] : floor.material
+  ).map;
+  assert.ok(tiles);
+  for (const patch of shadows) {
+    assert.equal(patch.material.uniforms.paving.value, tiles);
+    assert.ok(patch.material.fragmentShader.includes("alpha*onDeck()"));
+  }
   function checkOpening() {
     const { draws, tris, bytes } = estimate(cam);
     assert.ok(

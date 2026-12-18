@@ -242,12 +242,16 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
   return advance;
 }
 
-export function visitor(scene: T.Object3D, sun: T.Vector3) {
+export function visitor(
+  scene: T.Object3D,
+  sun: T.Vector3,
+  deck?: T.Texture | null,
+) {
   const rig = explorer(scene);
   batchOutfit(scene, rig.body, rig.fabric);
   const pose = animateVisitor(rig);
   const trail = swordTrail(scene, rig.blade);
-  const shadow = visitorShadow(scene, rig, sun);
+  const shadow = visitorShadow(scene, rig, sun, deck);
   function advance(walker: Walker, now: number, dt: number, reduce: boolean) {
     pose(walker, now, dt, reduce);
     shadow();
