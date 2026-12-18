@@ -1,0 +1,135 @@
+import { bridges } from "./archipelago";
+import { deckY } from "./deck-bounds";
+import { scatter } from "./scatter";
+
+// The end of the landing sheet holds one 288 × 96 half-panel, turned
+// lengthwise. Mirror it across the centreline of all four causeways.
+export const stripWidth = 128;
+const halfWidth = 1.49;
+const plateCount = (length: number) => Math.ceil(length / 0.5);
+
+function tread(c: CanvasRenderingContext2D) {
+  const random = scatter(205);
+  const band = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: string | CanvasGradient,
+  ) => {
+    c.fillStyle = color;
+    c.fillRect(x, y, w, h);
+  };
+  const stone = c.createLinearGradient(0, 0, 216, 28);
+  stone.addColorStop(0, "#dcd3c2");
+  stone.addColorStop(0.45, "#d1c9bb");
+  stone.addColorStop(0.9, "#ccc6bb");
+  stone.addColorStop(1, "#afa899");
+  // A shallow expansion joint between porcelain panels. Extend the
+  // solid colours past the sampling rectangle to protect the mip chain.
+  band(-8, -16, 304, 128, "#394047");
+  band(-8, 1, 220, 94, "#6e6963");
+  band(-8, 2, 220, 91, "#fff5dc");
+  band(-8, 4, 218, 88, stone);
+  for (let i = 0; i < 96; i++) {
+    const bend = random();
+    band(
+      random() * 175,
+      5 + random() * 85,
+      4 + random() * 26,
+      0.7,
+      bend < 0.5 ? "#5634180b" : "#fff9ee33",
+    );
+  }
+  // Slotted drain, rolled edge and seat for the real brass guide strip.
+  band(211, 0, 3, 96, "#e7c797");
+  band(214, 0, 17, 96, "#66676a");
+  band(215, 0, 1, 96, "#c8bab0");
+  for (let y = 3; y < 96; y += 8) {
+    band(217, y, 12, 5, "#b3a89c");
+    band(217, y, 12, 4, "#202831");
+  }
+  band(232, 0, 2, 96, "#ab7a49");
+  band(251, 0, 45, 96, "#242c36");
+  band(253, 1, 43, 93, "#71665d");
+  band(254, 2, 42, 90, "#4c5259");
+  band(255, 3, 2, 88, "#b28a5e");
+  band(258, 4, 3, 86, "#272c31");
+  band(262, 8, 3, 80, "#ffb456");
+  band(263, 9, 1, 78, "#fff2bc");
+  // Captive fasteners sit in a dark recess with a sunlit lower lip.
+  for (const x of [196, 277])
+    for (const y of [15, 81]) {
+      const disc = (r: number, dy: number, fill: string) => {
+        c.beginPath();
+        c.arc(x, y + dy, r, 0, 2 * Math.PI);
+        c.fillStyle = fill;
+        c.fill();
+      };
+      disc(5, 1, "#f7e5c8");
+      disc(5, 0, "#39373b");
+      disc(3.6, 0, "#a5937d");
+      disc(1.8, 0, "#413c38");
+    }
+}
+
+export function bridgePlates(
+  c: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  positions: number[],
+  uv: number[],
+  indices: number[],
+) {
+  const offset = width - stripWidth + 16;
+  c.save();
+  c.translate(offset, height - 8);
+  c.rotate(-Math.PI / 2);
+  tread(c);
+  c.restore();
+  // The corner outside the circular well emblem holds a single swatch
+  // for the vermilion mark. Its outline comes from the actual geometry.
+  c.fillStyle = "#ea5919";
+  c.fillRect(8, 8, 24, 24);
+  for (const { x, z, start, length } of bridges) {
+    const count = plateCount(length);
+    // Lay the three strokes on one panel. Use the same orientation when
+    // facing each building and leave the landing inlay clear at the far end.
+    const pitch = length / count;
+    const center = start + (Math.floor(count / 3) + 0.5) * pitch;
+    for (const mark of [-0.16, 0, 0.16]) {
+      const j = positions.length / 3;
+      for (const d of [-1, 1])
+        for (const s of [-1, 1]) {
+          const across = mark + s * 0.047 - d * 0.065;
+          const distance = center + d * pitch * 0.36;
+          positions.push(
+            distance * x + across * z,
+            deckY + 0.011,
+            distance * z - across * x,
+          );
+          uv.push(20 / width, 1 - 20 / height);
+        }
+      indices.push(j, j + 2, j + 1, j + 1, j + 2, j + 3);
+    }
+    for (let i = 0; i < count; i++) {
+      const base = positions.length / 3;
+      for (const end of [0, 1]) {
+        const distance = start + (length * (i + end)) / count;
+        for (const side of [-1, 0, 1]) {
+          positions.push(
+            distance * x + side * halfWidth * z,
+            deckY + 0.0075,
+            distance * z - side * halfWidth * x,
+          );
+          uv.push(
+            (offset + 96 * end) / width,
+            (8 + 288 * Math.abs(side)) / height,
+          );
+        }
+      }
+      for (const j of [base, base + 1])
+        indices.push(j, j + 3, j + 1, j + 1, j + 3, j + 4);
+    }
+  }
+}

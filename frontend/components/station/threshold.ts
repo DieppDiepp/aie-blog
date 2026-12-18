@@ -1,11 +1,14 @@
 import * as THREE from "three";
 import { landing, type Site } from "./atlas";
+import { bridgePlates, stripWidth } from "./bridge-plates";
 import { deckY } from "./deck-bounds";
 import { grove } from "./grove";
 import { symbols } from "./landmarks";
 import { zones } from "./zones";
 
-const tile = 320;
+// Preserve the full 288 px emblem, with eight pixels of ink at each
+// edge. The narrower gutters leave room for the bridge panel.
+const tile = 304;
 
 function inlay(c: CanvasRenderingContext2D, site: Site | "grove") {
   const navy = "#10283d";
@@ -90,7 +93,7 @@ function inlay(c: CanvasRenderingContext2D, site: Site | "grove") {
 export function thresholds(scene: THREE.Scene) {
   const canvas = document.createElement("canvas");
   const pads = [...zones, grove];
-  canvas.width = tile * pads.length;
+  canvas.width = tile * pads.length + stripWidth;
   canvas.height = tile;
   const c = canvas.getContext("2d")!;
   const positions: number[] = [];
@@ -116,7 +119,7 @@ export function thresholds(scene: THREE.Scene) {
       );
       // Keep a navy gutter for mip filtering between adjacent atlas tiles.
       uv.push(
-        (i + 0.5 + (144 * u) / tile) / pads.length,
+        ((i + 0.5) * tile + 144 * u) / canvas.width,
         0.5 - (144 * v) / tile,
       );
     };
@@ -127,6 +130,7 @@ export function thresholds(scene: THREE.Scene) {
       indices.push(center, center + 1 + j, center + 1 + ((j + 1) % segments));
     }
   });
+  bridgePlates(c, canvas.width, canvas.height, positions, uv, indices);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute(
     "position",

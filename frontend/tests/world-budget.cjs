@@ -662,6 +662,48 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   );
 
   await t.test(
+    "mirrored bridge panels and waymarks fit inside the landing texture budget",
+    () => {
+      const inlays = scene.getObjectByName("Landing inlays");
+      const { width, height } = inlays.material.map.image;
+      const { deckY } = lib("deck-bounds");
+      assert.ok(width * height <= 1920 * 320);
+      const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+      for (const { site, x, z, start, length } of lib("archipelago").bridges) {
+        const count = Math.ceil(length / 0.5);
+        const pitch = length / count;
+        function sample(distance, side, lift, u, v) {
+          ray.ray.origin.set(
+            x * distance + z * side,
+            1,
+            z * distance - x * side,
+          );
+          const hit = ray.intersectObject(inlays)[0];
+          const where = [site.id, distance, side].join(" ");
+          assert.ok(hit?.face.normal.y > 0.9999, where);
+          assert.ok(Math.abs(hit.point.y - deckY - lift) < 1e-5, where);
+          assert.ok(Math.abs(hit.uv.x * width - u) < 0.002, where);
+          assert.ok(Math.abs(hit.uv.y * height - v) < 0.002, where);
+        }
+        for (let i = 0; i < count; i++) {
+          const d = start + (i + 0.5) * pitch;
+          for (const side of [-0.8, 0.8])
+            sample(
+              d,
+              side,
+              0.0075,
+              width - 64,
+              8 + (288 * Math.abs(side)) / 1.49,
+            );
+          if (i === Math.floor(count / 3))
+            for (const side of [-0.16, 0, 0.16])
+              sample(d, side, 0.011, 20, height - 20);
+        }
+      }
+    },
+  );
+
+  await t.test(
     "the last raised causeway plates never mask the landing emblem",
     () => {
       const inlays = scene.getObjectByName("Landing inlays");
@@ -675,6 +717,11 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
           ray.ray.origin.set(pad.x - dy * x, 1.2, pad.z - dy * z);
           const hit = ray.intersectObjects([floor.parent, inlays], true)[0];
           assert.ok(hit?.object === inlays, site.id + " " + dy);
+          const { width } = inlays.material.map.image;
+          assert.ok(
+            hit.uv.x * width < width - 128,
+            "expected the landing, not a tread",
+          );
         }
       }
     },

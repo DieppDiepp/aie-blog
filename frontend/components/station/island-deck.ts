@@ -57,6 +57,22 @@ function trim(
   part(land, g, paint, 0, 0, 0);
 }
 
+// Square sections terminate inside their sockets. Use flat normals at
+// the creases and omit the hidden ends, even on the tapered housings.
+function sleeve(base: number, top: number, height: number) {
+  const g = new T.CylinderGeometry(
+    top * Math.SQRT1_2,
+    base * Math.SQRT1_2,
+    height,
+    4,
+    1,
+    true,
+    Math.PI / 4,
+  ).toNonIndexed();
+  g.computeVertexNormals();
+  return g;
+}
+
 export function islandEdges(land: T.Group, m: Finish) {
   const { box } = rigidTools();
   // The sector edge points along the coast. With increasing XZ winding
@@ -90,6 +106,8 @@ export function islandEdges(land: T.Group, m: Finish) {
   for (let i = 0; i < normals.count; i++)
     normals.setXYZ(i, -normals.getX(i), -normals.getY(i), -normals.getZ(i));
   part(land, fascia, m.grey, 0, deckY - 0.835, 0);
+  const housing = sleeve(0.24, 0.171, 0.78);
+  const diffuser = sleeve(0.2, 0.146, 0.24);
   for (const { x, z, start, length, half } of bridges) {
     const bridge = group(
       land,
@@ -98,33 +116,26 @@ export function islandEdges(land: T.Group, m: Finish) {
       z * (start + length * 0.5),
     );
     bridge.rotation.y = Math.atan2(x, z);
-    // A recessed runway with black expansion joints and a pair of
-    // low lantern rails, so the entire horizon stays visible while running.
-    const tiles = Math.ceil(length / 0.5);
-    for (let i = 0; i < tiles; i++) {
-      const along = ((i + 0.5 - tiles / 2) * length) / tiles;
-      box(
-        bridge,
-        i % 2 ? m.grey : m.ink,
-        0,
-        deckY + 0.003,
-        along,
-        2.98,
-        0.009,
-        length / tiles - 0.012,
-      );
-    }
+    // Panel tops share the landing atlas. The ends of the rounded
+    // handrails terminate inside the lamp posts and need no end caps.
+    const post = length * 0.5 - 0.13;
+    const grip = new T.CylinderGeometry(0.045, 0.045, post * 2, 8, 1, true);
+    grip.rotateX(Math.PI / 2);
+    const light = sleeve(0.055, 0.055, post * 2)
+      .rotateX(Math.PI / 2)
+      .scale(1, 0.5, 1);
+    const bar = sleeve(0.048, 0.048, post * 2).rotateX(Math.PI / 2);
     for (const side of [-1, 1]) {
       const rail = side * (half + 0.3);
       box(bridge, m.brass, side * 1.25, deckY + 0.008, 0, 0.08, 0.006, length);
-      box(bridge, m.copper, rail, 0.64, 0, 0.088, 0.082, length);
-      box(bridge, m.amber, rail, 0.59, 0, 0.055, 0.027, length);
-      box(bridge, m.grey, rail, 0.32, 0, 0.048, 0.048, length);
+      part(bridge, grip, m.copper, rail, 0.64, 0);
+      part(bridge, light, m.amber, rail, 0.59, 0);
+      part(bridge, bar, m.grey, rail, 0.32, 0);
       for (const end of [-1, 1]) {
-        const at = (length * 0.5 - 0.13) * end;
-        box(bridge, m.ink, rail, 0.405, at, 0.24, 0.78, 0.24);
+        const at = post * end;
+        part(bridge, housing, m.ink, rail, 0.297, at);
         box(bridge, m.brass, rail, 0.699, at, 0.285, 0.071, 0.285);
-        box(bridge, m.white, rail, 0.846, at, 0.173, 0.214, 0.173);
+        part(bridge, diffuser, m.white, rail, 0.845, at);
         box(bridge, m.copper, rail, 0.994, at, 0.24, 0.083, 0.24);
       }
     }
