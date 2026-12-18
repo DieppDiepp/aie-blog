@@ -149,6 +149,29 @@ test("the laboratory rises on rigid crossed links and the same display returns t
   assert.equal(released, 1);
 });
 
+test("the rising display stays pickable through the full lift even before the next paint", () => {
+  const { room, start } = mountLab();
+  const { frame } = start(16 / 9, 0, 1.54);
+  const ray = new T.Raycaster();
+  const aim = new T.Vector3(0, 0, -1).transformDirection(room.matrixWorld);
+  const board = room.getObjectByName("paint");
+  for (const t of [0, 0.25, 0.65, 1, 0.41, 0]) {
+    frame(t);
+    const y = 1.843 + 0.4 + liftPose(t).display;
+    ray.set(room.localToWorld(new T.Vector3(0, y, 0)), aim);
+    const hits = [],
+      full = [];
+    T.Mesh.prototype.raycast.call(board, ray, full);
+    board.raycast(ray, hits);
+    assert.ok(hits.length > 0);
+    assert.deepEqual(
+      hits.map((h) => h.faceIndex),
+      full.map((h) => h.faceIndex),
+    );
+  }
+  disposeScene(room);
+});
+
 test("the eye returns to its exact place and keeps all four corners after turning from the door", () => {
   const { room, start, seat, device } = mountLab();
   for (const aspect of [320 / 844, 390 / 844, 1, 16 / 9, 844 / 390]) {

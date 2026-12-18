@@ -48,6 +48,133 @@ test("each walkable interior uses four rigid draws and one disposable atlas", ()
   }
 });
 
+test("indoor batches trim each turn without dropping visible triangles or uploading new indices", () => {
+  const view = new T.PerspectiveCamera(53, 1, 0.08, 200);
+  const clip = new T.Matrix4(),
+    frustum = new T.Frustum(),
+    vertex = new T.Vector3(),
+    box = new T.Box3();
+  const { zones } = require("./.compiled/zones"),
+    { entranceYaw } = require("./.compiled/atlas");
+  for (const id of rooms) {
+    const room = roomInterior(id, new T.Texture());
+    const site = zones.find((z) => z.id === id);
+    room.position.set(site.x, 0.42, site.z);
+    room.rotation.y = entranceYaw(site);
+    room.updateMatrixWorld(true);
+    for (const aspect of [16 / 9, 390 / 844]) {
+      let total = 0,
+        submitted = 0;
+      view.aspect = aspect;
+      view.updateProjectionMatrix();
+      for (let j = 0; j < 20; j++) {
+        view.position
+          .set(0.5 * Math.sin(j), 1.655, 1.54)
+          .applyMatrix4(room.matrixWorld);
+        view.rotation.set(
+          -0.14 + 0.34 * Math.cos(j),
+          room.rotation.y + (j * Math.PI) / 10,
+          0,
+          "YXZ",
+        );
+        view.updateMatrixWorld();
+        for (const mesh of room.children) {
+          const g = mesh.geometry,
+            idx = g.index;
+          const projection = clip
+            .multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse)
+            .multiply(mesh.matrixWorld);
+          frustum.setFromProjectionMatrix(projection);
+          mesh.onBeforeRender(null, null, view);
+          const { start, count } = g.drawRange;
+          assert.equal(start % 3, 0);
+          total += idx.count;
+          submitted += Math.min(count, idx.count);
+          for (let k = 0; k < idx.count; k += 3) {
+            if (k >= start && k < start + count) continue;
+            box.makeEmpty();
+            for (let i = k; i < k + 3; i++)
+              box.expandByPoint(
+                vertex.fromBufferAttribute(g.attributes.position, idx.getX(i)),
+              );
+            if (frustum.intersectsBox(box))
+              assert.fail(id + " dropped a triangle at turn " + j);
+          }
+          mesh.onAfterRender();
+          assert.equal(g.drawRange.count, Infinity);
+          assert.equal(idx.version, 0);
+        }
+      }
+      assert.ok(
+        submitted > 0 && submitted < total * (aspect > 1 ? 0.75 : 0.55),
+        id + " submitted " + submitted / total,
+      );
+    }
+    disposeScene(room);
+  }
+});
+
+test("room picking matches full raycasts even with the opposite camera's draw range still active", (t) => {
+  const view = new T.PerspectiveCamera(62, 1.65, 0.1, 200);
+  const p = new T.Vector2(),
+    caster = new T.Raycaster();
+  const cast = T.Mesh.prototype.raycast;
+  let submitted = 0,
+    total = 0,
+    hits = 0;
+  t.mock.method(T.Mesh.prototype, "raycast", function (...args) {
+    const g = this.geometry;
+    submitted += Math.min(g.drawRange.count, g.index.count);
+    cast.apply(this, args);
+  });
+  for (const id of rooms) {
+    const room = roomInterior(id, new T.Texture());
+    room.position.set(11, 0.42, -12);
+    room.rotation.y = 1.42;
+    room.updateMatrixWorld(true);
+    view.position.set(0, 1.65, 1.54).applyMatrix4(room.matrixWorld);
+    for (let i = 0; i < 18; i++) {
+      view.rotation.set(
+        0.2 * Math.sin(i),
+        room.rotation.y + (i * Math.PI) / 9,
+        0,
+        "YXZ",
+      );
+      view.updateMatrixWorld();
+      for (const mesh of room.children) {
+        if (mesh.name === "print") continue;
+        mesh.onBeforeRender(null, null, view);
+        const g = mesh.geometry;
+        const { start, count } = g.drawRange;
+        for (const shift of [-0.5, 0, 0.5]) {
+          caster.setFromCamera(p.set(shift, 0.28 * Math.sin(i)), view);
+          caster.ray.direction.negate();
+          const full = [],
+            fast = [];
+          g.setDrawRange(0, Infinity);
+          cast.call(mesh, caster, full);
+          total += g.index.count;
+          g.setDrawRange(start, count);
+          mesh.raycast(caster, fast);
+          assert.deepEqual(g.drawRange, { start, count });
+          assert.deepEqual(
+            fast.map((h) => h.faceIndex),
+            full.map((h) => h.faceIndex),
+          );
+          hits += fast.length;
+        }
+        mesh.onAfterRender();
+      }
+    }
+    disposeScene(room);
+  }
+  assert.ok(hits > 50);
+  assert.ok(
+    submitted > 0 && submitted < total * 0.1,
+    "tested " + submitted / total,
+  );
+});
+
 test("every door and approach admits a standing visitor and frames the work surface", () => {
   for (const id of rooms) {
     const room = roomInterior(id, new T.Texture());

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { screenTravel } from "./lab-lift";
 import { assembly } from "./assembly";
 import { packPosition, shareCapCentres } from "./plaza-batches";
 import { furnishing } from "./room-art-batch";
@@ -500,7 +501,7 @@ export function* assembleRoom(id: Interior, atlas: T.Texture) {
         glow(honey, x, y, -1.484, 0.071, 0.012, 0.008);
       }
     }
-    slide(() => {
+    slide(screenTravel, () => {
       box(ink, 0, 1.843, -1.573, 1.486, 0.844, 0.094);
       metal(brass, 0, 1.843, -1.521, 1.413, 0.794, 0.018);
       panel("board", 0, 1.843, -1.508, 1.386, 0.759);

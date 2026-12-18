@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { Panel } from "./room-detail";
+import { roomSectors } from "./room-sectors";
 import { part } from "./parts";
 import { tiles } from "./room-art-sheets";
 
@@ -9,6 +10,7 @@ type Tool = T.BufferGeometry;
 type Tile = keyof typeof tiles;
 type Finish = "paint" | "metal" | "light" | "print";
 
+type Slide = { start: number; count: number; rise: number };
 type Stamp = { tool: Tool; transform: T.Matrix4; hex: number; tile?: Tile };
 function stock() {
   return { vertices: 0, indices: 0, stamps: [] as Stamp[] };
@@ -16,7 +18,17 @@ function stock() {
 // Count first, then fill the final GPU arrays in a single pass. The desk
 // has hundreds of pieces. Growing five JS arrays and copying them into
 // typed arrays made entering a new island trigger garbage collection.
-function* stamp(data: ReturnType<typeof stock>, finish: Finish) {
+function* stamp(data: ReturnType<typeof stock>, finish: Finish, slide?: Slide) {
+  const sectors = finish === "print" ? undefined : roomSectors();
+  const slots =
+    sectors &&
+    data.stamps.map(({ tool, transform }) =>
+      sectors.reserve(
+        transform,
+        tool.index?.count ?? tool.attributes.position.count,
+      ),
+    );
+  sectors?.allocate();
   const { vertices, indices } = data;
   const pos = new Float32Array(vertices * 3);
   const normal =
@@ -33,7 +45,10 @@ function* stamp(data: ReturnType<typeof stock>, finish: Finish) {
   let vertex = 0,
     face = 0,
     boundary = 2048;
-  for (const { tool, transform, hex, tile } of data.stamps) {
+  for (let k = 0; k < data.stamps.length; k++) {
+    const { tool, transform, hex, tile } = data.stamps[k];
+    const span = slots?.[k];
+    if (span) face = span.end;
     const { position: p, normal: n, uv: u } = tool.attributes;
     if (normal) nm.getNormalMatrix(transform);
     color.setHex(hex);
@@ -44,6 +59,11 @@ function* stamp(data: ReturnType<typeof stock>, finish: Finish) {
     for (let i = 0; i < p.count; i++, vertex++) {
       const j = vertex * 3;
       v.fromBufferAttribute(p, i).applyMatrix4(transform);
+      if (span) {
+        span.box.expandByPoint(v);
+        if (slide && j >= slide.start && j < slide.start + slide.count)
+          span.box.max.y = Math.max(span.box.max.y, v.y + slide.rise);
+      }
       pos[j] = v.x;
       pos[j + 1] = v.y;
       pos[j + 2] = v.z;
@@ -67,6 +87,7 @@ function* stamp(data: ReturnType<typeof stock>, finish: Finish) {
     const idx = tool.index;
     for (let j = 0; j < (idx?.count ?? p.count); j++)
       index[face++] = start + (idx ? idx.getX(j) : j);
+    if (span) span.end = face;
     // Stop between complete objects, never midway through an index range.
     if (vertex >= boundary) {
       boundary = vertex + 2048;
@@ -81,7 +102,7 @@ function* stamp(data: ReturnType<typeof stock>, finish: Finish) {
     geom.setAttribute("normal", new T.BufferAttribute(normal, 3, true));
   if (uv) geom.setAttribute("uv", new T.BufferAttribute(uv, 2));
   geom.setIndex(new T.BufferAttribute(index, 1));
-  return geom;
+  return { g: geom, sectors };
 }
 export function furnishing(atlas: T.Texture) {
   const panels: Panel[] = [];
@@ -233,14 +254,14 @@ export function furnishing(atlas: T.Texture) {
   }
   // A display can share its surroundings' four draw calls. Mark only the
   // contiguous vertices that move with its mounting plate.
-  const slides = new Map<Finish, { start: number; count: number }>();
-  function slide(draw: () => void) {
+  const slides = new Map<Finish, Slide>();
+  function slide(rise: number, draw: () => void) {
     const finishes = Object.keys(pieces) as Finish[];
     const starts = finishes.map((f) => pieces[f].vertices * 3);
     draw();
     for (const [i, f] of finishes.entries()) {
       const count = pieces[f].vertices * 3 - starts[i];
-      if (count) slides.set(f, { start: starts[i], count });
+      if (count) slides.set(f, { start: starts[i], count, rise });
     }
   }
   function* build(name: string) {
@@ -265,9 +286,10 @@ export function furnishing(atlas: T.Texture) {
     for (const finish of Object.keys(pieces) as Finish[]) {
       const data = pieces[finish];
       if (!data.indices) continue;
-      const g = yield* stamp(data, finish);
+      const { g, sectors } = yield* stamp(data, finish, slides.get(finish));
       const mesh = part(result, g, materials[finish], 0, 0, 0);
       mesh.name = finish;
+      sectors?.install(mesh, result);
       if (slides.has(finish)) {
         mesh.userData.slide = slides.get(finish);
         (g.attributes.position as T.BufferAttribute).setUsage(

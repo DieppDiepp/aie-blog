@@ -5,6 +5,7 @@ import { alloy } from "./metalwork";
 const { smoothstep, lerp, clamp } = T.MathUtils;
 const length = 1.06,
   rest = 0.079;
+export const screenTravel = 0.51;
 const lead = 0.036;
 const foldedSpan = Math.sqrt(length ** 2 - rest ** 2);
 
@@ -20,7 +21,7 @@ export function liftPose(t: number) {
     span,
     tilt: Math.atan2(height, span),
     turn: feed * ((2 * Math.PI) / lead),
-    display: 0.51 * smoothstep(t, 0.135, 0.635),
+    display: screenTravel * smoothstep(t, 0.135, 0.635),
     extension: 0.536 * smoothstep(t, 0.53, 0.98),
   };
 }
