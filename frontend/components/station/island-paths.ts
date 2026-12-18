@@ -1,5 +1,6 @@
 import { woods } from "./woodland";
-import { bridges } from "./archipelago";
+import { bridges, sweepMargin } from "./archipelago";
+import { perimeter } from "./deck-bounds";
 import { clearings } from "./terrain";
 import { obstacles } from "./chess-place";
 import type { Position } from "./movement";
@@ -50,16 +51,34 @@ export const vistas = bridges.map((bridge) => {
 });
 export const walkObstacles = [...obstacles, ...groves];
 
-const pockets = woods.map(({ bridge, solids }) => ({
-  site: bridge.site,
-  radius: bridge.radius,
-  solids: [...walkObstacles, ...solids],
-}));
-export function nearbyObstacles(p: Position) {
-  for (const { site, solids, radius } of pockets) {
-    if ((p.x - site.x) ** 2 + (p.z - site.z) ** 2 < radius ** 2) return solids;
+// Movement samples at 120 Hz. Include the entire swept substep in each
+// circle's bounds, so a dash can query just its endpoint even when a
+// short chord crosses a cell boundary. Preserve the solver's tie order.
+type Solid =
+  | (typeof walkObstacles)[number]
+  | (typeof woods)[number]["solids"][number];
+const cellSize = 4;
+const side = Math.ceil((2 * perimeter) / cellSize);
+const cells = new Array<Solid[] | undefined>(side * side);
+const empty: readonly Solid[] = [];
+const cell = (x: number) => Math.floor((x + perimeter) / cellSize);
+function register(zone: Solid) {
+  const r = zone.radius + sweepMargin;
+  const right = cell(zone.x + r),
+    bottom = cell(zone.z + r);
+  for (let z = cell(zone.z - r); z <= bottom; z++) {
+    for (let x = cell(zone.x - r); x <= right; x++) {
+      (cells[z * side + x] ??= []).push(zone);
+    }
   }
-  return walkObstacles;
+}
+for (const zone of walkObstacles) register(zone);
+for (const { solids } of woods) for (const zone of solids) register(zone);
+
+export function nearbyObstacles(p: Position) {
+  const x = cell(p.x);
+  if (x < 0 || x >= side) return empty;
+  return cells[cell(p.z) * side + x] ?? empty;
 }
 
 // Map picks and taps in a grove choose a spot by its trunk. Keep the

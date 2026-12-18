@@ -16,11 +16,20 @@ function canopy(
   { bridge, trees }: Habitat,
   variant: number,
   paint: T.MeshStandardMaterial,
+  island: T.Sphere,
 ) {
   const stand = trees
     .filter((t) => t.variant === variant)
     .map(({ x, z, angle, scale }) => {
       const y = deckY + terrainHeight(x, z);
+      const bounds = new T.Sphere(
+        new T.Vector3(x, y + 5.1 * scale, z),
+        6.95 * scale,
+      );
+      island.radius = Math.max(
+        island.radius,
+        island.center.distanceTo(bounds.center) + bounds.radius,
+      );
       return {
         x,
         z,
@@ -28,11 +37,7 @@ function canopy(
           .makeRotationY(angle)
           .scale(new T.Vector3(scale, scale, scale))
           .setPosition(x, y, z),
-        bounds: new T.Sphere(
-          new T.Vector3(x, y + 5.1 * scale, z),
-          6.95 * scale,
-        ),
-        close: false,
+        bounds,
       };
     });
   function batch(close: boolean) {
@@ -52,7 +57,8 @@ function canopy(
   }
   const far = batch(false);
   let near: T.InstancedMesh | undefined;
-  let distant = 0,
+  let close = 0,
+    distant = 0,
     detailed = 0;
   // At most 26 trees share a prototype. Update the instance buffer only
   // when membership changes, never simply because the camera is moving.
@@ -64,23 +70,30 @@ function canopy(
     if (mesh.count) mesh.instanceMatrix.needsUpdate = true;
   }
   function view(
-    frustum: T.Frustum,
+    frustum: T.Frustum | null,
     at: Position,
     local: boolean,
     ready: boolean,
   ) {
     let lo = 0,
-      hi = 0;
-    for (let i = 0; i < stand.length; i++) {
-      const tree = stand[i];
-      tree.close =
-        local &&
-        (tree.x - at.x) ** 2 + (tree.z - at.z) ** 2 <
-          (tree.close ? 22 : 17) ** 2;
-      if (!frustum.intersectsSphere(tree.bounds)) continue;
-      if (ready && tree.close) hi |= 1 << i;
-      else lo |= 1 << i;
+      hi = 0,
+      within = 0;
+    if (frustum) {
+      for (let i = 0; i < stand.length; i++) {
+        const tree = stand[i],
+          bit = 1 << i;
+        if (
+          local &&
+          (tree.x - at.x) ** 2 + (tree.z - at.z) ** 2 <
+            (close & bit ? 22 : 17) ** 2
+        )
+          within |= bit;
+        if (!frustum.intersectsSphere(tree.bounds)) continue;
+        if (ready && (within & bit) !== 0) hi |= bit;
+        else lo |= bit;
+      }
     }
+    close = within;
     if (lo !== distant) submit(far, (distant = lo));
     if (hi !== detailed && near) submit(near, (detailed = hi));
   }
@@ -112,9 +125,14 @@ export function forest(
     roughness: 1,
   });
   const sight = gardenSight(paint);
-  const groups = woods.map((h) =>
-    [0, 1, 2].map((v) => canopy(scene, h, v, paint)),
-  );
+  const groups = woods.map((h) => {
+    const { x, z } = h.bridge.site;
+    // Anchor each broad test at canopy height. Every tree contributes
+    // its full culling sphere including the crown above a hill.
+    const bounds = new T.Sphere(new T.Vector3(x, 7, z), 0);
+    const stands = [0, 1, 2].map((v) => canopy(scene, h, v, paint, bounds));
+    return { bounds, stands };
+  });
   const lastMatrix = new T.Matrix4();
   let lastX = NaN,
     lastZ = NaN,
@@ -131,7 +149,7 @@ export function forest(
   function release() {
     job.clear();
     if (current >= 0) {
-      for (const stand of groups[current]) stand.release();
+      for (const stand of groups[current].stands) stand.release();
       // Even a same-frame return to the same camera needs its far trees
       // restored until the new set of prototypes is ready.
       lastX = NaN;
@@ -153,7 +171,7 @@ export function forest(
   // Keep every instance on its distant mesh until all variants can swap
   // together. The same idle queue then handles the optional wildlife kit.
   function* treetops(index: number) {
-    for (const [i, stand] of groups[index].entries()) {
+    for (const [i, stand] of groups[index].stands.entries()) {
       if (i) yield;
       stand.prepare();
     }
@@ -199,9 +217,14 @@ export function forest(
       lastZ = at.z;
       lastRegion = current;
       frustum.setFromProjectionMatrix(matrix);
-      for (let i = 0; i < groups.length; i++)
-        for (const stand of groups[i])
-          stand.view(frustum, at, current === i, ready);
+      for (let i = 0; i < groups.length; i++) {
+        const { bounds, stands } = groups[i];
+        // Keep updating distance hysteresis on the occupied island, even
+        // when looking out to sea. Clear stale far instances on a turn.
+        const local = current === i;
+        const lens = local || frustum.intersectsSphere(bounds) ? frustum : null;
+        for (const stand of stands) stand.view(lens, at, local, ready);
+      }
       return frustum;
     },
     advance(at: Position, dt: number, reduce: boolean) {

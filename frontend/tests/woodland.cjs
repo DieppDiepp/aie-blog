@@ -50,6 +50,31 @@ test("each forest leaves the doors, water and scenic camera open and has safe ro
   }
 });
 
+test("the movement grid covers a whole dash substep at every trunk, wall and cell edge", () => {
+  const { walkObstacles, nearbyObstacles } = lib("island-paths");
+  const { sweepMargin } = lib("archipelago");
+  const zones = [...walkObstacles, ...woods.flatMap((w) => w.solids)];
+  assert.ok(sweepMargin >= 27 / 120);
+  let worst = 0;
+  for (const zone of zones) {
+    for (let i = 0; i < 64; i++) {
+      const angle = (i * Math.PI) / 32;
+      for (const radius of [0, zone.radius - 1e-7, zone.radius + 27 / 120]) {
+        const p = {
+          x: zone.x + Math.cos(angle) * radius,
+          z: zone.z + Math.sin(angle) * radius,
+        };
+        const nearby = nearbyObstacles(p);
+        assert.ok(nearby.includes(zone));
+        worst = Math.max(worst, nearby.length);
+        if (radius < zone.radius) assert.equal(resolve(p), zone);
+      }
+    }
+  }
+  assert.ok(worst <= 8, "local candidate count " + worst);
+  assert.equal(nearbyObstacles({ x: 0, z: 11 }).length, 0);
+});
+
 test("assisted walks from either side of every new solid go around it without catching", () => {
   for (const { solids } of woods)
     for (const p of solids) {
@@ -397,6 +422,56 @@ test("turns and teleports never build trees in the view pass or lose a visible i
   disposeScene(scene);
 });
 
+test("island culling matches testing all 312 crowns on fast turns and distant views", () => {
+  const { terrainHeight } = lib("terrain");
+  const { deckY } = lib("deck-bounds");
+  const scene = new T.Scene(),
+    forest = lib("forest").forest(scene, () => {});
+  const trees = woods.flatMap(({ trees }) =>
+    trees.map(({ x, z, scale }) => ({
+      x: Math.fround(x),
+      bounds: new T.Sphere(
+        new T.Vector3(x, deckY + terrainHeight(x, z) + 5.1 * scale, z),
+        6.95 * scale,
+      ),
+    })),
+  );
+  const at = new T.Vector3();
+  const sites = [{ x: 0, z: 11 }, ...woods.map((w) => w.trees[7])];
+  for (const aspect of [390 / 844, 16 / 9]) {
+    const camera = new T.PerspectiveCamera(53, aspect, 0.1, 180);
+    for (const { x, z } of sites) {
+      at.set(x, 1, z);
+      for (let frame = 0; frame < 32; frame++) {
+        const yaw = (frame * 13 * Math.PI) / 16;
+        camera.position.set(
+          x + 7 * Math.sin(yaw),
+          2.3 + 1.5 * Math.cos(yaw * 3),
+          z + 7 * Math.cos(yaw),
+        );
+        camera.lookAt(at);
+        camera.updateMatrixWorld();
+        const lens = forest.view(camera, at);
+        const expected = trees
+          .filter((t) => lens.intersectsSphere(t.bounds))
+          .map((t) => t.x);
+        const actual = [];
+        for (const mesh of scene.children) {
+          if (!mesh.visible || !mesh.isInstancedMesh) continue;
+          for (let i = 0; i < mesh.count; i++)
+            actual.push(mesh.instanceMatrix.array[i * 16 + 12]);
+        }
+        assert.deepEqual(
+          actual.sort((a, b) => a - b),
+          expected.sort((a, b) => a - b),
+        );
+      }
+    }
+  }
+  forest.dispose();
+  disposeScene(scene);
+});
+
 test("ambient frames skip tree tests until the lens, region or horizontal position changes", (t) => {
   const scene = new T.Scene(),
     forest = lib("forest").forest(scene, () => {});
@@ -406,22 +481,25 @@ test("ambient frames skip tree tests until the lens, region or horizontal positi
   const check = t.mock.method(T.Frustum.prototype, "intersectsSphere");
   forest.view(camera, at);
   const count = check.mock.callCount();
-  assert.equal(count, 312);
+  assert.equal(count, 4 + 2 * 78); // Four island tests and just two forests
   at.y += 0.1;
   forest.view(camera, at);
   assert.equal(check.mock.callCount(), count);
   camera.aspect = 2;
   camera.updateProjectionMatrix();
   forest.view(camera, at);
+  assert.equal(check.mock.callCount(), count * 2);
   camera.rotation.y = 0.6;
   camera.updateMatrixWorld();
   forest.view(camera, at);
+  const turned = check.mock.callCount() - count * 2;
+  assert.equal(turned, 4 + 78);
   at.x += 1;
   forest.view(camera, at);
-  assert.equal(check.mock.callCount(), count * 4);
+  assert.equal(check.mock.callCount(), count * 2 + turned * 2);
   forest.advance(woods[0].bridge.site, 0, true);
   forest.view(camera, at);
-  assert.equal(check.mock.callCount(), count * 5);
+  assert.equal(check.mock.callCount(), count * 2 + turned * 2 + 3 + 2 * 78);
   forest.dispose();
   disposeScene(scene);
 });
