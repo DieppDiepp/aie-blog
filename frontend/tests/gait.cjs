@@ -502,6 +502,106 @@ test("a crosswind changes sign with the walker, pauses cleanly and leaves mesh b
   assert.equal(rig.flow, rig.fabric.uniforms.flow.value);
 });
 
+test("the sword dance stays in the preview at every heading, parks on pause and plays all five figures", () => {
+  const { ModelStand } = require("./.compiled/model-stand");
+  const { tip } = require("./.compiled/sword");
+  const mode = {
+    action: "dance",
+    near: false,
+    paused: false,
+    expression: "calm",
+  };
+  const stand = new ModelStand(mode),
+    camera = new T.PerspectiveCamera(),
+    point = new T.Vector3();
+  const moves = [];
+  for (let i = 0; i < 285; i++) {
+    for (const [width, height, x, y, w, h] of [
+      [1360, 820, 435, 65, 667, 607],
+      [390, 844, 20, 84, 350, 570],
+      [568, 320, 170, 6, 301, 243],
+    ]) {
+      for (let j = 0; j < 12; j++) {
+        stand.turn(Math.PI / 6);
+        stand.place(
+          camera,
+          { x, y, width: w, height: h },
+          width,
+          height,
+          !j && width === 1360 ? 1 / 60 : 0,
+        );
+        const m = stand.walker.sword.move;
+        if (m && moves.at(-1) !== m) moves.push(m);
+        stand.rig.blade.localToWorld(point.set(0, 0, tip)).project(camera);
+        const px = ((1 + point.x) * width) / 2,
+          py = ((1 - point.y) * height) / 2;
+        assert.ok(
+          px > x && px < x + w && py > y && py < y + h,
+          JSON.stringify({ i, j, width, px, py }),
+        );
+      }
+    }
+  }
+  assert.deepEqual(moves, [1, 2, 3, 4, 5, 1]);
+  assert.ok(stand.time > 4.6, "looping must not rewind the breathing clock");
+  const value = stand.walker.sword.phase;
+  stand.apply({ ...mode, paused: true });
+  stand.place(camera, { x: 0, y: 0, width: 390, height: 600 }, 390, 600, 0.1);
+  assert.equal(stand.walker.sword.phase, value);
+  stand.apply({ ...mode, action: "idle" });
+  assert.equal(stand.walker.sword.carry, "back");
+  stand.dispose();
+});
+
+test("a cut decelerates into guard, including a late link and the fifth-to-first return", () => {
+  const { tip } = require("./.compiled/sword");
+  const rig = explorer(new T.Scene()),
+    animate = animateVisitor(rig);
+  for (const hz of [30, 60, 120, 144]) {
+    for (const presses of [1, 6]) {
+      const w = new Walker({ ...spawn }),
+        s = w.sword;
+      for (let i = 0; i < presses; i++) s.press();
+      let cut = 0,
+        catchSpeed = 0,
+        loop = 0,
+        last;
+      for (let i = 0; i < 3.4 * hz; i++) {
+        w.step(1 / hz);
+        animate(w, (i * 1000) / hz, 1 / hz, false);
+        const point = rig.blade.localToWorld(new T.Vector3(0, 0, tip));
+        if (last && s.figure === 1) {
+          const speed = last.distanceTo(point) * hz;
+          if (!s.move || s.phase > 0.75)
+            catchSpeed = Math.max(speed, catchSpeed);
+          else if (s.phase < 0.24 && s.previous === 5)
+            loop = Math.max(loop, speed);
+          else cut = Math.max(cut, speed);
+        }
+        if (
+          presses === 1 &&
+          s.carry === "ready" &&
+          s.figure &&
+          s.strength < 0.38
+        ) {
+          s.press();
+          animate(w, (i * 1000) / hz, 0, false);
+          assert.ok(
+            rig.blade.localToWorld(new T.Vector3(0, 0, tip)).distanceTo(point) <
+              1e-5,
+          );
+        }
+        last = point;
+      }
+      assert.ok(
+        catchSpeed > 0 && catchSpeed < cut * 0.8,
+        JSON.stringify({ hz, presses, cut, catchSpeed }),
+      );
+      if (presses === 6) assert.ok(loop > 0 && loop < cut * 0.9);
+    }
+  }
+});
+
 test("the fourth linked cut pivots once from rest, never rotates navigation, and can be interrupted", () => {
   for (const hz of [12, 30, 60, 144])
     for (const mode of ["rest", "dash", "reduced", "run"]) {

@@ -4,7 +4,13 @@ import type { mountStand } from "./fitting-stage";
 import { OrbitGesture, wheelFactor } from "./lens";
 import "./fitting.css";
 
-const modes = { idle: "Đứng", run: "Chạy", jump: "Nhảy", dash: "Lướt" };
+const modes = {
+  idle: "Đứng",
+  run: "Chạy",
+  jump: "Nhảy",
+  dash: "Lướt",
+  dance: "Kiếm vũ",
+};
 const faces = { calm: "Tự nhiên", wink: "Nháy mắt", smile: "Cười tươi" };
 const icons = {
   play: "M7 4l12 8-12 8Z",

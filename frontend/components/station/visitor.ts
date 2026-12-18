@@ -84,14 +84,18 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
     // Plant a lead foot when fencing from rest. Ease back into the
     // existing gait as soon as input moves the runner, with no root motion.
     const sword = walker.sword;
-    const beat = sword.phase;
-    const planted = sword.move
+    const beat = sword.move ? sword.phase : 1;
+    const planted = sword.figure
       ? (1 - run) *
         (1 - dash) *
         (1 - airborne) *
         (1 - settle) *
-        (sword.previous ? 1 : T.MathUtils.smoothstep(beat, 0, 0.34)) *
-        (sword.chained ? 1 : 1 - T.MathUtils.smoothstep(beat, 0.69, 1))
+        T.MathUtils.lerp(
+          sword.previousStrength,
+          1,
+          T.MathUtils.smoothstep(beat, 0, 0.34),
+        ) *
+        sword.strength
       : 0;
     // Turn on the supporting toe for the fourth figure. Only commit
     // to a full turn from rest. A dash can interrupt at any angle.
@@ -247,9 +251,16 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       Math.min(1, run * 0.68 + dash * 0.62 + 0.75 * airborne),
     );
     wield(walker.sword, run, dash, airborne);
+    // Spot the turn like a dancer: the eyes stay on the audience,
+    // then find it again before the shoulders complete the pirouette.
+    if (pivot) {
+      const spot = Math.sin(rotation) * pivot;
+      head.rotation.y -= 0.59 * spot;
+      rig.gaze.x -= 0.52 * spot;
+    }
     // Read the resolved pose, including the sword's waist turn. Neither
     // orbiting the camera nor turning the head alone pulls the hem.
-    const twist = sword.move ? torso.rotation.y : 0;
+    const twist = sword.figure ? torso.rotation.y : 0;
     const delta = turnStep + 0.56 * (twist - previousTwist);
     previousTwist = twist;
     drape.step(

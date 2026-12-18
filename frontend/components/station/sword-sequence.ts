@@ -1,6 +1,10 @@
 // One press per cut. Carry leftover time into the next pose so fast clicks
 // behave the same on 30 Hz and 144 Hz displays. No hit targets or impulses.
 const readySeconds = 1.05;
+// Let a single cut follow through into the first part of ready time.
+// This is visual only: a press can still begin the next figure immediately.
+const follow = 0.18;
+const join = 0.74;
 const duration = [0.43, 0.45, 0.53, 0.72, 0.64];
 export class SwordSequence {
   // Reversing mid-return continues from the exact current reach.
@@ -15,7 +19,7 @@ export class SwordSequence {
   // Keep the trail and cloth at full speed after the cut. Resume a few
   // frames early so returning the blade always starts at motion cadence.
   get holdingPose() {
-    return this.rest <= readySeconds - 0.18 && this.rest > 0.1;
+    return this.rest <= readySeconds - follow && this.rest > 0.1;
   }
   get carry() {
     if (this.current) return this.reach < 1 ? "drawing" : "swing";
@@ -27,6 +31,30 @@ export class SwordSequence {
   private current = 0;
   private link = false;
   private from = 0;
+  private fromWeight = 0;
+  private finishing = 0;
+  get figure() {
+    return this.move || this.finishing;
+  }
+  // Remaining contribution of the final pose. Early links skip recovery.
+  private release(id: number, remaining: number) {
+    const t = Math.min(
+      1,
+      (remaining + follow) / ((1 - join) * duration[id - 1] + follow),
+    );
+    return t * t * (3 - 2 * t);
+  }
+  get strength() {
+    if (this.link) return 1;
+    if (this.finishing)
+      return this.release(this.finishing, this.rest - readySeconds);
+    return this.current
+      ? this.release(this.current, duration[this.current - 1] - this.elapsed)
+      : 0;
+  }
+  get previousStrength() {
+    return this.fromWeight;
+  }
   get previous() {
     return this.from;
   }
@@ -40,7 +68,6 @@ export class SwordSequence {
     return this.current ? this.elapsed / duration[this.current - 1] : 0;
   }
   press() {
-    this.rest = 0;
     if (!this.current) this.start();
     else if (this.pending < duration.length) {
       this.pending++;
@@ -49,7 +76,14 @@ export class SwordSequence {
     return true;
   }
   private start() {
-    this.from = this.link ? this.current : 0;
+    // Carry the exact remaining pose across a late click, including
+    // presses made just as the last cut enters the ready interval.
+    this.from = this.figure;
+    this.fromWeight =
+      this.current && !this.link
+        ? this.release(this.current, 0)
+        : this.strength;
+    this.finishing = this.rest = 0;
     this.link = this.pending > 0;
     this.current = this.next;
     this.next = (this.next % duration.length) + 1;
@@ -65,12 +99,14 @@ export class SwordSequence {
     this.reach = 1;
     this.elapsed += Math.max(0, dt - draw);
     while (this.current) {
-      const length = duration[this.current - 1] * (this.link ? 0.74 : 1);
+      const length = duration[this.current - 1] * (this.link ? join : 1);
       if (this.elapsed + 1e-9 < length) break;
       this.elapsed = Math.max(0, this.elapsed - length);
       if (!this.pending) {
         const leftover = this.elapsed;
+        const finished = this.current;
         this.cancel();
+        this.finishing = finished;
         this.rest = readySeconds;
         return this.holster(leftover);
       }
@@ -81,6 +117,7 @@ export class SwordSequence {
   private holster(dt: number) {
     const leftover = Math.max(0, dt - this.rest);
     this.rest = Math.max(0, this.rest - dt);
+    if (this.rest <= readySeconds - follow) this.finishing = 0;
     this.reach = Math.max(0, this.reach - leftover / 0.48);
     if (this.reach < 1e-9) this.reach = 0;
   }
@@ -89,6 +126,7 @@ export class SwordSequence {
     if (this.current && this.reach < 1) this.next = this.current;
     this.rest = 0;
     this.link = false;
+    this.finishing = this.fromWeight = 0;
     this.from = this.pending = this.current = this.elapsed = 0;
   }
   reset() {

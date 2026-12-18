@@ -5,7 +5,7 @@ import { animateVisitor } from "./visitor";
 import { disposeScene } from "./parts";
 import type { Expression } from "./portrait-face";
 
-export type Action = "idle" | "run" | "jump" | "dash";
+export type Action = "idle" | "run" | "jump" | "dash" | "dance";
 export type StageView = {
   action: Action;
   paused: boolean;
@@ -17,7 +17,13 @@ export type StageView = {
 // Zero follows the display, Infinity parks until the next invalidation.
 export type StageFrame = (renderer: T.WebGLRenderer, now: number) => number;
 export type StageHost = (render: StageFrame | null) => void;
-const sampleTime = { idle: 0, run: 0.31, jump: 0.295, dash: 0.153 };
+const sampleTime = {
+  idle: 0,
+  run: 0.31,
+  jump: 0.295,
+  dash: 0.153,
+  dance: 0.52,
+};
 
 // Run the same rig and ground solver on an isolated strip of open deck.
 // Translate the strip after each step. Retain the exact ankle travel, but
@@ -30,6 +36,7 @@ export class ModelStand {
   private rig: ReturnType<typeof explorer>;
   private pose: ReturnType<typeof animateVisitor>;
   private time = 0;
+  private nextDance = 0;
   private angle = -0.29;
   private mode: StageView;
   private focus = new T.Vector3();
@@ -68,9 +75,14 @@ export class ModelStand {
     if (action === "run") w.stick.z = -1;
     if (action === "jump") w.jump();
     if (action === "dash") w.dash();
+    if (action === "dance") this.beginDance();
     // Reduced motion opens on a readable mid-action still. Only an
     // explicit press of Play starts a loop in that mode.
     if (paused) this.advance(sampleTime[action]);
+  }
+  private beginDance() {
+    this.nextDance = this.time + 4.35;
+    for (let i = 0; i < 5; i++) this.walker.sword.press();
   }
   private step(dt: number) {
     const w = this.walker;
@@ -101,12 +113,18 @@ export class ModelStand {
   ) {
     const { near, action, paused } = this.mode;
     const live = !paused;
+    const dance = action === "dance";
     if (live) {
       this.advance(Math.min(dt, 0.1));
+      // Queue the next phrase on the same rig. Restarting the actor
+      // here would reset breathing, eye movement and the cloth springs.
+      if (dance && this.time >= this.nextDance && !this.walker.sword.busy)
+        this.beginDance();
       if (this.time > 1.55 && (action === "jump" || action === "dash"))
         this.restart();
     }
     const jump = action === "jump";
+    const focusHeight = dance ? 1.26 : jump ? 1.48 : 0.97;
     const centre = this.focus;
     // Interpolate in visible metres so a pinch can travel from the
     // plinth to the face without a cut, even on a jumping pose.
@@ -116,14 +134,15 @@ export class ModelStand {
     if (framing) {
       this.rig.head.localToWorld(centre.set(0, 0.148, 0.028));
       centre.multiplyScalar(framing);
-      centre.y += (jump ? 1.48 : 0.97) * (1 - framing);
-    } else centre.set(0, jump ? 1.48 : 0.97, 0);
-    const distance = mix(5.8, 3.1);
-    const span = mix(jump ? 3.39 : 2.34, 0.754);
+      centre.y += focusHeight * (1 - framing);
+    } else centre.set(0, focusHeight, 0);
+    const distance = mix(dance ? 7.8 : 5.8, 3.1);
+    // Include the tip throughout the turn, even side-on on a phone.
+    const span = mix(dance ? 3.36 : jump ? 3.39 : 2.34, 0.754);
     const visible =
       (Math.max(
         span / Math.max(1, area.height),
-        mix(1.48, 0.57) / Math.max(1, area.width),
+        mix(dance ? 3.8 : 1.48, 0.57) / Math.max(1, area.width),
       ) *
         height) /
       Math.max(1, zoom / 3);
