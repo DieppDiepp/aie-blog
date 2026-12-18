@@ -110,12 +110,33 @@ test("the scenery worker sends full-resolution sheets before raw stone channels 
   const packet = [];
   install(t, "self", {
     postMessage(data, options) {
+      if (data.id === "occlusion") {
+        assert.deepEqual(
+          options.transfer,
+          data.colors.map((c) => c.buffer),
+        );
+        packet.push(data);
+        return;
+      }
       assert.equal(options.transfer.length, 1);
       assert.equal(options.transfer[0], data.image ?? data.pixels.buffer);
       packet.push(data);
     },
   });
   require("./.compiled/scenery.worker.js");
+  const source = [
+    {
+      position: new Float32Array([0, 0, 0, 0, 1, 0, 1, 0, 0]),
+      normal: new Int16Array([0, -32767, 0, 0, 32767, 0, 0, -32767, 0]),
+    },
+  ];
+  self.onmessage({ data: source });
+  const occlusion = packet.pop();
+  assert.equal(occlusion.id, "occlusion");
+  assert.deepEqual(
+    occlusion.colors,
+    require("./.compiled/occlusion").bakeOcclusion(source),
+  );
   const stone = packet.pop();
   assert.equal(stone.id, "stone");
   const control = require("./.compiled/limestone").limestone();
@@ -212,6 +233,95 @@ test("losing the end of the scenery stream never repaints a received map", (t) =
   assert.equal(maps[0].version, version);
   assert.ok(job.load("deck").image.commands > 500);
   verify();
+});
+test("the first paint waits for the packed land and recovers missing or malformed tints before waking", (t) => {
+  paths(t);
+  install(t, "document", { createElement: () => new Paper() });
+  const { bake, drum, metal, box, disposeScene } = require("./.compiled/parts");
+  const { shadeStructure } = require("./.compiled/plaza-shade");
+  const { plazaBatches } = require("./.compiled/plaza-batches");
+  const { bakeOcclusion } = require("./.compiled/occlusion");
+  function land(launch) {
+    const root = new T.Group();
+    const wall = metal(0x202533),
+      light = metal(0xaaddff);
+    for (let i = 0; i < 16; i++) {
+      const a = (i * Math.PI) / 8;
+      drum(root, wall, Math.cos(a) * 9, 1, Math.sin(a) * 9, 0.6, 2, 24);
+    }
+    box(root, light, 0, 2.1, 9, 2, 0.1, 2);
+    bake(root, "compact");
+    const ready = shadeStructure(root, [light], undefined, launch);
+    const view = plazaBatches(root, undefined, ready);
+    const lens = new T.PerspectiveCamera(51, 1.7, 0.1, 200);
+    lens.position.set(1, 1.7, 11);
+    lens.lookAt(0, 0, 0);
+    lens.updateMatrixWorld();
+    view(lens);
+    t.after(() => disposeScene(root));
+    return root.children[0].geometry;
+  }
+  const expected = land();
+  for (const mode of [
+    "normal",
+    "lost",
+    "short",
+    "early",
+    "post failed",
+    "left",
+  ]) {
+    const { job, worker, verify } = harness(t);
+    let request;
+    worker.postMessage = (data) => {
+      if (mode === "post failed") throw Error("cannot clone");
+      request = structuredClone(data);
+    };
+    const result = land(job.shade);
+    const pixels = new Uint8Array(256 * 256 * 4);
+    const stone = { data: { id: "stone", pixels } };
+    const shade = {
+      data: {
+        id: "occlusion",
+        colors:
+          mode === "short"
+            ? [new Uint8Array(6)]
+            : request && bakeOcclusion(request),
+      },
+    };
+    const deliver = worker.onmessage;
+    assert.ok(job.wait());
+    if (mode === "post failed") deliver(stone);
+    else {
+      assert.equal(request.length, 2);
+      assert.equal(request[1].normal, undefined);
+      assert.ok(
+        result.attributes.position.count > expected.attributes.position.count,
+      );
+      if (mode === "early") deliver(shade);
+      else deliver(stone);
+      assert.ok(job.wait());
+      if (mode === "left") {
+        job.dispose();
+        deliver(shade);
+        assert.equal(result.attributes.color, undefined);
+        continue;
+      }
+      if (mode === "lost") worker.onmessageerror();
+      else deliver(mode === "early" ? stone : shade);
+    }
+    verify();
+    assert.equal(job.stone.image.data, pixels);
+    assert.deepEqual(result.index.array, expected.index.array);
+    assert.deepEqual(result.groups, expected.groups);
+    for (const k of ["position", "normal", "color"])
+      assert.deepEqual(
+        result.attributes[k].array,
+        expected.attributes[k].array,
+      );
+    const color = result.attributes.color;
+    deliver(shade);
+    assert.equal(result.attributes.color, color);
+  }
 });
 test("leaving the station during initialization cancels the worker and its pending fallback", () => {
   let wakes = 0,

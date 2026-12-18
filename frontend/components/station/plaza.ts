@@ -286,16 +286,21 @@ export function plaza(
   undergrowth(roots);
   elder(group(land, 0, 0, 23.4 - elderRadius), crown, palette, bark);
   bake(land, "compact", shells.merged);
-  shadeStructure(land, [lampGlass, glass], (mat, source) => {
-    if (source === ivory) patina(mat, stone, false);
-    if (
-      source === copper ||
-      source === brass ||
-      source === ink ||
-      source === grey
-    )
-      patina(mat, stone, true);
-  });
+  const whenShaded = shadeStructure(
+    land,
+    [lampGlass, glass],
+    (mat, source) => {
+      if (source === ivory) patina(mat, stone, false);
+      if (
+        source === copper ||
+        source === brass ||
+        source === ink ||
+        source === grey
+      )
+        patina(mat, stone, true);
+    },
+    scenery?.shade,
+  );
   // The tiled floor covers most of a downward view and evaluates several
   // reflection and shadow samples. Let opaque actors, walls and railings
   // write depth first, then the floor, then the sky (order 100).
@@ -303,7 +308,7 @@ export function plaza(
     (o) => o instanceof T.Mesh && o.material === floor,
   );
   if (tiles) tiles.renderOrder = 90;
-  const cull = plazaBatches(land, shells.sorted);
+  const cull = plazaBatches(land, shells.sorted, whenShaded);
   const lamp = pavilionLight();
   scene.onBeforeRender = (_renderer, _scene, view) => {
     cull(view);

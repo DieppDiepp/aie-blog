@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { SceneryPacket } from "./scenery.worker";
+import type { Surface } from "./occlusion";
 import { limestone } from "./limestone";
 import { stoneSize, stonePixels } from "./stone-paint";
 import { paint, sizes, type Sheet } from "./paint-sheets";
@@ -12,7 +13,12 @@ function texture(id: Sheet, image?: HTMLCanvasElement | OffscreenCanvas) {
 }
 export const localSheet = (id: Sheet) => texture(id, paint(id));
 export type LoadSheet = typeof localSheet;
-export type Scenery = { load: LoadSheet; stone: T.DataTexture };
+type ReceiveShade = (colors?: Uint8Array[]) => void;
+export type Scenery = {
+  load: LoadSheet;
+  stone: T.DataTexture;
+  shade?: (surfaces: Surface[], receive: ReceiveShade) => boolean;
+};
 
 // WebGL ignores UNPACK_FLIP_Y_WEBGL on a raw ImageBitmap. Transfer its
 // backing store to a canvas instead so UV orientation, colour space and
@@ -35,20 +41,26 @@ export function prepareScenery(launch: () => Worker, wake: () => void) {
     return;
   }
   let pending = true;
+  let receiveShade: ReceiveShade | undefined;
+  let stoneReady = false;
+  let pixels: Uint8Array | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const maps = new Map<Sheet, T.CanvasTexture>();
   const stone = limestone(null);
   function dispose() {
     if (!pending) return;
     pending = false;
+    receiveShade = undefined;
     clearTimeout(timer);
     worker.onmessage = null;
     worker.onerror = worker.onmessageerror = null;
     worker.terminate();
   }
-  function finish(pixels?: Uint8Array) {
+  function finish() {
     if (!pending) return;
+    const fallback = receiveShade;
     dispose();
+    fallback?.();
     // Only the requested and still missing sheets need a synchronous draw.
     for (const [id, map] of maps) {
       if (map.image) continue;
@@ -64,11 +76,28 @@ export function prepareScenery(launch: () => Worker, wake: () => void) {
     wake();
   }
   worker.onmessage = ({ data }: MessageEvent<SceneryPacket>) => {
-    if (data?.id === "stone") return finish(data.pixels);
+    if (!pending) {
+      if (data && typeof data === "object" && "image" in data)
+        data.image?.close?.();
+      return;
+    }
+    if (data?.id === "stone") {
+      pixels = data.pixels;
+      stoneReady = true;
+      if (!receiveShade) finish();
+      return;
+    }
+    if (data?.id === "occlusion") {
+      const receive = receiveShade;
+      receiveShade = undefined;
+      receive?.(data.colors);
+      if (stoneReady) finish();
+      return;
+    }
     const image = data?.image;
     const map = maps.get(data?.id);
     try {
-      if (!pending || !map || map.image) return;
+      if (!map || map.image) return;
       const [w, h] = sizes[data.id];
       if (image?.width === w && image.height === h) {
         map.image = take(image);
@@ -87,6 +116,18 @@ export function prepareScenery(launch: () => Worker, wake: () => void) {
   worker.onmessageerror = () => finish();
   return {
     stone,
+    shade(surfaces: Surface[], receive: ReceiveShade) {
+      if (!pending || receiveShade) return false;
+      try {
+        // Structured clone keeps the live buffers available for sorting,
+        // context restoration and a local fallback if this worker fails.
+        worker.postMessage(surfaces);
+        receiveShade = receive;
+        return true;
+      } catch {
+        return false;
+      }
+    },
     load(id: Sheet) {
       if (!pending) return localSheet(id);
       let map = maps.get(id);

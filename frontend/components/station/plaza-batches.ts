@@ -258,8 +258,10 @@ export function shareCapCentres(geo: T.BufferGeometry) {
 export function plazaBatches(
   land: T.Group,
   sorted?: (g: T.BufferGeometry) => void,
+  whenShaded: (done: () => void) => void = (done) => done(),
 ) {
   const cull: Array<(view: T.Frustum, hidden: number) => void> = [];
+  const compact: T.BufferGeometry[] = [];
   for (const mesh of land.children) {
     if (!(mesh instanceof T.Mesh)) continue;
     const mat = mesh.material as T.Material;
@@ -286,8 +288,9 @@ export function plazaBatches(
       !mat.transparent &&
       geo.attributes.position.count >= 256
     )
-      shareCapCentres(geo);
+      compact.push(geo);
   }
+  whenShaded(() => compact.forEach(shareCapCentres));
   const frustum = new T.Frustum(),
     current = new T.Matrix4(),
     previous = new T.Matrix4().multiplyScalar(0);
