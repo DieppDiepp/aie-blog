@@ -301,18 +301,29 @@ test("disjoint facade pieces share a single upload after sorting and still use t
       owners[vertices++] = id;
   }
   bake(site, "compact", shell.merged);
-  const cull = plazaBatches(site, shell);
+  let compact;
+  const cull = plazaBatches(site, shell, (done) => {
+    compact = done;
+  });
   const mesh = site.children[0],
     g = mesh.geometry,
-    idx = g.index,
-    original = idx.array.slice();
+    idx = g.index;
+  // A seam may share vertices after shading. Record ownership by
+  // sorted triangle corner while original vertex numbers still exist.
+  const cornerOwner = Array.from(idx.array, (i) => owners[i]);
+  const points = g.toNonIndexed().attributes.position.array;
+  compact();
+  assert.equal(idx, g.index);
+  assert.ok(g.attributes.position.count < vertices);
+  assert.deepEqual(g.toNonIndexed().attributes.position.array, points);
+  const original = idx.array.slice();
   const lens = new T.PerspectiveCamera(25, 1, 0.1, 5);
   for (const x of [-16, 16]) {
     lens.position.set(x, 1, 2);
     lens.updateMatrixWorld();
     cull(lens);
     for (let j = 0; j < idx.count; j += 3)
-      if (owners[original[j]] === "desk")
+      if (cornerOwner[j] === "desk")
         assert.ok(
           g.groups.some(
             (span) => span.start <= j && j < span.start + span.count,
@@ -327,7 +338,7 @@ test("disjoint facade pieces share a single upload after sorting and still use t
     assert.equal(idx.updateRanges[0].count, faces * 3 - 2);
     let changes = 0;
     for (let i = 0; i < idx.count; i++) {
-      const expected = i % 3 === 1 && owners[original[i]] === id;
+      const expected = i % 3 === 1 && cornerOwner[i] === id;
       assert.equal(idx.array[i], expected ? original[i - 1] : original[i]);
       if (expected) changes++;
     }

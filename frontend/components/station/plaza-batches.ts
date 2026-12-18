@@ -315,54 +315,62 @@ export function packPosition(mesh: T.Mesh) {
   mesh.updateMatrix();
 }
 
-// Three emits one coincident centre vertex for every wedge of a capped
-// cylinder. On unmapped static finishes these runs are identical after
-// lighting and packing. Reuse the first vertex without changing the index
-// order, facing, flat edges or the ranges selected by partition().
-export function shareCapCentres(geo: T.BufferGeometry) {
+// The same packed sample can occur at every wedge of a cylinder cap or
+// on both sides of a seam. Look up one recent candidate by position, then
+// compare every channel. A collision costs only a missed reuse. Keep the
+// index object and triangle order for the door switches and sector spans.
+export function sharePackedVertices(geo: T.BufferGeometry) {
   const { position, normal, color } = geo.attributes;
   const index = geo.index;
   if (
     !index ||
     !position ||
-    !normal ||
     position.itemSize !== 3 ||
-    normal.itemSize !== 3 ||
     !(position.array instanceof Int16Array) ||
-    !(normal.array instanceof Int16Array) ||
+    (normal &&
+      (normal.itemSize !== 3 || !(normal.array instanceof Int16Array))) ||
     (color && color.itemSize !== 3) ||
-    Object.keys(geo.attributes).length !== (color ? 3 : 2)
+    Object.keys(geo.morphAttributes).length ||
+    Object.keys(geo.attributes).some(
+      (name) => name !== "position" && name !== "normal" && name !== "color",
+    )
   )
     return;
   const p = position.array,
-    n = normal.array,
+    n = normal?.array,
     t = color?.array;
-  const remap = new Uint32Array(position.count);
+  const remap =
+    position.count <= 65535
+      ? new Uint16Array(position.count)
+      : new Uint32Array(position.count);
+  const recent = new Int32Array(4096).fill(-1);
   let count = 0;
   for (let i = 0; i < position.count; i++) {
-    const k = i * 3,
-      j = (count - 1) * 3;
+    const k = i * 3;
+    const slot = (p[k] * 137 + p[k + 1] * 239 + p[k + 2] * 317) & 4095;
+    const sample = recent[slot];
+    const j = sample * 3;
     if (
-      count === 0 ||
-      p[k] !== p[j] ||
-      p[k + 1] !== p[j + 1] ||
-      p[k + 2] !== p[j + 2] ||
-      n[k] !== n[j] ||
-      n[k + 1] !== n[j + 1] ||
-      n[k + 2] !== n[j + 2] ||
-      (t && (t[k] !== t[j] || t[k + 1] !== t[j + 1] || t[k + 2] !== t[j + 2]))
+      sample >= 0 &&
+      p[k] === p[j] &&
+      p[k + 1] === p[j + 1] &&
+      p[k + 2] === p[j + 2] &&
+      (!n ||
+        (n[k] === n[j] && n[k + 1] === n[j + 1] && n[k + 2] === n[j + 2])) &&
+      (!t || (t[k] === t[j] && t[k + 1] === t[j + 1] && t[k + 2] === t[j + 2]))
     ) {
-      if (count !== i) {
-        const l = count * 3;
-        for (let a = 0; a < 3; a++) {
-          p[l + a] = p[k + a];
-          n[l + a] = n[k + a];
-          if (t) t[l + a] = t[k + a];
-        }
-      }
-      count++;
+      remap[i] = sample;
+      continue;
     }
-    remap[i] = count - 1;
+    if (count !== i) {
+      const l = count * 3;
+      for (let a = 0; a < 3; a++) {
+        p[l + a] = p[k + a];
+        if (n) n[l + a] = n[k + a];
+        if (t) t[l + a] = t[k + a];
+      }
+    }
+    remap[i] = recent[slot] = count++;
   }
   if (count === position.count) return;
   for (let j = 0; j < index.count; j++) index.array[j] = remap[index.array[j]];
@@ -403,13 +411,14 @@ export function plazaBatches(
     )
       packPosition(mesh);
     if (
-      mat instanceof T.MeshStandardMaterial &&
+      (mat instanceof T.MeshStandardMaterial ||
+        mat instanceof T.MeshBasicMaterial) &&
       !mat.transparent &&
       geo.attributes.position.count >= 256
     )
       compact.push(geo);
   }
-  whenShaded(() => compact.forEach(shareCapCentres));
+  whenShaded(() => compact.forEach(sharePackedVertices));
   const frustum = new T.Frustum(),
     current = new T.Matrix4(),
     previous = new T.Matrix4().multiplyScalar(0);

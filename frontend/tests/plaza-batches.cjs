@@ -506,7 +506,7 @@ test("night illumination follows the current deck diameter and ring of lamps", (
 test("packed end caps keep every corner, hard normal, shadow tint and culling span after sharing centre vertices", () => {
   const {
     packPosition,
-    shareCapCentres,
+    sharePackedVertices,
     partition,
   } = require("./.compiled/plaza-batches.js");
   const { drum } = require("./.compiled/parts.js");
@@ -542,7 +542,7 @@ test("packed end caps keep every corner, hard normal, shadow tint and culling sp
   g.setAttribute("color", c);
   const expanded = g.toNonIndexed(),
     n = g.index.count;
-  shareCapCentres(g);
+  sharePackedVertices(g);
   assert.ok(g.attributes.position.count < initial * 0.75);
   assert.equal(g.index.count, n);
   const after = g.toNonIndexed();
@@ -552,9 +552,52 @@ test("packed end caps keep every corner, hard normal, shadow tint and culling sp
       expanded.attributes[name].array,
     );
   const count = g.attributes.position.count;
-  shareCapCentres(g);
+  sharePackedVertices(g);
   assert.equal(g.attributes.position.count, count);
   disposeScene(root);
+});
+
+test("packed seams share distant samples but preserve hash collisions, hard edges and mapped paint", () => {
+  const { sharePackedVertices } = require("./.compiled/plaza-batches.js");
+  for (const layout of ["flat", "lit", "mapped"]) {
+    const g = new T.BufferGeometry();
+    const p = [
+      0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0, 4096, 0, 0, 0, 1, 0, 0, 0, 0, 2, 0, 0,
+      0, 1, 0,
+    ];
+    g.setAttribute("position", new T.Int16BufferAttribute(p, 3, true));
+    if (layout === "lit") {
+      const normals = new T.Int16BufferAttribute(
+        new Int16Array(p.length),
+        3,
+        true,
+      );
+      for (let i = 0; i < normals.count; i++) normals.setY(i, i === 7 ? -1 : 1);
+      g.setAttribute("normal", normals);
+    }
+    if (layout === "mapped")
+      g.setAttribute(
+        "uv",
+        new T.Float32BufferAttribute(new Float32Array(18), 2),
+      );
+    g.setIndex([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    g.addGroup(3, 3);
+    const index = g.index;
+    const before = g.toNonIndexed();
+    sharePackedVertices(g);
+    assert.equal(g.index, index);
+    assert.deepEqual(g.groups, [{ start: 3, count: 3, materialIndex: 0 }]);
+    const after = g.toNonIndexed();
+    for (const [name, attr] of Object.entries(before.attributes))
+      assert.deepEqual(after.attributes[name].array, attr.array);
+    if (layout === "mapped") assert.equal(g.attributes.position.count, 9);
+    else {
+      assert.equal(g.index.getX(0), g.index.getX(3));
+      assert.equal(g.index.getX(2), g.index.getX(8));
+      assert.notEqual(g.index.getX(4), g.index.getX(6));
+      assert.equal(g.index.getX(1) === g.index.getX(7), layout === "flat");
+    }
+  }
 });
 
 test("sun visibility reuses packed caster buffers, even when the walk camera hides all their groups", () => {

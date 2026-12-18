@@ -1,7 +1,7 @@
 import * as T from "three";
 import { screenTravel } from "./lab-lift";
 import { assembly } from "./assembly";
-import { packPosition, shareCapCentres } from "./plaza-batches";
+import { packPosition, sharePackedVertices } from "./plaza-batches";
 import { furnishing } from "./room-art-batch";
 import { roomSheet, type Interior } from "./room-art-sheets";
 
@@ -654,7 +654,7 @@ export function* assembleRoom(id: Interior, atlas: T.Texture) {
         yield;
         packPosition(mesh);
         yield;
-        shareCapCentres(mesh.geometry);
+        sharePackedVertices(mesh.geometry);
       }
     }
   return room;
