@@ -63,7 +63,12 @@ function canopy(
       if (bits & 1) mesh.setMatrixAt(mesh.count++, stand[i].matrix);
     if (mesh.count) mesh.instanceMatrix.needsUpdate = true;
   }
-  return (frustum: T.Frustum, at: Position, local: boolean) => {
+  function view(
+    frustum: T.Frustum,
+    at: Position,
+    local: boolean,
+    ready: boolean,
+  ) {
     let lo = 0,
       hi = 0;
     for (let i = 0; i < stand.length; i++) {
@@ -73,17 +78,25 @@ function canopy(
         (tree.x - at.x) ** 2 + (tree.z - at.z) ** 2 <
           (tree.close ? 22 : 17) ** 2;
       if (!frustum.intersectsSphere(tree.bounds)) continue;
-      if (tree.close) hi |= 1 << i;
+      if (ready && tree.close) hi |= 1 << i;
       else lo |= 1 << i;
     }
     if (lo !== distant) submit(far, (distant = lo));
-    if (hi !== detailed) submit((near ??= batch(true)), (detailed = hi));
-    if (!local && near) {
+    if (hi !== detailed && near) submit(near, (detailed = hi));
+  }
+  return {
+    view,
+    prepare() {
+      near = batch(true);
+    },
+    release() {
+      if (!near) return;
       near.removeFromParent();
       near.geometry.dispose();
       near.dispose();
       near = undefined;
-    }
+      detailed = 0;
+    },
   };
 }
 
@@ -108,6 +121,7 @@ export function forest(
     lastRegion = -1;
   const matrix = new T.Matrix4(),
     frustum = new T.Frustum();
+  let ready = false;
   let current = -1,
     kit: Wildlife | undefined,
     pending = false,
@@ -115,8 +129,15 @@ export function forest(
   let inhabitants: import("./wildlife").Household | undefined;
   let decor: T.Mesh | undefined;
   function release() {
-    current = -1;
     job.clear();
+    if (current >= 0) {
+      for (const stand of groups[current]) stand.release();
+      // Even a same-frame return to the same camera needs its far trees
+      // restored until the new set of prototypes is ready.
+      lastX = NaN;
+    }
+    current = -1;
+    ready = false;
     if (decor) {
       decor.removeFromParent();
       disposeScene(decor);
@@ -128,8 +149,17 @@ export function forest(
       inhabitants = undefined;
     }
   }
+  // Build the three prototypes on the bridge, outside the camera callback.
+  // Keep every instance on its distant mesh until all variants can swap
+  // together. The same idle queue then handles the optional wildlife kit.
+  function* treetops(index: number) {
+    for (const [i, stand] of groups[index].entries()) {
+      if (i) yield;
+      stand.prepare();
+    }
+  }
   function prepare(module: Wildlife) {
-    if (current === -1) return;
+    if (!ready) return;
     const index = current,
       { bridge } = woods[index];
     job.queue(() => {
@@ -170,7 +200,8 @@ export function forest(
       lastRegion = current;
       frustum.setFromProjectionMatrix(matrix);
       for (let i = 0; i < groups.length; i++)
-        for (const update of groups[i]) update(frustum, at, current === i);
+        for (const stand of groups[i])
+          stand.view(frustum, at, current === i, ready);
       return frustum;
     },
     advance(at: Position, dt: number, reduce: boolean) {
@@ -182,7 +213,13 @@ export function forest(
       if (index !== current) {
         release();
         current = index;
-        if (kit) prepare(kit);
+        if (index >= 0)
+          job.build(treetops(index), () => {
+            ready = true;
+            lastX = NaN;
+            if (kit) prepare(kit);
+            wake();
+          });
       }
       if (index === -1) return;
       if (!kit) {

@@ -116,6 +116,7 @@ test("the bridge streams one household, keeps it across a turn and drops it on t
   assert.equal(idle.count, 0);
   forest.advance(woods[0].bridge.site, 0, true);
   assert.equal(idle.count, 1);
+  for (let i = 0; i < 3; i++) idle.take()(-1); // tree variants
   idle.take()(-1); // prop
   idle.take()(-1); // first pet
   const late = idle.take();
@@ -316,6 +317,86 @@ test("only one hillside meadow is built in idle slices, clipped, reused and reti
   assert.equal(woke, 1);
   for (const { mesh } of stories) disposeScene(mesh);
 });
+
+test("turns and teleports never build trees in the view pass or lose a visible instance during the swap", (t) => {
+  const scene = new T.Scene(),
+    idle = slots(),
+    art = lib("forest-art");
+  let wakes = 0;
+  const forest = lib("forest").forest(scene, () => wakes++, idle.defer);
+  const build = t.mock.method(art, "forestTree");
+  const hub = { x: 0, z: 0 };
+  const nearby = () =>
+    scene.children.filter((o) => o.name.startsWith("Canopy "));
+  for (const [i, { trees }] of woods.entries()) {
+    const p = trees[0],
+      at = new T.Vector3(p.x, 1, p.z);
+    const cam = new T.PerspectiveCamera(
+      53,
+      i % 2 ? 390 / 844 : 16 / 9,
+      0.1,
+      200,
+    );
+    function sample(sign = 1) {
+      cam.position.set(p.x, 3, p.z + 7 * sign);
+      cam.lookAt(at);
+      cam.updateMatrixWorld();
+      const before = build.mock.callCount();
+      forest.view(cam, at);
+      assert.equal(build.mock.callCount(), before);
+      const matrices = [];
+      for (const mesh of scene.children) {
+        if (!mesh.isInstancedMesh || !mesh.visible) continue;
+        for (let j = 0; j < mesh.count; j++)
+          matrices.push(
+            Array.from(
+              mesh.instanceMatrix.array.subarray(j * 16, j * 16 + 16),
+            ).join(","),
+          );
+      }
+      assert.ok(matrices.length > 0);
+      return matrices.sort();
+    }
+    forest.advance(p, 0, true);
+    const forward = sample(),
+      backward = sample(-1);
+    assert.equal(nearby().length, 0);
+    const before = build.mock.callCount();
+    idle.take()(-1);
+    assert.equal(build.mock.callCount(), before + 1);
+    assert.deepEqual(sample(-1), backward);
+    let released = 0;
+    nearby()[0].geometry.addEventListener("dispose", () => released++);
+    const late = idle.take();
+    forest.advance(hub, 0, true);
+    forest.advance(p, 0, true);
+    late(Infinity);
+    assert.equal(released, 1);
+    assert.equal(nearby().length, 0);
+    assert.equal(idle.count, 1);
+    for (let variant = 1; variant <= 3; variant++) {
+      idle.take()(-1);
+      assert.equal(nearby().length, variant);
+      assert.deepEqual(sample(-1), backward);
+      assert.equal(
+        nearby().some((mesh) => mesh.visible),
+        variant === 3,
+      );
+    }
+    assert.equal(wakes, i + 1);
+    assert.deepEqual(sample(), forward);
+    assert.ok(nearby().some((mesh) => mesh.visible));
+    forest.advance(hub, 0, true);
+    forest.advance(p, 0, true);
+    assert.deepEqual(sample(), forward);
+    forest.advance(hub, 0, true);
+    assert.equal(idle.count, 0);
+    assert.equal(nearby().length, 0);
+  }
+  forest.dispose();
+  disposeScene(scene);
+});
+
 test("ambient frames skip tree tests until the lens, region or horizontal position changes", (t) => {
   const scene = new T.Scene(),
     forest = lib("forest").forest(scene, () => {});
