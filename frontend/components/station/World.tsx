@@ -2455,6 +2455,7 @@ export default function World({
       onSkyReady(null);
       retract();
       undoRoom();
+      city?.disposeRooms();
       cross.current = () => {};
       reader.dispose();
       readKey.current = () => false;

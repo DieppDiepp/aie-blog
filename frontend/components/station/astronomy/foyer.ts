@@ -62,16 +62,30 @@ function distantDial(room: T.Group, count: number) {
     }
     orbs.instanceMatrix.needsUpdate = true;
   }
-  return { dial, align };
+  return { dial, align, position: -0.25 };
 }
 
-// Keep the furniture, telescope, floor and raised platform in place on
-// both sides of the crossing. The world owns the room until scene disposal.
+// The two-draw model remains visible through the distant dome, even when
+// the real observatory, its charts and the detailed gears have been evicted.
+export function observatoryOutline(
+  scene: T.Scene,
+  site: T.Group,
+  count: number,
+) {
+  const mount = group(scene);
+  mount.position.copy(site.position);
+  mount.position.y += roomFloor;
+  mount.rotation.copy(site.rotation);
+  const preview = distantDial(mount, count);
+  return { preview, recover: () => mount.add(preview.dial) };
+}
+
 export function observatoryRoom(
   scene: T.Scene,
   site: T.Group,
   count: number,
   atlas?: T.Texture,
+  outline?: ReturnType<typeof observatoryOutline>,
 ) {
   const room = roomInterior("sky", atlas);
   for (const mesh of room.children) {
@@ -90,17 +104,18 @@ export function observatoryRoom(
   room.position.y += roomFloor;
   room.rotation.copy(site.rotation);
   scene.add(room);
-  const preview = distantDial(room, count);
+  const preview = outline?.preview ?? distantDial(room, count);
+  if (outline) room.add(preview.dial);
   let instrument: ReturnType<typeof installObservatory> | undefined;
   function enter() {
-    instrument ??= installObservatory(room, count);
+    instrument ??= installObservatory(room, count, preview.position);
     preview.dial.visible = false;
     instrument.root.visible = true;
     return instrument;
   }
   function leave() {
     if (!instrument || !instrument.root.visible) return;
-    instrument.park();
+    preview.position = instrument.park();
     preview.align(instrument.model);
     instrument.root.visible = false;
     preview.dial.visible = true;

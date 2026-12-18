@@ -121,14 +121,15 @@ export function canopy(parent: T.Group) {
   };
 }
 // Keep the axial spin continuous, including a return across topic zero.
-export function dialMotion(dial: T.Group, count: number) {
+export function dialMotion(dial: T.Group, count: number, initial = -0.25) {
   const rotate = assembleOrrery(dial, count);
   const period = Math.max(1, count);
-  let rest = -0.25,
+  let rest = initial,
     previous = rest;
   return {
     park() {
       rest = previous;
+      return rest;
     },
     turn(seconds: number, focus: number, position?: number) {
       const drift = rest + seconds * 0.16;

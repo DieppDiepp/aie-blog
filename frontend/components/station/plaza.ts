@@ -12,11 +12,10 @@ import { elderRadius } from "./deck-bounds";
 import { promenadeEdge } from "./balcony";
 import { domeShell } from "./astronomy/shell";
 import { domeShutters } from "./astronomy/shutters";
-import { observatoryRoom } from "./astronomy/foyer";
+import { pavilionStream } from "./pavilion-stream";
 import { roomShells } from "./room-shell";
 import { roomSheet } from "./room-art-sheets";
 import { roomDetail } from "./room-detail";
-import { roomInterior } from "./room-interior";
 import { indoorWalk } from "./room-walk";
 import { archiveWell } from "./archive-well";
 import { canopies } from "./canopies";
@@ -160,7 +159,7 @@ export function plaza(
   const furniture = { ink, copper, brass, grey, lampGlass, cyan };
   const eaves = terraces(load);
   foliage.push(eaves.material);
-  let skyRoom!: ReturnType<typeof observatoryRoom>;
+  let skySite!: T.Group;
   let shutters!: ReturnType<typeof domeShutters>;
   for (const zone of zones) {
     const { id, x, z, radius } = zone;
@@ -179,7 +178,7 @@ export function plaza(
       const gates = group(scene, x, 0, z);
       gates.rotation.copy(p.rotation);
       shutters = domeShutters(gates, p, palette, pane);
-      skyRoom = observatoryRoom(scene, p, topicCount);
+      skySite = gates;
       continue;
     }
     const flats = group(p);
@@ -347,6 +346,7 @@ export function plaza(
       water: pool.illuminate,
     }),
   );
+  const rooms = pavilionStream(scene, skySite, topicCount, lamp.bind, wake);
   lamp.bind(scene);
   const target = new T.Vector3();
   const offset = new T.Vector3();
@@ -401,8 +401,7 @@ export function plaza(
     entries: () => Entry[],
   ) {
     const site = zones.find((z) => z.id === id)!;
-    const dome = id === "sky";
-    const interior = dome ? skyRoom.room : roomInterior(id);
+    const { room: interior, dome } = rooms.enter(id);
     const close = shells.open(id);
     const path = (indoors = indoorWalk(site, walker, camera, target.y));
     if (!dome) {
@@ -418,7 +417,7 @@ export function plaza(
         ? libraryCarousel(scene, interior, path.view, entries, wake, lamp.bind)
         : undefined;
     if (id === "desk") studio = installJournal(interior, first);
-    if (dome) observatory = skyRoom.enter();
+    if (dome) observatory = dome.enter();
     if (id === "lab") laboratory = { table: installLab(interior), detail };
     lamp.enter(interior);
     directions.visible = false;
@@ -451,7 +450,7 @@ export function plaza(
         close();
         if (dome) {
           shutters(0);
-          skyRoom.leave();
+          dome.leave();
         } else {
           interior.removeFromParent();
           disposeScene(interior);
@@ -502,6 +501,7 @@ export function plaza(
     walker.pose.yaw += (desiredYaw - walker.pose.yaw) * aim;
     pitch += (desiredPitch - pitch) * aim;
     walker.step(dt);
+    rooms.approach(walker.pose);
     daylight.advance(dt, reduce);
     transit(dt, reduce);
     surfaceWhale(dt, reduce);
@@ -842,6 +842,7 @@ export function plaza(
     guideCamera.release();
     walker.stop();
     walker.pose = { ...pose };
+    rooms.approach(walker.pose);
     desiredYaw = pose.yaw;
     pitch = desiredPitch =
       pose.z < -12 && Math.abs(pose.x) < 2 && Math.abs(pose.yaw) < 0.01
@@ -862,6 +863,7 @@ export function plaza(
     ride,
     enter,
     visitRoom,
+    disposeRooms: rooms.dispose,
     portrait,
     inspectLeaf,
     frame,

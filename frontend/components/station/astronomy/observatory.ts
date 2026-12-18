@@ -125,13 +125,17 @@ function clockwork(root: T.Group, count: number) {
 // the star field opens behind the same planets, ahead of the telescope.
 export const dialZ = -1.301;
 export const dialHeight = 1.462;
-export function installObservatory(interior: T.Group, count = 6) {
+export function installObservatory(
+  interior: T.Group,
+  count = 6,
+  initial?: number,
+) {
   const root = group(interior, 0, 0, dialZ);
   root.name = "Brass observatory";
   const drive = clockwork(root, count);
   const cradle = group(root),
     model = group(cradle);
-  const motion = dialMotion(model, count),
+  const motion = dialMotion(model, count, initial),
     open = canopy(cradle);
   function update(
     t: number,
@@ -173,8 +177,9 @@ export function installObservatory(interior: T.Group, count = 6) {
     book: null,
     update,
     park() {
-      motion.park();
+      const position = motion.park();
       update(0, 0);
+      return position;
     },
   };
 }

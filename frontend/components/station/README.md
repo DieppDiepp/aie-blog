@@ -274,6 +274,12 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 - `walk-options.ts` kiểm tra dữ liệu đọc từ `aie.walk.options.v1`. Thay góc bố cục bằng phép chiếu lệch tâm để giữ nguyên tia chọn mặt sàn, hướng chạy và va chạm. `WalkOptionsPanel` dùng bản nháp. World chỉ ghi sau khi xác nhận, tạm ngưng mô phỏng khi chỉnh và giữ nguyên WebGL context.
 - Khi nhấn Esc để nhả chuột hoặc hệ thống thu hồi quyền điều khiển, bỏ các phím di chuyển và lệnh lướt đang giữ. Alt cũng ngắt thao tác thủ công, giữ lộ trình đã chọn và trả lại chế độ xoay khi nhả. Khi nhấn phím hướng, hủy dẫn đường ngay trước khung hình kế tiếp. Lưu mã phím vật lý lúc nhấn và dùng tên phím khi bàn phím ảo bỏ qua mã lúc nhả.
 
+## Tải nội thất theo vị trí
+
+Quảng trường chỉ giữ mặt ngoài của bốn tòa nhà và mô hình hành tinh nhỏ nhìn qua vòm kính. Khi nhân vật đến cách tâm tòa nhà dưới 9 m, `pavilion-stream.ts` chuẩn bị bản vẽ rồi dựng nội thất trong hai lượt rảnh của trình duyệt. Camera xoay tại chỗ không làm đổi vùng. Giữ vùng đến 11,5 m trừ khi tòa nhà khác gần hơn ít nhất 2,5 m. Tại một thời điểm chỉ chuẩn bị một phòng. Khi bấm F trước khi hoàn tất, dùng lại phần đã dựng và hoàn thành ngay phần còn thiếu.
+
+Phòng có cửa kín bàn giao tài nguyên cho lượt vào. Đài quan sát có vòm kính nên giữ nội thất đến khi rời vùng. Khi giải phóng, chỉ giữ lại góc xoay cùng mô hình hành tinh đơn giản. `tests/pavilion-stream.cjs` kiểm tra quay đầu, chuyển vùng, nhảy tới điểm đến, bấm F sớm và khôi phục vị trí hành tinh.
+
 ## Hạ camera vào kho
 
 Nhấn F sẽ bắt đầu đường bay ngay trên quảng trường. Trong đoạn tiếp cận miệng giếng, mỗi khung hình dựng một cụm lớn hoặc vài cụm nhỏ của phòng máy. Mốc 3 ms chỉ dùng để quyết định có bắt đầu cụm tiếp theo hay không. Nếu nhấn Space, bật giảm chuyển động hoặc đến miệng giếng sớm, cảnh được dựng xong trước lần vẽ kho đầu tiên. Esc giữa chừng sẽ ngừng dựng và thu hồi cả bản đồ ánh sáng. Đường dẫn `#machine` dựng đồng bộ từ cùng một chuỗi thao tác. Bộ kiểm thử `tests/basement.cjs` so sánh dữ liệu hình học của hai đường vào.
