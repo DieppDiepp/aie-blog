@@ -1,5 +1,6 @@
 import type { WalkOptions } from "./walk-options";
 import { terraces } from "./plaza-vines";
+import type { LoadSheet } from "./scenery";
 import { plazaBatches } from "./plaza-batches";
 import { limestone, patina } from "./limestone";
 import { pavilionLight } from "./pavilion-light";
@@ -94,6 +95,7 @@ export function plaza(
   wake: () => void,
   breath: () => void,
   topicCount = 6,
+  load?: LoadSheet,
 ) {
   const ivory = metal(0xd7c9b3, 0.12),
     orange = metal(0xd46022),
@@ -114,7 +116,7 @@ export function plaza(
   source.position.set(0, 3.2, 0);
   scene.add(source);
   const land = group(scene);
-  const sky = addSky(scene);
+  const sky = addSky(scene, load);
   const sea = cloudSea(scene, sky.uniforms, wake);
   const surfaceWhale = cloudWhale(scene, sky.uniforms, sea, breath);
   const ambient = new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.94);
@@ -129,6 +131,7 @@ export function plaza(
     copper,
     ink,
     orange,
+    load,
   );
   const brass = metal(0xe8a55c, 0.68, 0.28);
   const white = lit(0xfff4bf);
@@ -155,7 +158,7 @@ export function plaza(
   const shells = roomShells();
   const { gallery, lookout } = windows();
   const furniture = { ink, copper, brass, grey, lampGlass, cyan };
-  const eaves = terraces();
+  const eaves = terraces(load);
   foliage.push(eaves.material);
   let skyRoom!: ReturnType<typeof observatoryRoom>;
   let shutters!: ReturnType<typeof domeShutters>;

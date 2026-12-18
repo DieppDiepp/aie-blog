@@ -11,13 +11,8 @@ import { deckLight } from "./deck-light";
 import { part } from "./parts";
 import { zones } from "./zones";
 
-// Stable scatter when the user re-enters the scene.
-export function scatter(seed: number) {
-  return () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-}
+import { scatter } from "./scatter";
+export { scatter };
 
 export function surface(
   size: number,

@@ -276,6 +276,9 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 
 ## Chi phí hiển thị quảng trường
 
+Khi vào quảng trường, một Web Worker vẽ bầu trời, ba lớp lá và dây leo bằng OffscreenCanvas trong lúc luồng chính dựng hình 3D. Hai đường vẽ dùng chung mã và hạt giống. Worker gửi cả năm ImageBitmap trong một lần rồi được dừng. Bên nhận chuyển ảnh sang canvas để WebGL giữ đúng chiều UV. Chỉ chờ tối đa 200 ms kể từ lúc cảnh sẵn sàng vẽ khung đầu tiên. Nếu trình duyệt thiếu API, chặn worker hoặc trả ảnh lỗi, luồng chính tự vẽ lại phần còn thiếu. Rời cảnh sẽ hủy tác vụ đang chờ.
+
+
 - Sau khi gom hình theo vật liệu, `plaza-shade.ts` dùng lưới tạm có ô 25 cm để đo độ che khuất gần bề mặt. Bóng râm được ghi vào màu đỉnh của cấu trúc cố định. Cây rủ dùng một bản đồ màu chung. Mặt sàn và vùng sáng đèn lấy cùng kích thước sàn từ `deck-bounds.ts`.
 - `plaza-batches.ts` dành cho các lưới đã gom về tọa độ thế giới, với phép biến đổi ban đầu là đơn vị. Không áp dụng cho tay máy hoặc khớp nhân vật. Tọa độ đỉnh tĩnh được lưu dưới dạng số nguyên có dấu 16 bit chuẩn hóa. Ma trận của lưới khôi phục tỉ lệ và tâm. Tọa độ UV giữ nguyên.
 - Các lưới đục lớn dùng một bộ chỉ mục cố định theo vành và góc. Mỗi vùng lưu hộp bao của cả các tam giác vượt biên. Khi đổi camera, bỏ phần ngoài khung nhìn và tối đa hai khoảng trống lớn nhất trong dãy. Mỗi vật liệu cần nhiều nhất ba lượt vẽ cho lưới đó. Giữ nguyên thứ tự các lớp kính trong suốt.

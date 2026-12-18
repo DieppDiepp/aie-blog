@@ -3,6 +3,7 @@ import { lounge, lilies } from "./lounge";
 import * as T from "three";
 import { box, drum, group, metal, part, radial, ring } from "./parts";
 import { barkMaterial, grow, type Limb } from "./wood";
+import type { LoadSheet } from "./scenery";
 import { foliageCanopy } from "./foliage";
 import { scatter } from "./plaza-deck";
 
@@ -12,10 +13,11 @@ export function garden(
   copper: T.Material,
   ink: T.Material,
   orange: T.Material,
+  load?: LoadSheet,
 ) {
   const lampGlass = metal(0xffe9bc, 0.08, 0.54);
   const bark = barkMaterial();
-  const { foliage, crown, breeze } = foliageCanopy();
+  const { foliage, crown, breeze } = foliageCanopy(load);
   const habit = scatter(33214);
   function tree(p: T.Group, i: number) {
     const rand = habit;

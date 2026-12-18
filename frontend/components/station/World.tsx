@@ -78,6 +78,7 @@ import type { PhotoSession } from "./viewfinder";
 import { PhotoControls } from "./PhotoControls";
 import type { Period } from "./daylight";
 import { plaza } from "./plaza";
+import { prepareScenery } from "./scenery";
 import { rooms, zones, type Room, type Entry } from "./zones";
 
 type Conversation = {
@@ -380,6 +381,19 @@ export default function World({
     let labelsDirty = true,
       lastLift = 0,
       lastFov = 0;
+    // Paint the high resolution sky and foliage in parallel with the
+    // reflection probe and mesh bake. No worker is started on the home
+    // page or for the separate machine view.
+    const scenery =
+      walking &&
+      typeof OffscreenCanvas !== "undefined" &&
+      typeof Worker !== "undefined" &&
+      typeof ImageBitmap !== "undefined"
+        ? prepareScenery(
+            () => new Worker(new URL("./scenery.worker.ts", import.meta.url)),
+            wake,
+          )
+        : undefined;
     const gen = new T.PMREMGenerator(renderer);
     const env = walking ? plazaProbe() : foundryProbe();
     const light = gen.fromEquirectangular(env);
@@ -400,6 +414,7 @@ export default function World({
           wake,
           () => sound.play("whale"),
           topicCount,
+          scenery?.load,
         )
       : null;
     const chessboard = city
@@ -623,7 +638,7 @@ export default function World({
         sample = position;
         // Graph paints the labels in a rAF already. Paint the same pose in
         // that frame, rather than advancing the globe one refresh later.
-        if (paused && exhibit?.layer && !document.hidden) {
+        if (paused && exhibit?.layer && !document.hidden && !scenery?.wait()) {
           const view = exhibit.render(1, 0, true, 1, false, pane, position);
           exhibit.layer.draw(renderer, view);
         } else wake();
@@ -1035,7 +1050,7 @@ export default function World({
     function draw(now: number) {
       frame = 0;
       asleep = false;
-      if (document.hidden || atlasOpen) return;
+      if (document.hidden || atlasOpen || scenery?.wait()) return;
       city?.sunlight.prepare();
       if (
         !exhibit &&
@@ -2429,6 +2444,7 @@ export default function World({
       observer.disconnect();
       window.clearTimeout(hideZoom);
       cancelAnimationFrame(frame);
+      scenery?.dispose();
       el.removeEventListener("webglcontextrestored", restoreLight);
       document.removeEventListener("visibilitychange", visibility);
       instrument.current = null;
