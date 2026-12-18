@@ -1,5 +1,7 @@
 import * as T from "three";
 import type { bridges } from "./archipelago";
+import { packPosition } from "./plaza-batches";
+import { fixLocal } from "./parts";
 import { deckY } from "./deck-bounds";
 import { woods } from "./woodland";
 import { scatter } from "./scatter";
@@ -20,7 +22,7 @@ type Ring = [y: number, radius: number, color: number];
 
 // Local +Z looks back at the bridge. Seat each plant separately on the
 // triangulated ground, while keeping the parts of a prop level together.
-export function woodlandDecor(bridge: (typeof bridges)[number]): T.Mesh {
+export function* woodlandDecor(bridge: (typeof bridges)[number]) {
   const id = bridge.site.id,
     pond = tarn(bridge);
   const [leaf, tip, bloom, light, accent] = colors[id];
@@ -28,6 +30,27 @@ export function woodlandDecor(bridge: (typeof bridges)[number]): T.Mesh {
   const positions: number[] = [],
     pigments: number[] = [],
     indices: number[] = [];
+  // The path runs from the pavilion to the bridge. Group the islands'
+  // props along that axis so one indexed draw can omit both unseen ends.
+  const beds: Bed[] = [];
+  let start = 0,
+    pointStart = 0;
+  const vertex = new T.Vector3();
+  function finishBed(depth: number) {
+    if (start === indices.length) return;
+    const box = new T.Box3();
+    for (; pointStart < positions.length; pointStart += 3)
+      box.expandByPoint(vertex.fromArray(positions, pointStart));
+    // The entire patch is less than 32 m wide. One millimetre covers
+    // the Float32 conversion and the half-step of its packed position.
+    beds.push({
+      box: box.expandByScalar(0.001),
+      depth,
+      start,
+      end: indices.length,
+    });
+    start = indices.length;
+  }
   const palette = new Map<number, T.Color>();
   let ox = 0,
     oy = 0,
@@ -293,6 +316,8 @@ export function woodlandDecor(bridge: (typeof bridges)[number]): T.Mesh {
     }
   }
 
+  finishBed(corner.v);
+  yield;
   function fern(scale: number) {
     const phase = random() * tau;
     const base = point(0, -0.018, 0, leaf, 0.46);
@@ -344,17 +369,20 @@ export function woodlandDecor(bridge: (typeof bridges)[number]): T.Mesh {
         );
       else fern((tall ? 0.32 : 0.156) * (1 + random() * 0.48));
     }
+    finishBed(z);
   }
   for (const s of [-1, 1]) {
     for (let i = 0; i < 10; i++) {
       const x = s * (3.1 + random() * 1.53);
       const z = 8.65 + i * 1.94 + random() * 0.7;
       patch(x, z, false);
+      if (i === 5) yield;
     }
     patch(s * 5.13, 29.17, true);
     patch(s * 6.35, 11.73, true);
     patch(s * 6.38, 15.61, true);
     patch(s * 6.35, 23.51, true);
+    yield;
   }
   for (const [x, z] of [
     [-dry * 3.7, 29.44],
@@ -368,18 +396,30 @@ export function woodlandDecor(bridge: (typeof bridges)[number]): T.Mesh {
       anchor(x + u, z + v);
       mushroom(0, 0, h);
     }
+    finishBed(z);
   }
+  const sorted = new Uint16Array(indices.length);
+  let cursor = 0;
+  beds.sort((a, b) => a.depth - b.depth);
+  for (const bed of beds) {
+    const head = cursor;
+    for (let i = bed.start; i < bed.end; i++) sorted[cursor++] = indices[i];
+    bed.start = head;
+    bed.end = cursor;
+  }
+  yield;
   const geometry = new T.BufferGeometry();
   geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
   geometry.setAttribute("color", new T.Uint8BufferAttribute(pigments, 3, true));
-  geometry.setIndex(indices);
+  geometry.setIndex(new T.BufferAttribute(sorted, 1));
   geometry.computeVertexNormals();
+  yield;
   const normals = geometry.getAttribute("normal");
   const packed = new T.Int16BufferAttribute(normals.count * 3, 3, true);
   for (let i = 0; i < normals.count; i++)
     packed.setXYZ(i, normals.getX(i), normals.getY(i), normals.getZ(i));
   geometry.setAttribute("normal", packed);
-  geometry.computeBoundingSphere();
+  yield;
   const mesh = new T.Mesh(
     geometry,
     new T.MeshStandardMaterial({
@@ -389,5 +429,25 @@ export function woodlandDecor(bridge: (typeof bridges)[number]): T.Mesh {
     }),
   );
   mesh.name = "woodland-decor-" + id;
-  return mesh;
+  packPosition(mesh);
+  fixLocal(mesh);
+  return scenery(mesh, beds);
 }
+
+type Bed = { box: T.Box3; depth: number; start: number; end: number };
+function scenery(mesh: T.Mesh, beds: Bed[]) {
+  return {
+    mesh,
+    view(frustum: T.Frustum) {
+      let left = 0,
+        right = beds.length - 1;
+      while (left <= right && !frustum.intersectsBox(beds[left].box)) left++;
+      mesh.visible = left <= right;
+      if (!mesh.visible) return;
+      while (right > left && !frustum.intersectsBox(beds[right].box)) right--;
+      const first = beds[left].start;
+      mesh.geometry.setDrawRange(first, beds[right].end - first);
+    },
+  };
+}
+export type WoodlandDecor = ReturnType<typeof scenery>;

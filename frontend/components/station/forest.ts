@@ -145,7 +145,7 @@ export function forest(
     pending = false,
     retryAfter = 0;
   let inhabitants: import("./wildlife").Household | undefined;
-  let decor: T.Mesh | undefined;
+  let decor: import("./woodland-decor").WoodlandDecor | undefined;
   function release() {
     job.clear();
     if (current >= 0) {
@@ -157,8 +157,8 @@ export function forest(
     current = -1;
     ready = false;
     if (decor) {
-      decor.removeFromParent();
-      disposeScene(decor);
+      decor.mesh.removeFromParent();
+      disposeScene(decor.mesh);
       decor = undefined;
     }
     if (inhabitants) {
@@ -180,9 +180,10 @@ export function forest(
     if (!ready) return;
     const index = current,
       { bridge } = woods[index];
-    job.queue(() => {
-      decor = module.woodlandDecor(bridge);
-      scene.add(decor);
+    job.build(module.woodlandDecor(bridge), (detail) => {
+      decor = detail;
+      lastX = NaN;
+      scene.add(decor.mesh);
       wake();
       job.build(module.assemblePets(bridge, index), (pets) => {
         inhabitants = pets;
@@ -210,13 +211,18 @@ export function forest(
         at.x === lastX &&
         at.z === lastZ &&
         matrix.equals(lastMatrix)
-      )
+      ) {
+        // The animals can cross the edge of a stationary lens.
+        inhabitants?.view(frustum);
         return frustum;
+      }
       lastMatrix.copy(matrix);
       lastX = at.x;
       lastZ = at.z;
       lastRegion = current;
       frustum.setFromProjectionMatrix(matrix);
+      decor?.view(frustum);
+      inhabitants?.view(frustum);
       for (let i = 0; i < groups.length; i++) {
         const { bounds, stands } = groups[i];
         // Keep updating distance hysteresis on the occupied island, even

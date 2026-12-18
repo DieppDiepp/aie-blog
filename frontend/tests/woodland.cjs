@@ -142,8 +142,8 @@ test("the bridge streams one household, keeps it across a turn and drops it on t
   forest.advance(woods[0].bridge.site, 0, true);
   assert.equal(idle.count, 1);
   for (let i = 0; i < 3; i++) idle.take()(-1); // tree variants
-  idle.take()(-1); // prop
-  idle.take()(-1); // first pet
+  idle.take()(-1); // the corner, before the flower beds
+  idle.take()(-1); // a partial bank
   const late = idle.take();
   forest.advance(hub, 0, true);
   late(Infinity);
@@ -151,6 +151,23 @@ test("the bridge streams one household, keeps it across a turn and drops it on t
   assert.ok(
     !scene.getObjectByName("woodland-decor-" + woods[0].bridge.site.id),
   );
+  assert.equal(scene.getObjectByName("Meadow companions"), undefined);
+  // Cancelling later, between the first two pets, must also release
+  // the completed prop without letting the old household return.
+  forest.advance(woods[0].bridge.site, 0, true);
+  const name = "woodland-decor-" + woods[0].bridge.site.id;
+  let count = 0;
+  while (!scene.getObjectByName(name)) {
+    assert.ok(++count < 16);
+    idle.take()(-1);
+  }
+  assert.ok(count > 6);
+  idle.take()(-1);
+  const delayed = idle.take();
+  forest.advance(hub, 0, true);
+  delayed(Infinity);
+  assert.equal(idle.count, 0);
+  assert.equal(scene.getObjectByName(name), undefined);
   assert.equal(scene.getObjectByName("Meadow companions"), undefined);
   for (const { bridge, trees } of woods) {
     const near = trees[0];
@@ -192,6 +209,116 @@ test("the bridge streams one household, keeps it across a turn and drops it on t
   disposeScene(scene);
 });
 
+const panorama = new T.Frustum(
+  ...Array.from({ length: 6 }, () => new T.Plane(new T.Vector3(1, 0, 0), 1000)),
+);
+
+test("the walking lens keeps every visible pet and flower, including the first frame after a turn", () => {
+  const { assembly } = lib("assembly"),
+    kit = lib("wildlife");
+  const camera = new T.PerspectiveCamera(53, 1, 0.1, 180);
+  const lens = new T.Frustum(),
+    matrix = new T.Matrix4(),
+    p = new T.Vector3();
+  function joints(pets) {
+    const shader = {
+      uniforms: {},
+      vertexShader: T.ShaderLib.lambert.vertexShader,
+    };
+    pets.root.children[0].material.onBeforeCompile(shader);
+    return shader.uniforms.articulation.value;
+  }
+  for (const [id, { bridge }] of woods.entries()) {
+    const decor = assembly(kit.woodlandDecor(bridge)).finish();
+    const pets = assembly(kit.assemblePets(bridge, id)).finish();
+    const reference = assembly(kit.assemblePets(bridge, id)).finish();
+    const expected = joints(reference),
+      actual = joints(pets);
+    const body = pets.root.children[0].geometry,
+      plants = decor.mesh.geometry;
+    decor.mesh.updateMatrixWorld();
+    assert.ok(plants.attributes.position.normalized);
+    assert.ok(plants.attributes.position.array instanceof Int16Array);
+    assert.ok(plants.index.count > 3000 * 3);
+    const original = plants.index.array.slice();
+    const world = Array.from(
+      { length: plants.attributes.position.count },
+      (_, i) =>
+        new T.Vector3()
+          .fromBufferAttribute(plants.attributes.position, i)
+          .applyMatrix4(decor.mesh.matrixWorld),
+    );
+    let skipped = 0,
+      all = 0,
+      partial = 0,
+      reveals = 0;
+    let hidden = false;
+    for (const aspect of [16 / 9, 390 / 844]) {
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+      for (let k = 0; k < 60; k++) {
+        const a = k * 0.38 + (k % 2) * Math.PI;
+        const at = onIsland(
+          bridge,
+          Math.sin(0.13 * k) * 4,
+          18 + Math.cos(k * 0.11) * 11,
+        );
+        camera.position.set(
+          at.x + 4 * Math.sin(a),
+          2.1,
+          at.z + 4 * Math.cos(a),
+        );
+        camera.lookAt(at.x, 1.1, at.z);
+        camera.updateMatrixWorld();
+        lens.setFromProjectionMatrix(
+          matrix.multiplyMatrices(
+            camera.projectionMatrix,
+            camera.matrixWorldInverse,
+          ),
+        );
+        for (const team of [pets, reference]) team.advance(at, 0.085, false);
+        reference.view(panorama);
+        pets.view(lens);
+        decor.view(lens);
+        const from = body.drawRange.start,
+          to = pets.root.visible ? from + body.drawRange.count : from;
+        const first = plants.drawRange.start,
+          end = decor.mesh.visible ? first + plants.drawRange.count : first;
+        all += body.index.count + plants.index.count;
+        skipped +=
+          body.index.count - (to - from) + plants.index.count - (end - first);
+        if (to > from && to - from < body.index.count) partial++;
+        if (hidden && pets.root.visible) reveals++;
+        hidden = !pets.root.visible;
+        // Resolve the actual palette matrices, not the untransformed
+        // mesh bounds. A stale pose is visible immediately on a U-turn.
+        for (let i = 0; i < body.index.count; i++) {
+          const v = body.index.array[i],
+            j = body.attributes.joint.getX(v);
+          if (i >= from && i < to) {
+            assert.ok(actual[j].equals(expected[j]), "joint lag");
+          } else {
+            p.fromBufferAttribute(body.attributes.position, v).applyMatrix4(
+              expected[j],
+            );
+            if (lens.containsPoint(p)) assert.fail("visible animal was culled");
+          }
+        }
+        for (let i = 0; i < plants.index.count; i++)
+          if ((i < first || i >= end) && lens.containsPoint(world[original[i]]))
+            assert.fail("visible grass was culled");
+      }
+    }
+    assert.ok(
+      skipped / all > 0.25 && partial > 10 && reveals > 1,
+      bridge.site.id,
+    );
+    assert.deepEqual(plants.index.array, original);
+    for (const obj of [decor.mesh, pets.root, reference.root])
+      disposeScene(obj);
+  }
+});
+
 test("pets share one lit batch, the chicks follow the hen and reduced motion freezes all joints", () => {
   for (const [index, { bridge }] of woods.entries()) {
     const pets = lib("assembly")
@@ -221,10 +348,12 @@ test("pets share one lit batch, the chicks follow the hen and reduced motion fre
       });
     const at = bridge.site;
     pets.advance(at, 0, false);
+    pets.view(panorama);
     let last = pos();
     const travelled = last.map(() => 0);
     for (let i = 0; i < 360; i++) {
       pets.advance(at, 0.1, false);
+      pets.view(panorama);
       const all = pos();
       all.forEach((p, i) => {
         travelled[i] += dist(p, last[i]);
@@ -240,6 +369,7 @@ test("pets share one lit batch, the chicks follow the hen and reduced motion fre
     assert.ok(travelled.every((m) => m > 8 && m < 28));
     const frozen = joints.map((m) => m.clone());
     pets.advance(at, 0.1, true);
+    pets.view(panorama);
     assert.deepEqual(joints, frozen);
     disposeScene(pets.root);
   }

@@ -21,19 +21,27 @@ const tau = 2 * Math.PI;
 
 // Each vertex belongs to one rigid pivot. Send a palette of world matrices
 // instead of issuing a separate draw for every paw, beak, tail and wing.
+// Order the runs along the trail, from the cat by the bridge through
+// the hen and chicks to the dog by the steps. One draw spans the visible
+// animals. Their contact shadows retain the original family order.
+const trail = [0, 2, 3, 4, 5, 6, 1];
 function flock(roots: T.Group[]) {
   const parts: T.Mesh<T.BufferGeometry, T.Material>[] = [];
   const joints: T.Matrix4[] = [];
   const paints = new Set<T.Material>();
   let vertices = 0,
     count = 0;
-  for (const root of roots)
-    root.traverse((part) => {
+  const starts: number[] = [];
+  for (const id of trail) {
+    starts.push(count);
+    roots[id].traverse((part) => {
       if (!(part instanceof T.Mesh)) return;
       parts.push(part);
       vertices += part.geometry.attributes.position.count;
       count += part.geometry.index!.count;
     });
+  }
+  starts.push(count);
   const position = new Float32Array(vertices * 3);
   const normal = new Int16Array(vertices * 3);
   const color = new Uint8Array(vertices * 3);
@@ -88,7 +96,7 @@ function flock(roots: T.Group[]) {
   };
   const mesh = new T.Mesh(model, paint);
   mesh.name = "Meadow companions";
-  return mesh;
+  return { mesh, starts };
 }
 
 function contacts() {
@@ -114,6 +122,7 @@ function contacts() {
 export type Household = {
   root: T.Group;
   advance: (at: Position, dt: number, reduce: boolean) => void;
+  view: (frustum: T.Frustum) => void;
 };
 export function* assemblePets(
   bridge: Bridge,
@@ -125,25 +134,41 @@ export function* assemblePets(
   const family: (ReturnType<typeof petModel> & {
     step: number;
     swerve: number;
+    pace: number;
+    rest: number;
+    dirty: boolean;
+    bounds: T.Sphere;
   })[] = [];
   for (const [i, kind] of species.entries()) {
-    family.push({ ...petModel(kind, index + i), step: i, swerve: 0 });
+    // Radius covers ears, tail, wings and the projected contact ellipse.
+    const radius = [1.05, 1.25, 0.68, 0.36, 0.36, 0.36, 0.36][i];
+    family.push({
+      ...petModel(kind, index + i),
+      step: i,
+      swerve: 0,
+      pace: 0,
+      rest: 0,
+      dirty: true,
+      bounds: new T.Sphere(new T.Vector3(), radius),
+    });
     yield;
   }
-  const mesh = flock(family.map((a) => a.root)),
+  const { mesh, starts } = flock(family.map((a) => a.root)),
     shadows = contacts();
   const centre = onIsland(bridge, 0, 17);
   const bounds = new T.Sphere(new T.Vector3(centre.x, 1, centre.z), 13);
   mesh.geometry.boundingSphere = bounds;
   shadows.boundingSphere = bounds;
   root.add(mesh, shadows);
-  const shadow = new T.Object3D();
+  const shadow = new T.Matrix4();
+  const heading = Math.atan2(-bridge.x, -bridge.z);
   let time = index * 7.3,
     placed = false;
   function advance(at: Position, dt: number, reduce: boolean) {
     if (placed && (reduce || !dt)) return;
     const delta = reduce ? 0 : Math.min(dt, 0.12);
     time += delta;
+    const ease = 1 - Math.exp(-delta * 6);
     for (let i = 0; i < family.length; i++) {
       const animal = family[i],
         body = animal.root;
@@ -166,18 +191,18 @@ export function* assemblePets(
       const u = side * ((cat ? 1.3 : dog ? 0.45 : -2.12) + rx * sin);
       const v = (cat ? 26.3 : dog ? 10.15 : 18.2) + rz * cos;
       const direction = Math.atan2(side * rx * cos, -rz * sin);
-      const yaw = Math.atan2(-bridge.x, -bridge.z) + direction;
+      const yaw = heading + direction;
+      const c = Math.cos(yaw),
+        s = Math.sin(yaw);
       const p = onIsland(bridge, u, v);
       const dx = p.x - at.x,
         dz = p.z - at.z;
       const gap = Math.hypot(dx, dz);
       const offset =
-        (dx * Math.cos(yaw) - dz * Math.sin(yaw) >= 0 ? 1 : -1) *
-        Math.max(0, 1 - gap / 1.6) *
-        0.85;
-      animal.swerve += (offset - animal.swerve) * (1 - Math.exp(-delta * 6));
-      const x = p.x + animal.swerve * Math.cos(yaw),
-        z = p.z - animal.swerve * Math.sin(yaw);
+        (dx * c - dz * s >= 0 ? 1 : -1) * Math.max(0, 1 - gap / 1.6) * 0.85;
+      animal.swerve += (offset - animal.swerve) * ease;
+      const x = p.x + animal.swerve * c,
+        z = p.z - animal.swerve * s;
       const ground = terrainHeight(x, z) + deckY;
       const speed =
         placed && delta
@@ -189,22 +214,63 @@ export function* assemblePets(
         (cat ? 0.51 : dog ? 0.76 : small ? 0.235 : 0.41);
       body.position.set(x, ground, z);
       body.rotation.y = yaw;
-      animal.pose(
-        time + i * 0.39,
-        animal.step,
-        pace,
-        T.MathUtils.smoothstep(stop, 0.74, 0.995),
-      );
-      body.updateMatrixWorld();
+      animal.pace = pace;
+      animal.rest = T.MathUtils.smoothstep(stop, 0.74, 0.995);
+      animal.dirty = true;
+      animal.bounds.center.set(x, ground + (small ? 0.16 : 0.34), z);
       const size = cat ? 0.41 : dog ? 0.55 : small ? 0.165 : 0.34;
-      shadow.position.set(x, ground + 0.024, z);
-      shadow.rotation.set(-Math.PI / 2, yaw, 0, "YXZ");
-      shadow.scale.set(0.7 * size, 1.25 * size, 1);
-      shadow.updateMatrix();
-      shadows.setMatrixAt(i, shadow.matrix);
+      const w = 0.7 * size,
+        h = 1.25 * size;
+      // Local XY plane laid flat and turned about the pet's heading.
+      shadow.set(
+        w * c,
+        -h * s,
+        0,
+        x,
+        0,
+        0,
+        1,
+        ground + 0.024,
+        -w * s,
+        -h * c,
+        0,
+        z,
+        0,
+        0,
+        0,
+        1,
+      );
+      shadows.setMatrixAt(i, shadow);
     }
     shadows.instanceMatrix.needsUpdate = true;
     placed = true;
   }
-  return { root, advance };
+  function view(frustum: T.Frustum) {
+    let first = 0,
+      last = trail.length - 1;
+    while (
+      first <= last &&
+      !frustum.intersectsSphere(family[trail[first]].bounds)
+    )
+      first++;
+    root.visible = first <= last;
+    if (!root.visible) return;
+    while (
+      last > first &&
+      !frustum.intersectsSphere(family[trail[last]].bounds)
+    )
+      last--;
+    mesh.geometry.setDrawRange(starts[first], starts[last + 1] - starts[first]);
+    // Keep path, stride and steering live offscreen. Resolve the absolute
+    // pose only for submitted joints, including the first frame of a U-turn.
+    for (let j = first; j <= last; j++) {
+      const i = trail[j],
+        animal = family[i];
+      if (!animal.dirty) continue;
+      animal.pose(time + i * 0.39, animal.step, animal.pace, animal.rest);
+      animal.root.updateMatrixWorld();
+      animal.dirty = false;
+    }
+  }
+  return { root, advance, view };
 }
