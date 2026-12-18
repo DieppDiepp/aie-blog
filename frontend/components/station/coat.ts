@@ -1,5 +1,12 @@
 import * as T from "three";
 
+const surfaceVaryings = `
+     varying vec3 pigment, n, eye, strand;
+     // Constant across each triangle: view-space sun and surface kind
+     // (0 woven, 1 hair, 2 painted silk).
+     flat varying vec4 surface;
+`;
+
 // Two broad tones, a soft penumbra and a thin edge light. Normals and the
 // light vector are both in view space. Keep the sun fixed as the lens turns.
 export function coatMaterial(wake?: () => void) {
@@ -30,7 +37,7 @@ export function coatMaterial(wake?: () => void) {
        uniform mat4 outfitView[OUTFIT_PARTS];
        uniform mat3 outfitNormal[OUTFIT_PARTS];
      #endif
-     varying vec3 pigment, n, eye, sun, strand, local;
+     ${surfaceVaryings}
      // A common gust reaches the light tips before the heavier hem.
      // Each ribbon gets a different phase while both sides of every
      // painted panel share the same displacement.
@@ -40,7 +47,8 @@ export function coatMaterial(wake?: () => void) {
      void main(){
        vec3 p=position, normalLocal=normal;
        strand=vec3(tailoring.xy,tailoring.w)*.01;
-       if(tailoring.z==1.){
+       surface.w=(tailoring.z==1.||tailoring.z==2.)?1.:0.;
+       if(tailoring.z==1. && p.y<.15 && strand.y!=0.){
          // Only loose tips below the cheek can swing. The hairline,
          // comb and roots stay pinned to the moving skull.
          float freeEnd=1.-smoothstep(-.1,.15,p.y);
@@ -109,10 +117,11 @@ export function coatMaterial(wake?: () => void) {
            normalLocal.y+=.23*weight*wave;
            normalLocal.x-=.19*wave*t;
            p.x+=skirtSide*t*(.08+.13*max(front,0.))*stride.z;
+           surface.w=2.;
+           // Retain the painted panel's original UV rounding at the seam.
            strand=vec3((abs(strand.x)-.01)/.99,-2.-t,sign(strand.x));
-         }else strand.y=-1.;
+         }
        }
-       if(tailoring.z==3.||tailoring.z==0.)strand.y=-1.;
        #ifdef OUTFIT_PARTS
          int partIndex=int(stitch);
          vec4 v=outfitView[partIndex]*vec4(p,1.);
@@ -121,9 +130,11 @@ export function coatMaterial(wake?: () => void) {
          vec4 v=modelViewMatrix*vec4(p,1.);
          n=normalMatrix*normalLocal;
        #endif
-       local=position;
+       // Only plain cloth uses local weave coordinates. Reuse the
+       // strand interpolator for them, without a second vec3 per pixel.
+       if(surface.w==0.)strand=position;
        eye=-v.xyz;
-       sun=mat3(viewMatrix)*normalize(vec3(-16.,24.,-9.));
+       surface.xyz=mat3(viewMatrix)*normalize(vec3(-16.,24.,-9.));
        pigment=color;
        gl_Position=projectionMatrix*v;
      }
@@ -132,10 +143,10 @@ export function coatMaterial(wake?: () => void) {
      uniform vec3 keyTone,shadowTone,edgeTone;
      uniform sampler2D silkMap;
      uniform bool printed;
-     varying vec3 pigment, n, eye, sun, strand, local;
+     ${surfaceVaryings}
      void main(){
        vec3 N=normalize(n);
-       float d=dot(N,sun);
+       float d=dot(N,surface.xyz);
        float band=smoothstep(-.15,.01,d);
        float facing=abs(dot(N,normalize(eye)));
        vec3 light=mix(shadowTone*(.78+.22*smoothstep(-.7,.25,d)),keyTone,band);
@@ -147,8 +158,9 @@ export function coatMaterial(wake?: () => void) {
        float width=max(texel.x,texel.y*2.);
        float detail=1.-smoothstep(.07,.30,width);
        float edgeWidth=clamp(fwidth(facing),.018,.23);
-       vec3 fibre=fwidth(local);
-       if(strand.y>=0.){
+       // Both coordinate systems need derivatives before branching.
+       vec3 fibre=vec3(texel,fwidth(strand.z));
+       if(surface.w==1.){
          float u=strand.x, t=strand.y, phase=strand.z;
          float wave=u+.085*sin(6.*t+phase*3.);
          float delta=abs(t-.563+.056*phase+.048*u*u+.018*u);
@@ -172,7 +184,7 @@ export function coatMaterial(wake?: () => void) {
          float edge=1.-smoothstep(.012,.034,abs(delta-.043));
          float thread=filaments*edge*(1.-smoothstep(.77,.96,abs(u)));
          col+=vec3(.65,.87,1.)*(.12+.48*pigment)*(silk+.33*thread)*detail*(.41+.59*band);
-       }else if(strand.y< -1.5){
+       }else if(surface.w==2.){
          vec2 uv=vec2(.5*strand.x,3.+strand.y);
          float seam=min(strand.x,1.-strand.x);
          float aa=clamp(texel.x,.001,.028);
@@ -185,6 +197,7 @@ export function coatMaterial(wake?: () => void) {
          // Fine woven lines follow each piece of cloth, fading before
          // the threads become smaller than a pixel on a moving traveller.
          float closeUp=1.-smoothstep(.0012,.004,max(fibre.x,max(fibre.y,fibre.z)));
+         vec3 local=strand;
          float thread=sin((local.x+local.z)*1090.+local.y*1690.)*(1.-smoothstep(.4,.61,pigment.r-pigment.b));
          col*=1.+.047*thread*closeUp;
        }

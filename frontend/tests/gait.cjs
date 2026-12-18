@@ -418,6 +418,45 @@ test("strand and hem weights survive rigid batching, leaving the face and plain 
   assert.equal(rig.face.geometry.getAttribute("tailoring"), undefined);
   assert.equal(rig.fabric.uniforms.bend.value, rig.bend);
 });
+test("each triangle in the walking and portrait batches shares one surface type", () => {
+  const { batchOutfit } = require("./.compiled/outfit");
+  const { disposeScene } = require("./.compiled/parts");
+  for (const mode of ["walk", "stand"]) {
+    const scene = new T.Scene();
+    const rig = explorer(scene, undefined, mode);
+    const batch = batchOutfit(scene, rig.body, rig.fabric, mode);
+    const {
+      index,
+      attributes: { tailoring, position },
+    } = batch.geometry;
+    // The GPU selects a single flat surface kind per triangle. A seam
+    // needs duplicate vertices if the two sides use different coordinates.
+    const surface = (i) => {
+      const k = tailoring.getZ(i);
+      if (k === 1 || k === 2) return "hair";
+      if (k === 4 && tailoring.getY(i) < 0) return "panel";
+      return "weave";
+    };
+    const types = new Set();
+    for (let i = 0; i < index.count; i += 3) {
+      const a = surface(index.getX(i));
+      types.add(a);
+      assert.equal(surface(index.getX(i + 1)), a);
+      assert.equal(surface(index.getX(i + 2)), a);
+    }
+    assert.deepEqual(types, new Set(["weave", "hair", "panel"]));
+    let pinned = 0,
+      shortHair = 0;
+    for (let k = 0; k < position.count; k++) {
+      if (tailoring.getZ(k) !== 1) continue;
+      shortHair++;
+      if (position.getY(k) >= 0.15 || !tailoring.getY(k)) pinned++;
+    }
+    assert.ok(pinned > shortHair / 2 && pinned < shortHair);
+    disposeScene(scene);
+  }
+});
+
 test("paused motion studies frame the actual rig at phone, landscape and desktop sizes", () => {
   const { ModelStand } = require("./.compiled/model-stand.js");
   const camera = new T.PerspectiveCamera(25, 1, 0.05, 30);
