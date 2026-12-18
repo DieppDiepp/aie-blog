@@ -8,6 +8,15 @@ export class Cadence {
   private skipped = 0;
   private settled = false;
   wait = 0;
+  // In first person the exterior simulation and avatar are already
+  // stationary. Leave the final frame on screen until input invalidates
+  // it. Discard any fractional time from a previous high-refresh frame.
+  park() {
+    this.skipped = 0;
+    this.next = 0;
+    this.settled = true;
+    this.wait = Infinity;
+  }
   get resting() {
     // Restore detail with the first ambient frame, independently of
     // when the slower background cadence takes over.

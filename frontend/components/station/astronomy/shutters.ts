@@ -1,6 +1,7 @@
 import * as T from "three";
 import { alloy, type Metals } from "../metalwork";
-import { box, drum, group, part, radial } from "../parts";
+import { assembly } from "../assembly";
+import { box, drum, group, part, radial, disposeScene } from "../parts";
 import { rigidCopies } from "../rig";
 import { roomFloor } from "../room-walk";
 import { arc, halfGap, horizontal, mullion, type DomePaint } from "./shell";
@@ -160,6 +161,139 @@ function latch(lever: T.Group, m: Metals) {
   box(lever, m.lamp, 0, 0, 0.078, 0.047, 0.013, 0.01);
 }
 
+// At the far end of the bridge the closed door is one rigid draw. Keep
+// the rail, mullion and axle centres identical to the working mechanism.
+function closedFrame(root: T.Group) {
+  const outline = group(root);
+  outline.name = "Meridian outline";
+  const { m, weld } = alloy();
+  for (const [height, width] of [
+    [foot, 0.037],
+    [0.754, 0.027],
+    [1.38, 0.034],
+    [2.56, 0.019],
+    [top, 0.036],
+  ]) {
+    const arc = new T.TorusGeometry(
+      horizontal(radius, height),
+      width,
+      4,
+      10,
+      2 * halfGap,
+    );
+    arc.rotateZ(Math.PI / 2 - halfGap).rotateX(Math.PI / 2);
+    part(outline, arc, m.iron, 0, height, 0);
+  }
+  const low = Math.asin((foot - roomFloor) / radius),
+    high = Math.asin((top - roomFloor) / radius);
+  const sill = new T.CylinderGeometry(
+    horizontal(radius, 0.746),
+    horizontal(radius, foot),
+    0.256,
+    16,
+    1,
+    true,
+    -halfGap,
+    2 * halfGap,
+  );
+  part(outline, sill, m.white, 0, 0.619, 0);
+  for (const side of [-1, 1]) {
+    const pivot = station(outline, side * spindle);
+    drum(pivot, m.copper, 0, axleY, rackR, wheelR, 0.1, 12).rotation.x =
+      Math.PI / 2;
+    drum(pivot, m.iron, 0, axleY, rackR + 0.085, 0.069, 0.089, 8).rotation.x =
+      Math.PI / 2;
+    for (const [offset, width] of [
+      [0.012, 0.041],
+      [0.188, 0.015],
+      [0.379, 0.032],
+    ]) {
+      const rail = new T.TorusGeometry(radius, width, 4, 7, high - low);
+      rail.rotateZ(low).rotateY(side * offset - Math.PI / 2);
+      part(
+        outline,
+        rail,
+        offset === 0.012 ? m.copper : m.carbon,
+        0,
+        roomFloor,
+        0,
+      );
+    }
+    const mount = group(
+      outline,
+      side * latchX,
+      roomFloor + latchR * sin,
+      latchR * cos,
+    );
+    mount.rotation.x = -latitude;
+    box(mount, m.carbon, 0, 0, -0.068, 0.162, 0.416, 0.071);
+    box(mount, m.fire, -side * latchX, side * 0.112, 0.026, 0.33, 0.053, 0.017);
+    for (const y of [0.912, 2.672]) {
+      const label = station(outline, side * (y > 2 ? 0.149 : 0.097));
+      box(label, m.carbon, 0, y, horizontal(radius, y), 0.377, 0.096, 0.05);
+    }
+  }
+  weld(outline);
+  return outline;
+}
+
+function* mechanism(root: T.Group, panels: T.Group[]) {
+  const { m, weld } = alloy();
+  const frames: T.Group[] = [];
+  for (const side of [-1, 1]) {
+    const rim = group(root);
+    leaf(rim, m, side);
+    weld(rim);
+    frames.push(rim);
+    yield;
+  }
+  const gears = rigidCopies(root, 2, (p) => gear(p, m), weld);
+  const dogs = rigidCopies(root, 2, (p) => latch(p, m), weld);
+  for (const [i, drive] of [gears, dogs].entries())
+    for (const mesh of drive.meshes) {
+      mesh.name = i ? "Meridian locks" : "Meridian pinions";
+      mesh.frustumCulled = true;
+      mesh.boundingSphere = new T.Sphere(
+        new T.Vector3(0, i ? 2.17 : axleY, i ? 3.15 : 2.47),
+        i ? 1.77 : 1.35,
+      );
+    }
+  let progress = -1;
+  function set(time: number) {
+    if (time === progress) return;
+    progress = time;
+    const { angle, lift, release, spin } = shutterPose(time);
+    for (let i = 0; i < 2; i++) {
+      const side = i * 2 - 1;
+      frames[i].rotation.y = panels[i].rotation.y = side * angle;
+      const a = side * spindle;
+      const wheel = gears.pivots[i];
+      wheel.position.set(Math.sin(a) * rackR, axleY, Math.cos(a) * rackR);
+      wheel.rotation.set(0, a, side * spin + Math.PI / teeth, "YXZ");
+      const lever = dogs.pivots[i];
+      const standoff = latchR + lift * 0.067;
+      const y = side * 0.112;
+      const z = standoff * cos - y * sin;
+      const theta = side * angle;
+      lever.position.set(
+        side * latchX * Math.cos(theta) + z * Math.sin(theta),
+        roomFloor + standoff * sin + y * cos,
+        z * Math.cos(theta) - side * latchX * Math.sin(theta),
+      );
+      lever.rotation.set(
+        -latitude,
+        theta,
+        (i ? 0 : Math.PI) - (release * Math.PI) / 2,
+        "YXZ",
+      );
+    }
+    gears.update();
+    dogs.update();
+  }
+  set(0);
+  return set;
+}
+
 // The glass and its frame move on the same meridian. The brake dogs clear
 // both pins before either leaf moves, in either direction of the walk.
 export function domeShutters(
@@ -169,13 +303,9 @@ export function domeShutters(
   pane: T.Material,
 ) {
   root.name = "Meridian shutters";
-  const { m, weld } = alloy();
   const panels = [-1, 1].map((side) => {
     const panel = group(root);
     panel.name = "Spherical door";
-    const rim = group(panel);
-    leaf(rim, m, side);
-    weld(rim);
     const start = Math.acos((top - roomFloor) / radius);
     part(
       panel,
@@ -195,17 +325,6 @@ export function domeShutters(
     );
     return panel;
   });
-  const gears = rigidCopies(root, 2, (p) => gear(p, m), weld);
-  const dogs = rigidCopies(root, 2, (p) => latch(p, m), weld);
-  for (const [i, drive] of [gears, dogs].entries())
-    for (const mesh of drive.meshes) {
-      mesh.name = i ? "Meridian locks" : "Meridian pinions";
-      mesh.frustumCulled = true;
-      mesh.boundingSphere = new T.Sphere(
-        new T.Vector3(0, i ? 2.17 : axleY, i ? 3.15 : 2.47),
-        i ? 1.77 : 1.35,
-      );
-    }
   // Fixed race, upper hood and axle bearings share the plaza's batches.
   arc(land, paint.ink, rackR - 0.112, top + 0.015, 0.107, -0.896, 0.896);
   arc(land, paint.amber, rackR - 0.07, top - 0.086, 0.02, -0.865, 0.865);
@@ -245,38 +364,41 @@ export function domeShutters(
       0.135,
     );
   }
-  let progress = -1;
-  function set(time: number) {
-    if (time === progress) return;
-    progress = time;
-    const { angle, lift, release, spin } = shutterPose(time);
-    for (let i = 0; i < 2; i++) {
-      const side = i * 2 - 1;
-      panels[i].rotation.y = side * angle;
-      const a = side * spindle;
-      const wheel = gears.pivots[i];
-      wheel.position.set(Math.sin(a) * rackR, axleY, Math.cos(a) * rackR);
-      wheel.rotation.set(0, a, side * spin + Math.PI / teeth, "YXZ");
-      const lever = dogs.pivots[i];
-      const standoff = latchR + lift * 0.067;
-      const y = side * 0.112;
-      const z = standoff * cos - y * sin;
-      const theta = side * angle;
-      lever.position.set(
-        side * latchX * Math.cos(theta) + z * Math.sin(theta),
-        roomFloor + standoff * sin + y * cos,
-        z * Math.cos(theta) - side * latchX * Math.sin(theta),
-      );
-      lever.rotation.set(
-        -latitude,
-        theta,
-        (i ? 0 : Math.PI) - (release * Math.PI) / 2,
-        "YXZ",
-      );
-    }
-    gears.update();
-    dogs.update();
+  // Glass belongs to the permanent shell. Only the mechanical drive is
+  // replaced, so unloading the island cannot dispose the shared pane.
+  const outline = closedFrame(root);
+  function start() {
+    const rig = new T.Group();
+    rig.name = "Meridian drive";
+    return { rig, steps: assembly(mechanism(rig, panels)) };
   }
-  set(0);
-  return set;
+  let build: ReturnType<typeof start> | undefined;
+  let motion: ((time: number) => void) | undefined;
+  function mount() {
+    if (motion) return motion;
+    build ??= start();
+    motion = build.steps.finish();
+    outline.removeFromParent();
+    root.add(build.rig);
+    return motion;
+  }
+  function prepare() {
+    build ??= start();
+    if (!build.steps.advance()) return false;
+    mount();
+    return true;
+  }
+  function set(time: number) {
+    mount()(time);
+  }
+  function evict() {
+    if (!build) return;
+    motion?.(0);
+    build.rig.removeFromParent();
+    disposeScene(build.rig);
+    build = undefined;
+    motion = undefined;
+    if (!outline.parent) root.add(outline);
+  }
+  return Object.assign(set, { prepare, evict });
 }

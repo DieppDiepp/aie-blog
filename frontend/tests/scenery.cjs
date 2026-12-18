@@ -69,6 +69,7 @@ function harness(t) {
   const maps = sheets.map((key) => job.load(key));
   t.after(() => {
     job.dispose();
+    job.stone.dispose();
     maps.forEach((m) => m.dispose());
   });
   return {
@@ -77,6 +78,7 @@ function harness(t) {
     worker,
     verify() {
       assert.equal(job.wait(), false);
+      assert.equal(job.stone.image.data.length, 256 * 256 * 4);
       assert.equal(wakes, 1);
       assert.equal(stops, 1);
       assert.equal(worker.onmessage, null);
@@ -90,18 +92,40 @@ function harness(t) {
     },
   };
 }
-test("the scenery worker transfers five canvases together, preserving the direct painters and canvas orientation", (t) => {
+function paths(t) {
+  install(
+    t,
+    "Path2D",
+    class {
+      moveTo() {}
+      quadraticCurveTo() {}
+      ellipse() {}
+    },
+  );
+}
+test("the scenery worker sends full-resolution sheets before raw stone channels and wakes only once", (t) => {
+  paths(t);
   install(t, "document", undefined);
   install(t, "OffscreenCanvas", Paper);
-  let packet;
+  const packet = [];
   install(t, "self", {
     postMessage(data, options) {
-      assert.equal(options.transfer, data);
-      packet = data;
+      assert.equal(options.transfer.length, 1);
+      assert.equal(options.transfer[0], data.image ?? data.pixels.buffer);
+      packet.push(data);
     },
   });
   require("./.compiled/scenery.worker.js");
-  assert.equal(packet.length, 5);
+  const stone = packet.pop();
+  assert.equal(stone.id, "stone");
+  const control = require("./.compiled/limestone").limestone();
+  assert.deepEqual(stone.pixels, control.image.data);
+  control.dispose();
+  assert.deepEqual(
+    packet.map((p) => p.id),
+    sheets,
+  );
+  assert.ok(sheets.includes("deck"));
   class Receiver extends Paper {
     getContext(kind) {
       if (kind === "bitmaprenderer")
@@ -118,8 +142,13 @@ test("the scenery worker transfers five canvases together, preserving the direct
     const { job, worker, maps, verify } = harness(t);
     assert.ok(job.wait() && job.wait());
     assert.equal(job.load("sky"), maps[0]);
-    const data = packet.map((bitmap) => ({ ...bitmap }));
-    worker.onmessage({ data });
+    const data = packet.map(({ image }) => ({ ...image }));
+    data.forEach((image, i) => {
+      worker.onmessage({ data: { id: sheets[i], image } });
+      assert.ok(job.wait());
+    });
+    worker.onmessage({ data: stone });
+    assert.equal(job.stone.image.data, stone.pixels);
     verify();
     for (const [i, key] of sheets.entries()) {
       const plain = localSheet(key);
@@ -132,6 +161,7 @@ test("the scenery worker transfers five canvases together, preserving the direct
   }
 });
 test("a blocked worker, lost image, broken transfer or missing reply cannot leave a blank first frame", (t) => {
+  paths(t);
   install(t, "document", { createElement: () => new Paper() });
   assert.equal(
     prepareScenery(
@@ -156,10 +186,32 @@ test("a blocked worker, lost image, broken transfer or missing reply cannot leav
       expire();
     } else if (fail === "error") worker.onerror({ preventDefault() {} });
     else if (fail === "message") worker.onmessageerror();
-    else worker.onmessage({ data: [new Paper().transferToImageBitmap()] });
+    else {
+      worker.onmessage({
+        data: { id: "sky", image: new Paper().transferToImageBitmap() },
+      });
+      worker.onmessage({ data: { id: "stone", pixels: new Uint8Array(4) } });
+    }
     verify();
     assert.ok(maps.every((m) => m.image.commands > 500));
   }
+});
+test("losing the end of the scenery stream never repaints a received map", (t) => {
+  paths(t);
+  install(t, "document", { createElement: () => new Paper() });
+  const { job, worker, maps, verify } = harness(t);
+  const sky = new Paper(...sizes.sky).transferToImageBitmap();
+  const late = worker.onmessage;
+  worker.onmessage({ data: { id: "sky", image: sky } });
+  const version = maps[0].version;
+  worker.onmessageerror();
+  const deck = new Paper(...sizes.deck).transferToImageBitmap();
+  late({ data: { id: "deck", image: deck } });
+  assert.ok(sky.closed && deck.closed);
+  assert.equal(maps[0].image.copied, sky);
+  assert.equal(maps[0].version, version);
+  assert.ok(job.load("deck").image.commands > 500);
+  verify();
 });
 test("leaving the station during initialization cancels the worker and its pending fallback", () => {
   let wakes = 0,

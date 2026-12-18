@@ -9,7 +9,7 @@ const { disposeScene } = lib("parts");
 const { roomSpace, indoorWalk } = lib("room-walk");
 const site = lib("zones").zones.find((s) => s.id === "sky");
 const space = roomSpace(site);
-function build() {
+function build(near = true) {
   const root = new T.Scene(),
     land = new T.Group(),
     gate = new T.Group();
@@ -31,9 +31,59 @@ function build() {
     set(t);
     root.updateMatrixWorld(true);
   };
-  pose(0);
-  return { root, land, gate, pose };
+  if (near) pose(0);
+  return { root, land, gate, pose, gateDrive: set, pane };
 }
+test("the far meridian keeps both panes, switches the whole drive atomically and frees it on a U-turn", () => {
+  const { root, gate, pose, gateDrive, pane } = build(false);
+  const outline = gate.getObjectByName("Meridian outline");
+  const panes = gate.getObjectsByProperty("material", pane);
+  assert.equal(panes.length, 2);
+  const before = panes.map((p) => p.geometry);
+  let freed = 0,
+    lostGlass = 0;
+  pane.addEventListener("dispose", () => lostGlass++);
+  let tris = 0,
+    draws = 0;
+  gate.traverseVisible((m) => {
+    if (m.isMesh) {
+      draws++;
+      tris += (m.geometry.index ?? m.geometry.attributes.position).count / 3;
+    }
+  });
+  assert.ok(draws <= 3 && tris < 1400);
+  for (const n of [0, 1, 2, 3]) {
+    for (let i = 0; i < n; i++) {
+      assert.equal(gateDrive.prepare(), i === 2);
+      if (i < 2) {
+        assert.equal(outline.parent, gate);
+        assert.ok(!gate.getObjectByName("Meridian pinions"));
+      }
+    }
+    pose(1);
+    const wheel = gate.getObjectByName("Meridian pinions");
+    assert.ok(wheel);
+    assert.equal(outline.parent, null);
+    wheel.geometry.addEventListener("dispose", () => freed++);
+    for (const p of panes) assert.ok(Math.abs(p.parent.rotation.y) > 0.3);
+    gateDrive.evict();
+    gateDrive.evict();
+    assert.equal(freed, n + 1);
+    assert.equal(lostGlass, 0);
+    assert.equal(outline.parent, gate);
+    assert.ok(!gate.getObjectByName("Meridian drive"));
+    panes.forEach((p, i) => {
+      assert.equal(p.geometry, before[i]);
+      assert.equal(Math.abs(p.parent.rotation.y), 0);
+    });
+    gateDrive.prepare();
+    gateDrive.evict();
+    assert.equal(outline.parent, gate);
+  }
+  disposeScene(root);
+  assert.equal(lostGlass, 1);
+});
+
 test("observatory catches lift out of their sockets before turning and the rack retraces both pinions", () => {
   const { root, gate, pose } = build();
   const lever = gate.getObjectByName("Meridian locks");

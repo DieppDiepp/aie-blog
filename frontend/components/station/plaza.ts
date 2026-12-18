@@ -1,6 +1,6 @@
 import type { WalkOptions } from "./walk-options";
 import { terraces } from "./plaza-vines";
-import type { LoadSheet } from "./scenery";
+import type { Scenery } from "./scenery";
 import { plazaBatches } from "./plaza-batches";
 import { limestone, patina } from "./limestone";
 import { pavilionLight } from "./pavilion-light";
@@ -95,7 +95,7 @@ export function plaza(
   wake: () => void,
   breath: () => void,
   topicCount = 6,
-  load?: LoadSheet,
+  scenery?: Scenery,
   launch?: () => Worker,
 ) {
   const ivory = metal(0xd7c9b3, 0.12),
@@ -117,13 +117,14 @@ export function plaza(
   source.position.set(0, 3.2, 0);
   scene.add(source);
   const land = group(scene);
+  const load = scenery?.load;
   const sky = addSky(scene, load);
   const sea = cloudSea(scene, sky.uniforms, wake);
   const surfaceWhale = cloudWhale(scene, sky.uniforms, sea, breath);
   const ambient = new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.94);
   scene.add(ambient);
-  const stone = limestone();
-  const floor = deck(land, stone);
+  const stone = scenery?.stone ?? limestone();
+  const floor = deck(land, stone, load);
   floor.addEventListener("dispose", () => stone.dispose());
   const inlay = thresholds(scene);
   const { tree, crown, foliage, lampGlass, bark, breeze, undergrowth } = garden(
@@ -357,6 +358,7 @@ export function plaza(
     wake,
     undefined,
     launch,
+    shutters,
   );
   lamp.bind(scene);
   const target = new T.Vector3();
@@ -455,6 +457,12 @@ export function plaza(
       path,
       detail,
       library,
+      get moving() {
+        if (daylight.moving) return true;
+        if (detail.active) return detail.moving;
+        // Skipping an entrance can land ahead of the sliding leaves.
+        return path.moving || !gates.settled(id);
+      },
       render(now: number, dt: number, reduce: boolean) {
         if (detail.active) {
           daylight.advance(dt, reduce);
@@ -468,7 +476,7 @@ export function plaza(
         }
         subject.visible = path.visible;
         subject.position.y = path.floor;
-        update(walker, now, dt, reduce);
+        if (path.visible) update(walker, now, dt, reduce);
         people.show(view, undefined, !path.visible);
         daylight.advance(dt, reduce);
         return view;

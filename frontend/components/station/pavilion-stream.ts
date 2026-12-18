@@ -1,4 +1,5 @@
 import * as T from "three";
+import type { domeShutters } from "./astronomy/shutters";
 import { observatoryOutline, observatoryRoom } from "./astronomy/foyer";
 import type { Pavilion } from "./entry-lens";
 import { roomInterior } from "./room-interior";
@@ -72,10 +73,12 @@ export function pavilionStream(
   wake: () => void,
   defer: Schedule = schedule,
   launch?: () => Worker,
+  shutters?: ReturnType<typeof domeShutters>,
 ) {
   const outline = observatoryOutline(scene, skySite, count);
   let region: Pavilion | undefined;
   let pending: (() => void) | undefined;
+  let pendingDoor: (() => void) | undefined;
   let atlas: T.Texture | undefined;
   let glass: Uint8Array | undefined;
   let prepared: LocalRoom | undefined;
@@ -84,6 +87,9 @@ export function pavilionStream(
     generation++;
     pending?.();
     pending = undefined;
+    pendingDoor?.();
+    pendingDoor = undefined;
+    shutters?.evict();
     glass = undefined;
     atlas?.dispose();
     atlas = undefined;
@@ -167,6 +173,21 @@ export function pavilionStream(
         });
       }
     };
+    // The door faces the bridge. Fit its two leaves and drive in parallel
+    // with the off-thread interior painting, before the visitor reaches it.
+    if (next === "sky" && shutters) {
+      const step = () => {
+        if (ticket !== generation) return;
+        if (!shutters.prepare()) {
+          pendingDoor = defer(step);
+          return;
+        }
+        pendingDoor = undefined;
+        bind(skySite);
+        wake();
+      };
+      pendingDoor = defer(step);
+    }
     pending = launch && requestSheet(next, launch, receive);
     if (!pending) receive();
   }
@@ -175,7 +196,13 @@ export function pavilionStream(
     generation++;
     pending?.();
     pending = undefined;
+    pendingDoor?.();
+    pendingDoor = undefined;
     region = id;
+    if (id === "sky" && shutters) {
+      shutters(0);
+      bind(skySite);
+    }
     // A direct map arrival or an immediate F can beat either idle task.
     const local = prepared ?? build(id);
     // The open glass dome stays furnished until we leave its region.

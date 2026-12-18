@@ -1,7 +1,8 @@
+import type { Brush } from "./paint-paper";
 const tau = Math.PI * 2;
 const shadeColor = "#1d3054";
 
-function reflectedLight(c: CanvasRenderingContext2D) {
+function reflectedLight(c: Brush) {
   // Amber bounce from the motor skirt and narrow glints under the inserts.
   // Leave the tile grain and the inlaid brass readable through the light.
   const spill = c.createRadialGradient(0, 0, 4.8, 0, 0, 6.62);
@@ -28,7 +29,7 @@ function reflectedLight(c: CanvasRenderingContext2D) {
 }
 
 // Baked into the deck once. All positions and penumbra widths are in metres.
-export function deckLight(c: CanvasRenderingContext2D, rand: () => number) {
+export function deckLight(c: Brush, rand: () => number) {
   c.save();
   const sun = c.createRadialGradient(-1, 9, 0, -1, 9, 8);
   sun.addColorStop(0, "rgba(255,224,169,0.22)");

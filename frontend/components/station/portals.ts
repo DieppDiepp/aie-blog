@@ -300,5 +300,10 @@ export function portals(scene: T.Scene, trim: Trim) {
     }
     if (dirty) slides.instanceMatrix.needsUpdate = true;
   }
-  return { mount, update };
+  function settled(current: Room) {
+    for (const frame of frames)
+      if (frame.travel !== Number(current === frame.id)) return false;
+    return true;
+  }
+  return { mount, update, settled };
 }

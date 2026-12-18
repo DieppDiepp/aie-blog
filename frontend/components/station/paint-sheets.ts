@@ -1,3 +1,4 @@
+import { paintDeck } from "./deck-paint";
 import { paper } from "./paint-paper";
 import { spray, trailingFlowers } from "./garden-paint";
 import { panorama } from "./sky-paint";
@@ -8,6 +9,7 @@ export const sizes = {
   flame: [512, 512],
   olive: [512, 512],
   vines: [576, 576],
+  deck: [2048, 2048],
 } as const;
 export type Sheet = keyof typeof sizes;
 export const sheets = Object.keys(sizes) as Sheet[];
@@ -18,6 +20,7 @@ export function paint(id: Sheet) {
   const brush = paper(width, height);
   if (id === "sky") panorama(brush);
   else if (id === "vines") trailingFlowers(brush);
+  else if (id === "deck") paintDeck(brush);
   else spray(brush, seed[id], id === "flame");
   return brush.canvas;
 }

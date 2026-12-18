@@ -1,11 +1,23 @@
-import { paint, sheets } from "./paint-sheets";
+import { paint, sheets, type Sheet } from "./paint-sheets";
+import { stonePixels } from "./stone-paint";
 
-// A single transferable packet keeps the first shadow pass and the visible
-// scene in sync. Do not link Three or the application to this worker.
-const images = sheets.map((id) => {
+export type SceneryPacket =
+  | { id: Sheet; image: ImageBitmap }
+  | { id: "stone"; pixels: Uint8Array };
+
+// Publish each sheet as soon as it is painted. If a device runs out of
+// time on the last sheet, the first five are still usable. The stone
+// buffer ends the ordered stream and preserves all four data channels.
+for (const id of sheets) {
   const source = paint(id);
   if (!(source instanceof OffscreenCanvas))
     throw new Error("OffscreenCanvas unavailable");
-  return source.transferToImageBitmap();
+  const image = source.transferToImageBitmap();
+  self.postMessage({ id, image } satisfies SceneryPacket, {
+    transfer: [image],
+  });
+}
+const pixels = stonePixels();
+self.postMessage({ id: "stone", pixels } satisfies SceneryPacket, {
+  transfer: [pixels.buffer],
 });
-self.postMessage(images, { transfer: images });

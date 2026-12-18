@@ -1,7 +1,7 @@
 import * as T from "three";
 import { assembly } from "../assembly";
 import { alloy } from "../metalwork";
-import { drum, group, part, ring } from "../parts";
+import { drum, group, part } from "../parts";
 import { packPosition, shareCapCentres } from "../plaza-batches";
 import { roomInterior } from "../room-interior";
 import { roomFloor } from "../room-walk";
@@ -28,9 +28,16 @@ function distantDial(room: T.Group, count: number) {
   const body = group(dial);
   part(body, new T.IcosahedronGeometry(1.02, 2), m.fire, 0, 0, 0);
   drum(body, m.copper, 0, -2.38, 0, 0.45, 3.43, 12);
-  ring(body, m.copper, 6.51, -0.81, 0.073);
-  ring(body, m.lamp, radius, -0.76, 0.045);
-  ring(body, m.copper, 3.6, 0, 0.052);
+  // A sub-metre instrument viewed through glazing. The full resolution
+  // rails are on the real dial, not the two-draw parked silhouette.
+  for (const [r, y, t, mat] of [
+    [6.51, -0.81, 0.073, m.copper],
+    [radius, -0.76, 0.045, m.lamp],
+    [3.6, 0, 0.052, m.copper],
+  ] as const) {
+    part(body, new T.TorusGeometry(r, t, 4, 36), mat, 0, y, 0).rotation.x =
+      Math.PI / 2;
+  }
   weld(body);
   const orbs = new T.InstancedMesh(
     new T.IcosahedronGeometry(1, 1),

@@ -12,7 +12,7 @@ const { disposeScene } = require("./.compiled/parts");
 const site = (id) => zones.find((s) => s.id === id);
 const hub = site("core");
 
-function setup(t, launch) {
+function setup(t, launch, shutters) {
   const scene = new T.Scene(),
     sky = new T.Group(),
     loc = site("sky");
@@ -42,6 +42,7 @@ function setup(t, launch) {
       };
     },
     launch,
+    shutters,
   );
   t.after(() => {
     stream.dispose();
@@ -49,6 +50,43 @@ function setup(t, launch) {
   });
   return { scene, jobs, painted, freed, bindings, stream };
 }
+test("crossing islands cancels stale door steps even when their callbacks are delivered late", (t) => {
+  let progress = 0,
+    visits = 0;
+  const shutters = Object.assign(
+    () => {
+      visits++;
+    },
+    {
+      evict() {
+        progress = 0;
+      },
+      prepare() {
+        return ++progress === 3;
+      },
+    },
+  );
+  const { jobs, stream, bindings } = setup(t, undefined, shutters);
+  stream.approach(landing(site("sky")));
+  jobs.shift().run();
+  assert.equal(progress, 1);
+  stream.approach(hub);
+  for (const step of jobs.splice(0)) {
+    assert.ok(step.cancelled);
+    step.run();
+  }
+  assert.equal(progress, 0);
+  assert.equal(bindings.length, 0);
+  stream.approach(landing(site("sky")));
+  const visit = stream.enter("sky");
+  assert.equal(visits, 1);
+  assert.ok(visit.dome);
+  for (const step of jobs.splice(0)) {
+    assert.ok(step.cancelled);
+    step.run();
+  }
+  assert.equal(progress, 0);
+});
 test("the well and spawn request no room, each landing prepares only its own island", () => {
   for (const id of ["desk", "sky", "plaza", "lab"]) {
     const stop = site(id);

@@ -411,7 +411,7 @@ export default function World({
           wake,
           () => sound.play("whale"),
           topicCount,
-          scenery?.load,
+          scenery,
           scenery
             ? () => new Worker(new URL("./pavilion.worker.ts", import.meta.url))
             : undefined,
@@ -1210,30 +1210,21 @@ export default function World({
       if (exhibit) return project(now, elapsed);
       if (room && city) {
         const readingPanel = room.detail.active;
-        const active =
-          (readingPanel ? room.detail.moving : room.path.moving) ||
-          city.daylight.moving;
-        const dt = walkDelta(now, elapsed, active);
+        const dt = walkDelta(now, elapsed, room.moving);
         if (dt < 0) return;
         dirty = false;
         const view = room.render(now, Math.min(dt, 0.075), reduce);
-        // A settled close-up has no subsequent ambient tick on which
-        // to restore print detail. Restore before its final draw.
-        const reading =
-          room.detail.active && !room.detail.moving && !city.daylight.moving;
-        if (reading && prefs.quality !== "light" && budget.settle(true))
+        // Unlike the outdoor plaza, a stationary room has no idle
+        // animation. Resolve the last frame at reading detail before sleep.
+        const still = (room.detail.active || room.path.inside) && !room.moving;
+        if (still && prefs.quality !== "light" && budget.settle(true))
           resizeBuffer();
         renderer.render(scene, view);
         if (readingPanel && !room.detail.active) {
           setDetailTile(null);
           el.focus({ preventScroll: true });
         }
-        // A stationary close-up has no idle animation. Gestures, resize and
-        // daylight changes wake it through the normal invalidation path.
-        if (reading) {
-          last = 0;
-          return;
-        }
+        if (still) cadence.park();
         if (room.path.finished) {
           undoRoom();
         } else if (room.path.inside) {

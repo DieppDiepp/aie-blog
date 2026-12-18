@@ -63,6 +63,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   session.nearby(cam);
 
   t.after(() => {
+    city.disposeRooms();
     session.dispose();
     lib("parts").disposeScene(scene);
   });
@@ -110,13 +111,14 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       "visible mesh draws " + draws,
     );
     assert.ok(
-      tris > 0 && tris <= (cam.aspect > 1 ? 144000 : 92000),
+      tris > 0 && tris <= (cam.aspect > 1 ? 136000 : 92000),
       "triangles " + tris,
     );
     assert.ok(bytes > 0 && bytes <= 4100000, "visible geometry bytes " + bytes);
     assert.equal(city.moving(), false);
     assert.equal(scene.getObjectsByProperty("isPointLight", true).length, 1);
   }
+  assert.ok(!scene.getObjectByName("Meridian pinions"));
   checkOpening();
   cam.aspect = 9 / 16;
   cam.updateProjectionMatrix();
@@ -124,6 +126,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   const pose = { ...city.walker.pose };
   const room = city.visitRoom("sky", undefined, () => []);
   try {
+    assert.ok(scene.getObjectByName("Meridian pinions"));
     room.path.skip();
     const view = room.render(100, 1 / 60, true);
     assert.ok(estimate(view).draws > 0);
@@ -136,5 +139,60 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   city.render(0, 244, true);
   session.nearby(cam);
   assert.deepEqual(city.walker.pose, pose);
+  assert.ok(!scene.getObjectByName("Meridian pinions"));
   checkOpening();
+
+  // First-person rooms have no ambient simulation. The final paint must
+  // still wait for opening doors, look damping and the daylight blend.
+  for (const [id, aspect] of [
+    ["desk", 16 / 9],
+    ["lab", 9 / 16],
+    ["plaza", 16 / 9],
+    ["sky", 9 / 16],
+  ]) {
+    cam.aspect = aspect;
+    cam.updateProjectionMatrix();
+    const site = lib("zones").zones.find((s) => s.id === id);
+    const start = lib("atlas").landing(site);
+    city.arrive(start);
+    city.render(0, 0, true);
+    const visit = city.visitRoom(id, undefined, () => []);
+    const tick = () => visit.render(100, 1 / 60, false);
+    function settle() {
+      let paints = 0;
+      while (visit.moving && paints < 120) {
+        tick();
+        paints++;
+      }
+      assert.ok(!visit.moving, id + " did not settle");
+      return paints;
+    }
+    try {
+      assert.ok(visit.moving);
+      visit.path.skip();
+      tick();
+      city.walker.stop();
+      assert.ok(visit.path.inside);
+      settle();
+      city.rotate(23, -4);
+      assert.ok(visit.moving);
+      assert.ok(settle() > 0);
+      city.walker.stick.z = 1;
+      assert.ok(visit.moving);
+      tick();
+      city.walker.stick.z = 0;
+      settle();
+      city.daylight.choose("night");
+      assert.ok(visit.moving);
+      assert.ok(settle() >= 55);
+      city.daylight.choose("day");
+      settle();
+      assert.equal(estimate(visit.path.view).draws > 0, true);
+      visit.path.exit();
+      assert.ok(visit.moving);
+      visit.render(200, 1 / 60, true);
+    } finally {
+      visit.dispose();
+    }
+  }
 });

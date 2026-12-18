@@ -1,5 +1,8 @@
 import * as T from "three";
-import { paint, sheets, sizes, type Sheet } from "./paint-sheets";
+import type { SceneryPacket } from "./scenery.worker";
+import { limestone } from "./limestone";
+import { stoneSize, stonePixels } from "./stone-paint";
+import { paint, sizes, type Sheet } from "./paint-sheets";
 
 function texture(id: Sheet, image?: HTMLCanvasElement | OffscreenCanvas) {
   const map = new T.CanvasTexture(image);
@@ -9,6 +12,7 @@ function texture(id: Sheet, image?: HTMLCanvasElement | OffscreenCanvas) {
 }
 export const localSheet = (id: Sheet) => texture(id, paint(id));
 export type LoadSheet = typeof localSheet;
+export type Scenery = { load: LoadSheet; stone: T.DataTexture };
 
 // WebGL ignores UNPACK_FLIP_Y_WEBGL on a raw ImageBitmap. Transfer its
 // backing store to a canvas instead so UV orientation, colour space and
@@ -33,6 +37,7 @@ export function prepareScenery(launch: () => Worker, wake: () => void) {
   let pending = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const maps = new Map<Sheet, T.CanvasTexture>();
+  const stone = limestone(null);
   function dispose() {
     if (!pending) return;
     pending = false;
@@ -41,37 +46,47 @@ export function prepareScenery(launch: () => Worker, wake: () => void) {
     worker.onerror = worker.onmessageerror = null;
     worker.terminate();
   }
-  function finish(images?: ImageBitmap[]) {
+  function finish(pixels?: Uint8Array) {
     if (!pending) return;
     dispose();
-    try {
-      sheets.forEach((id, i) => {
-        const map = maps.get(id);
-        if (!map) return;
-        const image = images?.[i],
-          [w, h] = sizes[id];
-        if (image && image.width === w && image.height === h) {
-          try {
-            map.image = take(image);
-          } catch {
-            map.image = paint(id);
-          }
-        } else map.image = paint(id);
-        map.needsUpdate = true;
-      });
-    } finally {
-      images?.forEach((image) => image?.close?.());
+    // Only the requested and still missing sheets need a synchronous draw.
+    for (const [id, map] of maps) {
+      if (map.image) continue;
+      map.image = paint(id);
+      map.needsUpdate = true;
     }
+    stone.image.data =
+      pixels instanceof Uint8Array &&
+      pixels.length === 4 * stoneSize * stoneSize
+        ? pixels
+        : stonePixels();
+    stone.needsUpdate = true;
     wake();
   }
-  worker.onmessage = (event: MessageEvent<ImageBitmap[]>) =>
-    finish(Array.isArray(event.data) ? event.data : undefined);
+  worker.onmessage = ({ data }: MessageEvent<SceneryPacket>) => {
+    if (data?.id === "stone") return finish(data.pixels);
+    const image = data?.image;
+    const map = maps.get(data?.id);
+    try {
+      if (!pending || !map || map.image) return;
+      const [w, h] = sizes[data.id];
+      if (image?.width === w && image.height === h) {
+        map.image = take(image);
+        map.needsUpdate = true;
+      }
+    } catch {
+      // A failed bitmap transfer is painted locally at the barrier.
+    } finally {
+      image?.close?.();
+    }
+  };
   worker.onerror = (e) => {
     e.preventDefault();
     finish();
   };
   worker.onmessageerror = () => finish();
   return {
+    stone,
     load(id: Sheet) {
       if (!pending) return localSheet(id);
       let map = maps.get(id);

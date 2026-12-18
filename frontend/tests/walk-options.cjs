@@ -40,6 +40,23 @@ test("auto pacing preserves full walking time when it combines fast refreshes", 
     }
   }
 });
+test("static interiors park until the next input without consuming the wait or a skipped high-refresh frame", () => {
+  for (const mode of ["auto", "sharp", "light"]) {
+    for (const hz of [30, 60, 90, 144, 240]) {
+      const c = new Cadence();
+      c.tick(100, 0, true, false, mode);
+      c.tick(104, 4, true, false, mode);
+      c.park();
+      assert.equal(c.wait, Infinity);
+      const first = c.tick(20104, 20000, true, false, mode);
+      assert.equal(first, 1 / 60);
+      assert.equal(c.wait, 0);
+      c.park();
+      const after = c.tick(20104 + 1000 / hz, 1000 / hz, true, false, mode);
+      assert.ok(Math.abs(after - Math.min(1 / 60, 1 / hz)) < 1e-12);
+    }
+  }
+});
 test("deep idle halves ambient draws, stops outside the focused window and wakes without a long first step", () => {
   for (const hz of [60, 90, 120, 144]) {
     const c = new Cadence(),
