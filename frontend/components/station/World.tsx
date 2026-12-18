@@ -746,7 +746,7 @@ function MountedWorld({
       last = 0;
     }
     function inspectPanel(panel?: Panel) {
-      if (!city || !room || room.detail.active) return;
+      if (!city || !room?.detail || room.detail.active) return;
       const target = panel ?? room.detail.laptop;
       if (!target) return;
       input.suspend();
@@ -761,10 +761,10 @@ function MountedWorld({
     const studyPoint = new T.Vector2();
     entryway.current = {
       hit(x, y) {
-        return room?.detail.word(studyPoint.set(x, y));
+        return room?.detail?.word(studyPoint.set(x, y));
       },
       step(delta) {
-        if (!room || exhibit || !canAct()) return;
+        if (!room?.detail || exhibit || !canAct()) return;
         const next = room.detail.step(delta);
         if (!next) return;
         setDetailTile(next.tile);
@@ -772,7 +772,8 @@ function MountedWorld({
         wake();
       },
       query(index) {
-        if (!room || exhibit || !canAct() || room.detail.row === index) return;
+        if (!room?.detail || exhibit || !canAct() || room.detail.row === index)
+          return;
         if (room.detail.query(index)) {
           setStudyRow(room.detail.row);
           sound.play("pick");
@@ -786,15 +787,6 @@ function MountedWorld({
         preserve();
         standby?.dispose();
         room = city.visitRoom(id, journalPage.current, () => rack.current);
-        if (room.library)
-          wheel.current = librarySession(
-            room.library,
-            el,
-            reader,
-            canAct,
-            setVolume,
-            (cue) => sound.play(cue),
-          );
         setIndoor(id);
         selectedAction.current = 0;
         setChoice(0);
@@ -804,7 +796,7 @@ function MountedWorld({
       leave() {
         if (!room || exhibit) return;
         if (room.library?.active) return wheel.current?.close();
-        if (room.detail.active) {
+        if (room.detail?.active) {
           room.detail.close();
           wake();
           return;
@@ -819,7 +811,7 @@ function MountedWorld({
       use(i) {
         if (!room?.path.inside || exhibit || !canAct()) return;
         const id = room.path.site.id;
-        if (room.detail.active) {
+        if (room.detail?.active) {
           if (id !== "lab") return entryway.current.leave();
           if (room.detail.panelView) cross.current(id);
           return;
@@ -1095,7 +1087,7 @@ function MountedWorld({
       }
       // A label or focus change can invalidate a perfectly still view.
       // Stay at reading resolution until the camera or the player moves.
-      const still = cadence.resting || (!!room?.detail.active && !active);
+      const still = cadence.resting || (!!room?.detail?.active && !active);
       if (active || still) beforePaint(cadence.motionInterval, active);
       else budget.sample(elapsed, false);
       return dt;
@@ -1269,18 +1261,27 @@ function MountedWorld({
       }
       if (exhibit) return project(now, elapsed);
       if (room && city) {
-        const readingPanel = room.detail.active;
+        const readingPanel = room.detail?.active;
         const dt = walkDelta(now, elapsed, room.moving);
         if (dt < 0) return;
         dirty = false;
         const view = room.render(now, Math.min(dt, 0.075), reduce);
+        if (room.library && !wheel.current)
+          wheel.current = librarySession(
+            room.library,
+            el,
+            reader,
+            canAct,
+            setVolume,
+            (cue) => sound.play(cue),
+          );
         // Unlike the outdoor plaza, a stationary room has no idle
         // animation. Resolve the last frame at reading detail before sleep.
-        const still = (room.detail.active || room.path.inside) && !room.moving;
+        const still = (room.detail?.active || room.path.inside) && !room.moving;
         if (still && prefs.quality !== "light" && budget.settle(true))
           resizeBuffer();
         renderer.render(scene, view);
-        if (readingPanel && !room.detail.active) {
+        if (readingPanel && !room.detail?.active) {
           setDetailTile(null);
           el.focus({ preventScroll: true });
         }
@@ -1724,7 +1725,7 @@ function MountedWorld({
                 : "core",
             ),
           photo: () => !room && !lower && cameraKey.current(),
-          hasChoices: () => !lower && (room ? !room.detail.active : !!current),
+          hasChoices: () => !lower && (room ? !room.detail?.active : !!current),
           visit: () => {
             if (room) return entryway.current.use(selectedAction.current);
             if (current) interact(current, selectedAction.current);
@@ -1734,7 +1735,7 @@ function MountedWorld({
           dash: () => dash.current(),
           jump: () => jump.current(),
           cycle: () => {
-            if (room?.detail.active || (!room && !current)) return;
+            if (room?.detail?.active || (!room && !current)) return;
             sound.play("pick");
             selectedAction.current = 1 - selectedAction.current;
             setChoice(selectedAction.current);
@@ -1752,6 +1753,7 @@ function MountedWorld({
           furniture: (point, select) => {
             if (
               !room?.path.inside ||
+              !room.detail ||
               !city ||
               exhibit ||
               room.detail.active ||
@@ -1955,7 +1957,7 @@ function MountedWorld({
       ) {
         if (room.library?.active) return wheel.current?.key(e);
         if (
-          room.detail.active &&
+          room.detail?.active &&
           !e.isComposing &&
           (e.key === "Escape" ||
             e.code === "KeyF" ||

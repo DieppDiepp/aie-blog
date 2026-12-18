@@ -1,9 +1,11 @@
 import * as T from "three";
+import { assembly } from "../assembly";
 
 import {
   width,
   height,
   paintPlanet,
+  planetBands,
   globeCount,
   paint,
   clamp,
@@ -21,6 +23,9 @@ function texture(data: Uint8Array, w: number, h: number) {
 // Retain at most seven uncompressed 256×128 maps (896 KiB). Each scene
 // still owns its own textures and releases the GPU copies on exit.
 const pixels: Uint8Array[] = [];
+let unfinished:
+  | { index: number; work: ReturnType<typeof assembly<Uint8Array>> }
+  | undefined;
 export function globesReady() {
   return pixels.length === globeCount && Array.from(pixels).every(Boolean);
 }
@@ -32,29 +37,31 @@ export function acceptGlobes(maps: Uint8Array[]) {
     )
   )
     return;
+  unfinished = undefined;
   maps.forEach((data, i) => {
     pixels[i] ??= data;
   });
 }
 function surfacePixels(index: number) {
+  if (unfinished?.index === index) {
+    pixels[index] = unfinished.work.finish();
+    unfinished = undefined;
+  }
   return (pixels[index] ??= paintPlanet(index));
 }
-export function prepareGlobes() {
-  if (
-    typeof requestIdleCallback !== "function" ||
-    typeof cancelIdleCallback !== "function"
-  )
-    return;
-  let index = 0,
-    id = 0;
-  function one() {
-    while (index < globeCount && pixels[index]) index++;
-    if (index === globeCount) return;
-    surfacePixels(index++);
-    if (index < globeCount) id = requestIdleCallback(one);
+// A worker normally supplies all seven maps. With no worker, let the
+// entrance and idle jobs share the same incremental surface painter.
+export function prepareGlobes(until: number) {
+  for (let i = 0; i < globeCount; i++) {
+    if (pixels[i]) continue;
+    unfinished ??= { index: i, work: assembly(planetBands(i)) };
+    while (!unfinished.work.advance()) {
+      if (performance.now() >= until) return false;
+    }
+    surfacePixels(i);
+    if (performance.now() >= until) return false;
   }
-  id = requestIdleCallback(one);
-  return () => cancelIdleCallback(id);
+  return true;
 }
 function surface(index: number) {
   const map = texture(surfacePixels(index), width, height);

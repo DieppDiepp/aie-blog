@@ -18,6 +18,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     const ctx = new Proxy(
       {
         canvas,
+        transferFromImageBitmap: (image) => (canvas.sourceBitmap = image),
         measureText: (s) => ({ width: String(s).length * 7 }),
         createLinearGradient: gradient,
         createRadialGradient: gradient,
@@ -57,6 +58,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     }
     return bake(root, layout, onMerged);
   });
+  let painter;
   const city = lib("plaza").plaza(
     scene,
     cam,
@@ -68,6 +70,11 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     noop,
     noop,
     6,
+    undefined,
+    () => {
+      if (!painter) throw new Error("Worker unavailable");
+      return painter;
+    },
   );
   measure.mock.restore();
   assert.ok(
@@ -164,9 +171,10 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   const pose = { ...city.walker.pose };
   const room = city.visitRoom("sky", undefined, () => []);
   try {
-    assert.ok(scene.getObjectByName("Meridian pinions"));
+    assert.ok(!scene.getObjectByName("Meridian pinions"));
     room.path.skip();
     const view = room.render(100, 1 / 60, true);
+    assert.ok(scene.getObjectByName("Meridian pinions"));
     assert.ok(estimate(view).draws > 0);
     assert.equal(scene.getObjectsByProperty("isPointLight", true).length, 1);
     room.path.exit();
@@ -211,6 +219,15 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     const visit = city.visitRoom(id, { entry, number: 1, direction: 1 }, () => [
       entry,
     ]);
+    assert.equal(visit.detail, undefined);
+    visit.render(0, 0, false);
+    assert.equal(visit.detail, undefined);
+    assert.ok(!scene.getObjectByName("print"));
+    for (let i = 1; i < 40 && !visit.detail; i++) {
+      visit.render((i * 1000) / 30, 1 / 30, false);
+      if (visit.path.aperture > 0) assert.ok(visit.detail, id);
+    }
+    assert.ok(visit.detail && !visit.path.inside);
     let bytes = 0;
     for (const [index, version] of outdoorIndices) {
       if (version === index.version) continue;
@@ -433,6 +450,77 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
           }
           assert.ok(crossed);
         }
+    },
+  );
+  await t.test(
+    "an immediate F keeps the island painter alive during alignment and Esc can reverse without mounting",
+    () => {
+      for (const action of ["reverse", "reply", "skip", "reduce"]) {
+        city.reset();
+        const site = lib("zones").zones.find((z) => z.id === "plaza");
+        const landing = lib("atlas").landing(site);
+        let started = 0,
+          stopped = 0;
+        painter = {
+          postMessage({ id }) {
+            assert.equal(id, site.id);
+            started++;
+          },
+          terminate() {
+            stopped++;
+          },
+        };
+        city.arrive(landing);
+        city.render(0, 0, false);
+        const before = { ...city.walker.pose };
+        const receive = painter.onmessage;
+        const visit = city.visitRoom(site.id, undefined, () => []);
+        const image = {
+          width: 1024,
+          height: 1024,
+          close() {
+            this.closed = true;
+          },
+        };
+        try {
+          for (let i = 0; i < 4; i++) visit.render(i * 16, 1 / 60, false);
+          assert.equal(started, 1);
+          assert.equal(stopped, 0);
+          assert.equal(visit.detail, undefined);
+          assert.equal(visit.library, undefined);
+          if (action === "reverse") {
+            visit.path.exit();
+            visit.render(100, 0, true);
+            assert.ok(visit.path.finished);
+            assert.equal(visit.detail, undefined);
+          } else {
+            if (action === "reply") {
+              receive({ data: { image } });
+              assert.ok(image.closed);
+              for (let i = 4; i < 60 && !visit.detail; i++)
+                visit.render(i * 16, 1 / 60, false);
+              assert.ok(visit.detail && !visit.path.inside);
+              const map = scene.getObjectByName("print").material.map;
+              assert.equal(map.image.sourceBitmap, image);
+            }
+            if (action !== "reduce") visit.path.skip();
+            visit.render(1000, 0, action === "reduce");
+            assert.ok(visit.path.inside && visit.detail && visit.library);
+            assert.equal(stopped, 1);
+            visit.path.exit();
+            visit.render(1100, 0, true);
+          }
+        } finally {
+          visit.dispose();
+          painter = undefined;
+        }
+        assert.deepEqual(city.walker.pose, before);
+        city.reset();
+        assert.equal(stopped, 1);
+        if (!image.closed) receive({ data: { image } });
+        assert.ok(image.closed);
+        assert.equal(scene.getObjectByName("print"), undefined);
+      }
     },
   );
   await t.test(

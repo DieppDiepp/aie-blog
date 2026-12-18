@@ -100,10 +100,35 @@ function craters(data: Uint8Array) {
 
 export const globeCount = palettes.length;
 export function paintPlanet(index: number) {
-  lattice ??= Float32Array.from({ length: 256 * 256 }, random(421));
   const data = new Uint8Array(width * height * 4);
+  paintRows(index, data, 0, height);
+  return data;
+}
+
+// In the main-thread fallback, check the clock between bands of latitude.
+// An immediate entrance can resume the same array at the first unpainted row.
+export function* planetBands(index: number) {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 8) {
+    if (y) yield;
+    paintRows(index, data, y, Math.min(y + 8, height));
+  }
+  return data;
+}
+
+function paintRows(
+  index: number,
+  data: Uint8Array,
+  start: number,
+  end: number,
+) {
+  if (!lattice) {
+    const next = random(421);
+    lattice = new Float32Array(256 * 256);
+    for (let i = 0; i < lattice.length; i++) lattice[i] = next();
+  }
   const palette = palettes[index];
-  for (let y = 0; y < height; y++) {
+  for (let y = start; y < end; y++) {
     const v = (y + 0.5) / height;
     const lat = Math.abs(2 * v - 1);
     for (let x = 0; x < width; x++) {
@@ -156,6 +181,5 @@ export function paintPlanet(index: number) {
       paint(data, 4 * (y * width + x), palette, value, frost);
     }
   }
-  if (index === 1) craters(data);
-  return data;
+  if (end === height && index === 1) craters(data);
 }

@@ -310,6 +310,9 @@ export function indoorWalk(
     rotate,
     exit,
     tick,
+    get approaching() {
+      return direction > 0;
+    },
     get inside() {
       return time === crossing && direction > 0;
     },

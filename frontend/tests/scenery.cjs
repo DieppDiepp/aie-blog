@@ -380,6 +380,33 @@ test("leaving the station during initialization cancels the worker and its pendi
 });
 const { requestSheet } = require("./.compiled/pavilion-paint");
 const { roomSheet, writeStudy } = require("./.compiled/room-art-sheets");
+test("an interrupted planet map resumes at the next latitude and never exposes a partial texture", (t) => {
+  const {
+    paintPlanet,
+    planetBands,
+    globeCount,
+  } = require("./.compiled/astronomy/planet-paint");
+  const globes = require("./.compiled/astronomy/globes");
+  assert.equal(globes.prepareGlobes(0), false);
+  assert.equal(globes.globesReady(), false);
+  const first = globes.createGlobe(0);
+  assert.deepEqual(first.children[0].material.map.image.data, paintPlanet(0));
+  first.traverse((o) => {
+    o.geometry?.dispose();
+    o.material?.map?.dispose();
+    o.material?.dispose();
+  });
+  for (let i = 0; i < globeCount; i++) {
+    const bands = planetBands(i);
+    let result;
+    for (let part = 0; part < 16; part++) {
+      result = bands.next();
+      assert.equal(result.done, part === 15);
+    }
+    assert.deepEqual(result.value, paintPlanet(i));
+  }
+});
+
 test("island workers only paint their destination, transfer full precision and leave the study writable", (t) => {
   install(t, "OffscreenCanvas", Paper);
   let packet;

@@ -413,9 +413,7 @@ export function plaza(
     entries: () => Entry[],
   ) {
     const site = zones.find((z) => z.id === id)!;
-    const local = rooms.enter(id);
-    const { room: interior, dome } = local;
-    const close = shells.open(id);
+    rooms.prepare(id);
     const path = (indoors = indoorWalk(
       site,
       walker,
@@ -423,59 +421,95 @@ export function plaza(
       target.y,
       distance,
     ));
-    if (!dome) {
-      interior.position.set(site.x, 0.42, site.z);
-      interior.rotation.y = entranceYaw(site);
-      scene.add(interior);
+    function mount() {
+      const local = rooms.enter(id);
+      const { room: interior, dome } = local;
+      const close = shells.open(id);
+      if (!dome) {
+        interior.position.set(site.x, 0.42, site.z);
+        interior.rotation.y = entranceYaw(site);
+        scene.add(interior);
+      }
+      const detail = roomDetail(interior, id, path.view, (tile, row) =>
+        roomSheet(id, tile, row),
+      );
+      if (id === "plaza") local.library ??= libraryIndex(interior);
+      const library =
+        id === "plaza"
+          ? libraryCarousel(
+              scene,
+              interior,
+              path.view,
+              entries,
+              wake,
+              lamp.bind,
+              local.library,
+            )
+          : undefined;
+      if (id === "desk") {
+        // The live shelf can change between stepping onto the bridge and F.
+        local.journal ??=
+          local.lectern?.finish() ?? installJournal(interior, first);
+        studio = local.journal;
+        studio.book.reopen(first);
+      }
+      if (dome) observatory = dome.enter();
+      if (id === "lab") {
+        local.bench ??= installLab(interior, local.table?.finish());
+        laboratory = { table: local.bench, detail };
+      }
+      lamp.enter(interior);
+      return {
+        detail,
+        library,
+        dome,
+        dispose() {
+          library?.dispose();
+          detail.dispose();
+          lamp.leave();
+          close();
+          if (dome) {
+            shutters(0);
+            dome.leave();
+          } else {
+            rooms.park(id, local);
+          }
+        },
+      };
     }
-    const detail = roomDetail(interior, id, path.view, (tile, row) =>
-      roomSheet(id, tile, row),
-    );
-    if (id === "plaza") local.library ??= libraryIndex(interior);
-    const library =
-      id === "plaza"
-        ? libraryCarousel(
-            scene,
-            interior,
-            path.view,
-            entries,
-            wake,
-            lamp.bind,
-            local.library,
-          )
-        : undefined;
-    if (id === "desk") {
-      // The live shelf can change between stepping onto the bridge and F.
-      local.journal ??=
-        local.lectern?.finish() ?? installJournal(interior, first);
-      studio = local.journal;
-      studio.book.reopen(first);
-    }
-    if (dome) observatory = dome.enter();
-    if (id === "lab") {
-      local.bench ??= installLab(interior, local.table?.finish());
-      laboratory = { table: local.bench, detail };
-    }
-    lamp.enter(interior);
+    let mounted: ReturnType<typeof mount> | undefined;
+    let firstFrame = true;
     directions.visible = false;
     return {
       path,
-      detail,
-      library,
+      get detail() {
+        return mounted?.detail;
+      },
+      get library() {
+        return mounted?.library;
+      },
       get moving() {
         if (daylight.moving) return true;
-        if (detail.active) return detail.moving;
+        if (mounted?.detail.active) return mounted.detail.moving;
         // Skipping an entrance can land ahead of the sliding leaves.
         return path.moving || !gates.settled(id);
       },
       render(now: number, dt: number, reduce: boolean) {
-        if (detail.active) {
+        const detail = mounted?.detail;
+        if (detail?.active) {
           daylight.advance(dt, reduce);
           return detail.render(dt, camera.aspect, reduce);
         }
         const view = path.tick(dt, reduce);
+        // Keep the bridge worker alive while the eye aligns with the door.
+        // A skip or reduced motion still shows the complete room immediately.
+        if (!mounted && path.approaching) {
+          if (!firstFrame && !path.aperture && !rooms.ready) rooms.advance(dt);
+          if (path.aperture || rooms.ready) mounted = mount();
+        }
+        firstFrame = false;
         gates.update(id, dt, reduce);
-        if (dome) {
+        if (mounted?.dome) {
           shutters(path.aperture);
           lamp.fade(T.MathUtils.smoothstep(path.aperture, 0.16, 1));
         }
@@ -487,17 +521,8 @@ export function plaza(
         return view;
       },
       dispose() {
-        library?.dispose();
-        detail.dispose();
-        lamp.leave();
+        mounted?.dispose();
         path.dispose();
-        close();
-        if (dome) {
-          shutters(0);
-          dome.leave();
-        } else {
-          rooms.park(id, local);
-        }
         subject.position.y = 0;
         indoors = undefined;
         laboratory = undefined;

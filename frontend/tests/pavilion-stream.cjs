@@ -53,6 +53,29 @@ function setup(t, launch, shutters, reading) {
   });
   return { scene, jobs, painted, freed, bindings, stream };
 }
+test("a frame taking over unfinished island work never duplicates a late idle callback", (t) => {
+  let now = 0;
+  t.mock.method(performance, "now", () => (now += 10));
+  const { stream, jobs, painted, freed, list } = workers(t);
+  stream.prepare("desk");
+  list[0].onmessageerror();
+  for (let frame = 0; frame < 100 && !stream.ready; frame++) {
+    const old = jobs.shift();
+    assert.ok(old && !old.cancelled);
+    stream.advance(1 / 60);
+    assert.ok(old.cancelled);
+    old.run();
+    assert.ok(jobs.length <= 1);
+  }
+  assert.ok(stream.ready);
+  assert.deepEqual(painted, ["desk"]);
+  const local = stream.enter("desk");
+  assert.ok(local.lectern);
+  stream.park("desk", local);
+  stream.approach(hub);
+  assert.deepEqual(freed, ["desk"]);
+});
+
 test("crossing islands cancels stale door steps even when their callbacks are delivered late", (t) => {
   let progress = 0,
     visits = 0;

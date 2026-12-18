@@ -14,7 +14,7 @@ import type { Leaf } from "./journal";
 import { assembleLectern, type installJournal } from "./lectern";
 import { assembleTable } from "./lab-table";
 import { requestSheet } from "./pavilion-paint";
-import { globesReady, prepareGlobes } from "./astronomy/globes";
+import { prepareGlobes } from "./astronomy/globes";
 
 export type PavilionReading = {
   entries: () => Entry[];
@@ -41,6 +41,39 @@ const schedule: Schedule = (run) => {
   const timer = setTimeout(start, 48);
   return () => clearTimeout(timer);
 };
+
+// A frame of the entrance can take work that would otherwise wait for
+// browser idle time. An already queued callback must not run it again.
+function preparation(defer: Schedule) {
+  let next: ((until: number) => void) | undefined;
+  let cancel: (() => void) | undefined;
+  function queue(step: (until: number) => void) {
+    const run = (until: number) => {
+      if (next !== run) return;
+      next = cancel = undefined;
+      step(until);
+    };
+    next = run;
+    cancel = defer(run);
+  }
+  return {
+    queue,
+    advance(until: number) {
+      if (!next) return false;
+      cancel?.();
+      next(until);
+      return true;
+    },
+    get busy() {
+      return !!next;
+    },
+    clear() {
+      next = undefined;
+      cancel?.();
+      cancel = undefined;
+    },
+  };
+}
 
 // Measure against the traveller, not the orbiting camera. A second,
 // wider boundary prevents repeated allocation while backing off a bridge.
@@ -89,7 +122,8 @@ export function pavilionStream(
   const outline = observatoryOutline(scene, skySite, count);
   let region: Pavilion | undefined;
   let pending: (() => void) | undefined;
-  let pendingDoor: (() => void) | undefined;
+  const interior = preparation(defer);
+  const door = preparation(defer);
   let furniture:
     | { sheet: T.Texture; work: ReturnType<typeof assembly<T.Group>> }
     | undefined;
@@ -100,8 +134,8 @@ export function pavilionStream(
     generation++;
     pending?.();
     pending = undefined;
-    pendingDoor?.();
-    pendingDoor = undefined;
+    interior.clear();
+    door.clear();
     shutters?.evict();
     glass = undefined;
     // Unfinished buffers have never been attached or uploaded.
@@ -148,16 +182,16 @@ export function pavilionStream(
     return { room };
   }
   function approach(point: Position) {
-    const next = nearbyPavilion(point, region);
+    prepare(nearbyPavilion(point, region));
+  }
+  function prepare(next: Pavilion | undefined) {
     if (next === region) return;
     release();
     if (!next) return;
     region = next;
     const ticket = generation;
     function assemble(step: (until: number) => boolean) {
-      pending = defer((until) => {
-        if (ticket !== generation) return;
-        pending = undefined;
+      interior.queue((until) => {
         if (!step(until)) assemble(step);
       });
     }
@@ -172,8 +206,8 @@ export function pavilionStream(
         }
         prepared = build(next);
         if (prepared.dome) {
-          if (globesReady()) assemble(prepared.dome.prepare);
-          else pending = prepareGlobes();
+          const dome = prepared.dome;
+          assemble((until) => prepareGlobes(until) && dome.prepare());
           wake();
         } else {
           const device = prepared.table ?? prepared.library ?? prepared.lectern;
@@ -187,12 +221,12 @@ export function pavilionStream(
         sheet?.dispose();
         return;
       }
+      pending = undefined;
       if (sheet) {
         glass = plate;
         furnish(sheet);
       } else {
-        pending = defer(() => {
-          if (ticket !== generation) return;
+        interior.queue(() => {
           furnish(roomSheet(next));
         });
       }
@@ -201,16 +235,14 @@ export function pavilionStream(
     // with the off-thread interior painting, before the visitor reaches it.
     if (next === "sky" && shutters) {
       const step = () => {
-        if (ticket !== generation) return;
         if (!shutters.prepare()) {
-          pendingDoor = defer(step);
+          door.queue(step);
           return;
         }
-        pendingDoor = undefined;
         bind(skySite);
         wake();
       };
-      pendingDoor = defer(step);
+      door.queue(step);
     }
     pending = launch && requestSheet(next, launch, receive);
     if (!pending) receive();
@@ -220,8 +252,8 @@ export function pavilionStream(
     generation++;
     pending?.();
     pending = undefined;
-    pendingDoor?.();
-    pendingDoor = undefined;
+    interior.clear();
+    door.clear();
     region = id;
     if (id === "sky" && shutters) {
       shutters(0);
@@ -243,6 +275,21 @@ export function pavilionStream(
   }
   return {
     approach,
+    prepare,
+    // Never block the first exterior frame or wait for a worker. Once
+    // the camera is moving, finish small batches along the approach.
+    advance(dt: number) {
+      // Check between steps at roughly a quarter of a frame. Bound the
+      // target even on a long frame so a hitch doesn't start a larger job.
+      const budget = T.MathUtils.clamp(dt * 1000 * 0.24, 3, 8);
+      const until = performance.now() + budget;
+      while (door.advance(until) || interior.advance(until)) {
+        if (performance.now() >= until) break;
+      }
+    },
+    get ready() {
+      return !!prepared && !interior.busy && !door.busy;
+    },
     enter,
     park,
     dispose: release,
