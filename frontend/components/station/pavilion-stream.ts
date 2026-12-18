@@ -7,6 +7,7 @@ import { roomSheet } from "./room-art-sheets";
 import { disposeScene } from "./parts";
 import { bridges } from "./archipelago";
 import { assembly } from "./assembly";
+import type { installLab } from "./instrument";
 import { libraryIndex } from "./library-carousel";
 import { assembleLectern, type installJournal } from "./lectern";
 import { assembleTable } from "./lab-table";
@@ -60,6 +61,8 @@ export function nearbyPavilion(point: Position, previous?: Pavilion) {
 
 type LocalRoom = {
   room: T.Group;
+  journal?: ReturnType<typeof installJournal>;
+  bench?: ReturnType<typeof installLab>;
   dome?: ReturnType<typeof observatoryRoom>;
   table?: ReturnType<typeof assembly<T.Group>>;
   library?: ReturnType<typeof libraryIndex>;
@@ -118,7 +121,7 @@ export function pavilionStream(
     if (warm && id === "desk")
       return { room, lectern: assembly(assembleLectern(room)) };
     if (warm && id === "plaza") return { room, library: libraryIndex(room) };
-    if (id === "lab" && glass) {
+    if (id === "lab" && (warm || glass)) {
       const base = new T.Group();
       room.add(base);
       const table = assembly(assembleTable(base, glass));
@@ -141,10 +144,10 @@ export function pavilionStream(
         if (!step()) assemble(step);
       });
     }
-    const furnish = (warm = false) => {
+    const furnish = () => {
       pending = defer(() => {
         if (ticket !== generation) return;
-        prepared = build(next, warm);
+        prepared = build(next, true);
         pending = undefined;
         if (prepared.dome) {
           if (globesReady()) assemble(prepared.dome.prepare);
@@ -164,7 +167,7 @@ export function pavilionStream(
       if (sheet) {
         glass = plate;
         atlas = sheet;
-        furnish(true);
+        furnish();
       } else {
         pending = defer(() => {
           if (ticket !== generation) return;
@@ -206,9 +209,16 @@ export function pavilionStream(
     // A direct map arrival or an immediate F can beat either idle task.
     const local = prepared ?? build(id);
     // The open glass dome stays furnished until we leave its region.
-    // The other rooms transfer ownership to the active visit.
+    // Other rooms belong to the active visit until the door closes.
     prepared = local.dome ? local : undefined;
     return local;
   }
-  return { approach, enter, dispose: release };
+  // Re-entering from the landing should not repeat the paint, assembly or
+  // GPU upload. The same region boundary evicts a parked or a warmed room.
+  function park(id: Pavilion, local: LocalRoom) {
+    local.room.removeFromParent();
+    if (region === id && !prepared) prepared = local;
+    else if (prepared !== local) disposeScene(local.room);
+  }
+  return { approach, enter, park, dispose: release };
 }

@@ -307,6 +307,16 @@ export function* bindJournal(p: T.Group, m: Binding, first?: Leaf) {
       print(spare, null);
       imprintPage(spare.image, page);
     },
+    // A parked journal keeps the real binding, but the public shelf may
+    // have changed or become empty while the traveller was outside.
+    reopen(next?: Leaf) {
+      settle();
+      if (current?.entry === next?.entry && current?.number === next?.number)
+        return;
+      current = next;
+      covers[1].panel.name = next ? "journal-article" : "journal-author";
+      print(right.map as T.CanvasTexture, next);
+    },
     change,
     settle,
     spine,

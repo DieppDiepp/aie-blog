@@ -1,8 +1,8 @@
 import * as T from "three";
 import { bake, box, drum, group, lit, metal, part } from "./parts";
 
-import { etchGlass, glassWidth, glassHeight } from "./lab-glass";
-function glass(pixels: Uint8Array = etchGlass()) {
+import { etchBands, glassWidth, glassHeight } from "./lab-glass";
+function glass(pixels: Uint8Array) {
   const map = new T.DataTexture(pixels, glassWidth, glassHeight);
   map.colorSpace = T.SRGBColorSpace;
   map.generateMipmaps = true;
@@ -46,6 +46,7 @@ function shell(
 }
 
 export function* assembleTable(table: T.Group, pixels?: Uint8Array) {
+  pixels ??= yield* etchBands();
   const ivory = metal(0xffeed1, 0.21, 0.4),
     steel = metal(0x96a1a9, 0.42, 0.32);
   const ink = metal(0x19252d, 0.3, 0.52),

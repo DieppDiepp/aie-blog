@@ -253,6 +253,11 @@ export function roomDetail(
     return view;
   }
   return {
+    dispose() {
+      // A navigation can interrupt magnification before the reverse shot.
+      release();
+      if (row && paper.map) writeStudy(paper.map, 0);
+    },
     pick,
     open,
     laptop,

@@ -3,9 +3,26 @@
 export const glassWidth = 1536,
   glassHeight = 448;
 export function etchGlass() {
+  const pixels = new Uint8Array(glassWidth * glassHeight * 4);
+  paint(pixels, 0, glassHeight);
+  return pixels;
+}
+
+// Browsers without a painting worker can make the same insert a band at
+// a time. An immediate visit finishes the remaining bands in place.
+export function* etchBands() {
+  const pixels = new Uint8Array(glassWidth * glassHeight * 4);
+  const rows = 32;
+  for (let start = 0; start < glassHeight; start += rows) {
+    paint(pixels, start, Math.min(start + rows, glassHeight));
+    yield;
+  }
+  return pixels;
+}
+
+function paint(pixels: Uint8Array, start: number, end: number) {
   const w = glassWidth,
     h = glassHeight;
-  const pixels = new Uint8Array(w * h * 4);
   const grid = (n: number, pitch: number) =>
     Math.abs(n - pitch * Math.round(n / pitch));
   // All the graduations repeat on the two axes. Compute each column's
@@ -19,7 +36,7 @@ export function etchGlass() {
     minor[i] = grid(x, 16);
     tick[i] = grid(x, 8);
   }
-  for (let j = 0; j < h; j++) {
+  for (let j = start; j < end; j++) {
     const y = Math.abs(j + 0.5 - h / 2),
       b = grid(y, 64),
       row = grid(y, 16),
@@ -68,5 +85,4 @@ export function etchGlass() {
       pixels[k + 3] = 255;
     }
   }
-  return pixels;
 }

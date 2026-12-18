@@ -77,8 +77,9 @@ function mount(t, n = 5) {
     scene.updateMatrixWorld(true);
     return view;
   };
-  const update = (count) => {
+  const update = (count, title) => {
     entries = list(count);
+    if (title) entries[0].title = title;
     shelf.sync();
   };
   pose(1.6);
@@ -90,6 +91,15 @@ function mount(t, n = 5) {
   return { shelf, scene, room, eye, detail, faces, face, render, pose, update };
 }
 
+test("a retained carousel reprints an edited entry with the same slug and index", (t) => {
+  const { face, update } = mount(t);
+  const paper = face(0).material.map;
+  const before = paper.version;
+  update(5, "Updated");
+  assert.equal(face(0).material.map, paper);
+  assert.ok(paper.version > before);
+  assert.ok(paper.image.lines.includes("Updated"));
+});
 test("both side jackets and the front cover can be selected from the aisle and at the reading gate", (t) => {
   const { room, eye, detail, face, shelf, render, pose } = mount(t);
   for (const aspect of [320 / 844, 1, 16 / 9, 844 / 390]) {

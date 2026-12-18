@@ -156,7 +156,18 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     const start = lib("atlas").landing(site);
     city.arrive(start);
     city.render(0, 0, true);
-    const visit = city.visitRoom(id, undefined, () => []);
+    const entry = { slug: "local", title: "Inside", minutes: 1 };
+    const visit = city.visitRoom(id, { entry, number: 1, direction: 1 }, () => [
+      entry,
+    ]);
+    const print = scene.getObjectByName("print");
+    const sheet = print.material.map;
+    let freed = 0;
+    sheet.addEventListener("dispose", () => freed++);
+    const inside = print.parent;
+    const countMeshes = () =>
+      inside.getObjectsByProperty("isMesh", true).length;
+    const built = countMeshes();
     const tick = () => visit.render(100, 1 / 60, false);
     function settle() {
       let paints = 0;
@@ -194,5 +205,50 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     } finally {
       visit.dispose();
     }
+    if (id === "sky") continue;
+    // Running back through the door reuses one fully fitted island. No
+    // detached geometry is traversed or painted while the visitor is outside.
+    for (const count of [0, 1]) {
+      city.render(0, 250, true);
+      assert.equal(scene.getObjectByName("print"), undefined);
+      assert.equal(freed, 0);
+      const entries = count ? [{ ...entry, title: "Revised" }] : [];
+      const page = count
+        ? { entry: entries[0], number: 2, direction: 1 }
+        : undefined;
+      const next = city.visitRoom(id, page, () => entries);
+      try {
+        next.path.skip();
+        next.render(300, 0, true);
+        assert.ok(scene.getObjectByName("print") === print);
+        assert.equal(print.material.map, sheet);
+        assert.equal(countMeshes(), built);
+        assert.equal(next.detail.row, 0);
+        if (id === "desk") {
+          assert.equal(!!scene.getObjectByName("journal-article"), !!count);
+          next.detail.open(next.detail.laptop);
+          next.detail.render(0, aspect, true);
+          assert.ok(next.detail.query(1));
+          assert.ok(Array.isArray(print.material));
+          // Simulate navigating away during the close-up.
+        } else {
+          if (id === "plaza") assert.equal(next.library.entry, entries[0]);
+          next.path.exit();
+          next.render(400, 0, true);
+        }
+      } finally {
+        next.dispose();
+      }
+      assert.equal(print.material.map, sheet);
+      assert.equal(print.geometry.groups.length, 0);
+    }
+    city.arrive(pose);
+    assert.equal(
+      freed,
+      1,
+      id + " should release its sheet on leaving the island",
+    );
+    city.render(0, 500, true);
+    assert.equal(freed, 1);
   }
 });

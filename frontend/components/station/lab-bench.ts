@@ -1,5 +1,6 @@
 import * as T from "three";
 import { assembleTable } from "./lab-table";
+import { etchGlass } from "./lab-glass";
 import { assembly } from "./assembly";
 import { alloy } from "./metalwork";
 import { box, drum, group, lit, part, ring } from "./parts";
@@ -173,7 +174,11 @@ function quadrant(parent: T.Object3D) {
 // One rig for the miniature and the solver. The caller owns the parent and
 // releases it with disposeScene. Scrubbing never rebuilds the trajectory.
 export function labBench(scene: T.Object3D, table?: T.Group) {
-  scene.add(table ?? assembly(assembleTable(new T.Group())).finish());
+  // Direct links and instant map jumps have no idle slots to share. Paint
+  // once here and leave banded work to the bridge approach.
+  scene.add(
+    table ?? assembly(assembleTable(new T.Group(), etchGlass())).finish(),
+  );
   const calibrate = quadrant(scene);
   const main = trace(scene, amber, true),
     reference = trace(scene, mint, false);

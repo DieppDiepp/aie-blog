@@ -208,7 +208,13 @@ function* drumIndex(room: T.Group) {
       0,
       0.012,
     );
-    return { book, face, map, slug: "", index: -1 };
+    return {
+      book,
+      face,
+      map,
+      entry: undefined as Entry | undefined,
+      index: -1,
+    };
   });
   let last = -Infinity,
     previous: Entry[] | undefined;
@@ -239,9 +245,9 @@ function* drumIndex(room: T.Group) {
               offset <= Math.floor(entries.length / 2)));
         if (!v.book.visible) continue;
         v.book.userData.volume = offset;
-        if (v.slug !== entry.slug || v.index !== index) {
+        if (v.entry !== entry || v.index !== index) {
           letter(v.map, entry, index);
-          v.slug = entry.slug;
+          v.entry = entry;
           v.index = index;
         }
       }

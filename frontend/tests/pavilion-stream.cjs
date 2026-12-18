@@ -130,6 +130,21 @@ test("a U-turn or fast travel discards unfinished sheets, including stale callba
   disposeScene(local.room);
   assert.deepEqual(freed, ["sky", "lab"]);
 });
+test("closing a late visit cannot replace the next island or bring an evicted room back", (t) => {
+  const { stream, freed, scene } = setup(t);
+  const old = stream.enter("desk");
+  scene.add(old.room);
+  stream.approach(landing(site("lab")));
+  stream.park("desk", old);
+  assert.equal(old.room.parent, null);
+  assert.deepEqual(freed, ["desk"]);
+  const lab = stream.enter("lab");
+  stream.park("lab", lab);
+  assert.ok(stream.enter("lab") === lab);
+  stream.park("lab", lab);
+  stream.dispose();
+  assert.deepEqual(freed, ["desk", "lab"]);
+});
 test("only a detached local room is prepared, F takes it and cancellation frees the next one", (t) => {
   const { stream, jobs, painted, freed, scene } = setup(t);
   stream.approach(landing(site("plaza")));
@@ -140,10 +155,11 @@ test("only a detached local room is prepared, F takes it and cancellation frees 
   assert.deepEqual(painted, ["plaza"]);
   disposeScene(local.room);
   stream.approach(landing(site("plaza")));
-  assert.equal(jobs.length, 2);
+  assert.equal(jobs.length, 3);
+  assert.ok(jobs[2].cancelled);
   stream.approach(landing(site("desk")));
-  jobs[2].run();
   jobs[3].run();
+  jobs[4].run();
   stream.dispose();
   assert.deepEqual(freed, ["plaza", "desk"]);
 });
@@ -255,6 +271,45 @@ test("dashing across a bridge, reversing and instant F never wait for a worker o
   stream.approach(hub);
   assert.ok(jobs[1].cancelled);
   assert.deepEqual(painted, ["lab", "desk"]);
+});
+
+test("paint failure still prepares each island in stages and F finishes the exact worker glass", (t) => {
+  const { stream, jobs, list, freed } = workers(t);
+  const { etchGlass } = require("./.compiled/lab-glass");
+  const pixels = etchGlass();
+  for (const id of ["desk", "plaza", "lab", "lab"]) {
+    stream.approach(landing(site(id)));
+    list.at(-1).onmessageerror();
+    // Interrupt one fallback between bands. Let the other one finish.
+    const early = id === "lab" && freed.length === 2;
+    let count = 0;
+    while (jobs.length && count < (early ? 6 : 80)) {
+      jobs.shift().run();
+      count++;
+    }
+    assert.ok(count > 3);
+    assert.equal(jobs.length, early ? 1 : 0);
+    const local = stream.enter(id);
+    if (early) {
+      const stale = jobs.shift();
+      assert.ok(stale.cancelled);
+      stale.run();
+      assert.equal(jobs.length, 0);
+    }
+    const device = local.table ?? local.lectern ?? local.library;
+    assert.ok(device);
+    const built = device.finish();
+    if (id === "lab") {
+      let data;
+      built.traverse((o) => {
+        if (o.material?.map) data = o.material.map.image.data;
+      });
+      assert.ok(Buffer.from(pixels).equals(data));
+    }
+    stream.park(id, local);
+    stream.approach(hub);
+  }
+  assert.deepEqual(freed, ["desk", "plaza", "lab", "lab"]);
 });
 
 test("F takes over the real mechanism at any idle boundary and never rebuilds an installed part", (t) => {

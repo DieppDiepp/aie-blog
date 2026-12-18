@@ -82,7 +82,7 @@ import {
   ring,
 } from "./parts";
 import { zones, type Entry } from "./zones";
-import { libraryCarousel } from "./library-carousel";
+import { libraryCarousel, libraryIndex } from "./library-carousel";
 
 export function plaza(
   scene: T.Scene,
@@ -414,13 +414,8 @@ export function plaza(
     entries: () => Entry[],
   ) {
     const site = zones.find((z) => z.id === id)!;
-    const {
-      room: interior,
-      dome,
-      table,
-      lectern,
-      library: indexBuild,
-    } = rooms.enter(id);
+    const local = rooms.enter(id);
+    const { room: interior, dome } = local;
     const close = shells.open(id);
     const path = (indoors = indoorWalk(site, walker, camera, target.y));
     if (!dome) {
@@ -431,6 +426,7 @@ export function plaza(
     const detail = roomDetail(interior, id, path.view, (tile, row) =>
       roomSheet(id, tile, row),
     );
+    if (id === "plaza") local.library ??= libraryIndex(interior);
     const library =
       id === "plaza"
         ? libraryCarousel(
@@ -440,17 +436,21 @@ export function plaza(
             entries,
             wake,
             lamp.bind,
-            indexBuild,
+            local.library,
           )
         : undefined;
     if (id === "desk") {
       // The live shelf can change between stepping onto the bridge and F.
-      studio = lectern?.finish() ?? installJournal(interior, first);
-      if (lectern && first) studio.book.change(first, 0, true);
+      local.journal ??=
+        local.lectern?.finish() ?? installJournal(interior, first);
+      studio = local.journal;
+      studio.book.reopen(first);
     }
     if (dome) observatory = dome.enter();
-    if (id === "lab")
-      laboratory = { table: installLab(interior, table?.finish()), detail };
+    if (id === "lab") {
+      local.bench ??= installLab(interior, local.table?.finish());
+      laboratory = { table: local.bench, detail };
+    }
     lamp.enter(interior);
     directions.visible = false;
     return {
@@ -483,6 +483,7 @@ export function plaza(
       },
       dispose() {
         library?.dispose();
+        detail.dispose();
         lamp.leave();
         path.dispose();
         close();
@@ -490,8 +491,7 @@ export function plaza(
           shutters(0);
           dome.leave();
         } else {
-          interior.removeFromParent();
-          disposeScene(interior);
+          rooms.park(id, local);
         }
         subject.position.y = 0;
         indoors = undefined;
