@@ -18,6 +18,11 @@ import { exhibitFor } from "./cutaway";
 import type { CutawayModel } from "./cutaway-model";
 import { articlePath } from "./catalog";
 import { LeafBook } from "./LeafBook";
+import { schedule as scheduleIdle } from "./idle";
+import { piano, pianoSeat, byPiano } from "./piano-place";
+import { ConcertPanel } from "./ConcertPanel";
+import type { concert, Program } from "./concert";
+import { Thoughts, type Line } from "./aside";
 import { byTable, chessSeat } from "./chess-place";
 import { chessSession, type MatchControls } from "./chess-session";
 import type { ChessState } from "./chess-match";
@@ -99,6 +104,7 @@ type Conversation = {
 };
 type Props = {
   sound: StationSound;
+  toggleSound: () => void;
   period: Period;
   tuneKey: React.RefObject<() => void>;
   cameraKey: React.RefObject<() => void>;
@@ -140,6 +146,7 @@ export default function World(props: Props) {
 }
 function MountedWorld({
   sound,
+  toggleSound,
   period,
   tuneKey,
   cameraKey,
@@ -224,6 +231,9 @@ function MountedWorld({
     query: (_index: number) => {},
     hit: (_x: number, _y: number): number | undefined => undefined,
   });
+  const [program, setProgram] = useState<Program | null>(null);
+  const chair = useRef(() => {});
+  const subtitle = useRef<HTMLDivElement>(null);
   const [chess, setChess] = useState<{
     side: "w" | "b";
     controls: MatchControls;
@@ -319,6 +329,7 @@ function MountedWorld({
   type RoomChoice = number | "article" | "author";
   const cross = useRef<(id: Pavilion, choice?: RoomChoice) => void>(() => {});
   function interact(room: Target, option: number) {
+    if (room === "piano") return option ? cameraKey.current() : chair.current();
     if (room === "chess") return sitDown.current(option ? "b" : "w");
     if (room === "grove")
       return option ? cameraKey.current() : pickLeaf.current();
@@ -438,6 +449,12 @@ function MountedWorld({
     env.dispose();
     gen.dispose();
     if (!walking) scene.add(new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.55));
+    const thoughts = new Thoughts();
+    const say = (key: Line) => sound.speak(key, prefs.voice);
+    if (walking)
+      sound.captionChange = (text) => {
+        if (subtitle.current) subtitle.current.textContent = text;
+      };
     const city = walking
       ? plaza(
           scene,
@@ -448,7 +465,10 @@ function MountedWorld({
           renderer,
           low,
           wake,
-          () => sound.play("whale"),
+          () => {
+            sound.play("whale");
+            thoughts.whale = true;
+          },
           topicCount,
           scenery,
           scenery
@@ -460,6 +480,56 @@ function MountedWorld({
           },
         )
       : null;
+    let stage: ReturnType<typeof concert> | undefined;
+    let cancelPiano: (() => void) | undefined;
+    let pending = false,
+      ended = false,
+      retryAt = 0;
+    function approachPiano(now: number) {
+      if (!city) return;
+      const { x, z } = city.walker.pose;
+      if (stage) {
+        stage.nearby(x, z);
+        return;
+      }
+      if (
+        pending ||
+        now < retryAt ||
+        (x - piano.x) ** 2 + (z - piano.z) ** 2 > 22 ** 2
+      )
+        return;
+      pending = true;
+      void import("./concert")
+        .then((mod) => {
+          if (ended) return;
+          return new Promise<void>((resolve, reject) => {
+            cancelPiano = scheduleIdle(() => {
+              cancelPiano = undefined;
+              try {
+                if (!ended) {
+                  const { x, z } = city.walker.pose;
+                  if ((x - piano.x) ** 2 + (z - piano.z) ** 2 < 26 ** 2) {
+                    stage = mod.concert(scene, city, camera, sound, wake);
+                    stage.nearby(x, z);
+                    wake();
+                  }
+                }
+                resolve();
+              } catch (error) {
+                reject(error);
+              }
+            });
+          });
+        })
+        .catch(() => {
+          retryAt = performance.now() + 15000;
+          if (!ended && byPiano(city.walker.pose))
+            showNotice("Chưa tải được đàn. Hãy thử lại sau ít phút.");
+        })
+        .finally(() => {
+          pending = false;
+        });
+    }
     const chessboard = city
       ? chessSession(scene, camera, sound, wake, setMatch, setChessFailed)
       : null;
@@ -508,6 +578,7 @@ function MountedWorld({
     };
     function canAct() {
       return !(
+        stage?.active ||
         chessboard?.active ||
         paused ||
         atlasOpen ||
@@ -1229,6 +1300,22 @@ function MountedWorld({
       // Measure callback intervals before the walking clock combines them.
       const elapsed = last ? now - last : 0;
       last = now;
+      if (stage?.active && city) {
+        const moving = stage.moving;
+        const seconds = walkDelta(now, elapsed, moving);
+        if (seconds < 0) return;
+        dirty = false;
+        const view = stage.render(seconds, now, reduce);
+        renderer.render(scene, view);
+        if (!stage.active) {
+          setProgram(null);
+          reconnect();
+          labelsDirty = true;
+          last = 0;
+          wake();
+        } else scheduleWalk();
+        return;
+      }
       if (chessboard?.active) {
         const ms = actionDelta(elapsed);
         if (ms < 0) return;
@@ -1432,7 +1519,9 @@ function MountedWorld({
       }
       if (city) {
         dirty = false;
+        city.reaction.voice = sound.mouth;
         const zone = city.render(dt, now, reduce);
+        approachPiano(now);
         if (!saveData && rack.current.length)
           archiveSource.approach(
             city.walker.pose,
@@ -1520,14 +1609,16 @@ function MountedWorld({
           current && typeof current !== "string" ? current : undefined;
         const target = city.walker.goal
           ? null
-          : byTable(city.walker.pose, current === "chess")
-            ? "chess"
-            : (zone ??
-              hostInReach(city.walker.pose, previousHost) ??
-              (rack.current.length &&
-              inGrove(city.walker.pose, current === "grove")
-                ? "grove"
-                : null));
+          : stage && byPiano(city.walker.pose, current === "piano")
+            ? "piano"
+            : byTable(city.walker.pose, current === "chess")
+              ? "chess"
+              : (zone ??
+                hostInReach(city.walker.pose, previousHost) ??
+                (rack.current.length &&
+                inGrove(city.walker.pose, current === "grove")
+                  ? "grove"
+                  : null));
         if (target !== current) {
           current = target;
           city.notice(target);
@@ -1537,6 +1628,13 @@ function MountedWorld({
           if (current) sound.play("near");
           setNear(current);
         }
+        if (focused && prefs.voice && !sound.muted)
+          thoughts.step(
+            city.walker,
+            dt,
+            typeof target === "string" ? target : null,
+            say,
+          );
         if (guiding !== !!city.walker.goal) {
           guiding = !!city.walker.goal;
           labelsDirty = true;
@@ -1675,6 +1773,7 @@ function MountedWorld({
             board(
               typeof current === "string" &&
                 current !== "home" &&
+                current !== "piano" &&
                 current !== "chess" &&
                 current !== "grove"
                 ? current
@@ -1796,6 +1895,26 @@ function MountedWorld({
       input = connect();
       el.focus({ preventScroll: true });
     }
+    chair.current = () => {
+      if (
+        !city ||
+        !stage ||
+        !canAct() ||
+        room ||
+        exhibit ||
+        lower ||
+        current !== "piano"
+      )
+        return;
+      input.suspend();
+      input.dispose();
+      city.walker.stop();
+      preserve();
+      sound.silence();
+      last = 0;
+      stage.enter();
+      setProgram(stage.controls);
+    };
     sitDown.current = (side) => {
       if (
         !city ||
@@ -2154,20 +2273,23 @@ function MountedWorld({
         return;
       queuedPhoto = false;
       atlasOpen = true;
+      sound.hush();
       restoreMouse = input.suspend();
       sound.play("confirm");
       const start =
         requested?.id === "pin"
           ? requested
-          : current === "chess" && !requested
-            ? chessSeat
-            : current === "grove" && !requested
-              ? grove
-              : current && typeof current !== "string" && !requested
-                ? meeting(current)
-                : (requested?.id ??
-                  zones.find((z) => z.id === current)?.id ??
-                  "core");
+          : current === "piano" && !requested
+            ? pianoSeat
+            : current === "chess" && !requested
+              ? chessSeat
+              : current === "grove" && !requested
+                ? grove
+                : current && typeof current !== "string" && !requested
+                  ? meeting(current)
+                  : (requested?.id ??
+                    zones.find((z) => z.id === current)?.id ??
+                    "core");
       setMap({
         pose: { ...city.walker.pose },
         start,
@@ -2506,6 +2628,14 @@ function MountedWorld({
       window.removeEventListener("keydown", vaultKey, true);
       window.removeEventListener("station-extract", extractHere);
       sitDown.current = () => {};
+      ended = true;
+      cancelPiano?.();
+      chair.current = () => {};
+      stage?.leave();
+      if (walking) {
+        sound.hush();
+        sound.captionChange = undefined;
+      }
       chessboard?.dispose();
       if (lower) {
         lower.dispose();
@@ -2554,6 +2684,7 @@ function MountedWorld({
       data-detail={
         !pavilion && volume !== null ? "Thư viện" : detailLabel || undefined
       }
+      data-recital={program ? "active" : undefined}
       data-chess={chess?.side}
     >
       {pavilion === "desk" && (
@@ -2812,6 +2943,16 @@ function MountedWorld({
           <kbd>X</kbd>
         </button>
       )}
+      {walking && (
+        <div className="station-aside" ref={subtitle} aria-live="polite" />
+      )}
+      {program && (
+        <ConcertPanel
+          program={program}
+          muted={sound.muted}
+          toggleSound={toggleSound}
+        />
+      )}
       {chess && (
         <ChessPanel
           side={chess.side}
@@ -2820,7 +2961,7 @@ function MountedWorld({
           failed={chessFailed}
         />
       )}
-      {walking && !chess && near && !indoor && depth === "deck" && (
+      {walking && !program && !chess && near && !indoor && depth === "deck" && (
         <Proximity target={near} choice={choice} activate={interact} />
       )}
       {indoor === "desk" && !pavilion && detailTile && (

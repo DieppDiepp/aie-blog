@@ -1,0 +1,218 @@
+.station:has(.st-world[data-recital]) .st-top,
+.st-world[data-recital] > :not(canvas, .st-concert),
+.st-world[data-recital]::before {
+  display: none !important;
+}
+.st-concert {
+  --ivory: #fff7e4;
+  --gold: #f6cf88;
+  inset: 0;
+  margin: 0;
+  padding: clamp(12px, 3vw, 40px);
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  box-sizing: border-box;
+  color: var(--ivory);
+  border: 0;
+  background: none;
+  overflow: auto;
+}
+.st-concert::backdrop {
+  background: transparent;
+}
+.st-concert[open] {
+  display: flex;
+  flex-direction: column;
+  align-items: end;
+  gap: 14px;
+}
+.st-concert button {
+  cursor: pointer;
+  background: none;
+  color: inherit;
+  font: inherit;
+  border: 0;
+}
+.st-concert nav {
+  display: flex;
+  gap: 6px;
+  position: relative;
+  z-index: 1;
+}
+.st-concert nav button,
+.recital-now,
+.station-aside {
+  background: #091928df;
+  color: #fff8e8;
+  box-shadow: 0 3px 16px #04132635;
+  border: 1px solid #ffdf985a;
+  border-radius: 40px;
+  padding: 10px 16px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.st-concert nav button:hover,
+.st-concert nav button:focus-visible {
+  background: #efe3c5;
+  color: #112237;
+}
+.st-concert kbd {
+  margin-left: 6px;
+  color: var(--gold);
+}
+.st-concert section {
+  margin: auto 0;
+  width: min(350px, 38vw);
+  padding: 22px;
+  background: linear-gradient(125deg, #101e32f5, #162e42f5);
+  border-block: 1px solid #e9c08091;
+  box-shadow: 0 14px 42px #040f244a;
+  box-sizing: border-box;
+}
+.st-concert header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--gold);
+  letter-spacing: 0.16em;
+  font-size: 10px;
+  font-weight: 700;
+}
+.st-concert h2 {
+  font:
+    italic 32px/1.12 Georgia,
+    serif;
+  margin: 10px 0 18px;
+  color: inherit;
+}
+.st-concert .recital-track {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 32px 1fr auto;
+  gap: 5px;
+  align-items: center;
+  text-align: left;
+  padding: 12px 4px;
+  border-top: 1px solid #d9edff29;
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.recital-track time,
+.recital-track i,
+.recital-now time {
+  color: var(--gold);
+  font: 12px monospace;
+}
+.recital-track small {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  opacity: 0.77;
+  margin-top: 3px;
+}
+.st-concert .recital-track:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  background: linear-gradient(90deg, #49b9d430, #6dd6fa0d);
+  color: #abebff;
+}
+.st-concert .recital-enable {
+  color: var(--gold);
+  text-decoration: underline;
+  min-height: 32px;
+  font-size: 14px;
+}
+.st-concert footer {
+  font-size: 12px;
+  color: #d8dfec;
+  margin-top: 15px;
+}
+.recital-now {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 7px 20px;
+  align-items: center;
+  align-self: start;
+  border-radius: 10px;
+}
+.recital-now progress {
+  grid-column: 1/-1;
+  accent-color: var(--gold);
+  height: 4px;
+  width: 100%;
+}
+.station-aside {
+  position: absolute;
+  bottom: max(16%, 85px);
+  left: 50%;
+  width: max-content;
+  max-width: min(66%, 540px);
+  transform: translateX(-50%);
+  text-align: center;
+  z-index: 3;
+  pointer-events: none;
+  font-size: clamp(13px, 1.2vw, 17px);
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  padding: 7px 18px;
+  text-wrap: balance;
+}
+.station-aside:empty {
+  display: none;
+}
+@media (max-aspect-ratio: 1/1) {
+  .st-concert section {
+    margin: auto auto 0;
+    width: min(440px, 100%);
+    padding: 12px 15px;
+  }
+  .st-concert h2 {
+    display: none;
+  }
+  .st-concert .recital-track {
+    padding: 7px 4px;
+  }
+  .st-concert footer {
+    margin-top: 6px;
+  }
+  .st-concert nav {
+    align-self: center;
+  }
+  .st-concert nav button {
+    padding: 10px;
+  }
+  .st-concert kbd {
+    display: none;
+  }
+  .recital-now {
+    align-self: center;
+  }
+}
+@media (max-height: 590px) {
+  .st-concert[open] {
+    padding: 8px;
+    gap: 5px;
+  }
+  .st-concert section {
+    padding: 10px;
+    width: min(340px, 45vw);
+  }
+  .st-concert h2,
+  .st-concert header,
+  .recital-track small {
+    display: none;
+  }
+  .st-concert .recital-track {
+    padding: 8px 3px;
+    font-size: 12px;
+  }
+  .st-concert footer {
+    margin-top: 8px;
+  }
+  .recital-now {
+    position: absolute;
+    bottom: 10px;
+    max-width: 40%;
+  }
+}

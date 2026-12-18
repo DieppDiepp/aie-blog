@@ -1,4 +1,5 @@
 "use client";
+import { piano, pianoIcon, pianoSeat } from "./piano-place";
 import { chessSeat, table, rookIcon } from "./chess-place";
 import { vistas } from "./island-paths";
 import { grove } from "./grove";
@@ -527,6 +528,20 @@ export default function Atlas({
             {!person && (
               <button
                 className="at-grove at-chess"
+                style={where(piano)}
+                title="Đàn dương cầm"
+                aria-label="Đàn dương cầm"
+                aria-pressed={!!point?.piano}
+                onClick={(e) => {
+                  if (!dragged.current || !e.detail) place(pianoSeat);
+                }}
+              >
+                <Icon d={pianoIcon} />
+              </button>
+            )}
+            {!person && (
+              <button
+                className="at-grove at-chess"
                 style={where(table)}
                 title="Bàn cờ phù thủy"
                 aria-label="Bàn cờ phù thủy"
@@ -672,6 +687,7 @@ export default function Atlas({
                   {String(Math.round(angle) % 360).padStart(3, "0")}°
                 </span>
                 {!point.chess &&
+                  !point.piano &&
                   !point.grove &&
                   !point.site &&
                   !point.vista && (
@@ -720,6 +736,8 @@ export default function Atlas({
             ) : point ? (
               point.vista ? (
                 point.vista.name
+              ) : point.piano ? (
+                "Đàn dương cầm"
               ) : point.chess ? (
                 "Bàn cờ phù thủy"
               ) : point.grove ? (
@@ -738,17 +756,19 @@ export default function Atlas({
               ? person.note
               : point?.vista
                 ? point.vista.note
-                : point?.chess
-                  ? "Chọn màu quân và đấu với Stockfish ở góc tây nam quảng trường. Mỗi bên có một ván riêng."
-                  : point?.grove
-                    ? "Hái một chiếc lá dưới tán cây phía bắc. Mỗi lá gợi ý một bài viết trong trạm."
-                    : point?.mark
-                      ? stamps[point.mark.stamp].name +
-                        " · Hướng nhìn khi đến " +
-                        compass(point.mark.bearing)
-                      : point
-                        ? "Chọn một chỗ khác trên lối đi hoặc giữ Shift và nhấn phím mũi tên để dịch mốc từng mét."
-                        : notes[site]}
+                : point?.piano
+                  ? "Sân khấu phía đông nam. Bấm F để ngồi vào đàn và chọn một bản nhạc."
+                  : point?.chess
+                    ? "Chọn màu quân và đấu với Stockfish ở góc tây nam quảng trường. Mỗi bên có một ván riêng."
+                    : point?.grove
+                      ? "Hái một chiếc lá dưới tán cây phía bắc. Mỗi lá gợi ý một bài viết trong trạm."
+                      : point?.mark
+                        ? stamps[point.mark.stamp].name +
+                          " · Hướng nhìn khi đến " +
+                          compass(point.mark.bearing)
+                        : point
+                          ? "Chọn một chỗ khác trên lối đi hoặc giữ Shift và nhấn phím mũi tên để dịch mốc từng mét."
+                          : notes[site]}
           </p>
           {unsaved && !point && (
             <small role="status">

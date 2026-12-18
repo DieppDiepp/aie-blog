@@ -1,0 +1,173 @@
+import type { Walker } from "./movement";
+
+export const lines = {
+  signal: "À, có tín hiệu rồi. Đi xem thử nào!",
+  core: "Ánh sáng dưới giếng kia… hình như đang gọi mình.",
+  sky: "Không biết từ đây, mình có thấy được nhà không nhỉ?",
+  lab: "Lần này, mình sẽ thử đảo chiều trọng lực.",
+  desk: "Cốc trà vẫn còn ấm. Ai vừa ngồi đây nhỉ?",
+  plaza: "Chỉ đọc thêm một trang nữa thôi.",
+  grove: "Nghe kìa, cả tán cây đang hát đấy.",
+  chess: "Nếu mình đưa mã lên đây thì sao nhỉ?",
+  whale: "Nhìn kìa! Nó đang bơi giữa những đám mây.",
+  wind: "Gió đổi chiều rồi. Tóc mình lại rối mất thôi.",
+  orbit: "Ngôi sao ấy… hôm qua đâu có ở đó.",
+  blade: "Đẹp thật. Cứ như vẽ lên trời vậy.",
+  piano: "Một cây đàn giữa biển mây. Thử một khúc nhé?",
+} as const;
+export type Line = keyof typeof lines;
+
+// Only the currently heard phrase is ever decoded. Keep the gain profile
+// on the same audio clock as the recording even at a low idle frame rate.
+export function contour(buffer: AudioBuffer) {
+  const data = buffer.getChannelData(0);
+  const hop = Math.round(buffer.sampleRate / 30);
+  const levels = new Float32Array(Math.ceil(data.length / hop));
+  for (let i = 0; i < levels.length; i++) {
+    let energy = 0;
+    const end = Math.min((i + 1) * hop, data.length);
+    for (let j = i * hop; j < end; j++) energy += data[j] * data[j];
+    levels[i] = Math.min(
+      1,
+      Math.max(0, (Math.sqrt(energy / hop) - 0.022) * 2.85),
+    );
+  }
+  return levels;
+}
+export class Aside {
+  private generation = 0;
+  private source?: AudioBufferSourceNode;
+  private levels?: Float32Array;
+  private start = 0;
+  private until = 0;
+  private readyAt = 0;
+  private heard = new Map<Line, number>();
+  private text = "";
+  get caption() {
+    return this.text;
+  }
+  get mouth() {
+    if (!this.levels || !this.source) return 0;
+    const at = Math.max(0, (this.source.context.currentTime - this.start) * 30);
+    const i = Math.floor(at);
+    return (
+      (this.levels[i] ?? 0) * (1 - at + i) +
+      (this.levels[i + 1] ?? 0) * (at - i)
+    );
+  }
+  constructor(
+    private ctx: AudioContext,
+    private output: GainNode,
+    private duck: GainNode,
+    private captionChange: (s: string) => void,
+  ) {}
+  stop() {
+    this.generation++;
+    if (this.source) {
+      this.source.onended = null;
+      this.source.stop();
+      this.source.disconnect();
+      this.source = undefined;
+      this.duck.gain.setTargetAtTime(1, this.ctx.currentTime, 0.28);
+    }
+    if (this.text) this.captionChange("");
+    this.text = "";
+    this.levels = undefined;
+  }
+  speak(line: Line, volume: number) {
+    const now = this.ctx.currentTime;
+    if (
+      !volume ||
+      now < this.readyAt ||
+      now < (this.heard.get(line) ?? 0) ||
+      this.ctx.state !== "running"
+    )
+      return false;
+    this.readyAt = now + 14;
+    this.heard.set(line, now + 120);
+    this.until = now + 3;
+    void this.load(line, volume, ++this.generation);
+    return true;
+  }
+  private async load(line: Line, volume: number, id: number) {
+    try {
+      const response = await fetch("/station/voice/" + line + ".mp3");
+      if (!response.ok || this.generation !== id) return;
+      const buffer = await this.ctx.decodeAudioData(
+        await response.arrayBuffer(),
+      );
+      const now = this.ctx.currentTime;
+      if (
+        this.generation !== id ||
+        now > this.until ||
+        document.hidden ||
+        !document.hasFocus() ||
+        this.ctx.state !== "running"
+      )
+        return;
+      const source = this.ctx.createBufferSource();
+      this.levels = contour(buffer);
+      source.buffer = buffer;
+      this.source = source;
+      this.start = now + 0.035;
+      this.text = lines[line];
+      this.captionChange(this.text);
+      this.duck.gain.setTargetAtTime(0.36, now, 0.055);
+      this.output.gain.value = volume * 0.006;
+      source.connect(this.output);
+      source.onended = () => {
+        if (id === this.generation) this.stop();
+      };
+      source.start(this.start);
+    } catch {
+      if (id === this.generation) this.stop();
+    }
+  }
+}
+// Simulation time only. A background tab cannot build up a queue of lines.
+export class Thoughts {
+  private idle = 0;
+  private here = 0;
+  private last: string | null = null;
+  private age = 0;
+  private next = 8;
+  private turn = 0;
+  private lastBlade = false;
+  whale = false;
+  step(
+    w: Walker,
+    dt: number,
+    target: string | null,
+    say: (line: Line) => boolean,
+  ) {
+    this.age += dt;
+    if (target !== this.last) {
+      this.last = target;
+      this.here = 0;
+    }
+    const quiet =
+      !w.airborne && !w.dashing && !w.sword.busy && w.speed < 0.15 && !w.goal;
+    this.idle = quiet ? this.idle + dt : 0;
+    if (!quiet) this.here = 0;
+    const flourish = w.sword.carry === "ready" && w.sword.figure === 5;
+    if (flourish && !this.lastBlade) say("blade");
+    this.lastBlade = flourish;
+    if (this.whale) {
+      this.whale = false;
+      if (quiet) say("whale");
+    }
+    if (!quiet) return;
+    if (target && Object.hasOwn(lines, target)) {
+      if (this.here < 0.75 && this.here + dt >= 0.75 && say(target as Line))
+        this.next = this.age + 48;
+      this.here += dt;
+    }
+    if (this.age >= this.next && this.idle > 2.5) {
+      const key = this.turn === 0 ? "signal" : this.turn % 2 ? "wind" : "orbit";
+      if (say(key)) {
+        this.turn++;
+        this.next = this.age + 67;
+      } else this.next = this.age + 5;
+    }
+  }
+}

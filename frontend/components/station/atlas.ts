@@ -1,5 +1,6 @@
 import { groveEdge, type vistas } from "./island-paths";
 import { onLand, dock } from "./archipelago";
+import { piano, pianoSeat } from "./piano-place";
 import { chessSeat, table } from "./chess-place";
 import type { Host } from "./crew";
 import type { Mark } from "./map-marks";
@@ -15,6 +16,7 @@ export type Waypoint = Position & {
   vista?: (typeof vistas)[number]["vista"];
   grove?: boolean;
   chess?: boolean;
+  piano?: boolean;
   site?: Site;
   mark?: Mark;
 };
@@ -43,6 +45,7 @@ export function landing(site: Destination): Pose {
     const { x, z } = target;
     if (site.vista)
       return { x, z, yaw: site.vista.yaw, heading: site.vista.yaw + Math.PI };
+    if (site.piano) return { x, z, yaw: Math.PI, heading: 0 };
     if (site.chess) return { x, z, yaw: Math.PI / 2, heading: -Math.PI / 2 };
     if (site.grove) return { x, z, yaw: 0, heading: Math.PI };
     if (site.mark) {
@@ -76,6 +79,7 @@ export function pickDestination(
   for (const zone of zones) {
     if (Math.hypot(zone.x - px, zone.z - pz) <= zone.radius) return zone;
   }
+  if (Math.hypot(piano.x - px, piano.z - pz) <= piano.radius) return pianoSeat;
   if (Math.hypot(table.x - px, table.z - pz) <= table.radius) return chessSeat;
   if (Math.hypot(px, pz) > perimeter || !onLand(px, pz)) return null;
   return { id: "pin", ...groveEdge({ x: px, z: pz }) };

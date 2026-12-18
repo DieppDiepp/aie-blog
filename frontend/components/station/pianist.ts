@@ -1,0 +1,247 @@
+import * as T from "three";
+import type { explorer } from "./visitorModel";
+import { deck, keyX, seatZ, sharp } from "./grand-piano";
+
+type Rig = ReturnType<typeof explorer>;
+
+// Solve in the bodice frame. The upper sleeve's nonuniform tailoring
+// would squash a bent forearm, so put the lower joint back in metres
+// before rolling the palm down towards the keys.
+function reach({ arm, forearm, s }: Rig["limbs"][number]) {
+  const direction = new T.Vector3(),
+    pole = new T.Vector3(),
+    elbow = new T.Vector3();
+  const vertical = new T.Vector3(0, -1, 0),
+    yAxis = new T.Vector3(),
+    xAxis = new T.Vector3(),
+    zAxis = new T.Vector3();
+  const frame = new T.Matrix4(),
+    roll = new T.Quaternion(),
+    from = new T.Quaternion();
+  const upper = 0.337,
+    lower = 0.447;
+  return (target: T.Vector3, blend: number) => {
+    direction.subVectors(target, arm.position);
+    const d = T.MathUtils.clamp(
+      direction.length(),
+      0.115,
+      upper + lower - 0.001,
+    );
+    direction.normalize();
+    const along = (upper * upper - lower * lower + d * d) / (2 * d);
+    pole.set(0.23 * s, -1, -0.31);
+    pole.addScaledVector(direction, -pole.dot(direction)).normalize();
+    elbow
+      .copy(direction)
+      .multiplyScalar(along)
+      .addScaledVector(
+        pole,
+        Math.sqrt(Math.max(0, upper * upper - along * along)),
+      );
+    from.copy(arm.quaternion);
+    arm.quaternion.setFromUnitVectors(vertical, yAxis.copy(elbow).normalize());
+
+    elbow.add(arm.position);
+    yAxis.subVectors(elbow, target).normalize();
+    zAxis.set(-s, 0, 0);
+    xAxis.crossVectors(yAxis, zAxis).normalize();
+    zAxis.crossVectors(xAxis, yAxis);
+    frame.makeBasis(xAxis, yAxis, zAxis);
+    roll.setFromRotationMatrix(frame).premultiply(arm.quaternion.invert());
+    arm.quaternion.invert().slerp(from, 1 - blend);
+    roll.slerp(forearm.quaternion, 1 - blend);
+    // Undo the sleeve compression proportionally as we sit down.
+    const scale = arm.scale;
+    frame.makeScale(
+      1 + blend * (1 / scale.x - 1),
+      1,
+      1 + blend * (1 / scale.z - 1),
+    );
+    forearm.matrixAutoUpdate = false;
+    forearm.matrix
+      .makeRotationFromQuaternion(roll)
+      .scale(sleeve)
+      .premultiply(frame)
+      .setPosition(forearm.position);
+    forearm.matrixWorldNeedsUpdate = true;
+  };
+}
+const sleeve = new T.Vector3(0.676, 1, 0.694);
+
+export function pianist(rig: Rig, x: number, z: number) {
+  const { body, torso, blade, bot, head, limbs, skirt, pony, tails } = rig;
+  const joints = [
+    body,
+    torso,
+    head,
+    blade,
+    bot,
+    pony,
+    skirt,
+    tails,
+    ...limbs.flatMap((l) => [l.arm, l.forearm, l.thigh, l.calf, l.boot]),
+  ];
+  const current = body.position.clone(),
+    heading = body.quaternion.clone(),
+    standingSkirt = skirt.scale.clone();
+  const saved = joints.map((node) => ({
+    canBlend: !limbs.some(
+      (l) => node === l.arm || node === l.forearm || node === body,
+    ),
+    node,
+    position: node.position.clone(),
+    quaternion: node.quaternion.clone(),
+    scale: node.scale.clone(),
+    auto: node.matrixAutoUpdate,
+  }));
+  const mood = rig.mood.clone(),
+    gaze = rig.gaze.clone();
+  let entered = false;
+  const hands = limbs.map((l) => ({
+    s: l.s,
+    place: reach(l),
+    x: l.s * 0.124,
+    press: 0,
+    black: 0,
+  }));
+  const target = new T.Vector3(),
+    inverse = new T.Matrix4();
+  let age = 0,
+    look = 0;
+  // Call after the standing animation and before projecting the shadow.
+  function step(
+    keys: readonly number[],
+    dt: number,
+    reduced: boolean,
+    seated = 1,
+  ) {
+    const blend = T.MathUtils.clamp(seated, 0, 1);
+    if (!entered) {
+      entered = true;
+      mood.copy(rig.mood);
+      gaze.copy(rig.gaze);
+      for (const { node, position, quaternion, scale } of saved) {
+        position.copy(node.position);
+        quaternion.copy(node.quaternion);
+        scale.copy(node.scale);
+      }
+    }
+    if (!blend) {
+      for (const { forearm } of limbs) forearm.matrixAutoUpdate = true;
+      skirt.scale.copy(standingSkirt);
+      return;
+    }
+    current.copy(body.position);
+    heading.copy(body.quaternion);
+    const tick = reduced ? 0 : T.MathUtils.clamp(dt, 0, 0.1);
+    age += tick;
+    let bass = Infinity,
+      treble = -Infinity;
+    for (const note of keys) {
+      if (!Number.isInteger(note) || note < 21 || note > 108) continue;
+      if (note < 60) bass = Math.min(bass, note);
+      else treble = Math.max(treble, note);
+    }
+    const playing = bass !== Infinity || treble !== -Infinity;
+    const ease = (rate: number) => (reduced ? 1 : 1 - Math.exp(-rate * tick));
+    const beat = reduced ? 0 : Math.sin(age * 3.1);
+    look += ((playing ? (hands[0].x + hands[1].x) * 0.5 : 0) - look) * ease(5);
+    body.position.set(x, deck, z + seatZ);
+    body.rotation.set(0, 0, 0);
+    torso.position.set(look * 0.19, 0.639, 0);
+    torso.rotation.set(0.123 + 0.026 * beat, look * 0.21, -look * 0.23);
+    head.rotation.set(0.232 + 0.042 * beat, look * 0.78, -0.058);
+    rig.gaze.set(
+      T.MathUtils.clamp(look * 3, -1, 1),
+      -0.69,
+      reduced ? 0 : rig.gaze.z,
+    );
+    rig.mood.set(0.38 + 0.092 * beat, 0.14, 0, 0);
+    skirt.scale.y = 0.691;
+    skirt.rotation.set(-0.38, 0, 0);
+    tails.rotation.set(0.25, 0, 0);
+    pony.rotation.set(-0.12 + 0.024 * beat, 0, -0.036 * beat);
+    // Park the blade across the back of the bench, out of the silk.
+    blade.position.set(-0.355, 0.367, -0.235);
+    blade.rotation.set(0, Math.PI / 2, Math.PI / 2);
+    bot.position.set(x - 0.82, deck + 1.49 + 0.039 * beat, z + 1.12);
+    bot.rotation.set(0, -2.19, 0.12 * beat);
+    torso.updateMatrix();
+    inverse.copy(torso.matrix).invert();
+    for (let i = 0; i < limbs.length; i++) {
+      const { s, thigh, calf, boot } = limbs[i];
+      thigh.position.set(0.085 * s, 0.639, 0);
+      thigh.rotation.set(-1.42, 0, 0);
+      calf.rotation.set(1.42, 0, 0);
+      boot.rotation.set(0, s * 0.055, 0);
+      const hand = hands[i];
+      const note = s > 0 ? bass : treble;
+      const active = Number.isFinite(note);
+      const key = active ? keyX(note) : hand.x;
+      // The keyboard's physical centre lies between E4 and F4. Middle C
+      // remains reachable by the treble hand while thumbs stay apart.
+      const split = keyX(60);
+      const aim =
+        s * T.MathUtils.clamp(s * (key - split), 0.047, 0.61 - s * split) +
+        split;
+      hand.x += (aim - hand.x) * ease(28);
+      hand.press += (Number(active) - hand.press) * ease(active ? 35 : 12);
+      hand.black += (Number(active && sharp(note)) - hand.black) * ease(24);
+      const lift = Math.min(0.061, Math.abs(aim - hand.x) * 0.33);
+      const height =
+        0.836 +
+        0.025 * hand.black -
+        0.017 * T.MathUtils.smoothstep(Math.abs(hand.x), 0.35, 0.6) +
+        0.042 * (1 - hand.press) +
+        lift;
+      target
+        .set(
+          hand.x + 0.012 * s,
+          height / body.scale.y,
+          0.458 + 0.061 * hand.black,
+        )
+        .applyMatrix4(inverse);
+      hand.place(target, blend);
+    }
+    if (blend < 1) {
+      body.position.lerp(current, 1 - blend);
+      body.quaternion.slerp(heading, 1 - blend);
+      // A bent thigh projects a cosine on the vertical axis. Linear hip
+      // descent would put the boots ten centimetres below the deck.
+      const descent = (1 - Math.cos(blend * 1.42)) / (1 - Math.cos(1.42));
+      for (const { node, position, quaternion, scale, canBlend } of saved) {
+        if (!node.matrixAutoUpdate || !canBlend) continue;
+        node.position.lerp(position, 1 - blend);
+        if (
+          node === torso ||
+          node === limbs[0].thigh ||
+          node === limbs[1].thigh
+        )
+          node.position.y = T.MathUtils.lerp(position.y, 0.639, descent);
+        node.quaternion.slerp(quaternion, 1 - blend);
+        node.scale.lerp(scale, 1 - blend);
+      }
+      rig.gaze.lerp(gaze, 1 - blend);
+      rig.mood.lerp(mood, 1 - blend);
+    }
+  }
+  function leave() {
+    if (!entered) return;
+    entered = false;
+    age = look = 0;
+    for (const hand of hands) {
+      hand.press = hand.black = 0;
+      hand.x = hand.s * 0.124;
+    }
+    rig.mood.copy(mood);
+    rig.gaze.copy(gaze);
+    for (const { node, position, quaternion, scale, auto } of saved) {
+      node.matrixAutoUpdate = auto;
+      node.position.copy(position);
+      node.quaternion.copy(quaternion);
+      node.scale.copy(scale);
+      node.updateMatrix();
+    }
+  }
+  return { step, leave };
+}

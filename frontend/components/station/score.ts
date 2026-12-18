@@ -1,25 +1,26 @@
-// Open voicings in A major. The top three notes also form the palette
-// for the little answering phrases above the sustained chords.
+// Original three-movement nocturne. The open fifths share a high A or E.
+// The bass falls away under the pipe ostinato before the strings return.
 const chords = [
-  [45, 52, 59, 61, 64], // Aadd9
-  [40, 52, 56, 59, 66], // Eadd9
-  [42, 49, 57, 61, 64], // F#m7
-  [38, 50, 57, 61, 64], // Dmaj9
-  [47, 54, 57, 62, 66], // Bm7
-  [40, 52, 57, 59, 66], // Esus
+  [38, 45, 53, 57, 64], // Dm9
+  [34, 46, 53, 60, 65], // Bb add9
+  [41, 48, 57, 60, 64], // Fmaj7
+  [36, 43, 52, 55, 62], // C add9
+  [31, 43, 50, 57, 58], // Gm9
+  [33, 45, 52, 58, 62], // A suspended
 ];
 const paths = [
-  [0, 1, 2, 3, 0, 4, 3, 5],
-  [0, 3, 2, 1, 4, 3, 5, 1],
-  [2, 3, 0, 1, 2, 4, 3, 5],
+  [0, 1, 2, 3, 4, 0, 1, 5],
+  [0, 3, 4, 1, 2, 3, 1, 0],
+  [2, 1, 0, 3, 4, 1, 5, 0],
 ];
-const beat = 60 / 72;
+const beat = 60 / 76;
 const bar = 8 * beat;
 const musicGain = 1.8; // +5.1 dB on the score only
 const fadeIn = 0.8;
 
 export class StationScore {
   private readonly bus: GainNode;
+  private readonly pipe: PeriodicWave;
   private readonly velvet: PeriodicWave;
   private readonly voices = new Map<
     OscillatorNode,
@@ -40,6 +41,10 @@ export class StationScore {
     this.bus = ctx.createGain();
     this.bus.gain.value = 0;
     this.bus.connect(output);
+    this.pipe = ctx.createPeriodicWave(
+      new Float32Array(9),
+      new Float32Array([0, 1, 0.13, 0.38, 0.09, 0.031, 0.08, 0.01, 0.045]),
+    );
     this.velvet = ctx.createPeriodicWave(
       new Float32Array(6),
       new Float32Array([0, 1, 0.27, 0.11, 0.035, 0.014]),
@@ -107,26 +112,25 @@ export class StationScore {
         this.tone(note, t + 0.3, 0.011, -pan, true, i === 2 ? -5 : 6);
     });
 
-    if (this.phrase !== 7 && (this.phrase === 0 || Math.random() > 0.24)) {
-      const melody = Math.random() < 0.5 ? [2, 4, 3] : [3, 2, 4];
-      const offset = Math.random() < 0.5 ? 1 : 2.5;
-      const count = Math.random() < 0.45 ? 2 : 3;
+    // Each reply steps over the bar in groups of 3, 3 and 2. The
+    // final bar leaves space for the resonance of the low organ.
+    if (this.phrase !== 7) {
+      const motif = this.path === 1 ? [1, 3, 2, 4, 3, 2] : [2, 3, 4, 3, 2, 1];
+      const count = this.path === 2 || this.phrase === 3 ? 6 : 4;
       for (let i = 0; i < count; i++) {
-        const note = chord[melody[i]] + 12;
-        const at = t + beat * (offset + [0, 1.5, 2.5][i]);
-        this.tone(note, at, 0.025 - i * 0.004, side * 0.36);
-        this.tone(note, at + 0.75 * beat, 0.006, -side * 0.53);
+        const onset = t + beat * [0, 1.5, 3, 4.5, 6, 7][i];
+        this.tone(
+          chord[motif[i]] + 12,
+          onset,
+          i % 2 ? 0.013 : 0.023,
+          side * (i % 2 ? 0.33 : -0.26),
+        );
       }
-    }
-    if (this.phrase % 4 === 3) {
-      // A faint rising harmonic marks the turn of the phrase.
-      this.tone(chord[1] + 24, t + 5 * beat, 0.009, side * 0.6, false, -36);
     }
     this.next = t + bar;
     if (++this.phrase === paths[this.path].length) {
       this.phrase = 0;
-      this.path =
-        (this.path + 1 + Math.floor(Math.random() * 2)) % paths.length;
+      this.path = (this.path + 1) % paths.length;
     }
   };
 
@@ -142,9 +146,9 @@ export class StationScore {
     const envelope = this.ctx.createGain();
     const position = this.ctx.createStereoPanner();
     osc.frequency.value = 440 * 2 ** ((note - 69) / 12);
-    if (pad) osc.setPeriodicWave(this.velvet);
-    const attack = pad ? 1.9 : 0.055;
-    const end = t + (pad ? bar + 2.1 : 2.6);
+    osc.setPeriodicWave(pad && pan !== 0 ? this.velvet : this.pipe);
+    const attack = pad ? 1.76 : 0.11;
+    const end = t + (pad ? bar + 2.1 : 3.65);
     osc.detune.setValueAtTime(cents, t);
     osc.detune.linearRampToValueAtTime(
       pad ? -cents * 0.4 : 0,

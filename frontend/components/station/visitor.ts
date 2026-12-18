@@ -175,6 +175,11 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       reduce ? 0 : 0.05 * swing - lean * 0.4 - 0.036 * idle.wrist,
     );
     sash.rotation.x = -0.079 - 0.116 * dash - 0.13 * airborne;
+    // Carry momentum into a turn. The eyes lead the running line, the
+    // outside elbow opens, and the shoulder unwinds behind the hips.
+    const curve = lean * (1 - dash) * (1 - airborne) * (1 - planted);
+    torso.rotation.y -= 0.43 * curve;
+    head.rotation.y += 0.58 * curve;
     const rest = (1 - run) * (1 - dash) * (1 - airborne) * (1 - planted);
     head.rotation.z -= rest * (0.036 + 0.013 * breath) + 0.086 * idle.wrist;
     head.rotation.x += 0.029 * idle.breath - 0.033 * idle.lift;
@@ -185,6 +190,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
     head.rotation.y += look.yaw - 0.072 * idle.shoulder * (1 - look.reply);
     head.rotation.x += look.pitch;
     rig.gaze.copy(look.eyes);
+    rig.gaze.x = T.MathUtils.clamp(rig.gaze.x + 1.76 * curve, -1, 1);
     reaction.step(walker, dt, reduce, rig.gaze, head.rotation, look.reply);
     if (sword.busy || walker.dashing) rig.gaze.z = 0;
     for (const light of rig.lights) light.scale.y = 1 - 0.86 * look.pulse;
@@ -273,6 +279,8 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
         -0.72,
         airborne,
       );
+      arm.rotation.z -= 0.38 * curve;
+      forearm.rotation.x += s * curve * 0.31;
       // Let the weighted arm hang lower. The opposite sleeve follows
       // the rib cage before the forearm and fingers catch up.
       arm.rotation.z +=
@@ -348,7 +356,10 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       -0.23 * lean - 0.124 * dash - 0.21 * look.reply,
     );
   }
-  return Object.assign(advance, { notice: reaction.notice.bind(reaction) });
+  return Object.assign(advance, {
+    reaction,
+    notice: reaction.notice.bind(reaction),
+  });
 }
 
 export function visitor(
@@ -362,8 +373,15 @@ export function visitor(
   const pose = animateVisitor(rig);
   const trail = swordTrail(scene, rig.blade);
   const shadow = visitorShadow(scene, rig, sun, deck);
-  function advance(walker: Walker, now: number, dt: number, reduce: boolean) {
+  function advance(
+    walker: Walker,
+    now: number,
+    dt: number,
+    reduce: boolean,
+    perform?: () => void,
+  ) {
     pose(walker, now, dt, reduce);
+    perform?.();
     shadow();
     trail(walker, dt, reduce);
   }
@@ -379,6 +397,8 @@ export function visitor(
   }
   return Object.assign(advance, {
     illuminate,
+    rig,
+    reaction: pose.reaction,
     notice: pose.notice,
     fabric: rig.fabric,
     portrait: rig.face.material,

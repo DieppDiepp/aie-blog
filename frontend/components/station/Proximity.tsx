@@ -1,10 +1,11 @@
+import { pianoIcon } from "./piano-place";
 import { rookIcon } from "./chess-place";
 import type { Host } from "./crew";
 import { symbols } from "./landmarks";
 import { siteName, type Room } from "./zones";
 import type { Destination } from "./atlas";
 
-export type Target = Room | Host | "grove" | "chess";
+export type Target = Room | Host | "grove" | "chess" | "piano";
 export const actions = {
   core: ["Xuống kho 3D", "Danh sách bài viết", "#core"],
   desk: ["Vào phòng tác giả", "Viết bài", "/studio"],
@@ -16,6 +17,7 @@ export const actions = {
 export function routeLabel(to: Destination) {
   if (to.id !== "pin") return siteName(to.id);
   if (to.host) return "Gặp " + to.host.name;
+  if (to.piano) return "Đàn dương cầm";
   if (to.chess) return "Bàn cờ phù thủy";
   if (to.vista) return to.vista.name;
   if (to.grove) return "Cây cổ thụ";
@@ -44,6 +46,12 @@ function choices(target: Exclude<Target, "home">) {
       title: target.name + " · " + target.role,
       labels: ["Trò chuyện", target.action],
       icons: [chat, symbols[target.room]],
+    };
+  if (target === "piano")
+    return {
+      title: "Đàn dương cầm",
+      labels: ["Ngồi vào đàn", "Chụp ảnh"],
+      icons: [pianoIcon, focus],
     };
   if (target === "chess")
     return {

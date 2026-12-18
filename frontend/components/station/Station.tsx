@@ -820,6 +820,7 @@ export default function Station({
           tuneKey={tuneKey}
           cameraKey={cameraKey}
           cycleLight={cycleLight}
+          toggleSound={toggleSound}
           sound={sound}
           articles={articles}
           initial={selected}

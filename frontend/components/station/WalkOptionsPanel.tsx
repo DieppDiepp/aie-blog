@@ -133,6 +133,20 @@ export function WalkOptionsPanel({ session }: { session: AdjustSession }) {
             onChange={(e) => update({ sensitivity: e.target.valueAsNumber })}
           />
         </label>
+        <label className="wo-gain">
+          <span>Giọng nhân vật</span>
+          <output>{prefs.voice ? prefs.voice + "%" : "Tắt"}</output>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            step="5"
+            value={prefs.voice}
+            aria-label="Giọng nhân vật"
+            aria-valuetext={prefs.voice ? prefs.voice + "%" : "Tắt"}
+            onChange={(e) => update({ voice: e.target.valueAsNumber })}
+          />
+        </label>
         <Toggle
           label="Đảo chiều dọc"
           on={prefs.inverted}

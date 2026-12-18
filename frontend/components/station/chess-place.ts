@@ -1,9 +1,10 @@
+import { piano } from "./piano-place";
 import type { Waypoint } from "./atlas";
 import type { Position } from "./movement";
 import { zones } from "./zones";
 
 export const table = { id: "chess", x: -8.6, z: 15.2, radius: 2.66 } as const;
-export const obstacles = [...zones, table];
+export const obstacles = [...zones, table, piano];
 export const chessSeat: Waypoint = {
   id: "pin",
   chess: true,

@@ -1,0 +1,419 @@
+import * as T from "three";
+import { bake, group, part } from "./parts";
+
+export const deck = -0.078,
+  seatZ = -1.09;
+const spacing = 0.0236;
+const black = [
+  false,
+  true,
+  false,
+  true,
+  false,
+  false,
+  true,
+  false,
+  true,
+  false,
+  true,
+  false,
+];
+// A0 begins one white key to the right of its half-octave boundary.
+// Half positions keep the accidentals in the cracks between the naturals.
+export function keyX(midi: number) {
+  const n = midi - 12;
+  const index =
+    Math.floor(n / 12) * 7 +
+    [0, 0.5, 1, 1.5, 2, 3, 3.5, 4, 4.5, 5, 5.5, 6][n % 12] -
+    5;
+  return (25.5 - index) * spacing;
+}
+export function sharp(midi: number) {
+  return black[midi % 12];
+}
+
+// One instanced keyboard. Only a note change or an unfinished key attack
+// touches GPU attributes. Matrices pivot about the remote end of the key.
+function keyboard(root: T.Group) {
+  const box = new T.BoxGeometry(1, 1, 1).translate(0, -0.5, -0.5);
+  const keys = new T.InstancedMesh(
+    box,
+    new T.MeshStandardMaterial({ roughness: 0.26 }),
+    88,
+  );
+  keys.name = "Concert keys";
+  root.add(keys);
+  const transform = new T.Object3D(),
+    paint = new T.Color();
+  const travel = new Float32Array(88),
+    pressed = new Uint8Array(88);
+  function write(i: number) {
+    const midi = i + 21,
+      dark = sharp(midi);
+    transform.position.set(keyX(midi), dark ? 0.818 : 0.803, -0.495);
+    transform.scale.set(
+      dark ? 0.013 : 0.0226,
+      dark ? 0.019 : 0.029,
+      dark ? 0.097 : 0.176,
+    );
+    transform.rotation.x = -travel[i] * (dark ? 0.075 : 0.056);
+    transform.updateMatrix();
+    keys.setMatrixAt(i, transform.matrix);
+    keys.setColorAt(
+      i,
+      paint
+        .setHex(dark ? 0x0f1425 : 0xfff7e8)
+        .lerp(hit, travel[i] * (dark ? 0.83 : 0.64)),
+    );
+  }
+  const hit = new T.Color(0x65dfff);
+  for (let i = 0; i < 88; i++) write(i);
+  keys.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  keys.instanceColor!.setUsage(T.DynamicDrawUsage);
+  keys.boundingSphere = new T.Sphere(new T.Vector3(0, 0.79, -0.58), 0.68);
+  let resting = true;
+  return (notes: readonly number[], dt: number, reduced: boolean) => {
+    if (!notes.length && resting) return;
+    pressed.fill(0);
+    for (const n of notes) if (n >= 21 && n <= 108) pressed[n - 21] = 1;
+    let dirty = false;
+    resting = true;
+    const step = Math.min(0.1, Math.max(0, dt));
+    for (let i = 0; i < 88; i++) {
+      const old = travel[i],
+        target = pressed[i];
+      if (old !== target) {
+        travel[i] = reduced
+          ? target
+          : target
+            ? Math.min(1, old + step * 24)
+            : Math.max(0, old - step * 12);
+        write(i);
+        dirty = true;
+      }
+      if (travel[i]) resting = false;
+    }
+    if (dirty)
+      keys.instanceMatrix.needsUpdate = keys.instanceColor!.needsUpdate = true;
+  };
+}
+
+export function grandPiano(scene: T.Object3D, x: number, z: number) {
+  const root = group(scene, x, deck, z);
+  root.name = "Celestial grand";
+  const lacquer = new T.MeshStandardMaterial({
+    vertexColors: true,
+    metalness: 0.27,
+    roughness: 0.19,
+  });
+  const lamps = new T.MeshBasicMaterial({ vertexColors: true });
+  const ebony = 0x111727,
+    edge = 0x30415a,
+    ink = 0x060914,
+    brass = 0xe3a356,
+    light = 0xffda91,
+    flame = 0xffefba,
+    ice = 0x8ee9ff;
+  function add(
+    g: T.BufferGeometry,
+    c: number,
+    x: number,
+    y: number,
+    z: number,
+    lit = false,
+    parent = root,
+  ) {
+    if (!g.hasAttribute("color")) {
+      const a = new T.BufferAttribute(
+          new Uint16Array(g.attributes.position.count * 3),
+          3,
+          true,
+        ),
+        color = new T.Color(c);
+      for (let i = 0; i < a.count; i++) a.setXYZ(i, color.r, color.g, color.b);
+      g.setAttribute("color", a);
+    }
+    return part(parent, g, lit ? lamps : lacquer, x, y, z);
+  }
+  const boxes = new Map<number, T.BoxGeometry>();
+  function box(
+    c: number,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    lit = false,
+  ) {
+    let box = boxes.get(c);
+    if (!box) {
+      box = new T.BoxGeometry();
+      boxes.set(c, box);
+    }
+    const piece = add(box, c, x, y, z, lit);
+    piece.scale.set(w, h, d);
+    return piece;
+  }
+  function strut(
+    c: number,
+    a: T.Vector3,
+    b: T.Vector3,
+    r: number,
+    lit = false,
+  ) {
+    const mid = a.clone().lerp(b, 0.5);
+    const beam = add(
+      new T.CylinderGeometry(r, r, a.distanceTo(b), 6),
+      c,
+      mid.x,
+      mid.y,
+      mid.z,
+      lit,
+    );
+    beam.quaternion.setFromUnitVectors(up, b.clone().sub(a).normalize());
+  }
+  const up = new T.Vector3(0, 1, 0),
+    V = T.Vector3;
+  // Satin stepped soundboard and curved treble rim. Bass edge doubles
+  // as the hinge line for the fully raised lid.
+  const outline = new T.Shape();
+  outline.moveTo(0.77, -0.474);
+  outline.lineTo(0.77, 1.097);
+  outline.bezierCurveTo(0.77, 1.6, 0.05, 1.692, -0.075, 1.288);
+  outline.bezierCurveTo(-0.188, 0.82, -0.147, 0.729, -0.533, 0.573);
+  outline.bezierCurveTo(-0.786, 0.456, -0.77, 0.303, -0.77, 0.066);
+  outline.lineTo(-0.77, -0.474);
+  outline.closePath();
+  const plate = new T.ExtrudeGeometry(outline, {
+    depth: 1,
+    curveSegments: 10,
+    bevelEnabled: false,
+  }).rotateX(Math.PI / 2);
+  function board(c: number, h: number, d: number, s = 1, parent = root) {
+    const slab = add(plate.clone(), c, 0, h, 0, false, parent);
+    slab.scale.set(s, d, s);
+  }
+  board(ink, 0.697, 0.051);
+  board(brass, 0.711, 0.016);
+  board(ebony, 0.873, 0.163);
+  board(0xbf723f, 0.88, 0.012, 0.947);
+  // Sweep a closed rectangular section around the rim. Offset adjacent
+  // faces to their miter intersection instead of overlapping many boxes.
+  const rim = outline.getPoints(10).slice(0, -1);
+  const count = rim.length;
+  const normals = rim.map((p, i) => {
+    const q = rim[(i + 1) % count];
+    return new T.Vector2(q.y - p.y, p.x - q.x).normalize();
+  });
+  const miters = normals.map((n, i) => {
+    const prev = normals[(i + count - 1) % count];
+    return n
+      .clone()
+      .add(prev)
+      .multiplyScalar(0.8 / (1 + n.dot(prev)));
+  });
+  const indices: number[] = [];
+  for (let i = 0; i < count; i++)
+    for (let j = 0; j < 8; j += 2) {
+      const a = 8 * i + j,
+        b = 8 * ((i + 1) % count) + j;
+      indices.push(a, a + 1, b + 1, a, b + 1, b);
+    }
+  const rimIndices = new T.Uint16BufferAttribute(indices, 1);
+  function binding(
+    h: number,
+    t: number,
+    c: number,
+    s = 1,
+    parent = root,
+    lit = false,
+  ) {
+    const geo = new T.BufferGeometry();
+    const pos = new T.BufferAttribute(new Float32Array(count * 8 * 3), 3);
+    for (let i = 0; i < count; i++)
+      for (let j = 0; j < 8; j++) {
+        const corner = Math.floor((j + 1) / 2) % 4,
+          dx = corner < 2 ? t : -t;
+        pos.setXYZ(
+          8 * i + j,
+          rim[i].x * s + dx * miters[i].x,
+          corner === 0 || corner === 3 ? -t * 0.5 : t * 0.5,
+          rim[i].y * s + dx * miters[i].y,
+        );
+      }
+    geo.setAttribute("position", pos);
+    geo.setIndex(rimIndices);
+    geo.computeVertexNormals();
+    add(geo, c, 0, h, 0, lit, parent);
+  }
+  binding(0.87, 0.015, light);
+  binding(0.84, 0.054, edge);
+  binding(0.924, 0.074, ebony);
+  binding(0.967, 0.013, brass);
+  binding(0.961, 0.005, ice, 0.958, root, true);
+  const lid = group(root, 0.77, 0.981, 0);
+  lid.rotation.z = -0.659;
+  const leaf = group(lid, -0.77, 0, 0);
+  board(ebony, 0.041, 0.039, 1.014, leaf);
+  binding(0.021, 0.013, brass, 1.016, leaf);
+  binding(-0.002, 0.008, brass, 0.932, leaf);
+  for (const z of [-0.29, 0.17, 0.83])
+    box(brass, 0.775, 0.97, z, 0.049, 0.052, 0.115);
+  strut(
+    brass,
+    new V(-0.593, 0.883, -0.097),
+    new V(-0.22, 1.748, -0.097),
+    0.021,
+  );
+  // Copper strings cross over the gold cast plate and angled bridges.
+  for (let i = 0; i < 49; i++) {
+    const x = 0.661 - i * 0.0274;
+    const length =
+      x > 0.01 ? 1.62 + 0.165 * Math.sin(x * 4.5) : 0.79 + 0.316 * (0.67 + x);
+    box(
+      i % 3 ? light : 0xffbb75,
+      x,
+      0.901,
+      length / 2 - 0.355,
+      i < 12 ? 0.006 : 0.003,
+      0.004,
+      length,
+    );
+  }
+  for (const [x, length] of [
+    [0.64, 1.66],
+    [0.09, 1.63],
+    [-0.43, 0.886],
+  ])
+    box(brass, x, 0.913, length / 2 - 0.365, 0.054, 0.038, length);
+  box(light, 0, 0.925, -0.34, 1.39, 0.023, 0.043);
+  // Keyboard cheek blocks, fallboard, red felt and lyre inlay.
+  box(ink, 0, 0.714, -0.575, 1.537, 0.084, 0.26);
+  box(brass, 0, 0.7, -0.707, 1.51, 0.009, 0.008);
+  box(0x872339, 0, 0.805, -0.492, 1.243, 0.012, 0.018);
+  box(ebony, 0, 0.87, -0.477, 1.487, 0.15, 0.026);
+  box(light, 0, 0.939, -0.496, 1.419, 0.006, 0.008);
+  for (const side of [-1, 1]) {
+    box(ebony, 0.695 * side, 0.79, -0.584, 0.148, 0.113, 0.236);
+    box(brass, 0.695 * side, 0.84, -0.585, 0.149, 0.008, 0.24);
+    box(edge, 0.695 * side, 0.849, -0.585, 0.139, 0.013, 0.23);
+    box(ice, 0.695 * side, 0.857, -0.565, 0.005, 0.003, 0.127, true);
+    box(brass, 0.215 * side, 0.871, -0.494, 0.306, 0.004, 0.005);
+  }
+  add(new T.OctahedronGeometry(0.022), flame, 0, 0.872, -0.503, true).scale.y =
+    1.72;
+  add(new T.TorusGeometry(0.035, 0.0035, 4, 16), light, 0, 0.872, -0.501);
+  // Faceted tapered legs, brass collars and double casters.
+  for (const [px, pz] of [
+    [0.664, -0.413],
+    [-0.664, -0.413],
+    [0.4, 1.282],
+  ]) {
+    add(new T.CylinderGeometry(0.079, 0.038, 0.492, 8), ebony, px, 0.357, pz);
+    for (const [y, r, d, c] of [
+      [0.116, 0.046, 0.049, brass],
+      [0.147, 0.046, 0.01, light],
+      [0.548, 0.082, 0.012, brass],
+      [0.596, 0.095, 0.07, edge],
+      [0.637, 0.097, 0.018, brass],
+    ])
+      add(new T.CylinderGeometry(r, r, d, 8), c, px, y, pz);
+    for (const side of [-1, 1])
+      add(
+        new T.CylinderGeometry(0.042, 0.042, 0.028, 10),
+        brass,
+        px + 0.024 * side,
+        0.052,
+        pz,
+      ).rotation.z = Math.PI * 0.5;
+    box(ink, px, 0.087, pz, 0.046, 0.064, 0.042);
+  }
+  for (const s of [-1, 1]) {
+    box(ebony, s * 0.091, 0.357, -0.35, 0.03, 0.562, 0.043);
+    box(light, s * 0.091, 0.365, -0.373, 0.012, 0.534, 0.007);
+    strut(
+      ebony,
+      new V(s * 0.068, 0.136, -0.327),
+      new V(s * 0.091, 0.667, 0.102),
+      0.013,
+    );
+  }
+  box(ink, 0, 0.128, -0.349, 0.242, 0.082, 0.083);
+  for (const i of [-1, 0, 1]) {
+    box(brass, i * 0.061, 0.102, -0.436, 0.036, 0.018, 0.168).rotation.x =
+      -0.11;
+    box(light, i * 0.061, 0.09, -0.518, 0.042, 0.021, 0.063);
+    box(brass, i * 0.061, 0.387, -0.349, 0.008, 0.485, 0.009);
+  }
+  // Padded bench, rolled perimeter and a central tuning button.
+  for (const i of [-1, 1])
+    for (const j of [-1, 1]) {
+      const px = i * 0.265,
+        pz = seatZ + j * 0.118;
+      box(ebony, px, 0.201, pz, 0.051, 0.386, 0.051);
+      box(brass, px, 0.044, pz, 0.054, 0.048, 0.054);
+    }
+  box(ebony, 0, 0.39, seatZ, 0.658, 0.088, 0.346);
+  box(brass, 0, 0.43, seatZ, 0.668, 0.014, 0.346);
+  box(0x242036, 0, 0.462, seatZ, 0.67, 0.054, 0.357);
+  for (const s of [-1, 1])
+    add(
+      new T.CylinderGeometry(0.031, 0.031, 0.027, 12),
+      light,
+      s * 0.336,
+      0.394,
+      seatZ,
+    ).rotation.z = Math.PI / 2;
+  // Orbital brass marquetry inset flush with the plaza. Segmented
+  // luminous scales and cardinal points frame the recital from above.
+  add(new T.CylinderGeometry(1.733, 1.738, 0.012, 72), ebony, 0, 0.002, 0);
+  for (const [r, w, c] of [
+    [1.707, 0.016, brass],
+    [1.619, 0.007, light],
+    [1.461, 0.008, brass],
+    [0.884, 0.006, edge],
+  ])
+    add(new T.RingGeometry(r, r + w, 72), c, 0, 0.009, 0).rotation.x =
+      -Math.PI * 0.5;
+  for (let i = 0; i < 48; i++) {
+    const a = (i * Math.PI) / 24;
+    const major = i % 6 === 0;
+    box(
+      major ? ice : light,
+      1.66 * Math.sin(a),
+      0.01,
+      1.66 * Math.cos(a),
+      major ? 0.023 : 0.01,
+      0.003,
+      major ? 0.063 : 0.027,
+      major,
+    ).rotation.y = a;
+    if (major) {
+      const star = add(
+        new T.OctahedronGeometry(0.052),
+        flame,
+        1.539 * Math.sin(a),
+        0.009,
+        1.539 * Math.cos(a),
+        true,
+      );
+      star.scale.set(0.48, 0.075, 1.26);
+      star.rotation.y = a;
+    }
+  }
+  bake(root, "painted");
+  const press = keyboard(root);
+  let pulse = 0;
+  function play(keys: readonly number[], dt: number, reduce: boolean) {
+    press(keys, dt, reduce);
+    // Light the etched orbit with each chord using the existing enamel batch.
+    const strength = Math.min(1, keys.length * 0.29);
+    pulse = reduce
+      ? 0
+      : strength +
+        (pulse - strength) * Math.exp(-dt * (strength > pulse ? 18 : 6));
+    lamps.color.setRGB(1 + 0.15 * pulse, 1 + 0.48 * pulse, 1 + 0.85 * pulse);
+  }
+  return { root, play };
+}

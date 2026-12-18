@@ -40,7 +40,21 @@ export function swordTrail(scene: T.Object3D, blade: T.Group) {
   scene.add(mesh);
   const point = new T.Vector3();
   const stop = [0.19, 0.78, 0.937, 1.018];
-  const intensity = [0, 0.37, 0.97, 0];
+  const intensity = [0, 0.32, 0.97, 0];
+  // Keep a cool penumbra on the broad side of each arc. Only the
+  // fifth figure catches the gold of the guard along the outer edge.
+  const ice = [
+    [0.14, 0.31, 1],
+    [0.17, 0.52, 1],
+    [0.46, 1, 1],
+    [0.93, 1, 1],
+  ];
+  const gold = [
+    [0.12, 0.41, 0.86],
+    [0.31, 0.62, 0.84],
+    [1, 0.67, 0.21],
+    [1, 0.92, 0.62],
+  ];
   let count = 0,
     previous = 0;
   return (walker: Walker, dt: number, reduce: boolean) => {
@@ -74,12 +88,13 @@ export function swordTrail(scene: T.Object3D, blade: T.Group) {
     }
     mesh.visible = count >= 2;
     if (!mesh.visible) return;
+    const palette = move === 5 ? gold : ice;
     for (let i = 0; i < count; i++) {
       const fade = (1 - age[i] / lifetime) ** 2;
       for (let j = 0; j < width; j++) {
         const alpha = fade * intensity[j];
-        if (move === 5) rgba.setXYZW(i * width + j, 1, 0.48, 0.074, alpha);
-        else rgba.setXYZW(i * width + j, 0.36, 0.89, 1, alpha);
+        const color = palette[j];
+        rgba.setXYZW(i * width + j, color[0], color[1], color[2], alpha);
       }
     }
     rgba.needsUpdate = true;

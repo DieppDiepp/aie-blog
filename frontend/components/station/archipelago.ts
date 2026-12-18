@@ -56,9 +56,15 @@ function island(id: Pavilion) {
 point(7.95, 0);
 island("lab");
 point(6.35, 7.5);
-point(6.65, 11.95);
-point(4.8, 14.6);
-point(3.8, 19.6);
+// The recital terrace shares its outline with movement, the atlas,
+// the floor mesh and the rail. Leave a full aisle around the piano.
+point(7.42, 10.56);
+point(10.76, 11.57);
+point(12.21, 13.14);
+point(12.62, 15.17);
+point(11.81, 17.75);
+point(9.26, 19.16);
+point(4.42, 19.32);
 point(2.35, 21.85);
 point(0, centralReach);
 point(-2.35, 21.85);

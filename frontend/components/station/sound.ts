@@ -1,3 +1,4 @@
+import { Aside, type Line } from "./aside";
 import { StationScore } from "./score";
 export type Cue =
   | "whale"
@@ -34,6 +35,52 @@ export class StationSound {
   private live = new Set<AudioScheduledSourceNode>();
   private left = false;
   private score?: StationScore;
+  captionChange?: (text: string) => void;
+  private bed?: GainNode;
+  private speech?: Aside;
+  private performance?: { stop: () => void };
+  speak(line: Line, volume: number) {
+    if (
+      this.muted ||
+      !this.ctx ||
+      this.performance ||
+      !this.master ||
+      !this.bed ||
+      document.hidden ||
+      !document.hasFocus() ||
+      !volume
+    )
+      return false;
+    if (!this.speech) {
+      const channel = this.ctx.createGain();
+      channel.connect(this.master);
+      this.speech = new Aside(this.ctx, channel, this.bed, (text) =>
+        this.captionChange?.(text),
+      );
+    }
+    return this.speech.speak(line, volume);
+  }
+  get mouth() {
+    return this.speech?.mouth ?? 0;
+  }
+  get subtitle() {
+    return this.speech?.caption ?? "";
+  }
+  hush() {
+    this.speech?.stop();
+  }
+  concert(stop: () => void) {
+    this.unlock();
+    if (!this.ctx || !this.master || this.muted) return;
+    this.silence();
+    this.performance = { stop };
+    this.syncMusic();
+    return { ctx: this.ctx, output: this.master };
+  }
+  leaveConcert() {
+    this.performance = undefined;
+    this.syncMusic();
+  }
   private enabled = false;
   private quiet = false;
   get muted() {
@@ -41,6 +88,7 @@ export class StationSound {
   }
   set muted(value: boolean) {
     this.quiet = value;
+    if (value) this.silence();
     this.syncMusic();
   }
   music(enabled: boolean) {
@@ -50,13 +98,14 @@ export class StationSound {
   private syncMusic() {
     if (
       !this.enabled ||
+      this.performance ||
       this.muted ||
       document.hidden ||
       !document.hasFocus()
     ) {
       this.score?.stop();
-    } else if (this.ctx && this.master) {
-      this.score ??= new StationScore(this.ctx, this.master);
+    } else if (this.ctx && this.bed) {
+      this.score ??= new StationScore(this.ctx, this.bed);
       this.score.start();
     }
   }
@@ -74,6 +123,8 @@ export class StationSound {
         this.master = ctx.createGain();
         this.master.gain.value = 0.32;
         this.master.connect(ctx.destination);
+        this.bed = ctx.createGain();
+        this.bed.connect(this.master);
         const noise = (this.noise = ctx.createBuffer(
           1,
           ctx.sampleRate,
@@ -90,6 +141,8 @@ export class StationSound {
     }
   }
   silence() {
+    this.hush();
+    this.performance?.stop();
     for (const node of this.live) node.stop();
     this.live.clear();
   }
@@ -99,6 +152,7 @@ export class StationSound {
     this.silence();
     void this.ctx?.close().catch(() => {});
     this.ctx = this.master = this.noise = undefined;
+    this.performance = this.speech = this.bed = undefined;
   }
   private voice(
     from: number,

@@ -4,6 +4,7 @@ import { pavilionHeight } from "./pavilion-size";
 import { interactionDistance, pavilionScale } from "./zones";
 import { onLand } from "./archipelago";
 import { perimeter } from "./deck-bounds";
+import { pianoSeat } from "./piano-place";
 import { obstacles as zones, chessSeat } from "./chess-place";
 import type { Waypoint } from "./atlas";
 import type { Position } from "./movement";
@@ -19,6 +20,7 @@ export function stickAxis(x: number, z: number, out: Position) {
 
 type Vector = Position & { y: number };
 const heights = {
+  piano: 1.97,
   chess: 1.63,
   core: 6.95,
   lab: pavilionHeight(4.1),
@@ -95,6 +97,7 @@ export function pickWalk(
     first = enter;
     hit = zone;
   }
+  if (hit?.id === "piano") return pianoSeat;
   if (hit?.id === "chess") return chessSeat;
   if (hit) {
     const dx = from.x - hit.x,

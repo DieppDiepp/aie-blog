@@ -431,7 +431,12 @@ export function plaza(
     if (zone.id === "pin") {
       walker.walkTo(zone);
       guideCamera.begin(
-        zone.vista || zone.host || zone.grove || zone.chess || zone.mark
+        zone.vista ||
+          zone.host ||
+          zone.grove ||
+          zone.chess ||
+          zone.piano ||
+          zone.mark
           ? landing(zone)
           : undefined,
       );
@@ -623,7 +628,12 @@ export function plaza(
       Math.abs(desiredPitch - pitch) > 0.0001
     );
   }
-  function render(dt: number, now: number, reduce: boolean) {
+  function render(
+    dt: number,
+    now: number,
+    reduce: boolean,
+    perform?: () => void,
+  ) {
     if (approachVista) {
       const distance = Math.hypot(
         walker.pose.x - approachVista.x,
@@ -691,7 +701,7 @@ export function plaza(
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
-    update(walker, now, dt, reduce);
+    update(walker, now, dt, reduce, perform);
     marker.visible = !!walker.goal;
     if (endpoint)
       marker.position.set(
@@ -1029,6 +1039,8 @@ export function plaza(
   }
   return {
     walker,
+    actor: update.rig,
+    reaction: update.reaction,
     notice: update.notice,
     daylight,
     sunlight,

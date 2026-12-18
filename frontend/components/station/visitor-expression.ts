@@ -1,10 +1,11 @@
 import { MathUtils, Vector4, Vector3, type Euler } from "three";
 import type { Position, Walker } from "./movement";
+import { piano } from "./piano-place";
 import { table } from "./chess-place";
 import { zones, type Room } from "./zones";
 import { elderRadius } from "./deck-bounds";
 
-type Subject = Position | Room | "chess" | "grove" | null;
+type Subject = Position | Room | "chess" | "piano" | "grove" | null;
 const tree = { x: 0, z: -elderRadius };
 const { smoothstep, clamp, lerp } = MathUtils;
 
@@ -12,6 +13,8 @@ const { smoothstep, clamp, lerp } = MathUtils;
 // shouldn't re-trigger a greeting or affect the player's bearing.
 export class Reactions {
   private target?: Position;
+  voice = 0;
+  private rest = 0;
   private person = false;
   private elevation = 0;
   private age = 0;
@@ -28,13 +31,15 @@ export class Reactions {
         ? (subject ?? undefined)
         : subject === "grove"
           ? tree
-          : subject === "chess"
-            ? table
-            : zones.find((z) => z.id === subject);
+          : subject === "piano"
+            ? piano
+            : subject === "chess"
+              ? table
+              : zones.find((z) => z.id === subject);
     this.person = !!subject && typeof subject !== "string";
     this.elevation = this.person
       ? 0
-      : subject === "chess"
+      : subject === "chess" || subject === "piano"
         ? -0.55
         : subject === "grove" || subject === "sky"
           ? 0.65
@@ -44,6 +49,7 @@ export class Reactions {
     this.age = 0;
   }
   clear() {
+    this.rest = 0;
     this.age = 0;
     this.attention =
       this.bearing =
@@ -110,24 +116,48 @@ export class Reactions {
       attack,
       w.dashing ? 0.88 : Math.min(0.35, w.speed * 0.046),
     );
+    // Smile just after catching the viewer's eye. On the second breath
+    // soften the eyelids and look up before the wrist begins to rise.
+    this.rest = canLook && w.speed < 0.1 ? this.rest + Math.min(0.1, dt) : 0;
+    const t = this.rest % 17.4;
+    const easeIn = smoothstep(t, 0.65, 1.8) * (1 - smoothstep(t, 2.35, 3.65));
+    const lift = smoothstep(t, 8.15, 9.35) * (1 - smoothstep(t, 10.3, 11.8));
+    const alone = (1 - cue) * (1 - focus);
+    const speech = this.voice * (1 - focus);
     const delight =
       (1 - focus) *
-      Math.max(greeting, 0.76 * reply, 0.31 * wonder, s.holdingPose ? 0.71 : 0);
+      Math.max(
+        alone * (0.46 * easeIn + 0.52 * lift),
+        0.23 * speech,
+        greeting,
+        0.76 * reply,
+        0.31 * wonder,
+        s.holdingPose ? 0.71 : 0,
+      );
     const surprise = Math.max(
       wonder * (1 - smoothstep(this.age, 0.48, 1.44)),
       w.airborne ? 0.52 : 0,
+      0.39 * alone * lift,
+      0.19 * speech,
     );
     const opening = clamp(
       0.75 * surprise + 0.66 * this.nod + 0.46 * reply,
       0,
       1,
     );
+    head.x += 0.021 * alone * (easeIn - lift) + 0.019 * speech;
+    head.z -= 0.035 * alone * easeIn;
+    eyes.y += alone * lift * 0.25;
     const k = ease(12);
     m.set(
       lerp(m.x, delight, k),
       lerp(m.y, focus, k),
       lerp(m.z, surprise, k),
-      lerp(m.w, opening, k),
+      lerp(
+        m.w,
+        Math.max(opening, 0.94 * speech),
+        this.voice ? ease(33) : ease(18),
+      ),
     );
   }
 }

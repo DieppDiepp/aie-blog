@@ -67,6 +67,104 @@ function halo(c: Brush, x: number, y: number, radius: number, color: string) {
   c.fillRect(x - radius, y - radius, 2 * radius, 2 * radius);
 }
 
+const moonX = width * 0.683;
+const moonY = 143;
+const moonRadius = 60;
+
+// Split the ring along its major axis. Clip the far half so it stays
+// behind the limb even through the translucent daytime atmosphere.
+function orbital(c: Brush, phase: Phase, near: boolean) {
+  const [shade, rim, light, haze] = (
+    {
+      day: ["#547dbb", "#fff7d9", "#dcffff", 0.65],
+      dusk: ["#714c81", "#ffe096", "#fff1c2", 0.82],
+      night: ["#0f2044", "#7cb5ec", "#9dfff9", 1],
+    } as const
+  )[phase];
+  c.save();
+  c.translate(moonX, moonY);
+  c.rotate(0.36);
+  c.globalAlpha = haze * (near ? 1 : 0.75);
+  const from = near ? 0 : Math.PI;
+  const to = from + Math.PI;
+  if (!near) {
+    c.beginPath();
+    c.rect(-210, -130, 420, 260);
+    c.arc(0, 0, moonRadius, 0, Math.PI * 2, true);
+    c.clip("evenodd");
+  }
+
+  // Parallel lines of the station, then shorter plates with open
+  // joints. The compressed ends share a single distant profile.
+  function rail(
+    radius: number,
+    dy: number,
+    stroke: string,
+    weight: number,
+    a = from,
+    b = to,
+  ) {
+    c.beginPath();
+    c.ellipse(0, dy, radius, radius * 0.19, 0, a, b);
+    c.lineWidth = weight;
+    c.strokeStyle = stroke;
+    c.stroke();
+  }
+  rail(185, 0, rim, 0.87);
+  rail(149, 0, light, 0.84);
+  rail(171, 2, shade, 1.27);
+  rail(168, -1, rim, 1.15);
+  const step = Math.PI / 28;
+  for (let i = 1; i < 27; i++) {
+    const a = from + i * step,
+      b = a + step * 0.83;
+    rail(169, 0, shade, 3.65, a, b);
+    rail(169, -1.67, rim, 1.45, a, b);
+    rail(169, 0.7, light, 1, a + step * 0.21, a + step * 0.63);
+    if (i % 4 !== 1) continue;
+    const t = a + step * 0.43;
+    c.save();
+    c.translate(169 * Math.cos(t), 32.11 * Math.sin(t));
+    c.rotate(Math.atan2(0.19 * Math.cos(t), -Math.sin(t)));
+    c.fillStyle = rim;
+    c.fillRect(-0.7, -4, 1.4, 8);
+    c.fillStyle = shade;
+    c.fillRect(-3, -1.8, 6, 3.6);
+    halo(c, 0, 0, 7, light + "ba");
+    c.fillStyle = "#fffef2";
+    c.fillRect(-1.5, -0.85, 3, 1.7);
+    c.restore();
+  }
+  // Two unequal berths with a raised mast and paired collector wings.
+  const x = near ? -105 : 98,
+    z = Math.sqrt(169 * 169 - x * x);
+  c.translate(x, (near ? 1 : -1) * z * 0.19);
+  c.rotate(-0.36);
+  if (!near) c.scale(0.65, 0.65);
+  c.fillStyle = shade;
+  c.fillRect(-1, -19, 2, 34);
+  c.fillRect(-3, -9, 6, 15);
+  c.fillRect(-6, -4, 12, 8);
+  c.fillRect(-15, -1, 30, 1.8);
+  for (const side of [-1, 1]) {
+    c.fillStyle = shade;
+    const bottom = side > 0 ? 9 : 15;
+    c.fillRect(side * 11 - 3, bottom - 22, 6, 22);
+    c.fillStyle = rim;
+    c.fillRect(side * 11 + 1, bottom - 22, 2, 22);
+    for (let j = 0; j < 4; j++)
+      c.fillRect(side * 11 - 3, bottom - 22 + 6 * j, 6, 0.8);
+    c.fillRect(-4, side * 10, 8, 1.6);
+    c.fillStyle = light;
+    c.fillRect(-3, side * 3, 6, 1.2);
+  }
+  halo(c, 0, -18, 13, light + "bd");
+  c.fillStyle = "#fffde6";
+  c.fillRect(-0.66, -24, 1.32, 12);
+  c.fillRect(-5, -18.8, 10, 1.6);
+  c.restore();
+}
+
 // Narrow transparent streaks, dust lanes and distant clusters. Keep the
 // celestial stream continuous as the camera turns through the UV seam.
 function galaxy(c: Brush) {
@@ -88,7 +186,7 @@ function galaxy(c: Brush) {
   for (let i = 0; i < 2950; i++) {
     const x = rand() * width;
     const y = i < 1550 ? rand() * 230 : arc(x) + (rand() + rand() - 1) * 65;
-    if (y < 3 || y > 230 || Math.hypot(x - width * 0.683, y - 167) < 36)
+    if (y < 3 || y > 230 || Math.hypot(x - moonX, y - moonY) < moonRadius + 1)
       continue;
     const size = rand() ** 7;
     const radius = 0.49 + size * (i < 1550 ? 1.22 : 0.4);
@@ -111,7 +209,8 @@ function galaxy(c: Brush) {
 // The illuminated limb faces the sun, slightly above the horizon.
 function planet(c: Brush, phase: Phase, rand: () => number) {
   c.save();
-  c.translate(width * 0.683, 167);
+  c.translate(moonX, moonY);
+  c.scale(moonRadius / 35, moonRadius / 35);
   if (phase === "day") {
     c.rotate(-0.3);
     c.beginPath();
@@ -227,10 +326,12 @@ function paint(c: Brush, phase: Phase) {
 
   if (phase === "night") {
     galaxy(c);
-    halo(c, w * 0.683, 167, 139, "#8fb7f05e");
-    halo(c, w * 0.683, 167, 63, "#caffff88");
+    halo(c, moonX, moonY, 153, "#8fb7f05e");
+    halo(c, moonX, moonY, 96, "#caffff88");
   }
+  orbital(c, phase, false);
   planet(c, phase, rand);
+  orbital(c, phase, true);
 
   if (phase === "day") {
     // Light from the same side as the sun above the station.
