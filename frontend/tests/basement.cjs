@@ -311,6 +311,42 @@ test("standby yields to motion and island streaming and does not retry a missing
   standby.dispose();
 });
 
+test("a failed idle build frees its parts and leaves F a fresh descent", (t) => {
+  let freed = 0;
+  const { standby, jobs } = standbyFixture(
+    {},
+    () => [],
+    () => {},
+    {
+      current: {
+        *assembleArchive(scene) {
+          const geometry = new T.BoxGeometry();
+          geometry.addEventListener("dispose", () => freed++);
+          scene.add(new T.Mesh(geometry, new T.MeshBasicMaterial()));
+          yield;
+          throw new Error("interrupted idle build");
+        },
+      },
+    },
+  );
+  const point = { x: 0, z: 5.6 };
+  standby.approach(point, true, false);
+  jobs.shift().run();
+  jobs.shift().run();
+  assert.equal(freed, 1);
+  standby.approach(point, true, false);
+  assert.equal(jobs.length, 0);
+  const { room } = setup(t, 1.6, false, { current: core }, () => {
+    const plan = standby.take();
+    assert.equal(plan, undefined);
+    return plan;
+  });
+  room.skip();
+  room.render(0, 0, false);
+  assert.equal(room.machine.focused, 3);
+  room.dispose();
+});
+
 for (const steps of [2, 8, 100])
   test(
     "F continues the detached hall after " +

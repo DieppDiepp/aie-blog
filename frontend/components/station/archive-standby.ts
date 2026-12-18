@@ -93,8 +93,14 @@ export function archiveStandby(
       if (ticket !== generation) return;
       pending = undefined;
       if (!spare || !idle()) return;
-      plan ??= archivePlan(sound, entries, wake);
-      if (!plan.advance(kit)) queue(kit);
+      try {
+        plan ??= archivePlan(sound, entries, wake);
+        if (!plan.advance(kit)) queue(kit);
+      } catch {
+        // Never hand a closed generator to F. Retry only on entry or a new visit.
+        release();
+        visited = true;
+      }
     });
   }
   return {
