@@ -357,6 +357,78 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   }
 
   await t.test(
+    "a turn away from the well settles without slow camera jumps or delayed sharpness",
+    () => {
+      const { Cadence } = lib("cadence");
+      const start = { ...lib("movement").spawn, z: 6.2, yaw: Math.PI };
+      for (const [hz, aspect] of [
+        [60, 16 / 9],
+        [90, 390 / 844],
+        [144, 16 / 9],
+      ]) {
+        for (const limited of [false, true]) {
+          const c = new Cadence(),
+            frame = 1000 / hz;
+          cam.aspect = aspect;
+          cam.updateProjectionMatrix();
+          city.arrive(start);
+          city.render(0, 0, false);
+          const origin = cam.position.clone();
+          city.rotate(Math.PI / 0.0035, 0);
+          let sharp,
+            moved,
+            spring = 0,
+            largest = 0;
+          const previous = cam.matrixWorld.clone(),
+            point = cam.position.clone();
+          for (let i = 0; i < 3 * hz; i++) {
+            const now = i * frame;
+            const active = city.moving();
+            const dt = c.tick(
+              now,
+              i ? frame : 0,
+              active,
+              false,
+              "auto",
+              true,
+              limited,
+              false,
+              city.recovering,
+            );
+            if (dt < 0) continue;
+            if (city.recovering && !active && !c.resting) {
+              assert.equal(c.wait, 0);
+              assert.equal(c.motionInterval, 0);
+              spring++;
+            }
+            city.render(dt, now, false);
+            if (c.resting) sharp ??= now;
+            if (c.wait > 0)
+              largest = Math.max(largest, cam.position.distanceTo(point));
+            point.copy(cam.position);
+            if (!previous.equals(cam.matrixWorld)) moved = now;
+            previous.copy(cam.matrixWorld);
+          }
+          assert.ok(spring > 10 && cam.position.distanceTo(origin) > 5);
+          assert.ok(largest < 0.02, "ambient camera step " + largest);
+          assert.ok(
+            sharp >= (limited ? 630 : 780) && sharp < (limited ? 700 : 850),
+          );
+          assert.ok(
+            moved < 1500,
+            "stationary HUD still updating after " + moved,
+          );
+          assert.ok(!city.moving() && !city.recovering);
+          city.rotate(-240, 15);
+          city.render(frame / 1000, 3000, true);
+          assert.ok(!city.moving() && !city.recovering);
+        }
+      }
+      city.arrive(pose);
+    },
+  );
+
+  await t.test(
     "blocked controls let the plaza idle and wake on the next change of direction",
     () => {
       const { Cadence } = lib("cadence");

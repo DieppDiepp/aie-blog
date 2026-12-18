@@ -372,6 +372,7 @@ export function plaza(
   );
   marker.rotation.x = -Math.PI / 2;
   let distance = Infinity;
+  let recovering = false;
   const lens = new Lens();
   const startingPitch = 0.147;
   let pitch = startingPitch,
@@ -564,6 +565,11 @@ export function plaza(
     const aim = reduce ? 1 : 1 - Math.exp(-dt * 52);
     walker.pose.yaw += (desiredYaw - walker.pose.yaw) * aim;
     pitch += (desiredPitch - pitch) * aim;
+    // Once below a pixel even on a tall display, land on the exact pose.
+    // Otherwise microscopic changes invalidate the HUD and sector cache.
+    if (Math.abs(desiredYaw - walker.pose.yaw) < 1e-6)
+      walker.pose.yaw = desiredYaw;
+    if (Math.abs(desiredPitch - pitch) < 1e-6) pitch = desiredPitch;
     walker.step(dt);
     rooms.approach(walker.pose);
     daylight.advance(dt, reduce);
@@ -610,6 +616,11 @@ export function plaza(
       !Number.isFinite(distance) || reduce || limit <= distance
         ? limit
         : distance + (limit - distance) * (1 - Math.exp(-dt * 8));
+    // A fast turn past the well can free several metres of camera arm.
+    // Flag the fast part of the return separately from user input so
+    // it won't reset the deadline for restoring full detail.
+    recovering = limit - distance > 0.035;
+    if (limit - distance < 0.0001) distance = limit;
     frameBoom(camera, target, ux, uz, distance, reach, pitch);
     camera.updateMatrixWorld();
     people.advance(walker.pose, dt, reduce);
@@ -903,6 +914,7 @@ export function plaza(
         : startingPitch;
     boost = 0;
     distance = Infinity;
+    recovering = false;
   }
   function reset() {
     lens.reset();
@@ -917,6 +929,9 @@ export function plaza(
     enter,
     visitRoom,
     disposeRooms: rooms.dispose,
+    get recovering() {
+      return recovering;
+    },
     get nearPavilion() {
       return rooms.local;
     },

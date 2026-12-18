@@ -162,6 +162,7 @@ export class Cadence {
     focused = true,
     limited = false,
     redraw = false,
+    recovering = false,
   ) {
     // When Auto already identified a slow device, pay for the sharper
     // resting image with fewer ambient frames, not fewer movement frames.
@@ -185,7 +186,10 @@ export class Cadence {
     // the rest of the resize delay, keep input live but paint at 24 Hz.
     const holding = now < this.activeUntil;
     const easing =
-      !moving && mode !== "sharp" && now >= this.activeUntil - holdMs + 180;
+      !moving &&
+      !recovering &&
+      mode !== "sharp" &&
+      now >= this.activeUntil - holdMs + 180;
     if (!holding || easing) {
       this.skipped = 0;
       const delay =

@@ -1080,6 +1080,7 @@ function MountedWorld({
         focused,
         budget.limited,
         dirty,
+        !room && city?.recovering,
       );
       if (dt < 0) {
         scheduleWalk();
