@@ -329,7 +329,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       index.clearUpdateRanges();
     }
     assert.ok(
-      id === "sky" ? bytes === 0 : bytes > 0 && bytes <= 32768,
+      id === "sky" ? bytes === 0 : bytes > 0 && bytes <= 4096,
       id + " facade index bytes " + bytes,
     );
     const print = scene.getObjectByName("print");

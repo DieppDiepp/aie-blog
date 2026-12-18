@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { Pavilion } from "./entry-lens";
+import { zones } from "./zones";
 
 // Preserve the low-detail facades in the normal plaza batches. Record the
 // triangles belonging to each set after the culling sort and before vertex
@@ -11,7 +12,7 @@ export function roomShells() {
   >();
   const blocks = new Map<
     Pavilion,
-    Array<{ index: T.BufferAttribute; faces: number[] }>
+    Array<{ index: T.BufferAttribute; start: number; end: number }>
   >();
   function mark(node: T.Object3D, id: Pavilion) {
     node.traverse((o) => {
@@ -21,9 +22,9 @@ export function roomShells() {
   function merged(g: T.BufferGeometry, parts: T.BufferGeometry[]) {
     let start = 0;
     for (const p of parts) {
-      const end = start + p.attributes.position.count;
+      const end = start + (p.index?.count ?? p.attributes.position.count);
       const room = p.userData.room as Pavilion | undefined;
-      if (room) {
+      if (room && end > start) {
         if (!owners.has(g)) owners.set(g, new Map());
         const rooms = owners.get(g)!;
         const spans = rooms.get(room) ?? [];
@@ -35,36 +36,53 @@ export function roomShells() {
       start = end;
     }
   }
+  // Each room shares the normal material batches. Tag its index spans
+  // before the spatial sort so all removable triangles land together.
+  // Small or unsorted meshes keep the original spans from the bake.
+  function sectors(
+    g: T.BufferGeometry,
+    tags: Uint16Array,
+    locate: (x: number, z: number) => number,
+  ) {
+    const rooms = owners.get(g);
+    if (!rooms) return;
+    const keys = new Map<number, Pavilion>();
+    for (const [id, spans] of rooms) {
+      const site = zones.find((s) => s.id === id)!;
+      let key = locate(site.x, site.z);
+      // Odd keys are reserved for removable scenery. Two nearby sites
+      // can share a bearing but must never share a visibility switch.
+      while (keys.has(key)) key += 2;
+      keys.set(key, id);
+      for (const [start, end] of spans) tags.fill(key, start / 3, end / 3);
+    }
+    return (patches: { start: number; end: number }[]) => {
+      for (const [key, id] of keys) {
+        const { start, end } = patches[key];
+        rooms.set(id, [[start, end]]);
+      }
+    };
+  }
   function sorted(g: T.BufferGeometry) {
     const rooms = owners.get(g);
     if (!rooms) return;
+    owners.delete(g);
     if (!g.index)
       g.setIndex(
         Array.from({ length: g.attributes.position.count }, (_, i) => i),
       );
     const index = g.index!;
     for (const [room, spans] of rooms) {
-      const faces: number[] = [];
-      for (let i = 0; i < index.count; i += 3) {
-        const vertex = index.getX(i);
-        for (const [a, b] of spans)
-          if (vertex >= a && vertex < b) {
-            faces.push(i);
-            break;
-          }
-      }
-      if (!faces.length) continue;
       const list = blocks.get(room) ?? [];
-      list.push({ index, faces });
+      for (const [start, end] of spans) list.push({ index, start, end });
       blocks.set(room, list);
     }
   }
-  function upload(index: T.BufferAttribute, faces: number[]) {
-    // Faces are in index order. Only the second corner changes. Keep
-    // one span per finish, including any other doorway still awaiting
-    // a paint after a fast return or teleport outside the frustum.
-    const start = faces[0] + 1,
-      count = faces[faces.length - 1] + 2 - start;
+  function upload(index: T.BufferAttribute, start: number, end: number) {
+    // Only the second corner of each triangle changes. Preserve pending
+    // updates from other doors after a quick return or a teleport.
+    const count = end - start - 2;
+    start++;
     if (
       !index.updateRanges.some(
         (r) => start >= r.start && start + count <= r.start + r.count,
@@ -74,16 +92,22 @@ export function roomShells() {
     index.needsUpdate = true;
   }
   function open(id: Pavilion) {
-    const restore = (blocks.get(id) ?? []).map(({ index, faces }) => {
-      const previous = faces.map((i) => index.getX(i + 1));
-      for (const i of faces) index.setX(i + 1, index.getX(i));
-      upload(index, faces);
+    const restore = (blocks.get(id) ?? []).map(({ index, start, end }) => {
+      // Lighting can compact vertices after the sort, so save the
+      // remapped corners only now, when opening the door.
+      const previous = new Uint32Array((end - start) / 3);
+      for (let i = start, j = 0; i < end; i += 3) {
+        previous[j++] = index.getX(i + 1);
+        index.setX(i + 1, index.getX(i));
+      }
+      upload(index, start, end);
       return () => {
-        faces.forEach((i, j) => index.setX(i + 1, previous[j]));
-        upload(index, faces);
+        for (let i = start, j = 0; i < end; i += 3)
+          index.setX(i + 1, previous[j++]);
+        upload(index, start, end);
       };
     });
     return () => restore.forEach((reset) => reset());
   }
-  return { mark, merged, sorted, open };
+  return { mark, merged, sectors, sorted, open };
 }

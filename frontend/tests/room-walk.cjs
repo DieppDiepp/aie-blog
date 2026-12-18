@@ -283,6 +283,84 @@ test("the camera clears the swordswoman, sword and guide before switching to fir
   }
 });
 
+test("disjoint facade pieces share a single upload after sorting and still use their real bounds", () => {
+  const shell = roomShells(),
+    site = new T.Group(),
+    material = lit(0xffffff);
+  const owners = [];
+  let vertices = 0;
+  for (let i = 0; i < 90; i++) {
+    const part = group(site);
+    const id = i === 0 || i === 89 ? "desk" : i === 46 ? "lab" : undefined;
+    const x = i === 0 ? 16 : i === 89 ? -16 : Math.cos(i * 1.27) * 9;
+    const p = box(part, material, x, 1, id === "desk" ? 0 : 6, 0.4, 0.6, 0.4);
+    if (i === 89 || i === 46) p.geometry = p.geometry.toNonIndexed();
+    if (i === 0) p.scale.x = -1;
+    if (id) shell.mark(part, id);
+    for (let j = 0; j < p.geometry.attributes.position.count; j++)
+      owners[vertices++] = id;
+  }
+  bake(site, "compact", shell.merged);
+  const cull = plazaBatches(site, shell);
+  const mesh = site.children[0],
+    g = mesh.geometry,
+    idx = g.index,
+    original = idx.array.slice();
+  const lens = new T.PerspectiveCamera(25, 1, 0.1, 5);
+  for (const x of [-16, 16]) {
+    lens.position.set(x, 1, 2);
+    lens.updateMatrixWorld();
+    cull(lens);
+    for (let j = 0; j < idx.count; j += 3)
+      if (owners[original[j]] === "desk")
+        assert.ok(
+          g.groups.some(
+            (span) => span.start <= j && j < span.start + span.count,
+          ),
+        );
+  }
+  for (const id of ["desk", "lab"]) {
+    idx.clearUpdateRanges();
+    const restore = shell.open(id);
+    assert.equal(idx.updateRanges.length, 1);
+    const faces = id === "desk" ? 24 : 12;
+    assert.equal(idx.updateRanges[0].count, faces * 3 - 2);
+    let changes = 0;
+    for (let i = 0; i < idx.count; i++) {
+      const expected = i % 3 === 1 && owners[original[i]] === id;
+      assert.equal(idx.array[i], expected ? original[i - 1] : original[i]);
+      if (expected) changes++;
+    }
+    assert.equal(changes, faces);
+    restore();
+    assert.deepEqual(idx.array, original);
+  }
+});
+
+test("a small unpartitioned batch keeps its separate unindexed doorway ranges", () => {
+  const shell = roomShells(),
+    site = new T.Group(),
+    paint = lit(0xffffff);
+  for (let i = 0; i < 3; i++) {
+    const pane = new T.Mesh(new T.PlaneGeometry().toNonIndexed(), paint);
+    site.add(pane);
+    if (i !== 1) shell.mark(pane, "desk");
+  }
+  bake(site, "compact", shell.merged);
+  const g = site.children[0].geometry;
+  assert.equal(g.index, null);
+  plazaBatches(site, shell);
+  const before = g.index.array.slice();
+  const close = shell.open("desk");
+  assert.deepEqual(g.index.updateRanges, [
+    { start: 1, count: 4 },
+    { start: 13, count: 4 },
+  ]);
+  assert.deepEqual(g.index.array.slice(6, 12), before.slice(6, 12));
+  close();
+  assert.deepEqual(g.index.array, before);
+});
+
 test("opening one pavilion removes only its scenery from shared deck buffers and restores every index", () => {
   const shell = roomShells(),
     site = new T.Group(),
@@ -293,7 +371,7 @@ test("opening one pavilion removes only its scenery from shared deck buffers and
     if (i === 2 || i === 6) shell.mark(frame, i === 2 ? "desk" : "sky");
   }
   bake(site, "compact", shell.merged);
-  plazaBatches(site, shell.sorted);
+  plazaBatches(site, shell);
   const index = site.children[0].geometry.index;
   const array = index.array;
   const gpu = array.slice();

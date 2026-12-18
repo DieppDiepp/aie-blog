@@ -1,4 +1,5 @@
 import * as T from "three";
+import type { roomShells } from "./room-shell";
 import { deckRadius, deckOpening, deckY } from "./deck-bounds";
 
 // Below the archive opening, the opaque deck blocks an entire range of
@@ -68,13 +69,24 @@ const newSpan = (): Span => ({ start: 0, count: 0, materialIndex: 0 });
 // The material array activates Three's draw groups. Skip the two largest
 // interior gaps instead of issuing a separate call for every visible tile.
 // All ranges reference the same immutable index buffer.
-export function partition(geo: T.BufferGeometry, margin = 0.004) {
+export function partition(
+  geo: T.BufferGeometry,
+  margin = 0.004,
+  shells?: ReturnType<typeof roomShells>,
+) {
   const pos = geo.getAttribute("position");
   const count = geo.index?.count ?? pos.count;
   const src = geo.index?.array;
   const dst =
     pos.count <= 65535 ? new Uint16Array(count) : new Uint32Array(count);
   const tags = new Uint16Array(count / 3);
+  // Even keys are static. Leave one odd key beside each site for
+  // the part that is swapped out when its interior is fitted.
+  const record = shells?.sectors(
+    geo,
+    tags,
+    (x, z) => 2 * (levels.length + cell(x, z)) + 1,
+  );
   // Sparse while sorting. Only occupied sectors need bounds.
   const patches: Patch[] = [];
   const a = new T.Vector3(),
@@ -84,10 +96,9 @@ export function partition(geo: T.BufferGeometry, margin = 0.004) {
     a.fromBufferAttribute(pos, src ? src[i] : i);
     b.fromBufferAttribute(pos, src ? src[i + 1] : i + 1);
     c.fromBufferAttribute(pos, src ? src[i + 2] : i + 2);
-    const key = band(a, b, c);
-    tags[i / 3] = key;
+    const key = (tags[i / 3] ||= 2 * band(a, b, c));
     const patch = (patches[key] ??= {
-      ceiling: levels[key] ?? Infinity,
+      ceiling: levels[key >> 1] ?? Infinity,
       box: new T.Box3(),
       start: 0,
       end: 0,
@@ -113,6 +124,7 @@ export function partition(geo: T.BufferGeometry, margin = 0.004) {
   }
   geo.setIndex(new T.BufferAttribute(dst, 1));
   geo.clearGroups();
+  record?.(patches);
   // Keep only the two corners and index range per occupied box on the
   // hot path. Doubles preserve the exact padded bounds, including wind.
   const stride = 9;
@@ -364,7 +376,7 @@ export function shareCapCentres(geo: T.BufferGeometry) {
 
 export function plazaBatches(
   land: T.Group,
-  sorted?: (g: T.BufferGeometry) => void,
+  shells?: ReturnType<typeof roomShells>,
   whenShaded: (done: () => void) => void = (done) => done(),
 ) {
   const cull: Array<(view: T.Frustum, hidden: number) => void> = [];
@@ -378,13 +390,13 @@ export function plazaBatches(
       (geo.index?.count ?? geo.attributes.position.count) >= 3 * 620
     ) {
       // The wind shader can lift the tips of the folded leaves by 57 mm.
-      const clip = partition(geo, mat.alphaTest > 0 ? 0.064 : 0.004);
+      const clip = partition(geo, mat.alphaTest > 0 ? 0.064 : 0.004, shells);
       if (clip) {
         mesh.material = [mat];
         cull.push(clip);
       }
     }
-    sorted?.(geo);
+    shells?.sorted(geo);
     if (
       mat instanceof T.MeshBasicMaterial ||
       mat instanceof T.MeshStandardMaterial

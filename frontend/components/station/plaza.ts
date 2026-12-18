@@ -298,7 +298,7 @@ export function plaza(
     if (part instanceof T.Mesh && !part.material.transparent)
       part.renderOrder = part.material === floor ? 90 : 10;
   }
-  const cull = plazaBatches(land, shells.sorted, whenShaded);
+  const cull = plazaBatches(land, shells, whenShaded);
   // The station's origin stays fixed. Rebuilding its matrix would force
   // all 25 baked island batches to recalculate their world transforms.
   fixLocal(scene);
