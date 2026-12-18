@@ -1,3 +1,122 @@
+// One canvas can be invalidated by a scene during its own paint. Share a
+// single cancellable frame across controls, worker completions and animation.
+export class FrameQueue {
+  private raf?: number;
+  private timer?: number;
+  private disposed = false;
+  sleeping = false;
+  constructor(
+    private readonly paint: FrameRequestCallback,
+    private readonly host: Window,
+  ) {}
+  get pending() {
+    return this.raf !== undefined;
+  }
+  private readonly deliver = (time: number) => {
+    this.raf = undefined;
+    this.sleeping = false;
+    if (!this.disposed && !this.host.document.hidden) this.paint(time);
+  };
+  private readonly enqueue = () => {
+    this.timer = undefined;
+    if (!this.disposed && !this.pending && !this.host.document.hidden)
+      this.raf = this.host.requestAnimationFrame(this.deliver);
+  };
+  request() {
+    if (this.timer !== undefined) this.host.clearTimeout(this.timer);
+    this.sleeping = false;
+    this.enqueue();
+  }
+  // A frame already requested by input takes priority over an ambient timer.
+  defer(now: number, wait: number) {
+    if (
+      this.pending ||
+      this.timer !== undefined ||
+      this.disposed ||
+      this.host.document.hidden
+    )
+      return;
+    if (wait <= 0) return this.request();
+    this.sleeping = true;
+    if (!Number.isFinite(wait)) return;
+    const delay = now + wait - this.host.performance.now() - 12;
+    if (delay > 3) this.timer = this.host.setTimeout(this.enqueue, delay);
+    else this.enqueue();
+  }
+  dispose() {
+    this.disposed = true;
+    if (this.timer !== undefined) this.host.clearTimeout(this.timer);
+    if (this.raf !== undefined) this.host.cancelAnimationFrame(this.raf);
+    this.raf = this.timer = undefined;
+  }
+}
+
+export function previewRate(
+  pavilion: "desk" | "lab" | "sky" | "plaza",
+  quality: "auto" | "light" | "sharp",
+  limited: boolean,
+  reduced: boolean,
+  focused: boolean,
+) {
+  if (reduced || !focused || pavilion === "desk") return 0;
+  if (quality === "sharp") return 24;
+  if (quality === "light" || limited) return 12;
+  return pavilion === "lab" ? 20 : 12;
+}
+
+// After docking, only the model moves. Give the laboratory a faster beat
+// for its projectile. Orbit input and actual page turns always lead.
+export class PreviewClock {
+  private painted?: number;
+  private due = 0;
+  private quietAt = 0;
+  private rotated = false;
+  moving = false;
+  wait = 0;
+  reset() {
+    this.painted = undefined;
+    this.due = this.quietAt = 0;
+    this.rotated = this.moving = false;
+    this.wait = 0;
+  }
+  rotate() {
+    this.rotated = true;
+  }
+  tick(
+    now: number,
+    dirty: boolean,
+    turning: boolean,
+    rate: ReturnType<typeof previewRate>,
+  ) {
+    const force =
+      dirty || this.rotated || turning || this.painted === undefined;
+    if (!force && ((rate === 0 && !this.moving) || now + 0.5 < this.due)) {
+      this.wait = rate === 0 && !this.moving ? Infinity : this.due - now;
+      return -1;
+    }
+    // Do not charge time spent in a menu or an unfocused window.
+    const dt =
+      this.painted === undefined ||
+      this.wait === Infinity ||
+      (!rate && !turning)
+        ? 0
+        : Math.min(0.1, Math.max(0, (now - this.painted) / 1000));
+    this.painted = now;
+    if (this.rotated) this.quietAt = now + 150;
+    this.rotated = false;
+    this.moving = turning || now + 0.5 < this.quietAt;
+    if (turning) this.due = now;
+    else if (!rate) this.due = this.moving ? this.quietAt : Infinity;
+    else {
+      const period = 1000 / rate;
+      this.due =
+        !force && now - this.due < period ? this.due + period : now + period;
+    }
+    this.wait = this.due - now;
+    return dt;
+  }
+}
+
 // Read controls every refresh during motion, but avoid submitting two
 // near-identical worlds per 60 Hz frame on fast displays. Accumulate only
 // skipped *motion* time. An idle interval never becomes a long first step.
@@ -30,13 +149,19 @@ export class Cadence {
     mode: "auto" | "light" | "sharp" = "sharp",
     focused = true,
     limited = false,
+    redraw = false,
   ) {
     // When Auto already identified a slow device, pay for the sharper
     // resting image with fewer ambient frames, not fewer movement frames.
     const conserve = mode === "auto" && limited;
+    const parked = this.wait === Infinity;
     this.wait = 0;
     const wake = elapsed <= 0 || this.next !== 0 || this.settled;
-    if (moving || elapsed <= 0) {
+    // A label, bitmap or resize needs one paint at reading resolution.
+    // It must not restart the high-frequency motion interval every time.
+    const refresh = redraw && !moving;
+    if (refresh && elapsed <= 0) this.activeUntil = now - 1;
+    else if (moving || elapsed <= 0) {
       this.activeUntil = now + (conserve ? 450 : 600);
       this.next = 0;
       this.settled = false;
@@ -49,19 +174,22 @@ export class Cadence {
       const deep = now >= this.activeUntil + delay || reduced || !focused;
       const stop = reduced || !focused;
       const period = 1000 / (deep ? 12 : 24);
-      if (this.settled && stop) {
+      if (!refresh && this.settled && stop) {
         this.wait = Infinity;
         return -1;
       }
       // rAF timestamps can straddle an exact 12 Hz deadline by a fraction
       // of a millisecond. Keep that frame on its intended refresh.
-      if (now + 0.5 < this.next && this.settled === deep) {
+      if (!refresh && now + 0.5 < this.next && this.settled === deep) {
         this.wait = this.next - now;
         return -1;
       }
-      dt = now - this.painted;
+      dt = elapsed <= 0 || parked ? 0 : now - this.painted;
       this.next =
-        this.settled === deep && this.next > 0 && now - this.next < period
+        !refresh &&
+        this.settled === deep &&
+        this.next > 0 &&
+        now - this.next < period
           ? this.next + period
           : now + period;
       this.settled = deep;

@@ -65,7 +65,13 @@ import { passage, contentShot, type OpenInstrument } from "./passage";
 import { bindInput } from "./input";
 import { routeBearing } from "./wayfinding";
 import { onLand } from "./archipelago";
-import { Cadence, RenderBudget } from "./cadence";
+import {
+  Cadence,
+  FrameQueue,
+  PreviewClock,
+  previewRate,
+  RenderBudget,
+} from "./cadence";
 import ArchiveControls, { type ArchiveDisplay } from "./ArchiveControls";
 import { foundryProbe } from "./foundry-light";
 import { archiveReading, type ArchiveSession } from "./archive-reading";
@@ -375,10 +381,8 @@ function MountedWorld({
       boosted = false;
     const budget = new RenderBudget();
     const cadence = new Cadence();
-    let ambientTimer = 0;
-    let asleep = false;
-    let last = 0,
-      frame = 0;
+    const frames = new FrameQueue(draw, window);
+    let last = 0;
     let dirty = true,
       current: Target | null = null;
     let talking: Host | null = null;
@@ -603,7 +607,7 @@ function MountedWorld({
     let shown: Pavilion | undefined;
     let rackCue = false,
       latchStep = 0;
-    let caseFrame = 0;
+    const preview = new PreviewClock();
     let pane: InstrumentFrame | undefined;
     let paperPane: InstrumentFrame | undefined;
     function sampleFrame(sample: InstrumentSample) {
@@ -654,6 +658,7 @@ function MountedWorld({
         // Graph paints the labels in a rAF already. Paint the same pose in
         // that frame, rather than advancing the globe one refresh later.
         if (paused && exhibit?.layer && !document.hidden && !scenery?.wait()) {
+          beforePaint(0, false);
           const view = exhibit.render(1, 0, true, 1, false, pane, position);
           exhibit.layer.draw(renderer, view);
         } else wake();
@@ -674,7 +679,7 @@ function MountedWorld({
     function clearShot() {
       showing?.dispose();
       showing = null;
-      caseFrame = 0;
+      preview.reset();
     }
     function release() {
       clearShot();
@@ -693,7 +698,7 @@ function MountedWorld({
       exhibit?.dispose();
       exhibit = null;
       shown = undefined;
-      last = caseFrame = 0;
+      last = 0;
       labelsDirty = true;
     }
     function undoRoom() {
@@ -833,7 +838,9 @@ function MountedWorld({
       fromPlaza = true;
       rackCue = false;
       latchStep = 0;
+      last = 0;
       if (reduce) {
+        beforePaint(0, false);
         renderer.render(scene, exhibit.render(1, 0, true));
         arrive(id);
         return;
@@ -873,6 +880,7 @@ function MountedWorld({
               : "slide",
       );
       targetTopic = topic;
+      last = 0;
       showing = contentShot(el, id, action, commit, release);
       wake();
       return true;
@@ -915,6 +923,7 @@ function MountedWorld({
       rotate(dx: number, dy: number) {
         if (!exhibit || crossing || showing || paused) return;
         exhibit.rotate(dx, dy);
+        preview.rotate();
         wake();
       },
       hit(x: number, y: number) {
@@ -933,6 +942,13 @@ function MountedWorld({
     };
     function project(now: number, elapsed: number) {
       if (!exhibit || !shown) return;
+      // Keep the transition on the walking refresh budget. Position and
+      // sound cues stay on the absolute flight clock across skipped frames.
+      const flight = crossing || showing || folding;
+      const dt = flight
+        ? cadence.tick(now, elapsed, true, reduce, prefs.quality)
+        : 0;
+      if (dt < 0) return frames.request();
       if (crossing) {
         const t = crossing.step(now);
         // Collar release, crosshead engagement, then final detent.
@@ -944,24 +960,23 @@ function MountedWorld({
           sound.play("rack");
           rackCue = true;
         }
-        renderer.render(
-          scene,
-          exhibit.render(t, Math.min(0.1, elapsed * 0.001), false),
-        );
+        beforePaint(elapsed, t < 1);
+        renderer.render(scene, exhibit.render(t, dt, false));
         if (t === 1) {
           crossing.dispose();
           crossing = null;
-          caseFrame = now;
+          preview.reset();
           sound.play("ready");
           // Commit the controls in this animation frame. Otherwise Escape
           // immediately after the hash update can still reach the walk handler.
           const destination = shown;
           arrive(destination);
-        } else frame = requestAnimationFrame(draw);
+        } else frames.request();
         return;
       }
       if (showing) {
         const t = showing.step(now);
+        beforePaint(elapsed, t < 1);
         const returning = showing.action === "return";
         const focus = returning ? 0 : T.MathUtils.smoothstep(t, 0, 1);
         const view = exhibit.render(
@@ -975,13 +990,14 @@ function MountedWorld({
         );
         renderer.render(scene, view);
         if (t === 1) showing.finish();
-        else frame = requestAnimationFrame(draw);
+        else frames.request();
         return;
       }
       if (folding) {
         // This return is cosmetic. The usual room keys work immediately.
         const focus = 1 - T.MathUtils.smoothstep(now - folding.start, 0, 540);
         if (focus > 0) {
+          beforePaint(elapsed, true);
           renderer.render(
             scene,
             exhibit.render(
@@ -994,49 +1010,37 @@ function MountedWorld({
               folding.last,
             ),
           );
-          frame = requestAnimationFrame(draw);
+          frames.request();
           return;
         }
         folding = undefined;
-        caseFrame = 0;
+        preview.reset();
       }
-      // No idle render loop for the journal, reduced motion or open panels.
-      if (dirty || exhibit.turning || !caseFrame || now - caseFrame >= 40) {
-        const dt = caseFrame
-          ? Math.min(0.1, Math.max(0, now - caseFrame) * 0.001)
-          : 0;
-        renderer.render(
-          scene,
-          exhibit.render(1, dt, reduce && !exhibit.turning),
-        );
+      const turning = exhibit.turning;
+      const rate = previewRate(
+        shown,
+        prefs.quality,
+        budget.limited,
+        reduce,
+        document.hasFocus(),
+      );
+      const seconds = preview.tick(now, dirty, turning, rate);
+      if (seconds >= 0) {
         dirty = false;
-        caseFrame = now;
+        // The interval between idle poses or pointer events is not GPU load.
+        beforePaint(turning ? elapsed : 0, preview.moving);
+        renderer.render(scene, exhibit.render(1, seconds, reduce && !turning));
       }
-      if (exhibit.turning || (!reduce && shown !== "desk"))
-        frame = requestAnimationFrame(draw);
+      frames.defer(now, preview.wait);
     }
     function restoreLight() {
       city?.sunlight.invalidate();
+      exhibit?.layer?.clear();
       wake();
     }
     el.addEventListener("webglcontextrestored", restoreLight);
-    // While standing still, schedule just the next ambient paint. A control
-    // event cancels the wait immediately. No polling in a background window.
     function scheduleWalk() {
-      if (frame || ambientTimer || document.hidden) return;
-      if (cadence.wait > 0 && !dirty) {
-        asleep = true;
-        if (!Number.isFinite(cadence.wait)) return;
-        const wait = cadence.wait - (performance.now() - last) - 12;
-        if (wait > 3) {
-          ambientTimer = window.setTimeout(() => {
-            ambientTimer = 0;
-            if (!frame && !document.hidden) frame = requestAnimationFrame(draw);
-          }, wait);
-          return;
-        }
-      }
-      frame = requestAnimationFrame(draw);
+      frames.defer(last, dirty ? 0 : cadence.wait);
     }
     function beforePaint(elapsed: number, moving: boolean) {
       if (budget.present(elapsed, moving, prefs.quality)) resizeBuffer();
@@ -1045,11 +1049,12 @@ function MountedWorld({
       const dt = cadence.tick(
         now,
         elapsed,
-        dirty || active,
+        active,
         reduce,
         prefs.quality,
         document.hasFocus(),
         budget.limited,
+        dirty,
       );
       if (dt < 0) {
         scheduleWalk();
@@ -1063,8 +1068,6 @@ function MountedWorld({
       return dt;
     }
     function draw(now: number) {
-      frame = 0;
-      asleep = false;
       if (document.hidden || atlasOpen || scenery?.wait()) return;
       city?.sunlight.prepare();
       if (
@@ -1086,9 +1089,8 @@ function MountedWorld({
           last = 0;
           wake();
         }
-        if (!frame && (shelf.moving || dirty || city.daylight.moving))
-          frame = requestAnimationFrame(draw);
-        if (!frame) last = 0;
+        if (shelf.moving || dirty || city.daylight.moving) frames.request();
+        if (!frames.pending) last = 0;
         return;
       }
       if (reader.active && machine) {
@@ -1104,8 +1106,7 @@ function MountedWorld({
         }
         display.current?.update(stage, machine.cycle);
         reader.afterFrame();
-        if (!frame && (machine.moving || dirty))
-          frame = requestAnimationFrame(draw);
+        if (machine.moving || dirty) frames.request();
         return;
       }
       if (paused) {
@@ -1115,6 +1116,7 @@ function MountedWorld({
           if (exchange) {
             const t = (now - exchange.start) / 1190;
             if (t < 1) {
+              beforePaint(0, true);
               const incoming = t >= 0.36;
               if (incoming && !exchange.printed) {
                 const page = root.querySelector<HTMLElement>(
@@ -1139,11 +1141,12 @@ function MountedWorld({
                   pose,
                 ),
               );
-              frame = requestAnimationFrame(draw);
+              frames.request();
               return;
             }
             endExchange();
           }
+          beforePaint(0, false);
           const view = exhibit.render(
             1,
             0,
@@ -1177,8 +1180,7 @@ function MountedWorld({
           labelsDirty = true;
           last = 0;
           wake();
-        } else if (!frame && (motion || dirty))
-          frame = requestAnimationFrame(draw);
+        } else if (motion || dirty) frames.request();
         return;
       }
       if (lower && !onBench) {
@@ -1220,13 +1222,12 @@ function MountedWorld({
           display.current?.update(stage, machine.cycle);
         }
         if (
-          !frame &&
-          ((lower.moving && !lower.waiting) ||
-            machine?.moving ||
-            machine?.view.lens.moving ||
-            dirty)
+          (lower.moving && !lower.waiting) ||
+          machine?.moving ||
+          machine?.view.lens.moving ||
+          dirty
         )
-          frame = requestAnimationFrame(draw);
+          frames.request();
         return;
       }
       if (exhibit) return project(now, elapsed);
@@ -1277,8 +1278,7 @@ function MountedWorld({
       }
       if (tuning && city) {
         if (fitting) {
-          if (fitting(renderer, elapsed * 0.001))
-            frame = requestAnimationFrame(draw);
+          if (fitting(renderer, elapsed * 0.001)) frames.request();
           return;
         }
         renderer.render(scene, camera);
@@ -1289,7 +1289,7 @@ function MountedWorld({
         if (study) {
           const active = study.advance(elapsed * 0.001, reduce);
           renderer.render(study.scene, study.camera);
-          if (active) frame = requestAnimationFrame(draw);
+          if (active) frames.request();
         }
         return;
       }
@@ -1298,7 +1298,7 @@ function MountedWorld({
         const view = specimen.render(camera.aspect, dt, reduce);
         beforePaint(elapsed, specimen.moving);
         renderer.render(scene, view);
-        if (specimen.moving) frame = requestAnimationFrame(draw);
+        if (specimen.moving) frames.request();
         return;
       }
       if (excursion && city) {
@@ -1309,7 +1309,7 @@ function MountedWorld({
         const motion = active || excursion.lens.moving || city.daylight.moving;
         beforePaint(elapsed, motion);
         renderer.render(scene, view);
-        if (motion) frame = requestAnimationFrame(draw);
+        if (motion) frames.request();
         return;
       }
       if (talking && city) {
@@ -1339,7 +1339,7 @@ function MountedWorld({
             done(null);
           }
         }
-        if (city?.daylight.moving) frame = requestAnimationFrame(draw);
+        if (city?.daylight.moving) frames.request();
         return;
       }
       const active = city ? city.moving() : !!machine?.cycle.playing;
@@ -1502,11 +1502,8 @@ function MountedWorld({
         cameraKey.current();
       }
       if (city) scheduleWalk();
-      else if (
-        !frame &&
-        (machine?.cycle.playing || machine?.view.lens.moving || dirty)
-      )
-        frame = requestAnimationFrame(draw);
+      else if (machine?.cycle.playing || machine?.view.lens.moving || dirty)
+        frames.request();
     }
     function updateLabels({ x, z, yaw }: Pose) {
       if (radar)
@@ -1608,16 +1605,11 @@ function MountedWorld({
       }
     }
     function wake() {
-      if (asleep) {
-        if (ambientTimer) window.clearTimeout(ambientTimer);
-        ambientTimer = 0;
-        asleep = false;
-        // Charge no more than one step for any idle wait, even if an
-        // input arrived just before the pending ambient callback.
-        if (last) last = Math.max(last, performance.now() - 1000 / 60);
-      }
+      // A pending ambient timer cannot delay input or charge its idle time.
+      if (frames.sleeping && last)
+        last = Math.max(last, performance.now() - 1000 / 60);
       dirty = true;
-      if (!frame && !document.hidden) frame = requestAnimationFrame(draw);
+      frames.request();
     }
     redraw.current = wake;
     let hideZoom = 0;
@@ -1655,7 +1647,7 @@ function MountedWorld({
         {
           onFailure,
           activity: () => {
-            if (asleep || !frame) wake();
+            if (frames.sleeping || !frames.pending) wake();
           },
           study: () => openBench.current(),
           tune: () => !room && tuneKey.current(),
@@ -2435,12 +2427,13 @@ function MountedWorld({
       restoreMouse = false;
     }
     function resumeWalk() {
-      if (asleep) wake();
+      if (frames.sleeping) wake();
     }
     window.addEventListener("focus", resumeWalk);
     window.addEventListener("blur", cancelRestore);
     function visibility() {
       machine?.cycle.suspend();
+      preview.reset();
       if (document.hidden) {
         if (showing) release();
         cancelRestore();
@@ -2462,12 +2455,11 @@ function MountedWorld({
       preserve();
       window.removeEventListener("pagehide", preserve);
       window.removeEventListener("focus", resumeWalk);
-      window.clearTimeout(ambientTimer);
+      frames.dispose();
       window.removeEventListener("blur", cancelRestore);
       panels.disconnect();
       observer.disconnect();
       window.clearTimeout(hideZoom);
-      cancelAnimationFrame(frame);
       scenery?.dispose();
       el.removeEventListener("webglcontextrestored", restoreLight);
       document.removeEventListener("visibilitychange", visibility);

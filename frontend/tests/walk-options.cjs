@@ -9,7 +9,174 @@ const {
   displayLimit,
   composeWalk,
 } = require("./.compiled/walk-options");
-const { Cadence, RenderBudget } = require("./.compiled/cadence.js");
+const {
+  Cadence,
+  RenderBudget,
+  FrameQueue,
+  PreviewClock,
+  previewRate,
+} = require("./.compiled/cadence.js");
+test("a single frame wins over ambient waits, re-entrant requests and disposal, even with a zero handle", () => {
+  let clock = 0,
+    serial = 0,
+    paints = 0;
+  const frames = new Map(),
+    timers = new Map();
+  function schedule(queue, cb) {
+    const n = serial++;
+    queue.set(n, cb);
+    return n;
+  }
+  function run(queue, time) {
+    clock = time;
+    assert.equal(queue.size, 1);
+    const [[id, cb]] = queue;
+    queue.delete(id);
+    cb(time);
+  }
+  const host = {
+    document: { hidden: false },
+    performance: { now: () => clock },
+    requestAnimationFrame: (cb) => schedule(frames, cb),
+    cancelAnimationFrame: (id) => frames.delete(id),
+    setTimeout: (cb, ms) => {
+      assert.ok(ms > 0 && Number.isFinite(ms));
+      return schedule(timers, cb);
+    },
+    clearTimeout: (id) => timers.delete(id),
+  };
+  const q = new FrameQueue((now) => {
+    if (++paints === 1) {
+      q.request();
+      q.request();
+    }
+    q.defer(now, 80);
+  }, host);
+  q.request();
+  q.request();
+  run(frames, 16);
+  assert.ok(q.pending && !q.sleeping);
+  assert.equal(timers.size, 0);
+  run(frames, 32);
+  assert.ok(q.sleeping && !q.pending);
+  assert.equal(timers.size, 1);
+  q.request();
+  assert.equal(timers.size, 0);
+  run(frames, 48);
+  run(timers, 116);
+  assert.ok(q.sleeping && q.pending);
+  q.request();
+  host.document.hidden = true;
+  run(frames, 128);
+  assert.equal(paints, 3);
+  q.request();
+  assert.equal(frames.size, 0);
+  host.document.hidden = false;
+  q.defer(128, Infinity);
+  assert.ok(q.sleeping && !q.pending && !timers.size);
+  q.request();
+  run(frames, 900);
+  assert.equal(timers.size, 1);
+  q.dispose();
+  assert.equal(timers.size, 0);
+  const other = new FrameQueue(() => assert.fail(), host);
+  other.request();
+  other.dispose();
+  other.request();
+  assert.equal(frames.size, 0);
+});
+
+test("ambient invalidations paint immediately without rearming a burst of motion frames", () => {
+  for (const hz of [60, 90, 120, 144, 240]) {
+    const c = new Cadence(),
+      frame = 1000 / hz;
+    let draws = 0,
+      background = 0;
+    for (let i = 0; i < hz * 30; i++) {
+      const focused = i < hz * 20;
+      const redraw = i % (hz * 2) === 0;
+      const dt = c.tick(
+        i * frame,
+        i ? frame : 0,
+        false,
+        false,
+        "auto",
+        focused,
+        false,
+        redraw,
+      );
+      if (redraw) assert.ok(dt >= 0 && c.resting);
+      if (dt >= 0) focused ? draws++ : background++;
+    }
+    assert.ok(draws >= 240 && draws <= 264);
+    assert.equal(background, 5);
+    assert.equal(c.wait, Infinity);
+    assert.equal(
+      c.tick(60000, 30000, false, false, "auto", true, false, true),
+      0,
+    );
+    assert.ok(c.resting && Number.isFinite(c.wait));
+    assert.ok(c.tick(60001, 1, true, false, "auto", true, false, true) > 0);
+    assert.equal(c.wait, 0);
+    assert.equal(c.resting, false);
+  }
+});
+
+test("docked instruments reserve native input and page turns while idle rates follow quality and focus", () => {
+  for (const id of ["lab", "plaza", "sky", "desk"]) {
+    for (const q of ["auto", "sharp", "light"]) {
+      assert.equal(previewRate(id, q, false, true, true), 0);
+      assert.equal(previewRate(id, q, false, false, false), 0);
+      const rate = previewRate(id, q, false, false, true);
+      assert.equal(
+        rate,
+        id === "desk"
+          ? 0
+          : q === "sharp"
+            ? 24
+            : q === "auto" && id === "lab"
+              ? 20
+              : 12,
+      );
+      if (id !== "desk")
+        assert.equal(previewRate(id, "auto", true, false, true), 12);
+      for (const hz of [60, 144, 240]) {
+        const clock = new PreviewClock();
+        let draws = 0,
+          seconds = 0;
+        for (let i = 0; i <= hz * 10; i++) {
+          const dt = clock.tick((i * 1000) / hz, i === 0, false, rate);
+          if (dt < 0) continue;
+          draws++;
+          seconds += dt;
+        }
+        assert.equal(draws, 1 + rate * 10);
+        assert.ok(Math.abs(seconds - (rate ? 10 : 0)) < 0.001);
+        assert.equal(clock.tick(10001, true, false, 0), 0);
+        assert.equal(clock.wait, Infinity);
+        assert.equal(clock.tick(50000, true, false, rate), 0);
+        clock.rotate();
+        assert.ok(clock.tick(50001, false, false, rate) >= 0);
+        assert.ok(clock.moving);
+        clock.rotate();
+        assert.ok(clock.tick(50010, false, false, rate) >= 0);
+        assert.ok(clock.tick(50180, false, false, rate) >= 0);
+        assert.ok(!clock.moving);
+      }
+    }
+  }
+  const book = new PreviewClock();
+  assert.equal(book.tick(1, true, false, 0), 0);
+  assert.equal(book.tick(60000, true, true, 0), 0);
+  assert.equal(book.tick(60016, false, true, 0), 0.016);
+  assert.equal(book.wait, 0);
+  assert.ok(book.moving);
+  assert.equal(book.tick(60032, false, false, 0), 0);
+  assert.ok(!book.moving);
+  assert.equal(book.wait, Infinity);
+  book.reset();
+  assert.equal(book.tick(61000, false, false, 12), 0);
+});
 test("auto pacing preserves full walking time when it combines fast refreshes", () => {
   for (const [hz, hits] of [
     [30, 30],
