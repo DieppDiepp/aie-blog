@@ -129,11 +129,12 @@ type Layout = "full" | "compact" | "painted";
 // Merge once per finish. The plaza contains thousands of small tools.
 // Transform each slice of the final buffers in place so sharing a tool does
 // not require a temporary BufferGeometry or a second attribute allocation.
-function joinRigid(
+function* joinRigid(
   items: T.Mesh[],
   inverse: T.Matrix4,
   layout: Layout,
   paint: Paint,
+  slice: number,
 ) {
   const sources: T.BufferGeometry[] = items.map((o) => o.geometry);
   const basic = paint instanceof T.MeshBasicMaterial;
@@ -188,7 +189,9 @@ function joinRigid(
     transform = new T.Matrix3(),
     v = new T.Vector3();
   let offset = 0,
-    cursor = 0;
+    cursor = 0,
+    next = slice;
+  if (Number.isFinite(slice)) yield;
   for (let i = 0; i < items.length; i++) {
     const g = sources[i];
     const end = offset + g.attributes.position.count;
@@ -230,6 +233,10 @@ function joinRigid(
       }
     }
     offset = end;
+    if (end >= next) {
+      next = end + slice;
+      yield;
+    }
   }
   if (indexed) out.setIndex(new T.BufferAttribute(indices, 1));
   return { out, sources };
@@ -241,6 +248,21 @@ export function bake(
   layout: Layout = "full",
   merged?: (mesh: T.BufferGeometry, parts: T.BufferGeometry[]) => void,
 ) {
+  // Immediate builders drain the same pipeline without pausing.
+  const work = bakeSteps(parent, layout, merged, Infinity);
+  while (!work.next().done) {
+    /* synchronous */
+  }
+}
+
+// For detached props only. Yield between tools, never mid-triangle, so
+// the parent can be mounted atomically once all materials are ready.
+export function* bakeSteps(
+  parent: T.Group,
+  layout: Layout,
+  merged?: (mesh: T.BufferGeometry, parts: T.BufferGeometry[]) => void,
+  slice = 960,
+) {
   parent.updateWorldMatrix(true, true);
   const inverse = parent.matrixWorld.clone().invert();
   const batches = new Map<Paint, T.Mesh[]>();
@@ -251,8 +273,15 @@ export function bake(
     else batches.set(o.material, [o]);
   });
   parent.clear();
+  if (Number.isFinite(slice)) yield;
   for (const [mat, items] of batches) {
-    const { out, sources } = joinRigid(items, inverse, layout, mat);
+    const { out, sources } = yield* joinRigid(
+      items,
+      inverse,
+      layout,
+      mat,
+      slice,
+    );
     merged?.(out, sources);
     part(parent, out, mat, 0, 0, 0);
     for (const g of sources) g.dispose();

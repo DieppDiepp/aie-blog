@@ -35,6 +35,68 @@ test("piano terrace matches the atlas, taps and assisted paths on every island",
     assert.ok(byPiano(w.pose) && !w.goal, JSON.stringify(w.pose));
   }
 });
+test("building the concert in slices never shows a partial instrument or remounts a cancelled one", () => {
+  const scene = new T.Scene(),
+    walker = new Walker({ ...spawn });
+  let waiting,
+    cancellations = 0;
+  const deferred = (run) => {
+    assert.equal(waiting, undefined);
+    waiting = run;
+    return () => {
+      waiting = undefined;
+      cancellations++;
+    };
+  };
+  function idle() {
+    const run = waiting;
+    waiting = undefined;
+    run(0);
+  }
+  const ready = [];
+  const start = () =>
+    lib("concert").prepareConcert(
+      [scene, { walker }, new T.PerspectiveCamera(), { muted: true }, () => {}],
+      (stage) => ready.push(stage),
+      assert.fail,
+      deferred,
+    );
+  const first = start();
+  idle();
+  const stale = waiting;
+  first.clear();
+  stale(Infinity);
+  assert.equal(ready.length, 0);
+  assert.equal(scene.children.length, 0);
+  start();
+  idle();
+  walker.relocate({ ...spawn, x: 60 });
+  idle();
+  assert.deepEqual(ready, [undefined]);
+  assert.equal(scene.children.length, 0);
+  walker.relocate(landing(pianoSeat));
+  const last = start();
+  const stolen = waiting;
+  assert.ok(last.advance(0));
+  stolen(Infinity);
+  let steps = 0;
+  while (waiting) {
+    assert.equal(scene.children.length, 0);
+    assert.ok(++steps < 80);
+    if (steps % 2) idle();
+    else assert.ok(last.advance(0));
+  }
+  assert.ok(steps > 10 && cancellations > 3);
+  assert.equal(last.advance(Infinity), false);
+  assert.equal(ready.length, 2);
+  assert.ok(ready[1].controls);
+  assert.equal(scene.children.length, 1);
+  const grand = scene.getObjectByName("Celestial grand");
+  assert.equal(grand.children.length, 3);
+  assert.equal(grand.getObjectByName("Concert keys").count, 88);
+  lib("parts").disposeScene(scene);
+});
+
 function concertRig() {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(53, 16 / 9, 0.1, 300);

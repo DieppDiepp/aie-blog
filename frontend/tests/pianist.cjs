@@ -58,6 +58,36 @@ test("the grand fits its plinth and plays 88 individually hinged keys in one ins
   disposeScene(scene);
 });
 
+test("key uploads cover pending notes while culled and shrink after the next draw", () => {
+  const scene = new T.Scene(),
+    { root, play } = grandPiano(scene, 0, 0);
+  const keys = root.getObjectByName("Concert keys");
+  const attrs = [keys.instanceMatrix, keys.instanceColor];
+  const check = (lo, hi) => {
+    for (const attribute of attrs) {
+      const size = attribute.itemSize;
+      assert.deepEqual(attribute.updateRanges, [
+        { start: (lo - 21) * size, count: (hi - lo + 1) * size },
+      ]);
+    }
+  };
+  play([60], 1, true);
+  check(60, 60);
+  play([60, 67], 1, true);
+  check(60, 67);
+  play([48, 60, 67], 1, true);
+  check(48, 67);
+  for (const a of attrs) a.clearUpdateRanges();
+  play([48, 60], 1, true);
+  check(67, 67);
+  for (const a of attrs) a.clearUpdateRanges();
+  play([48, 60], 1, true);
+  for (const a of attrs) assert.equal(a.updateRanges.length, 0);
+  play([], 1, true);
+  check(48, 60);
+  disposeScene(scene);
+});
+
 test("both faces of the lid illuminate the same pitch classes without re-uploading held notes", () => {
   const scene = new T.Scene(),
     { root, play } = grandPiano(scene, 0, 0);

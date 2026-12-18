@@ -1,6 +1,8 @@
 import * as T from "three";
 import { harmonicDial } from "./harmonic-dial";
-import { bake, group, part } from "./parts";
+import { bakeSteps, group, part } from "./parts";
+import { assembly } from "./assembly";
+import { closedCylinder } from "./closed-cylinder";
 
 export const deck = -0.078,
   seatZ = -1.09;
@@ -72,12 +74,30 @@ function keyboard(root: T.Group) {
   keys.instanceMatrix.setUsage(T.DynamicDrawUsage);
   keys.instanceColor!.setUsage(T.DynamicDrawUsage);
   keys.boundingSphere = new T.Sphere(new T.Vector3(0, 0.79, -0.58), 0.68);
+  // A culled keyboard can go several frames without an upload. Keep
+  // pending strikes in the range until Three consumes and clears it.
+  function update(
+    attribute: T.InstancedBufferAttribute,
+    first: number,
+    last: number,
+  ) {
+    const start = first * attribute.itemSize;
+    const end = (last + 1) * attribute.itemSize;
+    const pending = attribute.updateRanges[0];
+    if (pending) {
+      const hi = Math.max(end, pending.start + pending.count);
+      pending.start = Math.min(start, pending.start);
+      pending.count = hi - pending.start;
+    } else attribute.addUpdateRange(start, end - start);
+    attribute.needsUpdate = true;
+  }
   let resting = true;
   return (notes: readonly number[], dt: number, reduced: boolean) => {
     if (!notes.length && resting) return;
     pressed.fill(0);
     for (const n of notes) if (n >= 21 && n <= 108) pressed[n - 21] = 1;
-    let dirty = false;
+    let first = 88,
+      last = -1;
     resting = true;
     const step = Math.min(0.1, Math.max(0, dt));
     for (let i = 0; i < 88; i++) {
@@ -90,17 +110,27 @@ function keyboard(root: T.Group) {
             ? Math.min(1, old + step * 24)
             : Math.max(0, old - step * 12);
         write(i);
-        dirty = true;
+        first = Math.min(first, i);
+        last = i;
       }
       if (travel[i]) resting = false;
     }
-    if (dirty)
-      keys.instanceMatrix.needsUpdate = keys.instanceColor!.needsUpdate = true;
+    if (last >= first) {
+      update(keys.instanceMatrix, first, last);
+      update(keys.instanceColor!, first, last);
+    }
   };
 }
 
 export function grandPiano(scene: T.Object3D, x: number, z: number) {
-  const root = group(scene, x, deck, z);
+  const piano = assembly(buildGrand(x, z)).finish();
+  scene.add(piano.root);
+  return piano;
+}
+
+export function* buildGrand(x: number, z: number) {
+  const root = new T.Group();
+  root.position.set(x, deck, z);
   root.name = "Celestial grand";
   const lacquer = new T.MeshStandardMaterial({
     vertexColors: true,
@@ -165,7 +195,7 @@ export function grandPiano(scene: T.Object3D, x: number, z: number) {
   ) {
     const mid = a.clone().lerp(b, 0.5);
     const beam = add(
-      new T.CylinderGeometry(r, r, a.distanceTo(b), 6),
+      closedCylinder(r, r, a.distanceTo(b), 6),
       c,
       mid.x,
       mid.y,
@@ -195,6 +225,7 @@ export function grandPiano(scene: T.Object3D, x: number, z: number) {
     const slab = add(plate.clone(), c, 0, h, 0, false, parent);
     slab.scale.set(s, d, s);
   }
+  yield;
   board(ink, 0.697, 0.051);
   board(brass, 0.711, 0.016);
   board(ebony, 0.873, 0.163);
@@ -248,8 +279,10 @@ export function grandPiano(scene: T.Object3D, x: number, z: number) {
     geo.computeVertexNormals();
     add(geo, c, 0, h, 0, lit, parent);
   }
+  yield;
   binding(0.87, 0.015, light);
   binding(0.84, 0.054, edge);
+  yield;
   binding(0.924, 0.074, ebony);
   binding(0.967, 0.013, brass);
   binding(0.961, 0.005, ice, 0.958, root, true);
@@ -257,8 +290,10 @@ export function grandPiano(scene: T.Object3D, x: number, z: number) {
   lid.rotation.z = -0.659;
   const leaf = group(lid, -0.77, 0, 0);
   board(ebony, 0.041, 0.039, 1.014, leaf);
+  yield;
   const dial = harmonicDial();
   add(dial.geometry, light, 0.16, 0, 0.06, true, leaf);
+  yield;
   binding(0.021, 0.013, brass, 1.016, leaf);
   binding(-0.002, 0.008, brass, 0.932, leaf);
   for (const z of [-0.29, 0.17, 0.83])
@@ -269,6 +304,7 @@ export function grandPiano(scene: T.Object3D, x: number, z: number) {
     new V(-0.22, 1.748, -0.097),
     0.021,
   );
+  yield;
   // Copper strings cross over the gold cast plate and angled bridges.
   for (let i = 0; i < 49; i++) {
     const x = 0.661 - i * 0.0274;
@@ -291,6 +327,7 @@ export function grandPiano(scene: T.Object3D, x: number, z: number) {
   ])
     box(brass, x, 0.913, length / 2 - 0.365, 0.054, 0.038, length);
   box(light, 0, 0.925, -0.34, 1.39, 0.023, 0.043);
+  yield;
   // Keyboard cheek blocks, fallboard, red felt and lyre inlay.
   box(ink, 0, 0.714, -0.575, 1.537, 0.084, 0.26);
   box(brass, 0, 0.7, -0.707, 1.51, 0.009, 0.008);
@@ -307,13 +344,14 @@ export function grandPiano(scene: T.Object3D, x: number, z: number) {
   add(new T.OctahedronGeometry(0.022), flame, 0, 0.872, -0.503, true).scale.y =
     1.72;
   add(new T.TorusGeometry(0.035, 0.0035, 4, 16), light, 0, 0.872, -0.501);
+  yield;
   // Faceted tapered legs, brass collars and double casters.
   for (const [px, pz] of [
     [0.664, -0.413],
     [-0.664, -0.413],
     [0.4, 1.282],
   ]) {
-    add(new T.CylinderGeometry(0.079, 0.038, 0.492, 8), ebony, px, 0.357, pz);
+    add(closedCylinder(0.079, 0.038, 0.492, 8), ebony, px, 0.357, pz);
     for (const [y, r, d, c] of [
       [0.116, 0.046, 0.049, brass],
       [0.147, 0.046, 0.01, light],
@@ -321,16 +359,17 @@ export function grandPiano(scene: T.Object3D, x: number, z: number) {
       [0.596, 0.095, 0.07, edge],
       [0.637, 0.097, 0.018, brass],
     ])
-      add(new T.CylinderGeometry(r, r, d, 8), c, px, y, pz);
+      add(closedCylinder(r, r, d, 8), c, px, y, pz);
     for (const side of [-1, 1])
       add(
-        new T.CylinderGeometry(0.042, 0.042, 0.028, 10),
+        closedCylinder(0.042, 0.042, 0.028, 10),
         brass,
         px + 0.024 * side,
         0.052,
         pz,
       ).rotation.z = Math.PI * 0.5;
     box(ink, px, 0.087, pz, 0.046, 0.064, 0.042);
+    yield;
   }
   for (const s of [-1, 1]) {
     box(ebony, s * 0.091, 0.357, -0.35, 0.03, 0.562, 0.043);
@@ -362,15 +401,16 @@ export function grandPiano(scene: T.Object3D, x: number, z: number) {
   box(0x242036, 0, 0.462, seatZ, 0.67, 0.054, 0.357);
   for (const s of [-1, 1])
     add(
-      new T.CylinderGeometry(0.031, 0.031, 0.027, 12),
+      closedCylinder(0.031, 0.031, 0.027, 12),
       light,
       s * 0.336,
       0.394,
       seatZ,
     ).rotation.z = Math.PI / 2;
+  yield;
   // Orbital brass marquetry inset flush with the plaza. Segmented
   // luminous scales and cardinal points frame the recital from above.
-  add(new T.CylinderGeometry(1.733, 1.738, 0.012, 72), ebony, 0, 0.002, 0);
+  add(closedCylinder(1.733, 1.738, 0.012, 72), ebony, 0, 0.002, 0);
   for (const [r, w, c] of [
     [1.707, 0.016, brass],
     [1.619, 0.007, light],
@@ -379,6 +419,7 @@ export function grandPiano(scene: T.Object3D, x: number, z: number) {
   ])
     add(new T.RingGeometry(r, r + w, 72), c, 0, 0.009, 0).rotation.x =
       -Math.PI * 0.5;
+  yield;
   for (let i = 0; i < 48; i++) {
     const a = (i * Math.PI) / 24;
     const major = i % 6 === 0;
@@ -405,7 +446,9 @@ export function grandPiano(scene: T.Object3D, x: number, z: number) {
       star.rotation.y = a;
     }
   }
-  bake(root, "painted", dial.bind);
+  yield;
+  yield* bakeSteps(root, "painted", dial.bind);
+  yield;
   const press = keyboard(root);
   let pulse = 0;
   function play(keys: readonly number[], dt: number, reduce: boolean) {

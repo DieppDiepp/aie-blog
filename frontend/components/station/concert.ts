@@ -1,6 +1,8 @@
 import * as T from "three";
 import { BenchWalk } from "./bench-walk";
-import { grandPiano, seatZ, deck } from "./grand-piano";
+import { buildGrand, seatZ, deck } from "./grand-piano";
+import { assembly } from "./assembly";
+import { preparation, schedule, type Schedule } from "./idle";
 import { pianist } from "./pianist";
 import { piano } from "./piano-place";
 import { Recital, pieces, Soundboard } from "./recital";
@@ -19,7 +21,45 @@ const silent: readonly number[] = [];
 const angles = [0, 1, -1] as const;
 const { smootherstep: smooth, lerp } = T.MathUtils;
 const { x, z } = piano;
-export function concert(
+// Build off scene, in short idle slices. A fast approach can spend
+// one slice per walking frame without waiting for a free idle callback.
+export function prepareConcert(
+  args: Parameters<typeof buildConcert>,
+  ready: (stage?: ReturnType<typeof concert>) => void,
+  failed: (error: unknown) => void,
+  defer: Schedule = schedule,
+) {
+  const city = args[1];
+  const work = preparation(defer);
+  const steps = buildConcert(...args);
+  function slice(until: number) {
+    const pose = city.walker.pose;
+    if ((pose.x - x) ** 2 + (pose.z - z) ** 2 >= 26 ** 2) {
+      ready();
+      return;
+    }
+    try {
+      do {
+        const step = steps.next();
+        if (step.done) {
+          ready(step.value);
+          return;
+        }
+      } while (performance.now() < until);
+      work.queue(slice);
+    } catch (error) {
+      failed(error);
+    }
+  }
+  work.queue(slice);
+  return { advance: work.advance, clear: work.clear };
+}
+
+export function concert(...args: Parameters<typeof buildConcert>) {
+  return assembly(buildConcert(...args)).finish();
+}
+
+function* buildConcert(
   scene: T.Scene,
   city: ReturnType<typeof plaza>,
   camera: T.PerspectiveCamera,
@@ -27,7 +67,7 @@ export function concert(
   wake: () => void,
   launch?: () => Worker,
 ) {
-  const grand = grandPiano(scene, x, z);
+  const grand = yield* buildGrand(x, z);
   const view = new T.PerspectiveCamera(40, 1, 0.04, 300);
   const focus = new T.Vector3();
   const destination = new T.Vector3();
@@ -281,6 +321,7 @@ export function concert(
     );
     view.updateMatrixWorld();
   }
+  scene.add(grand.root);
   return {
     controls,
     enter,

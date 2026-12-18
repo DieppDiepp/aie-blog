@@ -18,10 +18,9 @@ import { exhibitFor } from "./cutaway";
 import type { CutawayModel } from "./cutaway-model";
 import { articlePath } from "./catalog";
 import { LeafBook } from "./LeafBook";
-import { schedule as scheduleIdle } from "./idle";
 import { piano, pianoSeat, byPiano } from "./piano-place";
 import { ConcertPanel } from "./ConcertPanel";
-import type { concert, Program } from "./concert";
+import type { concert, prepareConcert, Program } from "./concert";
 import { Thoughts, type Line } from "./aside";
 import { byTable, chessSeat } from "./chess-place";
 import { chessSession, type MatchControls } from "./chess-session";
@@ -481,7 +480,7 @@ function MountedWorld({
         )
       : null;
     let stage: ReturnType<typeof concert> | undefined;
-    let cancelPiano: (() => void) | undefined;
+    let pianoBuild: ReturnType<typeof prepareConcert> | undefined;
     let pending = false,
       ended = false,
       retryAt = 0;
@@ -492,45 +491,38 @@ function MountedWorld({
         stage.nearby(x, z);
         return;
       }
-      if (
-        pending ||
-        now < retryAt ||
-        (x - piano.x) ** 2 + (z - piano.z) ** 2 > 22 ** 2
-      )
-        return;
+      const range = (x - piano.x) ** 2 + (z - piano.z) ** 2;
+      if (pianoBuild && range < 8 ** 2)
+        pianoBuild.advance(performance.now() + 1.5);
+      if (pending || now < retryAt || range > 22 ** 2) return;
       pending = true;
       void import("./concert")
         .then((mod) => {
           if (ended) return;
           return new Promise<void>((resolve, reject) => {
-            cancelPiano = scheduleIdle(() => {
-              cancelPiano = undefined;
-              try {
-                if (!ended) {
+            pianoBuild = mod.prepareConcert(
+              [
+                scene,
+                city,
+                camera,
+                sound,
+                wake,
+                typeof Worker !== "undefined"
+                  ? () =>
+                      new Worker(new URL("./piano.worker.ts", import.meta.url))
+                  : undefined,
+              ],
+              (result) => {
+                if (result) {
+                  stage = result;
                   const { x, z } = city.walker.pose;
-                  if ((x - piano.x) ** 2 + (z - piano.z) ** 2 < 26 ** 2) {
-                    stage = mod.concert(
-                      scene,
-                      city,
-                      camera,
-                      sound,
-                      wake,
-                      typeof Worker !== "undefined"
-                        ? () =>
-                            new Worker(
-                              new URL("./piano.worker.ts", import.meta.url),
-                            )
-                        : undefined,
-                    );
-                    stage.nearby(x, z);
-                    wake();
-                  }
+                  stage.nearby(x, z);
+                  wake();
                 }
                 resolve();
-              } catch (error) {
-                reject(error);
-              }
-            });
+              },
+              reject,
+            );
           });
         })
         .catch(() => {
@@ -539,6 +531,7 @@ function MountedWorld({
             showNotice("Chưa tải được đàn. Hãy thử lại sau ít phút.");
         })
         .finally(() => {
+          pianoBuild = undefined;
           pending = false;
         });
     }
@@ -2641,7 +2634,7 @@ function MountedWorld({
       window.removeEventListener("station-extract", extractHere);
       sitDown.current = () => {};
       ended = true;
-      cancelPiano?.();
+      pianoBuild?.clear();
       chair.current = () => {};
       stage?.leave();
       if (walking) {
