@@ -174,7 +174,12 @@ export function indoorWalk(
     returnRate = 1;
   let closingHeading: number | undefined;
   let closingTime = 0;
-  let skipNext = false;
+  let skipNext = false,
+    waiting = false;
+  const doorStart = -0.46;
+  // Reserve several frames to assemble the first room after a slow
+  // download. The shortest approach still begins moving immediately.
+  const holdAt = doorStart - 0.16;
   const blend = T.MathUtils.damp;
   function exit() {
     if (direction < 0) return;
@@ -193,7 +198,7 @@ export function indoorWalk(
     desired -= dx;
     pitch = clamp(pitch + dy, -0.84, 1.08);
   }
-  function tick(dt: number, reduce: boolean) {
+  function tick(dt: number, reduce: boolean, loaded = true) {
     const p = walker.pose;
     const moving = time < crossing || direction < 0;
     const beforeX = p.x,
@@ -201,7 +206,7 @@ export function indoorWalk(
     view.aspect = exterior.aspect;
     if (moving) {
       const rate = time <= 0 ? 1 : returnRate;
-      time =
+      const next =
         reduce || skipNext
           ? direction > 0
             ? crossing
@@ -211,7 +216,16 @@ export function indoorWalk(
               -alignTime,
               crossing,
             );
-      skipNext = false;
+      // Keep the continuous exterior shot up to the first opening.
+      // Space and reduced motion remember an instant entry, without
+      // flashing an intermediate camera or an unfurnished interior.
+      waiting = direction > 0 && !loaded && next >= holdAt;
+      if (waiting) {
+        if (!reduce && !skipNext) time = holdAt;
+      } else {
+        time = next;
+        skipNext = false;
+      }
       let align = 1;
       if (time < 0) {
         align = curve.sample(time, p, view);
@@ -310,6 +324,9 @@ export function indoorWalk(
     rotate,
     exit,
     tick,
+    get waiting() {
+      return waiting;
+    },
     get approaching() {
       return direction > 0;
     },
@@ -328,7 +345,7 @@ export function indoorWalk(
     // The centre of the walk is the threshold. Drive both directions
     // from the same clock, including an interrupted approach or a skip.
     get aperture() {
-      return clamp((time + 0.46) / 0.9, 0, 1);
+      return clamp((time - doorStart) / 0.9, 0, 1);
     },
     get visible() {
       return time < crossing * 0.48;

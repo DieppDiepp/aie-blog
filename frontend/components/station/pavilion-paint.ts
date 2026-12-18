@@ -3,7 +3,7 @@ import type { PaintRequest, PaintResult } from "./pavilion.worker";
 import { acceptGlobes, globesReady } from "./astronomy/globes";
 import { glassWidth, glassHeight } from "./lab-glass";
 import { take } from "./scenery";
-import { sheetTexture } from "./room-art-sheets";
+import { roomTexture } from "./room-texture";
 import type { Texture } from "three";
 
 // A visitor can reverse, dash to the door or jump to another island while
@@ -45,7 +45,7 @@ export function requestSheet(
       if (!live) return;
       if (image?.width === 1024 && image.height === 1024) {
         // The study keeps drawing new attention rows into this exact canvas.
-        sheet = sheetTexture(take(image, id === "desk"));
+        sheet = roomTexture(take(image, id === "desk"));
         if (id === "sky" && Array.isArray(data.maps)) acceptGlobes(data.maps);
       }
     } catch {

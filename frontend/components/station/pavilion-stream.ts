@@ -1,18 +1,17 @@
 import * as T from "three";
 import type { domeShutters } from "./astronomy/shutters";
-import { observatoryOutline, observatoryRoom } from "./astronomy/foyer";
+import { observatoryOutline } from "./astronomy/outline";
+import type { observatoryRoom } from "./astronomy/foyer";
 import type { Pavilion } from "./entry-lens";
-import { assembleRoom, roomInterior } from "./room-interior";
-import { roomSheet } from "./room-art-sheets";
+import { roomSource } from "./room-loader";
 import { disposeScene } from "./parts";
 import { bridges } from "./archipelago";
 import { assembly } from "./assembly";
-import { assembleLab, type installLab } from "./instrument";
-import { libraryIndex } from "./library-carousel";
+import type { installLab } from "./instrument";
+import type { libraryIndex } from "./library-carousel";
 import type { Entry } from "./zones";
 import type { Leaf } from "./journal";
-import { assembleLectern, type installJournal } from "./lectern";
-import { assembleTable } from "./lab-table";
+import type { installJournal } from "./lectern";
 import { requestSheet } from "./pavilion-paint";
 import { prepareGlobes } from "./astronomy/globes";
 
@@ -107,16 +106,6 @@ type LocalRoom = {
   library?: ReturnType<typeof libraryIndex>;
   lectern?: ReturnType<typeof assembly<ReturnType<typeof installJournal>>>;
 };
-// Keep partial work under the detached room so cancellation frees the
-// etched insert, lift and sights even in the middle of an assembly step.
-function* experiment(room: T.Group, glass?: Uint8Array) {
-  const base = new T.Group();
-  room.add(base);
-  const table = yield* assembleTable(base, glass);
-  yield;
-  return yield* assembleLab(room, table);
-}
-
 export function pavilionStream(
   scene: T.Scene,
   skySite: T.Group,
@@ -127,8 +116,12 @@ export function pavilionStream(
   launch?: () => Worker,
   shutters?: ReturnType<typeof domeShutters>,
   reading?: PavilionReading,
+  source = roomSource,
 ) {
   const outline = observatoryOutline(scene, skySite, count);
+  let kit = source.current;
+  let failed = false;
+  let staged: { sheet?: T.Texture; plate?: Uint8Array } | undefined;
   let region: Pavilion | undefined;
   let pending: (() => void) | undefined;
   const interior = preparation(defer);
@@ -143,6 +136,9 @@ export function pavilionStream(
     generation++;
     pending?.();
     pending = undefined;
+    staged?.sheet?.dispose();
+    staged = undefined;
+    failed = false;
     interior.clear();
     door.clear();
     shutters?.evict();
@@ -161,7 +157,19 @@ export function pavilionStream(
     }
     region = undefined;
   }
+  function builders() {
+    kit ??= source.current;
+    if (!kit) throw new Error("Room code is still loading");
+    return kit;
+  }
   function build(id: Pavilion): LocalRoom {
+    const {
+      roomInterior,
+      libraryIndex,
+      observatoryRoom,
+      assembleLectern,
+      experiment,
+    } = builders();
     // A direct arrival can skip preparation. F during a crossing finishes
     // the same buffers and hands their atlas to the completed room.
     const warm = !!furniture;
@@ -191,11 +199,14 @@ export function pavilionStream(
   function approach(point: Position) {
     prepare(nearbyPavilion(point, region));
   }
-  function prepare(next: Pavilion | undefined) {
-    if (next === region) return;
+  function prepare(next: Pavilion | undefined, visit = false) {
+    // Don't retry a failed chunk on every frame. F can retry without
+    // stepping off the island and back onto the bridge.
+    if (next === region && !(visit && failed)) return;
     release();
     if (!next) return;
     region = next;
+    kit = source.current;
     const ticket = generation;
     function assemble(step: (until: number) => boolean) {
       interior.queue((until) => {
@@ -203,7 +214,7 @@ export function pavilionStream(
       });
     }
     const furnish = (sheet: T.Texture) => {
-      const work = assembly(assembleRoom(next, sheet));
+      const work = assembly(builders().assembleRoom(next, sheet));
       furniture = { sheet, work };
       assemble((until) => {
         // Let small builds finish in one slot. On a slower device check
@@ -229,12 +240,16 @@ export function pavilionStream(
         return;
       }
       pending = undefined;
+      if (!kit) {
+        staged = { sheet, plate };
+        return;
+      }
       if (sheet) {
         glass = plate;
         furnish(sheet);
       } else {
         interior.queue(() => {
-          furnish(roomSheet(next));
+          furnish(builders().roomSheet(next));
         });
       }
     };
@@ -250,6 +265,31 @@ export function pavilionStream(
         wake();
       };
       door.queue(step);
+    }
+    // Start both requests on the bridge. Either the paint or the module
+    // can arrive first, even after a teleport to another island.
+    if (!kit) {
+      source.load().then(
+        (code) => {
+          if (ticket !== generation) return;
+          kit = code;
+          if (staged) {
+            const result = staged;
+            staged = undefined;
+            receive(result.sheet, result.plate);
+          }
+          wake();
+        },
+        () => {
+          if (ticket !== generation) return;
+          failed = true;
+          pending?.();
+          pending = undefined;
+          staged?.sheet?.dispose();
+          staged = undefined;
+          wake();
+        },
+      );
     }
     pending = launch && requestSheet(next, launch, receive);
     if (!pending) receive();
@@ -293,6 +333,13 @@ export function pavilionStream(
       while (door.advance(until) || interior.advance(until)) {
         if (performance.now() >= until) break;
       }
+    },
+    builders,
+    get loaded() {
+      return !!kit;
+    },
+    get failed() {
+      return failed;
     },
     get ready() {
       return !!prepared && !interior.busy && !door.busy;

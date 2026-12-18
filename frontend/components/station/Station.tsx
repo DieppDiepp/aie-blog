@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { archiveSource } from "./archive-loader";
+import { roomSource } from "./room-loader";
 import { loadSheet } from "./sheet-data";
 import type { GraphData } from "@/lib/graph";
 import type { BookPort, SkyPort } from "./instrument-frame";
@@ -624,6 +625,25 @@ export default function Station({
       active = false;
     };
   }, [needsArchive, direct, unavailable]);
+  // A direct #desk / #sky / #lab / #plaza entry needs the same
+  // builders. Walking in has already loaded them, so keep World mounted.
+  const [directRoom, setDirectRoom] = useState(false);
+  const loadingRoom = !!pavilion && !directRoom && !roomSource.current;
+  useEffect(() => {
+    if (!loadingRoom) return;
+    let active = true;
+    roomSource.load().then(
+      () => {
+        if (active) setDirectRoom(true);
+      },
+      () => {
+        if (active) unavailable();
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [loadingRoom, unavailable]);
   const core =
     view === "core" || (view === "machine" && (failed || !articles.length));
   const browsing =
@@ -785,6 +805,7 @@ export default function Station({
           key={view === "machine" ? "machine" : "walk"}
           mode={view === "machine" ? "machine" : "walk"}
           direct={needsArchive ? direct : undefined}
+          loadingRoom={loadingRoom}
           pavilion={pavilion}
           present={present}
           onLabReady={onLabReady}

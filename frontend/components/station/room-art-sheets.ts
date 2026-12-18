@@ -1,4 +1,5 @@
-import * as T from "three";
+import type * as T from "three";
+import { roomTexture } from "./room-texture";
 import type { Surface } from "./attention-desk";
 import { paintRoom, paintStudy, tiles, type Interior } from "./room-paint";
 export { tiles, type Interior };
@@ -18,17 +19,11 @@ export function roomSheet(id: Interior, detail?: Surface, row = 0) {
   canvas.height = height * scale;
   const c = canvas.getContext("2d")!;
   paintRoom(c, id, detail, row);
-  return sheetTexture(canvas, detail);
-}
-export function sheetTexture(canvas: HTMLCanvasElement, detail?: Surface) {
-  const [left, top, width, height] = detail
-    ? tiles[detail]
-    : [0, 0, 1024, 1024];
-  const texture = new T.CanvasTexture(canvas);
+  const texture = roomTexture(canvas);
+  if (!detail) return texture;
+  const [left, top] = tiles[detail];
   // Remap the existing atlas UVs to this single higher-resolution insert.
   texture.repeat.set(1024 / width, 1024 / height);
   texture.offset.set(-left / width, (top + height - 1024) / height);
-  texture.colorSpace = T.SRGBColorSpace;
-  texture.anisotropy = 4;
   return texture;
 }

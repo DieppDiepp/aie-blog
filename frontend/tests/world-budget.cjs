@@ -59,6 +59,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     return bake(root, layout, onMerged);
   });
   let painter;
+  const source = {};
   const city = lib("plaza").plaza(
     scene,
     cam,
@@ -75,6 +76,8 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       if (!painter) throw new Error("Worker unavailable");
       return painter;
     },
+    undefined,
+    source,
   );
   measure.mock.restore();
   assert.ok(
@@ -91,6 +94,24 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   );
   city.render(0, 0, false);
   session.nearby(cam);
+  // Check actual imports before giving the simulated world its direct-link
+  // kit. The expensive builders stay out of the first walking frame.
+  for (const name of [
+    "room-kit",
+    "room-interior",
+    "room-paint",
+    "library-carousel",
+    "lectern",
+    "lab-lift",
+    "instrument",
+    "astronomy/observatory",
+  ]) {
+    assert.ok(
+      !require.cache[require.resolve("./.compiled/" + name)],
+      name + " imported at spawn",
+    );
+  }
+  source.current = lib("room-kit");
 
   t.after(() => {
     city.disposeRooms();
@@ -206,6 +227,39 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   cam.aspect = 9 / 16;
   cam.updateProjectionMatrix();
   checkOpening();
+  await t.test(
+    "direct links reuse the room module without a bridge or a parked interior",
+    async () => {
+      const loader = lib("room-loader").roomLoader();
+      assert.ok((await loader.load()) === source.current);
+      const before = { ...city.walker.pose };
+      const n = scene.children.length;
+      for (const { id } of lib("zones").zones.filter(
+        (site) => site.id !== "core",
+      )) {
+        const visit = city.enter(
+          id,
+          {
+            entry: { slug: "local", title: "Visit", minutes: 1 },
+            number: 1,
+            direction: 1,
+          },
+          6,
+        );
+        try {
+          const view = visit.render(1, 0, true);
+          assert.ok(view.matrixWorld.elements.every(Number.isFinite));
+          assert.ok(estimate(view).draws > 0);
+          assert.equal(city.nearPavilion, false);
+          assert.equal(scene.getObjectByName("print"), undefined);
+        } finally {
+          visit.dispose();
+        }
+        assert.equal(scene.children.length, n);
+        assert.deepEqual(city.walker.pose, before);
+      }
+    },
+  );
   const pose = { ...city.walker.pose };
   const room = city.visitRoom("sky", undefined, () => []);
   try {
@@ -584,6 +638,87 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
           }
           assert.ok(crossed);
         }
+    },
+  );
+  await t.test(
+    "a late interior download holds the exterior shot, handles Esc / failure and resumes on either display",
+    async () => {
+      const kit = source.current;
+      const site = lib("zones").zones.find((s) => s.id === "desk");
+      const landing = lib("atlas").landing(site);
+      for (const [action, aspect] of [
+        ["walk", 16 / 9],
+        ["skip", 390 / 844],
+        ["reduce", 390 / 844],
+        ["reverse", 16 / 9],
+        ["offline", 390 / 844],
+      ]) {
+        city.reset();
+        cam.aspect = aspect;
+        cam.updateProjectionMatrix();
+        let deliver, fail;
+        source.current = undefined;
+        const pending = new Promise((resolve, reject) => {
+          deliver = resolve;
+          fail = reject;
+        });
+        source.load = () => pending;
+        city.arrive(landing);
+        city.render(0, 0, true);
+        const start = { ...city.walker.pose };
+        const visit = city.visitRoom(site.id, undefined, () => []);
+        const reduce = action === "reduce";
+        try {
+          if (action === "skip") visit.path.skip();
+          for (let i = 0; i < 130 && !visit.path.waiting; i++)
+            visit.render(i * 16, 1 / 60, reduce);
+          assert.ok(visit.path.waiting && !visit.path.inside);
+          assert.equal(visit.path.aperture, 0);
+          assert.equal(visit.detail, undefined);
+          const hold = visit.path.view.clone();
+          visit.render(3000, 0.075, reduce);
+          assert.ok(hold.matrixWorld.equals(visit.path.view.matrixWorld));
+          if (reduce || action === "skip")
+            assert.deepEqual(city.walker.pose, start);
+          if (action === "offline") {
+            fail(new Error("offline"));
+            await assert.rejects(pending);
+          } else {
+            if (action === "reverse") visit.path.exit();
+            deliver(kit);
+            await pending;
+          }
+          visit.render(3100, 1 / 60, reduce);
+          assert.equal(visit.path.waiting, false);
+          if (action === "reverse" || action === "offline") {
+            assert.equal(visit.failed, action === "offline");
+            assert.equal(visit.path.approaching, false);
+            assert.equal(visit.detail, undefined);
+          } else {
+            if (reduce || action === "skip") assert.ok(visit.path.inside);
+            else {
+              assert.ok(!visit.path.inside && !visit.path.aperture);
+              assert.ok(
+                hold.position.distanceTo(visit.path.view.position) < 0.31,
+              );
+            }
+            for (let i = 0; i < 160 && !visit.path.inside; i++) {
+              visit.render(3200 + i * 16, 1 / 60, false);
+              if (visit.path.aperture > 0) assert.ok(visit.detail);
+            }
+            assert.ok(visit.path.inside && visit.detail);
+            visit.path.exit();
+          }
+          visit.render(6400, 0, true);
+          assert.ok(visit.path.finished);
+        } finally {
+          visit.dispose();
+          source.current = kit;
+          delete source.load;
+        }
+        assert.deepEqual(city.walker.pose, start);
+      }
+      city.reset();
     },
   );
   await t.test(

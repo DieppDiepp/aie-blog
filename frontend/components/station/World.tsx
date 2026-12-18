@@ -104,6 +104,7 @@ type Props = {
   cycleLight: () => void;
   mode: "walk" | "machine";
   direct?: ArchiveKit;
+  loadingRoom: boolean;
   pavilion?: Pavilion;
   present: React.RefObject<OpenInstrument | null>;
   topicCount: number;
@@ -122,6 +123,12 @@ type Props = {
   onVisit: (room: Room | "machine") => void;
 };
 export default function World(props: Props) {
+  if (props.loadingRoom)
+    return (
+      <div role="status" className="st-loading">
+        Đang tải nội thất…
+      </div>
+    );
   if (props.mode === "machine" && !props.direct)
     return (
       <div role="status" className="st-loading">
@@ -227,6 +234,7 @@ function MountedWorld({
   const [adjust, setAdjust] = useState<AdjustSession | null>(null);
   const [noticeText, setNoticeText] = useState("");
   const [waiting, setWaiting] = useState(false);
+  const [waitingRoom, setWaitingRoom] = useState(false);
   const [bench, setBench] = useState<BenchSession | null>(null);
   const openBench = useRef(() => {});
   const [leaf, setLeaf] = useState<LeafSession | null>(null);
@@ -738,6 +746,7 @@ function MountedWorld({
       setDetailTile(null);
       room = null;
       setIndoor(null);
+      setWaitingRoom(false);
       setInRoom(false);
       setAtDoor(false);
       entered = door = false;
@@ -1267,7 +1276,9 @@ function MountedWorld({
         const dt = walkDelta(now, elapsed, room.moving);
         if (dt < 0) return;
         dirty = false;
+        const held = room.path.waiting;
         const view = room.render(now, Math.min(dt, 0.075), reduce);
+        if (held !== room.path.waiting) setWaitingRoom(room.path.waiting);
         if (room.library && !wheel.current)
           wheel.current = librarySession(
             room.library,
@@ -1287,8 +1298,13 @@ function MountedWorld({
           setDetailTile(null);
           el.focus({ preventScroll: true });
         }
-        if (still) cadence.park();
+        // The loader, Esc and resize all wake a parked entrance. Don't
+        // measure a network delay as GPU pressure or camera travel.
+        if (still || (room.path.waiting && !city.daylight.moving))
+          cadence.park();
         if (room.path.finished) {
+          if (room.failed)
+            showNotice("Chưa tải được nội thất. Nhấn F để thử lại.");
           undoRoom();
         } else if (room.path.inside) {
           if (!entered) {
@@ -2575,9 +2591,10 @@ function MountedWorld({
         />
       )}
       {adjust && <WalkOptionsPanel session={adjust} />}
-      {(noticeText || (waiting && depth === "flight")) && (
+      {(noticeText || waitingRoom || (waiting && depth === "flight")) && (
         <div className="st-options-note" role="status">
-          {noticeText || "Đang tải kho tri thức…"}
+          {noticeText ||
+            (waitingRoom ? "Đang tải nội thất…" : "Đang tải kho tri thức…")}
         </div>
       )}
       {bench && <Cutaway session={bench} />}

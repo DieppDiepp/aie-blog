@@ -4,12 +4,19 @@ import { box, drum, group, radial, ring } from "../parts";
 import type { InstrumentSample } from "../instrument-frame";
 import { assembly } from "../assembly";
 import { canopy, assembleDial } from "./dome";
-import { dialScale, pitch, radius, tau } from "./orbits";
+import {
+  dialScale,
+  pitch,
+  radius,
+  tau,
+  restingScale,
+  restingTilt,
+  dialZ,
+  dialHeight,
+} from "./orbits";
 
 const { clamp, lerp, smoothstep } = T.MathUtils;
 
-export const restingScale = 0.116;
-export const restingTilt = 0.39;
 // Fit the projected field between the pedestal and the doorway. Otherwise
 // wide charts pick up the bookcases and portrait charts clip the door posts.
 const projectionTravel = (focus: number) => smoothstep(focus, 0.17, 0.94);
@@ -126,8 +133,6 @@ function* clockwork(root: T.Group, count: number) {
 // One assembly from first sight through inspection and the topic chart.
 // A lift raises the dial before it tilts. The bearing then withdraws and
 // the star field opens behind the same planets, ahead of the telescope.
-export const dialZ = -1.301;
-export const dialHeight = 1.462;
 export function installObservatory(
   ...args: Parameters<typeof assembleObservatory>
 ) {

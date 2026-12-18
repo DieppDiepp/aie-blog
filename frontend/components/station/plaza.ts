@@ -15,8 +15,8 @@ import { domeShell } from "./astronomy/shell";
 import { domeShutters } from "./astronomy/shutters";
 import { pavilionStream, type PavilionReading } from "./pavilion-stream";
 import { roomShells } from "./room-shell";
-import { roomSheet } from "./room-art-sheets";
-import { roomDetail } from "./room-detail";
+import type { roomDetail } from "./room-detail";
+import type { roomSource } from "./room-loader";
 import { indoorWalk } from "./room-walk";
 import { archiveWell } from "./archive-well";
 import { canopies } from "./canopies";
@@ -30,15 +30,10 @@ import { plazaLighting } from "./gloaming";
 import { lanterns } from "./lanterns";
 import { beacon } from "./beacon";
 import { landing, entranceYaw, type Destination } from "./atlas";
-import { instrumentLayer } from "./instrument-layer";
-import { type installLab, instrument } from "./instrument";
-import { installJournal, lecternLens } from "./lectern";
+import type { installLab } from "./instrument";
+import type { installJournal } from "./lectern";
 import { labPair } from "./lab-scene";
-import {
-  type installObservatory,
-  observatoryLens,
-} from "./astronomy/observatory";
-import { benchLens } from "./lab-lift";
+import type { installObservatory } from "./astronomy/observatory";
 import type { InstrumentFrame, InstrumentSample } from "./instrument-frame";
 import type { Leaf } from "./journal";
 import {
@@ -81,7 +76,6 @@ import {
   radial,
 } from "./parts";
 import { zones, type Entry } from "./zones";
-import { libraryCarousel, libraryIndex } from "./library-carousel";
 
 export function plaza(
   scene: T.Scene,
@@ -97,6 +91,7 @@ export function plaza(
   scenery?: Scenery,
   launch?: () => Worker,
   reading?: PavilionReading,
+  interiors?: typeof roomSource,
 ) {
   const ivory = metal(0xd7c9b3, 0.12),
     orange = metal(0xd46022),
@@ -364,6 +359,7 @@ export function plaza(
     launch,
     shutters,
     reading,
+    interiors,
   );
   lamp.bind(scene);
   const target = new T.Vector3();
@@ -419,7 +415,7 @@ export function plaza(
     entries: () => Entry[],
   ) {
     const site = zones.find((z) => z.id === id)!;
-    rooms.prepare(id);
+    rooms.prepare(id, true);
     const path = (indoors = indoorWalk(
       site,
       walker,
@@ -428,6 +424,13 @@ export function plaza(
       distance,
     ));
     function mount() {
+      const {
+        roomSheet,
+        roomDetail,
+        libraryIndex,
+        libraryCarousel,
+        installJournal,
+      } = rooms.builders();
       const local = rooms.enter(id);
       const { room: interior, dome } = local;
       // Finish the lift in the same room coordinates as a bridge build.
@@ -484,10 +487,14 @@ export function plaza(
       };
     }
     let mounted: ReturnType<typeof mount> | undefined;
-    let firstFrame = true;
+    let firstFrame = true,
+      failed = false;
     directions.visible = false;
     return {
       path,
+      get failed() {
+        return failed;
+      },
       get detail() {
         return mounted?.detail;
       },
@@ -506,7 +513,11 @@ export function plaza(
           daylight.advance(dt, reduce);
           return detail.render(dt, camera.aspect, reduce);
         }
-        const view = path.tick(dt, reduce);
+        if (rooms.failed && path.approaching) {
+          failed = true;
+          path.exit();
+        }
+        const view = path.tick(dt, reduce, rooms.loaded);
         // Keep the bridge worker alive while the eye aligns with the door.
         // A skip or reduced motion still shows the complete room immediately.
         if (!mounted && path.approaching) {
@@ -717,6 +728,13 @@ export function plaza(
   }
   function enter(id: Pavilion, entry?: Leaf, topicCount?: number) {
     const site = zones.find((zone) => zone.id === id)!;
+    const {
+      instrument,
+      instrumentLayer,
+      lecternLens,
+      observatoryLens,
+      benchLens,
+    } = rooms.builders();
     const outsideLens = entryLens(camera, site);
     const lab =
       id === "lab" && indoors?.site.id === id ? laboratory : undefined;

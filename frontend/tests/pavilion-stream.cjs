@@ -12,7 +12,9 @@ const { disposeScene } = require("./.compiled/parts");
 const site = (id) => zones.find((s) => s.id === id);
 const hub = site("core");
 
-function setup(t, launch, shutters, reading) {
+const kit = require("./.compiled/room-kit");
+const { roomLoader } = require("./.compiled/room-loader");
+function setup(t, launch, shutters, reading, source = { current: kit }) {
   const scene = new T.Scene(),
     sky = new T.Group(),
     loc = site("sky");
@@ -46,6 +48,7 @@ function setup(t, launch, shutters, reading) {
     launch,
     shutters,
     reading,
+    source,
   );
   t.after(() => {
     stream.dispose();
@@ -264,7 +267,7 @@ test("evicting the observatory retains its two-draw outline and restores the par
   assert.deepEqual(painted, ["sky", "sky"]);
   again.dome.leave();
 });
-function workers(t, reading) {
+function workers(t, reading, source) {
   const list = [];
   const original = global.document;
   const noop = () => {};
@@ -298,7 +301,7 @@ function workers(t, reading) {
     list.push(painter);
     return painter;
   };
-  const state = setup(t, launch, undefined, reading);
+  const state = setup(t, launch, undefined, reading, source);
   function finish(painter = list.at(-1)) {
     const image = {
       width: 1024,
@@ -319,6 +322,124 @@ function workers(t, reading) {
   }
   return { ...state, finish, list };
 }
+
+test("a first island starts one shared download while workers can finish or be evicted first", async (t) => {
+  let downloads = 0,
+    deliver;
+  const source = roomLoader(
+    () =>
+      new Promise((resolve) => {
+        downloads++;
+        deliver = resolve;
+      }),
+  );
+  const { stream, jobs, list, finish, painted } = workers(t, undefined, source);
+  const texture = t.mock.method(
+    require("./.compiled/room-texture"),
+    "roomTexture",
+  );
+  for (const point of [hub, require("./.compiled/movement").spawn])
+    stream.approach(point);
+  assert.equal(downloads, 0);
+  assert.equal(list.length, 0);
+  stream.approach(landing(site("desk")));
+  stream.approach(landing(site("desk")));
+  assert.equal(downloads, 1);
+  assert.equal(list.length, 1);
+  finish();
+  assert.equal(jobs.length, 0);
+  assert.ok(!stream.loaded && !stream.ready);
+  let freed = 0;
+  texture.mock.calls[0].result.addEventListener("dispose", () => freed++);
+  stream.approach(landing(site("lab")));
+  assert.equal(freed, 1);
+  assert.equal(downloads, 1);
+  assert.equal(list.length, 2);
+  const glass = finish();
+  const atlas = texture.mock.calls[1].result;
+  assert.equal(jobs.length, 0);
+  deliver(kit);
+  await source.load();
+  assert.ok(stream.loaded);
+  assert.equal(jobs.length, 1);
+  while (jobs.length) jobs.shift().run();
+  assert.ok(stream.ready);
+  const room = stream.enter("lab");
+  assert.ok(room.room.getObjectByName("print").material.map === atlas);
+  let hasGlass = false;
+  room.room.traverse((o) => {
+    if (o.material?.map?.image?.data === glass) hasGlass = true;
+  });
+  assert.ok(hasGlass);
+  stream.park("lab", room);
+  stream.approach(hub);
+  stream.prepare("plaza");
+  assert.equal(downloads, 1);
+  finish();
+  assert.equal(jobs.length, 1);
+  assert.deepEqual(painted, []);
+});
+
+test("a rejected room download releases paint, waits for F to retry, and reuses the next worker reply", async (t) => {
+  let downloads = 0,
+    reject;
+  const source = roomLoader(() =>
+    ++downloads === 1
+      ? new Promise((_, fail) => (reject = fail))
+      : Promise.resolve(kit),
+  );
+  const { stream, jobs, list, finish, painted } = workers(t, undefined, source);
+  const texture = t.mock.method(
+    require("./.compiled/room-texture"),
+    "roomTexture",
+  );
+  const position = landing(site("desk"));
+  stream.approach(position);
+  finish();
+  let freed = 0;
+  texture.mock.calls[0].result.addEventListener("dispose", () => freed++);
+  reject(new Error("offline"));
+  await assert.rejects(source.load(), /offline/);
+  assert.equal(freed, 1);
+  assert.ok(stream.failed && !stream.ready);
+  for (let i = 0; i < 240; i++) stream.approach(position);
+  assert.equal(downloads, 1);
+  assert.equal(jobs.length, 0);
+  stream.prepare("desk", true);
+  assert.equal(downloads, 2);
+  assert.equal(list.length, 2);
+  assert.ok(!stream.failed);
+  await source.load();
+  assert.ok(stream.loaded && !stream.ready);
+  assert.equal(jobs.length, 0);
+  finish();
+  assert.equal(jobs.length, 1);
+  jobs.shift().run();
+  const room = stream.enter("desk");
+  assert.ok(
+    room.room.getObjectByName("print").material.map ===
+      texture.mock.calls[1].result,
+  );
+  assert.deepEqual(painted, []);
+  stream.park("desk", room);
+});
+
+test("a late import after departure cannot restart assembly or attach a room", async (t) => {
+  let deliver;
+  const source = roomLoader(
+    () => new Promise((resolve) => (deliver = resolve)),
+  );
+  const { stream, jobs, list, finish, painted } = workers(t, undefined, source);
+  stream.prepare("plaza");
+  stream.approach(hub);
+  assert.ok(list[0].stopped);
+  deliver(kit);
+  await source.load();
+  finish();
+  assert.ok(!stream.local && !stream.ready && !stream.failed);
+  assert.equal(jobs.length, 0);
+  assert.deepEqual(painted, []);
+});
 
 test("dashing across a bridge, reversing and instant F never wait for a worker or attach its stale room", (t) => {
   const { stream, finish, list, jobs, painted } = workers(t);

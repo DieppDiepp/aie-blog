@@ -1,4 +1,9 @@
 // The CSS fallback, hit targets and orthographic camera share a 15 × 10 plate.
+// The outline and the working instrument share their parked pose.
+export const restingScale = 0.116;
+export const restingTilt = 0.39;
+export const dialZ = -1.301;
+export const dialHeight = 1.462;
 export const dialScale = 0.14;
 export const pitch = Math.PI / 6;
 export const radius = 5.55;
