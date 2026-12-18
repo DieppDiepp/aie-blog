@@ -175,10 +175,31 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       id,
       "first reduced-motion paint at " + id,
     );
+    const outdoorIndices = new Map();
+    scene.traverse((o) => {
+      const index = o.geometry?.index;
+      if (index) {
+        // Model a completed outdoor draw before measuring this entrance.
+        index.clearUpdateRanges();
+        outdoorIndices.set(index, index.version);
+      }
+    });
     const entry = { slug: "local", title: "Inside", minutes: 1 };
     const visit = city.visitRoom(id, { entry, number: 1, direction: 1 }, () => [
       entry,
     ]);
+    let bytes = 0;
+    for (const [index, version] of outdoorIndices) {
+      if (version === index.version) continue;
+      assert.ok(index.updateRanges.length > 0);
+      for (const range of index.updateRanges)
+        bytes += range.count * index.array.BYTES_PER_ELEMENT;
+      index.clearUpdateRanges();
+    }
+    assert.ok(
+      id === "sky" ? bytes === 0 : bytes > 0 && bytes <= 32768,
+      id + " facade index bytes " + bytes,
+    );
     const print = scene.getObjectByName("print");
     const sheet = print.material.map;
     let freed = 0;

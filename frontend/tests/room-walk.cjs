@@ -294,12 +294,34 @@ test("opening one pavilion removes only its scenery from shared deck buffers and
   }
   bake(site, "compact", shell.merged);
   plazaBatches(site, shell.sorted);
-  const array = site.children[0].geometry.index.array;
+  const index = site.children[0].geometry.index;
+  const array = index.array;
+  const gpu = array.slice();
+  function flush() {
+    assert.ok(index.updateRanges.length > 0);
+    for (const { start, count } of index.updateRanges) {
+      assert.ok(count < array.length / 10);
+      gpu.set(array.subarray(start, start + count), start);
+    }
+    index.clearUpdateRanges();
+    assert.deepEqual(gpu, array);
+  }
   const original = array.slice();
   for (const id of ["desk", "sky", "desk"]) {
     const restore = shell.open(id);
     assert.equal(array.filter((v, i) => v !== original[i]).length, 12);
+    flush();
     restore();
+    flush();
     assert.deepEqual(array, original);
   }
+  // Restore one room and enter another before the next paint.
+  const close = shell.open("desk");
+  flush();
+  close();
+  const back = shell.open("sky");
+  flush();
+  back();
+  flush();
+  assert.deepEqual(gpu, original);
 });

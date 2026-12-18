@@ -53,19 +53,34 @@ export function roomShells() {
             break;
           }
       }
+      if (!faces.length) continue;
       const list = blocks.get(room) ?? [];
       list.push({ index, faces });
       blocks.set(room, list);
     }
   }
+  function upload(index: T.BufferAttribute, faces: number[]) {
+    // Faces are in index order. Only the second corner changes. Keep
+    // one span per finish, including any other doorway still awaiting
+    // a paint after a fast return or teleport outside the frustum.
+    const start = faces[0] + 1,
+      count = faces[faces.length - 1] + 2 - start;
+    if (
+      !index.updateRanges.some(
+        (r) => start >= r.start && start + count <= r.start + r.count,
+      )
+    )
+      index.addUpdateRange(start, count);
+    index.needsUpdate = true;
+  }
   function open(id: Pavilion) {
     const restore = (blocks.get(id) ?? []).map(({ index, faces }) => {
       const previous = faces.map((i) => index.getX(i + 1));
       for (const i of faces) index.setX(i + 1, index.getX(i));
-      index.needsUpdate = true;
+      upload(index, faces);
       return () => {
         faces.forEach((i, j) => index.setX(i + 1, previous[j]));
-        index.needsUpdate = true;
+        upload(index, faces);
       };
     });
     return () => restore.forEach((reset) => reset());
