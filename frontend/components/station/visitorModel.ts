@@ -21,18 +21,17 @@ const shell = 0xf6f7ff,
   seam = 0xafbfe9,
   lining = 0x33305d,
   ink = 0x20212b,
-  twill = 0x41414a,
+  twill = 0x7e94bc,
   orange = 0xff6811,
-  gold = 0xecc78e;
+  gold = 0xe6c798;
 
-export function explorer(scene: T.Object3D) {
+export function explorer(scene: T.Object3D, wake?: () => void) {
   const hair = 0xb0bce3,
-    skin = 0xffcead;
+    skin = 0xffeae6;
   const mantle = 0x202853,
-    piping = 0x82caff,
-    accent = 0xfbd482;
+    piping = 0x82caff;
   // Keep the colour breaks across seams without adding a draw call per trim.
-  const { fabric, illuminate, bend, stride } = coatMaterial();
+  const { fabric, illuminate, bend, stride } = coatMaterial(wake);
 
   // Pack four bytes only on batches that mix locks with jewellery or
   // animate the coat hem. Plain batches use the shader's zero default.
@@ -145,9 +144,9 @@ export function explorer(scene: T.Object3D) {
     torso,
     mantle,
     [
-      [-0.05, 0.164, 0.109],
-      [0.044, 0.219, 0.155, 0, 0, 0, 0x243a78],
-      [0.087, 0.209, 0.152, 0, 0, 0, 0x1b265e],
+      [-0.05, 0.164, 0.109, 0, 0, 0, 0x191734],
+      [0.044, 0.219, 0.155, 0, 0, 0, 0x191734],
+      [0.087, 0.209, 0.152, 0, 0, 0, 0x191734],
       [0.152, 0.172, 0.132, 0, 0, 0, 0x141946],
       [0.221, 0.151, 0.113, 0, 0, 0, 0x141738],
       [0.282, 0.159, 0.119, 0, 0, 0, 0x161938],
@@ -170,7 +169,7 @@ export function explorer(scene: T.Object3D) {
       [0.577, 0.117, 0.102],
       [0.59, 0.085, 0.078, 0, 0, 0, 0xbbc9e4],
       [0.626, 0.068, 0.062],
-      [0.638, 0.071, 0.065, 0, 0, 0, 0xdbe4ff],
+      [0.66, 0.074, 0.065, 0, 0, 0, 0xdbe4ff],
     ],
     0.9,
     18,
@@ -191,8 +190,8 @@ export function explorer(scene: T.Object3D) {
     0x1e1d3d,
     [
       [0.584, 0.003, 0.005, 0.094],
-      [0.618, 0.009, 0.006, 0.069],
-      [0.637, 0.004, 0.004, 0.062],
+      [0.626, 0.015, 0.006, 0.069],
+      [0.658, 0.004, 0.004, 0.062],
     ],
     1,
     6,
@@ -245,10 +244,10 @@ export function explorer(scene: T.Object3D) {
       const k = i ? 0.79 : 1;
       cut(
         d,
-        i ? 0x557edc : 0xb47947,
+        i ? 0xdcf3ff : 0xb47947,
         [
-          [-h * k, 0.001, 0.002, 0, 0, 0, i ? 0x4276d2 : gold],
-          [0, r * k, 0.009, 0, 0, 0, i ? 0x8fc7ff : 0xffdfa4],
+          [-h * k, 0.001, 0.002, 0, 0, 0, i ? 0x93a1d4 : gold],
+          [0, r * k, 0.009, 0, 0, 0, i ? 0xdceaff : 0xffdfa4],
           [h * k, 0.001, 0.002, 0, 0, 0, i ? 0xf5faff : 0xb47541],
         ],
         1,
@@ -280,7 +279,7 @@ export function explorer(scene: T.Object3D) {
         [
           [-0.012, 0.001, 0.002],
           [0.32 * h, 0.016, 0.009, 0.009, 0, 0, 0xb18260],
-          [0.66 * h, 0.024, 0.014, 0.014, 0, 0, 0xf8d598],
+          [0.66 * h, 0.024, 0.014, 0.014, 0, 0, 0xffebc0],
           [0.82 * h, 0.013, 0.009, 0.011, 0, 0, 0xffe8c1],
           [h, 0.001, 0.001, 0.005],
         ],
@@ -323,33 +322,14 @@ export function explorer(scene: T.Object3D) {
   bake(torso, "painted");
   const tails = group(torso, 0, 0.09, -0.134);
   const skirt = group(torso, 0, 0.063, 0);
+  skirt.scale.y = 1.237;
   part(skirt, eveningSkirt(), fabric, 0, 0, 0);
   bake(skirt, "painted");
   for (const s of [-1, 1]) {
-    const fold = group(tails, 0.077 * s, 0, -0.018);
-    fold.rotation.set(0.47, -0.42 * s, 0.365 * s);
-    // The underside is darker than the satin facing. Corners fall at
-    // different heights so the train splits cleanly behind the sword.
-    cut(
-      fold,
-      mantle,
-      [
-        [-0.733, 0.003, 0.004, -0.183, 0, 0, 0xa0ebed],
-        [-0.645, 0.073, 0.012, -0.155, 0.042 * s, 0, gold],
-        [-0.631, 0.082, 0.014, -0.151, 0.042 * s, 0, piping],
-        [-0.615, 0.085, 0.014, -0.147, 0.042 * s, 0, 0x23587a],
-        [-0.45, 0.109, 0.023, -0.124, 0.015 * s, 0, 0x383c72],
-        [-0.285, 0.126, 0.032, -0.125, 0, 0, 0x27325c],
-        [-0.196, 0.125, 0.034, -0.101, 0.017 * s, 0, piping],
-        [-0.182, 0.124, 0.032, -0.093, 0.017 * s, 0, shell],
-        [-0.041, 0.092, 0.022, -0.056, 0, 0, 0xe0e6fb],
-        [0, 0.075, 0.013, -0.02, 0, 0, shell],
-      ],
-      0.82,
-      10,
-    );
+    // Let the painted trains carry the silhouette. Narrow ties lie
+    // flat against the back instead of crossing the sword.
     const silk = group(tails, s * 0.102, 0, -0.016);
-    silk.rotation.set(0.61, -0.54 * s, 0.57 * s);
+    silk.rotation.set(0.25, -0.21 * s, 0.098 * s);
     cut(
       silk,
       shell,
@@ -370,8 +350,8 @@ export function explorer(scene: T.Object3D) {
   finishTrim(tails, true);
 
   const head = group(torso, 0, 0.639, 0.014);
-  torso.scale.set(0.716, 0.984, 0.851);
-  head.scale.set(1.157, 0.942, 1.032);
+  torso.scale.set(0.683, 0.984, 0.825);
+  head.scale.set(1.157, 0.883, 1.06);
   oval(head, hair, 0, 0.206, -0.023, 0.143, 0.145, 0.14);
   part(head, hairstyle(), fabric, 0, 0, 0);
   for (const s of [-1, 1]) {
@@ -429,10 +409,11 @@ export function explorer(scene: T.Object3D) {
     );
   }
   finishTrim(head);
-  const { face, express, gaze } = portraitFace("female");
+  const { face, express, gaze } = portraitFace("female", wake);
   head.add(face);
 
   const pony = group(head, 0, 0.184, -0.114);
+  pony.scale.set(1.19, 1.34, 1);
   part(pony, hairstyle(true), fabric, 0, 0, 0);
   finishTrim(pony);
   const sash = group(torso, 0, 0.108, -0.174);
@@ -465,14 +446,16 @@ export function explorer(scene: T.Object3D) {
 
     cut(
       thigh,
-      0xe0e7fc,
+      0xffede8,
       [
-        [-0.506, 0.049, 0.068],
+        [-0.49, 0.049, 0.068],
         [-0.458, 0.074, 0.074],
         [-0.37, 0.081, 0.08],
         [-0.26, 0.094, 0.091],
-        [-0.112, 0.103, 0.118],
-        [0.048, 0.09, 0.102],
+        [-0.195, 0.099, 0.097],
+        [-0.19, 0.099, 0.097, 0, 0, 0, 0x474878],
+        [-0.112, 0.103, 0.109, 0, 0, 0, 0x282849],
+        [0.048, 0.09, 0.102, 0, 0, 0, 0x1b1c38],
       ],
       1,
       10,
@@ -484,10 +467,10 @@ export function explorer(scene: T.Object3D) {
       calf,
       0xe8edff,
       [
-        [-0.444, 0.077, 0.083, 0, 0, 0, 0x252445],
-        [-0.384, 0.078, 0.084, 0, 0, 0, 0x252445],
-        [-0.376, 0.08, 0.088, 0, 0, 0, gold],
-        [-0.364, 0.081, 0.087],
+        [-0.444, 0.077, 0.083, 0, 0, 0, 0xd8eaff],
+        [-0.384, 0.071, 0.077, 0, 0, 0, 0xd8eaff],
+        [-0.376, 0.074, 0.078, 0, 0, 0, gold],
+        [-0.364, 0.072, 0.077],
         [-0.311, 0.063, 0.069],
         [-0.242, 0.071, 0.08, -0.008],
         [-0.147, 0.086, 0.095, -0.012],
@@ -495,8 +478,8 @@ export function explorer(scene: T.Object3D) {
         [-0.076, 0.095, 0.098, -0.003, s * 0.02, 0, ink],
         [-0.057, 0.095, 0.099, -0.002, s * 0.02, 0, 0xebbc79],
         [-0.049, 0.092, 0.098, 0, s * 0.02, 0, 0xc2ceec],
-        [0.008, 0.082, 0.094, 0, 0, 0, 0xd7e0fa],
-        [0.039, 0.061, 0.071, 0, 0, 0, 0xd7e0fa],
+        [0.008, 0.082, 0.094, 0, 0, 0, 0xffede8],
+        [0.039, 0.061, 0.071, 0, 0, 0, 0xffede8],
       ],
       1,
       10,
@@ -526,32 +509,32 @@ export function explorer(scene: T.Object3D) {
     for (const piece of calf.children) piece.scale.z *= 0.754;
     bake(calf, "painted");
     const boot = group(calf, 0, -0.45, 0);
-    boot.scale.set(0.8, 1, 1);
+    boot.scale.set(0.772, 1, 1);
     cut(
       boot,
-      ink,
+      0x8eacdc,
       [
         [-0.105, 0.091, 0.156, 0.057],
-        [-0.076, 0.094, 0.164, 0.057],
-        [-0.054, 0.094, 0.159, 0.057],
+        [-0.076, 0.091, 0.164, 0.057],
+        [-0.065, 0.091, 0.155, 0.057],
       ],
       0.86,
     );
     cut(
       boot,
-      0x242444,
+      0xcbeaff,
       [
         [-0.075, 0.093, 0.162, 0.057],
-        [-0.051, 0.094, 0.161, 0.057],
-        [-0.011, 0.09, 0.13, 0.042],
-        [0.031, 0.1, 0.101, 0.006],
-        [0.069, 0.104, 0.086, 0, 0, 0, 0x292545],
-        [0.074, 0.104, 0.086, 0, 0, 0, gold],
+        [-0.049, 0.09, 0.151, 0.057],
+        [-0.017, 0.087, 0.107, 0.026],
+        [0.031, 0.098, 0.087, 0.006],
+        [0.069, 0.104, 0.077, 0, 0, 0, 0xedf8ff],
+        [0.074, 0.104, 0.076, 0, 0, 0, gold],
       ],
       0.89,
     );
-    const shoe = group(boot, 0, 0.006, 0.135);
-    shoe.rotation.x = -0.64;
+    const shoe = group(boot, 0, -0.012, 0.128);
+    shoe.rotation.x = -0.85;
     for (const dir of [-1, 1]) {
       const petal = group(shoe, 0, 0, 0);
       petal.rotation.z = dir * 0.88;
@@ -574,21 +557,9 @@ export function explorer(scene: T.Object3D) {
       panel(boot, twill, 0, -0.103, z, width, 0.018, 0.036).rotation.y =
         0.14 * s;
     }
-    panel(boot, ink, 0.083 * s, -0.033, 0.027, 0.018, 0.045, 0.161).rotation.x =
-      0.15;
-    panel(
-      boot,
-      accent,
-      0.094 * s,
-      -0.029,
-      0.029,
-      0.009,
-      0.019,
-      0.062,
-    ).rotation.x = 0.15;
     bake(boot, "painted");
 
-    const arm = group(torso, 0.233 * s, 0.486, 0);
+    const arm = group(torso, 0.228 * s, 0.486, 0);
     arm.scale.set(0.676, 1, 0.694);
     cut(arm, shell, [
       [-0.368, 0.055, 0.063],
@@ -621,10 +592,10 @@ export function explorer(scene: T.Object3D) {
     bake(arm, "painted");
     const forearm = group(arm, 0, -0.337, 0);
     cut(forearm, shell, [
-      [-0.3, 0.055, 0.056],
-      [-0.273, 0.052, 0.056, 0, 0, 0, seam],
-      [-0.235, 0.054, 0.057],
-      [-0.13, 0.068, 0.07],
+      [-0.3, 0.055, 0.056, 0, 0, 0, 0x34386d],
+      [-0.273, 0.052, 0.056, 0, 0, 0, 0x47497d],
+      [-0.235, 0.054, 0.057, 0, 0, 0, 0x656fa0],
+      [-0.13, 0.068, 0.07, 0, 0, 0, 0xa5add6],
       [-0.084, 0.074, 0.076],
       [-0.03, 0.069, 0.073],
       [0.014, 0.062, 0.063],
@@ -641,35 +612,23 @@ export function explorer(scene: T.Object3D) {
       1,
       10,
     );
-    // Pearl gloves, with fingers curled towards the palm.
-    panel(
-      forearm,
-      gold,
-      s * 0.043,
-      -0.292,
-      -0.054,
-      0.028,
-      0.031,
-      0.016,
-    ).rotation.y = -0.62 * s;
+    // Bare hands with the indigo sleeves tapering at each wrist.
     cut(
       forearm,
-      shell,
+      skin,
       [
         [-0.398, 0.042, 0.057, 0.012],
         [-0.37, 0.049, 0.063, 0.009],
-        [-0.337, 0.048, 0.059, 0.007, 0, 0, seam],
+        [-0.337, 0.048, 0.059, 0.007],
         [-0.302, 0.044, 0.048],
       ],
       0.8,
     );
-    panel(forearm, seam, s * 0.047, -0.36, 0.006, 0.009, 0.056, 0.065);
-    panel(forearm, gold, s * 0.053, -0.375, 0.006, 0.007, 0.016, 0.053);
     const thumb = group(forearm, -s * 0.033, -0.358, 0.055);
     thumb.rotation.x = -0.53;
     cut(
       thumb,
-      shell,
+      skin,
       [
         [-0.057, 0.012, 0.014],
         [-0.039, 0.024, 0.024],
@@ -684,10 +643,10 @@ export function explorer(scene: T.Object3D) {
       finger.scale.y = [0.77, 0.96, 1, 0.89][i];
       cut(
         finger,
-        shell,
+        skin,
         [
           [-0.071, 0.018, 0.011],
-          [-0.049, 0.03, 0.014, 0, 0, 0, seam],
+          [-0.049, 0.03, 0.014, 0, 0, 0, 0xf3c9c3],
           [0.005, 0.036, 0.016],
         ],
         0.75,

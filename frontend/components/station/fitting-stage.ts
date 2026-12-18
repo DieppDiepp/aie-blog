@@ -210,7 +210,7 @@ export function mountStand(
   scene.background = new T.Color(0x081727);
   const sky = engraving();
   const camera = new T.PerspectiveCamera(25, 1, 0.05, 30);
-  const stand = new ModelStand(view);
+  const stand = new ModelStand(view, () => refresh());
   scene.add(sky, plinth(), stand.root);
   let bounds = area.getBoundingClientRect();
   let pending = 0,

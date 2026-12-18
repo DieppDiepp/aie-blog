@@ -120,6 +120,7 @@ export function paintFace(
   avatar: Avatar,
   expression: Expression,
   colors?: FaceColors,
+  discs?: HTMLImageElement,
 ) {
   const tied = avatar === "female";
   ctx.save();
@@ -145,7 +146,7 @@ export function paintFace(
   // passing visitors. The iris is a layered wash over the same UV surface.
   const heroine = tied && !colors;
   function oceanEye(closed: boolean, lid = 0) {
-    const lash = "#342641";
+    const lash = "#23172d";
     // Whisper of color from the cheekbone, feathered across the temple.
     ctx.save();
     ctx.translate(107, 335);
@@ -166,7 +167,7 @@ export function paintFace(
         : "M31 192 C56 197 98 186 128 213 C97 193 54 201 34 196 Q31 195 31 192Z",
     );
     ctx.translate(73, 281);
-    ctx.scale(1.055, 1.055);
+    ctx.scale(1.02, 0.98);
     if (closed) {
       fill("#cc786652", "M-46 7 Q-5 -30 44 -4 L36 10 Q-5 -8 -46 13");
       fill(
@@ -179,10 +180,10 @@ export function paintFace(
     // The top lash sweeps down over the iris, while the lower lid
     // travels only a few pixels. Preserve the open eye's lower contour.
     const x = 44 - lid * 3,
-      corner = -19 + 27 * lid;
-    const y = -7 + 14 * lid,
-      a = -30 + 58 * lid,
-      b = -32 + 59 * lid;
+      corner = -20 + 28 * lid;
+    const y = -3 + 10 * lid,
+      a = -36 + 64 * lid,
+      b = -33 + 60 * lid;
     const upper = `M-49 ${y} C-32 ${a} 10 ${b} ${x} ${corner}`;
     if (lid < 1) {
       const opening =
@@ -224,13 +225,13 @@ export function paintFace(
     fill(
       lash,
       upper +
-        ` Q${x + 6} ${corner - 1} 59 ${corner - 12} Q${x + 10} ${corner + 3} ${x - 1} ${corner + 2} C10 ${b - 9} -32 ${a - 7} -52 ${y + 1}Z`,
+        ` Q${x + 6} ${corner - 1} 59 ${corner - 12} Q${x + 10} ${corner + 3} ${x - 1} ${corner + 2} C10 ${b - 17} -32 ${a - 10} -52 ${y + 1}Z`,
     );
     ctx.translate(x, corner);
     ctx.rotate(-0.65 * lid);
     fill(
       lash,
-      "M-29 -10 Q-16 -10 -12 -21 Q-12 -11 -19 -8Z M-16 -7 Q-2 -10 0 -20 Q0 -11 -7 -4Z M-6 -3 Q5 -5 14 -17 Q11 -6 1 -1Z M0 0 Q14 2 20 -6 Q14 4 -1 3Z",
+      "M-29 -10 Q-16 -10 -15 -28 Q-11 -11 -19 -8Z M-16 -7 Q-2 -10 0 -23 Q0 -11 -7 -4Z M-6 -3 Q5 -5 14 -17 Q11 -6 1 -1Z M0 0 Q14 2 20 -6 Q14 4 -1 3Z",
     );
     fill("#564365", "M1 6 Q12 9 15 5 Q11 12 2 10Z");
     if (lid < 0.6) fill(lash, "M-5 0 Q2 9 1 22 Q8 8 3 -3Z");
@@ -238,6 +239,35 @@ export function paintFace(
   function iris(side: number) {
     // The pale centre sits under a dark upper reflection. A rim of
     // caustics and a small droplet follow the pupil when looking aside.
+    // The left tile is mirrored by the eye shader. Counter-mirror
+    // its artwork to keep the glints on the same side in both eyes.
+    if (discs) {
+      ctx.save();
+      ctx.translate(-3, -5);
+      ctx.scale(side * 0.98, 1.12);
+      oval("#211942", 0, 0, 31.5, 33);
+      ctx.clip();
+      const tile = discs.naturalWidth / 2;
+      ctx.drawImage(
+        discs,
+        side < 0 ? 0 : tile,
+        0,
+        tile,
+        discs.naturalHeight,
+        -35,
+        -36.8,
+        70,
+        73.6,
+      );
+      ctx.fillStyle = fade(-30, 5, ["#191538bb", "#26204a00"]);
+      ctx.fillRect(-32, -32, 64, 38);
+      fill("#1c205dc9", "M0 -22 Q2 -6 5 0 Q2 6 0 16 Q-2 6 -5 0 Q-2 -6 0 -22");
+      fill("#aefbff", "M0 -5L2 0L0 4L-2 0Z");
+      oval("#fff", -16, -10, 4.1, 3.45);
+      oval("#fff", 13, 9, 1.8);
+      ctx.restore();
+      return;
+    }
     ctx.scale(1.02, 1.09);
     oval(fade(-25, 30, ["#29214b", "#324480", "#5383ba"]), -3, -6, 30, 34);
     oval(
@@ -292,7 +322,7 @@ export function paintFace(
       105,
       487,
       heroine
-        ? ["#e0a9a2", "#ffdbcd", "#ffebdf", "#ffe5d9", "#ffdfce"]
+        ? ["#c894a0", "#f6cdd2", "#fff3f1", "#fff0ef", "#ffe6e5"]
         : (colors?.skin ?? [
             "#e78f77",
             "#ffceac",
@@ -435,8 +465,8 @@ export function paintFace(
     fill("#fb9486", "M-28 409Q0 399 26 410Q0 436 -28 409");
     fill("#fff4e5", "M-39 390Q0 394 39 390L34 397Q6 401 -33 397Z");
   } else if (heroine) {
-    ctx.translate(0, 4);
-    ctx.scale(0.88, 1);
+    ctx.translate(0, -12);
+    ctx.scale(1.12, 1.04);
     fill("#d35d6747", "M-23 398 Q-3 402 23 396 Q4 409 -23 398");
     fill("#fff7e5", "M-10 405 Q-4 403 3 405 Q-4 408 -10 405");
     fill(
@@ -455,10 +485,11 @@ export function paintFace(
   ctx.restore();
 }
 
-export function portraitFace(avatar: Avatar) {
+export function portraitFace(avatar: Avatar, wake?: () => void) {
   const surface = faceSurface(avatar);
   let texture: T.CanvasTexture | null = null;
   let current: Expression = "calm";
+  let discs: HTMLImageElement | undefined;
   const gaze = new T.Vector3();
   if (typeof document !== "undefined") {
     const canvas = document.createElement("canvas");
@@ -474,7 +505,13 @@ export function portraitFace(avatar: Avatar) {
     if (current === next) return;
     current = next;
     if (!texture) return;
-    paintFace(texture.image.getContext("2d")!, avatar, current);
+    paintFace(
+      texture.image.getContext("2d")!,
+      avatar,
+      current,
+      undefined,
+      discs,
+    );
     texture.needsUpdate = true;
   }
   const material = new T.MeshBasicMaterial({
@@ -482,6 +519,30 @@ export function portraitFace(avatar: Avatar) {
     map: texture,
     toneMapped: false,
   });
-  if (avatar === "female") installEyes(material, gaze);
+  if (avatar === "female") {
+    installEyes(material, gaze);
+    if (texture && typeof Image !== "undefined") {
+      const sheet = new Image();
+      sheet.decoding = "async";
+      sheet.onload = () => {
+        if (!texture) return;
+        discs = sheet;
+        paintFace(
+          texture.image.getContext("2d")!,
+          avatar,
+          current,
+          undefined,
+          discs,
+        );
+        texture.needsUpdate = true;
+        wake?.();
+      };
+      material.addEventListener("dispose", () => {
+        sheet.onload = null;
+        discs = undefined;
+      });
+      sheet.src = "/station/atelier-eye.webp";
+    }
+  }
   return { face: new T.Mesh(surface, material), express, gaze };
 }

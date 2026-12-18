@@ -16,12 +16,12 @@ const taper = [0.16, 0.74, 1, 0.96, 0.94, 0.705, 0.444, 0.183, 0.008];
 // A closed, tapered cross section swept down each lock. Curves use local
 // millimetres. The highlight band follows the bend rather than the camera.
 export function hairstyle(tail = false) {
-  const ink = new T.Color(0x7885b7),
-    base = new T.Color(0xe3ecff),
+  const ink = new T.Color(0x6676a8),
+    base = new T.Color(0xf5f9ff),
     glint = new T.Color(0xffffff);
-  const blue = new T.Color(0x4174ca),
+  const blue = new T.Color(0x89ccfc),
     deep = new T.Color(0x263c83),
-    aqua = new T.Color(0x65dfff);
+    aqua = new T.Color(0x74bffd);
   const strands: number[] = [];
   const pos: number[] = [],
     indices: number[] = [],
@@ -42,6 +42,7 @@ export function hairstyle(tail = false) {
     out: Point,
     azure = false,
     striped = false,
+    turns: Point[] = [],
   ) {
     const ring = striped
       ? [
@@ -55,39 +56,66 @@ export function hairstyle(tail = false) {
           [1, 0],
           [0, -0.89],
         ]
-      : r <= 22
+      : r <= 15
         ? wisp
         : section;
     const sides = ring.length;
-    const curve = new T.CubicBezierCurve3(
-      new T.Vector3(...a),
-      new T.Vector3(...b),
-      new T.Vector3(...c),
-      new T.Vector3(...d),
-    );
+    const curve = turns.length
+      ? new T.CatmullRomCurve3(
+          [a, b, c, ...turns, d].map((p) => new T.Vector3(...p)),
+        )
+      : new T.CubicBezierCurve3(
+          new T.Vector3(...a),
+          new T.Vector3(...b),
+          new T.Vector3(...c),
+          new T.Vector3(...d),
+        );
     const front = new T.Vector3(...out).normalize();
     const offset = Math.sin(++id * 7.51);
     // Spend the extra samples where the silhouette turns the fastest.
     // The back locks only need the denser spacing near their roots.
     const full =
-      striped || d[1] > 400 || (!tail && a[1] > 300 && d[1] > 140 && r > 42);
+      turns.length > 0 ||
+      striped ||
+      d[1] > 400 ||
+      (!tail && a[1] > 300 && d[1] > 140 && r > 42);
     const split = full ? stops.length - 1 : !tail && a[1] > 300 ? 3 : 0;
-    for (let row = 0; row < stops.length + split; row++) {
-      const j = row < split * 2 ? row / 2 : row - split,
+    const curl = turns.length > 0 && !tail;
+    const segments = curl
+      ? turns.length > 3
+        ? 28
+        : 20
+      : stops.length + split - 1;
+    for (let row = 0; row <= segments; row++) {
+      const j = curl
+          ? (8 * row) / segments
+          : row < split * 2
+            ? row / 2
+            : row - split,
         left = Math.floor(j),
         right = Math.min(left + 1, stops.length - 1);
       const first = pos.length / 3;
-      const t = T.MathUtils.lerp(stops[left], stops[right], j - left);
+      const t = turns.length
+        ? j / 8
+        : T.MathUtils.lerp(stops[left], stops[right], j - left);
       curve.getPoint(t, p);
       curve.getTangent(t, tan);
       lateral.crossVectors(tan, front).normalize();
       normal.crossVectors(lateral, tan);
-      const width = r * T.MathUtils.lerp(taper[left], taper[right], j - left);
+      const width =
+        r *
+        (curl
+          ? Math.sin(t * Math.PI) ** 0.78 *
+            (1 - 0.61 * T.MathUtils.smoothstep(t, 0.59, 0.94))
+          : T.MathUtils.lerp(taper[left], taper[right], j - left));
       for (let k = 0; k < sides; k++) {
         const [x, y] = ring[k];
         v.copy(p)
           .addScaledVector(lateral, width * x)
-          .addScaledVector(normal, width * (tail ? 0.55 : 0.43) * y);
+          .addScaledVector(
+            normal,
+            width * (tail ? 0.28 : curl ? 0.19 : 0.36) * y,
+          );
         pos.push(v.x * 0.001, v.y * 0.001, v.z * 0.001);
         // Width, distance from root, material/motion region and lock phase.
         strands.push(
@@ -105,8 +133,8 @@ export function hairstyle(tail = false) {
           .copy(azure ? deep : ink)
           .lerp(
             azure ? blue : base,
-            (k === sides - 1 ? 0.5 : 0.19) +
-              0.735 * Math.max(0, y) +
+            (k === sides - 1 ? 0.34 : 0.14) +
+              0.8 * Math.max(0, y) +
               0.05 * offset,
           )
           .lerp(glint, highlight);
@@ -117,7 +145,7 @@ export function hairstyle(tail = false) {
           const turn = T.MathUtils.smoothstep(t, 0.16, 0.99);
           paint.lerp(
             azure ? blue : aqua,
-            turn * (0.45 + 0.33 * Math.max(0, y)),
+            turn * (0.58 + 0.32 * Math.max(0, y)),
           );
         }
         colors.push(
@@ -138,79 +166,75 @@ export function hairstyle(tail = false) {
     // shoulders so the diagonal sword and the waist clasp read in motion.
     for (const s of [-1, 1]) {
       const back: Point = [s * 0.27, 0.06, -1];
+      // Two interleaved ribbons turn back in towards the calves.
       lock(
-        [s * 48, 55, -13],
-        [s * 167, -81, -82],
-        [s * 136, -681, -150],
-        [s * 363, -982, -152],
+        [s * 52, 54, -18],
+        [s * 74, -136, -44],
+        [s * 148, -345, -125],
+        [s * 235, -958, -164],
         86,
         back,
+        false,
+        false,
+        [
+          [s * 292, -541, -169],
+          [s * 347, -725, -184],
+        ],
       );
       lock(
-        [s * 84, 32, 23],
-        [s * 215, -94, -104],
-        [s * 185, -633, -177],
-        [s * 394, -873, -178],
-        60,
+        [s * 85, 45, 21],
+        [s * 103, -192, -71],
+        [s * 203, -416, -126],
+        [s * 301, -885, -184],
+        57,
         back,
+        false,
+        false,
+        [
+          [s * 365, -633, -175],
+          [s * 378, -783, -150],
+        ],
       );
       lock(
         [s * 36, 27, -19],
-        [s * 86, -184, -132],
-        [s * 84, -754, -173],
-        [s * 264, -965, -246],
-        52,
+        [s * 67, -264, -137],
+        [s * 389, -715, -158],
+        [s * 165, -921, -191],
+        59,
         back,
       );
       lock(
         [s * 89, 30, 21],
-        [s * 231, -167, -56],
-        [s * 169, -621, -159],
-        [s * 386, -789, -73],
-        29,
-        [s * 0.88, 0.06, 0.48],
+        [s * 160, -374, -51],
+        [s * 535, -657, -134],
+        [s * 268, -889, -101],
+        33,
+        [s * 0.72, 0.06, 0.8],
       );
       lock(
         [s * 30, 14, -6],
-        [s * 217, -71, -154],
-        [s * 114, -751, -210],
-        [s * 283, -837, -229],
-        16,
+        [s * 134, -128, -166],
+        [s * 257, -785, -228],
+        [s * 179, -874, -209],
+        18,
         back,
         true,
       );
       lock(
         [s * 40, 34, -29],
-        [s * 61, -192, -87],
-        [s * 143, -605, -260],
-        [s * 163, -742, -196],
+        [s * 105, -372, -111],
+        [s * 451, -563, -245],
+        [s * 242, -767, -200],
         14,
         back,
       );
       lock(
         [s * 120, 0, 44],
-        [s * 183, -245, -76],
-        [s * 281, -816, -98],
-        [s * 430, -828, -101],
-        8,
-        [s, 0.06, -0.42],
-      );
-      // These fine outer locks turn inward again just above the train.
-      lock(
-        [s * 101, 18, -12],
-        [s * 128, -267, -156],
-        [s * 418, -742, -245],
-        [s * 313, -901, -226],
-        17,
-        back,
-      );
-      lock(
-        [s * 82, 25, -32],
-        [s * 282, -216, -128],
-        [s * 121, -563, -261],
-        [s * 328, -940, -202],
-        12,
-        back,
+        [s * 71, -421, -73],
+        [s * 606, -597, -149],
+        [s * 295, -835, -116],
+        9,
+        forward,
       );
     }
   } else {
@@ -235,60 +259,78 @@ export function hairstyle(tail = false) {
       }
       const outer: Point = [s * 0.92, 0.12, 0.32];
       lock(
-        [s * 24, 341, -18],
-        [s * 162, 331, 8],
-        [s * 166, 166, 48],
-        [s * 177, 106, 75],
-        46,
+        [s * 24, 342, -18],
+        [s * 170, 344, 8],
+        [s * 132, 195, 49],
+        [s * 204, 197, 54],
+        45,
         outer,
       );
       lock(
-        [s * 145, 219, 31],
-        [s * 207, 119, 46],
-        [s * 101, 128, 108],
-        [s * 134, 4, 83],
-        34,
+        [s * 94, 265, 27],
+        [s * 141, 185, 54],
+        [s * 167, 111, 66],
+        [s * 123, 57, 100],
+        30,
+        outer,
+        false,
+        false,
+        [[s * 156, 76, 92]],
+      );
+      lock(
+        [s * 128, 219, 31],
+        [s * 159, 121, 51],
+        [s * 117, 90, 102],
+        [s * 134, 9, 84],
+        35,
         outer,
         true,
       );
       lock(
-        [s * 133, 184, 64],
-        [s * 170, 119, 77],
-        [s * 99, 152, 133],
-        [s * 131, 51, 100],
-        23,
-        [s * 0.61, 0, 1],
-      );
-      lock(
-        [s * 137, 136, 78],
-        [s * 157, 86, 116],
-        [s * 106, 61, 128],
-        [s * 151, 45, 93],
-        11,
+        [s * 113, 181, 73],
+        [s * 124, 111, 89],
+        [s * 151, 74, 92],
+        [s * 185, 53, 89],
+        10,
         forward,
-      );
-      // Paired curled sidelocks resting against the high collar.
-      lock(
-        [s * 126, 148, 53],
-        [s * 91, 41, 122],
-        [s * 50, -25, 101],
-        [s * 96, -32, 111],
-        23,
-        [s * 0.15, 0, 1],
+        false,
+        false,
+        [[s * 157, 49, 87]],
       );
       lock(
-        [s * 96, 59, 101],
-        [s * 100, 1, 131],
-        [s * 69, -66, 119],
-        [s * 32, -32, 124],
-        18,
+        [s * 124, 192, 56],
+        [s * 136, 132, 92],
+        [s * 107, 102, 108],
+        [s * 72, 111, 119],
+        8,
         forward,
+        false,
+        false,
+        [[s * 84, 99, 117]],
+      );
+      // The short cheek curls spiral inward, in front of the collar.
+      lock(
+        [s * 123, 153, 55],
+        [s * 114, 99, 90],
+        [s * 87, 64, 105],
+        [s * 64, -12, 112],
+        19,
+        forward,
+        false,
+        false,
+        [
+          [s * 94, 36, 119],
+          [s * 63, 7, 121],
+          [s * 55, -22, 114],
+          [s * 80, -31, 107],
+          [s * 89, -17, 104],
+        ],
       );
       lock(
-        [s * 119, 119, 74],
-        [s * 89, -9, 128],
-        [s * 63, -32, 108],
-        [s * 108, -19, 115],
+        [s * 118, 140, 78],
+        [s * 110, 80, 118],
+        [s * 61, 57, 118],
+        [s * 70, -18, 124],
         7,
         forward,
       );
@@ -369,33 +411,40 @@ export function hairstyle(tail = false) {
     );
     lock(
       [-30, 340, 27],
-      [-63, 261, 147],
-      [42, 201, 179],
-      [129, 151, 111],
+      [-49, 261, 150],
+      [29, 173, 175],
+      [141, 164, 119],
       42,
       forward,
     );
     lock(
-      [-31, 345, 21],
-      [-52, 265, 147],
-      [-6, 164, 171],
-      [55, 146, 145],
-      26,
+      [-18, 345, 19],
+      [-22, 303, 151],
+      [-35, 215, 173],
+      [90, 112, 123],
+      16,
       forward,
+      false,
+      false,
+      [
+        [-24, 164, 153],
+        [1, 120, 151],
+        [50, 106, 135],
+      ],
     );
     lock(
-      [-29, 326, 50],
-      [-36, 255, 165],
-      [20, 156, 172],
-      [52, 146, 139],
-      7,
+      [-20, 329, 36],
+      [-52, 215, 200],
+      [-31, 81, 163],
+      [74, 108, 129],
+      4,
       forward,
     );
     lock(
       [-23, 346, 17],
       [17, 339, 175],
-      [93, 178, 188],
-      [194, 215, 112],
+      [83, 161, 188],
+      [189, 202, 112],
       36,
       forward,
       false,
@@ -405,7 +454,7 @@ export function hairstyle(tail = false) {
       [-28, 349, 14],
       [59, 337, 136],
       [83, 200, 187],
-      [183, 224, 122],
+      [168, 196, 122],
       10,
       forward,
     );
@@ -420,20 +469,19 @@ export function hairstyle(tail = false) {
     );
     // A single loop lifts off the crown, with a tapered reverse curl.
     lock(
-      [-27, 345, 0],
-      [-117, 370, -17],
-      [-159, 464, 7],
-      [-55, 481, 16],
-      10,
+      [-12, 340, 0],
+      [-93, 375, -9],
+      [-142, 433, 7],
+      [-10, 433, 6],
+      15,
       [0, 0, 1],
-    );
-    lock(
-      [-97, 466, 12],
-      [-31, 518, 17],
-      [58, 467, 10],
-      [4, 441, 6],
-      7,
-      [0, 0, 1],
+      false,
+      false,
+      [
+        [-129, 480, 17],
+        [-78, 502, 14],
+        [-31, 480, 10],
+      ],
     );
   }
   const geo = new T.BufferGeometry();

@@ -2,7 +2,7 @@ import * as T from "three";
 
 // Two broad tones, a soft penumbra and a thin edge light. Normals and the
 // light vector are both in view space. Keep the sun fixed as the lens turns.
-export function coatMaterial() {
+export function coatMaterial(wake?: () => void) {
   const bend = new T.Vector4();
   const stride = new T.Vector3();
   const key = new T.Color(),
@@ -12,6 +12,8 @@ export function coatMaterial() {
     vertexColors: true,
     uniforms: {
       bend: { value: bend },
+      silkMap: { value: null },
+      printed: { value: false },
       stride: { value: stride },
       keyTone: { value: key },
       shadowTone: { value: shade },
@@ -55,16 +57,29 @@ export function coatMaterial() {
        if(tailoring.z==4.){
          // The two knees lift opposite parts of the hem. The waistband stays
          // sewn to the torso and nothing is streamed back to the CPU.
-         float weight=strand.y*strand.y;
-         float side=smoothstep(-.45,.45,strand.x);
+         bool panel=strand.y<0.;
+         float t=panel?-strand.y-.01:strand.y;
+         float weight=t*t;
+         float side=smoothstep(-.07,.07,p.x);
          float knee=mix(stride.x,stride.y,side);
-         float lift=max(0.,knee*strand.z);
-         p.y+=weight*(.29*lift+.126*stride.z+.055*abs(bend.w));
-         p.z+=weight*(.29*lift*strand.z-.11*stride.z);
-         p.x+=weight*(.077*stride.z*strand.x+.135*bend.w);
-         normalLocal.z+=weight*lift*strand.z*.3;
+         float front=strand.z;
+         // The lining must follow a lifted thigh from the hip. A
+         // displacement at the tips alone lets knees pierce the cloth.
+         float depth=max(0.,-p.y-.027);
+         float lift=max(0.,knee*sign(front))*smoothstep(.01,.62,abs(front));
+         float rise=min(.22,depth)*lift;
+         float contact=panel?1.-smoothstep(.23,.58,depth):1.;
+         p.y+=rise*lift*.79*contact+weight*(.126*stride.z+.055*abs(bend.w));
+         p.z+=rise*sign(front)*1.72*contact-weight*.085*stride.z;
+         p.x+=weight*(.077*stride.z*sign(p.x)+.135*bend.w);
+         normalLocal.y-=lift*contact*.36;
+         // Keep the long panels out of the stride, even above the knee.
+         if(panel){
+           p.x+=sign(p.x)*t*(.08+.13*max(front,0.))*stride.z;
+           strand=vec3((abs(strand.x)-.01)/.99,-2.-t,sign(strand.x));
+         }else strand.y=-1.;
        }
-       if(tailoring.z>=3.||tailoring.z==0.)strand.y=-1.;
+       if(tailoring.z==3.||tailoring.z==0.)strand.y=-1.;
        #ifdef OUTFIT_PARTS
          int partIndex=int(stitch);
          vec4 v=outfitView[partIndex]*vec4(p,1.);
@@ -82,6 +97,8 @@ export function coatMaterial() {
    `,
     fragmentShader: `
      uniform vec3 keyTone,shadowTone,edgeTone;
+     uniform sampler2D silkMap;
+     uniform bool printed;
      varying vec3 pigment, n, eye, sun, strand, local;
      void main(){
        vec3 N=normalize(n);
@@ -92,7 +109,8 @@ export function coatMaterial() {
        vec3 col=pigment*light;
        // Filter thin strokes away on distant locks. Keep the broken
        // highlight anchored to the same strands as the lens moves.
-       vec2 texel=fwidth(strand.xy);
+       vec2 dx=dFdx(strand.xy),dy=dFdy(strand.xy);
+       vec2 texel=abs(dx)+abs(dy);
        float width=max(texel.x,texel.y*2.);
        float detail=1.-smoothstep(.07,.30,width);
        float edgeWidth=clamp(fwidth(facing),.018,.23);
@@ -108,7 +126,10 @@ export function coatMaterial() {
                   *(1.-smoothstep(.35,.89,abs(wave)));
          float ink=1.-smoothstep(.75,.98,abs(u));
          float mid=1.-smoothstep(.0,.105,stroke);
-         col*=mix(vec3(.49,.57,.76),vec3(1.),ink);
+         // A fine indigo stroke rather than a broad shaded bevel.
+         float outline=smoothstep(.93-min(.2,texel.x),.985,abs(u));
+         col=mix(col,vec3(.059,.078,.17),outline*detail*.88);
+         col*=mix(vec3(.74,.8,.98),vec3(1.),ink);
          col*=1.-detail*(.18*mid+.09*smoothstep(.3,.42,stroke));
          // Broken, inked arcs follow the convex crest of each lock.
          float pens=wave*9.+phase*13.+t*.53;
@@ -118,6 +139,15 @@ export function coatMaterial() {
          float edge=1.-smoothstep(.012,.034,abs(delta-.043));
          float thread=filaments*edge*(1.-smoothstep(.77,.96,abs(u)));
          col+=vec3(.65,.87,1.)*(.12+.48*pigment)*(silk+.33*thread)*detail*(.41+.59*band);
+       }else if(strand.y< -1.5){
+         vec2 uv=vec2(.5*strand.x,3.+strand.y);
+         float seam=min(strand.x,1.-strand.x);
+         float aa=clamp(texel.x,.001,.028);
+         float trim=1.-smoothstep(.012-aa,.012+aa,seam);
+         vec3 piping=mix(vec3(.16,.073,.08),vec3(1.,.77,.46),smoothstep(.0005,.006,seam));
+         vec3 cloth=pigment;
+         if(printed && strand.z>0.)cloth=textureGrad(silkMap,uv,dx*vec2(.5,1.),dy*vec2(.5,1.)).rgb;
+         col=mix(cloth,piping,trim)*light;
        }else{
          // Fine woven lines follow each piece of cloth, fading before
          // the threads become smaller than a pixel on a moving traveller.
@@ -135,6 +165,25 @@ export function coatMaterial() {
      }
    `,
   });
+  // Load asynchronously. Retain the vertex-painted lining as the
+  // fallback while decoding and when a texture cannot be fetched.
+  if (typeof Image !== "undefined") {
+    const image = new Image();
+    const cloth = new T.Texture(image);
+    cloth.colorSpace = T.SRGBColorSpace;
+    image.decoding = "async";
+    image.onload = () => {
+      cloth.needsUpdate = true;
+      fabric.uniforms.silkMap.value = cloth;
+      fabric.uniforms.printed.value = true;
+      wake?.();
+    };
+    fabric.addEventListener("dispose", () => {
+      image.onload = null;
+      cloth.dispose();
+    });
+    image.src = "/station/atelier-silk.webp";
+  }
   function illuminate(d: number, n: number) {
     const day = 1 - d - n;
     key.setRGB(

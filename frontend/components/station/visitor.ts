@@ -250,8 +250,9 @@ export function visitor(
   scene: T.Object3D,
   sun: T.Vector3,
   deck?: T.Texture | null,
+  wake?: () => void,
 ) {
-  const rig = explorer(scene);
+  const rig = explorer(scene, wake);
   batchOutfit(scene, rig.body, rig.fabric);
   const pose = animateVisitor(rig);
   const trail = swordTrail(scene, rig.blade);

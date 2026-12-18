@@ -360,7 +360,7 @@ export function plaza(
   const dashTrail = dashEffects(subject);
   const showPath = guide(directions);
   const showBeacon = beacon(directions);
-  const update = visitor(group(subject), sun.position, floor.map);
+  const update = visitor(group(subject), sun.position, floor.map, wake);
   sunlight.receive(update.fabric, "coat");
   sunlight.receive(update.portrait, "person");
   const people = promenade(scene, sunlight.slope, floor.map);

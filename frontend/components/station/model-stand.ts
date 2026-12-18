@@ -30,11 +30,11 @@ export class ModelStand {
   private angle = -0.29;
   private mode: StageView;
   private focus = new T.Vector3();
-  constructor(mode: StageView) {
+  constructor(mode: StageView, wake?: () => void) {
     this.mode = mode;
     this.root.add(this.strip);
     this.strip.add(this.actor);
-    this.rig = explorer(this.actor);
+    this.rig = explorer(this.actor, wake);
     this.pose = animateVisitor(this.rig);
     this.restart();
   }

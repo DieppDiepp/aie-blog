@@ -114,7 +114,91 @@ test("the portrait tapers gradually from the cheekbones to the chin at the fitte
   require("./.compiled/parts").disposeScene(rig.body.parent);
 });
 
-test("both gloves stay outside the pleated skirt at each extreme of an idle breath", () => {
+test("the iris sheet can arrive during a wink and a closed preview releases both art textures", (t) => {
+  const images = [];
+  for (const [name, value] of Object.entries({
+    document: { createElement: () => ({ getContext: () => ctx }) },
+    Image: class {
+      constructor() {
+        images.push(this);
+        this.naturalWidth = 1774;
+        this.naturalHeight = 887;
+      }
+    },
+    Path2D: class {},
+  })) {
+    const previous = Object.getOwnPropertyDescriptor(global, name);
+    Object.defineProperty(global, name, { value, configurable: true });
+    t.after(() => {
+      if (previous) Object.defineProperty(global, name, previous);
+      else delete global[name];
+    });
+  }
+  const noop = () => {},
+    gradient = () => ({ addColorStop: noop });
+  let tiles = 0,
+    wakes = 0;
+  const ctx = new Proxy(
+    {
+      createRadialGradient: gradient,
+      createLinearGradient: gradient,
+      drawImage: () => tiles++,
+    },
+    { get: (target, key) => target[key] ?? noop },
+  );
+  const scene = new T.Scene(),
+    rig = explorer(scene, () => wakes++);
+  const eye = images.find((img) => img.src.endsWith("eye.webp"));
+  const silk = images.find((img) => img.src.endsWith("silk.webp"));
+  assert.equal(rig.fabric.uniforms.printed.value, false);
+  rig.express("wink");
+  const map = rig.face.material.map;
+  const version = map.version;
+  eye.onload();
+  assert.equal(map.version, version + 1);
+  assert.equal(tiles, 2);
+  rig.express("wink");
+  assert.equal(map.version, version + 1);
+  rig.express("calm");
+  assert.equal(tiles, 4);
+  silk.onload();
+  const cloth = rig.fabric.uniforms.silkMap.value;
+  assert.equal(cloth.image, silk);
+  assert.equal(rig.fabric.uniforms.printed.value, true);
+  assert.equal(wakes, 2);
+  let released = 0;
+  cloth.addEventListener("dispose", () => released++);
+  require("./.compiled/parts").disposeScene(scene);
+  assert.equal(eye.onload, null);
+  assert.equal(silk.onload, null);
+  assert.equal(released, 1);
+  const late = new T.Scene();
+  explorer(late, () => wakes++);
+  require("./.compiled/parts").disposeScene(late);
+  assert.ok(images.every((img) => img.onload === null));
+});
+
+test("the split trains reach below the knees and the painted panels have matching reverse seams", () => {
+  const g = require("./.compiled/evening-skirt").eveningSkirt();
+  const { position: p, tailoring: a } = g.attributes;
+  const seams = new Map();
+  let low = 0;
+  for (let i = 0; i < p.count; i++) {
+    if (a.getY(i) >= 0) continue;
+    low = Math.min(low, p.getY(i));
+    const key = [p.getX(i), p.getY(i), p.getZ(i), a.getY(i), a.getW(i)].join(
+      "/",
+    );
+    seams.set(key, (seams.get(key) ?? 0) + a.getX(i));
+    if (p.getY(i) < -0.46 && p.getZ(i) > 0)
+      assert.ok(Math.abs(p.getX(i)) > 0.15);
+  }
+  assert.ok(low < -0.73 && seams.size > 300);
+  assert.ok([...seams.values()].every((v) => v === 0));
+  g.dispose();
+});
+
+test("both hands stay outside the pleated skirt at each extreme of an idle breath", () => {
   const rig = explorer(new T.Scene());
   const step = animateVisitor(rig);
   const w = new Walker({ ...spawn });
@@ -144,7 +228,7 @@ test("both gloves stay outside the pleated skirt at each extreme of an idle brea
         samples++;
         assert.ok(
           hit.distance > 0.355,
-          "glove clearance " + (hit.distance - 0.35),
+          "hand clearance " + (hit.distance - 0.35),
         );
       }
       assert.ok(samples > 0);
