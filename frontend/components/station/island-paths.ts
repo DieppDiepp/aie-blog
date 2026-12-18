@@ -1,3 +1,4 @@
+import { woods } from "./woodland";
 import { bridges } from "./archipelago";
 import { clearings } from "./terrain";
 import { obstacles } from "./chess-place";
@@ -49,10 +50,24 @@ export const vistas = bridges.map((bridge) => {
 });
 export const walkObstacles = [...obstacles, ...groves];
 
+const pockets = woods.map(({ bridge, solids }) => ({
+  site: bridge.site,
+  radius: bridge.radius,
+  solids: [...walkObstacles, ...solids],
+}));
+export function nearbyObstacles(p: Position) {
+  for (const { site, solids, radius } of pockets) {
+    if ((p.x - site.x) ** 2 + (p.z - site.z) ** 2 < radius ** 2) return solids;
+  }
+  return walkObstacles;
+}
+
 // Map picks and taps in a grove choose a spot by its trunk. Keep the
 // same side as the visitor when they tap a canopy that spans the trail.
 export function groveEdge(p: Position, from?: Position) {
-  for (const tree of groves) {
+  for (const tree of nearbyObstacles(p)) {
+    if (tree.id !== "grove" && tree.id !== "tree" && tree.id !== "prop")
+      continue;
     const dx = p.x - tree.x,
       dz = p.z - tree.z;
     if (dx * dx + dz * dz >= tree.radius * tree.radius) continue;

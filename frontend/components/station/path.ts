@@ -1,3 +1,4 @@
+import { woods } from "./woodland";
 import { dryLeg, junctions, onLand } from "./archipelago";
 import { walkObstacles as zones } from "./island-paths";
 import type { Position } from "./movement";
@@ -53,7 +54,7 @@ function neighbors(i: number) {
   return node.links;
 }
 
-export function route(start: Position, end: Position): Position[] {
+function baseRoute(start: Position, end: Position): Position[] {
   if (segmentFree(start, end)) return [end];
   const cost = via.map((p) =>
     segmentFree(start, p) ? distance(start, p) : Infinity,
@@ -87,4 +88,64 @@ export function route(start: Position, end: Position): Position[] {
       parent[j] = i;
     }
   }
+}
+
+// A trunk's safety ring never overlaps another ring, building or cliff.
+// Splice a short arc into any chord through a trunk instead of adding
+// thousands of permanent corners to the global visibility graph.
+type Detour = { x: number; z: number; r: number; along: number; half: number };
+export function route(start: Position, end: Position) {
+  const result: Position[] = [];
+  let a = start;
+  for (const b of baseRoute(start, end)) {
+    const length = distance(a, b),
+      dx = (b.x - a.x) / (length || 1),
+      dz = (b.z - a.z) / (length || 1);
+    const detours: Detour[] = [];
+    for (const {
+      bridge: { site, radius },
+      solids,
+    } of woods) {
+      if (
+        site.x + radius < Math.min(a.x, b.x) ||
+        site.x - radius > Math.max(a.x, b.x) ||
+        site.z + radius < Math.min(a.z, b.z) ||
+        site.z - radius > Math.max(a.z, b.z)
+      )
+        continue;
+      for (const tree of solids) {
+        const u = tree.x - a.x,
+          v = tree.z - a.z;
+        const along = u * dx + v * dz,
+          side = u * dz - v * dx;
+        if (along <= 0 || along >= length || Math.abs(side) >= tree.radius)
+          continue;
+        const r = tree.radius + 0.32;
+        detours.push({
+          x: tree.x,
+          z: tree.z,
+          r,
+          along,
+          half: Math.sqrt(r * r - side * side),
+        });
+      }
+    }
+    for (const { x, z, r, along, half } of detours.sort(
+      (a, b) => a.along - b.along,
+    )) {
+      const bearing = (s: number) =>
+        Math.atan2(a.x + s * dx - x, a.z + s * dz - z);
+      const first = bearing(Math.max(0, along - half)),
+        last = bearing(Math.min(length, along + half));
+      const arc = Math.atan2(Math.sin(last - first), Math.cos(last - first));
+      const n = Math.ceil(Math.abs(arc) / 0.92) || 1;
+      for (let i = 0; i <= n; i++) {
+        const angle = first + (arc * i) / n;
+        result.push({ x: x + r * Math.sin(angle), z: z + r * Math.cos(angle) });
+      }
+    }
+    result.push(b);
+    a = b;
+  }
+  return result;
 }

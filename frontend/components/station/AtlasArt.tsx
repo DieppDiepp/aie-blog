@@ -1,3 +1,4 @@
+import { woods } from "./woodland";
 import { trailheads, traceTrails, tarn } from "./terrain";
 import { islandPath, bridges } from "./archipelago";
 import { atlasScale } from "./atlas";
@@ -317,6 +318,17 @@ function IslandGardens() {
     const start = (Math.atan2(-z, -x) * 180) / Math.PI;
     const edge = radius * atlasScale;
     const bed = edge - 12;
+    // Batch the footprints into one engraved layer per island.
+    const canopy = woods
+      .find((w) => w.bridge === bridge)!
+      .trees.map((p) => {
+        const dx = ((p.x - site.x) * atlasScale).toFixed(1),
+          dz = ((p.z - site.z) * atlasScale).toFixed(1);
+        const r = (p.scale * 1.32 * atlasScale).toFixed(1);
+        const diameter = (Number(r) * 2).toFixed(1);
+        return `M${dx} ${dz}m-${r} 0a${r} ${r} 0 1 0 ${diameter} 0a${r} ${r} 0 1 0 -${diameter} 0z`;
+      })
+      .join("");
     return (
       <g
         key={site.id}
@@ -361,6 +373,13 @@ function IslandGardens() {
             </g>
           ))}
         </g>
+        <path
+          d={canopy}
+          fill={`url(#a-${color})`}
+          stroke="#244743"
+          strokeWidth=".68"
+          opacity=".58"
+        />
         {steps(15).map((i) => (
           <use
             key={i}

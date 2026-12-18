@@ -1,0 +1,197 @@
+import * as T from "three";
+import type { bridges } from "./archipelago";
+import { deckY } from "./deck-bounds";
+import type { Position } from "./movement";
+import { petModel, type PetKind } from "./pet-models";
+import { onIsland } from "./woodland";
+import { tarn, terrainHeight } from "./terrain";
+export { woodlandDecor } from "./woodland-decor";
+
+type Bridge = (typeof bridges)[number];
+const species: PetKind[] = [
+  "cat",
+  "dog",
+  "hen",
+  "chick",
+  "chick",
+  "chick",
+  "chick",
+];
+const tau = 2 * Math.PI;
+
+// Each vertex belongs to one rigid pivot. Send a palette of world matrices
+// instead of issuing a separate draw for every paw, beak, tail and wing.
+function flock(roots: T.Group[]) {
+  const joints: T.Matrix4[] = [],
+    points: number[] = [],
+    colors: number[] = [],
+    normals: number[] = [],
+    indices: number[] = [],
+    ids: number[] = [];
+  const paints = new Set<T.Material>();
+  for (const root of roots)
+    root.traverse((part) => {
+      if (!(part instanceof T.Mesh)) return;
+      const g = part.geometry as T.BufferGeometry;
+      const base = ids.length;
+      for (const i of g.index!.array) indices.push(i + base);
+      for (let i = 0; i < g.attributes.position.count; i++)
+        ids.push(joints.length);
+      points.push(...g.attributes.position.array);
+      normals.push(...g.attributes.normal.array);
+      colors.push(...g.attributes.color.array);
+      joints.push(part.matrixWorld);
+      paints.add(part.material);
+      g.dispose();
+    });
+  paints.forEach((p) => p.dispose());
+  const model = new T.BufferGeometry();
+  model.setIndex(indices);
+  model.setAttribute("position", new T.Float32BufferAttribute(points, 3));
+  model.setAttribute(
+    "normal",
+    new T.Int16BufferAttribute(
+      normals.map((n) => Math.round(32767 * n)),
+      3,
+      true,
+    ),
+  );
+  model.setAttribute(
+    "color",
+    new T.Uint8BufferAttribute(
+      colors.map((c) => Math.round(255 * c)),
+      3,
+      true,
+    ),
+  );
+  model.setAttribute("joint", new T.Uint8BufferAttribute(ids, 1));
+  const paint = new T.MeshLambertMaterial({ vertexColors: true });
+  paint.customProgramCacheKey = () => "meadow-" + joints.length;
+  paint.onBeforeCompile = (shader) => {
+    shader.uniforms.articulation = { value: joints };
+    shader.vertexShader =
+      "attribute float joint;\nuniform mat4 articulation[" +
+      joints.length +
+      "];\n" +
+      shader.vertexShader
+        .replace(
+          "#include <beginnormal_vertex>",
+          "mat4 pivot = articulation[int(joint)];\nvec3 objectNormal = normalize(mat3(pivot)*normal);",
+        )
+        .replace(
+          "#include <begin_vertex>",
+          "vec3 transformed = (pivot*vec4(position,1.)).xyz;",
+        );
+  };
+  const mesh = new T.Mesh(model, paint);
+  mesh.name = "Meadow companions";
+  return mesh;
+}
+
+function contacts() {
+  const mat = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `varying vec2 p;
+ void main(){p=position.xy;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
+    fragmentShader: `varying vec2 p;
+ void main(){gl_FragColor=vec4(.035,.017,.04,.42*(1.-smoothstep(.04,1.,dot(p,p))));
+ #include <colorspace_fragment>
+ }`,
+  });
+  const shadows = new T.InstancedMesh(
+    new T.PlaneGeometry(2, 2),
+    mat,
+    species.length,
+  );
+  shadows.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  return shadows;
+}
+
+export function inhabitants(bridge: Bridge, index: number) {
+  const root = new T.Group();
+  root.name = "Meadow " + bridge.site.id;
+  const side = Math.sign(tarn(bridge).x);
+  const family = species.map((kind, i) => ({
+    ...petModel(kind, index + i),
+    step: i,
+    swerve: 0,
+  }));
+  const mesh = flock(family.map((a) => a.root)),
+    shadows = contacts();
+  const centre = onIsland(bridge, 0, 17);
+  const bounds = new T.Sphere(new T.Vector3(centre.x, 1, centre.z), 13);
+  mesh.geometry.boundingSphere = bounds;
+  shadows.boundingSphere = bounds;
+  root.add(mesh, shadows);
+  const shadow = new T.Object3D();
+  let time = index * 7.3,
+    placed = false;
+  function advance(at: Position, dt: number, reduce: boolean) {
+    if (placed && (reduce || !dt)) return;
+    const delta = reduce ? 0 : Math.min(dt, 0.12);
+    time += delta;
+    for (let i = 0; i < family.length; i++) {
+      const animal = family[i],
+        body = animal.root;
+      const cat = i === 0,
+        dog = i === 1,
+        small = i > 2;
+      // The hen walks a broad arc opposite the pond. The chicks follow
+      // two abreast at successive points on her track even when she stops.
+      const row = small ? Math.ceil((i - 2) / 2) : 0;
+      const lane = small ? (i % 2 ? -0.27 : 0.27) : 0;
+      const rhythm =
+        time * (cat ? 0.23 : dog ? 0.32 : 0.17) + (cat ? 1 : dog ? 3 : 0);
+      const stop = (1 + Math.cos(3 * rhythm)) / 2;
+      const angle = rhythm - Math.sin(3 * rhythm) / 3 - row * 0.42;
+      const sin = Math.sin(angle),
+        cos = Math.cos(angle);
+      const jitter = small ? 0.075 * Math.sin(3 * time + i) : 0;
+      const rx = (cat ? 1.25 : dog ? 1.95 : 1.32) + lane + jitter;
+      const rz = (cat ? 1.5 : dog ? 2.18 : 2.24) + lane;
+      const u = side * ((cat ? 1.3 : dog ? 0.45 : -2.12) + rx * sin);
+      const v = (cat ? 26.3 : dog ? 10.15 : 18.2) + rz * cos;
+      const direction = Math.atan2(side * rx * cos, -rz * sin);
+      const yaw = Math.atan2(-bridge.x, -bridge.z) + direction;
+      const p = onIsland(bridge, u, v);
+      const dx = p.x - at.x,
+        dz = p.z - at.z;
+      const gap = Math.hypot(dx, dz);
+      const offset =
+        (dx * Math.cos(yaw) - dz * Math.sin(yaw) >= 0 ? 1 : -1) *
+        Math.max(0, 1 - gap / 1.6) *
+        0.85;
+      animal.swerve += (offset - animal.swerve) * (1 - Math.exp(-delta * 6));
+      const x = p.x + animal.swerve * Math.cos(yaw),
+        z = p.z - animal.swerve * Math.sin(yaw);
+      const ground = terrainHeight(x, z) + deckY;
+      const speed =
+        placed && delta
+          ? Math.hypot(x - body.position.x, z - body.position.z) / delta
+          : 0;
+      const pace = Math.min(1, speed / (cat ? 0.6 : dog ? 1.15 : 0.48));
+      animal.step +=
+        (speed * delta * tau) /
+        (cat ? 0.51 : dog ? 0.76 : small ? 0.235 : 0.41);
+      body.position.set(x, ground, z);
+      body.rotation.y = yaw;
+      animal.pose(
+        time + i * 0.39,
+        animal.step,
+        pace,
+        T.MathUtils.smoothstep(stop, 0.74, 0.995),
+      );
+      body.updateMatrixWorld();
+      const size = cat ? 0.41 : dog ? 0.55 : small ? 0.165 : 0.34;
+      shadow.position.set(x, ground + 0.024, z);
+      shadow.rotation.set(-Math.PI / 2, yaw, 0, "YXZ");
+      shadow.scale.set(0.7 * size, 1.25 * size, 1);
+      shadow.updateMatrix();
+      shadows.setMatrixAt(i, shadow.matrix);
+    }
+    shadows.instanceMatrix.needsUpdate = true;
+    placed = true;
+  }
+  return { root, advance };
+}

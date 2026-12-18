@@ -1,6 +1,6 @@
 import { dock, onLand } from "./archipelago";
 import { SwordSequence } from "./sword-sequence";
-import { walkObstacles as obstacles } from "./island-paths";
+import { nearbyObstacles } from "./island-paths";
 import { landing } from "./atlas";
 import { DriveKeys } from "./drive-keys";
 import { cycleLength } from "./gait";
@@ -48,7 +48,7 @@ export const withinReach = (p: Position, current?: Room) =>
 // Project penetration onto the boundary, preserving tangential movement.
 export function resolve(p: Position) {
   dock(p);
-  for (const zone of obstacles) {
+  for (const zone of nearbyObstacles(p)) {
     if (
       Math.abs(p.x - zone.x) >= zone.radius ||
       Math.abs(p.z - zone.z) >= zone.radius
@@ -67,7 +67,7 @@ export function resolve(p: Position) {
 // on the tangent at first contact. A true tangent must not cancel the dash.
 function sweepDash(p: Position, x: number, z: number, ux: number, uz: number) {
   const distance = (p.x - x) * ux + (p.z - z) * uz;
-  for (const zone of obstacles) {
+  for (const zone of nearbyObstacles(p)) {
     const dx = zone.x - x,
       dz = zone.z - z;
     const along = dx * ux + dz * uz;
@@ -100,7 +100,7 @@ function pivot(p: Position, velocity: Position, x: number, z: number) {
     velocity.x = velocity.z = 0;
     return;
   }
-  for (const zone of obstacles) {
+  for (const zone of nearbyObstacles(p)) {
     const nx = p.x - zone.x,
       nz = p.z - zone.z;
     const d2 = nx * nx + nz * nz;

@@ -10,6 +10,7 @@ import {
 import { paintIsland } from "./island-paving";
 import { bridges, shore } from "./archipelago";
 import { deckLight } from "./deck-light";
+import { woods } from "./woodland";
 import { scatter } from "./scatter";
 import { zones } from "./zones";
 
@@ -138,6 +139,13 @@ export function paintDeck(c: Brush) {
     c.fill();
   }
   shade(0, -elderRadius, 4.4, 0.6);
+  for (const { trees, prop } of woods) {
+    shade(prop.x, prop.z, 1.55, 0.38);
+    for (const { x, z, scale: s } of trees) {
+      shade(x + 1.14 * s, z + 0.72 * s, 3.45 * s, 0.21);
+      shade(x, z, 0.84 * s, 0.44);
+    }
+  }
   deckLight(c, rand);
   markGaps(c);
 }

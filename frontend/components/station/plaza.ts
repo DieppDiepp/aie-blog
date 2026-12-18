@@ -4,6 +4,7 @@ import type { Scenery } from "./scenery";
 import { plazaBatches, packPosition } from "./plaza-batches";
 import { bridges } from "./archipelago";
 import { islandStory } from "./island-stories";
+import { forest } from "./forest";
 import { gardenSight } from "./island-gardens";
 import { limestone, patina } from "./limestone";
 import { pavilionLight } from "./pavilion-light";
@@ -336,6 +337,7 @@ export function plaza(
   const lamp = pavilionLight();
   scene.onBeforeRender = (_renderer, _scene, view) => {
     gardenView(view, target);
+    woodland.view(view, target);
     for (const update of stories) update(view, target);
     cull(view);
     lamp.view(view);
@@ -357,6 +359,7 @@ export function plaza(
   sunlight.receive(update.portrait, "person");
   const people = promenade(scene, sunlight.slope, floor.map);
   for (const material of people.paints) sunlight.receive(material, "person");
+  const woodland = forest(scene, wake);
   const glow = lanterns(scene);
   const daylight = new Daylight(
     initialLight,
@@ -645,6 +648,7 @@ export function plaza(
       walker.pose.yaw = desiredYaw;
     if (Math.abs(desiredPitch - pitch) < 1e-6) pitch = desiredPitch;
     walker.step(dt);
+    woodland.advance(walker.pose, dt, reduce);
     const endpoint = walker.waypoints.at(-1);
     rooms.approach(walker.pose, endpoint);
     daylight.advance(dt, reduce);
