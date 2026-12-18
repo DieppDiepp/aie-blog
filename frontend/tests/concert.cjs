@@ -236,6 +236,113 @@ test("the moving lens keeps the head in frame and clears the lid from both sides
   lib("parts").disposeScene(scene);
 });
 
+test("the overhead shot clears the case and the pianist's head above every key, including the bass", () => {
+  const { scene, camera, actor, session } = concertRig();
+  const { keyX, sharp, deck } = lib("grand-piano");
+  const grand = scene.getObjectByName("Celestial grand");
+  const obstacles = grand.children.filter((o) => !o.isInstancedMesh);
+  for (const joint of [actor.head, actor.torso, actor.pony]) {
+    for (const o of joint.children) if (o.isMesh) obstacles.push(o);
+  }
+  const ray = new T.Raycaster(),
+    point = new T.Vector3(),
+    dir = new T.Vector3();
+  for (const aspect of [16 / 9, 844 / 390, 1, 390 / 844]) {
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+    session.enter();
+    session.controls.angle();
+    session.controls.angle();
+    for (const visible of [true, false]) {
+      session.controls.showList(visible);
+      const v = session.render(0, 0, true);
+      assert.ok(!session.moving);
+      scene.updateMatrixWorld(true);
+      for (let n = 21; n <= 108; n++) {
+        point.set(
+          piano.x + keyX(n),
+          deck + (sharp(n) ? 0.818 : 0.803),
+          piano.z - (sharp(n) ? 0.57 : 0.63),
+        );
+        dir.subVectors(point, v.position);
+        ray.far = dir.length() - 0.01;
+        ray.set(v.position, dir.normalize());
+        assert.equal(
+          ray.intersectObjects(obstacles, false).length,
+          0,
+          "obscured key " + n + " aspect " + aspect,
+        );
+        point.project(v);
+        assert.ok(Math.abs(point.x) < 0.94 && Math.abs(point.y) < 0.75);
+        if (visible) assert.ok(aspect > 1 ? point.x < 0.12 : point.y > 0.18);
+      }
+      if (!visible) {
+        assert.equal(v.view.offsetX, 0);
+        assert.equal(v.view.offsetY, 0);
+      }
+    }
+    session.controls.close();
+    assert.equal(session.render(0, 0, true), camera);
+  }
+  lib("parts").disposeScene(scene);
+});
+
+test("camera changes use a direct, frame-rate independent orbit even on a second tap", () => {
+  const { scene, camera, actor, session } = concertRig();
+  const controls = session.controls;
+  const head = new T.Vector3(),
+    velocity = new T.Vector3(),
+    previous = new T.Vector3();
+  for (const aspect of [16 / 9, 390 / 844]) {
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+    let reference;
+    for (const hz of [30, 60, 120]) {
+      session.enter();
+      controls.angle();
+      const first = session.render(0, 0, true);
+      const position = first.position.clone();
+      const q = first.quaternion.clone();
+      previous.set(0, 0, 0);
+      const path = [];
+      controls.angle();
+      for (let frame = 0; frame < hz * 4; frame++) {
+        if (frame === hz * 1.5 || frame === hz * 1.8 || frame === hz * 2.2)
+          controls.angle();
+        if (frame === hz * 1.5) controls.showList(false);
+        if (frame === hz * 1.6) controls.showList(true);
+        if (frame === hz * 2.2) controls.showList(false);
+        if (frame === hz * 2.4) controls.showList(true);
+        const v = session.render(1 / hz, (1000 * (frame + 1)) / hz, false);
+        assert.ok(v.view.offsetY >= -1e-6 && v.view.offsetY <= 155.000001);
+        assert.ok(
+          v.view.offsetX >= -1e-6 &&
+            v.view.offsetX <= v.view.width * 0.195 + 1e-6,
+        );
+        velocity.subVectors(v.position, position).multiplyScalar(hz);
+        const acceleration = velocity.distanceTo(previous) * hz;
+        assert.ok(
+          acceleration < (frame < hz * 1.5 ? 55 : 130),
+          "camera acceleration " + acceleration,
+        );
+        assert.ok(q.angleTo(v.quaternion) * hz < 4.7);
+        actor.head.localToWorld(head.set(0, 0.14, 0.105)).project(v);
+        assert.ok(Math.max(Math.abs(head.x), Math.abs(head.y)) < 0.85);
+        position.copy(v.position);
+        q.copy(v.quaternion);
+        previous.copy(velocity);
+        if ((frame + 1) % (hz / 10) === 0) path.push(position.clone());
+      }
+      assert.ok(!session.moving);
+      reference ??= path;
+      path.forEach((p, j) => assert.ok(p.distanceTo(reference[j]) < 1e-6));
+      controls.close();
+      session.render(0, 0, true);
+    }
+  }
+  lib("parts").disposeScene(scene);
+});
+
 test("recital seats the same rig and restores the walker and lens after an early exit or a full orbit", () => {
   const { scene, camera, walker, actor, session } = concertRig();
   const hand = actor.limbs[0].forearm;

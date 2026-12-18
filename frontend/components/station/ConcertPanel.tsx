@@ -54,7 +54,13 @@ export function ConcertPanel({
     >
       <nav>
         <button onClick={program.angle}>Đổi góc</button>
-        <button aria-expanded={!hidden} onClick={() => hide(!hidden)}>
+        <button
+          aria-expanded={!hidden}
+          onClick={() => {
+            program.showList(hidden);
+            hide(!hidden);
+          }}
+        >
           {hidden ? "Bản nhạc" : "Ẩn danh sách"}
         </button>
         <button onClick={program.close}>

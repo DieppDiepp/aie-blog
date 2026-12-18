@@ -177,6 +177,9 @@
   align-self: start;
   border-radius: 10px;
 }
+.st-concert nav + .recital-now {
+  margin-top: auto;
+}
 .recital-now progress {
   grid-column: 1/-1;
   accent-color: var(--gold);

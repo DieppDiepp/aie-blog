@@ -15,12 +15,70 @@ export type Program = {
   play: (id: number) => void;
   close: () => void;
   angle: () => void;
+  showList: (visible: boolean) => void;
   status: () => Playback;
   subscribe: (notify: () => void) => () => void;
 };
 const silent: readonly number[] = [];
 // Wide over the open side, close portrait past the prop, overhead keyboard.
-const angles = [0, 1, -1] as const;
+// Each change contributes a smooth step from its own starting time.
+// Overlapping steps keep position, speed and acceleration continuous on
+// another tap. Portrait and overhead never have to pass through wide.
+function concertLens() {
+  const shot = new T.Vector3(),
+    goal = new T.Vector3(),
+    requested = new T.Vector3();
+  const changes: { delta: T.Vector3; age: number; duration: number }[] = [];
+  function settle() {
+    shot.copy(goal);
+    requested.copy(goal);
+    changes.length = 0;
+  }
+  return {
+    shot,
+    goal,
+    reset() {
+      goal.set(0, 0, 1);
+      settle();
+    },
+    get moving() {
+      return changes.length > 0 || !requested.equals(goal);
+    },
+    step(dt: number, reduced: boolean) {
+      if (!this.moving) return;
+      if (reduced) return settle();
+      if (!requested.equals(goal)) {
+        // A menu toggle can land on the same frame as an angle change.
+        // Keep one duration per channel so a reversal cannot overshoot.
+        if (goal.x !== requested.x || goal.y !== requested.y)
+          changes.push({
+            delta: new T.Vector3(goal.x - requested.x, goal.y - requested.y, 0),
+            age: 0,
+            duration: 1.18,
+          });
+        if (goal.z !== requested.z)
+          changes.push({
+            delta: new T.Vector3(0, 0, goal.z - requested.z),
+            age: 0,
+            duration: 0.68,
+          });
+        requested.copy(goal);
+      }
+      shot.copy(goal);
+      let count = 0;
+      for (const change of changes) {
+        change.age += dt;
+        if (change.age >= change.duration) continue;
+        shot.addScaledVector(
+          change.delta,
+          smooth(change.age, 0, change.duration) - 1,
+        );
+        changes[count++] = change;
+      }
+      changes.length = count;
+    },
+  };
+}
 const { smootherstep: smooth, lerp } = T.MathUtils;
 const { x, z } = piano;
 // Build off scene, in short idle slices. A fast approach can spend
@@ -82,6 +140,7 @@ function* buildConcert(
     homeRange = 0,
     homeRise = 0;
   const wide = -2.59;
+  const lens = concertLens();
   function setHome(reference: number) {
     homeRange = Math.max(
       0.1,
@@ -103,9 +162,6 @@ function* buildConcert(
     angle = 0,
     blend = 0,
     travel = 0,
-    turn = 0,
-    fromAngle = 0,
-    turnTime = 0,
     closing = false,
     elapsed = 0,
     nowKeys = silent;
@@ -143,7 +199,8 @@ function* buildConcert(
     walk.begin(p, city.walker.stride);
     travel = walk.duration;
     reverse = 0;
-    elapsed = turn = angle = blend = fromAngle = turnTime = 0;
+    elapsed = angle = blend = 0;
+    lens.reset();
     idleTime = 0;
     closing = false;
     message = "";
@@ -205,14 +262,19 @@ function* buildConcert(
     play,
     angle() {
       if (closing) return;
-      fromAngle = turn;
-      turnTime = 0;
       angle = (angle + 1) % 3;
+      lens.goal.x = Number(angle === 1);
+      lens.goal.y = Number(angle === 2);
+      wake();
+    },
+    showList(visible) {
+      if (closing) return;
+      lens.goal.z = Number(visible);
       wake();
     },
     close() {
       if (!closing) {
-        if (elapsed === travel + 0.52) setHome(bearing(turn));
+        if (elapsed === travel + 0.52) setHome(bearing());
         if (elapsed > 0 && elapsed < travel) {
           brakeTime = reverse = Math.min(0.36, elapsed, 2 * (travel - elapsed));
         }
@@ -228,8 +290,8 @@ function* buildConcert(
       };
     },
   };
-  function bearing(value: number) {
-    return wide - 1.21 * Math.max(0, value) + 0.53 * Math.max(0, -value);
+  function bearing() {
+    return wide - 1.21 * lens.shot.x + 0.88 * lens.shot.y;
   }
   let dt = 0,
     reduced = false;
@@ -276,26 +338,27 @@ function* buildConcert(
   }
   function frame() {
     blend = smooth(elapsed / (travel + 0.52), 0, 1);
-    const targetAngle = angles[angle];
-    // Ease the camera into each shot instead of spending most of the
-    // turn on the first couple of frames. A second click continues here.
-    turnTime += dt;
-    const span = 0.5 + 0.29 * Math.abs(targetAngle - fromAngle);
-    turn = reduced
-      ? targetAngle
-      : lerp(fromAngle, targetAngle, smooth(turnTime, 0, span));
+    lens.step(dt, reduced);
     idleTime += reduced ? 0 : dt;
-    const portrait = Math.max(0, turn);
-    const keys = Math.max(0, -turn);
-    const a = bearing(turn) + 0.024 * Math.sin(idleTime * 0.25);
+    const { x: portrait, y: keys, z: list } = lens.shot;
+    const a = bearing() + 0.024 * Math.sin(idleTime * 0.25);
     const aspect = camera.aspect;
-    const narrow = aspect < 1;
+    const narrow = aspect <= 1;
+    const side = 1 - portrait - keys;
+    // Look almost straight down in the keyboard shot. Keep this elevation
+    // on narrow screens so the pianist's head cannot hide the bass notes.
+    const reach = narrow ? Math.max(1.04, 0.83 / aspect) : 1;
+    // Clamp each end before interpolating to keep a smooth zoom when
+    // the list is toggled mid-orbit on a wide display.
+    const distance = narrow
+      ? Math.max(1.57, 1.66 / aspect)
+      : lerp(Math.max(1.57, 2.2 / aspect), Math.max(1.57, 3.4 / aspect), list);
+    const portraitRange = lerp(1.62, 2.26, list);
     const radius =
-      (3.62 - 1.36 * portrait - 1.65 * keys) *
-      (narrow ? Math.max(1.04, 0.83 / aspect) : 1);
-    const focusZ = z - 0.27 - 0.67 * portrait - 0.38 * keys;
-    const focusY = 0.91 + 0.21 * portrait - 0.085 * keys;
-    const rise = 1.74 - 0.12 * portrait + 1.26 * keys - focusY;
+      (3.62 * side + portraitRange * portrait) * reach + 0.08 * distance * keys;
+    const focusZ = z - 0.27 - 0.67 * portrait - 0.46 * keys;
+    const focusY = 0.91 + 0.21 * portrait - 0.11 * keys;
+    const rise = 0.83 * side + 0.5 * portrait + 0.9968 * distance * keys;
     if (blend === 1) {
       focus.set(x, focusY, focusZ);
       destination.set(
@@ -330,7 +393,9 @@ function* buildConcert(
     view.aspect = aspect;
     view.fov = lerp(camera.fov, narrow ? 50 : 42, blend);
     const width = 1000 * aspect;
-    const offset = !narrow ? Math.min(183, 0.195 * width) : 0;
+    const offset = narrow
+      ? 0
+      : list * lerp(Math.min(183, 0.195 * width), 0.19 * width, keys);
     view.setViewOffset(
       width,
       1000,
@@ -341,7 +406,7 @@ function* buildConcert(
         offset,
         blend,
       ),
-      narrow ? 155 * blend : 0,
+      narrow ? 155 * blend * list : 0,
       width,
       1000,
     );
@@ -358,10 +423,7 @@ function* buildConcert(
     },
     get moving() {
       return (
-        closing ||
-        elapsed < travel + 0.52 ||
-        !!music?.playing ||
-        turn !== angles[angle]
+        closing || elapsed < travel + 0.52 || !!music?.playing || lens.moving
       );
     },
     nearby(px: number, pz: number) {
