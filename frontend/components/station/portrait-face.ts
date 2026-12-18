@@ -24,16 +24,22 @@ const profile = [
 // More samples around the chin than the forehead. Keep the smaller
 // shared crowd mesh on the original profile and texture coordinates.
 const portraitRows = [
-  [0.024, 0.003, 0.103, 0.097, 0],
-  [0.026, 0.012, 0.109, 0.073, 0],
-  [0.032, 0.025, 0.116, 0.043, 0],
-  [0.042, 0.045, 0.121, 0.009, 0],
-  [0.054, 0.062, 0.123, -0.018, 0],
-  [0.066, 0.078, 0.125, -0.036, 0.002],
-  [0.078, 0.092, 0.128, -0.052, 0.002],
-  [0.089, 0.103, 0.128, -0.061, 0.001],
-  [0.097, 0.109, 0.129, -0.07, 0.003],
-  ...profile.slice(5),
+  // Actual jaw height in head space. A small round chin opens gradually
+  // into the cheeks. Sample the lip, philtrum and nose tip separately.
+  [0.03, 0.003, 0.104, 0.097, 0],
+  [0.031, 0.01, 0.109, 0.079, 0],
+  [0.034, 0.018, 0.113, 0.051, 0],
+  [0.04, 0.029, 0.116, 0.025, 0],
+  [0.05, 0.045, 0.118, -0.005, 0],
+  [0.062, 0.062, 0.119, -0.028, 0],
+  [0.073, 0.076, 0.123, -0.043, 0.001],
+  [0.081, 0.085, 0.125, -0.053, 0.001],
+  [0.092, 0.096, 0.125, -0.065, 0.001],
+  [0.102, 0.104, 0.126, -0.074, 0.008],
+  [0.108, 0.108, 0.127, -0.079, 0.015],
+  [0.117, 0.113, 0.128, -0.087, 0.011],
+  [0.134, 0.119, 0.129, -0.099, 0.006],
+  ...profile.slice(9),
 ];
 export function faceSurface(
   avatar: Avatar,
@@ -52,7 +58,7 @@ export function faceSurface(
       : profile;
   for (const [row, [y, w, front, back, nose]] of rows.entries()) {
     const width =
-      avatar === "female" && y < 0.12
+      !heroine && avatar === "female" && y < 0.12
         ? w * (1 - (0.063 * (0.12 - y)) / 0.1)
         : w;
     for (let k = 0; k < count; k++) {
@@ -63,23 +69,17 @@ export function faceSurface(
       const z =
         back +
         depth * (1 + c) +
-        (heroine ? 0.55 : 1) * nose * Math.max(0, c) ** 146;
-      // Narrow the bottom of the jaw, with a soft transition up to the
-      // cheekbone. Keep the fitted hairline and shared crowd mesh intact.
-      const taper = heroine
-        ? 1 - 0.036 * Math.exp(-(((y - 0.077) / 0.043) ** 2))
-        : 1;
-      const cheek = heroine
-        ? 0.0032 *
-          Math.exp(-(((y - 0.113) / 0.027) ** 2)) *
-          (1 - c * c) *
-          Math.max(0, c)
-        : 0;
-      position.push(
-        x * width * taper,
-        heroine ? y + 0.009 * Math.max(0, 1 - (y - 0.024) / 0.06) ** 2 : y,
-        z + cheek,
-      );
+        (heroine ? 0.68 : 1) * nose * Math.max(0, c) ** 146;
+      // A shallow socket above the cheekbone keeps the eye on
+      // the face in profile. Fade before the ear and centreline.
+      const relief =
+        heroine && c > 0
+          ? (0.003 * Math.exp(-(((y - 0.11) / 0.022) ** 2)) -
+              0.002 * Math.exp(-(((y - 0.144) / 0.016) ** 2))) *
+            Math.exp(-(((Math.abs(x) - 0.49) / 0.24) ** 2)) *
+            c
+          : 0;
+      position.push(x * width, y, z + relief);
       // The rear half is under the hair. Clamp to the skin at the temples.
       uv.push(
         T.MathUtils.clamp(0.5 + angle / Math.PI, 0, 1),
@@ -145,13 +145,13 @@ export function paintFace(
   // passing visitors. The iris is a layered wash over the same UV surface.
   const heroine = tied && !colors;
   function oceanEye(closed: boolean, lid = 0) {
-    const lash = "#332a46";
+    const lash = "#342641";
     // Whisper of color from the cheekbone, feathered across the temple.
     ctx.save();
     ctx.translate(107, 335);
     ctx.scale(1, 0.52);
     const flush = ctx.createRadialGradient(0, 0, 1, 0, 0, 80);
-    flush.addColorStop(0, "#ec787b30");
+    flush.addColorStop(0, "#ee78873a");
     flush.addColorStop(1, "#fb817400");
     oval(flush, 0, 0, 81);
     ctx.restore();
@@ -166,7 +166,7 @@ export function paintFace(
         : "M31 192 C56 197 98 186 128 213 C97 193 54 201 34 196 Q31 195 31 192Z",
     );
     ctx.translate(73, 281);
-    ctx.scale(1.025, 0.92);
+    ctx.scale(1.055, 1.055);
     if (closed) {
       fill("#cc786652", "M-46 7 Q-5 -30 44 -4 L36 10 Q-5 -8 -46 13");
       fill(
@@ -179,10 +179,10 @@ export function paintFace(
     // The top lash sweeps down over the iris, while the lower lid
     // travels only a few pixels. Preserve the open eye's lower contour.
     const x = 44 - lid * 3,
-      corner = -23 + 31 * lid;
-    const y = -9 + 16 * lid,
-      a = -32 + 60 * lid,
-      b = -34 + 61 * lid;
+      corner = -19 + 27 * lid;
+    const y = -7 + 14 * lid,
+      a = -30 + 58 * lid,
+      b = -32 + 59 * lid;
     const upper = `M-49 ${y} C-32 ${a} 10 ${b} ${x} ${corner}`;
     if (lid < 1) {
       const opening =
@@ -238,6 +238,7 @@ export function paintFace(
   function iris(side: number) {
     // The pale centre sits under a dark upper reflection. A rim of
     // caustics and a small droplet follow the pupil when looking aside.
+    ctx.scale(1.02, 1.09);
     oval(fade(-25, 30, ["#29214b", "#324480", "#5383ba"]), -3, -6, 30, 34);
     oval(
       fade(-27, 28, [
@@ -434,11 +435,12 @@ export function paintFace(
     fill("#fb9486", "M-28 409Q0 399 26 410Q0 436 -28 409");
     fill("#fff4e5", "M-39 390Q0 394 39 390L34 397Q6 401 -33 397Z");
   } else if (heroine) {
-    ctx.translate(0, 1);
+    ctx.translate(0, 4);
+    ctx.scale(0.88, 1);
     fill("#d35d6747", "M-23 398 Q-3 402 23 396 Q4 409 -23 398");
     fill("#fff7e5", "M-10 405 Q-4 403 3 405 Q-4 408 -10 405");
     fill(
-      "#955059",
+      "#a05968",
       expression === "wink"
         ? "M-32 390 Q-5 401 34 387 Q7 404 -32 390Z"
         : "M-27 393 Q-18 397 -6 397 L-3 399 Q-17 400 -27 393Z M0 397 Q16 398 26 392 Q18 400 1 400Z",

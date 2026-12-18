@@ -84,6 +84,75 @@ test("a glance cues the guide without moving the walker or stepping the hem, and
   assert.ok(rig.lights.every((m) => m.scale.y === 1));
 });
 
+test("the portrait tapers gradually from the cheekbones to the chin at the fitted head scale", () => {
+  const rig = explorer(new T.Group());
+  const face = rig.face;
+  const scale = face.getWorldScale(new T.Vector3());
+  const pos = face.geometry.attributes.position;
+  const widths = new Map();
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    widths.set(
+      y,
+      Math.max(widths.get(y) ?? 0, Math.abs(pos.getX(i)) * scale.x),
+    );
+  }
+  const rows = [...widths].sort(([a], [b]) => a - b);
+  const chin = rows[0][0];
+  function halfWidth(y) {
+    const i = rows.findIndex(([h]) => h >= y);
+    const [lo, a] = rows[i - 1],
+      [hi, b] = rows[i];
+    return T.MathUtils.lerp(a, b, (y - lo) / (hi - lo));
+  }
+  const cheek = halfWidth(0.14);
+  const jaw = halfWidth(0.06);
+  assert.ok(jaw > cheek * 0.44 && jaw < cheek * 0.53);
+  assert.ok(cheek < 1.04 * (0.14 - chin) * scale.y);
+  for (let i = 1; rows[i][0] < 0.14; i++)
+    assert.ok(rows[i][1] > rows[i - 1][1]);
+  require("./.compiled/parts").disposeScene(rig.body.parent);
+});
+
+test("both gloves stay outside the pleated skirt at each extreme of an idle breath", () => {
+  const rig = explorer(new T.Scene());
+  const step = animateVisitor(rig);
+  const w = new Walker({ ...spawn });
+  const ray = new T.Raycaster(),
+    point = new T.Vector3(),
+    radial = new T.Vector3(),
+    origin = new T.Vector3();
+  const skirt = rig.skirt.children[0];
+  skirt.material.side = T.DoubleSide;
+  for (const phase of [0, Math.PI / 2, (3 * Math.PI) / 2]) {
+    step(w, phase / 0.0026, 1 / 60, false);
+    rig.body.updateMatrixWorld(true);
+    for (const { forearm } of rig.limbs) {
+      const glove = forearm.children[0],
+        pos = glove.geometry.attributes.position;
+      let samples = 0;
+      for (let i = 0; i < pos.count; i++) {
+        if (pos.getY(i) > -0.27) continue;
+        point.fromBufferAttribute(pos, i).applyMatrix4(glove.matrixWorld);
+        rig.skirt.getWorldPosition(radial);
+        radial.y = point.y;
+        radial.sub(point).normalize();
+        // Cast from outside both layers so even an embedded fingertip is detected.
+        ray.set(origin.copy(point).addScaledVector(radial, -0.35), radial);
+        const hit = ray.intersectObject(skirt)[0];
+        if (!hit) continue;
+        samples++;
+        assert.ok(
+          hit.distance > 0.355,
+          "glove clearance " + (hit.distance - 0.35),
+        );
+      }
+      assert.ok(samples > 0);
+    }
+  }
+  require("./.compiled/parts").disposeScene(rig.body.parent);
+});
+
 test("the sweeping fringe leaves both pupil centres visible from the front and shallow side angles", () => {
   const rig = explorer(new T.Group());
   rig.head.updateWorldMatrix(true, true);

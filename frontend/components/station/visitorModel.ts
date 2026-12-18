@@ -169,8 +169,8 @@ export function explorer(scene: T.Object3D) {
       [0.552, 0.209, 0.117, 0, 0, -0.011],
       [0.577, 0.117, 0.102],
       [0.59, 0.085, 0.078, 0, 0, 0, 0xbbc9e4],
-      [0.65, 0.073, 0.068],
-      [0.664, 0.077, 0.073, 0, 0, 0, 0xdbe4ff],
+      [0.626, 0.068, 0.062],
+      [0.638, 0.071, 0.065, 0, 0, 0, 0xdbe4ff],
     ],
     0.9,
     18,
@@ -179,8 +179,8 @@ export function explorer(scene: T.Object3D) {
     torso,
     skin,
     [
-      [0.632, 0.059, 0.055],
-      [0.67, 0.056, 0.056, 0, 0, 0, 0xebaa9e],
+      [0.617, 0.058, 0.053],
+      [0.67, 0.052, 0.052, 0, 0, 0, 0xebaa9e],
       [0.736, 0.071, 0.064],
     ],
     1,
@@ -191,8 +191,8 @@ export function explorer(scene: T.Object3D) {
     0x1e1d3d,
     [
       [0.584, 0.003, 0.005, 0.094],
-      [0.637, 0.011, 0.006, 0.075],
-      [0.663, 0.005, 0.004, 0.07],
+      [0.618, 0.009, 0.006, 0.069],
+      [0.637, 0.004, 0.004, 0.062],
     ],
     1,
     6,
@@ -307,16 +307,17 @@ export function explorer(scene: T.Object3D) {
           Math.sqrt(1 - (x / (0.239 - 0.393 * y)) ** 2) +
         0.003;
       const size = i % 5 ? 0.0023 : 0.004;
-      panel(
+      // Tiny inlaid stars only need the outward face. Use the saved
+      // vertices for the curved silhouette of the crown.
+      const star = tint(
         torso,
+        new T.PlaneGeometry(size * 1.32, size * 1.93),
         i % 3 ? 0x9cc8ff : shell,
         s * x,
         y,
         z,
-        size,
-        size * 1.5,
-        0.003,
-      ).rotation.z = 0.73;
+      );
+      star.rotation.set(0, s * Math.asin(x / (0.239 - 0.393 * y)), 0.73);
     }
   }
   bake(torso, "painted");
@@ -369,9 +370,9 @@ export function explorer(scene: T.Object3D) {
   finishTrim(tails, true);
 
   const head = group(torso, 0, 0.639, 0.014);
-  torso.scale.set(0.787, 0.97, 0.926);
-  head.scale.set(1.147, 0.963, 1.003);
-  oval(head, hair, 0, 0.206, -0.023, 0.148, 0.148, 0.143);
+  torso.scale.set(0.716, 0.984, 0.851);
+  head.scale.set(1.157, 0.942, 1.032);
+  oval(head, hair, 0, 0.206, -0.023, 0.143, 0.145, 0.14);
   part(head, hairstyle(), fabric, 0, 0, 0);
   for (const s of [-1, 1]) {
     // Enamel ear pendants are set behind the long strands.
@@ -459,17 +460,17 @@ export function explorer(scene: T.Object3D) {
   bake(sash, "painted");
 
   const limbs = [-1, 1].map((s) => {
-    const thigh = group(body, s * 0.096, 0, 0);
-    thigh.scale.x = 0.81;
+    const thigh = group(body, s * 0.089, 0, 0);
+    thigh.scale.x = 0.732;
 
     cut(
       thigh,
       0xe0e7fc,
       [
         [-0.506, 0.049, 0.068],
-        [-0.458, 0.081, 0.091],
-        [-0.37, 0.082, 0.09],
-        [-0.26, 0.094, 0.101],
+        [-0.458, 0.074, 0.074],
+        [-0.37, 0.081, 0.08],
+        [-0.26, 0.094, 0.091],
         [-0.112, 0.103, 0.118],
         [0.048, 0.09, 0.102],
       ],
@@ -487,8 +488,8 @@ export function explorer(scene: T.Object3D) {
         [-0.384, 0.078, 0.084, 0, 0, 0, 0x252445],
         [-0.376, 0.08, 0.088, 0, 0, 0, gold],
         [-0.364, 0.081, 0.087],
-        [-0.311, 0.071, 0.08],
-        [-0.242, 0.076, 0.084, -0.008],
+        [-0.311, 0.063, 0.069],
+        [-0.242, 0.071, 0.08, -0.008],
         [-0.147, 0.086, 0.095, -0.012],
         [-0.096, 0.088, 0.095, -0.008],
         [-0.076, 0.095, 0.098, -0.003, s * 0.02, 0, ink],
@@ -522,7 +523,7 @@ export function explorer(scene: T.Object3D) {
     ).rotation.x = 0.785;
     // Taper the boot leather alone. Scaling the joint would also distort
     // the sole when it pivots on the ankle during push-off.
-    for (const piece of calf.children) piece.scale.z *= 0.83;
+    for (const piece of calf.children) piece.scale.z *= 0.754;
     bake(calf, "painted");
     const boot = group(calf, 0, -0.45, 0);
     boot.scale.set(0.8, 1, 1);
@@ -542,13 +543,14 @@ export function explorer(scene: T.Object3D) {
       [
         [-0.075, 0.093, 0.162, 0.057],
         [-0.051, 0.094, 0.161, 0.057],
-        [-0.011, 0.092, 0.146, 0.051],
-        [0.031, 0.106, 0.101, 0.006],
-        [0.072, 0.109, 0.088],
+        [-0.011, 0.09, 0.13, 0.042],
+        [0.031, 0.1, 0.101, 0.006],
+        [0.069, 0.104, 0.086, 0, 0, 0, 0x292545],
+        [0.074, 0.104, 0.086, 0, 0, 0, gold],
       ],
       0.89,
     );
-    const shoe = group(boot, 0, 0.01, 0.146);
+    const shoe = group(boot, 0, 0.006, 0.135);
     shoe.rotation.x = -0.64;
     for (const dir of [-1, 1]) {
       const petal = group(shoe, 0, 0, 0);
@@ -586,8 +588,8 @@ export function explorer(scene: T.Object3D) {
     ).rotation.x = 0.15;
     bake(boot, "painted");
 
-    const arm = group(torso, 0.241 * s, 0.487, 0);
-    arm.scale.set(0.75, 1, 0.79);
+    const arm = group(torso, 0.233 * s, 0.486, 0);
+    arm.scale.set(0.676, 1, 0.694);
     cut(arm, shell, [
       [-0.368, 0.055, 0.063],
       [-0.274, 0.069, 0.072, 0, 0, 0, 0xbfc6e5],
@@ -609,9 +611,9 @@ export function explorer(scene: T.Object3D) {
         [-0.073, 0.133, 0.125, 0, 0.009 * s, 0, 0xc6cfee],
         [-0.047, 0.126, 0.123, 0, 0.004 * s, 0, 0xf6f7ff],
         [-0.001, 0.099, 0.103],
-        [0.054, 0.101, 0.097],
-        [0.078, 0.072, 0.076],
-        [0.088, 0.028, 0.046],
+        [0.039, 0.093, 0.092],
+        [0.063, 0.074, 0.071],
+        [0.075, 0.037, 0.042],
       ],
       0.93,
       14,

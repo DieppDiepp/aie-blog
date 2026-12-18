@@ -67,14 +67,13 @@ export function hairstyle(tail = false) {
     );
     const front = new T.Vector3(...out).normalize();
     const offset = Math.sin(++id * 7.51);
-    // Subdivide only the crown and the long reverse curl. Their silhouettes
-    // remain smooth in a portrait without doubling the whole hairstyle.
-    const pieces =
-      striped || d[1] > 400 || (!tail && a[1] > 300 && d[1] > 140 && r > 42)
-        ? 2
-        : 1;
-    for (let row = 0; row <= (stops.length - 1) * pieces; row++) {
-      const j = row / pieces,
+    // Spend the extra samples where the silhouette turns the fastest.
+    // The back locks only need the denser spacing near their roots.
+    const full =
+      striped || d[1] > 400 || (!tail && a[1] > 300 && d[1] > 140 && r > 42);
+    const split = full ? stops.length - 1 : !tail && a[1] > 300 ? 3 : 0;
+    for (let row = 0; row < stops.length + split; row++) {
+      const j = row < split * 2 ? row / 2 : row - split,
         left = Math.floor(j),
         right = Math.min(left + 1, stops.length - 1);
       const first = pos.length / 3;
@@ -88,7 +87,7 @@ export function hairstyle(tail = false) {
         const [x, y] = ring[k];
         v.copy(p)
           .addScaledVector(lateral, width * x)
-          .addScaledVector(normal, width * 0.55 * y);
+          .addScaledVector(normal, width * (tail ? 0.55 : 0.43) * y);
         pos.push(v.x * 0.001, v.y * 0.001, v.z * 0.001);
         // Width, distance from root, material/motion region and lock phase.
         strands.push(
@@ -222,8 +221,8 @@ export function hairstyle(tail = false) {
           x = s * Math.sin(a),
           z = -Math.cos(a);
         lock(
-          [s * 8, 342, -9],
-          [178 * x, 366, 176 * z - 6],
+          [s * 8, 346, -9],
+          [168 * x, 362, 173 * z - 6],
           [193 * x, 155, 175 * z - 12],
           [
             135 * x,
@@ -236,10 +235,10 @@ export function hairstyle(tail = false) {
       }
       const outer: Point = [s * 0.92, 0.12, 0.32];
       lock(
-        [s * 24, 332, -18],
+        [s * 24, 341, -18],
         [s * 162, 331, 8],
         [s * 166, 166, 48],
-        [s * 192, 95, 65],
+        [s * 177, 106, 75],
         46,
         outer,
       );
@@ -254,39 +253,39 @@ export function hairstyle(tail = false) {
       );
       lock(
         [s * 133, 184, 64],
-        [s * 191, 107, 77],
+        [s * 170, 119, 77],
         [s * 99, 152, 133],
-        [s * 137, 58, 112],
+        [s * 131, 51, 100],
         23,
         [s * 0.61, 0, 1],
       );
       lock(
         [s * 137, 136, 78],
-        [s * 174, 76, 126],
+        [s * 157, 86, 116],
         [s * 106, 61, 128],
-        [s * 165, 42, 98],
+        [s * 151, 45, 93],
         11,
         forward,
       );
       // Paired curled sidelocks resting against the high collar.
       lock(
-        [s * 121, 116, 77],
-        [s * 88, 25, 124],
-        [s * 61, -25, 82],
-        [s * 97, -36, 111],
-        27,
+        [s * 126, 148, 53],
+        [s * 91, 41, 122],
+        [s * 50, -25, 101],
+        [s * 96, -32, 111],
+        23,
         [s * 0.15, 0, 1],
       );
       lock(
-        [s * 104, 57, 115],
-        [s * 117, -2, 127],
-        [s * 65, -67, 119],
-        [s * 39, -31, 124],
+        [s * 96, 59, 101],
+        [s * 100, 1, 131],
+        [s * 69, -66, 119],
+        [s * 32, -32, 124],
         18,
         forward,
       );
       lock(
-        [s * 120, 96, 88],
+        [s * 119, 119, 74],
         [s * 89, -9, 128],
         [s * 63, -32, 108],
         [s * 108, -19, 115],
@@ -339,8 +338,8 @@ export function hairstyle(tail = false) {
     lock(
       [-26, 344, 23],
       [-73, 291, 144],
-      [-14, 173, 173],
-      [-98, 148, 136],
+      [-27, 183, 169],
+      [-108, 158, 136],
       7,
       forward,
     );
@@ -371,24 +370,24 @@ export function hairstyle(tail = false) {
     lock(
       [-30, 340, 27],
       [-63, 261, 147],
-      [42, 191, 179],
+      [42, 201, 179],
       [129, 151, 111],
       42,
       forward,
     );
     lock(
-      [-31, 343, 21],
+      [-31, 345, 21],
       [-52, 265, 147],
-      [-2, 168, 171],
-      [69, 147, 145],
+      [-6, 164, 171],
+      [55, 146, 145],
       26,
       forward,
     );
     lock(
       [-29, 326, 50],
       [-36, 255, 165],
-      [20, 151, 172],
-      [72, 149, 139],
+      [20, 156, 172],
+      [52, 146, 139],
       7,
       forward,
     );

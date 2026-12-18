@@ -198,10 +198,11 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
           0.111 * run +
           0.55 * airborne +
           0.17 * settle +
-          rest * (s > 0 ? 0.28 : 0.245) +
-          0.026 * breath);
+          rest * (s > 0 ? 0.192 : 0.195) +
+          0.014 * breath);
       arm.rotation.x = T.MathUtils.lerp(
-        (0.073 + 0.138 * run + (0.84 + 0.129 * sprint) * pump) * (1 - dash) +
+        (0.073 - 0.113 * rest + 0.138 * run + (0.84 + 0.129 * sprint) * pump) *
+          (1 - dash) +
           dash * (0.58 + s * 0.67),
         0.16 + 0.79 * s,
         airborne,
@@ -211,7 +212,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
           0.824 * run +
           0.067 * pump +
           0.51 * dash -
-          rest * (s > 0 ? 0.197 : 0.037),
+          rest * (s > 0 ? 0.353 : 0.326),
         -0.72,
         airborne,
       );
