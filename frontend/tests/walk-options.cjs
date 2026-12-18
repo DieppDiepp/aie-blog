@@ -270,6 +270,40 @@ test("auto pacing preserves full walking time when it combines fast refreshes", 
     }
   }
 });
+test("Auto samples complete motion intervals without billing idle waits or the Light cap", () => {
+  for (const [mode, pattern, slow] of [
+    ["auto", [1000 / 120, 1000 / 60], true],
+    ["auto", [1000 / 144], false],
+    ["auto", [1000 / 120], false],
+    ["light", [1000 / 60], false],
+    ["sharp", [1000 / 60], false],
+  ]) {
+    const c = new Cadence(),
+      budget = new RenderBudget();
+    const ratio = () => budget.ratio(1920, 1080, 1, 1.35, 2304000);
+    c.tick(0, 0, true, false, mode);
+    let now = 0;
+    for (let i = 0; now < 850; i++) {
+      const elapsed = pattern[i % pattern.length];
+      now += elapsed;
+      if (c.tick(now, elapsed, true, false, mode) < 0) {
+        assert.equal(c.motionInterval, 0);
+        continue;
+      }
+      if (slow) assert.ok(Math.abs(c.motionInterval - 25) < 1e-6);
+      budget.present(c.motionInterval, true, mode);
+    }
+    assert.equal(ratio(), slow ? 0.9 : 1);
+    budget.present(0, false, mode);
+    assert.equal(ratio(), 1);
+    c.park();
+    c.tick(now + 250, 250, true, false, mode);
+    assert.equal(c.motionInterval, 0);
+    const physics = c.tick(now + 500, 250, true, false, mode);
+    assert.equal(physics, 0.1);
+    assert.equal(c.motionInterval, 250);
+  }
+});
 test("static interiors park until the next input without consuming the wait or a skipped high-refresh frame", () => {
   for (const mode of ["auto", "sharp", "light"]) {
     for (const hz of [30, 60, 90, 144, 240]) {

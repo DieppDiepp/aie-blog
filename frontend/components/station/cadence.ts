@@ -127,6 +127,9 @@ export class Cadence {
   private skipped = 0;
   private settled = false;
   wait = 0;
+  // Unclamped time between motion paints. A physics step is capped at
+  // 100 ms, but the quality controller must still recognise a real stall.
+  motionInterval = 0;
   // In first person the exterior simulation and avatar are already
   // stationary. Leave the final frame on screen until input invalidates
   // it. Discard any fractional time from a previous high-refresh frame.
@@ -154,6 +157,7 @@ export class Cadence {
     // When Auto already identified a slow device, pay for the sharper
     // resting image with fewer ambient frames, not fewer movement frames.
     const conserve = mode === "auto" && limited;
+    this.motionInterval = 0;
     const parked = this.wait === Infinity;
     this.wait = 0;
     const wake = elapsed <= 0 || this.next !== 0 || this.settled;
@@ -203,6 +207,11 @@ export class Cadence {
         return -1;
       }
       dt = wake ? Math.min(elapsed, 1000 / 60) : elapsed + this.skipped;
+      // Auto may combine a short refresh and a late one. Sampling only
+      // the latter masks overload. Light deliberately waits beyond the
+      // pressure threshold, so keep its scheduled wait out of the sample.
+      if (moving && !wake)
+        this.motionInterval = mode === "light" ? elapsed : dt;
       this.skipped = 0;
     }
     this.painted = now;

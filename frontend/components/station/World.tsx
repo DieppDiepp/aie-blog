@@ -963,7 +963,7 @@ function MountedWorld({
           sound.play("rack");
           rackCue = true;
         }
-        beforePaint(elapsed, t < 1);
+        beforePaint(cadence.motionInterval, t < 1);
         renderer.render(scene, exhibit.render(t, dt, false));
         if (t === 1) {
           crossing.dispose();
@@ -979,7 +979,7 @@ function MountedWorld({
       }
       if (showing) {
         const t = showing.step(now);
-        beforePaint(elapsed, t < 1);
+        beforePaint(cadence.motionInterval, t < 1);
         const returning = showing.action === "return";
         const focus = returning ? 0 : T.MathUtils.smoothstep(t, 0, 1);
         const view = exhibit.render(
@@ -1000,7 +1000,7 @@ function MountedWorld({
         // This return is cosmetic. The usual room keys work immediately.
         const focus = 1 - T.MathUtils.smoothstep(now - folding.start, 0, 540);
         if (focus > 0) {
-          beforePaint(elapsed, true);
+          beforePaint(cadence.motionInterval, true);
           renderer.render(
             scene,
             exhibit.render(
@@ -1071,7 +1071,7 @@ function MountedWorld({
       // A label or focus change can invalidate a perfectly still view.
       // Stay at reading resolution until the camera or the player moves.
       const still = cadence.resting || (!!room?.detail.active && !active);
-      if (active || still) beforePaint(elapsed, active);
+      if (active || still) beforePaint(cadence.motionInterval, active);
       else budget.sample(elapsed, false);
       return dt;
     }
