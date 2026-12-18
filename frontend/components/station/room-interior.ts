@@ -1,4 +1,6 @@
 import * as T from "three";
+import { assembly } from "./assembly";
+import { packPosition, shareCapCentres } from "./plaza-batches";
 import { furnishing } from "./room-art-batch";
 import { roomSheet, type Interior } from "./room-art-sheets";
 
@@ -19,6 +21,9 @@ const half = Math.PI / 2;
 // Origin is the top of the raised sill. The door faces +Z, the work
 // surface faces the traveller as they come in. Keep the aisle clear.
 export function roomInterior(id: Interior, atlas: T.Texture = roomSheet(id)) {
+  return assembly(assembleRoom(id, atlas)).finish();
+}
+export function* assembleRoom(id: Interior, atlas: T.Texture) {
   const {
     frame,
     slide,
@@ -226,6 +231,7 @@ export function roomInterior(id: Interior, atlas: T.Texture = roomSheet(id)) {
     });
   }
 
+  yield;
   floor(3.155);
   for (let j = -6; j <= 6; j++) {
     frame(0, 0, 0, (j * Math.PI) / 8, () => {
@@ -321,6 +327,7 @@ export function roomInterior(id: Interior, atlas: T.Texture = roomSheet(id)) {
         }
       });
     }
+    yield;
     if (library) {
       for (const a of [-0.67, -1.33, 1.48, 2.08, -2.03]) libraryBay(a);
     } else {
@@ -623,6 +630,7 @@ export function roomInterior(id: Interior, atlas: T.Texture = roomSheet(id)) {
     plant(-0.943, 0.855, -1.067, 0.16);
     lamp();
   }
+  yield;
   if (sky) orrery();
   else {
     bench();
@@ -630,5 +638,23 @@ export function roomInterior(id: Interior, atlas: T.Texture = roomSheet(id)) {
     else if (lab) physics();
     else index();
   }
-  return build("Interior · " + id);
+  yield;
+  const room = yield* build("Interior · " + id);
+  // Only the observatory is visible through its walls from the promenade.
+  // Compress static finishes before mounting it, keeping moving parts
+  // and pickable prints in their original coordinates.
+  if (sky)
+    for (const mesh of room.children) {
+      if (
+        mesh instanceof T.Mesh &&
+        !mesh.userData.slide &&
+        (mesh.name === "paint" || mesh.name === "metal")
+      ) {
+        yield;
+        packPosition(mesh);
+        yield;
+        shareCapCentres(mesh.geometry);
+      }
+    }
+  return room;
 }

@@ -209,7 +209,7 @@ test("the parked two-draw solar system keeps the last real orbit between visits"
     scene,
     base,
     6,
-    new T.Texture(),
+    lib("room-interior").roomInterior("sky", new T.Texture()),
   );
   const spheres = room.getObjectByName("Parked planets");
   const device = enter();

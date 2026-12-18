@@ -2,8 +2,6 @@ import * as T from "three";
 import { assembly } from "../assembly";
 import { alloy } from "../metalwork";
 import { drum, group, part } from "../parts";
-import { packPosition, shareCapCentres } from "../plaza-batches";
-import { roomInterior } from "../room-interior";
 import { roomFloor } from "../room-walk";
 import { planet, radius } from "./orbits";
 import {
@@ -92,22 +90,9 @@ export function observatoryRoom(
   scene: T.Scene,
   site: T.Group,
   count: number,
-  atlas?: T.Texture,
+  room: T.Group,
   outline?: ReturnType<typeof observatoryOutline>,
 ) {
-  const room = roomInterior("sky", atlas);
-  for (const mesh of room.children) {
-    // The stationary furniture is part of the exterior view. Keep the
-    // original coordinates of pickable prints and any moving parts.
-    if (
-      mesh instanceof T.Mesh &&
-      !mesh.userData.slide &&
-      (mesh.name === "paint" || mesh.name === "metal")
-    ) {
-      packPosition(mesh);
-      shareCapCentres(mesh.geometry);
-    }
-  }
   room.position.copy(site.position);
   room.position.y += roomFloor;
   room.rotation.copy(site.rotation);

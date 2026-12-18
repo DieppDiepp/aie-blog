@@ -2,7 +2,7 @@ import * as T from "three";
 import type { domeShutters } from "./astronomy/shutters";
 import { observatoryOutline, observatoryRoom } from "./astronomy/foyer";
 import type { Pavilion } from "./entry-lens";
-import { roomInterior } from "./room-interior";
+import { assembleRoom, roomInterior } from "./room-interior";
 import { roomSheet } from "./room-art-sheets";
 import { disposeScene } from "./parts";
 import { bridges } from "./archipelago";
@@ -15,8 +15,9 @@ import { requestSheet } from "./pavilion-paint";
 import { globesReady, prepareGlobes } from "./astronomy/globes";
 
 type Position = { x: number; z: number };
-type Schedule = (run: () => void) => () => void;
+type Schedule = (run: (until: number) => void) => () => void;
 const schedule: Schedule = (run) => {
+  const start = () => run(performance.now() + 2);
   if (
     typeof requestIdleCallback === "function" &&
     typeof cancelIdleCallback === "function"
@@ -27,11 +28,11 @@ const schedule: Schedule = (run) => {
       const remaining = until - performance.now();
       if (!slot.didTimeout && slot.timeRemaining() < 5 && remaining > 0) {
         id = requestIdleCallback(atRest, { timeout: Math.ceil(remaining) });
-      } else run();
+      } else start();
     }
     return () => cancelIdleCallback(id);
   }
-  const timer = setTimeout(run, 48);
+  const timer = setTimeout(start, 48);
   return () => clearTimeout(timer);
 };
 
@@ -82,7 +83,9 @@ export function pavilionStream(
   let region: Pavilion | undefined;
   let pending: (() => void) | undefined;
   let pendingDoor: (() => void) | undefined;
-  let atlas: T.Texture | undefined;
+  let furniture:
+    | { sheet: T.Texture; work: ReturnType<typeof assembly<T.Group>> }
+    | undefined;
   let glass: Uint8Array | undefined;
   let prepared: LocalRoom | undefined;
   let generation = 0;
@@ -94,8 +97,9 @@ export function pavilionStream(
     pendingDoor = undefined;
     shutters?.evict();
     glass = undefined;
-    atlas?.dispose();
-    atlas = undefined;
+    // Unfinished buffers have never been attached or uploaded.
+    furniture?.sheet.dispose();
+    furniture = undefined;
     if (prepared) {
       if (prepared.dome) {
         outline.recover();
@@ -107,17 +111,19 @@ export function pavilionStream(
     }
     region = undefined;
   }
-  function build(id: Pavilion, warm = false): LocalRoom {
-    const sheet = atlas ?? roomSheet(id);
-    atlas = undefined;
+  function build(id: Pavilion): LocalRoom {
+    // A direct arrival can skip preparation. F during a crossing finishes
+    // the same buffers and hands their atlas to the completed room.
+    const warm = !!furniture;
+    const room = furniture?.work.finish() ?? roomInterior(id);
+    furniture = undefined;
     if (id === "sky") {
-      const dome = observatoryRoom(scene, skySite, count, sheet, outline);
-      bind(dome.room);
-      return { room: dome.room, dome };
+      const dome = observatoryRoom(scene, skySite, count, room, outline);
+      bind(room);
+      return { room, dome };
     }
     // Keep the near room detached until the door opens. Its inexpensive
     // window scenery is already part of the outdoor geometry batch.
-    const room = roomInterior(id, sheet);
     if (warm && id === "desk")
       return { room, lectern: assembly(assembleLectern(room)) };
     if (warm && id === "plaza") return { room, library: libraryIndex(room) };
@@ -137,18 +143,23 @@ export function pavilionStream(
     if (!next) return;
     region = next;
     const ticket = generation;
-    function assemble(step: () => boolean) {
-      pending = defer(() => {
+    function assemble(step: (until: number) => boolean) {
+      pending = defer((until) => {
         if (ticket !== generation) return;
         pending = undefined;
-        if (!step()) assemble(step);
+        if (!step(until)) assemble(step);
       });
     }
-    const furnish = () => {
-      pending = defer(() => {
-        if (ticket !== generation) return;
-        prepared = build(next, true);
-        pending = undefined;
+    const furnish = (sheet: T.Texture) => {
+      const work = assembly(assembleRoom(next, sheet));
+      furniture = { sheet, work };
+      assemble((until) => {
+        // Let small builds finish in one slot. On a slower device check
+        // the clock between batches and give the next frame priority.
+        while (!work.advance()) {
+          if (performance.now() >= until) return false;
+        }
+        prepared = build(next);
         if (prepared.dome) {
           if (globesReady()) assemble(prepared.dome.prepare);
           else pending = prepareGlobes();
@@ -157,6 +168,7 @@ export function pavilionStream(
           const device = prepared.table ?? prepared.library ?? prepared.lectern;
           if (device) assemble(device.advance);
         }
+        return true;
       });
     };
     const receive = (sheet?: T.Texture, plate?: Uint8Array) => {
@@ -166,13 +178,11 @@ export function pavilionStream(
       }
       if (sheet) {
         glass = plate;
-        atlas = sheet;
-        furnish();
+        furnish(sheet);
       } else {
         pending = defer(() => {
           if (ticket !== generation) return;
-          atlas = roomSheet(next);
-          furnish();
+          furnish(roomSheet(next));
         });
       }
     };

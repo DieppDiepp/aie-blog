@@ -35,7 +35,9 @@ function setup(t, launch, shutters) {
     (m) => bindings.push(m),
     () => {},
     (fn) => {
-      const job = { run: fn };
+      // An unrestricted idle period behaves like the original single job.
+      // A deadline of zero makes each callback yield at its first checkpoint.
+      const job = { run: (until = Infinity) => fn(until) };
       jobs.push(job);
       return () => {
         job.cancelled = true;
@@ -145,6 +147,52 @@ test("closing a late visit cannot replace the next island or bring an evicted ro
   stream.dispose();
   assert.deepEqual(freed, ["desk", "lab"]);
 });
+test("a U-turn discards the partial furniture buffers and a late job cannot furnish a new island", (t) => {
+  const { stream, jobs, freed, bindings, painted, scene } = setup(t);
+  for (const id of ["desk", "plaza", "lab", "sky"]) {
+    stream.approach(landing(site(id)));
+    jobs.shift().run();
+    for (let step = 0; step < 6; step++) jobs.shift().run(0);
+    const stale = jobs.shift();
+    assert.equal(scene.getObjectByName("Interior · " + id), undefined);
+    assert.deepEqual(bindings, []);
+    stream.approach(hub);
+    assert.ok(stale.cancelled);
+    assert.deepEqual(freed, painted);
+    stale.run();
+    assert.equal(jobs.length, 0);
+  }
+  assert.deepEqual(freed, ["desk", "plaza", "lab", "sky"]);
+});
+
+test("F resumes the same partly stamped furniture and keeps the four finished draws", (t) => {
+  const { stream, jobs, freed, painted } = setup(t);
+  const tools = require("./.compiled/room-art-batch");
+  const build = t.mock.method(tools, "furnishing");
+  for (const id of ["desk", "plaza", "lab", "sky"]) {
+    stream.approach(landing(site(id)));
+    jobs.shift().run();
+    for (let step = 0; step < 5; step++) jobs.shift().run(0);
+    const stale = jobs.shift();
+    const count = build.mock.callCount();
+    assert.equal(count, painted.length);
+    const local = stream.enter(id);
+    assert.equal(build.mock.callCount(), count);
+    assert.ok(stale.cancelled);
+    stale.run();
+    assert.equal(jobs.length, 0);
+    for (const name of ["print", "light", "metal", "paint"])
+      assert.ok(local.room.getObjectByName(name).geometry.index.count > 0);
+    assert.equal(
+      local.room.getObjectByName("print").material.map,
+      build.mock.calls.at(-1).arguments[0],
+    );
+    if (!local.dome) stream.park(id, local);
+    stream.approach(hub);
+    assert.deepEqual(freed, painted);
+  }
+});
+
 test("only a detached local room is prepared, F takes it and cancellation frees the next one", (t) => {
   const { stream, jobs, painted, freed, scene } = setup(t);
   stream.approach(landing(site("plaza")));

@@ -16,7 +16,7 @@ function stock() {
 // Count first, then fill the final GPU arrays in a single pass. The desk
 // has hundreds of pieces. Growing five JS arrays and copying them into
 // typed arrays made entering a new island trigger garbage collection.
-function stamp(data: ReturnType<typeof stock>, finish: Finish) {
+function* stamp(data: ReturnType<typeof stock>, finish: Finish) {
   const { vertices, indices } = data;
   const pos = new Float32Array(vertices * 3);
   const normal =
@@ -31,7 +31,8 @@ function stamp(data: ReturnType<typeof stock>, finish: Finish) {
     color = new T.Color(),
     v = new T.Vector3();
   let vertex = 0,
-    face = 0;
+    face = 0,
+    boundary = 2048;
   for (const { tool, transform, hex, tile } of data.stamps) {
     const { position: p, normal: n, uv: u } = tool.attributes;
     if (normal) nm.getNormalMatrix(transform);
@@ -66,6 +67,11 @@ function stamp(data: ReturnType<typeof stock>, finish: Finish) {
     const idx = tool.index;
     for (let j = 0; j < (idx?.count ?? p.count); j++)
       index[face++] = start + (idx ? idx.getX(j) : j);
+    // Stop between complete objects, never midway through an index range.
+    if (vertex >= boundary) {
+      boundary = vertex + 2048;
+      yield;
+    }
   }
   const geom = new T.BufferGeometry();
   geom.setAttribute("position", new T.BufferAttribute(pos, 3));
@@ -237,7 +243,7 @@ export function furnishing(atlas: T.Texture) {
       if (count) slides.set(f, { start: starts[i], count });
     }
   }
-  function build(name: string) {
+  function* build(name: string) {
     const result = new T.Group();
     result.name = name;
     const materials = {
@@ -259,7 +265,7 @@ export function furnishing(atlas: T.Texture) {
     for (const finish of Object.keys(pieces) as Finish[]) {
       const data = pieces[finish];
       if (!data.indices) continue;
-      const g = stamp(data, finish);
+      const g = yield* stamp(data, finish);
       const mesh = part(result, g, materials[finish], 0, 0, 0);
       mesh.name = finish;
       if (slides.has(finish)) {
