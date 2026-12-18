@@ -1,3 +1,5 @@
+import { noiseRows } from "./noise-rows";
+
 // A seamless 2 m patch cut from superposed strata. R is stone variation,
 // G/B the two local slopes, A the aggregate and pinholes. Generated once
 // per plaza and mip-filtered by the GPU at grazing incidence.
@@ -5,46 +7,52 @@ export const stoneSize = 256;
 export function stonePixels() {
   const size = stoneSize;
   let seed = 32879;
-  const rand = () =>
-    (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const rand = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+    return (seed >>> 0) / 4294967296;
+  };
   const field = new Float32Array(size * size);
   for (const n of [4, 8, 16, 32, 64, 128]) {
-    const lattice = Float32Array.from({ length: n * n }, () => rand() - 0.5);
+    const lattice = new Float32Array(n * n);
+    for (let i = 0; i < lattice.length; i++) lattice[i] = rand() - 0.5;
     const amp = 0.56 * Math.pow(4 / n, 0.37);
-    for (let row = 0; row < size; row++) {
-      const y = (row * n) / size,
-        lo = Math.floor(y),
-        dy = y - lo,
-        sy = dy * dy * (3 - 2 * dy);
-      const a = lo * n,
-        b = ((lo + 1) % n) * n;
-      for (let col = 0; col < size; col++) {
-        const x = (col * n) / size,
-          i = Math.floor(x),
-          j = (i + 1) % n,
-          dx = x - i,
-          sx = dx * dx * (3 - 2 * dx);
-        const l = lattice[a + i] + sx * (lattice[a + j] - lattice[a + i]);
-        const h = lattice[b + i] + sx * (lattice[b + j] - lattice[b + i]);
-        field[col + row * size] += amp * (l + (h - l) * sy);
-      }
+    const sample = noiseRows(size, lattice, n);
+    addLayer(field, sample, amp);
+  }
+  return encodeStone(field, rand);
+}
+
+function addLayer(
+  field: Float32Array,
+  sample: ReturnType<typeof noiseRows>,
+  amp: number,
+) {
+  for (let y = 0; y < stoneSize; y++) {
+    const row = sample(y);
+    for (let x = 0; x < stoneSize; x++)
+      field[y * stoneSize + x] += amp * row[x];
+  }
+}
+
+// Power-of-two tile. Wrap the slopes across its seams before mipmapping.
+function encodeStone(field: Float32Array, rand: () => number) {
+  const size = stoneSize;
+  const mask = size - 1;
+  const data = new Uint8ClampedArray(field.length * 4);
+  for (let y = 0; y < size; y++) {
+    const row = y * size,
+      previous = ((y - 1) & mask) * size,
+      next = ((y + 1) & mask) * size;
+    for (let x = 0; x < size; x++) {
+      const i = row + x;
+      const dx = field[row + ((x + 1) & mask)] - field[row + ((x - 1) & mask)];
+      const dy = field[next + x] - field[previous + x];
+      data[4 * i] = Math.round(128 + 255 * field[i]);
+      data[4 * i + 1] = Math.round(128 + 940 * dx);
+      data[4 * i + 2] = Math.round(128 + 940 * dy);
+      data[4 * i + 3] =
+        rand() < 0.023 ? 12 : Math.round(139 + (rand() - 0.5) * 134);
     }
   }
-  const data = new Uint8Array(field.length * 4);
-  const channel = (v: number) => Math.min(255, Math.max(0, Math.round(v)));
-  for (let i = 0; i < field.length; i++) {
-    const x = i % size,
-      y = Math.floor(i / size);
-    const dx =
-      field[y * size + ((x + 1) % size)] -
-      field[y * size + ((x + size - 1) % size)];
-    const dy =
-      field[(i + size) % field.length] -
-      field[(i + field.length - size) % field.length];
-    data[4 * i] = channel(128 + 255 * field[i]);
-    data[4 * i + 1] = channel(128 + 940 * dx);
-    data[4 * i + 2] = channel(128 + 940 * dy);
-    data[4 * i + 3] = rand() < 0.023 ? 12 : channel(139 + (rand() - 0.5) * 134);
-  }
-  return data;
+  return new Uint8Array(data.buffer);
 }

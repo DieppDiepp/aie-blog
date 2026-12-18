@@ -4,6 +4,32 @@ const T = require("three");
 const { prepareScenery, localSheet } = require("./.compiled/scenery");
 const { sizes, sheets } = require("./.compiled/paint-sheets");
 
+test("scanline painters preserve the full stone, bark and reflection maps", () => {
+  const { createHash } = require("node:crypto");
+  const { stonePixels } = require("./.compiled/stone-paint");
+  const { barkPixels } = require("./.compiled/bark-paint");
+  const { plazaProbe } = require("./.compiled/gloaming");
+  const hash = (data) => createHash("sha256").update(data).digest("hex");
+  // Baseline from the direct, per-texel samplers, including wrapped edges.
+  assert.equal(
+    hash(stonePixels()),
+    "667fb701211d416ac5d72ee1898f2452229c5dc845fce11842d930cd3e29216c",
+  );
+  assert.equal(
+    hash(barkPixels()),
+    "5cb6c46ee36c626e44d20d056827c77007a57a50484ef318f179bcd37c47beb9",
+  );
+  const probe = plazaProbe();
+  const data = probe.image.data;
+  const bytes = Buffer.alloc(data.byteLength);
+  for (let i = 0; i < data.length; i++) bytes.writeUInt16LE(data[i], 2 * i);
+  assert.equal(
+    hash(bytes),
+    "02dc8078214821d7503dd6a6156b7877c5cc2bbb6376688939c5fce0c96c9898",
+  );
+  probe.dispose();
+});
+
 // Exercise the drawing commands and bitmap hand-off with no window or GPU.
 function install(t, name, value) {
   const original = Object.getOwnPropertyDescriptor(global, name);

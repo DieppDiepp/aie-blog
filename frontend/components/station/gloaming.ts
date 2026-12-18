@@ -14,6 +14,12 @@ export function plazaProbe() {
   const data = new Uint16Array(w * h * 4);
   const half = T.DataUtils.toHalfFloat;
   const sun = new T.Vector3(-16, 24, -9).normalize();
+  const opaque = half(1);
+  const bearing = new Float64Array(w);
+  for (let x = 0; x < w; x++) {
+    const az = ((x + 0.5) / w - 0.5) * 2 * Math.PI;
+    bearing[x] = sun.x * Math.cos(az) + sun.z * Math.sin(az);
+  }
   let i = 0;
   for (let y = 0; y < h; y++) {
     const theta = ((y + 0.5) / h - 0.5) * Math.PI;
@@ -21,11 +27,17 @@ export function plazaProbe() {
       side = Math.cos(theta);
     const clouds = Math.max(0, 1 - Math.abs(up - 0.13) * 4.4);
     for (let x = 0; x < w; x++) {
-      const az = ((x + 0.5) / w - 0.5) * 2 * Math.PI;
-      const cosine =
-        side * (sun.x * Math.cos(az) + sun.z * Math.sin(az)) + sun.y * up;
-      const ray = Math.max(0, cosine);
-      const glint = ray ** 320 * 59 + ray ** 12 * 1.8;
+      const ray = Math.max(0, side * bearing[x] + sun.y * up);
+      // Narrow highlight and diffuse halo share powers of the same cosine.
+      const r2 = ray * ray,
+        r4 = r2 * r2,
+        r8 = r4 * r4,
+        r16 = r8 * r8,
+        r32 = r16 * r16,
+        r64 = r32 * r32,
+        r128 = r64 * r64,
+        r256 = r128 * r128;
+      const glint = r256 * r64 * 59 + r8 * r4 * 1.8;
       const arc = x % 64;
       const wall = arc >= 17 && arc < 47 && up > -0.17 && up < 0.32;
       const trim = wall && (y === 64 || arc === 18 || arc === 45);
@@ -37,7 +49,7 @@ export function plazaProbe() {
       data[i++] = half(0.05 + warm + blue * (0.47 + 0.43 * clouds));
       data[i++] = half(0.045 + 0.75 * warm + blue * (0.73 + 0.19 * clouds));
       data[i++] = half(0.06 + 0.45 * warm + blue);
-      data[i++] = half(1);
+      data[i++] = opaque;
     }
   }
   const texture = new T.DataTexture(data, w, h, T.RGBAFormat, T.HalfFloatType);
