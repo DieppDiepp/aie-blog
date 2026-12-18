@@ -1,4 +1,5 @@
 import * as T from "three";
+import { fixLocal } from "./parts";
 import { uploadPanels } from "./crew-sheet";
 import { crewCloth } from "./crew-cloth";
 import { crewShadow } from "./crew-shadow";
@@ -476,6 +477,7 @@ export function crewModel(
     );
     batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
     batch.frustumCulled = false;
+    fixLocal(batch);
     scene.add(batch);
     return batch;
   });

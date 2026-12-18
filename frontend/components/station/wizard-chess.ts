@@ -1,7 +1,7 @@
 import * as T from "three";
 import { paradePieces } from "./chess-parade";
 import { boardShade, carvedStone, gilding, inlayStrips } from "./chess-inlay";
-import { bake, group, part } from "./parts";
+import { bake, fixLocal, group, part } from "./parts";
 
 const side = 0.36;
 const surface = 1.05;
@@ -654,6 +654,15 @@ function indicators() {
   return { dot, outline, highlight };
 }
 
+// A hidden Group still recomputes all of its children's world matrices.
+// While the distant silhouettes stand in, keep the carved set reachable
+// for preparation and disposal, but skip that entire transform traversal.
+class CarvedSet extends T.Group {
+  override updateMatrixWorld(force?: boolean) {
+    if (this.visible) super.updateMatrixWorld(force);
+  }
+}
+
 export function wizardChess(walking = false) {
   const root = new T.Group();
   const enamel = carvedStone();
@@ -669,6 +678,12 @@ export function wizardChess(walking = false) {
   const { figures, place } = paradePieces();
   figures.visible = walking;
   group(root).add(figures);
+  // Board, legal-square markers and the distant set move only through
+  // their parent or instance buffers. Live pieces have their own pivots.
+  for (const child of root.children) child.traverse(fixLocal);
+  const carved = new CarvedSet();
+  carved.visible = !walking;
+  root.add(carved);
   board.detail(!walking);
 
   function fit(piece: T.Group, geo: T.BufferGeometry) {
@@ -705,6 +720,7 @@ export function wizardChess(walking = false) {
     const distant = distance > (figures.visible ? 8 : 10);
     if (distant === figures.visible) return;
     figures.visible = distant;
+    carved.visible = !distant;
     board.detail(!distant);
     if (distant) place(pieces);
     else
@@ -738,7 +754,7 @@ export function wizardChess(walking = false) {
         used.add(code);
         let piece = pieces[index++];
         if (!piece) {
-          piece = group(root);
+          piece = group(carved);
           pieces.push(piece);
         }
         piece.userData = { square, piece: code };
@@ -752,7 +768,7 @@ export function wizardChess(walking = false) {
         cells.set(square, piece);
       }
     });
-    while (pieces.length > index) root.remove(pieces.pop()!);
+    while (pieces.length > index) carved.remove(pieces.pop()!);
     shade.update(pieces);
     if (figures.visible) place(pieces);
     // Keep all live geometries reachable by disposeScene(root).

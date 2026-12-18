@@ -1,6 +1,14 @@
 import * as T from "three";
 import { mergeAttributes } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
+// Cache a rigid node's local transform. Parent motion and explicit
+// updateMatrix() calls still propagate through Three's normal world pass.
+export function fixLocal(node: T.Object3D) {
+  if (!node.matrixAutoUpdate) return;
+  node.updateMatrix();
+  node.matrixAutoUpdate = false;
+}
+
 export type Paint = T.Material;
 export const metal = (color: number, metalness = 0.45, roughness = 0.42) =>
   new T.MeshStandardMaterial({ color, metalness, roughness });

@@ -1,6 +1,7 @@
 import * as T from "three";
 import type { Color, Square } from "chess.js";
 import { table } from "./chess-place";
+import { fixLocal } from "./parts";
 import type { Position } from "./movement";
 import { chessCamera, type Field } from "./chess-camera";
 import type { ChessState, Match, RecordBook } from "./chess-match";
@@ -37,6 +38,7 @@ export function chessSession(
   let leaveAfterStudy = false;
   model.root.position.set(table.x, 0, table.z);
   model.root.rotation.y = Math.PI / 2;
+  fixLocal(model.root);
   scene.add(model.root);
   const books: Record<Color, RecordBook> = {
     w: { moves: [], level: 1 },

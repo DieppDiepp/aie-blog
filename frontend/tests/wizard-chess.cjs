@@ -100,6 +100,39 @@ test("a distant table uses three draws and preserves the position across detail 
   assert.ok(!proxy.visible);
 });
 
+test("the distant set skips joint updates and restores the current squares before the first close frame", (t) => {
+  const board = wizardChess(true);
+  const pawn = at(board, "a7");
+  const measure = t.mock.method(pawn, "updateMatrixWorld");
+  board.root.updateMatrixWorld(true);
+  while (!board.prepare()) board.root.updateMatrixWorld(true);
+  assert.equal(measure.mock.callCount(), 0);
+  board.root.position.set(-8.6, 0, 15.2);
+  board.root.rotation.y = Math.PI / 2;
+  board.detail(0);
+  board.root.updateMatrixWorld();
+  assert.equal(measure.mock.callCount(), 1);
+  function check() {
+    const expected = pawn.position.clone().applyMatrix4(board.root.matrixWorld);
+    const position = new T.Vector3().setFromMatrixPosition(
+      pawn.children[0].matrixWorld,
+    );
+    assert.ok(position.distanceTo(expected) < 1e-7);
+  }
+  check();
+  board.detail(20);
+  board.root.position.z += 1;
+  board.root.updateMatrixWorld(true);
+  assert.equal(measure.mock.callCount(), 1);
+  board.evict();
+  board.detail(0);
+  board.root.updateMatrixWorld();
+  assert.equal(measure.mock.callCount(), 2);
+  check();
+  board.setPosition("4k3/8/8/8/8/8/8/4K3 w - - 0 1");
+  assert.equal(pawn.parent, null);
+});
+
 test("a freshly loaded promenade draws all six ranks with one shared mesh and no close-up sculptures", () => {
   const board = wizardChess(true);
   const figures = board.root.getObjectByName("Promenade chessmen");

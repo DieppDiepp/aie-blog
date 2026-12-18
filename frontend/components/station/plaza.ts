@@ -71,6 +71,7 @@ import * as T from "three";
 import {
   bake,
   disposeScene,
+  fixLocal,
   visibleHit,
   rigidTools,
   group,
@@ -303,6 +304,10 @@ export function plaza(
       part.renderOrder = part.material === floor ? 90 : 10;
   }
   const cull = plazaBatches(land, shells.sorted, whenShaded);
+  // The station's origin stays fixed. Rebuilding its matrix would force
+  // all 25 baked island batches to recalculate their world transforms.
+  fixLocal(scene);
+  land.traverse(fixLocal);
   const lamp = pavilionLight();
   scene.onBeforeRender = (_renderer, _scene, view) => {
     cull(view);

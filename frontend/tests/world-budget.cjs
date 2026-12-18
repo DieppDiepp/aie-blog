@@ -149,6 +149,44 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     assert.equal(patch.material.uniforms.paving.value, tiles);
     assert.ok(patch.material.fragmentShader.includes("alpha*onDeck()"));
   }
+  await t.test(
+    "a camera turn leaves baked island transforms alone and explicit parent updates still reach them",
+    (t) => {
+      const land = floor.parent;
+      scene.updateMatrixWorld();
+      const samples = land.children.map((o) => ({
+        o,
+        original: o.matrixWorld.clone(),
+        write: t.mock.method(o.matrixWorld, "multiplyMatrices"),
+        compose: t.mock.method(o, "updateMatrix"),
+      }));
+      const original = land.position.clone();
+      try {
+        cam.rotateY(0.12);
+        scene.updateMatrixWorld();
+        cam.rotateY(-0.12);
+        for (const { o, write, compose, original } of samples) {
+          assert.equal(write.mock.callCount(), 0);
+          assert.equal(compose.mock.callCount(), 0);
+          assert.ok(o.matrixWorld.equals(original));
+        }
+        land.position.y += 0.5;
+        land.updateMatrix();
+        scene.updateMatrixWorld();
+        for (const { o, write, original } of samples) {
+          assert.equal(write.mock.callCount(), 1);
+          assert.ok(
+            Math.abs(o.matrixWorld.elements[13] - original.elements[13] - 0.5) <
+              1e-9,
+          );
+        }
+      } finally {
+        land.position.copy(original);
+        land.updateMatrix();
+        scene.updateMatrixWorld();
+      }
+    },
+  );
   function checkOpening() {
     const { draws, tris, bytes } = estimate(cam);
     assert.ok(

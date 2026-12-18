@@ -179,9 +179,9 @@ test("inspection never plays a chess move, preserves a live selection and lets a
   render(true);
   ctl.play("e2");
   assert.equal(state.selected, "e2");
-  const pawn = scene.children[0].children.find(
-    (o) => o.userData.square === "e2",
-  );
+  const pawn = scene
+    .getObjectsByProperty("isGroup", true)
+    .find((o) => o.userData.square === "e2");
   const p = pawn.getWorldPosition(new T.Vector3()).project(lastView);
   assert.equal(ctl.inspect("e4"), undefined);
   assert.equal(ctl.inspect(p).code, "P");
