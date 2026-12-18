@@ -11,18 +11,36 @@ export type Surface = {
 const row = 256,
   slice = row * row;
 export function bakeOcclusion(surfaces: Surface[]) {
-  const field = new Uint8Array(slice * 64);
+  // One occupancy bit per cell. The quarter-metre grid covers all four
+  // islands, but only needs 512 KiB of scratch space during the bake.
+  const field = new Uint32Array((slice * 64) / 32);
+  function occupied(cell: number) {
+    return (field[cell >>> 5] >>> (cell & 31)) & 1;
+  }
   function stamp(x: number, y: number, z: number) {
     const u = Math.floor(x * 4) + 128,
       v = Math.floor(z * 4) + 128,
       h = Math.floor(y * 4) + 4;
-    if (u >= 0 && u < 256 && v >= 0 && v < 256 && h >= 0 && h < 64)
-      field[u + v * row + h * slice] = 1;
+    if (u >= 0 && u < 256 && v >= 0 && v < 256 && h >= 0 && h < 64) {
+      const cell = u + v * row + h * slice;
+      field[cell >>> 5] |= 1 << (cell & 31);
+    }
   }
   function face(p: Float32Array, a: number, b: number, c: number) {
     const x = p[a],
       y = p[a + 1],
       z = p[a + 2];
+    // Cull only faces wholly beyond a grid plane. A long girder can
+    // still cross the field when none of its vertices land inside.
+    if (
+      (y < -1 && p[b + 1] < -1 && p[c + 1] < -1) ||
+      (y >= 15 && p[b + 1] >= 15 && p[c + 1] >= 15) ||
+      (x < -32 && p[b] < -32 && p[c] < -32) ||
+      (x >= 32 && p[b] >= 32 && p[c] >= 32) ||
+      (z < -32 && p[b + 2] < -32 && p[c + 2] < -32) ||
+      (z >= 32 && p[b + 2] >= 32 && p[c + 2] >= 32)
+    )
+      return;
     const abx = p[b] - x,
       aby = p[b + 1] - y,
       abz = p[b + 2] - z;
@@ -39,16 +57,19 @@ export function bakeOcclusion(surfaces: Surface[]) {
     );
     if (length < 0.23) return;
     const n = Math.min(22, Math.ceil(length * 5));
-    for (let i = 0; i <= n; i++)
-      for (let j = 0; j <= n - i; j++) {
+    // All three corners are stamped once in the vertex pass.
+    for (let i = 0; i < n; i++) {
+      const end = i === 0 ? n - 1 : n - i;
+      for (let j = i === 0 ? 1 : 0; j <= end; j++) {
         stamp(
           x + (abx * i + acx * j) / n,
           y + (aby * i + acy * j) / n,
           z + (abz * i + acz * j) / n,
         );
       }
+    }
   }
-  for (const { position: p, index } of surfaces) {
+  function block({ position: p, index }: Surface) {
     for (let i = 0; i < p.length; i += 3) stamp(p[i], p[i + 1], p[i + 2]);
     if (index) {
       for (let i = 0; i < index.length; i += 3)
@@ -64,19 +85,17 @@ export function bakeOcclusion(surfaces: Surface[]) {
     if (u < 1 || u >= 255 || v < 1 || v >= 255 || h < 1 || h >= 63) return 0;
     const k = u + v * row + h * slice;
     return (
-      (field[k] * 2 +
-        field[k - 1] +
-        field[k + 1] +
-        field[k - row] +
-        field[k + row] +
-        field[k - slice] +
-        field[k + slice]) *
+      (occupied(k) * 2 +
+        occupied(k - 1) +
+        occupied(k + 1) +
+        occupied(k - row) +
+        occupied(k + row) +
+        occupied(k - slice) +
+        occupied(k + slice)) *
       0.125
     );
   }
-  const colors: Uint8Array[] = [];
-  for (const { position: p, normal: n } of surfaces) {
-    if (!n) continue;
+  function tintSurface(p: Float32Array, n: NonNullable<Surface["normal"]>) {
     const tint = new Uint8Array(p.length);
     const divisor = n instanceof Int16Array ? 32767 : 1;
     for (let i = 0; i < p.length; i += 3) {
@@ -101,7 +120,12 @@ export function bakeOcclusion(surfaces: Surface[]) {
       tint[i + 1] = Math.round(255 * (1 - 0.91 * occlusion));
       tint[i + 2] = Math.round(255 * (1 - 0.72 * occlusion));
     }
-    colors.push(tint);
+    return tint;
+  }
+  for (const surface of surfaces) block(surface);
+  const colors: Uint8Array[] = [];
+  for (const { position, normal } of surfaces) {
+    if (normal) colors.push(tintSurface(position, normal));
   }
   return colors;
 }

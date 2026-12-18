@@ -418,6 +418,47 @@ test("clustered static geometry shares immutable buffers, packs within 2mm and s
   disposeScene(scene);
   assert.equal(new Set(disposed).size, 2);
 });
+test("packed shade cells preserve both sides of a word boundary and long spans crossing the grid", () => {
+  const { bakeOcclusion } = require("./.compiled/occlusion");
+  function shade(x, vertices, indexed) {
+    const p = [x, 1.21, 0.125];
+    const receiver = {
+      position: new Float32Array([...p, ...p, ...p]),
+      normal: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]),
+    };
+    const blocker = {
+      position: new Float32Array(vertices),
+      index: indexed ? new Uint16Array([0, 1, 2]) : undefined,
+    };
+    const [tint] = bakeOcclusion([receiver, blocker]);
+    return Array.from(tint.slice(0, 3));
+  }
+  const left = [-0.125, 1.61, 0.125],
+    right = [0.125, 1.61, 0.125];
+  const span = [-33, 1.61, 0.125, 33, 1.61, 0.125, 33, 1.61, 0.25];
+  // Adjacent cells 127 and 128 occupy bit 31 and bit 0 of different words.
+  for (const indexed of [false, true]) {
+    assert.deepEqual(
+      shade(-0.125, [...left, ...left, ...left], indexed),
+      [225, 228, 233],
+    );
+    assert.deepEqual(
+      shade(0.125, [...left, ...left, ...left], indexed),
+      [240, 241, 244],
+    );
+    assert.deepEqual(
+      shade(0.125, [...left, ...right, ...right], indexed),
+      [210, 214, 223],
+    );
+    assert.deepEqual(
+      shade(7.875, [...left, ...right, ...right], indexed),
+      [255, 255, 255],
+    );
+    assert.deepEqual(shade(0.125, span, indexed), [225, 228, 233]);
+    const below = span.map((x, i) => (i % 3 === 1 ? -5 : x));
+    assert.deepEqual(shade(0.125, below, indexed), [255, 255, 255]);
+  }
+});
 test("cooler shadows in recesses preserve unshadowed paint, luminous materials and the moving palette", () => {
   const root = new T.Group();
   const paint = metal(0xcccccc);
