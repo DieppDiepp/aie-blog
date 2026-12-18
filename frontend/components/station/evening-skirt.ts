@@ -65,7 +65,7 @@ export function eveningSkirt() {
         t;
       const r = 0.051 * t + 0.009 * ridge * t;
       const k = vertex(
-        x * (0.222 + r),
+        x * (0.227 + r),
         -depth,
         z * (0.15 + r * 0.79) - 0.016 * t,
         paint,
@@ -103,10 +103,11 @@ export function eveningSkirt() {
         const r =
           0.075 * Math.sin(1.82 * t) + t * t * 0.135 + 0.019 * t * fluting;
         const w =
-          0.221 +
+          0.229 +
           r +
           0.044 * t * Math.sin(4 * Math.PI * q) +
-          0.043 * Math.sin(Math.PI * t);
+          0.043 * Math.sin(Math.PI * t) +
+          0.018 * Math.sin(Math.PI * Math.min(1, t / 0.37));
         const d =
           0.167 +
           0.087 * t +

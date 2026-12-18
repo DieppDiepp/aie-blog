@@ -1,6 +1,7 @@
-import { useLayoutEffect, useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useRef, useState, useMemo } from "react";
 import type { Action, StageHost, StageView } from "./model-stand";
 import type { mountStand } from "./fitting-stage";
+import { OrbitGesture, wheelFactor } from "./lens";
 import "./fitting.css";
 
 const modes = { idle: "Đứng", run: "Chạy", jump: "Nhảy", dash: "Lướt" };
@@ -44,10 +45,10 @@ export function FittingRoom({
   const area = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<ReturnType<typeof mountStand> | null>(null);
-  const drag = useRef<{ id: number; x: number } | null>(null);
   const [view, set] = useState<StageView>(() => ({
     action: "idle",
     near: false,
+    zoom: 1,
     paused: matchMedia("(prefers-reduced-motion: reduce)").matches,
     expression: "calm",
   }));
@@ -99,9 +100,36 @@ export function FittingRoom({
   function turn(angle: number) {
     stage.current?.rotate(angle);
   }
-  function stop(e: React.PointerEvent) {
-    if (e.pointerId === drag.current?.id) drag.current = null;
+  function zoom(factor: number) {
+    if (!Number.isFinite(factor) || factor <= 0) return;
+    set((old) => {
+      const zoom = Math.max(1, Math.min(5, (old.zoom ?? 1) * factor));
+      return zoom === old.zoom ? old : { ...old, zoom, near: zoom > 1 };
+    });
   }
+  const orbit = useMemo(
+    () =>
+      new OrbitGesture(
+        (dx) => turn(dx * 0.012),
+        zoom,
+        () => {},
+      ),
+    [],
+  );
+  function stop(e: React.PointerEvent) {
+    orbit.cancel(e.pointerId);
+  }
+  useEffect(() => {
+    const el = area.current!;
+    function wheel(e: WheelEvent) {
+      if (!stage.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      zoom(wheelFactor(e.deltaY, e.deltaMode));
+    }
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, []);
   return (
     <dialog
       className="ft-room"
@@ -119,6 +147,11 @@ export function FittingRoom({
         e.stopPropagation();
         if (e.ctrlKey || e.metaKey || e.altKey || e.nativeEvent.isComposing)
           return;
+        if (!busy && ["+", "=", "-", "0"].includes(e.key)) {
+          e.preventDefault();
+          if (e.key === "0") update({ near: false, zoom: 1 });
+          else zoom(e.key === "-" ? 1 / 1.15 : 1.15);
+        }
         if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
           e.preventDefault();
           turn(e.key === "ArrowLeft" ? -0.14 : 0.14);
@@ -138,16 +171,13 @@ export function FittingRoom({
         className="ft-space"
         aria-hidden="true"
         onPointerDown={(e) => {
-          if (e.button !== 0 || drag.current || busy) return;
+          if (e.button !== 0 || busy) return;
           e.preventDefault();
           e.currentTarget.setPointerCapture(e.pointerId);
-          drag.current = { id: e.pointerId, x: e.clientX };
+          orbit.begin(e.pointerId, e.clientX, e.clientY);
         }}
         onPointerMove={(e) => {
-          const p = drag.current;
-          if (!p || p.id !== e.pointerId) return;
-          turn((e.clientX - p.x) * 0.012);
-          p.x = e.clientX;
+          orbit.move(e.pointerId, e.clientX, e.clientY);
         }}
         onLostPointerCapture={stop}
         onPointerUp={stop}
@@ -179,7 +209,7 @@ export function FittingRoom({
           type="button"
           aria-label={view.near ? "Toàn thân" : "Cận cảnh"}
           aria-pressed={view.near}
-          onClick={() => update({ near: !view.near })}
+          onClick={() => update({ near: !view.near, zoom: view.near ? 1 : 3 })}
         >
           <Icon id="view" />
           <span>{view.near ? "Toàn thân" : "Cận cảnh"}</span>
@@ -224,7 +254,7 @@ export function FittingRoom({
         aria-label="Thử chuyển động"
         inert={busy}
       >
-        <span>Kéo để xoay</span>
+        <span>Kéo để xoay · Cuộn hoặc chụm để zoom</span>
         {(Object.keys(modes) as Action[]).map((id) => (
           <button
             key={id}

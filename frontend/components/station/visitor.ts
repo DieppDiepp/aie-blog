@@ -184,13 +184,18 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       const drop = height - ankleHeight(pitch) - lift;
       const knee =
         2 * Math.acos(Math.min(0.999, Math.hypot(drop, forward) / 0.9));
-      thigh.position.y = height;
+      const gather =
+        foot.gathered * (1 - planted) * (1 - airborne) * (1 - dash);
+      thigh.position.set(s * (0.089 - 0.008 * gather), height, 0);
       thigh.rotation.x = -Math.atan2(forward, drop) - knee * 0.5;
-      thigh.rotation.z = s * (0.042 - 0.034 * run + 0.118 * planted);
+      thigh.rotation.z =
+        s *
+        T.MathUtils.lerp(0.042 - 0.034 * run + 0.118 * planted, -0.033, gather);
       calf.rotation.x = knee;
       boot.rotation.x = pitch - thigh.rotation.x - knee;
       boot.rotation.y =
-        0.103 * s * (1 - run) + (s === 1 ? 0.32 : -0.105) * planted;
+        (0.103 - 0.068 * gather) * s * (1 - run) +
+        (s === 1 ? 0.32 : -0.105) * planted;
       const pump = s * swing;
       arm.rotation.z =
         s *
@@ -198,7 +203,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
           0.111 * run +
           0.55 * airborne +
           0.17 * settle +
-          rest * (s > 0 ? 0.192 : 0.195) +
+          rest * (s > 0 ? 0.309 : 0.312) +
           0.014 * breath);
       arm.rotation.x = T.MathUtils.lerp(
         (0.073 - 0.113 * rest + 0.138 * run + (0.84 + 0.129 * sprint) * pump) *
@@ -253,7 +258,7 @@ export function visitor(
   wake?: () => void,
 ) {
   const rig = explorer(scene, wake);
-  batchOutfit(scene, rig.body, rig.fabric);
+  const outfit = batchOutfit(scene, rig.body, rig.fabric);
   const pose = animateVisitor(rig);
   const trail = swordTrail(scene, rig.blade);
   const shadow = visitorShadow(scene, rig, sun, deck);
@@ -276,6 +281,7 @@ export function visitor(
     illuminate,
     fabric: rig.fabric,
     portrait: rig.face.material,
+    fitPortrait: outfit?.fitPortrait,
     body: rig.body,
     head: rig.head,
     express: rig.express,

@@ -2,14 +2,22 @@
 // A wall can force the camera closer without changing the user's preference.
 export const minZoom = 0.74;
 export const maxZoom = 1.46;
-const constrain = (z: number) => Math.min(maxZoom, Math.max(minZoom, z));
+// Only the walking boom may enter the closer full-body framing.
+export const walkMaxZoom = 2.6;
+export function walkReach(aspect: number, zoom: number) {
+  return (aspect < 1 ? 7.55 : 6.95) / zoom;
+}
+export function walkFocus(reach: number) {
+  return Math.max(0.96, Math.min(1.66, 0.308 * reach));
+}
 
 export class Lens {
+  constructor(private readonly ceiling = maxZoom) {}
   zoom = 1;
   value = 1;
   change(factor: number) {
     if (Number.isFinite(factor) && factor > 0)
-      this.zoom = constrain(this.zoom * factor);
+      this.zoom = Math.min(this.ceiling, Math.max(minZoom, this.zoom * factor));
   }
   get moving() {
     return this.value !== this.zoom;

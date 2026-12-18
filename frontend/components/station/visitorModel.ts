@@ -138,6 +138,9 @@ export function explorer(scene: T.Object3D, wake?: () => void) {
   // Every rigid group is baked before attaching its animated children.
   const body = group(scene),
     torso = group(body);
+  // Shorten the figure vertically without shortening the ground stride.
+  // Restore the head scale below to keep the painted face in proportion.
+  body.scale.y = 0.95;
   // Midnight silk under pearl-white shoulders. The inset, filigree and
   // stones follow the curvature of the bodice, including the narrow waist.
   cut(
@@ -145,14 +148,19 @@ export function explorer(scene: T.Object3D, wake?: () => void) {
     mantle,
     [
       [-0.05, 0.164, 0.109, 0, 0, 0, 0x191734],
-      [0.044, 0.219, 0.155, 0, 0, 0, 0x191734],
-      [0.087, 0.209, 0.152, 0, 0, 0, 0x191734],
-      [0.152, 0.172, 0.132, 0, 0, 0, 0x141946],
-      [0.221, 0.151, 0.113, 0, 0, 0, 0x141738],
-      [0.282, 0.159, 0.119, 0, 0, 0, 0x161938],
-      [0.366, 0.187, 0.142, 0.006, 0, 0, 0x161634],
-      [0.425, 0.206, 0.148, 0.009, 0, 0, 0x1c1b39],
-      [0.481, 0.211, 0.135, 0.003, 0, 0, 0x13142c],
+      [0.044, 0.226, 0.161, -0.005, 0, 0, 0x191734],
+      [0.087, 0.219, 0.155, -0.004, 0, 0, 0x191734],
+      [0.132, 0.192, 0.14, -0.004, 0, 0, 0x151937],
+      [0.175, 0.161, 0.121, -0.003, 0, 0, 0x141946],
+      [0.222, 0.144, 0.109, 0, 0, 0, 0x141738],
+      [0.252, 0.143, 0.108, 0, 0, 0, 0x171a39],
+      [0.29, 0.151, 0.114, 0.002, 0, 0, 0x161938],
+      [0.333, 0.17, 0.128, 0.008, 0, 0, 0x121537],
+      [0.368, 0.193, 0.146, 0.021, 0, 0, 0x101330],
+      [0.399, 0.212, 0.16, 0.029, 0, 0, 0x161634],
+      [0.428, 0.217, 0.164, 0.032, 0, 0, 0x1c1b39],
+      [0.454, 0.215, 0.157, 0.026, 0, 0, 0x191932],
+      [0.486, 0.204, 0.143, 0.015, 0, 0, 0x13142c],
       [0.534, 0.19, 0.118, 0, 0, 0, 0x1b1c37],
       [0.581, 0.105, 0.083],
     ],
@@ -213,7 +221,7 @@ export function explorer(scene: T.Object3D, wake?: () => void) {
     torso,
     0x191433,
     [
-      [0.494, 0.002, 0.004, 0.154],
+      [0.494, 0.002, 0.004, 0.171],
       [0.545, 0.034, 0.017, 0.134],
       [0.561, 0.016, 0.01, 0.132],
     ],
@@ -227,18 +235,28 @@ export function explorer(scene: T.Object3D, wake?: () => void) {
     [
       [0.092, 0.004, 0.004, 0.152, 0, 0, 0x4077f4],
       [0.147, 0.052, 0.015, 0.136, 0, 0, 0x385dd8],
-      [0.228, 0.084, 0.024, 0.103, 0, 0, 0x4164d2],
-      [0.303, 0.081, 0.027, 0.11, 0, 0, 0x899cf2],
-      [0.374, 0.102, 0.024, 0.134, 0, 0, 0xd2cdf0],
-      [0.44, 0.122, 0.028, 0.14, 0, 0, 0xffe4d9],
-      [0.491, 0.105, 0.021, 0.133, 0, 0, 0xffe6de],
-      [0.518, 0.078, 0.011, 0.131, 0, 0, 0xfff2e4],
+      [0.228, 0.069, 0.022, 0.099, 0, 0, 0x4164d2],
+      [0.29, 0.067, 0.024, 0.104, 0, 0, 0x788fe2],
+      [0.337, 0.072, 0.026, 0.127, 0, 0, 0xb1beeb],
+      [0.37, 0.098, 0.026, 0.154, 0, 0, 0xe5d7ea],
+      [0.399, 0.123, 0.029, 0.174, 0, 0, 0xffe4da],
+      [0.428, 0.137, 0.032, 0.178, 0, 0, 0xffe6de],
+      [0.454, 0.14, 0.03, 0.168, 0, 0, 0xffe6de],
+      [0.483, 0.126, 0.023, 0.151, 0, 0, 0xffe6de],
+      [0.509, 0.09, 0.017, 0.137, 0, -0.002, 0xfff2e4],
       [0.538, 0.012, 0.009, 0.131],
     ],
     0.94,
     16,
   );
-  function drop(y: number, z: number, h: number, r: number) {
+  function drop(
+    y: number,
+    z: number,
+    h: number,
+    r: number,
+    lower: number,
+    upper: number,
+  ) {
     for (let i = 0; i < 2; i++) {
       const d = group(torso, 0, y, z + i * 0.008);
       const k = i ? 0.79 : 1;
@@ -246,41 +264,43 @@ export function explorer(scene: T.Object3D, wake?: () => void) {
         d,
         i ? 0xdcf3ff : 0xb47947,
         [
-          [-h * k, 0.001, 0.002, 0, 0, 0, i ? 0x93a1d4 : gold],
+          [-h * k, 0.001, 0.002, lower * k, 0, 0, i ? 0x93a1d4 : gold],
           [0, r * k, 0.009, 0, 0, 0, i ? 0xdceaff : 0xffdfa4],
-          [h * k, 0.001, 0.002, 0, 0, 0, i ? 0xf5faff : 0xb47541],
+          [h * k, 0.001, 0.002, upper * k, 0, 0, i ? 0xf5faff : 0xb47541],
         ],
         1,
         4,
       );
     }
   }
-  drop(0.443, 0.167, 0.061, 0.036);
-  drop(0.256, 0.14, 0.066, 0.031);
-  drop(0.11, 0.168, 0.044, 0.034);
+  drop(0.431, 0.216, 0.061, 0.033, -0.027, -0.039);
+  drop(0.256, 0.127, 0.058, 0.031, 0.01, 0.018);
+  drop(0.11, 0.158, 0.044, 0.034, 0.012, -0.006);
   // Two raised ribs in each gilt leaf catch light from opposite sides.
   for (const s of [-1, 1]) {
-    for (const [y, z, rise, reach, dz] of [
-      [0.338, 0.152, 0.119, 0.137, 0.018],
-      [0.194, 0.127, 0.144, 0.116, -0.008],
-      [0.103, 0.154, 0.064, 0.081, 0.028],
+    for (const [y, z, rise, reach, dz, arch] of [
+      [0.339, 0.15, 0.121, 0.154, -0.011, 0.047],
+      [0.194, 0.126, 0.144, 0.116, -0.017, -0.011],
+      [0.103, 0.154, 0.064, 0.081, -0.032, -0.006],
     ]) {
       const leaf = group(torso, 0, y, z);
       leaf.rotation.set(
-        Math.atan2(-dz, rise),
+        Math.atan2(dz, Math.hypot(rise, reach)),
         0,
         -s * Math.atan2(reach, rise),
         "ZXY",
       );
       const h = Math.hypot(reach, rise);
+      // Arc the upper leaves around the curved yoke, tapering back
+      // into the side seams at the tips.
       cut(
         leaf,
         gold,
         [
           [-0.012, 0.001, 0.002],
-          [0.32 * h, 0.016, 0.009, 0.009, 0, 0, 0xb18260],
-          [0.66 * h, 0.024, 0.014, 0.014, 0, 0, 0xffebc0],
-          [0.82 * h, 0.013, 0.009, 0.011, 0, 0, 0xffe8c1],
+          [0.32 * h, 0.016, 0.009, 0.009 + arch * 0.82, 0, 0, 0xb18260],
+          [0.66 * h, 0.024, 0.014, 0.014 + arch, 0, 0, 0xffebc0],
+          [0.82 * h, 0.013, 0.009, 0.011 + arch * 0.65, 0, 0, 0xffe8c1],
           [h, 0.001, 0.001, 0.005],
         ],
         0.87,
@@ -290,9 +310,9 @@ export function explorer(scene: T.Object3D, wake?: () => void) {
         leaf,
         0xffecbb,
         [
-          [0.11 * h, 0.001, 0.002, 0.009],
-          [0.61 * h, 0.004, 0.002, 0.028],
-          [0.96 * h, 0.001, 0.002, 0.01],
+          [0.11 * h, 0.001, 0.002, 0.009 + arch * 0.32],
+          [0.61 * h, 0.004, 0.002, 0.028 + arch],
+          [0.96 * h, 0.001, 0.002, 0.01 + arch * 0.17],
         ],
         1,
         4,
@@ -351,7 +371,7 @@ export function explorer(scene: T.Object3D, wake?: () => void) {
 
   const head = group(torso, 0, 0.639, 0.014);
   torso.scale.set(0.683, 0.984, 0.825);
-  head.scale.set(1.157, 0.883, 1.06);
+  head.scale.set(1.157, 0.883 / body.scale.y, 1.06);
   oval(head, hair, 0, 0.206, -0.023, 0.143, 0.145, 0.14);
   part(head, hairstyle(), fabric, 0, 0, 0);
   for (const s of [-1, 1]) {

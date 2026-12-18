@@ -10,6 +10,7 @@ export type StageView = {
   action: Action;
   paused: boolean;
   near: boolean;
+  zoom?: number;
   expression: Expression;
 };
 export type StageFrame = (renderer: T.WebGLRenderer, dt: number) => boolean;
@@ -104,19 +105,28 @@ export class ModelStand {
     }
     const jump = action === "jump";
     const centre = this.focus;
-    if (near) {
+    // Interpolate in visible metres so a pinch can travel from the
+    // plinth to the face without a cut, even on a jumping pose.
+    const zoom = this.mode.zoom ?? (near ? 3 : 1);
+    const framing = Math.min(1, 1.5 * (1 - 1 / zoom));
+    const mix = (a: number, b: number) => T.MathUtils.lerp(a, b, framing);
+    if (framing) {
       this.rig.head.localToWorld(centre.set(0, 0.148, 0.028));
-    } else centre.set(0, jump ? 1.48 : 1.022, 0);
-    const distance = near ? 3.1 : 5.8;
-    const span = near ? 0.754 : jump ? 3.39 : 2.34;
+      centre.multiplyScalar(framing);
+      centre.y += (jump ? 1.48 : 0.97) * (1 - framing);
+    } else centre.set(0, jump ? 1.48 : 0.97, 0);
+    const distance = mix(5.8, 3.1);
+    const span = mix(jump ? 3.39 : 2.34, 0.754);
     const visible =
-      Math.max(
+      (Math.max(
         span / Math.max(1, area.height),
-        (near ? 0.57 : 1.48) / Math.max(1, area.width),
-      ) * height;
+        mix(1.48, 0.57) / Math.max(1, area.width),
+      ) *
+        height) /
+      Math.max(1, zoom / 3);
     camera.position.copy(centre);
     camera.position.z += distance;
-    camera.position.y += near ? 0.1 : 0.44;
+    camera.position.y += mix(0.44, 0.1);
     camera.lookAt(centre);
     camera.fov =
       2 * T.MathUtils.radToDeg(Math.atan((0.5 * visible) / distance));

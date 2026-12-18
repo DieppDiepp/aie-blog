@@ -213,7 +213,7 @@ test("portrait starts facing the lens even for a half-turn, sharing art without 
     photo.rotate(177, 8);
     photo.zoom(999);
     photo.place(1.5);
-    assert.equal(photo.magnification, 1.75);
+    assert.equal(photo.magnification, 2.4);
     assert.ok(sitter.getWorldDirection(new T.Vector3()).x > 0.95);
     assert.ok(rig.body.quaternion.equals(before));
     photo.reset();

@@ -261,6 +261,88 @@ test("the sweeping fringe leaves both pupil centres visible from the front and s
   }
   require("./.compiled/parts").disposeScene(rig.body.parent);
 });
+test("the closer walk lens keeps the whole standing figure visible through wall compression", () => {
+  const {
+    Lens,
+    walkReach,
+    walkFocus,
+    walkMaxZoom,
+  } = require("./.compiled/lens.js");
+  const { frameBoom } = require("./.compiled/boom.js");
+  const rig = explorer(new T.Scene()),
+    w = new Walker({ ...spawn, x: 0, z: 12, heading: 0 });
+  animateVisitor(rig)(w, 0, 0, true);
+  rig.body.updateMatrixWorld(true);
+  const lens = new Lens(walkMaxZoom);
+  lens.change(100);
+  lens.step(0, true);
+  assert.equal(lens.value, 2.6);
+  const p = new T.Vector3();
+  for (const aspect of [16 / 9, 390 / 844]) {
+    const reach = walkReach(aspect, lens.value),
+      c = new T.PerspectiveCamera(53, aspect, 0.05, 300);
+    const target = new T.Vector3(0, walkFocus(reach), 12);
+    for (const pitch of [-0.26, 0.147, 0.5, 1.18])
+      for (const yaw of [0, 1.4, Math.PI])
+        for (const compression of [0.1, 0.55, 0.75, 1]) {
+          frameBoom(
+            c,
+            target,
+            Math.sin(yaw),
+            Math.cos(yaw),
+            reach * Math.cos(pitch) * compression,
+            reach,
+            pitch,
+          );
+          c.updateMatrixWorld();
+          rig.body.traverseVisible((mesh) => {
+            if (!mesh.isMesh) return;
+            const pos = mesh.geometry.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+              p.fromBufferAttribute(pos, i)
+                .applyMatrix4(mesh.matrixWorld)
+                .project(c);
+              assert.ok(
+                Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && Math.abs(p.z) < 1,
+              );
+            }
+          });
+        }
+  }
+});
+
+test("manual fitting zoom enlarges the face continuously on phone and desktop while paused", () => {
+  const mode = {
+    action: "idle",
+    near: false,
+    paused: true,
+    expression: "calm",
+  };
+  const stand = new ModelStand(mode),
+    c = new T.PerspectiveCamera();
+  for (const [width, height] of [
+    [380, 760],
+    [1200, 820],
+  ]) {
+    let previous = 0;
+    for (const zoom of [1, 1.5, 2, 2.9, 3, 3.1, 4, 5]) {
+      stand.apply({ ...mode, near: zoom > 1, zoom });
+      assert.equal(
+        stand.place(c, { x: 0, y: 0, width, height }, width, height, 0),
+        false,
+      );
+      const [a, b] = [-0.05, 0.05].map((x) =>
+        stand.rig.head.localToWorld(new T.Vector3(x, 0.14, 0.119)).project(c),
+      );
+      for (const p of [a, b])
+        assert.ok(Math.abs(p.x) < 0.7 && Math.abs(p.y) < 0.92);
+      assert.ok(b.x - a.x > previous);
+      previous = b.x - a.x;
+    }
+  }
+  stand.dispose();
+});
+
 test("live close-ups fit the jaw, lifted curl and both sidelocks in the stand at every angle, and freeze on pause", () => {
   const mode = {
     action: "idle",
@@ -337,6 +419,58 @@ test("live close-ups fit the jaw, lifted curl and both sidelocks in the stand at
   stand.apply({ ...mode, near: false });
   assert.equal(stand.place(camera, area, w, h, 0.1), false);
   stand.dispose();
+});
+
+test("the frozen portrait keeps the batched hair and coat on the same head at every zoom", () => {
+  const { visitor } = require("./.compiled/visitor.js");
+  const scene = new T.Scene(),
+    actor = visitor(scene, new T.Vector3(-16, 24, -9));
+  const w = new Walker({ ...spawn, x: 0, z: 12, heading: Math.PI });
+  actor(w, 0, 0, true);
+  scene.updateMatrixWorld(true);
+  const c = new T.PerspectiveCamera(53, 1.5, 0.05, 300);
+  c.position.set(0, 2, 19);
+  c.updateMatrixWorld();
+  const source = actor.body.getObjectByName("Traveller tailoring");
+  source.onBeforeRender(null, scene, c);
+  const view = new Viewfinder(c, new T.Vector3(0, 1, 12), 7, 0.147, actor);
+  view.togglePortrait();
+  const sitter = view.portrait.sitter;
+  const clone = sitter.getObjectByName(source.name);
+  const coat = sitter.children[actor.body.children.indexOf(actor.head.parent)];
+  assert.equal(clone.geometry, source.geometry);
+  const { outfitView, outfitNormal } = actor.fabric.uniforms;
+  const expectCoat = (camera, torso) => {
+    const modelView = new T.Matrix4().multiplyMatrices(
+      camera.matrixWorldInverse,
+      torso.matrixWorld,
+    );
+    assert.ok(
+      modelView.elements.every(
+        (n, i) => Math.abs(n - outfitView.value[0].elements[i]) < 1e-6,
+      ),
+    );
+    const normal = new T.Matrix3().getNormalMatrix(modelView);
+    assert.ok(
+      normal.elements.every(
+        (n, i) => Math.abs(n - outfitNormal.value[0].elements[i]) < 1e-6,
+      ),
+    );
+  };
+  for (const aspect of [1.55, 390 / 844]) {
+    view.reset();
+    for (const factor of [1, 1.75, 2]) {
+      view.zoom(factor);
+      view.rotate(53, 8);
+      const camera = view.place(aspect);
+      sitter.updateMatrixWorld(true);
+      clone.onBeforeRender(null, scene, camera);
+      expectCoat(camera, coat);
+    }
+  }
+  source.onBeforeRender(null, scene, c);
+  expectCoat(c, actor.head.parent);
+  require("./.compiled/parts").disposeScene(scene);
 });
 
 test("a portrait follows the lens from the captured head angle without inheriting a blink", () => {

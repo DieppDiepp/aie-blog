@@ -152,6 +152,36 @@ function steady(animate, speed, reduce) {
   return w;
 }
 
+test("resting feet close without overlap and reopen without snapping on a quick restart", () => {
+  const rig = explorer(new T.Scene()),
+    step = animateVisitor(rig),
+    w = new Walker({ ...spawn, x: 0, z: 12, heading: 0 });
+  step(w, 0, 0, true);
+  rig.body.updateMatrixWorld(true);
+  const box = new T.Box3().setFromObject(rig.body, true);
+  assert.ok(box.max.y > 1.88 && box.max.y < 1.96);
+  for (const part of ["thigh", "calf", "boot"]) {
+    const [l, r] = rig.limbs.map((l) =>
+      new T.Box3().setFromObject(l[part].children[0], true),
+    );
+    const gap = r.min.x - l.max.x;
+    assert.ok(gap > 0 && gap < 0.017, part + " clearance " + gap);
+  }
+  const { Footstep } = require("./.compiled/gait.js");
+  const foot = new Footstep(1);
+  for (const moving of [true, false, true, false]) {
+    const last = foot.gathered;
+    foot.step(0, 2, moving, 0, 0);
+    assert.equal(foot.gathered, last);
+    foot.step(0, 2, moving, 0, 0.064);
+    assert.ok(moving ? foot.gathered < last : foot.gathered > last);
+  }
+  foot.step(0, 2, false, 0, 0.25);
+  assert.equal(foot.gathered, 1);
+  foot.step(0, 2, true, 0, 0.12);
+  assert.equal(foot.gathered, 0);
+});
+
 test("the support ankle stays planted and the boot rolls clear of the deck at walking, running and sprint speeds", () => {
   const rig = explorer(new T.Scene()),
     animate = animateVisitor(rig),

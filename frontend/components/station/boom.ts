@@ -62,7 +62,12 @@ export function boomLimit(
 export function boomHeight(distance: number, reach: number, natural: number) {
   const radius = Math.min(reach, 6.45);
   const t = Math.max(0, 1 - (distance / radius) ** 2);
-  return natural + Math.max(0, radius - natural) * t * t;
+  // A close full-body shot has little spare room above the hair.
+  // Start lifting earlier on contact, preserving both end positions
+  // and the gentle response of the long exploration boom.
+  const close = Math.max(0, Math.min(1, (4.75 - reach) / 1.8));
+  const lift = (t * t) / (1 - close + close * (t * t + 0.24 * (1 - t)));
+  return natural + Math.max(0, radius - natural) * lift;
 }
 
 // Looking out from the well, the compressed boom can point almost

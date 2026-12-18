@@ -98,15 +98,16 @@ export class Footstep implements Foot {
   private driving = false;
   private age = 1;
   private delay = 0;
-  private start = { forward: 0, lift: 0, pitch: 0 };
+  gathered = 1;
+  private start = { forward: 0, lift: 0, pitch: 0, gathered: 1 };
 
   constructor(side: number) {
-    this.forward = this.rest = 0.04 * side;
+    this.forward = this.rest = 0.009 * side;
   }
 
   reset() {
     this.driving = false;
-    this.age = 1;
+    this.age = this.gathered = 1;
     this.forward = this.rest;
     this.lift = this.pitch = 0;
   }
@@ -122,6 +123,7 @@ export class Footstep implements Foot {
       this.driving = driving;
       this.age = 0;
       this.delay = !driving && this.lift < 0.018 ? 0.055 : 0;
+      this.start.gathered = this.gathered;
       this.start.forward = this.forward;
       this.start.lift = this.lift;
       this.start.pitch = this.pitch;
@@ -133,9 +135,14 @@ export class Footstep implements Foot {
     }
     const duration = driving ? 0.082 : 0.154;
     this.age += dt;
+    this.gathered = driving ? 0 : 1;
     if (this.age >= duration + this.delay) return;
     const t = Math.max(0, (this.age - this.delay) / duration);
     const f = t * t * (3 - 2 * t);
+    // Gather each ankle during its own recovery, after it releases
+    // the ground. Resume from the current width on a quick reversal.
+    this.gathered =
+      this.start.gathered + (this.gathered - this.start.gathered) * f;
     if (!driving) this.start.forward -= travel;
     const distance = Math.abs(this.start.forward - this.forward);
     this.forward = this.start.forward + (this.forward - this.start.forward) * f;

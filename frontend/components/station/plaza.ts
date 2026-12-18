@@ -60,7 +60,7 @@ import { skyway } from "./skyway";
 import { railRadius, railHeight, type Tour } from "./tour";
 import { reflectingPool } from "./well";
 import { fallenPetals } from "./petals";
-import { Lens } from "./lens";
+import { Lens, walkFocus, walkReach, walkMaxZoom } from "./lens";
 import { glazing } from "./glazing";
 import { addSky } from "./plaza-sky";
 import { dashEffects } from "./dash-fx";
@@ -415,7 +415,7 @@ export function plaza(
   marker.rotation.x = -Math.PI / 2;
   let distance = Infinity;
   let recovering = false;
-  const lens = new Lens();
+  const lens = new Lens(walkMaxZoom);
   const startingPitch = 0.147;
   let pitch = startingPitch,
     desiredPitch = pitch,
@@ -700,10 +700,10 @@ export function plaza(
         endpoint.z,
       );
     lens.step(dt, reduce);
-    const reach = (camera.aspect < 1 ? 7.55 : 6.95) / lens.value;
+    const reach = walkReach(camera.aspect, lens.value);
     // Retain the boots in frame at the closest setting. Keep the camera
     // above the deck even when looking up on a wide lens.
-    const focus = Math.min(1.66, 0.308 * reach);
+    const focus = walkFocus(reach);
     // Ease camera lift to zero velocity at takeoff and contact. Keep the
     // horizon stable in reduced-motion mode.
     const liftOff =
@@ -1001,7 +1001,7 @@ export function plaza(
     return new Viewfinder(
       camera,
       target,
-      (camera.aspect < 1 ? 7.55 : 6.95) / lens.value,
+      walkReach(camera.aspect, lens.value),
       pitch,
       update,
       walker.pose.yaw,

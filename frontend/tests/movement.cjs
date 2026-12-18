@@ -858,7 +858,16 @@ test("touch hold sprints after one impulse and releases independently of mouse",
 
 test("compressed camera clears the runner, including the middle of the turn", () => {
   const { boomHeight } = require("./.compiled/boom.js");
-  for (const reach of [4.75, 5.17, 6.95, 7.55, 10.2]) {
+  for (const reach of [
+    6.95 / 2.6,
+    7.55 / 2.6,
+    3.8,
+    4.75,
+    5.17,
+    6.95,
+    7.55,
+    10.2,
+  ]) {
     for (const pitch of [-0.13, 0, 0.074, 0.39, 0.82, 1.18]) {
       const natural = Math.sin(pitch) * Math.min(7.2, reach);
       const radius = Math.min(reach, 6.45);

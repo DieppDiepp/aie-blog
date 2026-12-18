@@ -92,19 +92,43 @@ export function batchOutfit(
   // The stride, airborne pose, ponytail and hovering guide all follow the
   // body. The untransformed geometry has no meaningful object-space bounds.
   geometry.boundingSphere = new T.Sphere(new T.Vector3(0, 1, 0), 2.35);
-  mesh.onBeforeRender = (_renderer, _scene, camera) => {
-    for (let i = 0; i < pivots.length; i++) {
-      views[i].multiplyMatrices(
-        camera.matrixWorldInverse,
-        pivots[i].matrixWorld,
-      );
-      normals[i].getNormalMatrix(views[i]);
+  function bind(target: T.Mesh, joints: (T.Object3D | undefined)[]) {
+    target.onBeforeRender = (_renderer, _scene, camera) => {
+      for (let i = 0; i < joints.length; i++) {
+        const joint = joints[i];
+        if (joint)
+          views[i].multiplyMatrices(
+            camera.matrixWorldInverse,
+            joint.matrixWorld,
+          );
+        // The guide shares the walking batch but is outside the cloned
+        // body hierarchy. Keep it behind the portrait lens.
+        else views[i].makeTranslation(0, 0, 10);
+        normals[i].getNormalMatrix(views[i]);
+      }
+    };
+  }
+  bind(mesh, pivots);
+  // Object3D.clone shares geometry but drops onBeforeRender. Pair the
+  // copied hierarchy once, before the portrait can be rotated or zoomed.
+  function fitPortrait(sitter: T.Group) {
+    const copies = new Map<T.Object3D, T.Object3D>();
+    function pair(original: T.Object3D, copy: T.Object3D) {
+      copies.set(original, copy);
+      original.children.forEach((child, i) => pair(child, copy.children[i]));
     }
-  };
+    pair(body, sitter);
+    const portrait = copies.get(mesh);
+    if (portrait instanceof T.Mesh)
+      bind(
+        portrait,
+        pivots.map((j) => copies.get(j)),
+      );
+  }
   for (const o of pieces) {
     o.removeFromParent();
     o.geometry.dispose();
   }
   body.add(mesh);
-  return mesh;
+  return Object.assign(mesh, { fitPortrait });
 }

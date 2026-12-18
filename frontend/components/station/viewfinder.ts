@@ -3,7 +3,11 @@ import type { ArchiveShot } from "./archive-view";
 import { boomLimit, frameBoom } from "./boom";
 import type { Expression } from "./portrait-face";
 
-type Subject = { body: T.Group; head: T.Group };
+type Subject = {
+  body: T.Group;
+  head: T.Group;
+  fitPortrait?: (sitter: T.Group) => void;
+};
 
 // Pick a clear sightline once. Turn the sitter instead of sweeping the lens
 // through a wall, even when the original camera was looking down from above.
@@ -24,10 +28,11 @@ class PortraitLens {
   private readonly headSpace = new T.Matrix4();
   private turn = -0.22;
   private pitch = 0.065;
-  constructor({ body, head }: Subject, azimuth: number) {
+  constructor({ body, head, fitPortrait }: Subject, azimuth: number) {
     // A pose snapshot shares the original meshes' buffers, texture and light
     // uniforms. No second renderer or new animation loop. Never dispose it.
     this.sitter = body.clone();
+    fitPortrait?.(this.sitter);
     this.focus = body.worldToLocal(
       head.localToWorld(new T.Vector3(0, 0.117, 0.035)),
     );
@@ -70,7 +75,13 @@ class PortraitLens {
     // A heading of π can come back as (π, 0, π), so replace all axes.
     sitter.rotation.set(0, yaw + this.turn, 0);
     const point = sitter.localToWorld(this.focus.clone());
-    point.y -= 0.056;
+    // Shift the optical centre up towards the eyes as the shoulders
+    // leave the frame, without moving the camera through the sitter.
+    point.y += T.MathUtils.lerp(
+      -0.056,
+      0.024,
+      T.MathUtils.smoothstep(camera.zoom, 1, 2.4),
+    );
     const ux = Math.sin(yaw),
       uz = Math.cos(yaw);
     const reach = boomLimit(point, ux, uz, 1.82);
@@ -203,7 +214,7 @@ export class Viewfinder {
       camera.zoom = T.MathUtils.clamp(
         camera.zoom * factor,
         0.66,
-        this.portrait ? 1.75 : 2.8,
+        this.portrait ? 2.4 : 2.8,
       );
   }
   reset() {
