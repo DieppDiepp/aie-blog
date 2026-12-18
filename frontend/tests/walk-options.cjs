@@ -365,6 +365,60 @@ test("full HD and high density portrait views regain native detail at rest witho
   b.reset();
   assert.equal(view(1920, 1080, 1), 1);
 });
+test("Auto draws fewer frames between turns without skipping any walking frames", () => {
+  for (const [hz, expected] of [
+    [60, 360],
+    [90, 540],
+    [120, 360],
+    [144, 432],
+    [240, 480],
+  ]) {
+    for (const limited of [false, true]) {
+      const clock = new Cadence(),
+        frame = 1000 / hz;
+      let pauses = 0,
+        walking = 0;
+      for (let i = 0; i < hz * 12; i++) {
+        const moving = i % hz < hz / 2;
+        const dt = clock.tick(
+          i * frame,
+          i ? frame : 0,
+          moving,
+          false,
+          "auto",
+          true,
+          limited,
+        );
+        if (i % hz === 0) {
+          assert.ok(dt >= 0 && dt <= 1 / 60);
+          assert.equal(clock.motionInterval, 0);
+          assert.equal(clock.wait, 0);
+        }
+        if (dt < 0) continue;
+        if (moving) walking++;
+        else pauses++;
+      }
+      assert.equal(walking, expected);
+      assert.ok(pauses <= walking * 0.65);
+    }
+  }
+});
+test("input during the resize delay wakes immediately at the learned scale", () => {
+  for (const mode of ["auto", "light"]) {
+    for (const limited of [false, true]) {
+      const c = new Cadence();
+      c.tick(0, 0, true, false, mode, true, limited);
+      for (let i = 1; i <= 13; i++)
+        c.tick(i * 16, 16, false, false, mode, true, limited);
+      assert.ok(c.wait > 12 && !c.resting);
+      const t = c.tick(220, 28, true, false, mode, true, limited, true);
+      assert.ok(t > 0 && t <= 1 / 60);
+      assert.equal(c.motionInterval, 0);
+      assert.equal(c.wait, 0);
+      assert.equal(c.resting, false);
+    }
+  }
+});
 test("short stops keep their motion scale, longer ones recover on the first ambient draw", () => {
   for (const hz of [60, 90, 120, 144]) {
     const clock = new Cadence(),

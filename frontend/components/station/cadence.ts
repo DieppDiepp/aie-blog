@@ -140,9 +140,9 @@ export class Cadence {
     this.wait = Infinity;
   }
   get resting() {
-    // Restore detail with the first ambient frame, independently of
-    // when the slower background cadence takes over.
-    return this.next !== 0;
+    // A brief pause can coast at ambient speed without reallocating the
+    // canvas between closely spaced turns. Restore detail on a longer stop.
+    return this.next !== 0 && this.painted >= this.activeUntil;
   }
   tick(
     now: number,
@@ -157,6 +157,7 @@ export class Cadence {
     // When Auto already identified a slow device, pay for the sharper
     // resting image with fewer ambient frames, not fewer movement frames.
     const conserve = mode === "auto" && limited;
+    const holdMs = conserve ? 450 : 600;
     this.motionInterval = 0;
     const parked = this.wait === Infinity;
     this.wait = 0;
@@ -166,17 +167,22 @@ export class Cadence {
     const refresh = redraw && !moving;
     if (refresh && elapsed <= 0) this.activeUntil = now - 1;
     else if (moving || elapsed <= 0) {
-      this.activeUntil = now + (conserve ? 450 : 600);
+      this.activeUntil = now + holdMs;
       this.next = 0;
       this.settled = false;
     }
     let dt = elapsed;
-    if (now > this.activeUntil) {
+    // Give cloth and gait 180 ms to settle at movement speed. During
+    // the rest of the resize delay, keep input live but paint at 24 Hz.
+    const holding = now < this.activeUntil;
+    const easing =
+      !moving && mode !== "sharp" && now >= this.activeUntil - holdMs + 180;
+    if (!holding || easing) {
       this.skipped = 0;
       const delay =
         mode === "light" || conserve ? 0 : mode === "auto" ? 900 : 1900;
-      const deep = now >= this.activeUntil + delay || reduced || !focused;
-      const stop = reduced || !focused;
+      const stop = !holding && (reduced || !focused);
+      const deep = stop || (!holding && now >= this.activeUntil + delay);
       const period = 1000 / (deep ? 12 : 24);
       if (!refresh && this.settled && stop) {
         this.wait = Infinity;
@@ -184,7 +190,9 @@ export class Cadence {
       }
       // rAF timestamps can straddle an exact 12 Hz deadline by a fraction
       // of a millisecond. Keep that frame on its intended refresh.
-      if (!refresh && now + 0.5 < this.next && this.settled === deep) {
+      // A scheduled resize must actually reach its deadline.
+      const tolerance = this.next === this.activeUntil ? 0 : 0.5;
+      if (!refresh && now + tolerance < this.next && this.settled === deep) {
         this.wait = this.next - now;
         return -1;
       }
@@ -196,6 +204,8 @@ export class Cadence {
         now - this.next < period
           ? this.next + period
           : now + period;
+      // Never delay the first sharp paint by a full ambient interval.
+      if (holding) this.next = Math.min(this.next, this.activeUntil);
       this.settled = deep;
       this.wait = stop ? Infinity : this.next - now;
     } else {
