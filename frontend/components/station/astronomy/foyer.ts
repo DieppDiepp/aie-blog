@@ -4,6 +4,9 @@ import { roomFloor } from "../room-walk";
 import { assembleObservatory } from "./observatory";
 import { distantDial, type observatoryOutline } from "./outline";
 
+export { telescope } from "./dome";
+export { observatoryLens } from "./observatory";
+
 export function observatoryRoom(
   scene: T.Scene,
   site: T.Group,

@@ -1,3 +1,9 @@
+// Shared travel limits keep the carriage, screen and lens in register.
+// Importing them shouldn't load a second copy of the island navigation.
+export const deployedReach = 1.57;
+export const focusDepth = { desk: 0.446, lab: 0.34, sky: 0.58, plaza: 0 };
+export const screenTravel = 0.51;
+
 export type InstrumentFrame = {
   width: number;
   height: number;

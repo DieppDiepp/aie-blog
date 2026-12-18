@@ -6,7 +6,7 @@ const { roomInterior } = require("./.compiled/room-interior.js");
 const { disposeScene } = require("./.compiled/parts.js");
 const { entranceYaw } = require("./.compiled/atlas.js");
 const { zones } = require("./.compiled/zones.js");
-const { installLab } = require("./.compiled/instrument.js");
+const { installLab } = require("./.compiled/lab-instrument.js");
 const { installObservatory } = require("./.compiled/astronomy/observatory.js");
 const { benchLens, liftPose } = require("./.compiled/lab-lift.js");
 const {

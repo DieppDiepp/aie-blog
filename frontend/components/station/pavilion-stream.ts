@@ -7,7 +7,7 @@ import { roomSource } from "./room-loader";
 import { disposeScene } from "./parts";
 import { bridges } from "./archipelago";
 import { assembly } from "./assembly";
-import type { installLab } from "./instrument";
+import type { installLab } from "./lab-instrument";
 import type { libraryIndex } from "./library-carousel";
 import type { Entry } from "./zones";
 import type { Leaf } from "./journal";
@@ -119,7 +119,7 @@ export function pavilionStream(
   source = roomSource,
 ) {
   const outline = observatoryOutline(scene, skySite, count);
-  let kit = source.current;
+  let kit: ReturnType<typeof source.current>;
   let failed = false;
   let staged: { sheet?: T.Texture; plate?: Uint8Array } | undefined;
   let region: Pavilion | undefined;
@@ -139,6 +139,7 @@ export function pavilionStream(
     staged?.sheet?.dispose();
     staged = undefined;
     failed = false;
+    kit = undefined;
     interior.clear();
     door.clear();
     shutters?.evict();
@@ -157,40 +158,47 @@ export function pavilionStream(
     }
     region = undefined;
   }
-  function builders() {
-    kit ??= source.current;
-    if (!kit) throw new Error("Room code is still loading");
-    return kit;
+  function builders(id: Pavilion) {
+    // A direct hash link can target a different island while the last
+    // bridge still owns a warm room. Never substitute that room's device.
+    const code = kit?.device.id === id ? kit : source.current(id);
+    if (!code) throw new Error("Room code is still loading");
+    return code;
   }
   function build(id: Pavilion): LocalRoom {
-    const {
-      roomInterior,
-      libraryIndex,
-      observatoryRoom,
-      assembleLectern,
-      experiment,
-    } = builders();
+    const { common, device } = builders(id);
     // A direct arrival can skip preparation. F during a crossing finishes
     // the same buffers and hands their atlas to the completed room.
     const warm = !!furniture;
-    const room = furniture?.work.finish() ?? roomInterior(id);
+    const room = furniture?.work.finish() ?? common.roomInterior(id);
     furniture = undefined;
-    if (id === "sky") {
-      const dome = observatoryRoom(scene, skySite, count, room, outline);
+    if (device.id === "sky") {
+      const dome = device.tools.observatoryRoom(
+        scene,
+        skySite,
+        count,
+        room,
+        outline,
+      );
       bind(room);
       return { room, dome };
     }
     // Keep the near room detached until the door opens. Its inexpensive
     // window scenery is already part of the outdoor geometry batch.
-    if (warm && id === "desk")
+    if (warm && device.id === "desk")
       return {
         room,
-        lectern: assembly(assembleLectern(room, reading?.journal())),
+        lectern: assembly(
+          device.tools.assembleLectern(room, reading?.journal()),
+        ),
       };
-    if (warm && id === "plaza")
-      return { room, library: libraryIndex(room, reading?.entries) };
-    if (id === "lab") {
-      const bench = assembly(experiment(room, glass));
+    if (warm && device.id === "plaza")
+      return {
+        room,
+        library: device.tools.libraryIndex(room, reading?.entries),
+      };
+    if (device.id === "lab") {
+      const bench = assembly(device.tools.experiment(room, glass));
       glass = undefined;
       return { room, bench };
     }
@@ -219,7 +227,7 @@ export function pavilionStream(
     release();
     if (!next) return;
     region = next;
-    kit = source.current;
+    kit = source.current(next);
     const ticket = generation;
     function assemble(step: (until: number) => boolean) {
       interior.queue((until) => {
@@ -227,7 +235,7 @@ export function pavilionStream(
       });
     }
     const furnish = (sheet: T.Texture) => {
-      const work = assembly(builders().assembleRoom(next, sheet));
+      const work = assembly(builders(next).common.assembleRoom(next, sheet));
       furniture = { sheet, work };
       assemble((until) => {
         // Let small builds finish in one slot. On a slower device check
@@ -262,7 +270,7 @@ export function pavilionStream(
         furnish(sheet);
       } else {
         interior.queue(() => {
-          furnish(builders().roomSheet(next));
+          furnish(builders(next).common.roomSheet(next));
         });
       }
     };
@@ -282,7 +290,7 @@ export function pavilionStream(
     // Start both requests on the bridge. Either the paint or the module
     // can arrive first, even after a teleport to another island.
     if (!kit) {
-      source.load().then(
+      source.load(next).then(
         (code) => {
           if (ticket !== generation) return;
           kit = code;

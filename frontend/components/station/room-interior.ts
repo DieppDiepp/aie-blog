@@ -1,5 +1,5 @@
 import * as T from "three";
-import { screenTravel } from "./lab-lift";
+import { screenTravel } from "./instrument-frame";
 import { assembly } from "./assembly";
 import { packPosition, sharePackedVertices } from "./plaza-batches";
 import { furnishing } from "./room-art-batch";

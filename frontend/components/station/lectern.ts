@@ -1,11 +1,12 @@
 import * as T from "three";
-import { focusDepth } from "./entry-lens";
-import { finishes } from "./instrument";
-import type { InstrumentSample } from "./instrument-frame";
+import { finishes } from "./instrument-finishes";
+import { focusDepth, type InstrumentSample } from "./instrument-frame";
 import { assembly } from "./assembly";
 import { bindJournal, type Leaf } from "./journal";
 import { alloy } from "./metalwork";
 import { box, drum, group, part } from "./parts";
+
+export { journal } from "./journal";
 
 const { clamp, lerp, smoothstep } = T.MathUtils;
 const size = 0.366,

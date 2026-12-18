@@ -30,7 +30,7 @@ import { plazaLighting } from "./gloaming";
 import { lanterns } from "./lanterns";
 import { beacon } from "./beacon";
 import { landing, entranceYaw, type Destination } from "./atlas";
-import type { installLab } from "./instrument";
+import type { installLab } from "./lab-instrument";
 import type { installJournal } from "./lectern";
 import { labPair } from "./lab-scene";
 import type { installObservatory } from "./astronomy/observatory";
@@ -425,12 +425,9 @@ export function plaza(
     ));
     function mount() {
       const {
-        roomSheet,
-        roomDetail,
-        libraryIndex,
-        libraryCarousel,
-        installJournal,
-      } = rooms.builders();
+        common: { roomSheet, roomDetail },
+        device,
+      } = rooms.builders(id);
       const local = rooms.enter(id);
       const { room: interior, dome } = local;
       // Finish the lift in the same room coordinates as a bridge build.
@@ -445,10 +442,11 @@ export function plaza(
       const detail = roomDetail(interior, id, path.view, (tile, row) =>
         roomSheet(id, tile, row),
       );
-      if (id === "plaza") local.library ??= libraryIndex(interior);
+      if (device.id === "plaza")
+        local.library ??= device.tools.libraryIndex(interior);
       const library =
-        id === "plaza"
-          ? libraryCarousel(
+        device.id === "plaza"
+          ? device.tools.libraryCarousel(
               scene,
               interior,
               path.view,
@@ -458,10 +456,11 @@ export function plaza(
               local.library,
             )
           : undefined;
-      if (id === "desk") {
+      if (device.id === "desk") {
         // The live shelf can change between stepping onto the bridge and F.
         local.journal ??=
-          local.lectern?.finish() ?? installJournal(interior, first);
+          local.lectern?.finish() ??
+          device.tools.installJournal(interior, first);
         studio = local.journal;
         studio.book.reopen(first);
       }
@@ -731,12 +730,9 @@ export function plaza(
   function enter(id: Pavilion, entry?: Leaf, topicCount?: number) {
     const site = zones.find((zone) => zone.id === id)!;
     const {
-      instrument,
-      instrumentLayer,
-      lecternLens,
-      observatoryLens,
-      benchLens,
-    } = rooms.builders();
+      common: { instrument, instrumentLayer },
+      device: equipment,
+    } = rooms.builders(id);
     const outsideLens = entryLens(camera, site);
     const lab =
       id === "lab" && indoors?.site.id === id ? laboratory : undefined;
@@ -753,7 +749,7 @@ export function plaza(
     const stand = seat && id === "desk" ? studio : undefined;
     if (stand && entry) stand.book.change(entry, 0, true);
     const mounted = table ?? scope ?? stand;
-    const device = mounted ?? instrument(id, entry, topicCount);
+    const device = mounted ?? instrument(equipment, entry, topicCount);
     const focusOn = readingLens(site);
     const { base, axis } = socket(site);
     const orientation = new T.Quaternion().setFromAxisAngle(
@@ -761,12 +757,12 @@ export function plaza(
       entranceYaw(site),
     );
     const optics =
-      stand && seat
-        ? lecternLens(seat, stand.model, orientation)
-        : scope && seat
-          ? observatoryLens(seat, scope.model, orientation)
-          : table && seat
-            ? benchLens(
+      stand && seat && equipment.id === "desk"
+        ? equipment.tools.lecternLens(seat, stand.model, orientation)
+        : scope && seat && equipment.id === "sky"
+          ? equipment.tools.observatoryLens(seat, scope.model, orientation)
+          : table && seat && equipment.id === "lab"
+            ? equipment.tools.benchLens(
                 seat,
                 table.model,
                 base,

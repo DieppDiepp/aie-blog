@@ -1,6 +1,10 @@
 import * as T from "three";
 import { labYaw } from "./lab-scene";
-import type { InstrumentFrame } from "./instrument-frame";
+import {
+  deployedReach,
+  focusDepth,
+  type InstrumentFrame,
+} from "./instrument-frame";
 import { dialScale } from "./astronomy/orbits";
 import { entranceYaw, type Landmark } from "./atlas";
 
@@ -10,9 +14,8 @@ export const barrelAngle = 0.89;
 export const barrelOrigin = 2.73;
 // The carriage runs along local +Z. The telescope is mounted along +Y
 // then tilted towards the promenade by the bearing in astronomy/shell.
-export const deployedReach = 1.57;
-// Measured from the carriage to the final focal plane of the object.
-export const focusDepth = { desk: 0.446, lab: 0.34, sky: 0.58, plaza: 0 };
+export { deployedReach, focusDepth };
+
 export function socket(site: Landmark) {
   const sky = site.id === "sky";
   const axis = new T.Quaternion().setFromEuler(

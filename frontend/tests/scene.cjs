@@ -719,11 +719,12 @@ test("entrance cameras start on the walk lens and frame the extended instrument 
     }
 });
 
-test("deployed devices stay within their draw budget and rotate without moving the socket", () => {
+test("deployed devices stay within their draw budget and rotate without moving the socket", async () => {
+  const { roomSource } = require("./.compiled/room-loader.js");
   const { instrument } = require("./.compiled/instrument.js");
   const { disposeScene } = require("./.compiled/parts.js");
   for (const id of ["sky", "plaza"]) {
-    const device = instrument(id);
+    const device = instrument((await roomSource.load(id)).device);
     const { model, root } = device;
     device.update(0, 0);
     assert.equal(root.visible, false);
@@ -1017,7 +1018,8 @@ test("lab reuses one backing texture, resizes with the viewport and releases it 
   assert.equal(part.layers.mask, 3);
 });
 
-test("the telescope's six original meshes meet their topic labels on desktop and touch", () => {
+test("the telescope's six original meshes meet their topic labels on desktop and touch", async () => {
+  const { roomSource } = require("./.compiled/room-loader.js");
   const { instrument } = require("./.compiled/instrument.js");
   const {
     entryLens,
@@ -1028,7 +1030,7 @@ test("the telescope's six original meshes meet their topic labels on desktop and
   const site = require("./.compiled/zones.js").zones.find(
     (z) => z.id === "sky",
   );
-  const device = instrument("sky"),
+  const device = instrument((await roomSource.load("sky")).device),
     { base, axis } = socket(site);
   device.root.position.copy(base);
   device.root.quaternion.copy(axis);
@@ -1092,9 +1094,10 @@ test("the telescope's six original meshes meet their topic labels on desktop and
   require("./.compiled/parts.js").disposeScene(device.root);
   assert.equal(released, 1);
 });
-test("rotating through the topic seam does not flip the material longitude", () => {
+test("rotating through the topic seam does not flip the material longitude", async () => {
+  const { roomSource } = require("./.compiled/room-loader.js");
   const { instrument } = require("./.compiled/instrument.js");
-  const device = instrument("sky");
+  const device = instrument((await roomSource.load("sky")).device);
   let earth;
   device.model.traverse((o) => {
     if (o.userData.topic === 0) earth = o.children[0];
@@ -1266,9 +1269,10 @@ test("the reading copy fills the real sliding board on portrait and landscape di
   }
 });
 
-test("both rack drives stay in mesh and the eccentric pin stays in its slot in both directions", () => {
+test("both rack drives stay in mesh and the eccentric pin stays in its slot in both directions", async () => {
+  const { roomSource } = require("./.compiled/room-loader.js");
   const { instrument } = require("./.compiled/instrument.js");
-  const device = instrument("plaza");
+  const device = instrument((await roomSource.load("plaza")).device);
   const get = (name) => device.root.getObjectsByProperty("name", name);
   const gears = get("drive-gear"),
     pinions = get("pinion"),

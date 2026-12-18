@@ -1,11 +1,11 @@
 import * as T from "three";
 import { box, drum, group, part, ring } from "./parts";
+import { screenTravel } from "./instrument-frame";
 import { alloy } from "./metalwork";
 
 const { smoothstep, lerp, clamp } = T.MathUtils;
 const length = 1.06,
   rest = 0.079;
-export const screenTravel = 0.51;
 const lead = 0.036;
 const foldedSpan = Math.sqrt(length ** 2 - rest ** 2);
 

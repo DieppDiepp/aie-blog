@@ -13,8 +13,11 @@ const site = (id) => zones.find((s) => s.id === id);
 const hub = site("core");
 
 const kit = require("./.compiled/room-kit");
-const { roomLoader } = require("./.compiled/room-loader");
-function setup(t, launch, shutters, reading, source = { current: kit }) {
+const { roomLoader, roomSource } = require("./.compiled/room-loader");
+test.before(() =>
+  Promise.all(["desk", "lab", "plaza", "sky"].map(roomSource.load)),
+);
+function setup(t, launch, shutters, reading, source = roomSource) {
   const scene = new T.Scene(),
     sky = new T.Group(),
     loc = site("sky");
@@ -385,6 +388,82 @@ test("abandoning a route on the bridge starts the local room and a U-turn keeps 
   }
 });
 
+test("an out-of-order study import cannot replace the lab or restart a cancelled painter", async (t) => {
+  const pending = new Map(),
+    loads = [];
+  let shared = 0;
+  const source = roomLoader(
+    async () => {
+      shared++;
+      return kit;
+    },
+    (id) => {
+      loads.push(id);
+      return new Promise((resolve) =>
+        pending.set(id, () => resolve(roomSource.current(id).device)),
+      );
+    },
+  );
+  const { stream, list, finish, jobs } = workers(t, undefined, source);
+  stream.prepare("desk");
+  const original = source.load("desk");
+  stream.prepare("lab");
+  assert.ok(list[0].stopped);
+  finish();
+  assert.ok(!stream.loaded);
+  assert.throws(() => stream.builders("desk"), /still loading/);
+  pending.get("lab")();
+  await source.load("lab");
+  assert.ok(stream.loaded);
+  assert.equal(jobs.length, 1);
+  pending.get("desk")();
+  await original;
+  assert.equal(jobs.length, 1);
+  assert.equal(stream.builders("desk").device.id, "desk");
+  assert.equal(stream.builders("lab").device.id, "lab");
+  while (jobs.length) jobs.shift().run();
+  const local = stream.enter("lab");
+  assert.ok(local.bench && !local.lectern);
+  stream.park("lab", local);
+  stream.prepare("desk");
+  assert.ok(stream.loaded);
+  assert.equal(shared, 1);
+  assert.deepEqual(loads, ["desk", "lab"]);
+});
+
+test("failure of one island only retries that device and keeps the other islands usable", async (t) => {
+  let shared = 0;
+  const requests = [];
+  const source = roomLoader(
+    async () => {
+      shared++;
+      return kit;
+    },
+    async (id) => {
+      requests.push(id);
+      if (requests.length === 1) throw new Error("instrument offline");
+      return roomSource.current(id).device;
+    },
+  );
+  const { stream, list, finish, jobs } = workers(t, undefined, source);
+  stream.prepare("desk");
+  const other = source.load("sky");
+  await assert.rejects(source.load("desk"), /instrument offline/);
+  assert.equal(source.current("desk"), undefined);
+  assert.ok(list[0].stopped && stream.failed);
+  stream.prepare("desk");
+  assert.equal(requests.length, 2);
+  stream.prepare("desk", true);
+  await source.load("desk");
+  finish();
+  assert.ok(stream.loaded && !stream.failed);
+  assert.equal(jobs.length, 1);
+  assert.equal(other, source.load("sky"));
+  assert.equal((await other).device.id, "sky");
+  assert.equal(shared, 1);
+  assert.deepEqual(requests, ["desk", "sky", "desk"]);
+});
+
 test("a first island starts one shared download while workers can finish or be evicted first", async (t) => {
   let downloads = 0,
     deliver;
@@ -421,8 +500,9 @@ test("a first island starts one shared download while workers can finish or be e
   const atlas = texture.mock.calls[1].result;
   assert.equal(jobs.length, 0);
   deliver(kit);
-  await source.load();
+  await source.load("lab");
   assert.ok(stream.loaded);
+  assert.equal(stream.builders("lab").device.id, "lab");
   assert.equal(jobs.length, 1);
   while (jobs.length) jobs.shift().run();
   assert.ok(stream.ready);
@@ -436,6 +516,7 @@ test("a first island starts one shared download while workers can finish or be e
   stream.park("lab", room);
   stream.approach(hub);
   stream.prepare("plaza");
+  await source.load("plaza");
   assert.equal(downloads, 1);
   finish();
   assert.equal(jobs.length, 1);
@@ -461,7 +542,7 @@ test("a rejected room download releases paint, waits for F to retry, and reuses 
   let freed = 0;
   texture.mock.calls[0].result.addEventListener("dispose", () => freed++);
   reject(new Error("offline"));
-  await assert.rejects(source.load(), /offline/);
+  await assert.rejects(source.load("desk"), /offline/);
   assert.equal(freed, 1);
   assert.ok(stream.failed && !stream.ready);
   for (let i = 0; i < 240; i++) stream.approach(position);
@@ -471,7 +552,7 @@ test("a rejected room download releases paint, waits for F to retry, and reuses 
   assert.equal(downloads, 2);
   assert.equal(list.length, 2);
   assert.ok(!stream.failed);
-  await source.load();
+  await source.load("desk");
   assert.ok(stream.loaded && !stream.ready);
   assert.equal(jobs.length, 0);
   finish();
@@ -496,7 +577,7 @@ test("a late import after departure cannot restart assembly or attach a room", a
   stream.approach(hub);
   assert.ok(list[0].stopped);
   deliver(kit);
-  await source.load();
+  await source.load("plaza");
   finish();
   assert.ok(!stream.local && !stream.ready && !stream.failed);
   assert.equal(jobs.length, 0);

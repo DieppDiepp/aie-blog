@@ -8,6 +8,28 @@ const { tiles } = require("./.compiled/room-art-sheets.js");
 
 const rooms = ["desk", "lab", "sky", "plaza"];
 
+test("the author room can load its tools and framing without importing a second copy of navigation", async () => {
+  const source = require("./.compiled/room-loader").roomLoader();
+  const { common, device } = await source.load("desk");
+  assert.equal(device.id, "desk");
+  assert.equal(typeof device.tools.installJournal, "function");
+  assert.equal(typeof common.instrument, "function");
+  for (const name of [
+    "entry-lens",
+    "atlas",
+    "archipelago",
+    "lab-lift",
+    "lab-table",
+    "library-carousel",
+    "lab-instrument",
+  ]) {
+    assert.ok(
+      !require.cache[require.resolve("./.compiled/" + name)],
+      name + " pulled in by study",
+    );
+  }
+});
+
 test("each walkable interior uses four rigid draws and one disposable atlas", () => {
   for (const id of rooms) {
     const atlas = new T.Texture();

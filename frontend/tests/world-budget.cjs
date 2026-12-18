@@ -59,7 +59,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     return bake(root, layout, onMerged);
   });
   let painter;
-  const source = {};
+  const source = lib("room-loader").roomLoader();
   const city = lib("plaza").plaza(
     scene,
     cam,
@@ -111,7 +111,38 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       name + " imported at spawn",
     );
   }
-  source.current = lib("room-kit");
+  await t.test(
+    "the first bridge loads only its device alongside the shared room code",
+    async () => {
+      const equipment = {
+        desk: ["lectern", "journal"],
+        sky: ["astronomy/observatory", "astronomy/foyer"],
+        lab: ["lab-instrument", "lab-bench", "lab-lift", "lab-table"],
+        plaza: ["library-carousel"],
+      };
+      const visited = new Set();
+      let shared;
+      for (const id of Object.keys(equipment)) {
+        assert.equal(source.current(id), undefined);
+        const pending = source.load(id);
+        assert.equal(pending, source.load(id));
+        const kit = await pending;
+        assert.equal(kit.device.id, id);
+        assert.equal(kit, source.current(id));
+        shared ??= kit.common;
+        assert.equal(kit.common, shared);
+        visited.add(id);
+        for (const [site, names] of Object.entries(equipment)) {
+          for (const name of names)
+            assert.equal(
+              !!require.cache[require.resolve("./.compiled/" + name)],
+              visited.has(site),
+              id + " -> " + name,
+            );
+        }
+      }
+    },
+  );
 
   t.after(() => {
     city.disposeRooms();
@@ -230,13 +261,12 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   await t.test(
     "direct links reuse the room module without a bridge or a parked interior",
     async () => {
-      const loader = lib("room-loader").roomLoader();
-      assert.ok((await loader.load()) === source.current);
       const before = { ...city.walker.pose };
       const n = scene.children.length;
       for (const { id } of lib("zones").zones.filter(
         (site) => site.id !== "core",
       )) {
+        assert.equal(await source.load(id), source.current(id));
         const visit = city.enter(
           id,
           {
@@ -746,7 +776,8 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   await t.test(
     "a late interior download holds the exterior shot, handles Esc / failure and resumes on either display",
     async () => {
-      const kit = source.current;
+      const { current, load } = source;
+      const kit = current("desk");
       const site = lib("zones").zones.find((s) => s.id === "desk");
       const landing = lib("atlas").landing(site);
       for (const [action, aspect] of [
@@ -760,7 +791,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
         cam.aspect = aspect;
         cam.updateProjectionMatrix();
         let deliver, fail;
-        source.current = undefined;
+        source.current = () => undefined;
         const pending = new Promise((resolve, reject) => {
           deliver = resolve;
           fail = reject;
@@ -816,8 +847,8 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
           assert.ok(visit.path.finished);
         } finally {
           visit.dispose();
-          source.current = kit;
-          delete source.load;
+          source.current = current;
+          source.load = load;
         }
         assert.deepEqual(city.walker.pose, start);
       }

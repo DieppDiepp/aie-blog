@@ -627,14 +627,15 @@ export default function Station({
   }, [needsArchive, direct, unavailable]);
   // A direct #desk / #sky / #lab / #plaza entry needs the same
   // builders. Walking in has already loaded them, so keep World mounted.
-  const [directRoom, setDirectRoom] = useState(false);
-  const loadingRoom = !!pavilion && !directRoom && !roomSource.current;
+  const [directRoom, setDirectRoom] = useState<typeof pavilion>();
+  const loadingRoom =
+    !!pavilion && pavilion !== directRoom && !roomSource.current(pavilion);
   useEffect(() => {
-    if (!loadingRoom) return;
+    if (!pavilion || !loadingRoom) return;
     let active = true;
-    roomSource.load().then(
+    roomSource.load(pavilion).then(
       () => {
-        if (active) setDirectRoom(true);
+        if (active) setDirectRoom(pavilion);
       },
       () => {
         if (active) unavailable();
@@ -643,7 +644,7 @@ export default function Station({
     return () => {
       active = false;
     };
-  }, [loadingRoom, unavailable]);
+  }, [loadingRoom, pavilion, unavailable]);
   const core =
     view === "core" || (view === "machine" && (failed || !articles.length));
   const browsing =
