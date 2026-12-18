@@ -42,7 +42,12 @@ export function basement(
     exposure = renderer.toneMappingExposure;
   let progress = 0,
     direction = 1;
-  function render(now: number, elapsed: number, reduce: boolean) {
+  function render(
+    now: number,
+    elapsed: number,
+    reduce: boolean,
+    beforePaint?: (ms: number, moving: boolean) => void,
+  ) {
     if (camera.aspect !== surface.aspect) {
       camera.aspect = surface.aspect;
       camera.updateProjectionMatrix();
@@ -62,6 +67,15 @@ export function basement(
       Math.hypot(lens.position.x, lens.position.z) < 3.1;
     const above = lens.position.y > -6.95;
     const both = above && inWell;
+    // A buffer resize clears depth. Both halves of the shaft must use
+    // the same resolution, including the final frame at the reader.
+    beforePaint?.(
+      elapsed,
+      direction < 0 ||
+        progress < 1 ||
+        machine.moving ||
+        machine.view.lens.moving,
+    );
     if (!above || both) {
       renderer.toneMapping = T.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.18;

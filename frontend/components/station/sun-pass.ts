@@ -85,6 +85,9 @@ export function plazaSun(
   light: T.Vector3,
   coarse: boolean,
 ) {
+  // Only reuse MSAA when the context actually granted it. The depth-only
+  // shadow pass has its own cutout shader and stays single-sampled.
+  const coverage = !!renderer.getContextAttributes?.()?.antialias;
   const size = coarse ? 1024 : 2048;
   const slope = sunSlope(light);
   const shadow = new T.DepthTexture(size, size, T.UnsignedShortType);
@@ -118,6 +121,7 @@ export function plazaSun(
     if (bound.has(material)) return;
     bound.add(material);
     const original = material.onBeforeCompile;
+    if (kind === "leaf") material.alphaToCoverage = coverage;
     const soft = kind === "ground" && !coarse;
     const cache = material.customProgramCacheKey() + "/sun/" + kind + size;
     material.customProgramCacheKey = () => cache;
@@ -135,6 +139,17 @@ export function plazaSun(
       (coarse ? 1.6 : 1);
     material.onBeforeCompile = function (shader, renderer) {
       original.call(this, shader, renderer);
+      // Centre subpixel coverage on the original cut. Three's one-sided
+      // ramp would thin out fine leaves as their mip level changes.
+      if (kind === "leaf" && coverage)
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <alphatest_fragment>",
+          `
+        float leafWidth=clamp(.5*fwidth(diffuseColor.a),.04,.28);
+        diffuseColor.a=smoothstep(alphaTest-leafWidth,alphaTest+leafWidth,diffuseColor.a);
+        if(diffuseColor.a<=0.)discard;
+        `,
+        );
       shader.uniforms.shadowSlope = { value: slope };
       shader.uniforms.plazaDepth = { value: shadow };
       shader.uniforms.sunStrength = strength;

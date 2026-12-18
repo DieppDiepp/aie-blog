@@ -182,6 +182,7 @@ export function chessSession(
       width: number,
       height: number,
       reduce: boolean,
+      beforePaint?: (ms: number, moving: boolean) => void,
     ) {
       if (!lens) return false;
       const amount = reduce ? 1 : Math.min(80, ms) / (returning ? 870 : 1230);
@@ -209,6 +210,8 @@ export function chessSession(
         field ?? { x: 0, y: 0, width, height },
         focus,
       );
+      const motion = !ready || !!moving || study.moving;
+      beforePaint?.(ms, motion);
       renderer.render(scene, view);
       if (returning && progress === 0) {
         lens = undefined;
@@ -216,7 +219,7 @@ export function chessSession(
         failed(false);
         return false;
       }
-      return !ready || !!moving || study.moving;
+      return motion;
     },
     dispose: release,
   };

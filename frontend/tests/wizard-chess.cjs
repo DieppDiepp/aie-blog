@@ -230,7 +230,20 @@ test("walking detail follows the lens, including a photo or an instant arrival b
       assert.ok(figures.visible);
       session.enter("w");
       session.controls.resize({ x: 0, y: 0, width: 390, height: 700 });
-      session.render({ render() {} }, 16, 390, 844, true);
+      const calls = [];
+      session.render(
+        {
+          render() {
+            calls.push("paint");
+          },
+        },
+        16,
+        390,
+        844,
+        true,
+        (ms, moving) => calls.push([ms, moving]),
+      );
+      assert.deepEqual(calls, [[16, false], "paint"]);
     }
     assert.equal(figures.visible, false);
     const visible = [];

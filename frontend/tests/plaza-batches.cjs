@@ -425,6 +425,37 @@ test("sun visibility reuses packed caster buffers, even when the walk camera hid
   assert.equal(freed, 2);
   assert.equal(leaked, 0);
 });
+test("only a multisampled plaza uses fractional leaf coverage and it keeps the authored edge threshold", () => {
+  const { plazaSun } = require("./.compiled/sun-pass.js");
+  for (const enabled of [true, false]) {
+    const land = new T.Group(),
+      floor = metal(0xaaaaaa),
+      leaf = new T.MeshBasicMaterial({
+        map: new T.Texture(),
+        alphaTest: 0.39,
+        side: T.DoubleSide,
+      });
+    box(land, floor, 0, 0, 0, 2, 0.1, 2);
+    box(land, leaf, 1, 2, 1, 1, 1, 0.1);
+    const renderer = { getContextAttributes: () => ({ antialias: enabled }) };
+    plazaSun(renderer, land, floor, new T.Vector3(-16, 24, -9), false);
+    const shader = { ...T.ShaderLib.basic, uniforms: {} };
+    leaf.onBeforeCompile(shader, renderer);
+    assert.equal(leaf.alphaToCoverage, enabled);
+    assert.equal(leaf.alphaTest, 0.39);
+    assert.ok(leaf.depthWrite && !leaf.transparent);
+    assert.equal(
+      shader.fragmentShader.includes("alphaTest-leafWidth,alphaTest+leafWidth"),
+      enabled,
+    );
+    assert.equal(
+      shader.fragmentShader.includes("#include <alphatest_fragment>"),
+      !enabled,
+    );
+    assert.ok(!floor.alphaToCoverage);
+    disposeScene(land);
+  }
+});
 test("the static depth pass is lazy, survives daylight changes, restores the framebuffer and rebuilds after context restore", () => {
   const { plazaSun } = require("./.compiled/sun-pass.js");
   for (const coarse of [true, false]) {

@@ -9,7 +9,9 @@ export class Cadence {
   private settled = false;
   wait = 0;
   get resting() {
-    return this.settled;
+    // Restore detail with the first ambient frame, independently of
+    // when the slower background cadence takes over.
+    return this.next !== 0;
   }
   tick(
     now: number,
@@ -18,25 +20,33 @@ export class Cadence {
     reduced: boolean,
     mode: "auto" | "light" | "sharp" = "sharp",
     focused = true,
+    limited = false,
   ) {
+    // When Auto already identified a slow device, pay for the sharper
+    // resting image with fewer ambient frames, not fewer movement frames.
+    const conserve = mode === "auto" && limited;
     this.wait = 0;
     const wake = elapsed <= 0 || this.next !== 0 || this.settled;
     if (moving || elapsed <= 0) {
-      this.activeUntil = now + 600;
+      this.activeUntil = now + (conserve ? 450 : 600);
       this.next = 0;
       this.settled = false;
     }
     let dt = elapsed;
     if (now > this.activeUntil) {
       this.skipped = 0;
-      const deep = now >= this.activeUntil + 1900 || reduced || !focused;
+      const delay =
+        mode === "light" || conserve ? 0 : mode === "auto" ? 900 : 1900;
+      const deep = now >= this.activeUntil + delay || reduced || !focused;
       const stop = reduced || !focused;
       const period = 1000 / (deep ? 12 : 24);
       if (this.settled && stop) {
         this.wait = Infinity;
         return -1;
       }
-      if (now < this.next && this.settled === deep) {
+      // rAF timestamps can straddle an exact 12 Hz deadline by a fraction
+      // of a millisecond. Keep that frame on its intended refresh.
+      if (now + 0.5 < this.next && this.settled === deep) {
         this.wait = this.next - now;
         return -1;
       }
@@ -68,12 +78,25 @@ export class Cadence {
 export class RenderBudget {
   private level = 0;
   private still = false;
+  get limited() {
+    return this.level > 0;
+  }
   // A slow pan must not leave the scene blurry indefinitely. Preserve
   // the learned motion level for the next walk, including brief stops.
   settle(value: boolean) {
     if (this.still === value) return false;
     this.still = value;
     return this.level !== 0;
+  }
+  // A static shot has no following ambient frame. Apply its detail before
+  // painting, without letting time spent reading masquerade as GPU load.
+  present(
+    elapsed: number,
+    moving: boolean,
+    quality: "auto" | "light" | "sharp",
+  ) {
+    const resized = this.settle(!moving && quality !== "light");
+    return this.sample(elapsed, moving && !resized) || resized;
   }
   reset() {
     this.level = this.stalls = this.pressure = this.spare = 0;

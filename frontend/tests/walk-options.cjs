@@ -84,6 +84,99 @@ test("full HD and high density portrait views regain native detail at rest witho
   b.reset();
   assert.equal(view(1920, 1080, 1), 1);
 });
+test("short stops keep their motion scale, longer ones recover on the first ambient draw", () => {
+  for (const hz of [60, 90, 120, 144]) {
+    const clock = new Cadence(),
+      budget = new RenderBudget();
+    const ratio = () => budget.ratio(1920, 1080, 1, 1.35, 2304000);
+    for (let i = 0; i < 80; i++) budget.present(33, true, "auto");
+    const learned = ratio();
+    assert.ok(learned < 0.8);
+    const interval = 1000 / hz;
+    clock.tick(0, 0, true, false, "auto");
+    let first,
+      paints = 0;
+    for (let i = 1; i <= hz * 4; i++) {
+      const now = interval * i;
+      const dt = clock.tick(now, interval, false, false, "auto");
+      if (dt < 0) continue;
+      if (now < 600) assert.equal(ratio(), learned);
+      if (clock.resting) {
+        const changed = budget.present(interval, false, "auto");
+        if (!first) {
+          first = now;
+          assert.ok(changed);
+        } else assert.equal(changed, false);
+        assert.equal(ratio(), 1);
+      }
+      if (now > 2001) paints++;
+    }
+    assert.ok(first >= 600 && first < 621);
+    assert.equal(paints, 24);
+    assert.ok(clock.tick(4030, 30, true, false, "auto") <= 1 / 60);
+    assert.ok(budget.present(30, true, "auto"));
+    assert.equal(ratio(), learned);
+  }
+});
+test("the last frame of a close-up restores native detail before sleeping, without losing the learned scale", () => {
+  for (const quality of ["sharp", "auto", "light"]) {
+    const budget = new RenderBudget();
+    const ratio = () => budget.ratio(1440, 900, 1.5, 1.5, 2000000);
+    const upper = ratio();
+    for (let i = 0; i < 80; i++) budget.present(33, true, quality);
+    const lower = ratio();
+    assert.ok(lower < upper);
+    assert.equal(budget.present(16, false, quality), quality !== "light");
+    assert.equal(ratio(), quality === "light" ? lower : upper);
+    for (const elapsed of [0, 180, 4000, 0])
+      assert.equal(budget.present(elapsed, false, quality), false);
+    assert.equal(budget.present(120, true, quality), quality !== "light");
+    assert.equal(ratio(), lower);
+  }
+});
+test("fractional refresh timestamps do not add a whole refresh to an idle frame", () => {
+  const clock = new Cadence();
+  clock.tick(0, 0, false, false, "light");
+  const t = 1000 / 60;
+  let previous = 0,
+    paints = 0;
+  for (let i = 0; i < 120; i++) {
+    const now = 700 + i * t + (i % 2 ? 0.08 : -0.08);
+    if (clock.tick(now, t, false, false, "light") < 0) continue;
+    if (paints) assert.equal(i - previous, 5);
+    previous = i;
+    paints++;
+  }
+  assert.equal(paints, 24);
+});
+test("a loaded GPU can restore sharpness without increasing the ten second idle pixel budget", () => {
+  for (const hz of [60, 90, 120, 144]) {
+    const clock = new Cadence(),
+      b = new RenderBudget(),
+      dt = 1000 / hz;
+    for (let i = 0; i < 80; i++) b.present(33, true, "auto");
+    assert.ok(b.limited);
+    clock.tick(0, 0, true, false, "auto", true, b.limited);
+    let pixels = 0,
+      first = 0;
+    for (let i = 1; i <= hz * 10; i++) {
+      const now = i * dt;
+      if (clock.tick(now, dt, false, false, "auto", true, b.limited) < 0)
+        continue;
+      if (clock.resting) {
+        if (!first) first = now;
+        b.present(dt, false, "auto");
+      }
+      pixels += 1920 * 1080 * b.ratio(1920, 1080, 1, 1.35, 2304000) ** 2;
+    }
+    assert.ok(first >= 450 && first < 471);
+    assert.ok(pixels <= (hz === 90 ? 288 : hz === 144 ? 277 : 270) * 1e6);
+    assert.ok(
+      clock.tick(10000 + dt, dt, true, false, "auto", true, b.limited) > 0,
+    );
+    assert.equal(clock.wait, 0);
+  }
+});
 test("walk preferences recover from damaged data and denied storage", (t) => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   t.after(() => {

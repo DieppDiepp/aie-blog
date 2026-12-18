@@ -1008,6 +1008,9 @@ export default function World({
       }
       frame = requestAnimationFrame(draw);
     }
+    function beforePaint(elapsed: number, moving: boolean) {
+      if (budget.present(elapsed, moving, prefs.quality)) resizeBuffer();
+    }
     function walkDelta(now: number, elapsed: number, active: boolean) {
       const dt = cadence.tick(
         now,
@@ -1016,16 +1019,17 @@ export default function World({
         reduce,
         prefs.quality,
         document.hasFocus(),
+        budget.limited,
       );
       if (dt < 0) {
         scheduleWalk();
         return dt;
       }
-      const resized = budget.settle(
-        (cadence.resting || (!!room?.detail.active && !active)) &&
-          prefs.quality !== "light",
-      );
-      if (budget.sample(elapsed, active) || resized) resizeBuffer();
+      // A label or focus change can invalidate a perfectly still view.
+      // Stay at reading resolution until the camera or the player moves.
+      const still = cadence.resting || (!!room?.detail.active && !active);
+      if (active || still) beforePaint(elapsed, active);
+      else budget.sample(elapsed, false);
       return dt;
     }
     function draw(now: number) {
@@ -1044,7 +1048,9 @@ export default function World({
         last = now;
         dirty = false;
         city.daylight.advance(dt, reduce);
-        renderer.render(scene, shelf.render(dt, camera.aspect, reduce));
+        const view = shelf.render(dt, camera.aspect, reduce);
+        beforePaint(dt * 1000, shelf.moving || city.daylight.moving);
+        renderer.render(scene, view);
         wheel.current?.afterFrame();
         if (!shelf.active) {
           last = 0;
@@ -1060,9 +1066,12 @@ export default function World({
         last = now;
         dirty = false;
         const stage = lower
-          ? lower.render(now, elapsed, reduce)
+          ? lower.render(now, elapsed, reduce, beforePaint)
           : machine.render(now, elapsed, reduce);
-        if (!lower) renderer.render(scene, camera);
+        if (!lower) {
+          beforePaint(elapsed, machine.moving || machine.view.lens.moving);
+          renderer.render(scene, camera);
+        }
         display.current?.update(stage, machine.cycle);
         reader.afterFrame();
         if (!frame && (machine.moving || dirty))
@@ -1130,6 +1139,7 @@ export default function World({
           width,
           height,
           reduce,
+          beforePaint,
         );
         if (!chessboard.active) {
           setChess(null);
@@ -1143,7 +1153,7 @@ export default function World({
       }
       if (lower && !onBench) {
         dirty = false;
-        const stage = lower.render(now, elapsed, reduce);
+        const stage = lower.render(now, elapsed, reduce, beforePaint);
         if (lower.outside) {
           lower.dispose();
           lower = null;
@@ -1256,7 +1266,9 @@ export default function World({
       }
       if (specimen) {
         const dt = Math.max(0, Math.min(0.1, elapsed * 0.001));
-        renderer.render(scene, specimen.render(camera.aspect, dt, reduce));
+        const view = specimen.render(camera.aspect, dt, reduce);
+        beforePaint(elapsed, specimen.moving);
+        renderer.render(scene, view);
         if (specimen.moving) frame = requestAnimationFrame(draw);
         return;
       }
@@ -1264,13 +1276,15 @@ export default function World({
         const dt = Math.min(0.1, Math.max(0, elapsed * 0.001));
         if (excursion.advance(dt)) sound.play("station");
         const active = excursion.snapshot().playing;
-        if (budget.sample(elapsed, active)) resizeBuffer();
-        renderer.render(scene, city.ride(excursion, dt, reduce));
-        if (active || excursion.lens.moving || city.daylight.moving)
-          frame = requestAnimationFrame(draw);
+        const view = city.ride(excursion, dt, reduce);
+        const motion = active || excursion.lens.moving || city.daylight.moving;
+        beforePaint(elapsed, motion);
+        renderer.render(scene, view);
+        if (motion) frame = requestAnimationFrame(draw);
         return;
       }
       if (talking && city) {
+        beforePaint(0, false);
         renderer.render(scene, city.portrait(talking, height));
         return;
       }
@@ -1302,7 +1316,6 @@ export default function World({
       const active = city ? city.moving() : !!machine?.cycle.playing;
       const dt = city ? walkDelta(now, elapsed, active) : 0;
       if (dt < 0) return;
-      if (!city && budget.sample(elapsed, active)) resizeBuffer();
       dirty = false;
       if (city) {
         const zone = city.render(dt, now, reduce);
@@ -1447,6 +1460,7 @@ export default function World({
       }
       if (machine) {
         const stage = machine.render(now, elapsed, reduce);
+        beforePaint(elapsed, machine.moving || machine.view.lens.moving);
         if (stage !== "ready" && el.hasAttribute("data-card"))
           el.removeAttribute("data-card");
         display.current?.update(stage, machine.cycle);
