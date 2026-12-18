@@ -74,6 +74,63 @@ export function carvedStone(board?: T.DataTexture) {
   return paint;
 }
 
+// Raised inlays lie flush against the top or side of the plinth. Keep
+// the rounded ridge and its two bevels, omitting the buried half of each
+// tube and the overlapping end caps. Accumulate all strokes by pigment.
+export function inlayStrips() {
+  const vertices: number[] = [],
+    normals: number[] = [],
+    indices: number[] = [];
+  const point = new T.Vector3(),
+    axis = new T.Vector3(),
+    side = new T.Vector3(),
+    normal = new T.Vector3();
+  function line(
+    a: [number, number, number],
+    b: [number, number, number],
+    front: T.Vector3,
+    r: number,
+  ) {
+    point.fromArray(a);
+    axis.fromArray(b).sub(point).normalize();
+    side.crossVectors(axis, front);
+    let start = vertices.length / 3;
+    for (let j = -1; j <= 1; j++) {
+      const angle = j * Math.PI * 0.48;
+      normal
+        .copy(front)
+        .multiplyScalar(Math.cos(angle))
+        .addScaledVector(side, Math.sin(angle));
+      for (const end of [a, b]) {
+        point
+          .fromArray(end)
+          .addScaledVector(normal, r)
+          .addScaledVector(axis, (end === a ? -1 : 1) * 0.24 * r);
+        vertices.push(point.x, point.y, point.z);
+        normals.push(normal.x, normal.y, normal.z);
+      }
+      if (j < 1)
+        indices.push(
+          start,
+          start + 2,
+          start + 1,
+          start + 1,
+          start + 2,
+          start + 3,
+        );
+      start += 2;
+    }
+  }
+  function finish() {
+    const geo = new T.BufferGeometry();
+    geo.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+    geo.setAttribute("normal", new T.Float32BufferAttribute(normals, 3));
+    geo.setIndex(indices);
+    return geo;
+  }
+  return { line, finish };
+}
+
 // Only the 3 m play surface receives these contacts. The stamp follows
 // each foot, including the captured piece and both castling actors.
 export function boardShade() {

@@ -100,6 +100,148 @@ test("a distant table uses three draws and preserves the position across detail 
   assert.ok(!proxy.visible);
 });
 
+test("a freshly loaded promenade draws all six ranks with one shared mesh and no close-up sculptures", () => {
+  const board = wizardChess(true);
+  const figures = board.root.getObjectByName("Promenade chessmen");
+  assert.ok(figures.isInstancedMesh && figures.visible);
+  assert.equal(figures.count, 32);
+  assert.ok(board.pieces.every((p) => !p.visible && !p.children.length));
+  const sample = new T.Mesh(figures.geometry, figures.material);
+  const heights = {
+    p: 0.2758,
+    k: 0.5106,
+    b: 0.4615,
+    q: 0.454,
+    r: 0.36,
+    n: 0.41,
+  };
+  const transform = new T.Matrix4(),
+    vertex = new T.Vector3();
+  for (const [i, piece] of board.pieces.entries()) {
+    const code = piece.userData.piece;
+    figures.getMorphAt(i, sample);
+    figures.getMatrixAt(i, transform);
+    near(
+      new T.Vector3().setFromMatrixPosition(transform),
+      piece.position.toArray(),
+    );
+    let height = 0;
+    for (let j = 0; j < sample.geometry.attributes.position.count; j++) {
+      sample.getVertexPosition(j, vertex);
+      height = Math.max(height, vertex.y);
+    }
+    assert.ok(Math.abs(height - heights[code.toLowerCase()]) < 1e-4, code);
+    if (code.toLowerCase() === "n") {
+      sample.getVertexPosition(6, vertex).applyMatrix4(transform);
+      assert.equal(vertex.z > piece.position.z, code === "n");
+    }
+  }
+  let triangles = 0,
+    draws = 0,
+    bytes = 0;
+  board.root.traverseVisible((mesh) => {
+    if (!mesh.isMesh) return;
+    const g = mesh.geometry;
+    triangles +=
+      (Math.min(g.drawRange.count, (g.index ?? g.attributes.position).count) /
+        3) *
+      (mesh.isInstancedMesh ? mesh.count : 1);
+    draws++;
+    for (const a of [
+      ...Object.values(g.attributes),
+      g.index,
+      ...Object.values(g.morphAttributes).flat(),
+    ])
+      if (a) bytes += a.array.byteLength;
+  });
+  assert.equal(draws, 3);
+  assert.ok(triangles < 9000 && bytes < 300000, { triangles, bytes });
+  const released = new Set();
+  for (let i = 1; i <= 12; i++) {
+    assert.equal(board.prepare(), false);
+    const models = new Set(
+      board.pieces.map((p) => p.children[0]?.geometry).filter(Boolean),
+    );
+    assert.equal(models.size, i);
+    assert.ok(board.pieces.every((p) => !p.visible));
+    for (const g of models)
+      if (!g.userData.bound) {
+        g.userData.bound = true;
+        g.addEventListener("dispose", () => released.add(g));
+      }
+  }
+  assert.equal(board.prepare(), true);
+  board.detail(0);
+  assert.ok(board.pieces.every((p) => p.visible && p.children.length === 1));
+  board.detail(21);
+  let freed = false;
+  figures.morphTexture.addEventListener("dispose", () => {
+    freed = true;
+  });
+  require("./.compiled/parts").disposeScene(board.root);
+  assert.equal(released.size, 12);
+  assert.equal(freed, true);
+});
+test("a promoted piece and a capture during a partially prepared walk cannot leave stale mesh references", () => {
+  const board = wizardChess(true);
+  board.prepare();
+  board.prepare();
+  const rook = at(board, "a8").children[0].geometry;
+  let retired = false;
+  rook.addEventListener("dispose", () => (retired = true));
+  board.setPosition("4k3/8/3P4/8/8/8/8/4K3 w - - 0 1");
+  assert.ok(retired);
+  board.prepare();
+  board.setPosition("3Qk3/8/8/8/8/8/8/4K3 b - - 0 1");
+  board.detail(0);
+  const queen = at(board, "d8");
+  assert.equal(queen.children[0].userData.piece, "Q");
+  assert.ok(queen.visible && queen.children[0].geometry !== rook);
+  assert.equal(board.pieces.length, 3);
+  board.detail(20);
+  assert.equal(board.root.getObjectByName("Promenade chessmen").count, 3);
+  require("./.compiled/parts").disposeScene(board.root);
+});
+test("walking detail follows the lens, including a photo or an instant arrival before warmup", () => {
+  const { chessSession } = require("./.compiled/chess-session");
+  const { table } = require("./.compiled/chess-place");
+  for (const photo of [true, false]) {
+    const scene = new T.Scene(),
+      camera = new T.PerspectiveCamera(53, 390 / 844, 0.1, 160);
+    const session = chessSession(
+      scene,
+      camera,
+      { play() {} },
+      () => {},
+      () => {},
+      () => {},
+    );
+    const figures = scene.getObjectByName("Promenade chessmen");
+    camera.position.set(table.x, 1.8, table.z + 5);
+    camera.lookAt(table.x, 1, table.z + 10);
+    camera.updateMatrixWorld(true);
+    session.nearby(camera);
+    assert.ok(figures.visible);
+    camera.lookAt(table.x, 1, table.z);
+    camera.updateMatrixWorld(true);
+    if (photo) session.nearby(camera, true);
+    else {
+      session.nearby(camera);
+      assert.ok(figures.visible);
+      session.enter("w");
+      session.controls.resize({ x: 0, y: 0, width: 390, height: 700 });
+      session.render({ render() {} }, 16, 390, 844, true);
+    }
+    assert.equal(figures.visible, false);
+    const visible = [];
+    scene.traverseVisible((m) => {
+      if (m.isMesh && m.userData.square) visible.push(m);
+    });
+    assert.equal(visible.length, 32);
+    session.dispose();
+    require("./.compiled/parts").disposeScene(scene);
+  }
+});
 test("FEN updates retain the raycast array and animate captures from the initial squares", () => {
   const board = wizardChess(),
     list = board.pieces;

@@ -29,7 +29,9 @@ export function chessSession(
   notify: (state: ChessState | null) => void,
   failed: (failed: boolean) => void,
 ) {
-  const model = wizardChess();
+  const model = wizardChess(true);
+  const target = new T.Vector3(table.x, 1.05, table.z);
+  const relative = new T.Vector3();
   const study = studyPiece(model);
   let leaveAfterStudy = false;
   model.root.position.set(table.x, 0, table.z);
@@ -56,7 +58,6 @@ export function chessSession(
     returning = false;
     ready = false;
     field = undefined;
-    model.detail(0);
     sound.play("slide");
     load();
     wake();
@@ -164,8 +165,16 @@ export function chessSession(
     get active() {
       return !!lens;
     },
-    nearby(p: { x: number; z: number }) {
-      model.detail(Math.hypot(p.x - table.x, p.z - table.z));
+    nearby(view: T.PerspectiveCamera, photo = false) {
+      relative.copy(target).applyMatrix4(view.matrixWorldInverse);
+      const distance =
+        (relative.length() * Math.tan(T.MathUtils.degToRad(view.fov * 0.5))) /
+        (0.5 * view.zoom);
+      // A close player can have the camera another seven metres back.
+      // Keep the small set while behind the lens. Only work on a single
+      // new figure per displayed frame when the board comes into sight.
+      if (distance > 10 || relative.z > 2.5) model.detail(Infinity);
+      else if (photo || model.prepare()) model.detail(distance);
     },
     render(
       renderer: T.WebGLRenderer,
@@ -182,6 +191,10 @@ export function chessSession(
           0,
           1,
         );
+      // Fast travel or reduced motion may skip every approach frame.
+      // Finish before enabling hit tests, including the inspection lens.
+      if (!returning && !ready && (progress === 1 || model.prepare()))
+        model.detail(0);
       ready = !returning && progress === 1;
       const focus = study.tick(ms, reduce);
       if (!study.active && leaveAfterStudy) {

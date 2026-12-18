@@ -1,5 +1,6 @@
 import * as T from "three";
-import { boardShade, carvedStone, gilding } from "./chess-inlay";
+import { paradePieces } from "./chess-parade";
+import { boardShade, carvedStone, gilding, inlayStrips } from "./chess-inlay";
 import { bake, group, part } from "./parts";
 
 const side = 0.36;
@@ -88,18 +89,23 @@ function atelier(parent: T.Group, material: T.Material) {
     m.scale.set(w, h, d);
     return m;
   }
+  // The edge lettering alone uses hundreds of equal-width strokes.
+  // Share one unit cylinder per pigment, then bake its transform.
+  const rods = new Map<number, T.BufferGeometry>();
   function wand(c: number, a: Point, b: Point, radius: number, tip = radius) {
     const dir = new T.Vector3(...b).sub(new T.Vector3(...a));
-    const rod = cone(
-      c,
-      (a[0] + b[0]) / 2,
-      (a[1] + b[1]) / 2,
-      (a[2] + b[2]) / 2,
-      radius,
-      tip,
-      dir.length(),
-      7,
-    );
+    const x = (a[0] + b[0]) / 2,
+      y = (a[1] + b[1]) / 2,
+      z = (a[2] + b[2]) / 2;
+    let rod: T.Mesh;
+    if (tip === radius) {
+      const tool = rods.get(c);
+      rod = tool
+        ? part(parent, tool, material, x * 0.01, y * 0.01, z * 0.01)
+        : cone(c, x, y, z, 1, 1, 1, 7);
+      if (!tool) rods.set(c, rod.geometry);
+      rod.scale.set(radius, dir.length(), radius);
+    } else rod = cone(c, x, y, z, radius, tip, dir.length(), 7);
     rod.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir.normalize());
     return rod;
   }
@@ -424,7 +430,7 @@ const alphabet: Record<string, string> = {
 };
 function lectern(enamel: T.Material) {
   const table = new T.Group();
-  const { block, cone, oval, gem, wand, hoop } = atelier(table, enamel);
+  const { block, cone, oval, gem, wand, hoop, shape } = atelier(table, enamel);
   const glow = atelier(table, new T.MeshBasicMaterial({ vertexColors: true }));
   const brass = 0xc28a46,
     gold = 0xf8ca73,
@@ -490,6 +496,15 @@ function lectern(enamel: T.Material) {
       cone(brass, lx, 126, lz, 7, 1.2, 6, 8);
       gem(gold, lx, 130, lz, 1.6, 3);
     }
+  // Keep the inscribed border in the tail of the same index buffer.
+  // Distant views skip it without changing the playing surface or lights.
+  let base = 0;
+  for (const node of table.children)
+    if (node instanceof T.Mesh && node.material === enamel)
+      base += (node.geometry.index ?? node.geometry.attributes.position).count;
+  const letters = inlayStrips(),
+    trim = inlayStrips(),
+    up = new T.Vector3(0, 1, 0);
   for (let i = 0; i < 4; i++) {
     // Local +Z points out from each edge. Orient file and rank glyphs
     // towards the board's two players.
@@ -497,6 +512,7 @@ function lectern(enamel: T.Material) {
     const s = i < 2 ? 1 : -1;
     const edge = (x: number, y: number, z: number): Point =>
       along ? [s * x, y, s * z] : [s * z, y, -s * x];
+    const front = along ? new T.Vector3(0, 0, s) : new T.Vector3(s, 0, 0);
     const glyphs = ["ABCDEFGH", "12345678", "HGFEDCBA", "87654321"][i];
     for (let j = 0; j < 8; j++) {
       const x = (j - 3.5) * 36;
@@ -508,12 +524,12 @@ function lectern(enamel: T.Material) {
             153 + Number(line[n + 1]) - 4,
           );
         for (let n = 0; n < line.length - 2; n += 2)
-          wand(gold, at(n), at(n + 2), 0.49);
+          letters.line(at(n), at(n + 2), up, 0.49);
       }
       gem(brass, ...edge(x, 93, 163), 4, 4, 4);
       for (const k of [-1, 1]) {
-        wand(brass, edge(x, 93, 163), edge(x + 18 * k, 96.8, 163), 0.77);
-        wand(brass, edge(x, 93, 163), edge(x + 18 * k, 89.4, 163), 0.77);
+        trim.line(edge(x, 93, 163), edge(x + 18 * k, 96.8, 163), front, 0.77);
+        trim.line(edge(x, 93, 163), edge(x + 18 * k, 89.4, 163), front, 0.77);
       }
     }
     hoop(gold, ...edge(0, 90, 163), 10, 1.25).rotation.y = along
@@ -522,8 +538,18 @@ function lectern(enamel: T.Material) {
     gem(gold, ...edge(0, 90, 163), 5, 15, 5);
     glow.gem(0x72ece0, ...edge(0, 90, 166), 3, 6, 3);
   }
+  shape(letters.finish(), gold, 0, 0, 0);
+  shape(trim.finish(), brass, 0, 0, 0);
   bake(table, "painted");
-  return table;
+  const frame = table.children.find(
+    (o) => o instanceof T.Mesh && o.material === enamel,
+  ) as T.Mesh;
+  return {
+    table,
+    detail(close: boolean) {
+      frame.geometry.setDrawRange(0, close ? Infinity : base);
+    },
+  };
 }
 
 function indicators() {
@@ -590,64 +616,61 @@ function indicators() {
   return { dot, outline, highlight };
 }
 
-export function wizardChess() {
+export function wizardChess(walking = false) {
   const root = new T.Group();
   const enamel = carvedStone();
   const shade = boardShade();
   const { dot, outline, highlight } = indicators();
-  root.add(lectern(shade.material), dot, outline);
+  const board = lectern(shade.material);
+  root.add(board.table, dot, outline);
   const pieces: T.Group[] = [];
   const cells = new Map<string, T.Group>();
   const models = new Map<string, T.BufferGeometry>();
-  // A single silhouette batch replaces all the figures at walking distance.
-  // Its transforms only change on crossing the threshold or restoring a game.
-  const silhouettes = new T.InstancedMesh(
-    new T.LatheGeometry(
-      [
-        [0, 0],
-        [0.13, 0],
-        [0.13, 0.12],
-        [0.065, 0.56],
-        [0.096, 0.71],
-        [0.07, 0.93],
-        [0, 1],
-      ].map(([x, y]) => new T.Vector2(x, y)),
-      7,
-    ),
-    new T.MeshStandardMaterial({ roughness: 0.64 }),
-    32,
-  );
-  silhouettes.visible = false;
-  group(root).add(silhouettes);
-  const matrix = new T.Matrix4(),
-    color = new T.Color();
-  function rebuildSilhouettes() {
-    silhouettes.count = pieces.length;
-    pieces.forEach((piece, i) => {
+  // Choose detail from the lens, including overhead views. Miniatures are
+  // resolved one rank and colour at a time near the table or on approach.
+  const { figures, place } = paradePieces();
+  figures.visible = walking;
+  group(root).add(figures);
+  board.detail(!walking);
+
+  function fit(piece: T.Group, geo: T.BufferGeometry) {
+    const mesh =
+      (piece.children[0] as T.Mesh | undefined) ??
+      part(piece, geo, enamel, 0, 0, 0);
+    mesh.geometry = geo;
+    mesh.userData = piece.userData;
+  }
+  function resolve(code: string) {
+    let geometry = models.get(code);
+    if (!geometry) {
+      geometry = miniature(code, enamel);
+      models.set(code, geometry);
+    }
+    return geometry;
+  }
+  function prepare() {
+    for (const piece of pieces) {
+      if (piece.children.length) continue;
       const code = piece.userData.piece;
-      const geo = (piece.children[0] as T.Mesh).geometry;
-      if (!geo.boundingBox) geo.computeBoundingBox();
-      const scale = code.toLowerCase() === "p" ? 0.8 : 1;
-      matrix
-        .makeScale(scale, geo.boundingBox!.max.y, scale)
-        .setPosition(piece.position);
-      silhouettes.setMatrixAt(i, matrix);
-      silhouettes.setColorAt(
-        i,
-        color.setHex(code === code.toLowerCase() ? 0x24344b : 0xffe4aa),
-      );
-      piece.visible = false;
-    });
-    silhouettes.boundingSphere = null;
-    silhouettes.instanceMatrix.needsUpdate = true;
-    if (silhouettes.instanceColor) silhouettes.instanceColor.needsUpdate = true;
+      const geo = resolve(code);
+      // Every cached shape stays under the root for disposal, even if a
+      // visitor turns away in the middle of the approach.
+      for (const p of pieces) if (p.userData.piece === code) fit(p, geo);
+      return false;
+    }
+    return true;
   }
   function detail(distance: number) {
-    const distant = distance > (silhouettes.visible ? 8 : 10);
-    if (distant === silhouettes.visible) return;
-    silhouettes.visible = distant;
-    if (distant) rebuildSilhouettes();
-    else for (const p of pieces) p.visible = true;
+    const distant = distance > (figures.visible ? 8 : 10);
+    if (distant === figures.visible) return;
+    figures.visible = distant;
+    board.detail(!distant);
+    if (distant) place(pieces);
+    else
+      for (const p of pieces) {
+        if (!p.children.length) fit(p, resolve(p.userData.piece));
+        p.visible = true;
+      }
   }
   let enPassant = "-";
   function setPosition(fen: string) {
@@ -664,21 +687,16 @@ export function wizardChess() {
           continue;
         }
         const square = String.fromCharCode(97 + file++) + (8 - i);
-        let geometry = models.get(code);
-        if (!geometry) {
-          geometry = miniature(code, enamel);
-          models.set(code, geometry);
-        }
         used.add(code);
         let piece = pieces[index++];
         if (!piece) {
           piece = group(root);
           pieces.push(piece);
-          part(piece, geometry, enamel, 0, 0, 0);
         }
-        const mesh = piece.children[0] as T.Mesh;
-        mesh.geometry = geometry;
-        piece.userData = mesh.userData = { square, piece: code };
+        piece.userData = { square, piece: code };
+        const geometry = figures.visible ? models.get(code) : resolve(code);
+        if (geometry) fit(piece, geometry);
+        else piece.clear();
         piece.rotation.y = code === code.toLowerCase() ? 0 : Math.PI;
         squareCenter(square, piece.position);
         piece.visible = true;
@@ -688,7 +706,7 @@ export function wizardChess() {
     });
     while (pieces.length > index) root.remove(pieces.pop()!);
     shade.update(pieces);
-    if (silhouettes.visible) rebuildSilhouettes();
+    if (figures.visible) place(pieces);
     // Keep all live geometries reachable by disposeScene(root).
     for (const [symbol, geo] of models)
       if (!used.has(symbol)) {
@@ -730,5 +748,5 @@ export function wizardChess() {
     shade.update(pieces);
   }
   setPosition(opening);
-  return { root, pieces, setPosition, move, highlight, detail, shade };
+  return { root, pieces, setPosition, move, highlight, detail, prepare, shade };
 }

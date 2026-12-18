@@ -1279,7 +1279,9 @@ export default function World({
         // buffer before the browser releases it to the compositor.
         if (city && "subject" in photo.view) {
           city.daylight.advance(Math.min(0.1, elapsed * 0.001), reduce);
-          renderer.render(scene, city.compose(photo.view));
+          const view = city.compose(photo.view);
+          chessboard?.nearby(view, true);
+          renderer.render(scene, view);
         } else if (machine && "time" in photo.view) {
           machine.render(now, elapsed, reduce, photo.view);
           renderer.render(scene, camera);
@@ -1304,7 +1306,7 @@ export default function World({
       dirty = false;
       if (city) {
         const zone = city.render(dt, now, reduce);
-        chessboard?.nearby(city.walker.pose);
+        chessboard?.nearby(camera);
         const directions = city.walker.keys.directions;
         if (directions !== held) {
           held = directions;
