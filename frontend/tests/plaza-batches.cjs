@@ -189,6 +189,107 @@ test("sort cells conservatively across the angle seam, wide floor triangles and 
     }
   }
 });
+test("coarse island bounds emit the same index runs as checking every sector, including a partial final block", () => {
+  const positions = [],
+    indices = [],
+    cells = [];
+  const margin = 0.064;
+  function patch(x, y, z, reach, ceiling = Infinity) {
+    // Give each cell enough triangles to exercise the gap limit. An
+    // outstretched face can cross an entire coast without moving its centre.
+    const first = positions.length / 3,
+      start = indices.length;
+    positions.push(
+      x - reach,
+      y,
+      z - 0.03,
+      x + reach,
+      y,
+      z - 0.03,
+      x,
+      y - 0.16,
+      z + 0.06,
+    );
+    for (let i = 0; i < 460 + cells.length; i++)
+      indices.push(first, first + 1, first + 2);
+    cells.push({ first, start, end: indices.length, ceiling });
+  }
+  for (const ceiling of [-4.4, -2.9, -1.4, -0.7])
+    patch(0.5, ceiling - 0.04, 0.2, 0.15, ceiling);
+  // The bridge band stores its 60 cells in descending angle order.
+  for (let i = 0; i < 57; i++) {
+    const angle = ((59.5 - i) * Math.PI) / 30;
+    patch(
+      -10 * Math.cos(angle),
+      1 + Math.sin(i),
+      10 * Math.sin(angle),
+      i === 24 ? 22 : 0.34,
+    );
+  }
+  const g = new T.BufferGeometry();
+  const pos = new T.Float32BufferAttribute(positions, 3);
+  g.setAttribute("position", pos);
+  g.setIndex(indices);
+  const clip = partition(g, margin);
+  const boxes = cells.map(({ first, start }) => {
+    assert.equal(g.index.getX(start), first);
+    return new T.Box3()
+      .setFromArray(pos.array.subarray(first * 3, first * 3 + 9))
+      .expandByScalar(margin);
+  });
+  const camera = new T.PerspectiveCamera(53, 1, 0.1, 90);
+  const f = new T.Frustum();
+  const lengths = new Set();
+  for (let i = 0; i < 240; i++) {
+    camera.setViewOffset(1200, 800, (i % 3) * 160, 0, i % 2 ? 850 : 370, 800);
+    camera.position.set(
+      12 * Math.sin(0.7 * i),
+      (i % 4) - 1,
+      14 * Math.cos(0.7 * i),
+    );
+    camera.rotation.set(i % 7 === 0 ? 1.4 : -0.08, i * 0.13, 0, "YXZ");
+    camera.updateMatrixWorld();
+    f.setFromProjectionMatrix(
+      new T.Matrix4().multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      ),
+    );
+    const hidden = [-Infinity, -3.7, -1.5, -0.75, 0][i % 5];
+    const visible = cells.filter(
+      (cell, j) => cell.ceiling >= hidden && f.intersectsBox(boxes[j]),
+    );
+    const expected = [];
+    if (visible.length) {
+      const gaps = [];
+      for (let j = 1; j < visible.length; j++) {
+        const from = visible[j - 1].end,
+          to = visible[j].start;
+        if (to > from) gaps.push({ from, to, size: to - from });
+      }
+      const skip = gaps
+        .sort((a, b) => b.size - a.size)
+        .slice(0, 2)
+        .sort((a, b) => a.from - b.from);
+      let cursor = visible[0].start;
+      for (const gap of skip) {
+        expected.push([cursor, gap.from - cursor]);
+        cursor = gap.to;
+      }
+      expected.push([cursor, visible.at(-1).end - cursor]);
+    }
+    clip(f, hidden);
+    assert.deepEqual(
+      g.groups.map(({ start, count }) => [start, count]),
+      expected,
+      "view " + i,
+    );
+    lengths.add(expected.length);
+  }
+  assert.deepEqual([...lengths].sort(), [0, 1, 2, 3]);
+  g.dispose();
+});
+
 test("the solid deck hides only lower galleries and releases them on descent and aerial shots", () => {
   const root = new T.Group(),
     paint = metal(0xc68125);

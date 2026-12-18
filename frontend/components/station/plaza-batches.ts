@@ -125,6 +125,18 @@ export function partition(geo: T.BufferGeometry, margin = 0.004) {
     bounds[k + 7] = end;
     bounds[k + 8] = ceiling;
   });
+  // Ten neighbouring boxes balance early exits against overlap at
+  // bridge turns. The last block may contain just one sector.
+  const blockSize = 10;
+  const hulls = new Float64Array(6 * Math.ceil(cells.length / blockSize));
+  const hull = new T.Box3();
+  for (let i = 0, k = 0; i < cells.length; i += blockSize, k += 6) {
+    hull.makeEmpty();
+    for (let j = i; j < Math.min(i + blockSize, cells.length); j++)
+      hull.union(cells[j].box);
+    hull.min.toArray(hulls, k);
+    hull.max.toArray(hulls, k + 3);
+  }
   const spans = [newSpan(), newSpan(), newSpan()];
   const gapFloor = 3 * 450;
   return (frustum: T.Frustum, hidden = -Infinity) => {
@@ -137,43 +149,83 @@ export function partition(geo: T.BufferGeometry, margin = 0.004) {
       al = -1,
       ar = -1;
     const planes = frustum.planes;
-    next: for (let k = 0; k < bounds.length; k += stride) {
-      if (bounds[k + 8] < hidden) continue;
-      // Same support corner as Frustum.intersectsBox. Reject a patch
-      // only if the entire box is outside one of the six planes.
+    // Adjacent sectors usually sit on the same side of a frustum plane.
+    // Reject a whole run outside one plane, or accept the run at once if
+    // all its sectors clear every plane and the basement depth cutoff.
+    block: for (
+      let u = 0, base = 0;
+      u < hulls.length;
+      u += 6, base += stride * blockSize
+    ) {
+      let mask = 0;
       for (let i = 0; i < 6; i++) {
-        const plane = planes[i],
-          n = plane.normal;
+        const p = planes[i],
+          n = p.normal;
+        const dx = n.x > 0 ? 3 : 0,
+          dy = n.y > 0 ? 4 : 1,
+          dz = n.z > 0 ? 5 : 2;
         if (
-          n.x * bounds[k + (n.x > 0 ? 3 : 0)] +
-            n.y * bounds[k + (n.y > 0 ? 4 : 1)] +
-            n.z * bounds[k + (n.z > 0 ? 5 : 2)] +
-            plane.constant <
+          n.x * hulls[u + dx] +
+            n.y * hulls[u + dy] +
+            n.z * hulls[u + dz] +
+            p.constant <
           0
         )
-          continue next;
+          continue block;
+        // Opposite corner: only straddling planes need a finer test.
+        if (
+          n.x * hulls[u + 3 - dx] +
+            n.y * hulls[u + 5 - dy] +
+            n.z * hulls[u + 7 - dz] +
+            p.constant <
+          0
+        )
+          mask |= 1 << i;
       }
-      const start = bounds[k + 6];
-      if (first < 0) first = start;
-      else {
-        const gap = start - last;
-        if (gap > biggest) {
-          other = biggest;
-          al = left;
-          ar = right;
-          biggest = gap;
-          left = last;
-          right = start;
-        } else if (gap > other) {
-          other = gap;
-          al = last;
-          ar = start;
+      const end = Math.min(base + stride * blockSize, bounds.length);
+      // Gallery cells precede the deck and are sorted by ceiling.
+      const step = !mask && bounds[base + 8] >= hidden ? end - base : stride;
+      next: for (let k = base; k < end; k += step) {
+        if (bounds[k + 8] < hidden) continue;
+        // Visit just the set bits, lowest plane number first.
+        for (let bits = mask; bits; bits &= bits - 1) {
+          const p = planes[31 - Math.clz32(bits & -bits)],
+            n = p.normal;
+          if (
+            n.x * bounds[k + (n.x > 0 ? 3 : 0)] +
+              n.y * bounds[k + (n.y > 0 ? 4 : 1)] +
+              n.z * bounds[k + (n.z > 0 ? 5 : 2)] +
+              p.constant <
+            0
+          )
+            continue next;
         }
+        const start = bounds[k + 6];
+        if (first < 0) first = start;
+        else {
+          const gap = start - last;
+          if (gap > biggest) {
+            other = biggest;
+            al = left;
+            ar = right;
+            biggest = gap;
+            left = last;
+            right = start;
+          } else if (gap > other) {
+            other = gap;
+            al = last;
+            ar = start;
+          }
+        }
+        last = bounds[k + step - 2];
       }
-      last = bounds[k + 7];
     }
-    geo.groups.length = 0;
-    if (first < 0) return;
+    const groups = geo.groups;
+    if (first < 0) {
+      if (groups.length) groups.length = 0;
+      return;
+    }
+    let draws = 0;
     if (al >= 0 && al < left) {
       const t = left,
         u = right;
@@ -186,18 +238,19 @@ export function partition(geo: T.BufferGeometry, margin = 0.004) {
     if (left >= 0) {
       spans[0].start = cursor;
       spans[0].count = left - cursor;
-      geo.groups.push(spans[0]);
+      groups[draws++] = spans[0];
       cursor = right;
     }
     if (al >= 0) {
       spans[1].start = cursor;
       spans[1].count = al - cursor;
-      geo.groups.push(spans[1]);
+      groups[draws++] = spans[1];
       cursor = ar;
     }
     spans[2].start = cursor;
     spans[2].count = last - cursor;
-    geo.groups.push(spans[2]);
+    groups[draws++] = spans[2];
+    if (groups.length > draws) groups.length = draws;
   };
 }
 
