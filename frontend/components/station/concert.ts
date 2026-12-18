@@ -1,5 +1,6 @@
 import * as T from "three";
-import { grandPiano, seatZ } from "./grand-piano";
+import { BenchWalk } from "./bench-walk";
+import { grandPiano, seatZ, deck } from "./grand-piano";
 import { pianist } from "./pianist";
 import { piano } from "./piano-place";
 import { Recital, pieces, Soundboard } from "./recital";
@@ -52,7 +53,6 @@ export function concert(
     homeRise = Math.asin(T.MathUtils.clamp(walkRay.y, -1, 1));
     walkRay.multiplyScalar(-homeRange).add(camera.position).sub(start);
   }
-  const heading = new T.Quaternion();
   const subject = city.actor;
   let player: ReturnType<typeof pianist> | undefined;
   let music: Recital | undefined;
@@ -69,12 +69,10 @@ export function concert(
     nowKeys = silent;
   let message = "";
   let idleTime = 0;
-  const seat = new T.Vector3(x, -0.078, z + seatZ);
-  let route = new T.CurvePath<T.Vector3>();
-  function line(to: T.Vector3) {
-    const from = route.curves.at(-1)?.getPoint(1) ?? start;
-    if (to.distanceTo(from) > 0.001) route.add(new T.LineCurve3(from, to));
-  }
+  const seat = new T.Vector3(x, deck, z + seatZ);
+  const walk = new BenchWalk();
+  let reverse = 0,
+    brakeTime = 0;
   function enter() {
     if (player) return;
     sound.hush();
@@ -83,17 +81,11 @@ export function concert(
     player = pianist(subject, x, z);
     if (!sound.muted) bank = new Soundboard(launch);
     const p = city.walker.pose;
-    start.set(p.x, -0.078, p.z);
+    start.set(p.x, -0.069, p.z);
     setHome(wide);
-    heading.setFromAxisAngle(new T.Vector3(0, 1, 0), p.heading);
-    route = new T.CurvePath<T.Vector3>();
-    // Walk around the rim of the instrument if approached from its tail.
-    const sign = p.x < x ? -1 : 1;
-    if (p.z > z + 0.7) line(new T.Vector3(x + 1.39 * sign, -0.078, z + 1.84));
-    if (p.z > z - 0.84) line(new T.Vector3(x + 1.39 * sign, -0.078, z - 0.94));
-    line(seat);
-    route.updateArcLengths();
-    travel = Math.max(0.68, route.getLength() / 3.55);
+    walk.begin(p, city.walker.stride);
+    travel = walk.duration;
+    reverse = 0;
     elapsed = turn = angle = blend = fromAngle = turnTime = 0;
     idleTime = 0;
     closing = false;
@@ -137,7 +129,7 @@ export function concert(
     if (!player) return;
     player.leave();
     subject.body.position.copy(start);
-    subject.body.quaternion.copy(heading);
+    subject.body.rotation.set(0, city.walker.pose.heading, 0);
     player = undefined;
     if (music) music.dispose();
     else bank?.dispose();
@@ -160,6 +152,9 @@ export function concert(
     close() {
       if (!closing) {
         if (elapsed === travel + 0.52) setHome(bearing(turn));
+        if (elapsed > 0 && elapsed < travel) {
+          brakeTime = reverse = Math.min(0.36, elapsed, 2 * (travel - elapsed));
+        }
         closing = true;
         stop();
       }
@@ -173,36 +168,9 @@ export function concert(
   }
   let dt = 0,
     reduced = false;
-  const next = new T.Vector3(),
-    point = new T.Vector3(),
-    rotation = new T.Quaternion(),
-    axis = new T.Vector3(0, 1, 0);
   function pose() {
-    const t = smooth(elapsed / travel, 0, 1);
-    const seated = smooth(elapsed, travel, travel + 0.52);
-    const { body, limbs } = subject;
-    if (t < 1) {
-      player?.leave();
-      route.getPoint(t, point);
-      body.position.copy(point);
-      route.getPoint(Math.min(1, t + 0.01), next);
-      const facing =
-        Math.atan2(next.x - point.x, next.z - point.z) +
-        (closing ? Math.PI : 0);
-      rotation.setFromAxisAngle(axis, facing);
-      body.quaternion.copy(heading).slerp(rotation, smooth(t, 0, 0.2));
-      rotation.identity();
-      body.quaternion.slerp(rotation, smooth(t, 0.76, 1));
-      const step = Math.sin(t * travel * 14) * Math.sin(Math.PI * t);
-      for (const limb of limbs) {
-        limb.thigh.rotation.x += limb.s * step * 0.4;
-        limb.arm.rotation.x -= limb.s * step * 0.26;
-      }
-      subject.bot.position.x += point.x - start.x;
-      subject.bot.position.z += point.z - start.z;
-    } else {
-      body.position.copy(seat);
-      body.rotation.set(0, 0, 0);
+    if (elapsed >= travel) {
+      const seated = smooth(elapsed, travel, travel + 0.52);
       player?.step(nowKeys, dt, reduced, seated, music?.lead);
     }
   }
@@ -211,17 +179,25 @@ export function concert(
     reduced = reduce;
     const duration = travel + 0.52;
     const before = elapsed;
+    // On an interrupted walk, brake before retracing the same path.
+    const step = Math.min(reverse, dt);
+    const rewind = reverse
+      ? dt - (step * (2 * reverse - step)) / brakeTime
+      : dt;
+    reverse -= step;
     elapsed = reduce
       ? closing
         ? 0
         : duration
-      : T.MathUtils.clamp(elapsed + (closing ? -dt : dt), 0, duration);
+      : T.MathUtils.clamp(elapsed + (closing ? -rewind : dt), 0, duration);
     if (before < duration && elapsed >= duration && index >= 0)
       music?.start(index);
     if (elapsed === duration && index >= 0 && !music?.playing) index = -1;
     nowKeys = music?.keys ?? silent;
     grand.play(nowKeys, dt, reduced);
-    city.render(dt, now, reduced, pose);
+    if (elapsed < travel) player?.leave();
+    walk.step(elapsed, dt, closing, reduced);
+    city.render(dt, now, reduced, pose, walk);
     if (closing && elapsed === 0) {
       leave();
       return camera;

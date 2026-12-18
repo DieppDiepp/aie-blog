@@ -69,7 +69,7 @@ import { boomLimit, frameBoom, RouteCamera } from "./boom";
 import { deck } from "./plaza-deck";
 import { garden } from "./plaza-garden";
 import { spawn, Walker, type Pose } from "./movement";
-import { visitor } from "./visitor";
+import { visitor, type Footwork } from "./visitor";
 import * as T from "three";
 import {
   bake,
@@ -633,6 +633,7 @@ export function plaza(
     now: number,
     reduce: boolean,
     perform?: () => void,
+    steps?: Footwork,
   ) {
     if (approachVista) {
       const distance = Math.hypot(
@@ -701,7 +702,7 @@ export function plaza(
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
-    update(walker, now, dt, reduce, perform);
+    update(walker, now, dt, reduce, perform, steps);
     marker.visible = !!walker.goal;
     if (endpoint)
       marker.position.set(

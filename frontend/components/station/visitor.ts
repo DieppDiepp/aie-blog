@@ -13,6 +13,10 @@ import { explorer } from "./visitorModel";
 import { Footstep, ankleHeight } from "./gait";
 import { clearShoulder } from "./companion";
 
+// A staged walk can drive the existing gait without changing the player's
+// navigation, collision state or saved position.
+export type Footwork = Pick<Walker, "pose" | "speed" | "stride" | "striding">;
+
 // The rig also runs without a renderer so its contact poses can be
 // evaluated against the same geometry and deck as the live character.
 export function animateVisitor(rig: ReturnType<typeof explorer>) {
@@ -40,8 +44,9 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
     dt: number,
     reduce: boolean,
     previewAngle?: number,
+    steps: Footwork = walker,
   ) {
-    const { x, z, heading, yaw } = walker.pose;
+    const { x, z, heading, yaw } = steps.pose;
     const ease = (rate: number) => 1 - Math.exp(-rate * dt);
     // A teleport replaces the pose. No backwards lean or half-dash
     // should carry over to a fresh arrival at a different door.
@@ -64,32 +69,32 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       (T.MathUtils.clamp((turn / Math.max(dt, 0.001)) * 0.03, -0.24, 0.24) -
         bank) *
       ease(11);
-    pace += (Math.min(SPRINT, walker.speed) - pace) * ease(23);
+    pace += (Math.min(SPRINT, steps.speed) - pace) * ease(23);
     const travel =
       (x - body.position.x) * Math.sin(heading) +
       (z - body.position.z) * Math.cos(heading);
-    run += (Math.min(1, walker.speed / 4.5) - run) * ease(19);
+    run += (Math.min(1, steps.speed / 4.5) - run) * ease(19);
     sprint +=
-      (T.MathUtils.smoothstep(walker.speed, RUN, SPRINT) - sprint) * ease(12);
+      (T.MathUtils.smoothstep(steps.speed, RUN, SPRINT) - sprint) * ease(12);
     dash +=
-      (Number(walker.dashing && walker.speed > 0.5) - dash) *
+      (Number(walker.dashing && steps.speed > 0.5) - dash) *
       ease(walker.dashing ? 29 : 14);
 
     const ground = terrainHeight(x, z);
     const liftOff = walker.altitude;
     const airborne = T.MathUtils.smoothstep(liftOff, 0, 0.81);
     const settle = walker.compression;
-    const phase = (walker.stride / (2 * Math.PI)) % 1;
-    const swing = Math.cos(walker.stride + 0.925 * run) * run;
-    const loading = Math.cos(2 * walker.stride - 1.22 * run);
+    const phase = (steps.stride / (2 * Math.PI)) % 1;
+    const swing = Math.cos(steps.stride + 0.925 * run) * run;
+    const loading = Math.cos(2 * steps.stride - 1.22 * run);
     const breath = reduce ? 0 : Math.sin(now * 0.0026) * (1 - run);
     const lean = reduce ? 0 : bank * run;
     // Plant a lead foot when fencing from rest. Ease back into the
     // existing gait as soon as input moves the runner, with no root motion.
     const sword = walker.sword;
     const atRest =
-      walker.speed < 0.05 && !walker.airborne && !walker.dashing && !sword.busy;
-    idle.step(dt, atRest && !walker.striding && !settle, reduce);
+      steps.speed < 0.05 && !walker.airborne && !walker.dashing && !sword.busy;
+    idle.step(dt, atRest && !steps.striding && !settle, reduce);
     const shift = 0.043 * idle.hip;
     const beat = sword.move ? sword.phase : 1;
     const planted = sword.figure
@@ -109,7 +114,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
     const priorRotation = rotation;
     if (sword.move !== 4 || reduce) pivoting = false;
     else if (lastMove !== 4)
-      pivoting = !walker.striding && run < 0.1 && !walker.airborne;
+      pivoting = !steps.striding && run < 0.1 && !walker.airborne;
     lastMove = sword.move;
     if (pivoting)
       rotation = Math.PI * 2 * T.MathUtils.smoothstep(beat, 0.08, 0.73);
@@ -145,7 +150,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       0.0045 * idle.breath +
       0.004 * idle.hip ** 2;
     body.position.set(x, ground + liftOff - 0.069, z);
-    body.rotation.y = heading + rotation;
+    body.rotation.set(0, heading + rotation, 0);
     torso.position.set(
       0.015 * swing - drive * 0.035 + shift,
       height,
@@ -197,7 +202,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
     const gesture = Math.max(idle.lift, 0.48 * look.reply * idle.amount);
     for (const { s, thigh, calf, boot, arm, forearm, foot } of legs) {
       const t = (phase + (s === 1 ? 0 : 0.5)) % 1;
-      foot.step(t, pace, walker.striding, travel, dt);
+      foot.step(t, pace, steps.striding, travel, dt);
       // Slide the support ankle backward by the distance travelled,
       // then transfer the load from heel to toe before recovery.
       const forward = T.MathUtils.lerp(
@@ -348,7 +353,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       1.557 + 0.064 * hover - 0.16 * dash + liftOff * 0.46,
       z + (side + lag) * Math.sin(yaw) - depth * Math.cos(yaw),
     );
-    clearShoulder(bot.position, walker.pose, liftOff);
+    clearShoulder(bot.position, steps.pose, liftOff);
     bot.position.y += ground;
     bot.rotation.set(
       0.058 * hover + 0.147 * run + look.reply * 0.1 - look.pulse * 0.17,
@@ -379,8 +384,9 @@ export function visitor(
     dt: number,
     reduce: boolean,
     perform?: () => void,
+    steps?: Footwork,
   ) {
-    pose(walker, now, dt, reduce);
+    pose(walker, now, dt, reduce, undefined, steps);
     perform?.();
     shadow();
     trail(walker, dt, reduce);

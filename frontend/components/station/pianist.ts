@@ -235,6 +235,8 @@ export function pianist(rig: Rig, x: number, z: number) {
       // A bent thigh projects a cosine on the vertical axis. Linear hip
       // descent would put the boots ten centimetres below the deck.
       const descent = (1 - Math.cos(blend * 1.42)) / (1 - Math.cos(1.42));
+      // Keep the hips ahead of the cushion until the knees start bending.
+      body.position.z = T.MathUtils.lerp(current.z, z + seatZ, descent);
       for (const { node, position, quaternion, scale, canBlend } of saved) {
         if (!node.matrixAutoUpdate || !canBlend) continue;
         node.position.lerp(position, 1 - blend);

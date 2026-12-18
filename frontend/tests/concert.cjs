@@ -35,9 +35,7 @@ test("piano terrace matches the atlas, taps and assisted paths on every island",
     assert.ok(byPiano(w.pose) && !w.goal, JSON.stringify(w.pose));
   }
 });
-test("the moving lens keeps the head in frame and clears the lid from both sides of the piano", () => {
-  const { frameBoom, boomLimit } = lib("boom"),
-    { walkFocus, walkReach } = lib("lens");
+function concertRig() {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(53, 16 / 9, 0.1, 300);
   camera.rotation.order = "YXZ";
@@ -48,9 +46,9 @@ test("the moving lens keeps the head in frame and clears the lid from both sides
     actor,
     walker,
     reaction: animate.reaction,
-    render(dt, time, reduced, perform) {
+    render(dt, time, reduced, perform, steps) {
       walker.step(dt);
-      animate(walker, time, dt, reduced);
+      animate(walker, time, dt, reduced, undefined, steps);
       perform();
     },
   };
@@ -61,6 +59,71 @@ test("the moving lens keeps the head in frame and clears the lid from both sides
     { hush() {}, leaveConcert() {}, muted: true },
     () => {},
   );
+  return { scene, camera, walker, actor, session, animate };
+}
+
+test("the pianist walks around the case, gathers before sitting and can turn back without snapping", () => {
+  const { scene, walker, actor, session, animate } = concertRig();
+  const at = new T.Vector3(),
+    facing = new T.Quaternion();
+  for (const hz of [30, 60])
+    for (const radius of [1.94, 4.14])
+      for (let i = 0; i < 12; i++)
+        for (const cancel of [false, true]) {
+          const yaw = (i * Math.PI) / 6;
+          walker.relocate({
+            x: piano.x + radius * Math.sin(yaw),
+            z: piano.z + radius * Math.cos(yaw),
+            yaw,
+            heading: yaw + Math.PI,
+          });
+          const home = { ...walker.pose };
+          animate(walker, 0, 1 / hz, false);
+          facing.copy(actor.body.quaternion);
+          at.copy(actor.body.position);
+          session.enter();
+          let closing = false,
+            bent = false;
+          for (let j = 0; j < 6 * hz && session.active; j++) {
+            session.render(1 / hz, (1000 * j) / hz, false);
+            const { position, quaternion } = actor.body;
+            assert.ok(facing.angleTo(quaternion) * hz < 8.6, "abrupt pivot");
+            const speed = at.distanceTo(position) * hz;
+            assert.ok(speed < 4.1, "sudden acceleration");
+            if (
+              speed > 1.3 &&
+              actor.limbs.some((l) => l.calf.rotation.x > 0.93)
+            )
+              bent = true;
+            const x = Math.abs(position.x - piano.x),
+              z = position.z - piano.z;
+            assert.ok(x > 0.87 || z < -0.76 || z > 1.63, "inside case");
+            if (actor.torso.position.y > 0.97)
+              assert.ok(
+                x > 0.34 || Math.abs(z + 1.09) > 0.18,
+                "standing inside bench",
+              );
+            at.copy(position);
+            facing.copy(quaternion);
+            if (!closing && (!session.moving || (cancel && j >= hz * 0.53))) {
+              closing = true;
+              session.controls.close();
+            }
+          }
+          assert.ok(!session.active);
+          if (!cancel) assert.ok(bent, "ankle recovery should bend the knee");
+          assert.deepEqual(walker.pose, home);
+          animate(walker, 6000, 1 / hz, false);
+          assert.ok(facing.angleTo(actor.body.quaternion) < 1e-6);
+          assert.ok(at.distanceTo(actor.body.position) < 1e-6);
+        }
+  lib("parts").disposeScene(scene);
+});
+
+test("the moving lens keeps the head in frame and clears the lid from both sides of the piano", () => {
+  const { frameBoom, boomLimit } = lib("boom"),
+    { walkFocus, walkReach } = lib("lens");
+  const { scene, camera, walker, actor, session } = concertRig();
   const eye = new T.Vector3();
   for (const aspect of [16 / 9, 390 / 844])
     for (const yaw of [0, 0.785, Math.PI / 2, Math.PI, -Math.PI / 2])
@@ -112,23 +175,7 @@ test("the moving lens keeps the head in frame and clears the lid from both sides
 });
 
 test("recital seats the same rig and restores the walker and lens after an early exit or a full orbit", () => {
-  const scene = new T.Scene(),
-    camera = new T.PerspectiveCamera(53, 16 / 9, 0.1, 300);
-  const actor = lib("visitorModel").explorer(scene),
-    animate = lib("visitor").animateVisitor(actor),
-    walker = new Walker(landing(pianoSeat));
-  const city = {
-    actor,
-    walker,
-    reaction: animate.reaction,
-    render(dt, time, reduced, perform) {
-      walker.step(dt);
-      animate(walker, time, dt, reduced);
-      perform();
-    },
-  };
-  const sound = { hush() {}, leaveConcert() {}, muted: true };
-  const session = lib("concert").concert(scene, city, camera, sound, () => {});
+  const { scene, camera, walker, actor, session } = concertRig();
   const hand = actor.limbs[0].forearm;
   let time = 0;
   function sample(n, reduced) {
