@@ -217,14 +217,34 @@ export function packPosition(mesh: T.Mesh) {
   if (!(scale > 0) || scale > 72) return;
   const data = new Int16Array(3 * p.count);
   const k = 32767 / scale;
+  // Three otherwise has to decode every signed component twice on the
+  // first frame. Quantization is monotone, so the rounded extrema give
+  // the exact packed box. Keep the sphere in the same local coordinates.
+  box.min.sub(center).multiplyScalar(k).round();
+  box.max.sub(center).multiplyScalar(k).round();
+  const origin = box.getCenter(new T.Vector3());
+  let radiusSq = 0;
   for (let i = 0; i < p.count; i++) {
-    data[3 * i] = Math.round((p.getX(i) - center.x) * k);
-    data[3 * i + 1] = Math.round((p.getY(i) - center.y) * k);
-    data[3 * i + 2] = Math.round((p.getZ(i) - center.z) * k);
+    const x = Math.round((p.getX(i) - center.x) * k),
+      y = Math.round((p.getY(i) - center.y) * k),
+      z = Math.round((p.getZ(i) - center.z) * k);
+    data[3 * i] = x;
+    data[3 * i + 1] = y;
+    data[3 * i + 2] = z;
+    const dx = x - origin.x,
+      dy = y - origin.y,
+      dz = z - origin.z;
+    radiusSq = Math.max(radiusSq, dx * dx + dy * dy + dz * dz);
   }
   geo.setAttribute("position", new T.BufferAttribute(data, 3, true));
-  geo.boundingBox = null;
-  geo.boundingSphere = null;
+  box.min.divideScalar(32767);
+  box.max.divideScalar(32767);
+  // Vector3 multiplies by a reciprocal, while BufferAttribute divides.
+  box.expandByScalar(Number.EPSILON);
+  geo.boundingSphere = new T.Sphere(
+    origin.divideScalar(32767),
+    Math.sqrt(radiusSq) / 32767 + 4 * Number.EPSILON,
+  );
   mesh.position.copy(center);
   mesh.scale.setScalar(scale);
   mesh.updateMatrix();

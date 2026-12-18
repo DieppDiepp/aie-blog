@@ -104,6 +104,36 @@ test("133 metre island batches keep millimetre precision and share the packed pl
   disposeScene(mesh);
 });
 
+test("packed island bounds are ready before the first view and contain every decoded vertex", () => {
+  const { packPosition } = require("./.compiled/plaza-batches");
+  for (const g of [
+    new T.CylinderGeometry(66.5, 66.5, 18, 96).translate(4, 3, -6),
+    new T.BoxGeometry(2, 1, 0.5, 8, 8, 8),
+    new T.PlaneGeometry(12, 3, 28, 28).rotateY(0.37).translate(18, 0, -34),
+  ]) {
+    const mesh = new T.Mesh(g, metal(0x958675));
+    g.computeBoundingSphere();
+    packPosition(mesh);
+    const box = g.boundingBox,
+      sphere = g.boundingSphere;
+    assert.ok(box && sphere && g.attributes.position.normalized);
+    const p = new T.Vector3();
+    for (let j = 0; j < g.attributes.position.count; j++) {
+      p.fromBufferAttribute(g.attributes.position, j);
+      assert.ok(box.containsPoint(p));
+      assert.ok(sphere.containsPoint(p));
+    }
+    g.boundingBox = g.boundingSphere = null;
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+    assert.ok(sphere.center.distanceTo(g.boundingSphere.center) < 1e-12);
+    assert.ok(Math.abs(sphere.radius - g.boundingSphere.radius) < 1e-12);
+    assert.ok(box.min.distanceTo(g.boundingBox.min) < 1e-12);
+    assert.ok(box.max.distanceTo(g.boundingBox.max) < 1e-12);
+    disposeScene(mesh);
+  }
+});
+
 test("sort cells conservatively across the angle seam, wide floor triangles and moving sight lines", () => {
   for (const indexed of [true, false]) {
     const geo = new T.BufferGeometry();
