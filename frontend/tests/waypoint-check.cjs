@@ -49,11 +49,12 @@ module.exports = async function checkpoints(t, browser, base) {
     };
     await show();
     const paper = p.locator(".at-paper");
+    const scale = 0.38 / 34;
     const position = async (x, z) => {
       const b = await paper.boundingBox();
       return {
-        x: b.x + b.width * (0.5 + 0.017 * x),
-        y: b.y + b.height * (0.5 + 0.017 * z),
+        x: b.x + b.width * (0.5 + scale * x),
+        y: b.y + b.height * (0.5 + scale * z),
       };
     };
     const pick = async (x, z) => {
@@ -73,8 +74,8 @@ module.exports = async function checkpoints(t, browser, base) {
       assert.equal(await p.locator(".at-pin[aria-pressed=true]").count(), 0);
       assert.equal(await atlas.locator("h2").textContent(), "Mốc tự đặt");
     }
-    await pick(9, -9);
-    await verify(9, -9);
+    await pick(12, -5.8);
+    await verify(12, -5.8);
     await snap("map");
     await act(p.getByRole("button", { name: "Xóa mốc" }));
     await pin.waitFor({ state: "detached" });
@@ -130,8 +131,8 @@ module.exports = async function checkpoints(t, browser, base) {
           requestAnimationFrame(stable);
         }),
     );
-    await pick(-7, -10);
-    await verify(-7, -10);
+    await pick(-10, -9);
+    await verify(-10, -9);
     const poly = await atlas
       .locator(".at-route polyline")
       .first()
@@ -149,7 +150,7 @@ module.exports = async function checkpoints(t, browser, base) {
       .waitFor({ state: "attached" });
     await snap("tracking");
     await show();
-    await verify(-7, -10);
+    await verify(-10, -9);
     await act(p.locator(".at-jump"));
     await track.waitFor({ state: "detached" });
     // The React travel panel unmounts before the render loop applies
@@ -165,7 +166,7 @@ module.exports = async function checkpoints(t, browser, base) {
       });
     let [x, z] = await pose();
     assert.ok(
-      Math.hypot(x + 7, z + 10) < 0.28,
+      Math.hypot(x + 10, z + 9) < 0.28,
       "teleport to dropped marker " + JSON.stringify({ x, z, phone }),
     );
     await show();
@@ -174,7 +175,7 @@ module.exports = async function checkpoints(t, browser, base) {
     else await p.keyboard.press("f");
     await p.locator('.st-interact[aria-label="Phòng tác giả"]').waitFor();
     await track.waitFor({ state: "detached" });
-    const yaw = Math.atan2(14, 3);
+    const yaw = Math.atan2(22, -9.5);
     await p.waitForFunction((expected) => {
       const m = new DOMMatrix(
         getComputedStyle(document.querySelector(".st-compass span")).transform,
@@ -184,8 +185,8 @@ module.exports = async function checkpoints(t, browser, base) {
     const [ex, ez] = await pose();
     assert.ok(
       Math.hypot(
-        ex + 14 - 5.26 * Math.sin(yaw),
-        ez - 7 - 5.26 * Math.cos(yaw),
+        ex + 22 - 5.53 * Math.sin(yaw),
+        ez - 9.5 - 5.53 * Math.cos(yaw),
       ) < 0.21,
       "aligned to actual door",
     );
@@ -193,8 +194,8 @@ module.exports = async function checkpoints(t, browser, base) {
     if (!phone) {
       await p.keyboard.press("r");
       await show();
-      await pick(11, 1);
-      await verify(11, 1);
+      await pick(2.7, 16);
+      await verify(2.7, 16);
       await p.keyboard.press("f");
       await track.waitFor();
       await p.waitForFunction(() => {
@@ -205,13 +206,13 @@ module.exports = async function checkpoints(t, browser, base) {
       await track.waitFor({ state: "detached" });
       const [a, b] = await pose();
       assert.ok(
-        Math.hypot(a - 11, b - 1) < 0.24,
+        Math.hypot(a - 2.7, b - 16) < 0.24,
         "walking reaches the selected patch of ground",
       );
       assert.equal(await p.locator(".st-compass polyline[points]").count(), 0);
     } else {
       await show();
-      await pick(9, -9);
+      await pick(12, -5.8);
       for (const [width, height] of [
         [320, 480],
         [480, 320],
@@ -233,7 +234,7 @@ module.exports = async function checkpoints(t, browser, base) {
           },
           [width, height],
         );
-        await verify(9, -9);
+        await verify(12, -5.8);
         for (const name of [".at-jump", ".at-guide", ".at-close", ".at-fave"]) {
           assert.ok(
             await atlas.locator(name).evaluate((el) => {

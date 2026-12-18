@@ -1,5 +1,11 @@
 import * as T from "three";
+import { perimeter } from "./deck-bounds";
 import type { Pose, Position, Walker } from "./movement";
+
+// Route coordinates and the live marker share a local drawing scale.
+// Fit the walkable edge inside the 44 px compass, preserving the bezel.
+export const radarUnit = 2;
+export const radarScale = 42 / (perimeter * radarUnit);
 
 // The arrow points along the next clear leg, not through the building
 // between the player and the destination. CSS rotates clockwise from up.
@@ -32,12 +38,15 @@ export function radarTrail() {
       legs = points.length;
       suffix = "";
       for (const pt of points)
-        suffix += " " + (50 + pt.x * 2) + "," + (50 + pt.z * 2);
+        suffix += " " + (50 + pt.x * radarUnit) + "," + (50 + pt.z * radarUnit);
     } else if ((x - walker.pose.x) ** 2 + (z - walker.pose.z) ** 2 < 0.25 ** 2)
       return;
     x = walker.pose.x;
     z = walker.pose.z;
-    line.setAttribute("points", 50 + x * 2 + "," + (50 + z * 2) + suffix);
+    line.setAttribute(
+      "points",
+      50 + x * radarUnit + "," + (50 + z * radarUnit) + suffix,
+    );
   };
 }
 

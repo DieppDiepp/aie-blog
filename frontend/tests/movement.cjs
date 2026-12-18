@@ -305,7 +305,8 @@ const { Cadence } = require("./.compiled/cadence.js");
 test("every degree of the rim has a walkable exit to every station", () => {
   for (let i = 0; i < 360; i++) {
     const a = (i * Math.PI) / 180;
-    const start = { ...spawn, x: 25 * Math.cos(a), z: 25 * Math.sin(a) };
+    const rim = require("./.compiled/deck-bounds").perimeter + 2;
+    const start = { ...spawn, x: rim * Math.cos(a), z: rim * Math.sin(a) };
     resolve(start);
     valid(start);
     for (const zone of zones) {
@@ -314,7 +315,8 @@ test("every degree of the rim has a walkable exit to every station", () => {
       w.walkTo(end);
       const context = i + "° to " + zone.id;
       assert.ok(w.goal, context);
-      for (let frame = 0; frame < 210 && w.goal; frame++) w.step(1 / 30);
+      const maxFrames = Math.ceil(30 * (w.remaining / require("./.compiled/movement").RUN + 1.5));
+      for (let frame = 0; frame < maxFrames && w.goal; frame++) w.step(1 / 30);
       assert.equal(w.goal, null, context);
       assert.ok(Math.hypot(w.pose.x - end.x, w.pose.z - end.z) < 0.2, context);
       valid(w.pose);
@@ -728,11 +730,29 @@ test("pick a path or a building on a shifted, scaled chart", () => {
       assert.equal(pickDestination(map(zone.x), map(zone.z), size), zone);
       assert.equal(landing(zone).yaw, entranceYaw(zone));
     }
-    const pin = pickDestination(map(-7), map(-10), size);
+    for (const { site, radius, x, z } of require("./.compiled/archipelago")
+      .bridges) {
+      const far = {
+        x: site.x + (radius - 0.6) * x,
+        z: site.z + (radius - 0.6) * z,
+      };
+      assert.ok(
+        Math.max(
+          Math.abs(toAtlas(far.x) - 500),
+          Math.abs(toAtlas(far.z) - 500),
+        ) < 390,
+      );
+      const pin = pickDestination(map(far.x), map(far.z), size);
+      assert.equal(pin.id, "pin");
+      assert.ok(Math.hypot(pin.x - far.x, pin.z - far.z) < 1e-6);
+      assert.equal(pickDestination(map(far.x + x), map(far.z + z), size), null);
+    }
+    const pad = landing(zones.find((zone) => zone.id === "plaza"));
+    const pin = pickDestination(map(pad.x), map(pad.z), size);
     assert.equal(pin.id, "pin");
     valid(pin);
     const end = landing(pin);
-    assert.ok(Math.hypot(end.x + 7, end.z + 10) < 1e-6);
+    assert.ok(Math.hypot(end.x - pad.x, end.z - pad.z) < 1e-6);
     assert.ok(itinerary(spawn, pin).points.length > 2);
     assert.equal(pickDestination(map(0), map(21), size)?.id, "pin");
     assert.equal(pickDestination(map(0), map(edge + 0.01), size), null);

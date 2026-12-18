@@ -777,8 +777,6 @@
 }
 .at-grove {
   position: absolute;
-  left: 50%;
-  top: 10%;
   transform: translate(-50%, -50%);
   border: 2px solid #ffdf90;
   border-radius: 50%;

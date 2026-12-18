@@ -1,6 +1,7 @@
 import * as T from "three";
 import { hosts, type Host } from "./crew";
 import type { Pose } from "./movement";
+import { radarScale, radarUnit } from "./wayfinding";
 import { zones } from "./zones";
 
 // Measurements change on resize or when controls appear. During a camera
@@ -11,6 +12,8 @@ export function projectedLabels(
   speech: readonly HTMLButtonElement[],
   radar: HTMLSpanElement | null,
 ) {
+  // CSS scale precedes the live translation, matching the SVG chart group.
+  if (radar) radar.style.scale = String(radarScale);
   const layout = {
     width: 1,
     height: 1,
@@ -54,7 +57,13 @@ export function projectedLabels(
       radarZ = z;
       heading = yaw;
       radar.style.transform =
-        "translate(" + x * 2 + "px," + z * 2 + "px) rotate(" + -yaw + "rad)";
+        "translate(" +
+        x * radarUnit +
+        "px," +
+        z * radarUnit +
+        "px) rotate(" +
+        -yaw +
+        "rad)";
     }
     if (!enabled) return;
     const { width, height, radarLeft, radarBottom } = layout;

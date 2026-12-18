@@ -31,12 +31,14 @@ export type Entry = {
   author?: string;
 };
 export const interactionDistance = 2.55;
+export const pavilionScale = 1.15;
+const radius = 3.8 * pavilionScale;
 export const zones = [
   { id: "core", x: 0, z: 0, radius: 5.2 },
-  { id: "sky", x: 15, z: -7, radius: 3.8 },
-  { id: "lab", x: 15, z: 8, radius: 3.8 },
-  { id: "desk", x: -14, z: 7, radius: 3.8 },
-  { id: "plaza", x: -12, z: -11, radius: 3.8 },
+  { id: "sky", x: 22, z: -10.5, radius },
+  { id: "lab", x: 21.5, z: 11.5, radius },
+  { id: "desk", x: -22, z: 9.5, radius },
+  { id: "plaza", x: -18, z: -16.5, radius },
 ] as const;
 
 export const spines: Record<string, string> = {

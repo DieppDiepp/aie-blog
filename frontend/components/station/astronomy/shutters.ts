@@ -3,7 +3,7 @@ import { alloy, type Metals } from "../metalwork";
 import { assembly } from "../assembly";
 import { box, drum, group, part, radial, disposeScene } from "../parts";
 import { rigidCopies } from "../rig";
-import { roomFloor } from "../room-walk";
+import { roomFloor } from "../pavilion-size";
 import { arc, halfGap, horizontal, mullion, type DomePaint } from "./shell";
 
 const radius = 3.604;

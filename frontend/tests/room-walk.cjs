@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const T = require("three");
 const { roomSpace, indoorWalk } = require("./.compiled/room-walk.js");
 const { roomShells } = require("./.compiled/room-shell.js");
-const { zones } = require("./.compiled/zones.js");
+const { zones, pavilionScale } = require("./.compiled/zones.js");
 const { Walker, SPRINT, edge } = require("./.compiled/movement.js");
 const { landing } = require("./.compiled/atlas.js");
 const { composeWalk } = require("./.compiled/walk-options.js");
@@ -12,6 +12,67 @@ const { cameraEdge } = require("./.compiled/deck-bounds.js");
 const { obstacles } = require("./.compiled/chess-place.js");
 const { group, bake, box, lit } = require("./.compiled/parts.js");
 const { plazaBatches } = require("./.compiled/plaza-batches.js");
+
+test("touch rays recognize the taller facades and ignore gaps beside each bridge", () => {
+  const { pickWalk } = require("./.compiled/touch");
+  const { bridges } = require("./.compiled/archipelago");
+  const tops = { desk: 4.9, sky: 3.8, lab: 4.1, plaza: 5.9 };
+  for (const { site, x, z, start, length, half } of bridges) {
+    const d = start + length / 2;
+    const from = { x: x * d, z: z * d };
+    const top = pickWalk(
+      { ...from, y: tops[site.id] + 0.2 },
+      { x, y: 0, z },
+      from,
+    );
+    assert.equal(top?.site, site.id);
+    const gap = {
+      x: from.x + z * (half + 0.3),
+      y: 3,
+      z: from.z - x * (half + 0.3),
+    };
+    assert.equal(pickWalk(gap, { x: 0, y: -1, z: 0 }, from), null);
+  }
+});
+
+test("larger pavilions keep the sill level and the direct view on the physical mount", () => {
+  const { roomFloor, scaleShell } = require("./.compiled/pavilion-size");
+  const {
+    socket,
+    barrelAngle,
+    barrelOrigin,
+  } = require("./.compiled/entry-lens");
+  for (const site of zones.filter((z) => z.id !== "core")) {
+    const space = roomSpace(site);
+    const shell = new T.Group();
+    shell.position.set(site.x, 0, site.z);
+    shell.rotation.y = space.yaw;
+    scaleShell(shell);
+    const sill = shell.localToWorld(new T.Vector3(0, roomFloor, 3.11));
+    assert.ok(Math.abs(sill.y - roomFloor) < 1e-6);
+    const mount =
+      site.id === "sky"
+        ? new T.Vector3(0, 3.29, 0)
+            .applyAxisAngle(new T.Vector3(1, 0, 0), barrelAngle)
+            .add(new T.Vector3(0, barrelOrigin, 0))
+        : new T.Vector3(0, 1.66, 2.86);
+    assert.ok(
+      socket(site).base.distanceTo(shell.localToWorld(mount)) < 1e-6,
+      site.id,
+    );
+    // The extra width and depth are walkable, but the desk hasn't moved.
+    for (const [x, z] of [
+      [-1.9, 0],
+      [1.9, 0],
+      [0, 2.5],
+    ]) {
+      const p = space.place({}, x, z);
+      space.confine(p);
+      const q = space.local(p);
+      assert.ok(Math.hypot(q.x - x, q.z - z) < 1e-6);
+    }
+  }
+});
 
 for (const site of zones.filter((z) => z.id !== "core")) {
   test(
@@ -38,7 +99,8 @@ for (const site of zones.filter((z) => z.id !== "core")) {
             assert.ok(v.matrixWorld.elements.every(Number.isFinite));
             for (const p of [v.position, walker.pose]) {
               const q = space.local(p);
-              if (q.z < 3.5 && q.z > 2.45) assert.ok(Math.abs(q.x) < 0.04);
+              if (q.z < 3.5 * pavilionScale && q.z > 2.45 * pavilionScale)
+                assert.ok(Math.abs(q.x) < 0.04);
             }
           }
           assert.ok(path.inside);
@@ -118,7 +180,7 @@ test("the approach keeps the camera and runner together around the rear seam and
       [6.3, 0, -180, 0.28], // facing away from the opening
       [5.26, 179, 24, 0.28], // eye and runner straddle +/- pi
       [6.3, -179, -35, 0.28],
-      [3.8, -120, -135, 1.1], // eaves compress the boom
+      [site.radius, -120, -135, 1.1], // eaves compress the boom
       [6.3, -60, -24, 0.28], // pass the chess table
     ])
       for (const hz of [30, 144]) {
@@ -180,9 +242,12 @@ test("the approach keeps the camera and runner together around the rear seam and
                 );
               }
               const local = space.local(walker.pose);
-              if (Math.hypot(local.x, local.z) > 4.17)
+              if (Math.hypot(local.x, local.z) > 4.17 * pavilionScale)
                 assert.equal(path.floor, 0);
-              if (Math.hypot(local.x, local.z) > 4.83 || local.z < 3) {
+              if (
+                Math.hypot(local.x, local.z) > 4.83 * pavilionScale ||
+                local.z < 3
+              ) {
                 face.set(walker.pose.x, 1.56, walker.pose.z).project(view);
                 assert.ok(
                   Math.abs(face.x) < 1 &&
@@ -193,7 +258,11 @@ test("the approach keeps the camera and runner together around the rear seam and
               }
             }
             const eye = space.local(view.position);
-            if (eye.z > 2.5 && eye.z < 3.45 && Math.abs(eye.x) < 1.1) {
+            if (
+              eye.z > 2.5 * pavilionScale &&
+              eye.z < 3.45 * pavilionScale &&
+              Math.abs(eye.x) < 1.1
+            ) {
               assert.ok(view.position.y < 2.85 && Math.abs(eye.x) < 0.18);
             }
             last.copy(view);
@@ -247,7 +316,7 @@ test("the camera clears the swordswoman, sword and guide before switching to fir
     animate = animateVisitor(rig);
   const point = new T.Vector3(),
     matrix = new T.Matrix4();
-  for (const radius of [3.8, 5.26]) {
+  for (const radius of [zones[2].radius, 5.26]) {
     const { path, walker } = approach(zones[2], radius, 0, 0);
     let shown = true,
       switches = 0;

@@ -308,6 +308,9 @@ export function furnishing(atlas: T.Texture) {
   }
   return {
     floor,
+    setScale(factor: number) {
+      parent.makeScale(factor, factor, factor);
+    },
     frame,
     slide,
     panel,

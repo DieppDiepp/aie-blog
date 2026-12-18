@@ -1,7 +1,7 @@
 import * as T from "three";
 import { rigidTools, group, part, radial } from "../parts";
 import { objective, type skyLighting } from "../glazing";
-import { roomFloor } from "../room-walk";
+import { roomFloor } from "../pavilion-size";
 import { barrelAngle, barrelOrigin } from "../entry-lens";
 
 export type DomePaint = Record<

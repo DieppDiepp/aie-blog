@@ -7,6 +7,7 @@ const { installObservatory } = require("./.compiled/astronomy/observatory.js");
 const { tiles } = require("./.compiled/room-art-sheets.js");
 
 const rooms = ["desk", "lab", "sky", "plaza"];
+const { pavilionScale } = require("./.compiled/zones");
 
 test("the author room can load its tools and framing without importing a second copy of navigation", async () => {
   const source = require("./.compiled/room-loader").roomLoader();
@@ -205,10 +206,10 @@ test("every door and approach admits a standing visitor and frames the work surf
     for (const x of [-0.56, 0, 0.56])
       for (const y of [0.12, 0.74, 1.2, 1.83]) {
         const ray = new T.Raycaster(
-          new T.Vector3(x, y, 3.6),
+          new T.Vector3(x, y, 3.6 * pavilionScale),
           new T.Vector3(0, 0, -1),
           0,
-          3.72,
+          3.6 * pavilionScale + 0.12,
         );
         assert.equal(
           ray.intersectObject(room).length,
@@ -237,6 +238,7 @@ test("the laptop, second monitor, whiteboard and notebook are visible at distinc
     ["notes", -0.825, 0.915, -1.103],
   ]) {
     const target = new T.Vector3(x, y, z);
+    if (name === "board") target.multiplyScalar(pavilionScale);
     const hit = new T.Raycaster(
       eye,
       target.clone().sub(eye).normalize(),

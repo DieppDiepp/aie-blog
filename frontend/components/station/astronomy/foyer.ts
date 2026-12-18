@@ -1,6 +1,6 @@
 import * as T from "three";
 import { assembly } from "../assembly";
-import { roomFloor } from "../room-walk";
+import { roomFloor } from "../pavilion-size";
 import { assembleObservatory } from "./observatory";
 import { distantDial, type observatoryOutline } from "./outline";
 

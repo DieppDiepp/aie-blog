@@ -21,7 +21,10 @@ export type Trip = { mode: Journey; zone: Destination };
 export type Site = Landmark["id"];
 export type MapView = { zoom: number; x: number; y: number };
 export const origin: MapView = { zoom: 1, x: 0, y: 0 };
-export const toAtlas = (v: number) => 500 + 17 * v;
+// The brass rim starts at 390 on a 1,000 unit chart. Reserve room
+// for the raised edge and its shadow beyond the walkable shoreline.
+export const atlasScale = 380 / perimeter;
+export const toAtlas = (v: number) => 500 + atlasScale * v;
 
 // Each landing pad sits between a landmark and the promenade. The camera
 // faces the building and the player can interact without taking a step.
@@ -63,8 +66,8 @@ export function pickDestination(
   size: number,
 ): Destination | null {
   if (!(size > 0) || !Number.isFinite(x + y + size)) return null;
-  const px = (x / size - 0.5) / 0.017,
-    pz = (y / size - 0.5) / 0.017;
+  const px = ((x / size - 0.5) * 1000) / atlasScale,
+    pz = ((y / size - 0.5) * 1000) / atlasScale;
   for (const zone of zones) {
     if (Math.hypot(zone.x - px, zone.z - pz) <= zone.radius) return zone;
   }
@@ -82,10 +85,30 @@ export function itinerary(position: Position, site: Destination) {
   );
   return { points, length, end };
 }
+const minimumVisible = 0.65;
 export function constrain(view: MapView, size: number): MapView {
-  const bound = (size * (view.zoom - 0.65)) / 2;
+  const bound = (size * (view.zoom - minimumVisible)) / 2;
   const clamp = (v: number) => Math.min(bound, Math.max(-bound, v));
   return { ...view, x: clamp(view.x), y: clamp(view.y) };
+}
+// At the far side of an island a small zoom can't centre the marker
+// without pushing too much of the chart outside the viewport.
+export function focusOnMap(
+  pose: Position,
+  currentZoom: number,
+  size: number,
+): MapView {
+  const x = (pose.x * atlasScale) / 1000;
+  const y = (pose.z * atlasScale) / 1000;
+  const zoom = Math.min(
+    3.4,
+    Math.max(
+      currentZoom,
+      1.5,
+      minimumVisible / (1 - 2 * Math.max(Math.abs(x), Math.abs(y))),
+    ),
+  );
+  return constrain({ zoom, x: -x * size * zoom, y: -y * size * zoom }, size);
 }
 // Anchor zoom to the pointer or the centre between two fingers.
 export function magnify(

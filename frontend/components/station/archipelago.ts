@@ -1,7 +1,7 @@
 import type { Pavilion } from "./entry-lens";
 import type { Position } from "./movement";
 import { zones } from "./zones";
-import { perimeter } from "./deck-bounds";
+import { centralReach, islandRadius, perimeter } from "./deck-bounds";
 
 // One continuous coastline. Build a pair of straight approaches and the
 // long arc of each island, leaving an opening exactly as wide as its bridge.
@@ -18,6 +18,7 @@ export const bridges: {
   start: number;
   length: number;
   half: number;
+  radius: number;
   rim: { first: number; count: number };
 }[] = [];
 function island(id: Pavilion) {
@@ -27,7 +28,7 @@ function island(id: Pavilion) {
   const d = Math.hypot(site.x, site.z),
     x = site.x / d,
     z = site.z / d;
-  const r = Math.min(5.51, perimeter - d),
+  const r = islandRadius,
     angle = Math.atan2(z, x);
   const opening = Math.asin(half / r);
   point(x * throat + z * half, z * throat - x * half);
@@ -44,6 +45,7 @@ function island(id: Pavilion) {
     x,
     z,
     rim,
+    radius: r,
     start: throat,
     length: d - Math.sqrt(r * r - half * half) - throat,
     half,
@@ -58,7 +60,7 @@ point(6.65, 11.95);
 point(4.8, 14.6);
 point(3.8, 19.6);
 point(2.35, 21.85);
-point(0, perimeter);
+point(0, centralReach);
 point(-2.35, 21.85);
 point(-4.5, 19.25);
 point(-9.3, 19.1);
@@ -75,7 +77,7 @@ point(-4.2, -8.7);
 point(-4.5, -17.8);
 point(-3.6, -21);
 point(-2.2, -22.15);
-point(0, -perimeter);
+point(0, -centralReach);
 point(2.2, -22.15);
 point(3.6, -21);
 point(4.5, -17.8);

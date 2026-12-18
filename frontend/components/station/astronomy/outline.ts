@@ -1,7 +1,7 @@
 import * as T from "three";
 import { alloy } from "../metalwork";
 import { drum, group, part } from "../parts";
-import { roomFloor } from "../room-walk";
+import { roomFloor } from "../pavilion-size";
 import {
   planet,
   radius,

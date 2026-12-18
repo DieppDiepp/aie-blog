@@ -3,7 +3,7 @@ import { deckRadius, deckY } from "./deck-bounds";
 import { localSheet, type LoadSheet } from "./scenery";
 import * as T from "three";
 import { part } from "./parts";
-import { zones } from "./zones";
+import { zones, pavilionScale } from "./zones";
 
 export { scatter } from "./scatter";
 
@@ -35,8 +35,8 @@ vec3 nearer(vec3 a,vec3 b){return dot(a.xy,a.xy)<dot(b.xy,b.xy)?a:b;}
 vec3 galleryBounce(vec2 slab,vec3 ray,vec2 noise,float night,vec3 light){
    vec3 nearestWall=vec3(80.);
    ${facade}
-   // No wall beyond this radius can contribute. The closest hit is at
-   // most sqrt(11.83) from its centre, plus the small noise offset.
+   // Match the enlarged shell in the same local metres as the trim.
+   nearestWall.xy /= ${pavilionScale};
    if(dot(nearestWall.xy,nearestWall.xy)>110.)return vec3(0.);
    vec2 dir=ray.xz*inversesqrt(max(.001,dot(ray.xz,ray.xz)));
    vec2 delta=nearestWall.xy;

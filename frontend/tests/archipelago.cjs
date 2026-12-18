@@ -11,7 +11,7 @@ const { commuter } = lib("promenade");
 const { pickDestination, landing, toAtlas } = lib("atlas");
 const { chessSeat } = lib("chess-place");
 const { grove } = lib("grove");
-const { deckRadius } = lib("deck-bounds");
+const { deckRadius, gardenInner, perimeter, islandRadius } = lib("deck-bounds");
 const stops = [
   spawn,
   ...zones.map(landing),
@@ -19,6 +19,89 @@ const stops = [
   grove,
   ...hosts.map(meeting),
 ];
+
+test("the four planted terraces have room for a full circuit and unobstructed approaches", () => {
+  const land = new T.Group();
+  lib("island-gardens").islandGardens(land);
+  assert.equal(land.children.length, 1);
+  const { geometry: g } = land.children[0];
+  assert.ok(g.index.count / 3 <= 13000);
+  const p = g.attributes.position;
+  for (const { site, radius, x, z, half } of bridges) {
+    assert.ok(radius - site.radius > 4.8);
+    for (let i = 0; i < 120; i++) {
+      const angle = (i * Math.PI) / 60;
+      for (const r of [site.radius + 0.6, radius - 0.3]) {
+        const at = {
+          x: site.x + r * Math.sin(angle),
+          z: site.z + r * Math.cos(angle),
+        };
+        assert.ok(onLand(at.x, at.z));
+        const next = { ...at };
+        dock(next);
+        assert.deepEqual(at, next);
+      }
+    }
+    let tall = 0;
+    for (let i = 0; i < p.count; i++) {
+      const dx = p.getX(i) - site.x,
+        dz = p.getZ(i) - site.z;
+      const d = Math.hypot(dx, dz),
+        y = p.getY(i);
+      if (d > radius + 2.5 || y <= 0.22) continue;
+      if (y <= 2.2) assert.ok(d > radius, "plant on footpath " + site.id);
+      if (y > 2.2) tall++;
+      if (dx * x + dz * z < 0)
+        assert.ok(
+          Math.abs(dx * z - dz * x) > half,
+          "blocked bridge " + site.id,
+        );
+    }
+    assert.ok(tall > 50, site.id);
+  }
+});
+
+test("garden occlusion follows the current camera without moving the character", () => {
+  const land = new T.Group();
+  const frame = lib("island-gardens").islandGardens(land);
+  const shader = {
+    uniforms: {},
+    fragmentShader: T.ShaderLib.standard.fragmentShader,
+  };
+  land.children[0].material.onBeforeCompile(shader);
+  assert.ok(shader.fragmentShader.includes("vViewPosition.z < gardenFocus.z"));
+  const camera = new T.PerspectiveCamera(53, 16 / 9, 0.1, 200);
+  const ray = new T.Raycaster();
+  const at = new T.Vector3();
+  for (const { site, radius } of bridges) {
+    let blocked = 0;
+    for (let i = 0; i < 32; i++) {
+      const a = (i * Math.PI) / 16,
+        dx = Math.cos(a),
+        dz = Math.sin(a);
+      at.set(site.x + (radius - 1.9) * dx, 1.66, site.z + (radius - 1.9) * dz);
+      camera.position.set(at.x + 5 * dx, 3.8, at.z + 5 * dz);
+      camera.lookAt(at);
+      camera.updateMatrixWorld();
+      const previous = at.clone();
+      frame(camera, at);
+      assert.ok(at.equals(previous));
+      const focus = shader.uniforms.gardenFocus.value;
+      ray.ray.origin.copy(camera.position);
+      ray.ray.direction.subVectors(at, camera.position);
+      ray.far = ray.ray.direction.length();
+      ray.ray.direction.normalize();
+      for (const hit of ray.intersectObject(land, true)) {
+        const p = hit.point.applyMatrix4(camera.matrixWorldInverse).negate();
+        const t = p.z / focus.z;
+        assert.ok(t > 0 && t < 1 && focus.z < 12);
+        assert.ok(Math.hypot(p.x - focus.x * t, p.y - focus.y * t) < 1e-5);
+        blocked++;
+      }
+    }
+    assert.ok(blocked > 0, site.id);
+  }
+});
 
 test("the map, guides and train name the same islands while page titles stay intact", () => {
   const { rooms, siteName } = lib("zones");
@@ -67,7 +150,10 @@ test("each bridge leads straight through its inlay toward the door, without a fi
     assert.ok(path.length > length);
     const walker = new Walker({ ...path.end, ...foot });
     walker.keys.add("w");
-    for (let i = 0; i < 90; i++) walker.step(1 / 60);
+    const steps = Math.ceil(
+      60 * ((path.length + 1.16) / lib("movement").RUN + 0.25),
+    );
+    for (let i = 0; i < steps; i++) walker.step(1 / 60);
     assert.equal(walker.active, site.id);
     const local = room.local(walker.pose);
     assert.ok(Math.abs(local.x) < 1e-6);
@@ -317,7 +403,7 @@ test("the contact shadow mask covers bridge gaps and the well, keeping both the 
     return inside;
   }
   assert.ok(gap(0, 0) && gap(4.6, 0));
-  assert.ok(!gap(5.2, 0) && !gap(24, 0));
+  assert.ok(!gap(5.2, 0) && !gap(gardenInner + 1, 0));
   for (const { x, z } of stops) assert.ok(!gap(x, z));
   for (const { x, z, start, length, half } of bridges) {
     const r = start + length * 0.5;
@@ -360,7 +446,8 @@ test("every destination routes over solid ground, even from an old save over the
   const roll = () =>
     ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296 -
       0.5) *
-    45;
+    2 *
+    (perimeter + 1);
   const starts = [
     ...stops,
     ...Array.from({ length: 60 }, () => ({ x: roll(), z: roll() })),
@@ -386,7 +473,10 @@ test("every destination routes over solid ground, even from an old save over the
         }
         from = to;
       }
-      for (let i = 0; w.goal && i < 260; i++) {
+      const maxSteps = Math.ceil(
+        30 * (w.remaining / lib("movement").RUN + 1.5),
+      );
+      for (let i = 0; w.goal && i < maxSteps; i++) {
         w.step(1 / 30);
         assert.ok(onLand(w.pose.x, w.pose.z));
       }
@@ -516,7 +606,7 @@ test("coastal bevels keep simple contours and stay clear of the peripheral garde
     for (let i = 0; i < n; i++) {
       const a = contour[i],
         b = contour[(i + 1) % n];
-      assert.ok(Math.hypot(a.x, a.z) < 22.94);
+      assert.ok(Math.hypot(a.x, a.z) < gardenInner - 0.01);
       for (let j = i + 2; j < n; j++) {
         const c = contour[j],
           d = contour[(j + 1) % n];

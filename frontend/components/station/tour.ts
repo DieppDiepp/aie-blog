@@ -4,7 +4,7 @@ import type { Site } from "./atlas";
 
 // The viaduct, exterior shuttle and passenger lens use one track profile.
 // Positive distance on the line follows the train's negative tangent.
-export const railRadius = 37;
+export const railRadius = 42;
 export const railHeight = (a: number) =>
   9.25 + 1.6 * Math.sin(2 * a - 0.35) + Math.cos(3 * a + 0.15);
 export const railGrade = (a: number) =>

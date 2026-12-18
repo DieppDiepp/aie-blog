@@ -322,7 +322,10 @@ test("the solid deck hides only lower galleries and releases them on descent and
   assert.equal(low, 24 * 12 + 10);
   assert.equal(count(0, 18, 7), 121 * 12);
   assert.equal(count(0, 1, 20, 1), 121 * 12);
-  assert.equal(count(0, 1, 31), 121 * 12);
+  assert.equal(
+    count(0, 1, require("./.compiled/deck-bounds").deckRadius + 1),
+    121 * 12,
+  );
   assert.equal(count(0, 1, 20), low);
   // Every vertex visible through the opening must survive culling at
   // every angle. Test against the actual ray-plane intersection.

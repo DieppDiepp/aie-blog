@@ -140,7 +140,8 @@ test("oversized joint accessories leave the unbatched outfit and shader intact",
   for (const o of original) assert.ok(!o.geometry.attributes.stitch);
 });
 function steady(animate, speed, reduce) {
-  const w = new Walker({ ...spawn, x: 7.5, z: -11, heading: 0 });
+  // A full sprint plus one stride fits on the central promenade.
+  const w = new Walker({ ...spawn, x: 0, z: -20.9, heading: 0 });
   w.stick.z = Math.min(speed / RUN, 1);
   if (speed === SPRINT) w.keys.add("rmb");
   w.velocity.z = speed;

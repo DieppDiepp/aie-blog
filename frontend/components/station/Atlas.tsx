@@ -1,6 +1,7 @@
 "use client";
 import { chessSeat, table, rookIcon } from "./chess-place";
 import { grove } from "./grove";
+import { elderRadius } from "./deck-bounds";
 import {
   memo,
   useEffect,
@@ -18,6 +19,7 @@ import Bearing from "./Bearing";
 import { resolve, type Pose } from "./movement";
 import {
   constrain,
+  focusOnMap,
   itinerary,
   magnify,
   origin,
@@ -246,17 +248,7 @@ export default function Atlas({
     top: toAtlas(p.z) / 10 + "%",
   });
   function focusHere() {
-    const scale = Math.max(view.zoom, 1.5);
-    move(
-      constrain(
-        {
-          zoom: scale,
-          x: -pose.x * 0.017 * size * scale,
-          y: -pose.z * 0.017 * size * scale,
-        },
-        size,
-      ),
-    );
+    move(focusOnMap(pose, view.zoom, size));
   }
   return (
     <dialog
@@ -531,6 +523,7 @@ export default function Atlas({
             {!person && (
               <button
                 className="at-grove"
+                style={where({ x: grove.x, z: -elderRadius })}
                 title="Cây cổ thụ"
                 aria-label="Cây cổ thụ"
                 aria-pressed={!!point?.grove}

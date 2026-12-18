@@ -1,4 +1,6 @@
 import * as T from "three";
+import { pavilionScale } from "./zones";
+import { pavilionHeight } from "./pavilion-size";
 import { labYaw } from "./lab-scene";
 import {
   deployedReach,
@@ -27,7 +29,13 @@ export function socket(site: Landmark) {
     ),
   );
   const base = new T.Vector3(0, 0, sky ? 3.29 : 2.86).applyQuaternion(axis);
-  base.add(new T.Vector3(site.x, sky ? barrelOrigin : 1.66, site.z));
+  base.y += sky ? barrelOrigin : 1.66;
+  if (site.id !== "core") {
+    base.x *= pavilionScale;
+    base.z *= pavilionScale;
+    base.y = pavilionHeight(base.y);
+  }
+  base.add(new T.Vector3(site.x, 0, site.z));
   return { axis, base };
 }
 

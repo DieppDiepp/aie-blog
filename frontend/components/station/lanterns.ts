@@ -1,7 +1,8 @@
 import { deckRadius, lampRadius } from "./deck-bounds";
+import { bridges } from "./archipelago";
 import * as T from "three";
 import { entranceYaw } from "./atlas";
-import { zones } from "./zones";
+import { zones, pavilionScale } from "./zones";
 
 // One camera-facing quad per fixture. Offset the halo to the front of its
 // glass, not the centre inside the opaque housing. Keep normal depth testing
@@ -81,9 +82,9 @@ export function lanterns(scene: T.Scene) {
     for (let i = 1; i < 8; i++) {
       const a = yaw + (i * tau) / 8;
       positions.push(
-        zone.x + 3.28 * Math.sin(a),
-        2.72,
-        zone.z + 3.28 * Math.cos(a),
+        zone.x + 3.28 * pavilionScale * Math.sin(a),
+        2.72 * pavilionScale,
+        zone.z + 3.28 * pavilionScale * Math.cos(a),
         0.8,
       );
       if (zone.id === "lab") colors.push(0.26, 0.71, 0.68, 0.115);
@@ -96,15 +97,21 @@ export function lanterns(scene: T.Scene) {
   for (let i = 0; i < 60; i++) {
     const a = i * 2.39996;
     const pool = i % 3 === 0;
-    const radius = pool ? 4.06 : 19.1 + Math.cos(i * 7.1) * 0.91;
+    const island = pool ? undefined : bridges[i % bridges.length];
+    const radius = island
+      ? island.radius - 1.32 + Math.cos(i * 7.1) * 0.65
+      : 4.06;
     const height = (pool ? 1.5 : 0.91) + 0.88 * (1 + Math.sin(i * 2.17));
     positions.push(
-      radius * Math.sin(a),
+      (island?.site.x ?? 0) + radius * Math.sin(a),
       height,
-      radius * Math.cos(a),
+      (island?.site.z ?? 0) + radius * Math.cos(a),
       0.13 + 0.041 * Math.sin(6.98 * i),
     );
-    colors.push(1.64, 1.18, 0.38, -1);
+    if (island?.site.id === "sky") colors.push(0.47, 1.15, 1.84, -1);
+    else if (island?.site.id === "desk") colors.push(1.7, 0.86, 1.17, -1);
+    else if (island?.site.id === "lab") colors.push(0.49, 1.63, 1.23, -1);
+    else colors.push(1.64, 1.18, 0.38, -1);
   }
   const drift = { value: 0 };
   const geo = new T.InstancedBufferGeometry();

@@ -7,6 +7,8 @@ const { domeShell } = lib("astronomy/shell");
 const { observatoryRoom } = lib("astronomy/foyer");
 const { disposeScene } = lib("parts");
 const { roomSpace, indoorWalk } = lib("room-walk");
+const { pavilionScale } = lib("zones");
+const { scaleShell } = lib("pavilion-size");
 const site = lib("zones").zones.find((s) => s.id === "sky");
 const space = roomSpace(site);
 function build(near = true) {
@@ -14,6 +16,8 @@ function build(near = true) {
     land = new T.Group(),
     gate = new T.Group();
   root.add(land, gate);
+  scaleShell(land);
+  scaleShell(gate);
   const m = Object.fromEntries(
     "ink brass ivory orange glass copper grey amber white cyan"
       .split(" ")
@@ -173,7 +177,7 @@ test("a camera crosses only the open aperture, including interrupted walks and s
         const advance = () => {
           const view = path.tick(1 / hz, false);
           const { x, z } = space.local(view.position);
-          if (z < 3.7) {
+          if (z < 3.7 * pavilionScale) {
             assert.equal(path.aperture, 1);
             assert.ok(Math.abs(x) < 0.1);
             assert.ok(view.position.y < 2.86);

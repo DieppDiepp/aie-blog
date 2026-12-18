@@ -727,13 +727,14 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
           w.keys.add("w");
           w.dash();
           w.dash();
+          const depth = 3.15 * lib("zones").pavilionScale;
           const door = new T.Vector3(
-            site.x - x * 3.15,
-            1.62,
-            site.z - z * 3.15,
+            site.x - x * depth,
+            lib("pavilion-size").pavilionHeight(1.62),
+            site.z - z * depth,
           );
           let crossed = false;
-          for (let i = 0; i < 60; i++) {
+          for (let i = 0; i < 100; i++) {
             city.render(1 / 60, (i * 1000) / 60, false);
             const distance = w.pose.x * x + w.pose.z * z;
             if (distance < start) continue;
@@ -752,7 +753,10 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
             assert.ok(frozen.quaternion.angleTo(cam.quaternion) < 1e-6);
             if (w.active === site.id) {
               crossed = true;
-              assert.ok(distance <= start + length);
+              // The larger terrace starts before the interaction zone.
+              assert.ok(distance > start + length);
+              const gap = Math.hypot(site.x, site.z) - distance - site.radius;
+              assert.ok(gap > 0 && gap <= lib("zones").interactionDistance);
               w.suspendControls();
               const pose = { ...w.pose };
               const visit = city.visitRoom(site.id, undefined, () => []);

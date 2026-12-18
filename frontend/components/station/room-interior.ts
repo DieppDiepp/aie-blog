@@ -1,4 +1,5 @@
 import * as T from "three";
+import { pavilionScale } from "./zones";
 import { screenTravel } from "./instrument-frame";
 import { assembly } from "./assembly";
 import { packPosition, sharePackedVertices } from "./plaza-batches";
@@ -40,6 +41,7 @@ export function* assembleRoom(id: Interior, atlas: T.Texture) {
     plane,
     cone,
     floor,
+    setScale,
     build,
   } = furnishing(atlas);
   const sky = id === "sky",
@@ -233,6 +235,8 @@ export function* assembleRoom(id: Interior, atlas: T.Texture) {
   }
 
   yield;
+  // The wall-mounted fittings follow the shell. Keep the workstation at human scale.
+  setScale(pavilionScale);
   floor(3.155);
   for (let j = -6; j <= 6; j++) {
     frame(0, 0, 0, (j * Math.PI) / 8, () => {
@@ -345,6 +349,8 @@ export function* assembleRoom(id: Interior, atlas: T.Texture) {
     libraryBay(-1.27);
     plant(2.28, 0, 0.91, 0.28);
   }
+
+  setScale(1);
 
   function bench() {
     const top = lab ? ivory : oak;

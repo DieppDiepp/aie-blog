@@ -78,20 +78,27 @@ function preparation(defer: Schedule) {
 // wider boundary prevents repeated allocation while backing off a bridge.
 export function nearbyPavilion(point: Position, previous?: Pavilion) {
   let keep: Pavilion | undefined;
-  for (const { site, x, z, start, half } of bridges) {
+  for (const { site, x, z, start, half, radius, length } of bridges) {
     const dx = point.x - site.x,
       dz = point.z - site.z;
     const d2 = dx * dx + dz * dz;
-    if (site.id === previous && d2 < 11.5 ** 2) keep = previous;
+    const along = x * point.x + z * point.z;
+    const across = Math.abs(x * point.z - z * point.x);
+    if (
+      site.id === previous &&
+      along >= start - 2.5 &&
+      along <= start + length &&
+      across < half + 1.2
+    )
+      keep = previous;
     // A nearby building can be on the other side of a gap. Warm its
     // interior only on its own bank, approach or bridge. Fast travel
     // directly to the far side of the island doesn't need a bridge event.
-    if (d2 < 5.6 ** 2) return site.id;
-    const along = x * point.x + z * point.z;
+    if (d2 <= (radius + 0.02) ** 2) return site.id;
     if (
-      along >= start - 1.2 &&
-      Math.abs(x * point.z - z * point.x) <= half + 0.45 &&
-      (d2 < 9 ** 2 || along >= start)
+      along >= start - 0.45 &&
+      along <= start + length &&
+      across <= half + 0.45
     )
       return site.id;
   }

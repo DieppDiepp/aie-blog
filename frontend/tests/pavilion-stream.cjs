@@ -126,15 +126,19 @@ test("the well and spawn request no room, each landing prepares only its own isl
     assert.equal(nearbyPavilion(hub, id), undefined);
   }
   assert.equal(nearbyPavilion({ x: 0, z: 11 }), undefined);
-  const approach = (d) => {
-    const { x, z } = site("desk"),
-      f = 1 - d / Math.hypot(x, z);
-    return { x: x * f, z: z * f };
-  };
-  assert.equal(nearbyPavilion(approach(9.1)), undefined);
-  assert.equal(nearbyPavilion(approach(8.9)), "desk");
-  assert.equal(nearbyPavilion(approach(11.4), "desk"), "desk");
-  assert.equal(nearbyPavilion(approach(11.6), "desk"), undefined);
+  for(const {x,z,start,length,radius,site} of require("./.compiled/archipelago").bridges) {
+    const bank=(d)=>({x:x*(start+d),z:z*(start+d)});
+    assert.equal(nearbyPavilion(bank(-0.5)),undefined);
+    assert.equal(nearbyPavilion(bank(-0.4)),site.id);
+    assert.equal(nearbyPavilion(bank(-2.4),site.id),site.id);
+    assert.equal(nearbyPavilion(bank(-2.6),site.id),undefined);
+    assert.equal(nearbyPavilion(bank(length)),site.id);
+    for(let i=0;i<36;i++) {
+      const angle = i*Math.PI/18;
+      const point = {x:site.x+(radius-.1)*Math.cos(angle),z:site.z+(radius-.1)*Math.sin(angle)};
+      assert.equal(nearbyPavilion(point),site.id);
+    }
+  }
 });
 test("a U-turn or fast travel discards unfinished sheets, including stale callbacks", (t) => {
   const { stream, jobs, painted, freed, bindings } = setup(t);

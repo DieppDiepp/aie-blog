@@ -3,6 +3,7 @@ import type { WindowPanels } from "./windows";
 import { bridges, coastline, shore } from "./archipelago";
 import {
   deckOpening,
+  elderRadius,
   deckRadius,
   deckY,
   gardenInner as garden,
@@ -193,6 +194,23 @@ export function islandEdges(land: T.Group, m: Finish, panes: WindowPanels) {
     0,
     deckY - 3.75,
     0,
+  );
+  // The elder now has its own suspended root cradle inside the garden.
+  part(
+    land,
+    new T.CylinderGeometry(2.15, 1.24, 2.1, 32),
+    m.ink,
+    0,
+    deckY - 1.06,
+    -elderRadius,
+  );
+  part(
+    land,
+    new T.CylinderGeometry(1.58, 1.5, 0.16, 32, 1, true),
+    m.copper,
+    0,
+    deckY - 1.53,
+    -elderRadius,
   );
   const fascia = new T.CylinderGeometry(
     garden,

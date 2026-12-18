@@ -1,6 +1,6 @@
 import * as T from "three";
 import { entranceYaw } from "./atlas";
-import { deckRadius, lampRadius } from "./deck-bounds";
+import { deckRadius, islandRadius, lampRadius } from "./deck-bounds";
 import { zones } from "./zones";
 import { surface } from "./plaza-deck";
 
@@ -113,6 +113,14 @@ export function nightDeck() {
         );
       }
       if (zone.id !== "core") {
+        const rim = {
+          desk: "#ee8284",
+          lab: "#38ceac",
+          sky: "#60aeff",
+          plaza: "#eca34c",
+        }[zone.id];
+        for (const side of [-1, 1])
+          pool(2.64 * side, islandRadius - 1, 1.65, 2.35, rim);
         pool(0, r, 1.75, 4.8, color);
         pool(0, r, 0.82, 3.1, warm ? "#ffdb93" : "#83e6fc");
       } else {

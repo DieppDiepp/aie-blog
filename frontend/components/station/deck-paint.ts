@@ -7,7 +7,8 @@ import {
   elderRadius,
   lampRadius,
 } from "./deck-bounds";
-import { shore } from "./archipelago";
+import { paintIsland } from "./island-paving";
+import { bridges, shore } from "./archipelago";
 import { deckLight } from "./deck-light";
 import { scatter } from "./scatter";
 import { zones } from "./zones";
@@ -19,8 +20,9 @@ export function paintDeck(c: Brush) {
   c.scale(scale, scale);
   c.fillStyle = "#8a827f";
   c.fillRect(-deckRadius, -deckRadius, 2 * deckRadius, 2 * deckRadius);
-  for (let i = -18; i < 18; i++)
-    for (let j = -18; j < 18; j++) {
+  const tiles = Math.ceil(deckRadius / 1.5);
+  for (let i = -tiles; i < tiles; i++)
+    for (let j = -tiles; j < tiles; j++) {
       const x = i * 1.5,
         z = j * 1.5;
       // Warm bevels face the sun on the northwest edges of each tile.
@@ -59,6 +61,7 @@ export function paintDeck(c: Brush) {
     orbit(r, 0.12, "#d8d5c5");
     c.setLineDash([]);
   }
+  for (const bridge of bridges) paintIsland(c, bridge);
   for (const { x, z, radius: r, id } of zones) {
     c.save();
     c.translate(x, z);
@@ -117,7 +120,7 @@ export function paintDeck(c: Brush) {
   }
   for (let j = 0; j < 440; j++) {
     const a = rand() * 6.28,
-      d = 14 + rand() * 8;
+      d = 7 + rand() * 7;
     c.fillStyle = j % 3 ? "#a2502d" : "#be8039";
     c.beginPath();
     c.ellipse(

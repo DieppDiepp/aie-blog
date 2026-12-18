@@ -17,6 +17,8 @@ import { pavilionStream, type PavilionReading } from "./pavilion-stream";
 import { roomShells } from "./room-shell";
 import type { roomDetail } from "./room-detail";
 import type { roomSource } from "./room-loader";
+import { roomFloor, scaleShell } from "./pavilion-size";
+import { islandGardens } from "./island-gardens";
 import { indoorWalk } from "./room-walk";
 import { archiveWell } from "./archive-well";
 import { canopies } from "./canopies";
@@ -75,7 +77,7 @@ import {
   part,
   radial,
 } from "./parts";
-import { zones, type Entry } from "./zones";
+import { zones, pavilionScale, type Entry } from "./zones";
 
 export function plaza(
   scene: T.Scene,
@@ -187,7 +189,8 @@ export function plaza(
     if (id === "core") {
       continue;
     }
-    drum(p, ink, 0, 0.07, 0, radius - 0.22, 0.34);
+    scaleShell(p);
+    drum(p, ink, 0, 0.07, 0, radius / pavilionScale - 0.22, 0.34);
     slabs.base(p, ivory);
     ring(p, copper, 3.56, 0.21, 0.052);
     if (id === "sky") {
@@ -195,7 +198,9 @@ export function plaza(
       // Keep pivots separate from the immutable, world-space plaza bake.
       const gates = group(scene, x, 0, z);
       gates.rotation.copy(p.rotation);
-      shutters = domeShutters(gates, p, palette, pane);
+      const leaves = group(gates);
+      scaleShell(leaves);
+      shutters = domeShutters(leaves, p, palette, pane);
       skySite = gates;
       continue;
     }
@@ -275,6 +280,7 @@ export function plaza(
   drum(roots, ivory, 0, 0.159, 0, 2.09, 0.056, 40);
   undergrowth(roots);
   elder(group(land, 0, 0, 23.4 - elderRadius), crown, palette, bark);
+  const gardenView = islandGardens(land);
   bake(land, "compact", shells.merged);
   const whenShaded = shadeStructure(
     land,
@@ -305,6 +311,7 @@ export function plaza(
   land.traverse(fixLocal);
   const lamp = pavilionLight();
   scene.onBeforeRender = (_renderer, _scene, view) => {
+    gardenView(view, target);
     cull(view);
     lamp.view(view);
   };
@@ -435,7 +442,7 @@ export function plaza(
       const bench = local.bench?.finish();
       const close = shells.open(id);
       if (!dome) {
-        interior.position.set(site.x, 0.42, site.z);
+        interior.position.set(site.x, roomFloor, site.z);
         interior.rotation.y = entranceYaw(site);
         scene.add(interior);
       }
@@ -605,13 +612,25 @@ export function plaza(
       !reduce && !prefs.steady && walker.dashing && walker.speed > 1 ? 1 : 0;
     boost +=
       (targetBoost - boost) * (1 - Math.exp(-dt * (targetBoost ? 22 : 10)));
-    const fov = 53 + 5 * boost;
+    // At the well a dash can carry the runner several metres before
+    // the spring recovers. Widen only while looking out along a bridge.
+    const { x, z, yaw } = walker.pose;
+    const ux = Math.sin(yaw),
+      uz = Math.cos(yaw);
+    const radial = Math.hypot(x, z);
+    const outward =
+      T.MathUtils.smoothstep(
+        -(x * ux + z * uz) / Math.max(radial, 1),
+        0.55,
+        1,
+      ) *
+      (1 - T.MathUtils.smoothstep(radial, 8.8, 13));
+    const fov = 53 + (5 + 5 * outward) * boost;
     if (Math.abs(camera.fov - fov) > 0.01) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
     update(walker, now, dt, reduce);
-    const { x, z, yaw } = walker.pose;
     marker.visible = !!walker.goal;
     if (endpoint) marker.position.set(endpoint.x, -0.04, endpoint.z);
     lens.step(dt, reduce);
@@ -624,15 +643,14 @@ export function plaza(
     const liftOff =
       reduce || prefs.steady ? 0 : walker.altitude * walker.altitude * 0.34;
     target.set(x, focus + liftOff, z);
-    const ux = Math.sin(yaw),
-      uz = Math.cos(yaw);
     // Intersect the camera boom with inflated collider bounds. Shorten it
     // immediately on entry, ease back out once the obstruction clears.
     const limit = boomLimit(walker.pose, ux, uz, reach * Math.cos(pitch));
     distance =
       !Number.isFinite(distance) || reduce || limit <= distance
         ? limit
-        : distance + (limit - distance) * (1 - Math.exp(-dt * 8));
+        : distance +
+          (limit - distance) * (1 - Math.exp(-dt * (8 + 25 * outward * boost)));
     // A fast turn past the well can free several metres of camera arm.
     // Flag the fast part of the return separately from user input so
     // it won't reset the deadline for restoring full detail.

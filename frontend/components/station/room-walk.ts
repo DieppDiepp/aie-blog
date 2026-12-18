@@ -1,4 +1,6 @@
 import * as T from "three";
+import { roomFloor } from "./pavilion-size";
+import { pavilionScale } from "./zones";
 import { entranceYaw, type Landmark } from "./atlas";
 import { boomLimit } from "./boom";
 import { cycleLength } from "./gait";
@@ -12,7 +14,6 @@ import {
 
 const { clamp, lerp, smoothstep } = T.MathUtils;
 const wrap = (value: number) => Math.atan2(Math.sin(value), Math.cos(value));
-export const roomFloor = 0.42;
 const insideEye = roomFloor + 1.655;
 const shoulderHeight = 1.66;
 const followDistance = 2.28;
@@ -36,8 +37,15 @@ export function roomSpace(site: Landmark) {
   }
   function confine(p: Position) {
     const a = local(p);
-    const z = clamp(a.z, site.id === "sky" ? -0.08 : -0.39, 2.22);
-    const w = Math.min(1.68, Math.sqrt(Math.max(0.36, 2.12 ** 2 - z * z)));
+    const z = clamp(
+      a.z,
+      site.id === "sky" ? -0.08 : -0.39,
+      2.22 * pavilionScale,
+    );
+    const w = Math.min(
+      1.68 * pavilionScale,
+      Math.sqrt(Math.max(0.36, (2.12 * pavilionScale) ** 2 - z * z)),
+    );
     place(p, clamp(a.x, -w, w), z);
   }
   return { yaw, place, local, confine };
@@ -67,8 +75,8 @@ function approachCurve(
       : angle;
   const sweep = approach + relative;
   const staging = lerp(
-    Math.min(4.82, radius),
-    4.82,
+    Math.min(4.82 * pavilionScale, radius),
+    4.82 * pavilionScale,
     smoothstep(Math.abs(angle), 0, 1.2),
   );
   const eye = camera.position;
@@ -355,13 +363,17 @@ export function indoorWalk(
         ? 0
         : roomFloor *
             (1 -
-              smoothstep(local(walker.pose).z, 3.49, Math.min(staging, 4.16)));
+              smoothstep(
+                local(walker.pose).z,
+                3.49 * pavilionScale,
+                Math.min(staging, 4.16 * pavilionScale),
+              ));
     },
     get finished() {
       return time === -alignTime && direction < 0;
     },
     get nearDoor() {
-      return local(walker.pose).z > 1.86;
+      return local(walker.pose).z > 1.86 * pavilionScale;
     },
     get facingDesk() {
       return Math.cos(walker.pose.yaw - yaw) > 0.3;

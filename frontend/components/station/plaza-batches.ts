@@ -52,14 +52,14 @@ function cell(x: number, z: number) {
   if (r2 < 6 * 6)
     return 3 * Math.floor(a * 12) + (r2 < 4 ? 0 : r2 < 16 ? 1 : 2);
   if (r2 < 13 * 13) return 36 + (59 - Math.floor(a * 60));
-  if (r2 < 22 * 22)
+  if (r2 < 20 * 20)
     return (
-      96 + 3 * Math.floor(a * 60) + (r2 < 15 * 15 ? 0 : r2 < 18 * 18 ? 1 : 2)
+      96 + 3 * Math.floor(a * 60) + (r2 < 15 * 15 ? 0 : r2 < 17 * 17 ? 1 : 2)
     );
   return (
     276 +
     3 * (71 - Math.floor(a * 72)) +
-    (r2 < 27 * 27 ? 0 : r2 < 36 * 36 ? 1 : 2)
+    (r2 < 26 * 26 ? 0 : r2 < 33 * 33 ? 1 : 2)
   );
 }
 type Span = { start: number; count: number; materialIndex: number };
@@ -150,7 +150,7 @@ export function partition(
     hull.max.toArray(hulls, k + 3);
   }
   const spans = [newSpan(), newSpan(), newSpan()];
-  const gapFloor = 3 * 450;
+  const gapFloor = 3 * 300;
   return (frustum: T.Frustum, hidden = -Infinity) => {
     let first = -1,
       last = -1;

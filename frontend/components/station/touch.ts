@@ -1,3 +1,6 @@
+import { pavilionHeight } from "./pavilion-size";
+import { interactionDistance, pavilionScale } from "./zones";
+import { onLand } from "./archipelago";
 import { perimeter } from "./deck-bounds";
 import { obstacles as zones, chessSeat } from "./chess-place";
 import type { Waypoint } from "./atlas";
@@ -16,10 +19,10 @@ type Vector = Position & { y: number };
 const heights = {
   chess: 1.63,
   core: 6.95,
-  lab: 4.1,
-  sky: 3.8,
-  plaza: 5.9,
-  desk: 4.9,
+  lab: pavilionHeight(4.1),
+  sky: pavilionHeight(3.8),
+  plaza: pavilionHeight(5.9),
+  desk: pavilionHeight(4.9),
 };
 
 // A tap is a ray, not a point on an infinite plane. Bound the cast to the
@@ -37,7 +40,9 @@ export function pickWalk(
   for (const zone of zones) {
     const dx = zone.x - x,
       dz = zone.z - z;
-    const radius = zone.radius - 0.22;
+    const radius =
+      zone.radius -
+      0.22 * (zone.id === "chess" || zone.id === "core" ? 1 : pavilionScale);
     const h = heights[zone.id];
     const along = dx * dir.x + dz * dir.z;
     const outside = dx * dx + dz * dz - radius * radius;
@@ -62,7 +67,7 @@ export function pickWalk(
     const dx = from.x - hit.x,
       dz = from.z - hit.z;
     const length = Math.hypot(dx, dz);
-    if (length < hit.radius + 2.55) return null;
+    if (length < hit.radius + interactionDistance) return null;
     const k = (hit.radius + 1.25) / length;
     return { id: "pin", site: hit.id, x: hit.x + k * dx, z: hit.z + k * dz };
   }
@@ -71,6 +76,7 @@ export function pickWalk(
     pz = z + dir.z * first;
   if (
     Math.hypot(px, pz) > perimeter ||
+    !onLand(px, pz) ||
     Math.hypot(px - from.x, pz - from.z) < 0.18
   )
     return null;

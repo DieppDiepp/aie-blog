@@ -8,7 +8,9 @@ const {
   updateMarks,
   markTitle,
 } = require("./.compiled/map-marks.js");
-const { landing } = require("./.compiled/atlas.js");
+const { perimeter } = require("./.compiled/deck-bounds.js");
+const { bridges } = require("./.compiled/archipelago.js");
+const { focusOnMap, toAtlas, landing } = require("./.compiled/atlas.js");
 const { RouteCamera } = require("./.compiled/boom.js");
 const { Walker, spawn } = require("./.compiled/movement.js");
 
@@ -46,7 +48,7 @@ test("atlas loads trusted coordinates only, deduplicates keys and strips route m
       [],
       { ...a, x: "3" },
       { ...a, z: 0 },
-      { ...a, x: 24 },
+      { ...a, x: perimeter + 1 },
       { ...a, mark: { ...a.mark, stamp: 4 } },
       mark("space key"),
       mark("one", -1),
@@ -65,6 +67,25 @@ test("atlas loads trusted coordinates only, deduplicates keys and strips route m
   assert.deepEqual(loadMarks(), []);
   assert.equal(updateMarks(null, a).ok, true);
   assert.deepEqual(loadMarks(), [a]);
+});
+test("a saved mark at each outer shore stays on the chart and centres on small screens", (t) => {
+  storage(t);
+  for (const { site, radius } of bridges) {
+    const point = {
+      ...mark(site.id),
+      x: site.x + Math.sign(site.x) * (radius - 0.6),
+      z: site.z,
+    };
+    assert.ok(updateMarks(null, point).ok);
+    assert.deepEqual(loadMarks()[0], point);
+    for (const size of [320, 1120]) {
+      const view = focusOnMap(point, 1, size);
+      const offset = (a) => ((toAtlas(a) - 500) * size * view.zoom) / 1000;
+      assert.ok(Math.abs(view.x + offset(point.x)) < 1e-6);
+      assert.ok(Math.abs(view.y + offset(point.z)) < 1e-6);
+      assert.ok(view.zoom <= 3.4);
+    }
+  }
 });
 test("editing one mark preserves another tab's additions, declines stale edits and respects the limit", (t) => {
   const s = storage(t);

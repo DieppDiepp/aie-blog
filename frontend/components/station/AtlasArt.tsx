@@ -1,4 +1,6 @@
 import { islandPath, bridges } from "./archipelago";
+import { atlasScale } from "./atlas";
+import { elderRadius } from "./deck-bounds";
 import { table } from "./chess-place";
 import { zones } from "./zones";
 
@@ -6,7 +8,8 @@ const steps = (count: number) => Array.from({ length: count }, (_, i) => i);
 const polar = (angle: number, radius: number) =>
   `rotate(${angle}) translate(${radius} 0) rotate(${-angle})`;
 
-// The coordinate system below is centred on the core. One world unit is 17 px.
+// The original engraving of the central promenades used 17 units per metre.
+const hubScale = atlasScale / 17;
 const pigments = {
   sky: ["#a1e4e2", "#579da9", "#38758a"],
   stone: ["#fffde9", "#f4e3c4", "#ccae88"],
@@ -18,6 +21,8 @@ const pigments = {
   green: ["#dce976", "#72aa49", "#205850"],
   pine: ["#92cf7a", "#419462", "#164647"],
   flame: ["#ffcf58", "#fa6c31", "#af3730"],
+  cherry: ["#fff2d9", "#ffa4a2", "#ad4d69"],
+  amber: ["#ffedac", "#dc973d", "#a54b2e"],
   cloud: ["#fffae1", "#daeddf", "#83c2ce"],
 };
 
@@ -138,6 +143,52 @@ function Paint() {
           d="M-14 19l3-4 3 4-3 3zm10-3 2-3 2 3-2 2zm18 7 2-4 3 3-3 3z"
         />
       </g>
+      <g id="a-fir" stroke="#143b43" strokeWidth="1.5">
+        <path
+          fill="url(#a-pine)"
+          d="M0-23L10-5H6L15 7H10L18 17H-18L-10 7H-15L-6-5H-10Z"
+        />
+        <path
+          fill="#caefd9"
+          stroke="none"
+          d="M0-21L6-10L0-13L-7-9Z M-4-4L-9 4L0 0Z"
+        />
+      </g>
+      <g id="a-crystal" stroke="#305c86" strokeWidth="1.5">
+        <path fill="#acfaff" d="M-12-4L0-22L12-4L8 11L0 18L-8 11Z" />
+        <path fill="#469bcd" d="M0-22L12-4L8 11L0 18L4-4Z" />
+        <path
+          fill="#fffad2"
+          stroke="none"
+          d="M-14-25L-12-19L-6-17L-12-15L-14-9L-16-15L-22-17L-16-19Z"
+        />
+      </g>
+      <g id="a-agave">
+        <path
+          fill="#297875"
+          stroke="#174546"
+          strokeWidth="1.6"
+          d="M0-22L6-9L16-14L12-2L22 3L9 9L12 18L0 13L-12 18L-9 9L-22 3L-12-2L-16-14L-6-9Z"
+        />
+        <path
+          fill="#bedf93"
+          d="M0-14L3-4L10-7L6 0L13 5L3 4L0 11L-3 4L-13 5L-6 0L-10-7L-3-4Z"
+        />
+      </g>
+      <g id="a-cypress">
+        <path
+          fill="url(#a-amber)"
+          stroke="#794e33"
+          strokeWidth="1.8"
+          d="M0-25C-9-13-21 18 0 18C21 18 9-13 0-25Z"
+        />
+        <path
+          fill="none"
+          stroke="#ffe6a8"
+          strokeWidth="2"
+          d="M0-17V15M0 2L-6-4M0 9L7 2"
+        />
+      </g>
       <g id="a-rail" stroke="#89654b">
         <path d="M-5-15H5V15H-5Z" fill="url(#a-stone)" />
         <path d="M-3-11H3V11H-3Z" fill="url(#a-bronze)" />
@@ -232,6 +283,54 @@ function Sky() {
   );
 }
 
+const gardens = {
+  desk: { ground: "#a4be7d", tree: "tree", accent: "tree", color: "cherry" },
+  plaza: { ground: "#f4cb83", tree: "cypress", accent: "tree", color: "amber" },
+  lab: { ground: "#e39f69", tree: "agave", accent: "lamp", color: "bronze" },
+  sky: { ground: "#8abccc", tree: "fir", accent: "crystal", color: "glass" },
+};
+
+// Keep the beds inside the rim and leave the approach to each door open.
+function IslandGardens() {
+  return bridges.map(({ site, radius, x, z }) => {
+    const { ground, tree, accent, color } = gardens[site.id];
+    const start = (Math.atan2(-z, -x) * 180) / Math.PI;
+    const edge = radius * atlasScale;
+    const bed = ((radius + site.radius) * atlasScale) / 2;
+    return (
+      <g
+        key={site.id}
+        transform={`translate(${site.x * atlasScale} ${site.z * atlasScale})`}
+      >
+        <circle r={edge} fill={ground} opacity=".76" />
+        <circle r={edge - 4} fill="none" stroke="#fff1cf" strokeWidth="2" />
+        <circle
+          r={bed}
+          fill="none"
+          stroke="#fff4d4"
+          strokeOpacity=".74"
+          strokeWidth="10"
+        />
+        <circle
+          r={bed}
+          fill="none"
+          stroke="#b08450"
+          strokeDasharray="2 6"
+          strokeWidth="2"
+        />
+        {steps(15).map((i) => (
+          <use
+            key={i}
+            href={`#a-${i % 3 === 1 ? accent : tree}`}
+            transform={`${polar(start + 27 + i * (306 / 14), bed + (i % 3 === 1 ? -5 : 8))} scale(${i % 3 === 1 ? 0.56 : 0.83})`}
+            fill={`url(#a-${color})`}
+          />
+        ))}
+      </g>
+    );
+  });
+}
+
 function Gardens() {
   return (
     <>
@@ -294,7 +393,7 @@ function Gardens() {
         </g>
       </g>
       <circle r="390" fill="none" stroke="#ffe09a" strokeWidth="2" />
-      <g transform="scale(17)" strokeLinejoin="round">
+      <g transform={`scale(${atlasScale})`} strokeLinejoin="round">
         <use
           href="#a-shore"
           transform="translate(.28 .82)"
@@ -323,13 +422,14 @@ function Gardens() {
       </g>
       <use
         href="#a-shore"
-        transform="scale(17)"
+        transform={`scale(${atlasScale})`}
         fill="none"
         stroke="#f9cd8a"
         strokeWidth=".055"
         strokeDasharray=".42 .36"
       />
-      <g stroke="#b48351" fill="none">
+      <IslandGardens />
+      <g transform={`scale(${hubScale})`} stroke="#b48351" fill="none">
         {[-1, 1].map((s) => (
           <g key={s} transform={`scale(1 ${s})`}>
             <path d="M-42 84V186L-18 210H18L42 186V84" strokeWidth="7" />
@@ -368,45 +468,47 @@ function Gardens() {
           />
         </g>
       </g>
-      {bridges.map(({ x, z, start, length }, i) => (
+      {bridges.map(({ x, z, start, length, half }, i) => (
         <g
           key={i}
-          transform={`rotate(${(Math.atan2(z, x) * 180) / Math.PI}) translate(${17 * start} 0)`}
+          transform={`rotate(${(Math.atan2(z, x) * 180) / Math.PI}) translate(${atlasScale * start} 0)`}
         >
           <rect
-            y="-26"
-            width={17 * length}
-            height="52"
+            y={-half * atlasScale - 2}
+            width={atlasScale * length}
+            height={2 * half * atlasScale + 4}
             fill="#436171"
             stroke="#935b2f"
             strokeWidth="2"
           />
           <path
-            d={`M0 0h${17 * length}`}
+            d={`M0 0h${atlasScale * length}`}
             stroke="#e6cb9b"
             strokeDasharray="1 7"
-            strokeWidth="46"
+            strokeWidth={2 * half * atlasScale}
           />
-          {[-23, 23].map((y) => (
+          {[-half * atlasScale, half * atlasScale].map((y) => (
             <g key={y}>
               <path
-                d={`M0 ${y}h${17 * length}`}
+                d={`M0 ${y}h${atlasScale * length}`}
                 stroke="#ffce72"
                 strokeWidth="3"
               />
               <use href="#a-lamp" y={y} />
-              <use href="#a-lamp" x={17 * length} y={y} />
+              <use href="#a-lamp" x={atlasScale * length} y={y} />
             </g>
           ))}
         </g>
       ))}
-      <circle r="113" fill="url(#a-stone)" stroke="#996638" strokeWidth="3" />
-      <circle r="108" fill="url(#a-tile)" stroke="#fff7c5" strokeWidth="2" />
-      <g transform="translate(0 -325) scale(1.25)">
-        <use href="#a-grove" fill="url(#a-pine)" />
-      </g>
-      <g transform="translate(0 304)">
-        <use href="#a-grove" fill="url(#a-flame)" />
+      <g transform={`scale(${hubScale})`}>
+        <circle r="113" fill="url(#a-stone)" stroke="#996638" strokeWidth="3" />
+        <circle r="108" fill="url(#a-tile)" stroke="#fff7c5" strokeWidth="2" />
+        <g transform="translate(0 -325) scale(1.25)">
+          <use href="#a-grove" fill="url(#a-pine)" />
+        </g>
+        <g transform="translate(0 304)">
+          <use href="#a-grove" fill="url(#a-flame)" />
+        </g>
       </g>
     </>
   );
@@ -566,7 +668,7 @@ function Landmarks() {
   return zones.map(({ id, x, z, radius }) => (
     <g
       key={id}
-      transform={`translate(${x * 17} ${z * 17}) scale(${(radius * 17) / 65})`}
+      transform={`translate(${x * atlasScale} ${z * atlasScale}) scale(${(radius * atlasScale) / 65})`}
     >
       <circle r="77" cx="5" cy="9" fill="#173b42" opacity=".45" />
       <circle r="77" fill="url(#a-stone)" stroke="#966337" strokeWidth="2" />
@@ -629,7 +731,9 @@ export default function AtlasArt() {
         <Sky />
         <Gardens />
         <Landmarks />
-        <g transform="translate(0 -400)">
+        <g
+          transform={`translate(0 ${-elderRadius * atlasScale}) scale(${hubScale})`}
+        >
           <ellipse cx="0" cy="7" rx="67" ry="40" fill="#68452660" />
           {steps(8).map((i) => (
             <use
