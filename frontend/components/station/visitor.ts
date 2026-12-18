@@ -2,6 +2,7 @@ import { terrainHeight } from "./terrain";
 import * as T from "three";
 import { swordPose } from "./sword-pose";
 import { swordTrail } from "./sword-trail";
+import { Reactions } from "./visitor-expression";
 import { Glance } from "./visitor-glance";
 import { Drape } from "./drape";
 import { visitorShadow } from "./visitor-shadow";
@@ -17,8 +18,13 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
   const { body, torso, head, sash, limbs, bot } = rig;
   const drape = new Drape();
   const look = new Glance();
+  const reaction = new Reactions(rig.mood);
   const wield = swordPose(rig);
   const legs = limbs.map((limb) => ({ ...limb, foot: new Footstep(limb.s) }));
+  let previousTwist = 0,
+    rotation = 0,
+    lastMove = 0,
+    pivoting = false;
   let previousPose: Walker["pose"] | undefined;
   let run = 0,
     pace = 0,
@@ -43,7 +49,10 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       run = pace = dash = sprint = bank = 0;
       for (const leg of legs) leg.foot.reset();
       drape.clear();
+      previousTwist = rotation = lastMove = 0;
+      pivoting = false;
       look.reset();
+      reaction.clear();
     }
     const difference = heading - (previousHeading ?? heading);
     previousHeading = heading;
@@ -84,10 +93,33 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
         (sword.previous ? 1 : T.MathUtils.smoothstep(beat, 0, 0.34)) *
         (sword.chained ? 1 : 1 - T.MathUtils.smoothstep(beat, 0.69, 1))
       : 0;
+    // Turn on the supporting toe for the fourth figure. Only commit
+    // to a full turn from rest. A dash can interrupt at any angle.
+    const priorRotation = rotation;
+    if (sword.move !== 4 || reduce) pivoting = false;
+    else if (lastMove !== 4)
+      pivoting = !walker.striding && run < 0.1 && !walker.airborne;
+    lastMove = sword.move;
+    if (pivoting)
+      rotation = Math.PI * 2 * T.MathUtils.smoothstep(beat, 0.08, 0.73);
+    else if (reduce) rotation = 0;
+    else if (rotation) {
+      rotation =
+        Math.atan2(Math.sin(rotation), Math.cos(rotation)) * Math.exp(-24 * dt);
+      if (Math.abs(rotation) < 0.0001) rotation = 0;
+    }
+    const turnStep = rotation - priorRotation;
+    const pivot = pivoting
+      ? planted *
+        T.MathUtils.smoothstep(beat, 0, 0.23) *
+        (1 - T.MathUtils.smoothstep(beat, 0.55, 0.74))
+      : 0;
     const drive =
-      planted * Math.sin(Math.PI * T.MathUtils.smoothstep(beat, 0.21, 0.87));
+      planted * Math.sin(Math.PI * T.MathUtils.smoothstep(beat, 0.14, 0.74));
     const lunge =
-      drive * (sword.move === 4 ? 0.14 : sword.move === 5 ? 0.104 : 0.047);
+      drive *
+      (sword.move === 3 ? 0.145 : sword.move === 5 ? 0.087 : 0.043) *
+      (1 - pivot);
     // Hips settle on the support foot and rise through flight.
     const height =
       1.004 -
@@ -95,10 +127,11 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       (reduce ? 0.02 : 0.05) * loading * run -
       0.132 * dash -
       0.156 * settle -
-      0.066 * planted -
+      0.066 * planted +
+      0.092 * pivot -
       lunge * 0.61;
     body.position.set(x, ground + liftOff - 0.069, z);
-    body.rotation.y = heading;
+    body.rotation.y = heading + rotation;
     torso.position.set(0.015 * swing - drive * 0.035, height, lunge * 0.53);
     torso.rotation.set(
       0.035 +
@@ -132,31 +165,10 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       walker.speed < 0.05 && !walker.airborne && !walker.dashing && !sword.busy;
     const lastLook = look.yaw;
     look.step(dt, (previewAngle ?? yaw) - heading, atRest, bot.visible, reduce);
-    // Let the long locks trail the turn of the head. The skirt is driven
-    // only by the body, so looking aside never moves the hem.
-    drape.step(
-      dt,
-      reduce,
-      liftOff,
-      turn,
-      run,
-      dash,
-      settle,
-      swing,
-      breath,
-      look.yaw - lastLook,
-    );
-    rig.bend.set(drape.curl, drape.sway, drape.lift, drape.twist);
-    rig.pony.rotation.set(drape.pitch, 0, drape.roll * 0.82);
-    sash.rotation.z = 0.064 * swing + 0.24 * drape.twist;
-    rig.skirt.rotation.set(
-      -0.61 * torso.rotation.x,
-      0.04 * swing + 0.16 * drape.twist,
-      -0.052 * swing,
-    );
     head.rotation.y += look.yaw;
     head.rotation.x += look.pitch;
     rig.gaze.copy(look.eyes);
+    reaction.step(walker, dt, reduce, rig.gaze, head.rotation, look.reply);
     if (sword.busy || walker.dashing) rig.gaze.z = 0;
     for (const light of rig.lights) light.scale.y = 1 - 0.86 * look.pulse;
     for (const { s, thigh, calf, boot, arm, forearm, foot } of legs) {
@@ -167,17 +179,22 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       const forward = T.MathUtils.lerp(
         foot.forward * (1 - dash) +
           dash * (s * 0.439 - 0.18) -
-          s * (0.16 * planted + lunge),
+          s * (0.16 * planted + lunge) -
+          pivot * (s > 0 ? 0.16 : 0.27),
         s > 0 ? 0.21 : -0.39,
         airborne,
       );
       const lift = T.MathUtils.lerp(
-        foot.lift * (1 - dash) + dash * (s > 0 ? 0.012 : 0.18),
+        foot.lift * (1 - dash) +
+          dash * (s > 0 ? 0.012 : 0.18) +
+          (s > 0 ? 0.177 * pivot : 0),
         s > 0 ? 0.27 : 0.14,
         airborne,
       );
       const pitch = T.MathUtils.lerp(
-        foot.pitch * (1 - dash) + (s < 0 ? 1.24 : 0.08) * dash,
+        foot.pitch * (1 - dash) +
+          (s < 0 ? 1.24 : 0.08) * dash +
+          pivot * (s > 0 ? 1.11 : 0.32),
         s > 0 ? 0.27 : 1.03,
         airborne,
       );
@@ -191,6 +208,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       thigh.rotation.z =
         s *
         T.MathUtils.lerp(0.042 - 0.034 * run + 0.118 * planted, -0.033, gather);
+      thigh.rotation.z += pivot * (s > 0 ? -0.1 : 0.24);
       calf.rotation.x = knee;
       boot.rotation.x = pitch - thigh.rotation.x - knee;
       boot.rotation.y =
@@ -228,7 +246,34 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       -Math.sin(legs[1].thigh.rotation.x),
       Math.min(1, run * 0.68 + dash * 0.62 + 0.75 * airborne),
     );
-    wield(walker.sword, run, dash, airborne, reduce);
+    wield(walker.sword, run, dash, airborne);
+    // Read the resolved pose, including the sword's waist turn. Neither
+    // orbiting the camera nor turning the head alone pulls the hem.
+    const twist = sword.move ? torso.rotation.y : 0;
+    const delta = turnStep + 0.56 * (twist - previousTwist);
+    previousTwist = twist;
+    drape.step(
+      dt,
+      reduce,
+      liftOff,
+      turn + Math.atan2(Math.sin(delta), Math.cos(delta)),
+      run,
+      dash,
+      settle,
+      swing,
+      breath,
+      look.yaw - lastLook,
+      body.rotation.y,
+    );
+    rig.bend.set(drape.curl, drape.sway, drape.lift, drape.twist);
+    rig.flow.copy(drape.flow);
+    rig.pony.rotation.set(drape.pitch, -drape.sway * 0.21, drape.roll * 0.76);
+    sash.rotation.z = 0.064 * swing + 0.24 * drape.twist;
+    rig.skirt.rotation.set(
+      -0.61 * torso.rotation.x,
+      0.04 * swing - 0.25 * drape.twist,
+      -0.052 * swing,
+    );
     const hover = reduce ? 0 : Math.sin(now * 0.003);
     const side = 0.756 + 0.064 * hover;
     const trail = run * 0.229 + dash * 0.404;
@@ -248,7 +293,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       -0.23 * lean - 0.124 * dash - 0.21 * look.reply,
     );
   }
-  return advance;
+  return Object.assign(advance, { notice: reaction.notice.bind(reaction) });
 }
 
 export function visitor(
@@ -279,6 +324,7 @@ export function visitor(
   }
   return Object.assign(advance, {
     illuminate,
+    notice: pose.notice,
     fabric: rig.fabric,
     portrait: rig.face.material,
     fitPortrait: outfit?.fitPortrait,

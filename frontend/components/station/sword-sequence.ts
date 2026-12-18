@@ -1,7 +1,7 @@
 // One press per cut. Carry leftover time into the next pose so fast clicks
 // behave the same on 30 Hz and 144 Hz displays. No hit targets or impulses.
 const readySeconds = 1.05;
-const duration = [0.43, 0.42, 0.46, 0.39, 0.61];
+const duration = [0.43, 0.45, 0.53, 0.72, 0.64];
 export class SwordSequence {
   // Reversing mid-return continues from the exact current reach.
   private reach = 0;

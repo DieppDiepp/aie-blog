@@ -66,7 +66,11 @@ test("a glance cues the guide without moving the walker or stepping the hem, and
   assert.ok(
     rig.bot.rotation.y > 1.4 && rig.lights.every((m) => m.scale.y < 0.2),
   );
-  assert.equal(rig.bend.w, 0);
+  // Compare with a breeze at the same phase, without a head turn.
+  const air = new (require("./.compiled/drape").Drape)();
+  for (let i = 0; i < 285; i++)
+    air.step(1 / 60, false, 0, 0, 0, 0, 0, 0, 0, 0, walker.pose.heading);
+  assert.equal(rig.bend.w, air.twist);
   assert.deepEqual(walker.pose, saved);
   assert.equal(walker.speed, 0);
   assert.equal(walker.stride, 0);
@@ -82,6 +86,52 @@ test("a glance cues the guide without moving the walker or stepping the hem, and
   sample(285, true);
   assert.deepEqual(rig.gaze.toArray(), [0, 0, 0]);
   assert.ok(rig.lights.every((m) => m.scale.y === 1));
+});
+
+test("recognition, curiosity and concentration blend on the painted face without moving the player", () => {
+  const rig = explorer(new T.Scene()),
+    animate = animateVisitor(rig),
+    w = new Walker({ ...spawn, x: 0, z: -7, heading: 0, yaw: 0 });
+  const original = { ...w.pose };
+  function sample(n, reduce = false) {
+    for (let i = 0; i < n; i++) {
+      w.step(1 / 60);
+      animate(w, 0, 1 / 60, reduce);
+    }
+  }
+  animate.notice({ x: 1, z: -5 });
+  sample(26);
+  assert.ok(rig.head.rotation.y > 0.19 && rig.gaze.x > 0.23);
+  assert.ok(rig.mood.x > 0.87 && rig.mood.w > 0.29);
+  sample(45);
+  assert.ok(rig.mood.w < 0.02);
+  animate.notice(null);
+  sample(24);
+  assert.ok(rig.mood.z < 0.01);
+  animate.notice("core");
+  sample(24);
+  assert.ok(rig.mood.z > 0.85 && rig.gaze.y > 0.25);
+  w.sword.press();
+  sample(26);
+  assert.ok(rig.mood.y > 0.62 && rig.mood.z < 0.03);
+  sample(33);
+  assert.ok(rig.mood.x > 0.17);
+  assert.deepEqual(w.pose, original);
+  rig.express("wink");
+  assert.equal(rig.mood.length(), 0);
+  sample(1, true);
+  assert.equal(rig.mood.length() + rig.flow.length(), 0);
+});
+test("turning away from the chessboard releases the downward gaze", () => {
+  const rig = explorer(new T.Scene()),
+    animate = animateVisitor(rig),
+    w = new Walker({ ...spawn, x: -8.6, z: 11.4, heading: 0, yaw: 0 });
+  animate.notice("chess");
+  for (let i = 0; i < 40; i++) animate(w, 0, 1 / 60, false);
+  assert.ok(rig.gaze.y < -0.39 && rig.head.rotation.x > 0.09);
+  w.pose.heading = Math.PI;
+  for (let i = 0; i < 90; i++) animate(w, 0, 1 / 60, false);
+  assert.ok(Math.abs(rig.gaze.y) < 0.02 && rig.mood.z < 0.01);
 });
 
 test("the portrait tapers gradually from the cheekbones to the chin at the fitted head scale", () => {
@@ -371,6 +421,7 @@ test("live close-ups fit the jaw, lifted curl and both sidelocks in the stand at
   };
   surface.material.onBeforeCompile(shader, {});
   assert.equal(shader.uniforms.eyes.value, stand.rig.gaze);
+  assert.equal(shader.uniforms.mood.value, stand.rig.mood);
   assert.ok(shader.uniforms.plazaDepth.value.isDepthTexture);
   assert.ok(shader.fragmentShader.includes("plazaLight()"));
   floor.dispose();
@@ -417,7 +468,13 @@ test("live close-ups fit the jaw, lifted curl and both sidelocks in the stand at
     assert.deepEqual(stand.rig.gaze.toArray(), [0, 0, 0]);
   }
   stand.apply({ ...mode, near: false });
+  const previous = stand.rig.flow.clone();
+  assert.equal(stand.place(camera, area, w, h, 0.1), true);
+  assert.ok(stand.rig.flow.clone().sub(previous).length() > 0.001);
+  stand.apply({ ...mode, near: false, paused: true });
+  previous.copy(stand.rig.flow);
   assert.equal(stand.place(camera, area, w, h, 0.1), false);
+  assert.deepEqual(stand.rig.flow, previous);
   stand.dispose();
 });
 

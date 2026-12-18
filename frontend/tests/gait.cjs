@@ -476,6 +476,76 @@ test("the drone clears every facade continuously through a full orbit without mo
       }
 });
 
+test("a crosswind changes sign with the walker, pauses cleanly and leaves mesh buffers intact", () => {
+  const rig = explorer(new T.Scene()),
+    w = new Walker({ ...spawn, heading: 0 }),
+    pose = animateVisitor(rig);
+  const compare = [];
+  const attr = rig.skirt.children[0].geometry.attributes.position;
+  const version = attr.version;
+  for (const hz of [24, 60, 120]) {
+    w.pose = { ...spawn, heading: 0 };
+    for (let i = 0; i < hz; i++) pose(w, 0, 1 / hz, false);
+    const gust = rig.flow.clone();
+    assert.ok(gust.x > 0.45);
+    compare.push(gust);
+    pose(w, 99999, 0, false);
+    assert.deepEqual(rig.flow, gust);
+    w.pose = { ...spawn, heading: Math.PI };
+    for (let i = 0; i < hz; i++) pose(w, 0, 1 / hz, false);
+    assert.ok(Math.abs(rig.flow.x + gust.x) < 1e-6);
+    pose(w, 0, 0.05, true);
+    assert.equal(rig.flow.length(), 0);
+  }
+  assert.ok(compare.every((f) => f.clone().sub(compare[0]).length() < 0.04));
+  assert.equal(attr.version, version);
+  assert.equal(rig.flow, rig.fabric.uniforms.flow.value);
+});
+
+test("the fourth linked cut pivots once from rest, never rotates navigation, and can be interrupted", () => {
+  for (const hz of [12, 30, 60, 144])
+    for (const mode of ["rest", "dash", "reduced", "run"]) {
+      const rig = explorer(new T.Scene()),
+        animate = animateVisitor(rig);
+      const w = new Walker({ ...spawn, z: 12, x: 0, heading: 0, yaw: 0 });
+      if (mode === "run") w.stick.z = 0.5;
+      for (let j = 0; j < 5; j++) w.sword.press();
+      let rotation = 0,
+        previous = 0,
+        peak = 0,
+        lift = 0,
+        flare = 0,
+        cancel = false;
+      for (let i = 0; i < 4.5 * hz; i++) {
+        w.step(1 / hz);
+        const pose = { ...w.pose };
+        animate(w, (i * 1000) / hz, 1 / hz, mode === "reduced");
+        assert.deepEqual(w.pose, pose);
+        const angle = rig.body.rotation.y - w.pose.heading;
+        const delta = angle - previous;
+        previous = angle;
+        rotation += Math.atan2(Math.sin(delta), Math.cos(delta));
+        peak = Math.max(rotation, peak);
+        if (w.sword.move === 4) {
+          lift = Math.max(lift, sole(rig.limbs[1].boot));
+          flare = Math.max(flare, rig.flow.y);
+          if (mode === "dash" && w.sword.phase > 0.35) {
+            cancel = w.dash();
+          }
+        }
+      }
+      if (mode === "rest")
+        assert.ok(
+          Math.abs(rotation - 2 * Math.PI) < 1e-6 && lift > 0.12 && flare > 0.3,
+          JSON.stringify({ hz, rotation, lift, flare }),
+        );
+      if (mode === "dash") assert.ok(cancel && peak > 1);
+      if (mode === "run" || mode === "reduced") assert.equal(peak, 0);
+      assert.equal(w.sword.carry, "back");
+      assert.ok(Math.abs(rig.body.rotation.y - w.pose.heading) < 0.0001);
+    }
+});
+
 test("the dancer draws from her back, grips five distinct cuts and resheathes", () => {
   const { tip } = require("./.compiled/sword.js");
   const rig = explorer(new T.Scene()),

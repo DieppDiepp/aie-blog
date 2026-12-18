@@ -1,4 +1,4 @@
-import { MathUtils } from "three";
+import { MathUtils, Vector4 } from "three";
 const { clamp } = MathUtils;
 
 // Exact underdamped oscillator for a piecewise constant load. Each pair
@@ -37,6 +37,12 @@ export class Drape {
   private tie = new SpringPair(11, 14);
   private end = new SpringPair(8, 12);
   private hem = new SpringPair(13, 17);
+  // Air and fabric continue moving after the last step. The two
+  // components of ripple phase travel down each lock in the shader.
+  private breeze = new SpringPair(5.8, 7.6);
+  private flutter = new SpringPair(6, 10);
+  private clock = 0;
+  readonly flow = new Vector4(0, 0, 0, 0);
   private height = 0;
   private ready = false;
   pitch = 0;
@@ -49,6 +55,10 @@ export class Drape {
     this.tie.clear();
     this.end.clear();
     this.hem.clear();
+    this.breeze.clear();
+    this.flutter.clear();
+    this.clock = 0;
+    this.flow.set(0, 0, 0, 0);
     this.ready = false;
     this.pitch = this.roll = this.curl = this.sway = this.lift = this.twist = 0;
   }
@@ -63,6 +73,7 @@ export class Drape {
     swing: number,
     breath: number,
     headTurn = 0,
+    facing?: number,
   ) {
     if (reduce) {
       if (this.ready) this.clear();
@@ -73,8 +84,41 @@ export class Drape {
     this.height = altitude;
     this.ready = true;
     const spin = clamp(turn / dt, -7, 7);
-    const pull = 0.245 * run + 0.28 * dash + 0.052 * fall + 0.14 * landing;
+    if (facing !== undefined) {
+      // Resolve a wandering crosswind in the actor's frame. Use only
+      // simulated time so pausing, tab switches and photos freeze the gust.
+      this.clock += Math.min(dt, 0.1);
+      const t = this.clock;
+      const wind =
+        0.55 + 0.26 * Math.sin(t * 1.37) + 0.19 * Math.sin(t * 2.51 + 0.63);
+      const angle = facing + 0.94 + 0.74 * Math.sin(t * 0.83);
+      this.breeze.step(wind * Math.sin(angle), wind * Math.cos(angle), dt);
+      this.flutter.step(
+        clamp(spin * 0.08, -1, 1),
+        wind * 0.53 + 0.53 * run + 0.24 * dash,
+        dt,
+      );
+      const phase = t * 4.2 + 0.62 * Math.sin(t * 2.07);
+      const energy = clamp(
+        this.flutter.y + 0.32 * Math.abs(this.flutter.x),
+        0,
+        1,
+      );
+      this.flow.set(
+        this.breeze.x,
+        this.flutter.x,
+        energy * Math.cos(phase),
+        energy * Math.sin(phase),
+      );
+    }
+    const pull =
+      0.063 * Math.max(0, this.breeze.y) +
+      0.245 * run +
+      0.28 * dash +
+      0.052 * fall +
+      0.14 * landing;
     const side =
+      0.078 * this.breeze.x +
       0.054 * spin +
       0.135 * swing +
       0.034 * breath +
@@ -87,7 +131,7 @@ export class Drape {
     );
     this.hem.step(
       0.175 * run + 0.165 * dash + 0.024 * fall + 0.12 * landing,
-      0.044 * spin - 0.085 * swing,
+      0.044 * spin - 0.085 * swing + 0.107 * this.breeze.x,
       dt,
     );
     // Keep the hair off the collar at takeoff and the flaps out of

@@ -491,6 +491,7 @@ export function portraitFace(avatar: Avatar, wake?: () => void) {
   let current: Expression = "calm";
   let discs: HTMLImageElement | undefined;
   const gaze = new T.Vector3();
+  const mood = new T.Vector4(0, 0, 0, 0);
   if (typeof document !== "undefined") {
     const canvas = document.createElement("canvas");
     canvas.width = 512;
@@ -502,6 +503,7 @@ export function portraitFace(avatar: Avatar, wake?: () => void) {
   }
   function express(next: Expression) {
     gaze.set(0, 0, 0);
+    mood.set(0, 0, 0, 0);
     if (current === next) return;
     current = next;
     if (!texture) return;
@@ -520,7 +522,7 @@ export function portraitFace(avatar: Avatar, wake?: () => void) {
     toneMapped: false,
   });
   if (avatar === "female") {
-    installEyes(material, gaze);
+    installEyes(material, gaze, mood);
     if (texture && typeof Image !== "undefined") {
       const sheet = new Image();
       sheet.decoding = "async";
@@ -544,5 +546,5 @@ export function portraitFace(avatar: Avatar, wake?: () => void) {
       sheet.src = "/station/atelier-eye.webp";
     }
   }
-  return { face: new T.Mesh(surface, material), express, gaze };
+  return { face: new T.Mesh(surface, material), express, gaze, mood };
 }

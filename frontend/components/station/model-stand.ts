@@ -40,9 +40,7 @@ export class ModelStand {
     this.restart();
   }
   apply(next: StageView) {
-    const reset =
-      this.mode.action !== next.action ||
-      (next.action === "idle" && this.mode.near && !next.near);
+    const reset = this.mode.action !== next.action;
     const changed = this.mode.expression !== next.expression;
     this.mode = next;
     if (reset) this.restart();
@@ -79,7 +77,10 @@ export class ModelStand {
     this.time += dt;
     w.step(dt);
     this.pose(w, this.time * 1000, dt, false, -this.angle);
-    if (this.mode.expression !== "calm") this.rig.gaze.set(0, 0, 0);
+    if (this.mode.expression !== "calm") {
+      this.rig.gaze.set(0, 0, 0);
+      this.rig.mood.set(0, 0, 0, 0);
+    }
     this.strip.position.set(-w.pose.x, 0.078, -w.pose.z);
   }
   private advance(duration: number) {
@@ -97,7 +98,7 @@ export class ModelStand {
     dt: number,
   ) {
     const { near, action, paused } = this.mode;
-    const live = !paused && (action !== "idle" || near);
+    const live = !paused;
     if (live) {
       this.advance(Math.min(dt, 0.1));
       if (this.time > 1.55 && (action === "jump" || action === "dash"))

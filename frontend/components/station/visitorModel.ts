@@ -31,7 +31,7 @@ export function explorer(scene: T.Object3D, wake?: () => void) {
   const mantle = 0x202853,
     piping = 0x82caff;
   // Keep the colour breaks across seams without adding a draw call per trim.
-  const { fabric, illuminate, bend, stride } = coatMaterial(wake);
+  const { fabric, illuminate, bend, stride, flow } = coatMaterial(wake);
 
   // Pack four bytes only on batches that mix locks with jewellery or
   // animate the coat hem. Plain batches use the shader's zero default.
@@ -156,11 +156,11 @@ export function explorer(scene: T.Object3D, wake?: () => void) {
       [0.252, 0.143, 0.108, 0, 0, 0, 0x171a39],
       [0.29, 0.151, 0.114, 0.002, 0, 0, 0x161938],
       [0.333, 0.17, 0.128, 0.008, 0, 0, 0x121537],
-      [0.368, 0.193, 0.146, 0.021, 0, 0, 0x101330],
-      [0.399, 0.212, 0.16, 0.029, 0, 0, 0x161634],
-      [0.428, 0.217, 0.164, 0.032, 0, 0, 0x1c1b39],
-      [0.454, 0.215, 0.157, 0.026, 0, 0, 0x191932],
-      [0.486, 0.204, 0.143, 0.015, 0, 0, 0x13142c],
+      [0.368, 0.187, 0.141, 0.016, 0, 0, 0x101330],
+      [0.399, 0.201, 0.149, 0.02, 0, 0, 0x161634],
+      [0.428, 0.205, 0.151, 0.021, 0, 0, 0x1c1b39],
+      [0.454, 0.206, 0.148, 0.018, 0, 0, 0x191932],
+      [0.486, 0.202, 0.14, 0.012, 0, 0, 0x13142c],
       [0.534, 0.19, 0.118, 0, 0, 0, 0x1b1c37],
       [0.581, 0.105, 0.083],
     ],
@@ -238,11 +238,11 @@ export function explorer(scene: T.Object3D, wake?: () => void) {
       [0.228, 0.069, 0.022, 0.099, 0, 0, 0x4164d2],
       [0.29, 0.067, 0.024, 0.104, 0, 0, 0x788fe2],
       [0.337, 0.072, 0.026, 0.127, 0, 0, 0xb1beeb],
-      [0.37, 0.098, 0.026, 0.154, 0, 0, 0xe5d7ea],
-      [0.399, 0.123, 0.029, 0.174, 0, 0, 0xffe4da],
-      [0.428, 0.137, 0.032, 0.178, 0, 0, 0xffe6de],
-      [0.454, 0.14, 0.03, 0.168, 0, 0, 0xffe6de],
-      [0.483, 0.126, 0.023, 0.151, 0, 0, 0xffe6de],
+      [0.37, 0.092, 0.025, 0.143, 0, 0, 0xe5d7ea],
+      [0.399, 0.116, 0.026, 0.155, 0, 0, 0xffe4da],
+      [0.428, 0.128, 0.028, 0.157, 0, 0, 0xffe6de],
+      [0.454, 0.13, 0.026, 0.154, 0, 0, 0xffe6de],
+      [0.483, 0.122, 0.022, 0.145, 0, 0, 0xffe6de],
       [0.509, 0.09, 0.017, 0.137, 0, -0.002, 0xfff2e4],
       [0.538, 0.012, 0.009, 0.131],
     ],
@@ -273,13 +273,13 @@ export function explorer(scene: T.Object3D, wake?: () => void) {
       );
     }
   }
-  drop(0.431, 0.216, 0.061, 0.033, -0.027, -0.039);
+  drop(0.431, 0.191, 0.061, 0.032, -0.017, -0.022);
   drop(0.256, 0.127, 0.058, 0.031, 0.01, 0.018);
   drop(0.11, 0.158, 0.044, 0.034, 0.012, -0.006);
   // Two raised ribs in each gilt leaf catch light from opposite sides.
   for (const s of [-1, 1]) {
     for (const [y, z, rise, reach, dz, arch] of [
-      [0.339, 0.15, 0.121, 0.154, -0.011, 0.047],
+      [0.339, 0.15, 0.121, 0.145, -0.018, 0.026],
       [0.194, 0.126, 0.144, 0.116, -0.017, -0.011],
       [0.103, 0.154, 0.064, 0.081, -0.032, -0.006],
     ]) {
@@ -429,7 +429,7 @@ export function explorer(scene: T.Object3D, wake?: () => void) {
     );
   }
   finishTrim(head);
-  const { face, express, gaze } = portraitFace("female", wake);
+  const { face, express, gaze, mood } = portraitFace("female", wake);
   head.add(face);
 
   const pony = group(head, 0, 0.184, -0.114);
@@ -744,7 +744,9 @@ export function explorer(scene: T.Object3D, wake?: () => void) {
     fabric,
     face,
     gaze,
+    mood,
     bend,
+    flow,
     stride,
     skirt,
     express,

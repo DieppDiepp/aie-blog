@@ -803,6 +803,7 @@ function MountedWorld({
         city.walker.stop();
         preserve();
         standby?.dispose();
+        city.notice(id);
         room = city.visitRoom(id, journalPage.current, () => rack.current);
         setIndoor(id);
         selectedAction.current = 0;
@@ -1529,6 +1530,7 @@ function MountedWorld({
                 : null));
         if (target !== current) {
           current = target;
+          city.notice(target);
           labelsDirty = true;
           selectedAction.current = 0;
           setChoice(0);
@@ -1812,6 +1814,7 @@ function MountedWorld({
       last = 0;
       setMatch(null);
       setChess({ side, controls: chessboard.controls });
+      city.notice("chess");
       chessboard.enter(side);
     };
     function showNotice(text: string) {
@@ -1830,6 +1833,7 @@ function MountedWorld({
         listRequested = list;
         vaultMenu(true);
         changeDepth("flight");
+        city.notice("core");
         lower = basement(
           renderer,
           scene,
@@ -2000,6 +2004,7 @@ function MountedWorld({
       queuedPhoto = false;
       restoreMouse = input.suspend();
       sound.silence();
+      city.notice("grove");
       const model = (specimen = city.inspectLeaf());
       last = 0;
       const session: LeafSession = {
@@ -2070,6 +2075,7 @@ function MountedWorld({
           talking = null;
           setTalk(null);
           city.compose(null);
+          city.notice(host);
           last = 0;
           labelsDirty = true;
           if (restoreMouse && document.hasFocus()) input.restore();

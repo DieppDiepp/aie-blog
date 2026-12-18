@@ -5,6 +5,7 @@ import * as T from "three";
 export function coatMaterial(wake?: () => void) {
   const bend = new T.Vector4();
   const stride = new T.Vector3();
+  const flow = new T.Vector4(0, 0, 0, 0);
   const key = new T.Color(),
     shade = new T.Color(),
     rim = new T.Color();
@@ -12,6 +13,7 @@ export function coatMaterial(wake?: () => void) {
     vertexColors: true,
     uniforms: {
       bend: { value: bend },
+      flow: { value: flow },
       silkMap: { value: null },
       printed: { value: false },
       stride: { value: stride },
@@ -20,7 +22,7 @@ export function coatMaterial(wake?: () => void) {
       edgeTone: { value: rim },
     },
     vertexShader: `
-     uniform vec4 bend;
+     uniform vec4 bend,flow;
      uniform vec3 stride;
      attribute vec4 tailoring;
      #ifdef OUTFIT_PARTS
@@ -29,6 +31,12 @@ export function coatMaterial(wake?: () => void) {
        uniform mat3 outfitNormal[OUTFIT_PARTS];
      #endif
      varying vec3 pigment, n, eye, sun, strand, local;
+     // A common gust reaches the light tips before the heavier hem.
+     // Each ribbon gets a different phase while both sides of every
+     // painted panel share the same displacement.
+     float ripple(float lag){
+       return dot(flow.zw, vec2(cos(lag),sin(lag)));
+     }
      void main(){
        vec3 p=position, normalLocal=normal;
        strand=vec3(tailoring.xy,tailoring.w)*.01;
@@ -39,7 +47,10 @@ export function coatMaterial(wake?: () => void) {
          float loose=freeEnd*strand.y*strand.y*(.83+.16*strand.z);
          p.x+=loose*(.078*bend.y+sign(p.x)*.048*bend.x);
          p.z-=loose*.094*bend.x;
-         normalLocal.x+=loose*.22*bend.y;
+         float flick = loose*ripple(3.8*strand.y+1.7*strand.z);
+         p.x+=.017*flick+.012*loose*flow.x;
+         p.z+=.008*flick;
+         normalLocal.x+=loose*.22*bend.y+.042*flick;
        }
        if(tailoring.z==2.||tailoring.z==3.){
          bool lock=tailoring.z==2.;
@@ -48,6 +59,14 @@ export function coatMaterial(wake?: () => void) {
          // Rotate around a moving pivot below the pinned edge. The
          // centre line bends gradually instead of hinging at a seam.
          vec2 angle=slope*(w*w)*(lock?1.+.19*strand.z:1.);
+         float wave=ripple(5.6*w+1.3*strand.z+sign(p.x)*.67);
+         float tip=w*w*wave;
+         angle.y+=tip*(lock?.088:.108);
+         angle.x+=tip*(lock?.044:.071);
+         // The centre of the lock trails the tie, and the curl at
+         // the end can swing back before the shoulder has settled.
+         p.x+=w*w*(.046*flow.x+.075*flow.y)+.055*w*(1.-w)*wave;
+         p.z-=w*w*(.043*abs(flow.y)+.023*wave);
          vec2 c=vec2(1.)-.5*angle*angle;
          p.yz=mat2(c.x,angle.x,-angle.x,c.x)*p.yz;
          p.xy=mat2(c.y,angle.y,-angle.y,c.y)*p.xy;
@@ -75,7 +94,21 @@ export function coatMaterial(wake?: () => void) {
          normalLocal.y-=lift*contact*.36;
          // Keep the long panels out of the stride, even above the knee.
          if(panel){
-           p.x+=sign(p.x)*t*(.08+.13*max(front,0.))*stride.z;
+           float edge=abs(strand.x);
+           float wave=ripple(6.4*t+2.8*edge+sign(p.x)*.86);
+           float sail=weight*(.09*wave+.125*flow.x+.14*flow.y);
+           float flare=weight*abs(flow.y);
+           float skirtSide=sign(position.x);
+           // Take the wind on the outer folds first. On the lee side
+           // leave clearance for the rear knee as it bends during a cut.
+           float loose=smoothstep(.38,.86,t);
+           p.x+=skirtSide*(max(skirtSide*sail,-.018-.085*loose)
+                  +.136*flare+.024*weight*wave);
+           p.z+=weight*(.061*wave-.073*abs(flow.y));
+           p.y+=.038*weight*wave+.117*flare+.14*abs(sail);
+           normalLocal.y+=.23*weight*wave;
+           normalLocal.x-=.19*wave*t;
+           p.x+=skirtSide*t*(.08+.13*max(front,0.))*stride.z;
            strand=vec3((abs(strand.x)-.01)/.99,-2.-t,sign(strand.x));
          }else strand.y=-1.;
        }
@@ -200,5 +233,5 @@ export function coatMaterial(wake?: () => void) {
   }
   Object.assign(fabric.defaultAttributeValues, { tailoring: [0, 0, 0, 0] });
   illuminate(0, 0);
-  return { fabric, illuminate, bend, stride };
+  return { fabric, illuminate, bend, stride, flow };
 }

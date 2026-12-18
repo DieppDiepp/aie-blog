@@ -8,35 +8,65 @@ import { tip } from "./sword";
 // The blade trails the hand on acceleration and leads it on the follow-through.
 type Key = [number, number, number, number, number, number, number];
 const forms: [Key, Key, Key][] = [
-  // Descending diagonal.
+  // Open low with a rising flourish, wrist leading the point.
   [
-    [-1.32, 0.4, 0.97, -2.22, 0.95, 0.6, -0.54],
-    [-0.12, 0.09, 0.23, -0.45, 0.21, 0.76, 0.12],
-    [0.84, -0.27, 0.51, 1.42, -0.45, 0.82, 0.72],
+    [-1.32, -0.51, 0.8, -2.08, -0.64, 0.23, -0.53],
+    [-0.19, -0.12, 0.2, -0.45, -0.08, 0.67, 0.11],
+    [0.92, 0.48, 0.56, 1.31, 0.77, 1.25, 0.65],
   ],
-  // Return from the opposite hip.
+  // Roll the blade over the shoulder and trace a descending crescent.
   [
-    [0.75, -0.44, 0.69, 1.17, -0.59, 0.64, 0.55],
-    [-0.16, -0.03, 0.23, 0.26, -0.18, 0.69, 0.04],
-    [-1.43, 0.61, 0.85, -2, 0.83, 0.78, -0.62],
+    [0.88, 0.62, 0.75, 1.45, 0.97, 1.32, 0.58],
+    [-0.12, 0.16, 0.24, 0.27, 0.44, 0.5, 0.14],
+    [-1.37, -0.29, 0.42, -1.96, -0.56, -0.07, -0.59],
   ],
-  // Level draw across the chest.
+  // Draw the elbow in for a fencing thrust, then present the free hand.
   [
-    [-1.48, -0.38, 0.86, -2.39, -0.24, 0.11, -0.62],
-    [-0.02, -0.18, 0.21, -0.56, -0.08, 0.04, 0.05],
-    [1.04, -0.1, 0.35, 1.63, 0.09, -0.05, 0.89],
+    [-0.93, -0.88, 1.55, -0.48, 0.22, 1.14, -0.39],
+    [-0.05, 0.025, 0.1, 0.02, 0.1, 1.58, 0.56],
+    [-0.88, 0.24, 0.55, -1.08, 0.46, 1.05, -0.18],
   ],
-  // Pull back, extend, retract. Keep the point on the same line.
+  // A wide level sweep during the turn. Leave the arm extended so
+  // the point draws an arc outside the skirts.
   [
-    [-0.92, -1.05, 1.84, -0.07, 0.32, 1.42, -0.37],
-    [-0.06, -0.14, 0.09, 0.01, 0.02, 1.53, 0.54],
-    [0.02, -0.24, 0.52, -0.08, 0.13, 1.52, 0.34],
+    [-1.29, 0.17, 0.59, -1.78, 0.36, 0.43, -0.54],
+    [-1.11, -0.12, 0.18, -1.53, -0.17, 0.08, -0.32],
+    [-0.59, 0.56, 0.48, -1.08, 0.86, 0.85, 0.21],
   ],
-  // High guard followed by a two-stage overhead arc.
+  // Lift into a salute and finish on a long diagonal.
   [
-    [-0.67, 0.99, 0.94, -1.26, 1.52, 1.54, -0.45],
-    [-0.24, 0.25, 0.24, -0.28, 0.82, 1.6, 0.16],
-    [0.38, -0.51, 0.28, 0.55, -0.8, 1.69, 0.55],
+    [-0.69, 0.94, 0.96, -1.19, 1.35, 1.47, -0.43],
+    [-0.15, 0.17, 0.2, -0.27, 0.62, 1.65, 0.17],
+    [0.71, -0.42, 0.31, 1.17, -0.67, 1.16, 0.73],
+  ],
+];
+// Upper arm spread, backward reach, elbow fold, body inclination,
+// lateral tilt and chin. These also interpolate through linked cuts.
+const accents = [
+  [
+    [0.35, 0.23, 0.38, 0.09, -0.06, 0.01],
+    [0.83, 0.48, 0.42, 0.04, 0.08, -0.02],
+    [1.12, 0.28, 0.21, -0.06, 0.12, -0.12],
+  ],
+  [
+    [0.85, 0.18, 0.49, -0.03, 0.08, -0.05],
+    [0.64, 0.53, 0.31, 0.12, 0, 0.04],
+    [0.41, 0.88, 0.86, 0.15, -0.12, 0.08],
+  ],
+  [
+    [0.56, 0.35, 1.2, 0.04, 0, -0.05],
+    [1.03, 0.9, 0.17, 0.23, 0.08, 0.03],
+    [1.37, -0.21, 0.52, -0.07, -0.1, -0.14],
+  ],
+  [
+    [1.01, 0.16, 0.73, 0.03, -0.08, -0.05],
+    [1.26, 0.19, 0.19, 0.01, 0.06, -0.08],
+    [0.63, 0.58, 0.85, -0.03, 0.09, -0.04],
+  ],
+  [
+    [0.91, 0.46, 0.36, -0.09, -0.09, -0.13],
+    [1.27, 0.39, 0.21, 0.08, 0.05, 0.01],
+    [0.49, 0.95, 0.66, 0.22, 0.11, 0.16],
   ],
 ];
 const smooth = T.MathUtils.smoothstep;
@@ -83,13 +113,7 @@ export function swordPose(rig: Rig) {
   );
   const release = new T.Quaternion().setFromEuler(new T.Euler(-0.42, 0, 0));
   const onBack = new T.Quaternion();
-  return (
-    sequence: SwordSequence,
-    run: number,
-    dash: number,
-    air: number,
-    reduce: boolean,
-  ) => {
+  return (sequence: SwordSequence, run: number, dash: number, air: number) => {
     const reachTime = sequence.drawn;
     arm.rotation.y = 0;
     forearm.rotation.y = forearm.rotation.z = 0;
@@ -130,7 +154,11 @@ export function swordPose(rig: Rig) {
       const last = forms[sequence.previous - 1]?.[2];
       const recover = sequence.chained ? 0 : smooth(p, 0.74, 1);
       const weight = (last ? 1 : wind) * (1 - recover);
-      const t = smooth(p, 0.22, 0.74);
+      const t = smooth(
+        p,
+        sequence.move === 3 ? 0.29 : 0.2,
+        sequence.move === 3 ? 0.66 : 0.74,
+      );
       // Quadratic through the authored contact at mid-swing.
       function curve(i: number) {
         const a = form[0][i],
@@ -139,23 +167,22 @@ export function swordPose(rig: Rig) {
         const value = mix(a, c, t) + 4 * t * (1 - t) * (b - (a + c) * 0.5);
         return last ? mix(last[i], value, wind) : value;
       }
-      const follow = last ? 1 - wind + t : t;
+      function accent(i: number) {
+        const row = accents[sequence.move - 1];
+        const q =
+          t < 0.5
+            ? mix(row[0][i], row[1][i], smooth(t, 0, 0.5))
+            : mix(row[1][i], row[2][i], smooth(t, 0.5, 1));
+        return last ? mix(accents[sequence.previous - 1][2][i], q, wind) : q;
+      }
       const flex = Math.max(0.075, curve(2));
       const twist = curve(6);
-      const reach = sequence.move === 4 ? 1 : 0.69;
-      const dip = weight * (0.024 + 0.042 * t);
       torso.rotation.y = mix(torso.rotation.y, twist, weight);
-      torso.rotation.x = mix(
-        torso.rotation.x,
-        0.025 + 0.19 * follow * reach,
-        weight,
-      );
-      torso.rotation.z +=
-        weight *
-        (sequence.move === 5 ? 0.045 : -0.08 * Math.cos(Math.PI * follow));
-      // Keep the gaze on the forward line. No root translation or view kick.
+      torso.rotation.x = mix(torso.rotation.x, accent(3), weight);
+      torso.rotation.z += weight * accent(4);
       head.rotation.y -= 0.65 * weight * twist;
-      head.rotation.x += weight * (0.07 * follow - 0.067);
+      head.rotation.x += weight * accent(5);
+      head.rotation.z -= weight * 0.56 * accent(4);
       arm.rotation.y = weight * (curve(0) - twist);
       arm.rotation.x = mix(
         arm.rotation.x,
@@ -164,17 +191,15 @@ export function swordPose(rig: Rig) {
       );
       arm.rotation.z *= 1 - weight;
       forearm.rotation.x = mix(forearm.rotation.x, -flex, weight);
-      off.rotation.z += weight * (0.37 + 0.36 * follow);
-      off.rotation.x = mix(off.rotation.x, 0.94 - 0.38 * twist, weight);
+      off.rotation.z = mix(off.rotation.z, accent(0), weight);
+      off.rotation.x = mix(off.rotation.x, accent(1), weight);
+      const elbow = rig.limbs[1].forearm;
+      elbow.rotation.x = mix(elbow.rotation.x, -accent(2), weight);
+      // Unwrap the return arc so the blade stays outside the head.
+      if (recover && form[2][3] > 1) yaw += 2 * Math.PI;
       yaw = mix(yaw, curve(3), weight);
       elevation = mix(elevation, curve(4), weight);
       roll = mix(roll, curve(5), weight);
-      if (!reduce)
-        rig.bend.y = T.MathUtils.clamp(
-          rig.bend.y - 1.6 * dip * twist,
-          -0.48,
-          0.48,
-        );
     }
     if (reachTime < 0.72) {
       const k = smooth(reachTime, 0.4, 0.72);

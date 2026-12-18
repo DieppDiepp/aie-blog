@@ -223,16 +223,10 @@ export function mountStand(
     const width = renderer.domElement.clientWidth,
       height = renderer.domElement.clientHeight;
     if (!width || !height) return false;
-    // Animate the resting close-up at plaza idle cadence. Rotation,
+    // Animate the resting model at plaza idle cadence. Rotation,
     // resize and explicit controls still draw on the very next frame.
     pending += Math.max(0, dt);
-    if (
-      !dirty &&
-      view.action === "idle" &&
-      view.near &&
-      !view.paused &&
-      pending < 1 / 24
-    )
+    if (!dirty && view.action === "idle" && !view.paused && pending < 1 / 24)
       return true;
     const active = stand.place(camera, bounds, width, height, pending);
     pending = 0;

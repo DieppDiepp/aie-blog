@@ -1029,6 +1029,7 @@ export function plaza(
   }
   return {
     walker,
+    notice: update.notice,
     daylight,
     sunlight,
     compose,
