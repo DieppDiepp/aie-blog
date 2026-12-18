@@ -4,6 +4,8 @@ export class FrameQueue {
   private raf?: number;
   private timer?: number;
   private disposed = false;
+  private previous = -Infinity;
+  private lead = 12;
   sleeping = false;
   constructor(
     private readonly paint: FrameRequestCallback,
@@ -14,6 +16,13 @@ export class FrameQueue {
   }
   private readonly deliver = (time: number) => {
     this.raf = undefined;
+    // A 12 ms lead can wake two or three refreshes early on fast panels.
+    // Learn from adjacent frames only, ignoring the longer ambient waits.
+    // Leave room for timer jitter, including when switching displays.
+    const interval = time - this.previous;
+    this.previous = time;
+    if (interval > 2 && interval < 20)
+      this.lead = Math.max(5.5, Math.min(12, interval * 0.75));
     this.sleeping = false;
     if (!this.disposed && !this.host.document.hidden) this.paint(time);
   };
@@ -39,7 +48,7 @@ export class FrameQueue {
     if (wait <= 0) return this.request();
     this.sleeping = true;
     if (!Number.isFinite(wait)) return;
-    const delay = now + wait - this.host.performance.now() - 12;
+    const delay = now + wait - this.host.performance.now() - this.lead;
     if (delay > 3) this.timer = this.host.setTimeout(this.enqueue, delay);
     else this.enqueue();
   }

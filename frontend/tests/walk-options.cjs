@@ -87,6 +87,77 @@ test("a single frame wins over ambient waits, re-entrant requests and disposal, 
   assert.equal(frames.size, 0);
 });
 
+test("ambient timers avoid redundant refreshes on fast panels and yield to input", () => {
+  for (const hz of [60, 90, 120, 144, 165, 240]) {
+    for (const latency of [0, 2, 5]) {
+      const clock = new Cadence(),
+        frame = 1000 / hz;
+      let now = 0,
+        last = 0,
+        due,
+        timer,
+        raf;
+      let callbacks = 0,
+        paints = 0,
+        resumed = false;
+      const host = {
+        document: { hidden: false },
+        performance: { now: () => now },
+        requestAnimationFrame(fn) {
+          assert.equal(raf, undefined);
+          raf = fn;
+          return 1;
+        },
+        setTimeout(fn, delay) {
+          assert.equal(timer, undefined);
+          due = now + Math.trunc(delay) + latency;
+          timer = fn;
+          return 2;
+        },
+        clearTimeout() {
+          timer = undefined;
+        },
+      };
+      const queue = new FrameQueue((t) => {
+        const dt = clock.tick(t, t - last, resumed || t < 1000, false, "auto");
+        last = t;
+        if (resumed) {
+          assert.ok(dt >= 0 && dt <= 1 / 60);
+          return;
+        }
+        if (t >= 3000) {
+          callbacks++;
+          if (dt >= 0) paints++;
+        }
+        queue.defer(t, clock.wait);
+      }, host);
+      queue.request();
+      for (let i = 0; i < 13 * hz; i++) {
+        if (timer && due < i * frame) {
+          now = due;
+          const fire = timer;
+          timer = undefined;
+          fire();
+        }
+        now = i * frame;
+        if (raf) {
+          const draw = raf;
+          raf = undefined;
+          draw(now);
+        }
+      }
+      assert.equal(paints, 120);
+      assert.ok(callbacks <= paints * ([60, 120, 144].includes(hz) ? 1 : 2));
+      resumed = true;
+      queue.request();
+      assert.equal(timer, undefined);
+      assert.ok(queue.pending);
+      raf(now + frame);
+      assert.equal(last, now + frame);
+    }
+  }
+});
+
 test("ambient invalidations paint immediately without rearming a burst of motion frames", () => {
   for (const hz of [60, 90, 120, 144, 240]) {
     const c = new Cadence(),
