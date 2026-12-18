@@ -1,6 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const T = require("three");
+const { MotionClock, RenderBudget } = require("./.compiled/cadence");
+const { duration } = require("./.compiled/extraction");
 const { basement } = require("./.compiled/basement");
 const { archiveStandby } = require("./.compiled/archive-standby");
 const { archiveLoader } = require("./.compiled/archive-loader");
@@ -70,7 +72,10 @@ function setup(
         state.surface++;
         return;
       }
-      assert.ok(room.machine?.browsing, "partial hall reached the lens");
+      assert.ok(
+        room.machine && (room.machine.browsing || state.extracting),
+        "partial hall reached the lens",
+      );
       assert.ok(scene.getObjectByName("Archive addresses"));
       state.hall = scene;
       state.underground++;
@@ -422,6 +427,69 @@ for (const steps of [2, 8, 100])
       assert.equal(state.released, 1);
     },
   );
+
+for (const [hz, quality, rate, aspect] of [
+  [60, "auto", 60, 1.6],
+  [90, "auto", 90, 0.47],
+  [144, "auto", 72, 1.6],
+  [240, "auto", 80, 0.47],
+  [60, "light", 30, 1.6],
+  [144, "sharp", 144, 1.6],
+]) {
+  test(`shaft and extraction keep real time and final detail at ${hz} Hz in ${quality}`, (t) => {
+    const { room, state } = setup(t, aspect);
+    t.after(() => room.dispose());
+    const clock = new MotionClock(),
+      budget = new RenderBudget();
+    // Simulate a device which previously had to reduce walking resolution.
+    for (let i = 0; i < 25; i++) budget.present(33, true, quality);
+    const ratio = () => budget.ratio(1920, 1080, 1, 1.35, 2304000);
+    assert.ok(ratio() < 1);
+    let now = 0,
+      wakes = 0;
+    const frame = 1000 / hz;
+    function run(ongoing, expected) {
+      const start = now,
+        first = state.surface + state.underground;
+      let dirty = true,
+        paints = 0,
+        stage;
+      do {
+        const ms = clock.tick(now ? frame : 0, quality, dirty);
+        assert.ok(now - start < expected + 100);
+        now += frame;
+        if (ms < 0) continue;
+        paints++;
+        stage = room.render(now, ms, false, (_, moving) =>
+          budget.present(clock.interval, moving, quality),
+        );
+        dirty = wakes !== state.wakes;
+        wakes = state.wakes;
+      } while (ongoing() || dirty);
+      clock.park();
+      assert.ok(Math.abs(now - start - frame - expected) < 1000 / rate + 1);
+      assert.ok(Math.abs(paints - 1 - (expected * rate) / 1000) < 2);
+      const passes = state.surface + state.underground - first;
+      return { passes, paints, stage };
+    }
+    const down = run(() => room.moving, 3300);
+    assert.ok(down.passes > down.paints && down.passes < down.paints * 1.3);
+    assert.equal(room.machine.focused, 3);
+    assert.equal(ratio() === 1, quality !== "light");
+    state.extracting = true;
+    room.machine.select(1, false);
+    const book = run(() => room.machine.moving, duration);
+    assert.equal(book.stage, "ready");
+    assert.equal(book.passes, book.paints);
+    assert.equal(room.machine.cycle.index, 1);
+    assert.equal(ratio() === 1, quality !== "light");
+    room.ascend();
+    const up = run(() => room.moving, 2400);
+    assert.ok(up.passes > up.paints && up.passes < up.paints * 1.3);
+    assert.ok(room.outside);
+    assert.ok(state.position.distanceTo(new T.Vector3(2, 1.8, 10)) < 1e-6);
+  });
+}
 
 test("cold 30 Hz descent keeps the handoff bounded and shares tools across the vault", (t) => {
   const parts = require("./.compiled/parts");

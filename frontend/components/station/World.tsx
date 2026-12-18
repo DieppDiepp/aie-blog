@@ -70,6 +70,7 @@ import { onLand } from "./archipelago";
 import {
   Cadence,
   FrameQueue,
+  MotionClock,
   PreviewClock,
   previewRate,
   RenderBudget,
@@ -392,6 +393,7 @@ function MountedWorld({
       boosted = false;
     const budget = new RenderBudget();
     const cadence = new Cadence();
+    const actionClock = new MotionClock();
     const meter = walking ? new WalkMeter() : null;
     let movingFrame: number | undefined;
     const frames = new FrameQueue(draw, window);
@@ -1075,6 +1077,21 @@ function MountedWorld({
     function beforePaint(elapsed: number, moving: boolean) {
       if (budget.present(elapsed, moving, prefs.quality)) resizeBuffer();
     }
+    // Unlike the plaza, these views stop requesting frames once docked.
+    // Keep input and loader wakeups immediate, even between two fast refreshes.
+    function actionDelta(elapsed: number) {
+      const ms = actionClock.tick(elapsed, prefs.quality, dirty);
+      if (ms < 0) frames.request();
+      else dirty = false;
+      return ms;
+    }
+    function actionPaint(_ms: number, moving: boolean) {
+      beforePaint(actionClock.interval, moving);
+    }
+    function finishAction(moving: boolean) {
+      if (moving || dirty) frames.request();
+      if (!frames.pending) actionClock.park();
+    }
     function walkDelta(
       now: number,
       elapsed: number,
@@ -1117,36 +1134,37 @@ function MountedWorld({
         (!paused || reader.active)
       ) {
         const shelf = room.library;
-        const dt = last ? Math.min(0.075, (now - last) * 0.001) : 0;
+        const ms = actionDelta(last ? now - last : 0);
         last = now;
-        dirty = false;
+        if (ms < 0) return;
+        const dt = Math.min(0.075, ms * 0.001);
         city.daylight.advance(dt, reduce);
         const view = shelf.render(dt, camera.aspect, reduce);
-        beforePaint(dt * 1000, shelf.moving || city.daylight.moving);
+        actionPaint(ms, shelf.moving || city.daylight.moving);
         renderer.render(scene, view);
         wheel.current?.afterFrame();
         if (!shelf.active) {
           last = 0;
           wake();
         }
-        if (shelf.moving || dirty || city.daylight.moving) frames.request();
+        finishAction(shelf.moving || city.daylight.moving);
         if (!frames.pending) last = 0;
         return;
       }
       if (reader.active && machine) {
-        const elapsed = last ? now - last : 0;
+        const elapsed = actionDelta(last ? now - last : 0);
         last = now;
-        dirty = false;
+        if (elapsed < 0) return;
         const stage = lower
-          ? lower.render(now, elapsed, reduce, beforePaint)
+          ? lower.render(now, elapsed, reduce, actionPaint)
           : machine.render(now, elapsed, reduce);
         if (!lower) {
-          beforePaint(elapsed, machine.moving || machine.view.lens.moving);
+          actionPaint(elapsed, machine.moving || machine.view.lens.moving);
           renderer.render(scene, camera);
         }
         display.current?.update(stage, machine.cycle);
         reader.afterFrame();
-        if (machine.moving || dirty) frames.request();
+        finishAction(machine.moving || machine.view.lens.moving);
         return;
       }
       if (paused) {
@@ -1205,14 +1223,15 @@ function MountedWorld({
       const elapsed = last ? now - last : 0;
       last = now;
       if (chessboard?.active) {
-        dirty = false;
+        const ms = actionDelta(elapsed);
+        if (ms < 0) return;
         const motion = chessboard.render(
           renderer,
-          elapsed,
+          ms,
           width,
           height,
           reduce,
-          beforePaint,
+          actionPaint,
         );
         if (!chessboard.active) {
           setChess(null);
@@ -1220,13 +1239,14 @@ function MountedWorld({
           labelsDirty = true;
           last = 0;
           wake();
-        } else if (motion || dirty) frames.request();
+        } else finishAction(motion);
         return;
       }
       if (lower && !onBench) {
-        dirty = false;
+        const ms = actionDelta(elapsed);
+        if (ms < 0) return;
         const heldForKit = lower.waiting;
-        const stage = lower.render(now, elapsed, reduce, beforePaint);
+        const stage = lower.render(now, ms, reduce, actionPaint);
         if (heldForKit !== lower.waiting) setWaiting(lower.waiting);
         if (lower.waiting) last = 0;
         if (lower.outside) {
@@ -1261,13 +1281,11 @@ function MountedWorld({
         } else if (machine) {
           display.current?.update(stage, machine.cycle);
         }
-        if (
+        finishAction(
           (lower.moving && !lower.waiting) ||
-          machine?.moving ||
-          machine?.view.lens.moving ||
-          dirty
-        )
-          frames.request();
+            !!machine?.moving ||
+            !!machine?.view.lens.moving,
+        );
         return;
       }
       if (exhibit) return project(now, elapsed);
@@ -1405,8 +1423,8 @@ function MountedWorld({
         movingFrame = previousMotion;
         return;
       }
-      dirty = false;
       if (city) {
+        dirty = false;
         const zone = city.render(dt, now, reduce);
         if (!saveData && rack.current.length)
           archiveSource.approach(
@@ -1574,8 +1592,10 @@ function MountedWorld({
         }
       }
       if (machine) {
-        const stage = machine.render(now, elapsed, reduce);
-        beforePaint(elapsed, machine.moving || machine.view.lens.moving);
+        const ms = actionDelta(elapsed);
+        if (ms < 0) return;
+        const stage = machine.render(now, ms, reduce);
+        actionPaint(ms, machine.moving || machine.view.lens.moving);
         if (stage !== "ready" && el.hasAttribute("data-card"))
           el.removeAttribute("data-card");
         display.current?.update(stage, machine.cycle);
@@ -1586,8 +1606,8 @@ function MountedWorld({
         cameraKey.current();
       }
       if (city) scheduleWalk();
-      else if (machine?.cycle.playing || machine?.view.lens.moving || dirty)
-        frames.request();
+      else if (machine)
+        finishAction(machine.moving || machine.view.lens.moving);
     }
     function updateLabels(pose: Pose) {
       if (radarPath.current && city) drawTrail(radarPath.current, city.walker);

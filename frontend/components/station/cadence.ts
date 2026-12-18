@@ -126,6 +126,39 @@ export class PreviewClock {
   }
 }
 
+// One clock for continuous motion, whether walking or following a mechanism.
+// The mechanism can also force a draw for a pick, resize or loading event.
+export class MotionClock {
+  private skipped = 0;
+  private parked = true;
+  interval = 0;
+
+  park() {
+    this.skipped = this.interval = 0;
+    this.parked = true;
+  }
+
+  tick(elapsed: number, mode: "auto" | "light" | "sharp", force = false) {
+    this.interval = 0;
+    if (this.parked || elapsed <= 0) {
+      this.parked = false;
+      this.skipped = 0;
+      return Math.max(0, Math.min(elapsed, 1000 / 60));
+    }
+    // Auto keeps 60/90 Hz and pairs refreshes at 120/144 Hz.
+    const minPeriod = mode === "light" ? 19 : mode === "auto" ? 9.25 : 0;
+    const dt = elapsed + this.skipped;
+    if (!force && dt < minPeriod) {
+      this.skipped = dt;
+      return -1;
+    }
+    // Count late frames in Auto, but exclude Light's intentional wait.
+    this.interval = mode === "light" ? elapsed : dt;
+    this.skipped = 0;
+    return dt;
+  }
+}
+
 // Read controls every refresh during motion, but avoid submitting two
 // near-identical worlds per 60 Hz frame on fast displays. Accumulate only
 // skipped *motion* time. An idle interval never becomes a long first step.
@@ -133,7 +166,7 @@ export class Cadence {
   private activeUntil = 0;
   private painted = 0;
   private next = 0;
-  private skipped = 0;
+  private readonly motion = new MotionClock();
   private settled = false;
   wait = 0;
   // Unclamped time between motion paints. A physics step is capped at
@@ -143,7 +176,7 @@ export class Cadence {
   // stationary. Leave the final frame on screen until input invalidates
   // it. Discard any fractional time from a previous high-refresh frame.
   park() {
-    this.skipped = 0;
+    this.motion.park();
     this.next = 0;
     this.settled = true;
     this.wait = Infinity;
@@ -191,7 +224,7 @@ export class Cadence {
       mode !== "sharp" &&
       now >= this.activeUntil - holdMs + 180;
     if (!holding || easing) {
-      this.skipped = 0;
+      this.motion.park();
       const delay =
         mode === "light" || conserve ? 0 : mode === "auto" ? 900 : 1900;
       const stop = !holding && (reduced || !focused);
@@ -222,20 +255,10 @@ export class Cadence {
       this.settled = deep;
       this.wait = stop ? Infinity : this.next - now;
     } else {
-      // A 120/144 Hz display draws at 60/72 Hz in Auto. Leave 60 and
-      // 90 Hz untouched, and keep native refresh as an explicit option.
-      const minPeriod = mode === "light" ? 19 : mode === "auto" ? 9.25 : 0;
-      if (!wake && elapsed + this.skipped < minPeriod) {
-        this.skipped += elapsed;
-        return -1;
-      }
-      dt = wake ? Math.min(elapsed, 1000 / 60) : elapsed + this.skipped;
-      // Auto may combine a short refresh and a late one. Sampling only
-      // the latter masks overload. Light deliberately waits beyond the
-      // pressure threshold, so keep its scheduled wait out of the sample.
-      if (moving && !wake)
-        this.motionInterval = mode === "light" ? elapsed : dt;
-      this.skipped = 0;
+      if (wake) this.motion.park();
+      dt = this.motion.tick(elapsed, mode);
+      if (dt < 0) return -1;
+      if (moving) this.motionInterval = this.motion.interval;
     }
     this.painted = now;
     return Math.max(0, Math.min(0.1, dt / 1000));

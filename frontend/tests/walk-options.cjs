@@ -12,6 +12,7 @@ const {
 } = require("./.compiled/walk-options");
 const {
   Cadence,
+  MotionClock,
   RenderBudget,
   FrameQueue,
   PreviewClock,
@@ -341,6 +342,28 @@ test("auto pacing preserves full walking time when it combines fast refreshes", 
     }
   }
 });
+test("a pick or resize interrupts a paired refresh without losing time or billing the next gesture for sleep", () => {
+  const clock = new MotionClock();
+  assert.equal(clock.tick(0, "auto"), 0);
+  assert.equal(clock.tick(4, "auto"), -1);
+  assert.equal(clock.tick(4, "auto", true), 8);
+  assert.equal(clock.interval, 8);
+  assert.equal(clock.tick(5, "auto"), -1);
+  assert.equal(clock.tick(20, "auto"), 25);
+  assert.equal(clock.interval, 25);
+  assert.equal(clock.tick(6, "auto"), -1);
+  clock.park();
+  assert.equal(clock.tick(60000, "auto", true), 1000 / 60);
+  assert.equal(clock.interval, 0);
+  assert.equal(clock.tick(6, "auto"), -1);
+  assert.equal(clock.tick(0, "auto"), 0);
+  assert.equal(clock.tick(5, "auto"), -1);
+  assert.equal(clock.tick(5, "auto"), 10);
+  assert.equal(clock.tick(16, "light"), -1);
+  assert.equal(clock.tick(16, "light"), 32);
+  assert.equal(clock.interval, 16);
+});
+
 test("Auto samples complete motion intervals without billing idle waits or the Light cap", () => {
   for (const [mode, pattern, slow] of [
     ["auto", [1000 / 120, 1000 / 60], true],
