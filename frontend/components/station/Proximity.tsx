@@ -17,6 +17,7 @@ export function routeLabel(to: Destination) {
   if (to.id !== "pin") return siteName(to.id);
   if (to.host) return "Gặp " + to.host.name;
   if (to.chess) return "Bàn cờ phù thủy";
+  if (to.vista) return to.vista.name;
   if (to.grove) return "Cây cổ thụ";
   if (to.site) return siteName(to.site);
   return to.mark?.name ?? "Mốc tự đặt";

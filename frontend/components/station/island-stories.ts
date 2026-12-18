@@ -1,0 +1,949 @@
+import * as T from "three";
+import type { bridges } from "./archipelago";
+import { deckY } from "./deck-bounds";
+import { scatter } from "./scatter";
+import { terrainHeight, clearings } from "./terrain";
+
+type Point = [number, number, number];
+type Stop = [height: number, radius: number, color: number];
+const tau = Math.PI * 2;
+const gold = 0xe9a942,
+  light = 0xffec9b,
+  bronze = 0x945238,
+  bark = 0x573135,
+  night = 0x2d334b,
+  stone = 0x937461,
+  jade = 0x337054;
+
+// A single immutable mesh for each island. The prefix contains the
+// silhouettes. Close details append indices without replacing the trees
+// as the traveller turns around or backs off the bridge.
+export function islandStory(bridge: (typeof bridges)[number]) {
+  const id = bridge.site.id;
+  const rand = scatter(1947 + id.charCodeAt(0) * 73);
+  const positions: number[] = [],
+    colors: number[] = [],
+    far: number[] = [],
+    near: number[] = [];
+  const palette = new Map<number, T.Color>();
+  let indices = far;
+  let ox = 0,
+    oy = 0,
+    oz = 0;
+  let outX = -bridge.x,
+    outZ = -bridge.z;
+  function base(x: number, z: number) {
+    ox = x;
+    oz = z;
+    oy = deckY + terrainHeight(x, z);
+  }
+  let followSlope = false;
+  function vertex(p: Point, color: number, k = 1) {
+    const j = positions.length / 3;
+    const x = ox + p[0] * outZ + p[2] * outX,
+      z = oz - p[0] * outX + p[2] * outZ;
+    positions.push(
+      x,
+      (followSlope ? deckY + terrainHeight(x, z) : oy) + p[1],
+      z,
+    );
+    let c = palette.get(color);
+    if (!c) {
+      c = new T.Color(color);
+      palette.set(color, c);
+    }
+    colors.push(
+      Math.min(255, Math.round(c.r * 255 * k)),
+      Math.min(255, Math.round(c.g * 255 * k)),
+      Math.min(255, Math.round(c.b * 255 * k)),
+    );
+    return j;
+  }
+  function add(a: Point, b: Point, s = 1): Point {
+    return [a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2]];
+  }
+  function radial(a: number, r: number, y: number): Point {
+    return [r * Math.cos(a), y, r * Math.sin(a)];
+  }
+  function face(
+    a: Point,
+    b: Point,
+    c: Point,
+    d: Point,
+    color: number,
+    top = color,
+    shade = 1,
+  ) {
+    const i = vertex(a, color, shade);
+    vertex(b, color, shade);
+    vertex(c, top);
+    vertex(d, top);
+    indices.push(i, i + 1, i + 2, i, i + 2, i + 3);
+  }
+  function edge(a: number, b: number, c: number, d: number) {
+    indices.push(a, b, c, b, d, c);
+  }
+  // Ring vertices advance from local +Z towards +X.
+  function join(a: number, b: number, n: number) {
+    for (let j = 0; j < n; j++) {
+      const k = (j + 1) % n;
+      edge(a + j, a + k, b + j, b + k);
+    }
+  }
+  function cap(start: number, n: number, tip: number, down = false) {
+    for (let j = 0; j < n; j++) {
+      const k = (j + 1) % n;
+      indices.push(start + (down ? k : j), start + (down ? j : k), tip);
+    }
+  }
+  function turn(center: Point, stops: Stop[], n = 8, depth = 1, rough = 0) {
+    let prev = -1;
+    for (const [y, r, c] of stops) {
+      const first = positions.length / 3;
+      for (let i = 0; i < n; i++) {
+        const a = (tau * (i + 0.5)) / n,
+          d = r * (1 + rough * (rand() - 0.5));
+        vertex(
+          add(center, [Math.sin(a) * d, y, depth * Math.cos(a) * d]),
+          c,
+          i % 2 ? 1 : 0.88,
+        );
+      }
+      if (prev >= 0) join(prev, first, n);
+      else cap(first, n, vertex(add(center, [0, y, 0]), c, 0.6), true);
+      prev = first;
+    }
+    const [height, , tint] = stops[stops.length - 1];
+    cap(prev, n, vertex(add(center, [0, height, 0]), tint));
+  }
+  function beam(
+    a: Point,
+    b: Point,
+    r: number,
+    t: number,
+    color: number,
+    n = 5,
+    tip = color,
+  ) {
+    const axis = new T.Vector3(...b).sub(new T.Vector3(...a)).normalize();
+    const u = new T.Vector3()
+      .crossVectors(
+        axis,
+        Math.abs(axis.y) > 0.93
+          ? new T.Vector3(1, 0, 0)
+          : new T.Vector3(0, 1, 0),
+      )
+      .normalize();
+    const v = new T.Vector3().crossVectors(axis, u);
+    const first = positions.length / 3;
+    for (let j = 0; j < n; j++) {
+      const angle = (tau * j) / n;
+      const d: Point = add(
+        [u.x * Math.cos(angle), u.y * Math.cos(angle), u.z * Math.cos(angle)],
+        [v.x, v.y, v.z],
+        Math.sin(angle),
+      );
+      vertex(add(a, d, r), color, 0.78);
+      vertex(add(b, d, t), tip);
+    }
+    for (let j = 0; j < n; j++) {
+      const i = first + 2 * j,
+        k = first + 2 * ((j + 1) % n);
+      edge(i, k, i + 1, k + 1);
+    }
+  }
+  function stoneBud(
+    p: Point,
+    r: number,
+    h: number,
+    lo: number,
+    hi: number,
+    n = 6,
+    depth = 0.86,
+  ) {
+    turn(
+      p,
+      [
+        [-0.62 * h, 0.55 * r, lo],
+        [0, r, lo],
+        [0.64 * h, 0.6 * r, hi],
+      ],
+      n,
+      depth,
+      0.36,
+    );
+  }
+  function cairn(radius: number, base: number, top: number) {
+    turn(
+      [0, 0, 0],
+      [
+        [-1, radius * 0.78, night],
+        [0.12, radius * 0.93, base],
+        [0.5, radius * 0.72, top],
+      ],
+      9,
+      1,
+      0.11,
+    );
+    for (let j = 0; j < 11; j++) {
+      const p = radial((j * tau) / 11, radius * (0.62 + rand() * 0.16), 0.28);
+      stoneBud(
+        p,
+        radius * (0.12 + rand() * 0.11),
+        0.36 + rand() * 0.81,
+        base,
+        top,
+        5,
+      );
+    }
+  }
+  function pine(p: Point, h: number, crown: number, cap: number) {
+    beam(p, add(p, [0, 0.8 * h, 0]), h * 0.043, h * 0.02, bark);
+    for (let j = 0; j < 4; j++) {
+      const r = h * (0.2 - 0.03 * j);
+      turn(
+        add(p, [0, h * (0.18 + 0.16 * j), 0]),
+        [
+          [-0.03 * h, r * 0.7, night],
+          [0, r, crown],
+          [h * 0.34, 0.045, cap],
+        ],
+        7,
+        0.9,
+        0.24,
+      );
+    }
+  }
+  function lantern(p: Point, len: number) {
+    const end = add(p, [0, -len, 0]);
+    beam(p, end, 0.023, 0.023, bronze, 3);
+    turn(
+      end,
+      [
+        [-0.4, 0.07, bronze],
+        [-0.22, 0.22, 0xe03b25],
+        [0, 0.265, 0xffd766],
+        [0.24, 0.22, 0xf76b44],
+        [0.31, 0.14, gold],
+      ],
+      6,
+    );
+    beam(
+      add(end, [0, -0.33, 0]),
+      add(end, [0, -0.78, 0]),
+      0.044,
+      0.076,
+      0xc73d26,
+      4,
+    );
+  }
+  const anchors = clearings(bridge);
+
+  // Asymmetric crowns and trailing clusters. The strings of wishes are
+  // suspended from the branches instead of being attached to the canopy.
+  function blossom(p: Point, r: number) {
+    turn(
+      p,
+      [
+        [-0.41 * r, 0.48 * r, 0x9e3853],
+        [0, r, 0xe86d94],
+        [r * 0.31, 0.82 * r, 0xffa8b1],
+        [r * 0.55, 0.39 * r, 0xffe6d5],
+      ],
+      7,
+      0.93,
+      0.29,
+    );
+  }
+  function cherry(big: boolean) {
+    const s = big ? 1 : 0.54;
+    const pt = (x: number, y: number, z: number): Point => [
+      x * s,
+      y * s,
+      z * s,
+    ];
+    const elbow = pt(-1, 4, 0.34),
+      fork = pt(0.12, 7, -0.25);
+    beam(pt(0, -0.5, 0), elbow, 1.29 * s, 0.77 * s, bark, 8);
+    beam(elbow, fork, 0.84 * s, 0.61 * s, bark, 8, 0x773946);
+    for (let j = 0; j < 8; j++) {
+      const a = (j * tau) / 8;
+      beam(
+        radial(a, 2.85 * s, 0.13),
+        pt(-0.33, 1.66, 0.05),
+        s * 0.17,
+        s * 0.64,
+        bark,
+      );
+    }
+    const count = big ? 10 : 6;
+    for (let i = 0; i < count; i++) {
+      const a = (tau * i) / count + (rand() - 0.5) * 0.28;
+      const y = 8.5 + rand() * 2 + (i % 3);
+      const mid = radial(a, (2 + rand()) * s, (y - 2.2) * s);
+      const tip = radial(a, (3.48 + rand() * 1.29) * s, y * s);
+      beam(i % 3 ? fork : elbow, mid, 0.57 * s, 0.39 * s, bark, 6);
+      beam(mid, tip, 0.42 * s, 0.16 * s, bark, 5, 0x994750);
+      blossom(tip, (1.65 + rand() * 0.84) * s);
+      const high = add(mid, pt(0.34, 3.86, -0.31));
+      beam(mid, high, s * 0.3, s * 0.084, bark);
+      blossom(high, 2.17 * s);
+      if (big && i % 2 === 0) lantern(mid, 1.3 + rand() * 2.3);
+      indices = near;
+      for (let k = 0; k < (big ? 6 : 3); k++) {
+        const b = a + (rand() - 0.5) * 2;
+        const start = add(tip, radial(b, s * (0.8 + rand() * 0.68), 0.13 * s));
+        const size = s * (1.9 + rand() * 3.72);
+        const color = rand() < 0.5 ? 0xffb9c4 : 0xe76591;
+        const l = radial(b + 1.57, 0.21 * s, 0);
+        let last = start;
+        for (let q = 1; q <= 3; q++) {
+          const end = add(
+            start,
+            radial(b, 0.28 * s * Math.sin(q * 1.2), (-q * size) / 3),
+          );
+          const w = 1 - q * 0.26;
+          face(
+            add(last, l, -w - 0.26),
+            add(last, l, w + 0.26),
+            add(end, l, w),
+            add(end, l, -w),
+            q === 1 ? 0xca4168 : color,
+            q === 3 ? 0xffe6c5 : color,
+          );
+          last = end;
+        }
+      }
+      indices = far;
+    }
+    blossom(pt(0.2, 12.65, 0), 3 * s);
+    turn(
+      elbow,
+      [
+        [-0.42 * s, 0.89 * s, gold],
+        [-0.31 * s, 0.92 * s, light],
+        [0.31 * s, 0.92 * s, 0xc93a27],
+        [0.41 * s, 0.87 * s, gold],
+      ],
+      9,
+    );
+  }
+  function shrine() {
+    for (const d of [-1, 1]) {
+      const u = d * 1.5;
+      turn(
+        [u, 0, 0],
+        [
+          [-0.38, 0.49, stone],
+          [0.32, 0.49, night],
+          [0.4, 0.28, gold],
+          [4.97, 0.2, 0xc8361b],
+          [5.18, 0.33, gold],
+        ],
+        7,
+      );
+      lantern([d * 1.01, 3.94, 0], 0.77);
+    }
+    beam([-2.22, 4.04, 0], [2.22, 4.04, 0], 0.21, 0.21, 0xb93126, 4);
+    for (const d of [-1, 1]) {
+      beam([0, 4.94, 0], [2.54 * d, 5.29, 0], 0.27, 0.25, 0xd34621, 5);
+      beam([0, 5.2, 0], [2.62 * d, 5.6, 0], 0.16, 0.21, 0x284450, 5);
+    }
+    indices = near;
+    for (let j = 0; j < 13; j++) {
+      const x = (j - 6) * 0.21,
+        y = 3.3 + 0.14 * x * x;
+      face(
+        [x - 0.04, 4, 0],
+        [x + 0.04, 4, 0],
+        [x + 0.1, y, 0.09],
+        [x, y - 0.04, 0.09],
+        j % 3 ? 0xffe1a0 : 0xef442a,
+      );
+    }
+    indices = far;
+  }
+
+  // Slanted prism cuts keep the winter silhouette angular and contrast
+  // with the circular bands of the hanging armillary sphere.
+  function glacier(p: Point, h: number, r: number, slope: number) {
+    const ring = (i: number, y: number): Point => {
+      const a = (tau * i) / 6;
+      return add(p, [r * Math.cos(a) + slope * y, h * y, r * Math.sin(a)]);
+    };
+    const peak = add(p, [slope + 0.17 * r, h, 0]);
+    for (let j = 0; j < 6; j++) {
+      const high = (i: number) =>
+        ring(i, 0.71 + 0.13 * Math.cos((i * tau) / 6));
+      const a = high(j),
+        b = high(j + 1);
+      face(
+        ring(j, -0.05),
+        a,
+        b,
+        ring(j + 1, -0.05),
+        j % 2 ? 0x287dee : 0x2560af,
+        j % 2 ? 0x3166bc : 0x2e96c2,
+      );
+      indices.push(
+        vertex(a, 0x6ce3ff),
+        vertex(peak, 0xf1fdff),
+        vertex(b, j % 2 ? 0x90b3fb : 0x77c5fa),
+      );
+    }
+  }
+  function orbit(
+    center: Point,
+    r: number,
+    tilt: number,
+    spin: number,
+    tint: number,
+  ) {
+    const point = (a: number, d: number): Point => {
+      const v = (r + d) * Math.cos(a),
+        w = (r + d) * Math.sin(a);
+      const y = w * Math.cos(tilt);
+      return add(center, [
+        v * Math.cos(spin) - y * Math.sin(spin),
+        v * Math.sin(spin) + y * Math.cos(spin),
+        w * Math.sin(tilt),
+      ]);
+    };
+    for (let j = 0; j < 48; j++) {
+      const a = (tau * j) / 48,
+        b = (tau * (j + 1)) / 48;
+      face(
+        point(a, -0.074),
+        point(a, 0.074),
+        point(b, 0.074),
+        point(b, -0.074),
+        tint,
+        j % 2 ? light : tint,
+      );
+      if (j % 12 === 0) stoneBud(point(a, 0), 0.26, 0.49, gold, light, 5);
+      indices = near;
+      if (j % 12)
+        face(
+          point(a, 0.04),
+          point(a, j % 3 ? 0.21 : 0.38),
+          point(a + 0.017, j % 3 ? 0.21 : 0.38),
+          point(a + 0.017, 0.04),
+          gold,
+          light,
+        );
+      indices = far;
+    }
+  }
+  function heavens() {
+    for (let j = 0; j < 9; j++) {
+      const a = (tau * j) / 9;
+      glacier(
+        radial(a, 2.42, 0.08),
+        j % 3 === 1 ? 6.47 : 2.72 + rand() * 2.59,
+        0.5 + rand() * 0.69,
+        Math.cos(a),
+      );
+    }
+    glacier([0, 0.14, 0], 7.92, 1.39, 0.22);
+    const center: Point = [0, 10.9, 0];
+    turn(
+      center,
+      [
+        [-1.8, 0.32, 0x0c459a],
+        [-1.33, 1.28, 0x1983dd],
+        [0, 1.87, 0x43cee6],
+        [1.33, 1.28, 0x7fffea],
+        [1.8, 0.32, 0xe0ffff],
+      ],
+      16,
+    );
+    orbit(center, 4.25, 0, 0, gold);
+    orbit(center, 3.85, 1.21, 0.51, 0x6cfcca);
+    orbit(center, 3.38, -0.98, -1.1, gold);
+    // The streamers behind the sphere ripple in opposing waves.
+    for (let strip = 0; strip < 2; strip++) {
+      const start = positions.length / 3;
+      for (let j = 0; j <= 34; j++) {
+        const t = j / 34;
+        const bottom: Point = [
+          (t - 0.5) * 13,
+          10.1 + strip * 1.3 + 2 * Math.sin(t * 7 + strip),
+          -2.3 + Math.cos(t * 6),
+        ];
+        const height =
+          (1 + Math.sin(t * 11) * 0.69) * Math.sin(Math.PI * t) + 0.12;
+        vertex(bottom, strip ? 0x876fff : 0x208dcf);
+        vertex(add(bottom, [0, height, 0]), strip ? 0xb9caff : 0x9afff2);
+        if (j) {
+          const i = start + 2 * j;
+          edge(i - 2, i, i - 1, i + 1);
+        }
+      }
+    }
+    indices = near;
+    for (let i = 0; i < 28; i++) {
+      stoneBud(
+        radial((tau * i) / 28, 2.4 + rand() * 2.5, 5 + rand() * 8),
+        0.11,
+        0.26,
+        0x82cfff,
+        light,
+        4,
+      );
+    }
+    indices = far;
+  }
+
+  function palm(p: Point, h: number) {
+    const high = add(p, [0.26, h, 0]);
+    beam(p, high, 0.29, 0.14, 0x864130, 6, gold);
+    for (let i = 0; i < 11; i++) {
+      const a = (i * tau) / 11;
+      const extent = 1.53 + rand() * 0.91;
+      const tip = add(high, radial(a, extent, rand() * 0.84 - 0.65));
+      const middle = add(high, radial(a, 0.57 * extent, 0.51 + rand() * 0.8));
+      const w = radial(a + 1.57, 0.39, 0);
+      for (const sign of [-1, 1]) {
+        const leaf = add(add(middle, w, sign), [0, -0.19, 0]);
+        face(
+          high,
+          leaf,
+          tip,
+          middle,
+          i % 2 ? 0x196463 : 0x2f8465,
+          sign === 1 ? 0x80cd6e : 0x51ad76,
+        );
+      }
+    }
+  }
+  function sailMill() {
+    turn(
+      [0, 0, 0],
+      [
+        [-0.33, 2.66, bronze],
+        [0.63, 2.52, stone],
+        [1.05, 2.49, 0xffb769],
+        [6.92, 1.62, 0xffe4a8],
+        [7.06, 1.96, bronze],
+        [7.36, 1.96, gold],
+        [7.5, 1.57, 0xa65732],
+        [10.1, 1.54, bronze],
+        [10.41, 2.24, 0x346972],
+        [10.63, 2.16, 0x36aba8],
+        [12.54, 0.22, 0x204752],
+        [13.41, 0.04, gold],
+      ],
+      12,
+    );
+    for (let j = 0; j < 12; j++) {
+      const a = (tau * j) / 12;
+      beam(radial(a, 2.55, 0.53), radial(a, 1.55, 7.12), 0.12, 0.11, bronze);
+      indices = near;
+      const t = radial(a + 1.57, 0.26, 0);
+      const b = radial(a, 1.94, 5.08),
+        c = radial(a, 1.81, 6.15);
+      face(
+        add(b, t, -1),
+        add(b, t),
+        add(c, t),
+        add(c, t, -1),
+        0x4f261e,
+        0xffb14a,
+      );
+      beam(radial(a, 1.6, 7.4), radial(a, 1.61, 10.36), 0.1, 0.1, gold);
+      indices = far;
+    }
+    const hub: Point = [0, 8.89, 3.17];
+    beam([0, 8.89, 1], hub, 0.44, 0.56, night, 12);
+    stoneBud(hub, 0.79, 1.05, bronze, light, 9);
+    for (let j = 0; j < 4; j++) {
+      const a = (tau * j) / 4 + 0.53;
+      function sail(d: number, w: number): Point {
+        return add(hub, [
+          d * Math.cos(a) - w * Math.sin(a),
+          d * Math.sin(a) + w * Math.cos(a),
+          w * 0.25,
+        ]);
+      }
+      beam(sail(0.24, 0), sail(6.76, 0), 0.19, 0.094, bronze, 6);
+      for (let i = 0; i < 6; i++) {
+        const d = 1.28 + 0.86 * i,
+          w = 1.58 - i * 0.125;
+        face(
+          sail(d, 0.03),
+          sail(d, w),
+          sail(d + 0.84, w - 0.13),
+          sail(d + 0.84, 0.03),
+          i === 4 ? 0xef562b : 0xfae4a7,
+          i === 4 ? 0xe0522a : 0xfff3cb,
+        );
+        indices = near;
+        beam(sail(d, -0.15), sail(d, w + 0.16), 0.055, 0.055, gold, 4);
+        indices = far;
+      }
+      beam(sail(1.26, 1.57), sail(6.44, 0.84), 0.054, 0.048, bronze, 4);
+      stoneBud(sail(6.72, 0), 0.18, 0.32, 0xf36516, light, 4);
+    }
+    // Suspended aquifers, each with a small garden and a spillway.
+    for (const side of [-1, 1]) {
+      const y = side === 1 ? 5.74 : 8.91;
+      const p: Point = [side * 4.43, y, -1.24];
+      turn(
+        p,
+        [
+          [-2.59, 0.12, bronze],
+          [-1.08, 1.27, 0xb16135],
+          [-0.47, 1.62, 0xeaa55d],
+          [-0.21, 1.63, gold],
+          [0, 1.44, jade],
+        ],
+        8,
+        1,
+        0.16,
+      );
+      palm(p, 2.67);
+      for (let i = 0; i < 4; i++) {
+        const x = side * (3.1 + i * 0.16);
+        face(
+          [x, y - 0.2, -0.59],
+          [x + 0.17, y - 0.2, -0.59],
+          [x + 0.08, 2 + i * 0.68, -0.07],
+          [x, 2 + i * 0.68, -0.07],
+          i % 2 ? 0x1999bb : 0x6df2d6,
+          0xc8fcef,
+        );
+      }
+      turn(
+        [side * 2.86, 0, -0.12],
+        [
+          [0, 0.76, stone],
+          [0.86, 0.87, bronze],
+          [0.92, 0.87, gold],
+          [0.97, 0.8, 0x43e4c3],
+        ],
+        8,
+      );
+    }
+  }
+
+  function column(x: number, z: number, h: number) {
+    turn(
+      [x, 0, z],
+      [
+        [-0.56, 0.88, night],
+        [0.39, 0.89, stone],
+        [0.64, 0.66, gold],
+        [0.81, 0.53, 0xf6b169],
+        [h - 0.82, 0.48, 0xffe2a3],
+        [h - 0.61, 0.61, bronze],
+        [h - 0.13, 0.83, 0xeab764],
+        [h, 0.79, 0xffeec4],
+      ],
+      9,
+    );
+    indices = near;
+    for (let j = 0; j < 9; j++) {
+      const a = (j * tau) / 9,
+        p: Point = [x, 0, z];
+      beam(
+        add(p, radial(a, 0.51, 0.67)),
+        add(p, radial(a, 0.46, h - 0.64)),
+        0.062,
+        0.055,
+        0xffdd99,
+        4,
+      );
+    }
+    indices = far;
+  }
+  function ivy(p: Point, len: number) {
+    let last = p;
+    for (let j = 0; j < 7; j++) {
+      const t = (j + 1) / 7;
+      const q = add(p, [0.28 * Math.sin(5 * t), -len * t, 0.34 * Math.sin(t)]);
+      beam(last, q, 0.045, 0.03, jade, 3);
+      const d = j % 2 ? 1 : -1;
+      face(
+        q,
+        add(q, [d * 0.43, -0.11, 0.13]),
+        add(q, [d * 0.56, -0.48, 0.19]),
+        add(q, [d * 0.07, -0.35, 0.21]),
+        0x134439,
+        j % 2 ? 0x77ba45 : 0x58b06a,
+      );
+      last = q;
+    }
+  }
+  function tome(p: Point, s: number, tilt: number) {
+    const ink = 0x8c3831;
+    for (const d of [-1, 1]) {
+      function page(x: number, y: number, lift: number): Point {
+        const a = d * x,
+          b = y + a * tilt;
+        return add(p, [a * s, b * s, (0.42 * x + 0.26 * y + lift) * s]);
+      }
+      const left = page(0.01, -0.92, 0),
+        right = page(1.23, -0.88, 0);
+      face(
+        left,
+        right,
+        page(1.23, 0.88, 0),
+        page(0.01, 0.92, 0),
+        ink,
+        0xed8142,
+      );
+      face(
+        left,
+        right,
+        page(1.19, -0.75, 0.15),
+        page(0.01, -0.78, 0.06),
+        gold,
+        light,
+      );
+      const a = page(0.01, -0.79, 0.08),
+        b = page(0.42, -0.71, 0.22),
+        c = page(1.15, -0.79, 0.16);
+      const u = page(0.01, 0.79, 0.08),
+        v = page(0.42, 0.86, 0.22),
+        w = page(1.15, 0.79, 0.16);
+      face(a, b, v, u, 0xfbd98e, 0xffffe1);
+      face(b, c, w, v, 0xfff4da, 0xffe785);
+      indices = near;
+      if (s > 1) {
+        for (let j = 0; j < 7; j++) {
+          const y = 0.52 - 0.16 * j;
+          const width = j === 6 ? 0.72 : 1.06;
+          face(
+            page(0.21, y, 0.23),
+            page(width, y - 0.04, 0.23),
+            page(width, y, 0.23),
+            page(0.21, y + 0.04, 0.23),
+            j ? 0xa9644b : 0x9c3323,
+          );
+        }
+        face(
+          page(0.51, 0.1, 0.26),
+          page(0.67, 0.11, 0.26),
+          page(0.67, -1.17, 0.39),
+          page(0.51, -1.12, 0.39),
+          0xdc3324,
+        );
+      }
+      indices = far;
+    }
+  }
+  function arcade() {
+    column(-2.82, 0, 7.86);
+    column(2.82, 0, 7.86);
+    for (let j = 0; j < 13; j++) {
+      const begin = (Math.PI * (j + 0.012)) / 13,
+        end = (Math.PI * (j + 0.988)) / 13;
+      const block = j === 6;
+      function arch(t: number, r: number, z: number): Point {
+        return [r * Math.cos(t), 7.86 + r * Math.sin(t), z];
+      }
+      const outer = block ? 4.24 : 3.57,
+        inner = block ? 1.93 : 2.27,
+        w = block ? 0.86 : 0.62;
+      const tint = block ? gold : j % 2 ? 0xe4b775 : 0xffd899;
+      for (const d of [-1, 1]) {
+        face(
+          arch(begin, inner, d * w),
+          arch(end, inner, d * w),
+          arch(end, outer, d * w),
+          arch(begin, outer, d * w),
+          stone,
+          tint,
+        );
+        const t = d > 0 ? end : begin;
+        face(
+          arch(t, inner, -w),
+          arch(t, inner, w),
+          arch(t, outer, w),
+          arch(t, outer, -w),
+          bronze,
+          stone,
+        );
+      }
+      for (const r of [inner, outer])
+        face(
+          arch(begin, r, -w),
+          arch(end, r, -w),
+          arch(end, r, w),
+          arch(begin, r, w),
+          r === inner ? stone : tint,
+        );
+      if (j < 5 || (j >= 9 && j <= 11)) {
+        const p = arch(begin, outer, 0.28);
+        stoneBud(p, 0.75, 0.94, jade, 0xb7ce52, 5);
+        indices = near;
+        ivy(add(p, [0, 0, 0.48]), 1.23 + rand() * 3.88);
+        indices = far;
+      }
+    }
+    tome([0, 5.48, 0], 1.67, 0.13);
+    for (let j = 0; j < 6; j++) {
+      const a = (tau * j) / 6;
+      tome(
+        radial(a, 2.31, 2.48 + Math.sin(a * 2)),
+        0.41 + rand() * 0.26,
+        Math.sin(a + 0.34) * 0.61,
+      );
+    }
+    for (const d of [-1, 1]) {
+      lantern([d * 1.49, 9.8, 0.5], 1.46);
+      indices = near;
+      ivy([d * 2.78, 7.79, 0.71], 5.31);
+      ivy([d * 2.46, 7.8, 0.56], 3.62);
+      indices = far;
+    }
+  }
+
+  // Tall silhouettes occupy the exact three discs reserved by movement.
+  const theme = {
+    desk: [0x6c4641, 0x778745, 0xf98e98, 0xffecd0],
+    plaza: [0x9c6038, 0x75932d, 0xffbf45, 0xf67438],
+    lab: [0xad5934, 0xe9a852, 0x5bada0, 0xf29b3c],
+    sky: [0x374567, 0x78afc6, 0x7ee8ef, 0xf6f8ff],
+  }[id];
+  anchors.forEach(({ x, z, radius }, i) => {
+    base(x, z);
+    // Face the bridge, angled out so the story also reads from the pavilion.
+    const a =
+      Math.atan2(-bridge.x, -bridge.z) +
+      (i === 0
+        ? id === "sky" || id === "plaza"
+          ? 1.13
+          : -1.13
+        : i === 1
+          ? -0.25
+          : 0.34);
+    outX = Math.sin(a);
+    outZ = Math.cos(a);
+    cairn(radius, theme[0], theme[1]);
+    if (!i) {
+      if (id === "desk") cherry(true);
+      if (id === "plaza") arcade();
+      if (id === "sky") heavens();
+      if (id === "lab") sailMill();
+    } else if (id === "desk") {
+      if (i === 1) shrine();
+      else cherry(false);
+    } else if (id === "sky") {
+      if (i === 1) {
+        for (let j = 0; j < 5; j++)
+          glacier(
+            radial((tau * j) / 5, 1.14, 0.19),
+            3.65 + rand() * 4.7,
+            0.69,
+            rand() - 0.5,
+          );
+      } else {
+        pine([-1, 0.26, 0.19], 6.2, 0x144759, 0xd6fcff);
+        pine([0.84, 0.14, -0.69], 8.48, 0x255275, 0x95e4f2);
+        pine([0.92, 0.1, 1.11], 4, 0x3d7e87, 0xc0f7ff);
+      }
+    } else if (id === "lab") {
+      if (i === 1) {
+        for (let j = 0; j < 3; j++)
+          palm(radial((tau * j) / 3, 1, 0.15), 4.9 + rand() * 2.62);
+      } else {
+        for (let j = 0; j < 4; j++) {
+          turn(
+            radial((tau * j) / 4, 1.19, 0.05),
+            [
+              [-0.4, 0.82, bronze],
+              [1.1, 1, 0xce7844],
+              [2.98, 0.61, 0xe5a45a],
+              [3.41, 0.89, 0xc77642],
+              [4.86 + j * 0.84, 0.72, 0xffd689],
+            ],
+            6,
+            1,
+            0.16,
+          );
+        }
+      }
+    } else {
+      column(-1.26, 0, 4.16);
+      column(1.18, -0.16, i === 1 ? 6.34 : 3.21);
+      ivy([-1.26, 4.06, 0.58], 2.23);
+      tome([0.28, 4, 1.02], 0.79, -0.37);
+      pine([0.14, 0.14, -1.25], i === 1 ? 4.18 : 7.18, jade, 0xaec847);
+    }
+  });
+  // Wind-combed ground cover. Plant every tuft against the same triangle
+  // used by the walker. The centre promenade and door apron stay clear.
+  indices = near;
+  outX = -bridge.x;
+  outZ = -bridge.z;
+  followSlope = true;
+  for (let i = 0; i < 168; i++) {
+    const a = tau * i * 0.381966,
+      d = Math.sqrt(114 + rand() * 654);
+    const dx = d * Math.cos(a),
+      dz = d * Math.sin(a);
+    if (dz > 0 && Math.abs(dx) < 4.28) continue;
+    const x = bridge.site.x + dx * outZ + dz * outX,
+      z = bridge.site.z - dx * outX + dz * outZ;
+    if (anchors.some((p) => Math.hypot(x - p.x, z - p.z) < p.radius + 0.51))
+      continue;
+    base(x, z);
+    const tint = theme[2 + (i % 2)];
+    if (i % 6 === 0) {
+      stoneBud([0, 0.04, 0], 0.29, 0.25, theme[0], theme[1], 5);
+      continue;
+    }
+    const length = 0.17 + 0.17 * rand();
+    for (let j = 0; j < 10; j++) {
+      const k = a + j * 2.4;
+      const q = radial(k, 0.16 + rand() * 0.34, -0.16);
+      const w = radial(k + 1.57, 0.066 + rand() * 0.06, 0);
+      const tip = add(
+        q,
+        radial(k, 0.12 + rand() * 0.18, length * (0.9 + rand() * 0.62)),
+      );
+      tip[0] += 0.17;
+      indices.push(
+        vertex(add(q, w, -1), theme[0]),
+        vertex(add(q, w), theme[1]),
+        vertex(tip, j % 3 ? theme[1] : tint),
+      );
+    }
+    if (i % 4 === 1) {
+      for (let j = 0; j < 3; j++) {
+        const p = radial(2.4 * j, 0.19, 0.13 + 0.08 * rand());
+        beam([p[0], -0.08, p[2]], p, 0.014, 0.012, jade, 3);
+        for (let k = 0; k < 4; k++) {
+          const a = (tau * k) / 4;
+          indices.push(
+            vertex(p, light),
+            vertex(add(p, radial(a, 0.13, 0.065)), tint),
+            vertex(add(p, radial(a + 0.95, 0.13, 0.065)), tint),
+          );
+        }
+      }
+    }
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new T.Uint8BufferAttribute(colors, 3, true));
+  geometry.setIndex(far.concat(near));
+  geometry.userData.farCount = far.length;
+  geometry.computeVertexNormals();
+  const normals = geometry.getAttribute("normal");
+  const packed = new T.Int16BufferAttribute(normals.count * 3, 3, true);
+  for (let i = 0; i < normals.count; i++)
+    packed.setXYZ(i, normals.getX(i), normals.getY(i), normals.getZ(i));
+  geometry.setAttribute("normal", packed);
+  geometry.computeBoundingSphere();
+  const material = new T.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.75,
+    metalness: 0.05,
+    side: T.DoubleSide,
+  });
+  const mesh = new T.Mesh(geometry, material);
+  mesh.name = "Island story " + id;
+  return mesh;
+}

@@ -1,3 +1,4 @@
+import { trailheads, traceTrails, tarn } from "./terrain";
 import type { Brush } from "./paint-paper";
 import type { bridges } from "./archipelago";
 import { scatter } from "./scatter";
@@ -5,28 +6,40 @@ import { scatter } from "./scatter";
 const tau = 2 * Math.PI;
 const finishes = {
   desk: {
-    bed: "#859064",
+    bed: "#7eaa63",
+    moss: "#396349",
+    glow: "#c2d278",
+    trail: "#debd93",
     joint: "#90796b",
     slabs: ["#e7c6aa", "#dcb59d", "#ddbdab"],
     accent: "#f3d3a7",
     litter: ["#ffe2ed", "#dd8290", "#b8bc78"],
   },
   plaza: {
-    bed: "#ad704d",
+    bed: "#a3aa4e",
+    moss: "#4b6a36",
+    glow: "#e0bd57",
+    trail: "#e5c288",
     joint: "#8b654c",
     slabs: ["#e4c596", "#dfb989", "#edce9e"],
     accent: "#40756a",
     litter: ["#c65122", "#ffb336", "#e0803e"],
   },
   lab: {
-    bed: "#cea071",
+    bed: "#cf9357",
+    moss: "#ac5a33",
+    glow: "#ffd583",
+    trail: "#eed195",
     joint: "#96765b",
     slabs: ["#d8aa75", "#e3b880", "#d2a16c"],
     accent: "#724530",
     litter: ["#8c634c", "#f1d499", "#89976b"],
   },
   sky: {
-    bed: "#4d797a",
+    bed: "#53877b",
+    moss: "#284964",
+    glow: "#8bc5b3",
+    trail: "#becbca",
     joint: "#455365",
     slabs: ["#899ea9", "#7991a0", "#96a5b3"],
     accent: "#f1d397",
@@ -36,12 +49,10 @@ const finishes = {
 
 // One pass in the existing deck painter. Local +Z points down the
 // causeway, so the pavers meet both rails regardless of island heading.
-export function paintIsland(
-  c: Brush,
-  { site, radius, half }: (typeof bridges)[number],
-) {
+export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
+  const { site, radius, half } = bridge;
   const { id, x, z } = site;
-  const { bed, joint, slabs, accent, litter } = finishes[id];
+  const { bed, joint, slabs, accent, litter, moss, glow, trail } = finishes[id];
   const random = scatter(257 + id.charCodeAt(0));
   c.save();
   c.translate(x, z);
@@ -53,9 +64,146 @@ export function paintIsland(
     c.lineWidth = w;
     c.stroke();
   }
-  const outside = radius - 1.49;
+  const outside = 7.78;
   const inside = site.radius - 0.25;
   band((radius + 0.4 + inside) / 2, radius + 0.4 - inside, bed);
+  // A valley between the approach road and the three crest clearings.
+  // Use the same bridge-local axes and anchors as the height field.
+  const marks = trailheads(bridge);
+  function oval(
+    u: number,
+    v: number,
+    w: number,
+    h: number,
+    a: number,
+    col: string,
+  ) {
+    c.beginPath();
+    c.ellipse(u, v, w, h, a, 0, tau);
+    c.fillStyle = col;
+    c.fill();
+  }
+  function wash(u: number, v: number, r: number, col: string) {
+    const g = c.createRadialGradient(u, v, 0, u, v, r);
+    g.addColorStop(0, col + "ce");
+    g.addColorStop(1, col + "00");
+    c.fillStyle = g;
+    c.fillRect(u - r, v - r, 2 * r, 2 * r);
+  }
+  c.save();
+  c.beginPath();
+  c.arc(0, 0, radius + 0.5, 0, tau);
+  c.clip();
+  band(radius - 1.15, 3.3, moss);
+  for (let i = 0; i < 94; i++) {
+    const angle = random() * tau;
+    const r = 9 + random() * 23;
+    const u = Math.cos(angle) * r,
+      v = Math.sin(angle) * r;
+    const extent = 1.35 + random() * 3.7;
+    const tint = i % 3 ? glow : moss;
+    wash(u, v, extent, tint);
+    for (let p = 0; p < 4; p++)
+      oval(
+        u + random() * extent - 1,
+        v + random() * extent - 1,
+        extent * 0.46,
+        extent * 0.16,
+        angle,
+        tint + "45",
+      );
+  }
+  // A rambling bridle trail and three little footpaths climbing the
+  // shoulders. The trail skirts the water and meets the entry drive.
+  c.beginPath();
+  traceTrails(c,marks);
+  c.lineCap = "round";
+  c.lineJoin = "round";
+  for (const [col, width] of [
+    [moss + "7a", 2.44],
+    [joint + "9a", 1.88],
+    [trail, 1.62],
+    [slabs[1] + "86", 1.13],
+  ] as const) {
+    c.lineWidth = width;
+    c.strokeStyle = col;
+    c.stroke();
+  }
+  c.setLineDash([0.29, 0.95, 0.52, 1.25]);
+  c.strokeStyle = slabs[0];
+  c.lineWidth = 0.22;
+  c.stroke();
+  c.setLineDash([]);
+
+  // A shallow spring, bands of mineral colour, reed beds and drifting
+  // lily pads. Blue-green water gets a separate glint in plaza-deck.
+  const pool = tarn(bridge);
+  c.save();
+  c.translate(pool.x, pool.z);
+  for (const [f, col] of [
+    [1.13, moss],
+    [1.07, trail],
+    [1.01, "#76cbb7"],
+    [0.94, "#38b7ae"],
+    [0.78, "#238a98"],
+    [0.54, "#216b83"],
+  ] as const) {
+    c.beginPath();
+    for (let i = 0; i <= 64; i++) {
+      const a = (i * tau) / 64,
+        r = f * (0.93 + 0.06 * Math.cos(4 * a) + 0.07 * Math.sin(3 * a));
+      const u = pool.rx * r * Math.cos(a),
+        v = pool.rz * r * Math.sin(a);
+      if (!i) c.moveTo(u, v);
+      else c.lineTo(u, v);
+    }
+    c.fillStyle = col;
+    c.fill();
+  }
+  for (let i = 0; i < 42; i++) {
+    const a = random() * tau,
+      r = 0.54 + random() * 0.32;
+    const u = pool.rx * r * Math.cos(a),
+      v = pool.rz * r * Math.sin(a);
+    if (id === "sky" || i % 3 === 0) {
+      oval(u, v, 0.27 + random() * 0.66, 0.055, 0.06, "#ccffff84");
+    } else {
+      oval(u, v, 0.26, 0.16, a, "#598748");
+      oval(u + 0.07, v - 0.05, 0.19, 0.11, a, "#aacc67");
+      if (i % 4 === 0) oval(u, v, 0.12, 0.1, a, "#ffdac7");
+    }
+  }
+  c.restore();
+  for (const spot of marks) {
+    wash(spot.x, spot.z, spot.radius * 1.57, moss);
+    wash(spot.x + 1.18, spot.z + 0.59, spot.radius * 1.34, "#2a293a");
+    wash(spot.x, spot.z, spot.radius * 0.9, "#192436");
+  }
+  // Scattered accents on the sunlit banks follow the same seed as
+  // the terrain colours. Keep the crossing and the pond clear.
+  for (let i = 0; i < 154; i++) {
+    const angle = random() * tau;
+    const r = 8.9 + random() * 22.5;
+    const u = r * Math.sin(angle),
+      v = r * Math.cos(angle);
+    if (
+      (Math.abs(u) < 2.4 && v > 0) ||
+      Math.hypot((u - pool.x) / pool.rx, (v - pool.z) / pool.rz) < 1.13
+    )
+      continue;
+    for (let j = 0; j < 5; j++) {
+      const t = random() * tau;
+      oval(
+        u + Math.sin(t) * random(),
+        v + Math.cos(t) * random(),
+        random() * 0.13 + 0.09,
+        0.079,
+        t,
+        j === 0 ? litter[i % 3] : j % 2 ? moss + "88" : glow + "cc",
+      );
+    }
+  }
+  c.restore();
   band((outside + inside) / 2, outside - inside, joint);
   for (let row = 0; row < 3; row++) {
     const h = (outside - inside) / 3;
@@ -112,7 +260,7 @@ export function paintIsland(
   const path = id === "desk" ? "#815044" : id === "lab" ? "#384551" : joint;
   c.fillStyle = path;
   c.fillRect(-half, site.radius, 2 * half, aisle);
-  const n = id === "desk" ? 18 : 6;
+  const n = id === "desk" ? 82 : 27;
   for (let i = 0; i < n; i++) {
     const start = site.radius + (i * aisle) / n;
     c.fillStyle =

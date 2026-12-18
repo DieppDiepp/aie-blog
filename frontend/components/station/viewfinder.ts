@@ -17,7 +17,7 @@ function sightline(at: T.Vector3, yaw: number) {
 
 class PortraitLens {
   expression: Expression = "calm";
-  readonly camera = new T.PerspectiveCamera(26, 1, 0.045, 200);
+  readonly camera = new T.PerspectiveCamera(26, 1, 0.045, 280);
   readonly sitter: T.Group;
   private readonly focus: T.Vector3;
   private readonly yaw: number;
@@ -94,7 +94,7 @@ class PortraitLens {
 // rotating armature (1.73 m). Turn only across the front half of the well
 // to avoid the three rear pylons. The walking boom stays on its own track.
 class WellLens {
-  readonly camera = new T.PerspectiveCamera(54, 1, 0.045, 200);
+  readonly camera = new T.PerspectiveCamera(54, 1, 0.045, 280);
   private yaw = -0.61;
   descent = 0;
   rotate(dx: number, dy: number) {
@@ -195,7 +195,7 @@ export class Viewfinder {
     if (this.well) return this.well.rotate(dx, dy);
     if (this.portrait) return this.portrait.rotate(dx, dy);
     this.yaw -= dx * 0.006;
-    this.pitch = T.MathUtils.clamp(this.pitch + dy * 0.005, -0.18, 1.23);
+    this.pitch = T.MathUtils.clamp(this.pitch + dy * 0.005, -0.26, 1.23);
   }
   zoom(factor: number) {
     const camera = this.portrait?.camera ?? this.well?.camera ?? this.camera;

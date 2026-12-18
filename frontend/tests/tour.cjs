@@ -4,6 +4,7 @@ const T = require("three");
 const {
   Tour,
   stops,
+  skyHarbour,
   railGrade,
   railHeight,
   railRadius,
@@ -28,6 +29,47 @@ test("every scenic stop frames the correct pavilion and lands in F range", () =>
     t.aim(aim);
     assert.deepEqual(aim.toArray(), [site.zone.x, site.height, site.zone.z]);
     assert.equal(withinReach(landing(site.zone)), site.id);
+  }
+});
+
+function windowPosition(angle) {
+  const r = railRadius - 1.14;
+  return new T.Vector3(
+    r * Math.sin(angle),
+    railHeight(angle) + 1.57,
+    r * Math.cos(angle),
+  );
+}
+
+test("the ring line clears every shore, with its supports matching the floating gardens", () => {
+  const { deckRadius } = require("./.compiled/deck-bounds");
+  const { bridges } = require("./.compiled/archipelago");
+  const { clearings } = require("./.compiled/terrain");
+  assert.ok(railRadius > deckRadius + 3);
+  for (let i = 0; i < 9; i++) {
+    const { foot, radius, scale } = skyHarbour(i);
+    assert.ok(foot > railRadius + 1.5);
+    assert.ok(radius - 5.3 * scale > railRadius + 1.5);
+    assert.ok(Math.abs(radius - foot - 4 * scale) < 1e-6);
+  }
+  const tour = new Tour("core", true);
+  for (const b of bridges) {
+    const i = stops.findIndex((s) => s.id === b.site.id);
+    tour.select(i);
+    const target = new T.Vector3();
+    tour.aim(target);
+    const eye = windowPosition(tour.angle);
+    assert.ok(Math.hypot(b.site.x, b.site.z) + b.radius < railRadius - 8);
+    assert.ok(eye.y > 13);
+    const ray = new T.Line3(eye, target);
+    for (const p of clearings(b)) {
+      const v = new T.Vector3(p.x, p.height + 5, p.z);
+      const near = ray.closestPointToPoint(v, true, new T.Vector3());
+      assert.ok(
+        Math.hypot(near.x - p.x, near.z - p.z) > p.radius + 2,
+        b.site.id,
+      );
+    }
   }
 });
 
@@ -86,7 +128,12 @@ test("one uninterrupted orbit, no discontinuity at the seam, independent of disp
       t.aim(after);
       const da = Math.atan2(Math.sin(a - t.angle), Math.cos(a - t.angle));
       assert.ok(da > 0 && da * fps < 0.19);
-      assert.ok(before.distanceTo(after) * fps < 5);
+      // Absolute target speed scales with the distance between islands.
+      // Bound both its normalized shift and the actual passenger pan.
+      assert.ok((before.distanceTo(after) * fps) / railRadius < 0.11);
+      before.sub(windowPosition(a));
+      after.sub(windowPosition(t.angle));
+      assert.ok(before.angleTo(after) * fps < 0.22);
       assert.ok(t.snapshot().progress >= 0 && t.snapshot().progress < 1);
     }
     assert.equal(bells, 5);

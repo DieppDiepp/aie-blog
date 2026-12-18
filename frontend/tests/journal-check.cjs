@@ -124,10 +124,10 @@ module.exports = async (t, browser, base) => {
     await book.waitFor({ state: "detached" });
     assert.equal(await l(".at-text h2").textContent(), "Bến tàu");
     const b = await l(".at-paper").boundingBox();
-    const scale = 0.38 / 34;
+    const scale = 0.38 / 101;
     const pos = [
-      b.x + b.width * (0.5 + 2.8 * scale),
-      b.y + b.height * (0.5 - 16 * scale),
+      b.x + b.width * (0.5 + 26.5 * scale),
+      b.y + b.height * (0.5 - 18 * scale),
     ];
     if (mobile) await p.touchscreen.tap(...pos);
     else await p.mouse.click(...pos);

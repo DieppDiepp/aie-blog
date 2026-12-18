@@ -1,5 +1,5 @@
 import { islandDeck } from "./island-deck";
-import { deckRadius, deckY } from "./deck-bounds";
+import { deckRadius, deckY, islandRadius } from "./deck-bounds";
 import { localSheet, type LoadSheet } from "./scenery";
 import * as T from "three";
 import { part } from "./parts";
@@ -32,9 +32,7 @@ const facade = zones
   .join("\n");
 const polishedStone = `
 vec3 nearer(vec3 a,vec3 b){return dot(a.xy,a.xy)<dot(b.xy,b.xy)?a:b;}
-vec3 galleryBounce(vec2 slab,vec3 ray,vec2 noise,float night,vec3 light){
-   vec3 nearestWall=vec3(80.);
-   ${facade}
+vec3 galleryBounce(vec3 nearestWall,vec3 ray,vec2 noise,float night,vec3 light){
    // Match the enlarged shell in the same local metres as the trim.
    nearestWall.xy /= ${pavilionScale};
    if(dot(nearestWall.xy,nearestWall.xy)>110.)return vec3(0.);
@@ -82,6 +80,14 @@ export function deck(
           `
       #include <color_fragment>
       vec2 slab=(vMapUv-.5)*vec2(${deckRadius * 2},-${deckRadius * 2});
+      vec3 nearestWall=vec3(120.);
+      ${facade}
+      float radius2=dot(nearestWall.xy,nearestWall.xy);
+      // Break up the tile grid beyond the court, without an extra
+      // material or a second set of terrain textures.
+      float meadow=smoothstep(52.,72.,radius2)*(1.-smoothstep(${((islandRadius + 0.4) ** 2).toFixed(2)},${((islandRadius + 0.6) ** 2).toFixed(2)},radius2));
+      float spring=meadow*smoothstep(.04,.095,diffuseColor.b-diffuseColor.g*.77)
+        *smoothstep(.11,.21,diffuseColor.g-diffuseColor.r);
       vec2 uv=slab/1.5;
       vec2 panelId=floor(uv);
       vec2 seam=fract(uv)-.5;
@@ -91,14 +97,15 @@ export function deck(
       // slope for mip selection so the stone stays sharp on both edges.
       vec2 slopeX=dFdx(slab);
       vec2 slopeY=dFdy(slab);
-      vec4 sampleStone=textureGrad(strata,slab*.47+panelId*.374,slopeX*.47,slopeY*.47);
+      vec4 sampleStone=textureGrad(strata,slab*.47+panelId*.374*(1.-step(.5,meadow)),slopeX*.47,slopeY*.47);
       vec4 sediment=texture2D(strata,mat2(.72,.68,-.68,.72)*slab*vec2(.18,.53)+sampleStone.r*.063);
       float chalk=sampleStone.r-.5;
       float flecks=sampleStone.a-.54;
-      float wear=smoothstep(.435,.499,joint);
+      float wear=smoothstep(.435,.499,joint)*(1.-meadow);
       float fissure=1.-smoothstep(.0,.04,abs(sediment.r-.394));
       float clarity=1.-smoothstep(.009,.057,max(fwidth(uv.x),fwidth(uv.y)));
-      diffuseColor.rgb*=.98+.29*chalk+.28*flecks+.29*(sediment.r-.5);
+      float tooth=.29*chalk+.28*flecks+.29*(sediment.r-.5);
+      diffuseColor.rgb*=.98+tooth*(1.+.85*meadow-.94*spring);
       diffuseColor.rgb*=1.-.088*fissure-.23*wear*clarity;
       diffuseColor.rgb+=vec3(.025,.014,.002)*max(0.,chalk);
     `,
@@ -107,14 +114,14 @@ export function deck(
           "#include <roughnessmap_fragment>",
           `
      #include <roughnessmap_fragment>
-     roughnessFactor=clamp(.43+.13*chalk+.19*flecks+.19*wear,.31,.74);
+     roughnessFactor=mix(clamp(.43+.13*chalk+.19*flecks+.19*wear+.39*meadow,.31,.92),.19,spring);
     `,
         )
         .replace(
           "#include <normal_fragment_maps>",
           `
      #include <normal_fragment_maps>
-     vec2 bevel=sign(seam)*smoothstep(vec2(.467),vec2(.494),edge);
+     vec2 bevel=sign(seam)*smoothstep(vec2(.467),vec2(.494),edge)*(1.-meadow);
      vec2 ripple=(sampleStone.gb-.5)*.18+(sediment.gb-.5)*.083;
      normal=normalize(normal+mat3(viewMatrix)*vec3(bevel.x*.27+ripple.x,0.,bevel.y*.27+ripple.y)*clarity);
     `,
@@ -123,7 +130,7 @@ export function deck(
           "#include <opaque_fragment>",
           /* glsl */ `
       vec2 deckPoint=slab;
-      float gloss=1.-smoothstep(.455,.492,joint);
+      float gloss=mix(1.-smoothstep(.455,.492,joint),.098,meadow);
       float grain=fract(dot(panelId,vec2(.314,.711)));
       vec3 eye=cameraPosition-vec3(deckPoint.x,${deckY},deckPoint.y);
       vec3 ray=normalize(vec3(-eye.x,eye.y,-eye.z));
@@ -139,13 +146,16 @@ export function deck(
       float sky=pow(1.-clamp(ray.y+slope,0.,1.),3.);
       float power=gloss*(.5+.4*grain+.22*detail*pore);
       vec2 scatterLight=vec2(.55*chalk+1.14*flecks,sediment.a-.5+chalk);
-      outgoingLight+=galleryBounce(deckPoint,ray,scatterLight,emissive.r,outgoingLight)*gloss;
+      outgoingLight+=galleryBounce(nearestWall,ray,scatterLight,emissive.r,outgoingLight)*gloss;
       // Light from the west clerestory grazes the polished floor.
       float windowRay=dot(ray,normalize(vec3(-.79,.315,-.51)));
       float shine=smoothstep(.895,1.,windowRay+.021*pore);
       outgoingLight+=vec3(.54,.39,.22)*shine*shine*power*(1.-emissive.r);
       outgoingLight+=vec3(.13,.22,.33)*sky*power*(1.-emissive.r);
       outgoingLight+=vec3(1.,.54,.15)*gold*power*(.35+.25*emissive.r);
+      vec3 skyRibbon=vec3(.23,.56,.77)*(.17+.83*sky);
+      float wake=smoothstep(.12,.24,pore+.23*sediment.r)*detail;
+      outgoingLight+=spring*(skyRibbon+vec3(.36,.76,.91)*wake*.35)*(.23+.77*(1.-emissive.r));
       #include <opaque_fragment>
       `,
         );

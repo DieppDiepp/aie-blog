@@ -1,3 +1,4 @@
+import { terrainHeight } from "./terrain";
 import * as T from "three";
 import { perimeter } from "./deck-bounds";
 import type { Pose, Position, Walker } from "./movement";
@@ -93,13 +94,25 @@ export function guide(scene: T.Object3D) {
   let route: readonly Position[] | undefined;
   let legs = 0,
     fixed = 0,
-    carry = 0;
+    carry = 0,
+    spacing = 1.08;
   return (walker: Walker) => {
     const points = walker.waypoints;
     marks.visible = !!points.length;
     if (!marks.visible) {
       route = undefined;
       return;
+    }
+    // Space long cross-island routes once, keeping the first chevron
+    // near the player even if the destination is 180 metres away.
+    if (route !== points) {
+      let d = 0,
+        previous = walker.pose as Position;
+      for (const p of points) {
+        d += Math.hypot(p.x - previous.x, p.z - previous.z);
+        previous = p;
+      }
+      spacing = Math.max(1.08, d / (matrix.count - 1));
     }
     const reuse = route === points && legs === points.length;
     route = points;
@@ -136,14 +149,22 @@ export function guide(scene: T.Object3D) {
             matrix.array[k + 12] !== Math.fround(x) ||
             matrix.array[k + 14] !== Math.fround(z)
           ) {
-            transform.setPosition(x, -0.051, z);
+            const y = terrainHeight(x, z);
+            const slopeX =
+              2 * (terrainHeight(x + 0.25, z) - terrainHeight(x - 0.25, z));
+            const slopeZ =
+              2 * (terrainHeight(x, z + 0.25) - terrainHeight(x, z - 0.25));
+            const m = transform.elements;
+            m[1] = m[0] * slopeX + m[2] * slopeZ;
+            m[9] = m[8] * slopeX + m[10] * slopeZ;
+            transform.setPosition(x, y + (y ? -0.015 : -0.051), z);
             first = Math.min(first, count);
             end = count + 1;
             marks.setMatrixAt(count, transform);
           }
           count++;
         }
-        offset += 1.08;
+        offset += spacing;
       }
       offset -= length;
     }

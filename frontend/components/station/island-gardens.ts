@@ -515,6 +515,10 @@ export function islandGardens(land: T.Group) {
     metalness: 0.08,
   });
   material.name = "Island gardens";
+  land.add(new T.Mesh(geo, material));
+  return gardenSight(material);
+}
+export function gardenSight(material: T.MeshStandardMaterial) {
   // Pull back just the foliage between the lens and the traveller.
   // A stippled edge keeps depth writes and all four islands in one batch.
   // Clipping the camera arm against every branch would change its pitch
@@ -540,7 +544,6 @@ export function islandGardens(land: T.Group) {
       }`,
       );
   };
-  land.add(new T.Mesh(geo, material));
   return (camera: T.Camera, target: T.Vector3) => {
     focus.copy(target).applyMatrix4(camera.matrixWorldInverse).negate();
   };

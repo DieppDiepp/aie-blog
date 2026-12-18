@@ -1,0 +1,226 @@
+import { bridges, shore } from "./archipelago";
+
+type Bridge = (typeof bridges)[number];
+type Point = { x: number; z: number; height: number };
+const tau = Math.PI * 2;
+const plans = {
+  desk: [
+    [1.03, 20, 3.25],
+    [-1.18, 17, 1.85],
+    [-2.89, 21, 2.75],
+  ],
+  sky: [
+    [-1.02, 22, 3.85],
+    [1.33, 17, 2.15],
+    [2.99, 23, 3.12],
+  ],
+  lab: [
+    [1.14, 20, 2.9],
+    [-1.54, 21, 2.54],
+    [2.92, 19, 2.15],
+  ],
+  plaza: [
+    [-0.99, 21, 3.35],
+    [1.19, 18, 2.33],
+    [-2.85, 22, 2.71],
+  ],
+};
+export function clearings({ site, x, z }: Bridge) {
+  const facing = Math.atan2(-x, -z);
+  return plans[site.id].map(([a, d, height], i) => ({
+    x: site.x + d * Math.sin(facing + a),
+    z: site.z + d * Math.cos(facing + a),
+    height,
+    radius: i === 0 ? 4.2 : 2.7,
+  }));
+}
+
+// Relative to the pavilion, on the opposite bank from the tallest tree.
+export function tarn(bridge: Bridge) {
+  const side = -Math.sign(plans[bridge.site.id][0][0]);
+  return { x: 7.6 * side, z: 19.8, rx: 4.35, rz: 6.15 };
+}
+
+function smooth(v: number) {
+  const t = Math.min(1, Math.max(0, v));
+  return t * t * (3 - 2 * t);
+}
+
+// A solid landing for the pavilion and a level approach. The widest hill
+// shoulders ease into small saddles and meet the sea cliffs at deck level.
+function relief(bridge: Bridge) {
+  const markers = clearings(bridge);
+  const pool = tarn(bridge);
+  return (x: number, z: number) => {
+    const dx = x - bridge.site.x,
+      dz = z - bridge.site.z;
+    const r = Math.hypot(dx, dz);
+    const side = Math.abs(dx * bridge.z - dz * bridge.x);
+    const lane =
+      dx * bridge.x + dz * bridge.z < 0 ? smooth((side - 3.1) / 6) : 1;
+    const swell =
+      0.86 +
+      0.53 * Math.sin(0.25 * x + 0.093 * z) +
+      0.42 * Math.sin(0.37 * z - 0.1 * x) +
+      0.14 * Math.cos(0.44 * z + 0.53 * x);
+    let hill = 0,
+      shoulder = 0;
+    for (const p of markers) {
+      const d = Math.hypot(p.x - x, p.z - z);
+      const blend = 1 - smooth((d - p.radius - 1.1) / 8.1);
+      hill = Math.max(hill, p.height * blend);
+      shoulder = Math.max(shoulder, blend);
+    }
+    const inner = smooth((r - 9.6) / 4.15);
+    const outer = smooth((bridge.radius - 1.34 - r) / 4.45);
+    const u = dz * bridge.x - dx * bridge.z,
+      v = -dx * bridge.x - dz * bridge.z;
+    const bank = smooth(
+      (Math.hypot((u - pool.x) / pool.rx, (v - pool.z) / pool.rz) - 1.36) /
+        0.72,
+    );
+    return (
+      lane * inner * outer * bank * (hill + Math.max(0, swell) * (1 - shoulder))
+    );
+  };
+}
+
+const rings = 18;
+const subdivisions = 2;
+const inner = 9.45;
+function makeTerrain(bridge: Bridge) {
+  const { site, rim } = bridge;
+  const surface = relief(bridge);
+  const profile: Point[][] = [];
+  const angles: number[] = [];
+  // Split the long retaining-wall chords for the hill grid. Keep the
+  // opening between the first and last bearings as the bridge seam.
+  for (let i = 0; i <= rim.count; i++) {
+    const from = shore[rim.first + i],
+      to = shore[rim.first + ((i + 1) % (rim.count + 1))];
+    for (let j = 0; j < (i === rim.count ? 1 : subdivisions); j++) {
+      const dx = from.x - site.x + ((to.x - from.x) * j) / subdivisions;
+      const dz = from.z - site.z + ((to.z - from.z) * j) / subdivisions;
+      const angle = Math.atan2(dz, dx);
+      angles.push(angle < angles[0] ? angle + tau : angle);
+      const d = Math.hypot(dx, dz);
+      const row: Point[] = [];
+      for (let k = 0; k <= rings; k++) {
+        const f = (inner + ((d - inner) * k) / rings) / d;
+        const x = site.x + dx * f,
+          z = site.z + dz * f;
+        row.push({ x, z, height: k === 0 || k === rings ? 0 : surface(x, z) });
+      }
+      profile.push(row);
+    }
+  }
+  return { profile, angles };
+}
+
+const terrain = new Map<Bridge, ReturnType<typeof makeTerrain>>();
+export function islandRelief(bridge: Bridge) {
+  let data = terrain.get(bridge);
+  if (!data) {
+    data = makeTerrain(bridge);
+    terrain.set(bridge, data);
+  }
+  return data;
+}
+
+// Intersect the spoke pair, then interpolate the exact triangle used by
+// the renderer. No sampling, raycaster or allocation in the walking loop.
+export function terrainHeight(x: number, z: number) {
+  for (const bridge of bridges) {
+    const dx = x - bridge.site.x,
+      dz = z - bridge.site.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 <= 81 || d2 >= (bridge.radius + 0.6) ** 2) continue;
+    const { profile, angles } = islandRelief(bridge);
+    let a = Math.atan2(dz, dx);
+    if (a < angles[0]) a += tau;
+    let lo = 0,
+      hi = angles.length;
+    while (hi - lo > 1) {
+      const m = (lo + hi) >> 1;
+      if (angles[m] > a) hi = m;
+      else lo = m;
+    }
+    const left = profile[lo],
+      right = profile[hi % profile.length];
+    // Radial rings have a constant step on each spoke. Use the nearest
+    // nominal interval and check its immediate neighbours at the seams.
+    const k = Math.max(
+      0,
+      Math.floor(
+        ((Math.sqrt(d2) - inner) * rings) / (bridge.radius + 0.43 - inner),
+      ),
+    );
+    for (let j = Math.max(0, k - 1); j <= Math.min(k + 1, rings - 1); j++) {
+      const p = left[j],
+        q = right[j],
+        s = left[j + 1],
+        t = right[j + 1];
+      const h = interpolate(x, z, p, s, q);
+      if (h !== undefined) return h;
+      const v = interpolate(x, z, s, t, q);
+      if (v !== undefined) return v;
+    }
+  }
+  return 0;
+}
+function interpolate(x: number, z: number, a: Point, b: Point, c: Point) {
+  const u = b.x - a.x,
+    v = b.z - a.z,
+    w = c.x - a.x,
+    t = c.z - a.z;
+  const det = u * t - v * w;
+  const ib = ((x - a.x) * t - (z - a.z) * w) / det;
+  const ic = (u * (z - a.z) - v * (x - a.x)) / det;
+  if (ib < -1e-7 || ic < -1e-7 || ib + ic > 1.0000001) return;
+  return a.height + ib * (b.height - a.height) + ic * (c.height - a.height);
+}
+
+export function trailheads(bridge: Bridge) {
+  const { x, z } = bridge.site;
+  return clearings(bridge).map((p) => ({
+    x: (p.z - z) * bridge.x - (p.x - x) * bridge.z,
+    z: -(p.x - x) * bridge.x - (p.z - z) * bridge.z,
+    radius: p.radius,
+  }));
+}
+type TrailPen = Pick<
+  CanvasPath,
+  "moveTo" | "lineTo" | "closePath" | "bezierCurveTo" | "quadraticCurveTo"
+>;
+export function traceTrails(c: TrailPen, marks: ReturnType<typeof trailheads>) {
+  for (let i = 0; i <= 88; i++) {
+    const a = (i * tau) / 88,
+      r = 26.83 + 1.23 * Math.sin(5 * a) + 0.74 * Math.sin(9 * a);
+    const u = r * Math.sin(a),
+      v = r * Math.cos(a);
+    if (!i) c.moveTo(u, v);
+    else c.lineTo(u, v);
+  }
+  c.closePath();
+  for (const spot of marks) {
+    const a = Math.atan2(spot.x, spot.z),
+      r = Math.hypot(spot.x, spot.z);
+    const sx = Math.sin(a),
+      sz = Math.cos(a);
+    c.moveTo(7.5 * sx, 7.5 * sz);
+    c.bezierCurveTo(
+      11 * sx + 4 * sz,
+      11 * sz - 4 * sx,
+      (r - 1) * sx - (spot.radius + 3) * sz,
+      (r - 1) * sz + (spot.radius + 3) * sx,
+      spot.x - (spot.radius + 1) * sz,
+      spot.z + (spot.radius + 1) * sx,
+    );
+    c.quadraticCurveTo(
+      22 * sx - 3 * sz,
+      22 * sz + 3 * sx,
+      27.8 * sx,
+      27.8 * sz,
+    );
+  }
+}

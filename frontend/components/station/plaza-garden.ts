@@ -206,7 +206,7 @@ export function garden(
       // The four outer pavilions need an open sightline from the viaduct.
       // Use smaller flowering trees at those bearings in every view.
       const low =
-        i === 11 || i === 13 || i === 4 || i === 8 || i === 15 || i === 20;
+        i === 11 || i === 13 || i === 4 || i === 9 || i === 15 || i === 20;
       if (low || seating) {
         for (const sign of [-1, 1]) {
           const plant = group(bed, sign * 0.78, 0.66, -0.93);

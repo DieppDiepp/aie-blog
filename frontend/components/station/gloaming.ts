@@ -1,5 +1,7 @@
 import * as T from "three";
 import { entranceYaw } from "./atlas";
+import { bridges } from "./archipelago";
+import { clearings, tarn } from "./terrain";
 import { deckRadius, islandRadius, lampRadius } from "./deck-bounds";
 import { zones } from "./zones";
 import { surface } from "./plaza-deck";
@@ -119,6 +121,16 @@ export function nightDeck() {
           sky: "#60aeff",
           plaza: "#eca34c",
         }[zone.id];
+        const bridge = bridges.find(({ site }) => site.id === zone.id)!;
+        for (const spot of clearings(bridge)) {
+          const dx = spot.x - zone.x,
+            dz = spot.z - zone.z;
+          const u = dz * bridge.x - dx * bridge.z;
+          const v = -dx * bridge.x - dz * bridge.z;
+          pool(u, v, spot.radius + 1.5, spot.radius + 1.5, rim);
+        }
+        const spring = tarn(bridge);
+        pool(spring.x, spring.z, spring.rx * 1.2, spring.rz * 1.2, "#157989");
         for (const side of [-1, 1])
           pool(2.64 * side, islandRadius - 1, 1.65, 2.35, rim);
         pool(0, r, 1.75, 4.8, color);
@@ -197,7 +209,7 @@ export function plazaLighting(s: {
     ambient.intensity = day * 0.74 + d * 0.76 + n * 0.52;
     source.intensity = day * 18 + d * 24 + n * 32;
     scene.environmentIntensity = day * 0.52 + d * 0.27 + n * 0.085;
-    fog.density = day * 0.0165 + d * 0.016 + n * 0.017;
+    fog.density = day * 0.008 + d * 0.0085 + n * 0.009;
     s.floor.emissiveIntensity = d * 0.26 + n * 0.81;
     s.lamp.emissiveIntensity = d * 1.6 + n * 2.15;
     s.pane.opacity = 0.32 * day + 0.38 * d + 0.26 * n;

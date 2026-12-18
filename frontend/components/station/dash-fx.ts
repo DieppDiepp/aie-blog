@@ -1,3 +1,4 @@
+import { terrainHeight } from "./terrain";
 import * as T from "three";
 import type { Walker } from "./movement";
 
@@ -118,7 +119,7 @@ export function dashEffects(scene: T.Object3D) {
     const dx = pose.x - px,
       dz = pose.z - pz;
     const travel = Math.hypot(dx, dz);
-    const height = walker.altitude;
+    const height = walker.altitude + terrainHeight(pose.x, pose.z);
     clock += dt;
     // stop() clears cooldown. arrive() also replaces the pose object.
     if (

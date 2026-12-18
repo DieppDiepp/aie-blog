@@ -1,12 +1,19 @@
+import { deckRadius } from "./deck-bounds";
 import { Lens } from "./lens";
 import { siteName, zones } from "./zones";
 import type { Site } from "./atlas";
 
 // The viaduct, exterior shuttle and passenger lens use one track profile.
 // Positive distance on the line follows the train's negative tangent.
-export const railRadius = 42;
+export const railRadius = deckRadius + 4;
+export function skyHarbour(i: number) {
+  const scale = 1.3;
+  const radius = railRadius + 10 + (i % 3) * 9;
+  const y = 1 + Math.sin(i * 53) * 2.7;
+  return { radius, y, scale, foot: radius - 4 * scale };
+}
 export const railHeight = (a: number) =>
-  9.25 + 1.6 * Math.sin(2 * a - 0.35) + Math.cos(3 * a + 0.15);
+  15.5 + 1.6 * Math.sin(2 * a - 0.35) + Math.cos(3 * a + 0.15);
 export const railGrade = (a: number) =>
   Math.atan2(
     3.2 * Math.cos(2 * a - 0.35) - 3 * Math.sin(3 * a + 0.15),
@@ -27,10 +34,10 @@ export const stops = [
     4.25,
     "Nhìn qua vòng đồng để thấy kho bài viết giữa trạm.",
   ),
-  station("desk", 1.03, 2.45, "Sau mái chóp là bàn viết của các tác giả."),
-  station("plaza", 2.4, 2.25, "Vườn kính trên cao dẫn vào thư viện."),
-  station("sky", 4.08, 1.98, "Lần theo kính thiên văn đến bản đồ tri thức."),
-  station("lab", 5.31, 2.65, "Ba tháp cộng hưởng đánh dấu phòng mô phỏng."),
+  station("desk", 1.08, 3.1, "Sau mái chóp là bàn viết của các tác giả."),
+  station("plaza", 2.29, 3.3, "Vườn kính trên cao dẫn vào thư viện."),
+  station("sky", 4.01, 2.65, "Lần theo kính thiên văn đến bản đồ tri thức."),
+  station("lab", 5.19, 3.75, "Ba tháp cộng hưởng đánh dấu phòng mô phỏng."),
 ] as const;
 
 const turn = Math.PI * 2;

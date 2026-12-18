@@ -1,3 +1,5 @@
+import { terrainHeight } from "./terrain";
+import { groveEdge } from "./island-paths";
 import { pavilionHeight } from "./pavilion-size";
 import { interactionDistance, pavilionScale } from "./zones";
 import { onLand } from "./archipelago";
@@ -36,6 +38,37 @@ export function pickWalk(
   const { x, y, z } = origin;
   const flat = dir.x * dir.x + dir.z * dir.z;
   let first = dir.y < 0 ? -y / dir.y : Infinity;
+  // March only the part of a tap ray inside the height range of the hills.
+  // Refine its first crossing to avoid selecting the far slope or a facade
+  // hidden behind the near ridge. No per-frame terrain raycaster.
+  const speed = Math.sqrt(flat);
+  const stop = Math.min(first, speed ? (2 * perimeter) / speed : Infinity);
+  if (dir.y < 0 || y < 5) {
+    if (speed < 1e-8 && dir.y < 0) first = (terrainHeight(x, z) - y) / dir.y;
+    else if (speed > 0) {
+      let a = dir.y < 0 ? Math.max(0, (5 - y) / dir.y) : 0;
+      const step = 0.5 / speed;
+      while (a < stop && y + dir.y * a < 5.001) {
+        const b = Math.min(stop, a + step);
+        const px = x + dir.x * b,
+          pz = z + dir.z * b;
+        if (y + dir.y * b <= terrainHeight(px, pz)) {
+          if (onLand(px, pz)) {
+            let hi = b;
+            for (let i = 0; i < 12; i++) {
+              const m = (a + hi) * 0.5;
+              if (y + dir.y * m > terrainHeight(x + dir.x * m, z + dir.z * m))
+                a = m;
+              else hi = m;
+            }
+            first = hi;
+          }
+          break;
+        }
+        a = b;
+      }
+    }
+  }
   let hit: (typeof zones)[number] | undefined;
   for (const zone of zones) {
     const dx = zone.x - x,
@@ -80,5 +113,5 @@ export function pickWalk(
     Math.hypot(px - from.x, pz - from.z) < 0.18
   )
     return null;
-  return { id: "pin", x: px, z: pz };
+  return { id: "pin", ...groveEdge({ x: px, z: pz }, from) };
 }

@@ -1,3 +1,4 @@
+import { groveEdge, type vistas } from "./island-paths";
 import { onLand, dock } from "./archipelago";
 import { chessSeat, table } from "./chess-place";
 import type { Host } from "./crew";
@@ -11,6 +12,7 @@ export type Journey = "walk" | "jump" | "ride";
 export type Waypoint = Position & {
   id: "pin";
   host?: Host;
+  vista?: (typeof vistas)[number]["vista"];
   grove?: boolean;
   chess?: boolean;
   site?: Site;
@@ -37,7 +39,10 @@ export function landing(site: Destination): Pose {
   if (site.id === "pin") {
     const target = { x: site.x, z: site.z };
     dock(target);
+    groveEdge(target);
     const { x, z } = target;
+    if (site.vista)
+      return { x, z, yaw: site.vista.yaw, heading: site.vista.yaw + Math.PI };
     if (site.chess) return { x, z, yaw: Math.PI / 2, heading: -Math.PI / 2 };
     if (site.grove) return { x, z, yaw: 0, heading: Math.PI };
     if (site.mark) {
@@ -73,7 +78,7 @@ export function pickDestination(
   }
   if (Math.hypot(table.x - px, table.z - pz) <= table.radius) return chessSeat;
   if (Math.hypot(px, pz) > perimeter || !onLand(px, pz)) return null;
-  return { id: "pin", x: px, z: pz };
+  return { id: "pin", ...groveEdge({ x: px, z: pz }) };
 }
 export function itinerary(position: Position, site: Destination) {
   const end = landing(site);

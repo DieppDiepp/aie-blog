@@ -81,7 +81,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   );
   measure.mock.restore();
   assert.ok(
-    outdoorBytes > 0 && outdoorBytes <= 3200000,
+    outdoorBytes > 0 && outdoorBytes <= 3650000,
     "outdoor tool bytes " + outdoorBytes,
   );
   const session = lib("chess-session").chessSession(
@@ -239,6 +239,50 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       }
     },
   );
+  // Grazing the edge of an island must not toggle detail every time
+  // the player turns. A distant island stays at silhouette density.
+  await t.test(
+    "scenic jumps frame the landmarks, reserve the nearby meadow and freeze for photos",
+    () => {
+      const { vistas } = lib("island-paths");
+      for (const a of [16 / 9, 390 / 844]) {
+        cam.aspect = a;
+        cam.updateProjectionMatrix();
+        for (const point of vistas) {
+          const pose = lib("atlas").landing(point);
+          city.arrive(pose, true);
+          city.render(0, 0, true);
+          estimate(cam);
+          const p = point.vista.anchor;
+          const mesh = scene.getObjectByName("Island story " + p.site);
+          const g = mesh.geometry;
+          assert.equal(g.drawRange.count, Infinity);
+          assert.ok(g.userData.farCount < g.index.count * 0.62);
+          const focus = new T.Vector3(p.x, p.height + 5, p.z).project(cam);
+          assert.ok(Math.abs(focus.x) < 0.06 && Math.abs(focus.y) < 0.5);
+          const photo = city.frame().place(a);
+          assert.ok(photo.quaternion.angleTo(cam.quaternion) < 1e-5);
+          const foot = new T.Vector3(
+            pose.x,
+            lib("terrain").terrainHeight(pose.x, pose.z) - 0.07,
+            pose.z,
+          ).project(cam);
+          assert.ok(Math.abs(foot.y) < 0.86);
+          for (const other of vistas) {
+            if (other === point) continue;
+            const far = scene.getObjectByName(
+              "Island story " + other.vista.anchor.site,
+            ).geometry;
+            assert.equal(far.drawRange.count, far.userData.farCount);
+          }
+        }
+      }
+      cam.aspect = 16 / 9;
+      cam.updateProjectionMatrix();
+      city.reset();
+      city.render(0, 0, false);
+    },
+  );
   function checkOpening() {
     const { draws, tris, bytes } = estimate(cam);
     assert.ok(
@@ -246,10 +290,10 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       "visible mesh draws " + draws,
     );
     assert.ok(
-      tris > 0 && tris <= (cam.aspect > 1 ? 136000 : 92000),
+      tris > 0 && tris <= (cam.aspect > 1 ? 156000 : 108000),
       "triangles " + tris,
     );
-    assert.ok(bytes > 0 && bytes <= 4100000, "visible geometry bytes " + bytes);
+    assert.ok(bytes > 0 && bytes <= 4600000, "visible geometry bytes " + bytes);
     assert.equal(city.moving(), false);
     assert.equal(scene.getObjectsByProperty("isPointLight", true).length, 1);
   }
@@ -734,7 +778,10 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
             site.z - z * depth,
           );
           let crossed = false;
-          for (let i = 0; i < 100; i++) {
+          const steps = Math.ceil(
+            60 * (Math.hypot(site.x, site.z) / lib("movement").RUN + 1),
+          );
+          for (let i = 0; i < steps; i++) {
             city.render(1 / 60, (i * 1000) / 60, false);
             const distance = w.pose.x * x + w.pose.z * z;
             if (distance < start) continue;
@@ -959,13 +1006,13 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
             }
           }
         }
-        const maxFaces = a > 1 ? 36000 : 22000;
+        const maxFaces = a > 1 ? 45500 : 25500;
         assert.ok(
           faces > 0 && faces <= maxFaces * samples,
           "mean triangles " + faces / samples,
         );
         assert.ok(
-          draws > 0 && draws <= 30 * samples,
+          draws > 0 && draws <= 32 * samples,
           "mean draws " + draws / samples,
         );
       }

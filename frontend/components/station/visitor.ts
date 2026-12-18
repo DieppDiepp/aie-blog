@@ -1,3 +1,4 @@
+import { terrainHeight } from "./terrain";
 import * as T from "three";
 import { swordPose } from "./sword-pose";
 import { swordTrail } from "./sword-trail";
@@ -62,6 +63,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       (Number(walker.dashing && walker.speed > 0.5) - dash) *
       ease(walker.dashing ? 29 : 14);
 
+    const ground = terrainHeight(x, z);
     const liftOff = walker.altitude;
     const airborne = T.MathUtils.smoothstep(liftOff, 0, 0.81);
     const settle = walker.compression;
@@ -95,7 +97,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       0.156 * settle -
       0.066 * planted -
       lunge * 0.61;
-    body.position.set(x, liftOff - 0.069, z);
+    body.position.set(x, ground + liftOff - 0.069, z);
     body.rotation.y = heading;
     torso.position.set(0.015 * swing - drive * 0.035, height, lunge * 0.53);
     torso.rotation.set(
@@ -233,6 +235,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       z + (side + lag) * Math.sin(yaw) - depth * Math.cos(yaw),
     );
     clearShoulder(bot.position, walker.pose, liftOff);
+    bot.position.y += ground;
     bot.rotation.set(
       0.058 * hover + 0.147 * run + look.reply * 0.1 - look.pulse * 0.17,
       yaw + 0.594 + 0.101 * hover + 0.95 * look.reply,

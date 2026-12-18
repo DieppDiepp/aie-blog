@@ -35,10 +35,10 @@ export const pavilionScale = 1.15;
 const radius = 3.8 * pavilionScale;
 export const zones = [
   { id: "core", x: 0, z: 0, radius: 5.2 },
-  { id: "sky", x: 22, z: -10.5, radius },
-  { id: "lab", x: 21.5, z: 11.5, radius },
-  { id: "desk", x: -22, z: 9.5, radius },
-  { id: "plaza", x: -18, z: -16.5, radius },
+  { id: "sky", x: 53, z: -36, radius },
+  { id: "lab", x: 53, z: 36, radius },
+  { id: "desk", x: -53, z: 36, radius },
+  { id: "plaza", x: -53, z: -36, radius },
 ] as const;
 
 export const spines: Record<string, string> = {

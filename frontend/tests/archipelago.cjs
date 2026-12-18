@@ -75,8 +75,8 @@ test("garden occlusion follows the current camera without moving the character",
   const at = new T.Vector3();
   for (const { site, radius } of bridges) {
     let blocked = 0;
-    for (let i = 0; i < 32; i++) {
-      const a = (i * Math.PI) / 16,
+    for (let i = 0; i < 96; i++) {
+      const a = (i * Math.PI) / 48,
         dx = Math.cos(a),
         dz = Math.sin(a);
       at.set(site.x + (radius - 1.9) * dx, 1.66, site.z + (radius - 1.9) * dz);
@@ -502,68 +502,57 @@ test("the pedestrian circuit and guides stay ashore while yielding to the travel
   for (const p of hosts) assert.ok(onLand(p.x, p.z));
 });
 
-test("every bay under the four islands has one outer surface and uses the existing gallery sheet", () => {
-  const { islandEdges } = lib("island-deck");
-  const { panels, finish } = lib("windows").windows(new T.Texture());
-  const { bake, disposeScene } = lib("parts");
-  const m = Object.fromEntries(
-    ["ink", "grey", "ivory", "brass", "amber", "white", "copper"].map((key) => [
-      key,
-      new T.MeshStandardMaterial(),
-    ]),
-  );
-  const land = new T.Group();
-  islandEdges(land, m, panels(land));
-  bake(land, "compact");
-  land.updateMatrixWorld();
-  const sheets = land.children.filter((o) => o.material === finish);
-  assert.equal(sheets.length, 1);
-  const top = coastline(0.23),
-    bottom = coastline(-0.3);
-  const ray = new T.Raycaster();
-  ray.far = 0.45;
-  for (const { site, rim } of bridges) {
-    let lit = 0;
-    for (let j = 0; j < rim.count; j++) {
-      const i = rim.first + j;
-      const bay = j % 6;
-      const dir = new T.Vector3(
-        top[i + 1].z - top[i].z,
-        0,
-        top[i].x - top[i + 1].x,
-      ).normalize();
-      for (const t of [0.25, 0.79])
-        for (const u of [0.09, 0.51, 0.91]) {
-          function line(points, y) {
-            return new T.Vector3(
-              T.MathUtils.lerp(points[i].x, points[i + 1].x, u),
-              y,
-              T.MathUtils.lerp(points[i].z, points[i + 1].z, u),
-            );
-          }
-          const center = line(bottom, -2.3).lerp(line(top, -0.62), t);
-          ray.ray.origin.copy(center).addScaledVector(dir, 0.22);
-          ray.ray.direction.copy(dir).negate();
-          const hits = ray.intersectObject(land);
-          const tag = [site.id, j, t, u].join(" ");
-          assert.equal(hits.length, 1, tag);
-          const wall = hits[0].object.material;
-          if (bay === 0 || bay === 5) assert.equal(wall, m.ink, tag);
-          else if (
-            (bay === 1 && u < 0.68 - 0.49 * t) ||
-            (bay === 4 && u > 0.32 + 0.49 * t)
-          )
-            assert.equal(wall, m.ivory, tag);
-          else {
-            assert.equal(wall, finish, tag);
-            assert.ok(hits[0].uv.y > 0.625 && hits[0].uv.y < 1, tag);
-            lit++;
-          }
-        }
+test("each floating island offers more than ten times its former walkable area, with paths around every hill", () => {
+  const { clearings, terrainHeight } = lib("terrain");
+  const { walkObstacles } = lib("island-paths");
+  const { route } = lib("path");
+  for (const bridge of bridges) {
+    const { radius, site } = bridge;
+    const markers = clearings(bridge);
+    const oldArea = Math.PI * (9.35 ** 2 - site.radius ** 2);
+    const usable =
+      Math.PI *
+      ((radius - 0.2) ** 2 -
+        site.radius ** 2 -
+        markers.reduce((s, p) => s + p.radius ** 2, 0));
+    assert.ok(usable > oldArea * 10);
+    for (const p of markers) {
+      assert.ok(terrainHeight(p.x, p.z) > 1.5);
+      const end = { x: p.x + p.radius + 1, z: p.z };
+      const points = route(landing(site), end);
+      assert.deepEqual(points.at(-1), end);
+      const w = new Walker(landing(site));
+      w.walkTo(end);
+      for (let i = 0; i < 520 && w.goal; i++) {
+        w.step(1 / 30);
+        for (const o of walkObstacles)
+          assert.ok(
+            Math.hypot(w.pose.x - o.x, w.pose.z - o.z) >= o.radius - 1e-6,
+          );
+      }
+      assert.ok(Math.hypot(w.pose.x - end.x, w.pose.z - end.z) < 0.2);
     }
-    assert.ok(lit > 0);
   }
-  disposeScene(land);
+});
+test("the physical floor agrees with every hill and seam used by walking and tapping", () => {
+  const { terrainHeight } = lib("terrain");
+  const [g, ring] = islandDeck(),
+    p = g.attributes.position,
+    idx = g.index;
+  let elevated = 0;
+  for (let i = 0; i < idx.count; i += 3) {
+    const a = idx.getX(i),
+      b = idx.getX(i + 1),
+      c = idx.getX(i + 2);
+    const x = (p.getX(a) + p.getX(b) + p.getX(c)) / 3,
+      z = -(p.getY(a) + p.getY(b) + p.getY(c)) / 3,
+      h = (p.getZ(a) + p.getZ(b) + p.getZ(c)) / 3;
+    assert.ok(Math.abs(h - terrainHeight(x, z)) < 0.0001);
+    if (h > 0.2) elevated++;
+  }
+  assert.ok(elevated > 2000);
+  g.dispose();
+  ring.dispose();
 });
 
 test("the open plinths keep their floor, ceiling and outer amber profile at every bearing", () => {

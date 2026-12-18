@@ -8,20 +8,21 @@ export type Surface = {
 // Local, short-range occlusion for the permanent metalwork. A quarter-metre
 // cell is enough to pick up the underside of a deck and the gaps under
 // eaves. No lightmaps are uploaded and moving objects never enter this grid.
-const row = 256,
+const half = 72,
+  row = 8 * half,
   slice = row * row;
 export function bakeOcclusion(surfaces: Surface[]) {
   // One occupancy bit per cell. The quarter-metre grid covers all four
-  // islands, but only needs 512 KiB of scratch space during the bake.
+  // pavilions with 2.53 MiB of temporary bits, independent of the far sky.
   const field = new Uint32Array((slice * 64) / 32);
   function occupied(cell: number) {
     return (field[cell >>> 5] >>> (cell & 31)) & 1;
   }
   function stamp(x: number, y: number, z: number) {
-    const u = Math.floor(x * 4) + 128,
-      v = Math.floor(z * 4) + 128,
+    const u = Math.floor(x * 4) + row / 2,
+      v = Math.floor(z * 4) + row / 2,
       h = Math.floor(y * 4) + 4;
-    if (u >= 0 && u < 256 && v >= 0 && v < 256 && h >= 0 && h < 64) {
+    if (u >= 0 && u < row && v >= 0 && v < row && h >= 0 && h < 64) {
       const cell = u + v * row + h * slice;
       field[cell >>> 5] |= 1 << (cell & 31);
     }
@@ -35,10 +36,10 @@ export function bakeOcclusion(surfaces: Surface[]) {
     if (
       (y < -1 && p[b + 1] < -1 && p[c + 1] < -1) ||
       (y >= 15 && p[b + 1] >= 15 && p[c + 1] >= 15) ||
-      (x < -32 && p[b] < -32 && p[c] < -32) ||
-      (x >= 32 && p[b] >= 32 && p[c] >= 32) ||
-      (z < -32 && p[b + 2] < -32 && p[c + 2] < -32) ||
-      (z >= 32 && p[b + 2] >= 32 && p[c + 2] >= 32)
+      (x < -half && p[b] < -half && p[c] < -half) ||
+      (x >= half && p[b] >= half && p[c] >= half) ||
+      (z < -half && p[b + 2] < -half && p[c + 2] < -half) ||
+      (z >= half && p[b + 2] >= half && p[c + 2] >= half)
     )
       return;
     const abx = p[b] - x,
@@ -79,10 +80,11 @@ export function bakeOcclusion(surfaces: Surface[]) {
     }
   }
   function density(x: number, y: number, z: number) {
-    const u = Math.floor(x * 4) + 128,
-      v = Math.floor(z * 4) + 128,
+    const u = Math.floor(x * 4) + row / 2,
+      v = Math.floor(z * 4) + row / 2,
       h = Math.floor(y * 4) + 4;
-    if (u < 1 || u >= 255 || v < 1 || v >= 255 || h < 1 || h >= 63) return 0;
+    if (u < 1 || u >= row - 1 || v < 1 || v >= row - 1 || h < 1 || h >= 63)
+      return 0;
     const k = u + v * row + h * slice;
     return (
       (occupied(k) * 2 +

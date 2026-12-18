@@ -1,7 +1,7 @@
 import * as T from "three";
 import { sampleSky, type skyLighting } from "./glazing";
 import { duration, period, firstDelay, passage, blowTime } from "./whale-path";
-import type { cloudSea } from "./cloud-sea";
+import { whaleLane, type cloudSea } from "./cloud-sea";
 
 // Ring lofts along the spine and across each fin. Local +X is the nose.
 function humpback() {
@@ -205,16 +205,19 @@ export function cloudWhale(
     clock += step;
     const pass = Math.floor(clock / period);
     const seconds = clock % period;
-    const angle = pass * 2.39996 - 0.44;
+    // Alternate open sea lanes. Offset the first crest from the elder
+    // and vary where the whale surfaces along each sheltered channel.
+    const angle = (pass % 2) * Math.PI;
+    const offset = -13.2 * Math.cos(pass * 2.39996);
     whale.visible = !reduce && seconds > 0 && seconds < duration;
-    sea?.(step, whale.visible ? seconds : -1, angle);
+    sea?.(step, whale.visible ? seconds : -1, angle, offset);
     if (!whale.visible) return;
     const t = seconds / duration;
     const { x, y, pitch, roll, bend: curvature } = passage(t);
     whale.position.set(
-      73 * Math.sin(angle) + x * Math.cos(angle),
+      whaleLane * Math.sin(angle) + (x + offset) * Math.cos(angle),
       y,
-      -73 * Math.cos(angle) + x * Math.sin(angle),
+      -whaleLane * Math.cos(angle) + (x + offset) * Math.sin(angle),
     );
     whale.rotation.set(0, -angle, pitch, "YZX");
     beat.value = t * 16;

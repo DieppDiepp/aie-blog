@@ -10,7 +10,7 @@ const point = (x: number, z: number) => {
   path.push({ x, z });
 };
 const half = 1.36,
-  throat = 7.65;
+  throat = 9.45;
 export const bridges: {
   site: Extract<(typeof zones)[number], { id: Pavilion }>;
   x: number;
@@ -55,7 +55,7 @@ function island(id: Pavilion) {
 // round the western landings and the north lookout at the elder tree.
 point(7.95, 0);
 island("lab");
-point(6.55, 6.45);
+point(6.35, 7.5);
 point(6.65, 11.95);
 point(4.8, 14.6);
 point(3.8, 19.6);
@@ -69,7 +69,7 @@ point(-12.74, 15.2);
 point(-11.45, 13.55);
 point(-9.36, 11.95);
 point(-7.5, 10.76);
-point(-6.48, 6.42);
+point(-6.35, 7.5);
 island("desk");
 point(-8, 0);
 island("plaza");

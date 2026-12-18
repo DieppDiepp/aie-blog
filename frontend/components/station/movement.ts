@@ -1,6 +1,6 @@
 import { dock, onLand } from "./archipelago";
 import { SwordSequence } from "./sword-sequence";
-import { obstacles } from "./chess-place";
+import { walkObstacles as obstacles } from "./island-paths";
 import { landing } from "./atlas";
 import { DriveKeys } from "./drive-keys";
 import { cycleLength } from "./gait";

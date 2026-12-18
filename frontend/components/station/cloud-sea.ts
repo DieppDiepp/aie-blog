@@ -3,6 +3,10 @@ import { scatter } from "./plaza-deck";
 import type { skyLighting } from "./glazing";
 import { blowTime, duration, vent } from "./whale-path";
 
+// The whale passes through the two wide north/south bays. Its spray
+// follows the same centreline, even after the sea widens.
+export const whaleLane = 80.5;
+
 // Counterclockwise outlines of the four nimbus tiles, in hundredths of a
 // billboard. Their margins cover the texel footprint through mip level 3.
 // One shared fan keeps the far-to-near order of the transparent instances.
@@ -72,9 +76,9 @@ function cloudSprites() {
     [-1.58, 9, 49],
   ]) {
     for (const [da, dy, r, size] of [
-      [0, 0, 130, 1],
-      [-0.119, -5, 125, 0.71],
-      [0.151, -6, 124, 0.84],
+      [0, 0, 167, 1],
+      [-0.119, -5, 164, 0.71],
+      [0.151, -6, 163, 0.84],
     ]) {
       puff(
         Math.sin(a + da) * r,
@@ -91,9 +95,9 @@ function cloudSprites() {
     const count = [29, 26, 21][layer];
     for (let i = 0; i < count; i++) {
       const a = ((i + 0.38 * random()) * Math.PI * 2) / count;
-      const r = [111, 89, 56][layer] + random() * 6;
+      const r = [153, 137, 121][layer] + random() * 6;
       const peak = 0.5 + 0.5 * Math.cos(a * 7 + layer * 0.47);
-      const w = [39, 32, 23][layer] * (0.78 + 0.48 * random());
+      const w = [45, 38, 29][layer] * (0.78 + 0.48 * random());
       const h = w * (0.33 + 0.29 * peak + 0.22 * random());
       const y =
         [3.6, -1, -3][layer] + peak * peak * (layer === 0 ? 6 : 3.2) - h * 0.18;
@@ -104,8 +108,12 @@ function cloudSprites() {
   // light, draw call and drift of the distant sea, below the flight path.
   for (let i = 0; i < 14; i++) {
     const a = ((i + 0.21) * Math.PI) / 7;
-    const r = i % 2 ? 18 : 24;
-    puff(r * Math.sin(a), -13 - (i % 3) * 2, r * Math.cos(a), 19, 11, 0.86);
+    const r = i % 2 ? 27 : 36;
+    puff(r * Math.sin(a), -13 - (i % 3) * 2, r * Math.cos(a), 24, 13, 0.86);
+  }
+  // Under the whale's two channels, below the clear walking sightline.
+  for (const side of [-1, 1]) {
+    for (const x of [-25, 25]) puff(x, -14, 63 * side, 42, 21, 0.9);
   }
   const banks = center.length / 4;
   // Rolling mist pulled up as the head breaks through and the flukes
@@ -180,7 +188,7 @@ const vertexShader = `
  attribute vec4 hull01,hull23;
  uniform vec4 bankViewport;
  uniform float drift;
- uniform vec3 breach;
+ uniform vec4 breach;
  varying vec2 tex;
  varying float opacity,jet;
  void main(){
@@ -207,7 +215,8 @@ const vertexShader = `
     }
     size*=mix(spray ? .14 : .4,1.45,age);
     opacity*=smoothstep(0.,.045,age)*(1.-smoothstep(.26,1.,age));
-    p.xz=mat2(breach.z,breach.y,-breach.y,breach.z)*p.xz + 73.*vec2(breach.y,-breach.z);
+    p.x+=breach.w;
+    p.xz=mat2(breach.z,breach.y,-breach.y,breach.z)*p.xz + ${whaleLane}*vec2(breach.y,-breach.z);
  }
  vec2 tileOrigin=vec2(mod(tile,2.),floor(tile*.5));
  vec4 eye=viewMatrix*vec4(p,1.);
@@ -249,7 +258,7 @@ export function cloudSea(
   const { geometry, banks, total } = cloudSprites();
   const bank = { value: null as T.Texture | null },
     drift = { value: 0 },
-    breach = { value: new T.Vector3() };
+    breach = { value: new T.Vector4() };
   const bankViewport = { value: new T.Vector4() };
   const material = new T.ShaderMaterial({
     uniforms: { bank, drift, breach, bankViewport, skyWeights: sky.skyWeights },
@@ -281,10 +290,11 @@ export function cloudSea(
     sea.visible = true;
     wake();
   });
-  return (dt: number, seconds: number, angle: number) => {
+  return (dt: number, seconds: number, angle: number, offset = 0) => {
     drift.value += dt * 0.043;
     const sprays = seconds > 0 && seconds < duration;
     geometry.instanceCount = sprays ? total : banks;
-    if (sprays) breach.value.set(seconds, Math.sin(angle), Math.cos(angle));
+    if (sprays)
+      breach.value.set(seconds, Math.sin(angle), Math.cos(angle), offset);
   };
 }

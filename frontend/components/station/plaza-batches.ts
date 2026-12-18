@@ -52,15 +52,28 @@ function cell(x: number, z: number) {
   if (r2 < 6 * 6)
     return 3 * Math.floor(a * 12) + (r2 < 4 ? 0 : r2 < 16 ? 1 : 2);
   if (r2 < 13 * 13) return 36 + (59 - Math.floor(a * 60));
-  if (r2 < 20 * 20)
-    return (
-      96 + 3 * Math.floor(a * 60) + (r2 < 15 * 15 ? 0 : r2 < 17 * 17 ? 1 : 2)
-    );
-  return (
-    276 +
-    3 * (71 - Math.floor(a * 72)) +
-    (r2 < 26 * 26 ? 0 : r2 < 33 * 33 ? 1 : 2)
-  );
+  // Separate near shores, pavilions, far shores, garden and railway.
+  const strip =
+    r2 < 30 ** 2
+      ? 0
+      : r2 < 45 ** 2
+        ? 1
+        : r2 < 58 ** 2
+          ? 2
+          : r2 < 65 ** 2
+            ? 3
+            : r2 < 73 ** 2
+              ? 4
+              : r2 < 86 ** 2
+                ? 5
+                : r2 < 100 ** 2
+                  ? 6
+                  : r2 < 108 ** 2
+                    ? 7
+                    : r2 < 116 ** 2
+                      ? 8
+                      : 9;
+  return 96 + 10 * Math.floor(a * 128) + strip;
 }
 type Span = { start: number; count: number; materialIndex: number };
 type Patch = { ceiling: number; box: T.Box3; start: number; end: number };
@@ -277,9 +290,9 @@ export function packPosition(mesh: T.Mesh) {
   const center = box.getCenter(new T.Vector3());
   const size = box.getSize(new T.Vector3());
   const scale = Math.max(size.x, size.y, size.z) / 2;
-  // The outer islands reach a span of 133 m. Keep half a quantization
-  // step below 1.1 mm per axis, within the 4 mm culling margin.
-  if (!(scale > 0) || scale > 72) return;
+  // Half a quantization step stays below 3 mm even at the outer
+  // railway stations, inside the 4 mm sector bounds.
+  if (!(scale > 0) || scale > 190) return;
   const data = new Int16Array(3 * p.count);
   const k = 32767 / scale;
   // Three otherwise has to decode every signed component twice on the
@@ -382,6 +395,34 @@ export function sharePackedVertices(geo: T.BufferGeometry) {
   }
 }
 
+// Glazing must keep the authored back-to-front index order. Trim whole
+// off-screen runs from either end without touching indices or splitting
+// one translucent material into several sorting groups.
+function glassRange(geo: T.BufferGeometry) {
+  const stride = 3 * 48;
+  const p = geo.attributes.position;
+  const index = geo.index?.array;
+  const count = index?.length ?? p.count;
+  const blocks: T.Box3[] = [];
+  const point = new T.Vector3();
+  for (let i = 0; i < count; i += stride) {
+    const box = new T.Box3();
+    for (let j = i; j < Math.min(count, i + stride); j++)
+      box.expandByPoint(point.fromBufferAttribute(p, index ? index[j] : j));
+    blocks.push(box.expandByScalar(0.004));
+  }
+  return (view: T.Frustum) => {
+    let a = 0,
+      b = blocks.length;
+    while (a < b && !view.intersectsBox(blocks[a])) a++;
+    while (b > a && !view.intersectsBox(blocks[b - 1])) b--;
+    geo.setDrawRange(
+      a * stride,
+      Math.max(0, Math.min(count, b * stride) - a * stride),
+    );
+  };
+}
+
 export function plazaBatches(
   land: T.Group,
   shells?: ReturnType<typeof roomShells>,
@@ -393,10 +434,17 @@ export function plazaBatches(
     if (!(mesh instanceof T.Mesh)) continue;
     const mat = mesh.material as T.Material;
     const geo = mesh.geometry as T.BufferGeometry;
+    const triangles = (geo.index?.count ?? geo.attributes.position.count) / 3;
     if (
-      !mat.transparent &&
-      (geo.index?.count ?? geo.attributes.position.count) >= 3 * 620
+      mat.transparent &&
+      triangles >= 620 &&
+      !geo.groups.length &&
+      geo.drawRange.start === 0 &&
+      geo.drawRange.count === Infinity
     ) {
+      cull.push(glassRange(geo));
+    }
+    if (!mat.transparent && triangles >= 620) {
       // The wind shader can lift the tips of the folded leaves by 57 mm.
       const clip = partition(geo, mat.alphaTest > 0 ? 0.064 : 0.004, shells);
       if (clip) {

@@ -1,6 +1,6 @@
 import type { Vector3 } from "three";
 import type { Position } from "./movement";
-import { zones } from "./zones";
+import { walkObstacles as zones } from "./island-paths";
 
 // The drone flies independently of the avatar's collision capsule. Ease
 // it out of a facade, then arc over the traveller if the left shoulder

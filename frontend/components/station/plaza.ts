@@ -1,13 +1,17 @@
 import type { WalkOptions } from "./walk-options";
 import { terraces } from "./plaza-vines";
 import type { Scenery } from "./scenery";
-import { plazaBatches } from "./plaza-batches";
+import { plazaBatches, packPosition } from "./plaza-batches";
+import { bridges } from "./archipelago";
+import { islandStory } from "./island-stories";
+import { gardenSight } from "./island-gardens";
 import { limestone, patina } from "./limestone";
 import { pavilionLight } from "./pavilion-light";
 import { plazaSun } from "./sun-pass";
 import { shadeStructure } from "./plaza-shade";
 import { relic } from "./relic";
 import { elder } from "./elder";
+import { terrainHeight } from "./terrain";
 import { elderRadius } from "./deck-bounds";
 import { islandEdges, pavilionSlabs } from "./island-deck";
 import { promenadeEdge } from "./balcony";
@@ -149,8 +153,8 @@ export function plaza(
     orange,
   };
   promenadeEdge(land, palette);
-  const { gallery, lookout, panels } = windows();
-  islandEdges(land, palette, panels(land));
+  const { gallery, lookout } = windows();
+  islandEdges(land, palette);
   const transit = skyway(scene, land, palette, sky.uniforms);
   const pool = reflectingPool(scene, land);
   const gates = portals(scene, { ink, brass, ivory, orange, white, grey });
@@ -305,6 +309,26 @@ export function plaza(
       part.renderOrder = part.material === floor ? 90 : 10;
   }
   const cull = plazaBatches(land, shells, whenShaded);
+  // A static index prefix keeps distant landmarks legible. Warm the
+  // meadow before the lens reaches shore and retain it on U-turns.
+  const stories = bridges.map((bridge) => {
+    const mesh = islandStory(bridge);
+    const sight = gardenSight(mesh.material);
+    packPosition(mesh);
+    mesh.renderOrder = 10;
+    land.add(mesh);
+    let near = false;
+    return (view: T.Camera, at: T.Vector3) => {
+      sight(view, at);
+      const x = view.position.x - bridge.site.x,
+        z = view.position.z - bridge.site.z;
+      near = x * x + z * z < (bridge.radius + (near ? 16 : 10)) ** 2;
+      mesh.geometry.setDrawRange(
+        0,
+        near ? Infinity : mesh.geometry.userData.farCount,
+      );
+    };
+  });
   // The station's origin stays fixed. Rebuilding its matrix would force
   // all 25 baked island batches to recalculate their world transforms.
   fixLocal(scene);
@@ -312,6 +336,7 @@ export function plaza(
   const lamp = pavilionLight();
   scene.onBeforeRender = (_renderer, _scene, view) => {
     gardenView(view, target);
+    for (const update of stories) update(view, target);
     cull(view);
     lamp.view(view);
   };
@@ -389,12 +414,15 @@ export function plaza(
   let boost = 0;
   const guideCamera = new RouteCamera();
   let freePoint = false;
+  const scenicPitch = -0.235;
+  let approachVista: { x: number; z: number } | undefined;
   function navigate(zone: Destination) {
     freePoint = zone.id === "pin";
+    approachVista = zone.id === "pin" && zone.vista ? zone : undefined;
     if (zone.id === "pin") {
       walker.walkTo(zone);
       guideCamera.begin(
-        zone.host || zone.grove || zone.chess || zone.mark
+        zone.vista || zone.host || zone.grove || zone.chess || zone.mark
           ? landing(zone)
           : undefined,
       );
@@ -404,6 +432,7 @@ export function plaza(
   }
   function steer(x: number, z: number) {
     freePoint = true;
+    approachVista = undefined;
     guideCamera.release();
     walker.walkTo({ x, z });
   }
@@ -557,6 +586,7 @@ export function plaza(
   }
   function rotate(dx: number, dy: number) {
     guideCamera.release();
+    approachVista = undefined;
     const factor = (0.0035 * prefs.sensitivity) / 100;
     if (indoors) {
       indoors.rotate(dx * factor, dy * factor * (prefs.inverted ? -1 : 1));
@@ -565,7 +595,7 @@ export function plaza(
     desiredYaw -= dx * factor;
     desiredPitch = T.MathUtils.clamp(
       desiredPitch + dy * factor * (prefs.inverted ? -1 : 1),
-      -0.13,
+      -0.26,
       1.18,
     );
   }
@@ -585,6 +615,26 @@ export function plaza(
     );
   }
   function render(dt: number, now: number, reduce: boolean) {
+    if (approachVista) {
+      const distance = Math.hypot(
+        walker.pose.x - approachVista.x,
+        walker.pose.z - approachVista.z,
+      );
+      if (
+        reduce ||
+        walker.keys.size ||
+        walker.stick.x ||
+        walker.stick.z ||
+        walker.dashing ||
+        (!walker.goal && distance > 0.24)
+      )
+        approachVista = undefined;
+      else if (distance < 6) {
+        desiredPitch += (scenicPitch - desiredPitch) * (1 - Math.exp(-dt * 6));
+        if (!walker.goal && Math.abs(desiredPitch - scenicPitch) < 0.001)
+          approachVista = undefined;
+      }
+    }
     desiredYaw = guideCamera.step(walker, desiredYaw, dt, reduce);
     const aim = reduce ? 1 : 1 - Math.exp(-dt * 52);
     walker.pose.yaw += (desiredYaw - walker.pose.yaw) * aim;
@@ -632,7 +682,12 @@ export function plaza(
     }
     update(walker, now, dt, reduce);
     marker.visible = !!walker.goal;
-    if (endpoint) marker.position.set(endpoint.x, -0.04, endpoint.z);
+    if (endpoint)
+      marker.position.set(
+        endpoint.x,
+        terrainHeight(endpoint.x, endpoint.z) - 0.04,
+        endpoint.z,
+      );
     lens.step(dt, reduce);
     const reach = (camera.aspect < 1 ? 7.55 : 6.95) / lens.value;
     // Retain the boots in frame at the closest setting. Keep the camera
@@ -642,7 +697,7 @@ export function plaza(
     // horizon stable in reduced-motion mode.
     const liftOff =
       reduce || prefs.steady ? 0 : walker.altitude * walker.altitude * 0.34;
-    target.set(x, focus + liftOff, z);
+    target.set(x, terrainHeight(x, z) + focus + liftOff, z);
     // Intersect the camera boom with inflated collider bounds. Shorten it
     // immediately on entry, ease back out once the obstruction clears.
     const limit = boomLimit(walker.pose, ux, uz, reach * Math.cos(pitch));
@@ -690,7 +745,7 @@ export function plaza(
   }
   // A second lens, not a second WebGL scene. No walking input, jump,
   // cooldown or route advances while the traveller is aboard.
-  const windowView = new T.PerspectiveCamera(33, 1, 0.1, 200);
+  const windowView = new T.PerspectiveCamera(33, 1, 0.1, 300);
   windowView.rotation.order = "YXZ";
   const sight = new T.Vector3();
   function ride(tour: Tour, dt: number, reduce: boolean) {
@@ -942,13 +997,15 @@ export function plaza(
       distance,
     );
   }
-  function arrive(pose: Pose) {
+  function arrive(pose: Pose, scenic = false) {
     guideCamera.release();
+    approachVista = undefined;
     walker.relocate(pose);
     rooms.approach(walker.pose);
     desiredYaw = pose.yaw;
-    pitch = desiredPitch =
-      pose.z < -12 && Math.abs(pose.x) < 2 && Math.abs(pose.yaw) < 0.01
+    pitch = desiredPitch = scenic
+      ? scenicPitch
+      : pose.z < -12 && Math.abs(pose.x) < 2 && Math.abs(pose.yaw) < 0.01
         ? -0.125
         : startingPitch;
     boost = 0;
@@ -989,6 +1046,7 @@ export function plaza(
     navigate,
     acceptTap: () => prefs.tap,
     releaseRoute: () => {
+      approachVista = undefined;
       // Discard the guide's unpainted yaw when X cancels a route.
       // A manual pan has already released the guide and must finish.
       if (guideCamera.release()) desiredYaw = walker.pose.yaw;

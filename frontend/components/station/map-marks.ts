@@ -1,3 +1,4 @@
+import { groveEdge } from "./island-paths";
 import { dock } from "./archipelago";
 import { perimeter } from "./deck-bounds";
 import { obstacles as zones } from "./chess-place";
@@ -76,6 +77,7 @@ function validMark(value: unknown): MapMark | null {
     return null;
   const restored = { x, z };
   dock(restored);
+  groveEdge(restored);
   return {
     id: "pin",
     ...restored,

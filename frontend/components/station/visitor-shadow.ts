@@ -1,3 +1,4 @@
+import { terrainHeight } from "./terrain";
 import * as T from "three";
 import { ShadowFootprint, shadowVertex, receiver } from "./shadow-footprint";
 import { tip } from "./sword";
@@ -33,7 +34,7 @@ export function visitorShadow(
       varying vec2 deck;
       void main(){
         deck=fitShadow(shadowBounds,modelMatrix[3].xz);
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(deck.x,0.,deck.y,1.);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(deck.x,position.y,deck.y,1.);
       }`,
     fragmentShader: `
       ${receiver(deck)}
@@ -66,7 +67,29 @@ export function visitorShadow(
         #include <colorspace_fragment>
       }`,
   });
-  const geometry = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const geometry = new T.PlaneGeometry(1, 1, 4, 4).rotateX(-Math.PI / 2);
+  const heights = geometry.attributes.position;
+  let raised = false;
+  function conform() {
+    const { axis, bounds } = footprint;
+    if (!raised && Math.abs(body.position.x) < 15) return;
+    let changed = false;
+    raised = false;
+    for (let i = 0; i < heights.count; i++) {
+      const u = T.MathUtils.lerp(bounds.x, bounds.z, heights.getX(i) + 0.5);
+      const v = T.MathUtils.lerp(bounds.y, bounds.w, heights.getZ(i) + 0.5);
+      const x = patch.position.x + axis.x * u - axis.y * v;
+      const z = patch.position.z + axis.y * u + axis.x * v;
+      const h = Math.fround(terrainHeight(x, z) - patch.position.y - 0.063);
+      if (h !== 0) raised = true;
+      if (heights.getY(i) !== h) {
+        heights.setY(i, h);
+        changed = true;
+      }
+    }
+    if (changed) heights.needsUpdate = true;
+    if (raised) sphere.radius += 1;
+  }
   const sphere = (geometry.boundingSphere = new T.Sphere());
   const patch = new T.Mesh(geometry, material);
   scene.add(patch);
@@ -91,7 +114,11 @@ export function visitorShadow(
     ...limbs.flatMap((l) => [l.arm, l.forearm, l.thigh, l.calf, l.boot]),
   ];
   return () => {
-    patch.position.set(body.position.x + 0.52, -0.063, body.position.z + 0.32);
+    patch.position.set(
+      body.position.x + 0.52,
+      terrainHeight(body.position.x, body.position.z) - 0.063,
+      body.position.z + 0.32,
+    );
     for (const node of nodes) node.updateWorldMatrix(false, false);
     footprint.reset();
     joint(0, torso);
@@ -123,5 +150,6 @@ export function visitorShadow(
     joint(16, rig.blade, 0, -0.16);
     joint(17, rig.blade, 0, tip);
     footprint.sphere(sphere);
+    conform();
   };
 }

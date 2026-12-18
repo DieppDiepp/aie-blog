@@ -1,5 +1,6 @@
 "use client";
 import { chessSeat, table, rookIcon } from "./chess-place";
+import { vistas } from "./island-paths";
 import { grove } from "./grove";
 import { elderRadius } from "./deck-bounds";
 import {
@@ -132,7 +133,7 @@ export default function Atlas({
   function layer() {
     if (person) change(site);
     else place(meeting(hosts[0]));
-    move(origin);
+    move(person ? origin : focusOnMap({ x: 0, z: 5 }, 3.4, size));
   }
   const walk = useMemo(() => itinerary(pose, chosen), [pose, chosen]);
   const room = rooms[site];
@@ -317,7 +318,7 @@ export default function Atlas({
                 ],
               ),
             );
-            move(origin);
+            move(focusOnMap({ x: 0, z: 5 }, 3.4, size));
             return;
           }
           change(
@@ -466,7 +467,24 @@ export default function Atlas({
                     <span>{siteName(z.id)}</span>
                   </button>
                 ))}
-            {point && !person && !point.mark && (
+            {!person &&
+              vistas.map((trip) => (
+                <button
+                  key={trip.vista.name}
+                  type="button"
+                  className="at-grove at-vista"
+                  style={where(trip.vista.anchor)}
+                  title={trip.vista.name}
+                  aria-label={trip.vista.name}
+                  aria-pressed={point?.vista?.name === trip.vista.name}
+                  onClick={(e) => {
+                    if (!dragged.current || !e.detail) place(trip);
+                  }}
+                >
+                  <Icon d={trip.vista.icon} />
+                </button>
+              ))}
+            {point && !person && !point.mark && !point.vista && (
               <span
                 className="at-waypoint"
                 style={where(point)}
@@ -653,19 +671,22 @@ export default function Atlas({
                   {point.mark ? "ĐẾN MỐC" : "HƯỚNG"} &nbsp;{" "}
                   {String(Math.round(angle) % 360).padStart(3, "0")}°
                 </span>
-                {!point.chess && !point.grove && !point.site && (
-                  <button
-                    className="at-keep"
-                    aria-haspopup="dialog"
-                    aria-label={point.mark ? "Sửa mốc" : "Lưu mốc"}
-                    title={point.mark ? "Sửa mốc" : "Lưu mốc"}
-                    type="button"
-                    onClick={() => open({ initial: point })}
-                  >
-                    <Icon d={point.mark ? pen : bookIcon} />
-                    <b>{point.mark ? "Sửa" : "Lưu"}</b>
-                  </button>
-                )}
+                {!point.chess &&
+                  !point.grove &&
+                  !point.site &&
+                  !point.vista && (
+                    <button
+                      className="at-keep"
+                      aria-haspopup="dialog"
+                      aria-label={point.mark ? "Sửa mốc" : "Lưu mốc"}
+                      title={point.mark ? "Sửa mốc" : "Lưu mốc"}
+                      type="button"
+                      onClick={() => open({ initial: point })}
+                    >
+                      <Icon d={point.mark ? pen : bookIcon} />
+                      <b>{point.mark ? "Sửa" : "Lưu"}</b>
+                    </button>
+                  )}
                 <button
                   className="at-fave"
                   aria-label={point.mark ? "Bỏ chọn mốc" : "Xóa mốc"}
@@ -697,7 +718,9 @@ export default function Atlas({
                 <small> · {person.role}</small>
               </>
             ) : point ? (
-              point.chess ? (
+              point.vista ? (
+                point.vista.name
+              ) : point.chess ? (
                 "Bàn cờ phù thủy"
               ) : point.grove ? (
                 "Cây cổ thụ"
@@ -713,17 +736,19 @@ export default function Atlas({
           <p>
             {person
               ? person.note
-              : point?.chess
-                ? "Chọn màu quân và đấu với Stockfish ở góc tây nam quảng trường. Mỗi bên có một ván riêng."
-                : point?.grove
-                  ? "Hái một chiếc lá dưới tán cây phía bắc. Mỗi lá gợi ý một bài viết trong trạm."
-                  : point?.mark
-                    ? stamps[point.mark.stamp].name +
-                      " · Hướng nhìn khi đến " +
-                      compass(point.mark.bearing)
-                    : point
-                      ? "Chọn một chỗ khác trên lối đi hoặc giữ Shift và nhấn phím mũi tên để dịch mốc từng mét."
-                      : notes[site]}
+              : point?.vista
+                ? point.vista.note
+                : point?.chess
+                  ? "Chọn màu quân và đấu với Stockfish ở góc tây nam quảng trường. Mỗi bên có một ván riêng."
+                  : point?.grove
+                    ? "Hái một chiếc lá dưới tán cây phía bắc. Mỗi lá gợi ý một bài viết trong trạm."
+                    : point?.mark
+                      ? stamps[point.mark.stamp].name +
+                        " · Hướng nhìn khi đến " +
+                        compass(point.mark.bearing)
+                      : point
+                        ? "Chọn một chỗ khác trên lối đi hoặc giữ Shift và nhấn phím mũi tên để dịch mốc từng mét."
+                        : notes[site]}
           </p>
           {unsaved && !point && (
             <small role="status">

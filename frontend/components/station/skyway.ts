@@ -1,5 +1,10 @@
 import * as T from "three";
-import { railGrade, railHeight, railRadius as radius } from "./tour";
+import {
+  skyHarbour,
+  railGrade,
+  railHeight,
+  railRadius as radius,
+} from "./tour";
 import { bake, box, drum, group, part, rigidTools } from "./parts";
 import { sampleSky, type skyLighting } from "./glazing";
 
@@ -66,10 +71,11 @@ function viaduct(land: T.Group, p: Paints) {
     const span = group(land);
     span.rotation.y = a;
     const y = railHeight(a);
+    const harbour = skyHarbour(i);
     const base = new T.Vector3(
       0,
-      0.75 + Math.sin(i * 53) * 2.7,
-      45 + (i % 3) * 9,
+      harbour.y - 0.25 * harbour.scale,
+      harbour.foot,
     );
     const joint = new T.Vector3(0, y - 2.55, radius + 0.8);
     function brace(from: T.Vector3, to: T.Vector3, width: number) {

@@ -360,7 +360,12 @@ function MountedWorld({
       renderer.toneMappingExposure = 1.18;
     }
     const scene = new T.Scene(),
-      camera = new T.PerspectiveCamera(walking ? 53 : 39, 1, 0.1, 200);
+      camera = new T.PerspectiveCamera(
+        walking ? 53 : 39,
+        1,
+        0.1,
+        walking ? 300 : 200,
+      );
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const low = matchMedia("(pointer:coarse)").matches;
     const saveData = (
@@ -2238,7 +2243,7 @@ function MountedWorld({
       if (!city) return;
       if (mode === "ride") return board(zone.id === "pin" ? "core" : zone.id);
       if (mode === "jump") {
-        city.arrive(landing(zone));
+        city.arrive(landing(zone), zone.id === "pin" && !!zone.vista);
         requested = null;
         preserve();
       } else {

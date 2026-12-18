@@ -91,6 +91,50 @@ function horizon() {
     },
   };
 }
+test("breaches stay in the open channels with the cloud wake centred on the animal", (t) => {
+  const { bridges } = require("./.compiled/archipelago");
+  const { gardenInner } = require("./.compiled/deck-bounds");
+  const { whaleLane } = require("./.compiled/cloud-sea");
+  const h = horizon();
+  t.after(() => disposeScene(h.scene));
+  h.advance(firstDelay, false);
+  for (let pass = 0; pass < 10; pass++) {
+    for (let i = 1; i < 60; i++) {
+      h.advance(duration / 60, false);
+      const { position: p } = h.whale;
+      const jet = h.clouds.material.uniforms.breach.value;
+      const pt = passage(jet.x / duration);
+      assert.ok(
+        Math.abs(p.x - ((pt.x + jet.w) * jet.z + whaleLane * jet.y)) < 1e-5,
+      );
+      assert.ok(
+        Math.abs(p.z - ((pt.x + jet.w) * jet.y - whaleLane * jet.z)) < 1e-5,
+      );
+      if (p.y < -3) continue;
+      assert.ok(Math.hypot(p.x, p.z) + 9 < gardenInner);
+      // Leave the full fluke swing and fin span free of the cliffs.
+      for (const { site, radius } of bridges)
+        assert.ok(Math.hypot(p.x - site.x, p.z - site.z) > radius + 10);
+    }
+    h.advance(period - (duration * 59) / 60, false);
+  }
+});
+
+test("distant cloud banks clear the enlarged gardens and the train's far lens", (t) => {
+  const h = horizon();
+  t.after(() => disposeScene(h.scene));
+  const { railRadius } = require("./.compiled/tour");
+  const g = h.clouds.geometry;
+  const p = g.attributes.origin;
+  const drift = Math.hypot(2.35, 1.61, 0.26);
+  for (let i = 0; i < g.instanceCount; i++) {
+    const r = Math.hypot(p.getX(i), p.getZ(i));
+    if (p.getY(i) < -12) continue;
+    assert.ok(r - drift > railRadius + 8);
+    assert.ok(Math.hypot(r + railRadius - 1.14, p.getY(i) - 20) + drift < 280);
+  }
+});
+
 test("the four cloud outlines preserve every filtered texel of the nimbus atlas", async (t) => {
   // Sharp ships as an optional Next dependency on supported platforms.
   try {

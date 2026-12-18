@@ -477,10 +477,10 @@
 }
 .st-compass span {
   position: absolute;
-  top: 39px;
-  left: 41px;
-  width: 18px;
-  height: 22px;
+  top: 17px;
+  left: 23px;
+  width: 54px;
+  height: 66px;
   clip-path: polygon(50% 0, 100% 100%, 50% 77%, 0 100%);
   background: #fff;
   pointer-events: none;
@@ -488,7 +488,7 @@
 .st-compass span:after {
   content: "";
   position: absolute;
-  inset: 3px 2px;
+  inset: 9px 6px;
   background: #fa5912;
   clip-path: inherit;
 }

@@ -1,3 +1,4 @@
+import { terrainHeight } from "./terrain";
 import * as T from "three";
 import type { Walker } from "./movement";
 
@@ -62,7 +63,7 @@ export function beacon(scene: T.Object3D) {
     lightColumn.visible = distance > 1.7;
     if (!lightColumn.visible) return;
     lightColumn.material.opacity = T.MathUtils.smoothstep(distance, 1.7, 4.2);
-    lightColumn.position.set(end.x, -0.04, end.z);
+    lightColumn.position.set(end.x, terrainHeight(end.x, end.z) - 0.04, end.z);
     lightColumn.rotation.y = yaw;
     lightColumn.scale.setScalar(Math.min(1.55, 0.78 + distance * 0.025));
   };

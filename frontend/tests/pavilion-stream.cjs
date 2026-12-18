@@ -126,17 +126,27 @@ test("the well and spawn request no room, each landing prepares only its own isl
     assert.equal(nearbyPavilion(hub, id), undefined);
   }
   assert.equal(nearbyPavilion({ x: 0, z: 11 }), undefined);
-  for(const {x,z,start,length,radius,site} of require("./.compiled/archipelago").bridges) {
-    const bank=(d)=>({x:x*(start+d),z:z*(start+d)});
-    assert.equal(nearbyPavilion(bank(-0.5)),undefined);
-    assert.equal(nearbyPavilion(bank(-0.4)),site.id);
-    assert.equal(nearbyPavilion(bank(-2.4),site.id),site.id);
-    assert.equal(nearbyPavilion(bank(-2.6),site.id),undefined);
-    assert.equal(nearbyPavilion(bank(length)),site.id);
-    for(let i=0;i<36;i++) {
-      const angle = i*Math.PI/18;
-      const point = {x:site.x+(radius-.1)*Math.cos(angle),z:site.z+(radius-.1)*Math.sin(angle)};
-      assert.equal(nearbyPavilion(point),site.id);
+  for (const {
+    x,
+    z,
+    start,
+    length,
+    radius,
+    site,
+  } of require("./.compiled/archipelago").bridges) {
+    const bank = (d) => ({ x: x * (start + d), z: z * (start + d) });
+    assert.equal(nearbyPavilion(bank(-0.5)), undefined);
+    assert.equal(nearbyPavilion(bank(-0.4)), site.id);
+    assert.equal(nearbyPavilion(bank(-2.4), site.id), site.id);
+    assert.equal(nearbyPavilion(bank(-2.6), site.id), undefined);
+    assert.equal(nearbyPavilion(bank(length)), site.id);
+    for (let i = 0; i < 36; i++) {
+      const angle = (i * Math.PI) / 18;
+      const point = {
+        x: site.x + (radius - 0.1) * Math.cos(angle),
+        z: site.z + (radius - 0.1) * Math.sin(angle),
+      };
+      assert.equal(nearbyPavilion(point), site.id);
     }
   }
 });
@@ -351,7 +361,12 @@ test("guided trips warm the destination alone even when a shortcut touches the w
           return {};
         });
         const prior = list.length;
-        for (let i = 0; i < hz * 10; i++) {
+        for (
+          let i = 0,
+            n = hz * (w.remaining / require("./.compiled/movement").RUN + 2);
+          i < n;
+          i++
+        ) {
           w.step(1 / hz);
           const end = w.waypoints.at(-1);
           stream.approach(w.pose, end);

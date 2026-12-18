@@ -397,6 +397,8 @@ test("clustered static geometry shares immutable buffers, packs within 2mm and s
   camera.position.set(0, 1, 0);
   camera.updateMatrixWorld();
   view(camera);
+  assert.ok(pane.geometry.drawRange.count>0 && pane.geometry.drawRange.count<order.length);
+  assert.deepEqual(pane.geometry.index.array,order);
   const groups = opaque.geometry.groups;
   const count = () => groups.reduce((sum, g) => sum + g.count, 0);
   assert.ok(count() > 0 && count() < order.length / 3);
@@ -409,6 +411,7 @@ test("clustered static geometry shares immutable buffers, packs within 2mm and s
   zoomedOut.updateMatrixWorld();
   view(zoomedOut);
   assert.equal(count(), order.length);
+  assert.equal(pane.geometry.drawRange.count, order.length);
   view(camera);
   assert.ok(count() > 0 && count() < order.length / 3);
   camera.position.z = -35;

@@ -1,7 +1,7 @@
 // Deck, route graph, camera and garden share these dimensions (metres).
-export const deckRadius = 38.15;
+export const deckRadius = 105.15;
 export const centralReach = 22.35;
-export const islandRadius = 9.35;
+export const islandRadius = 32.5;
 export const deckOpening = 4.71;
 export const deckY = -0.078;
 export const perimeter = deckRadius - 4.15;

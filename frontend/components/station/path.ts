@@ -1,5 +1,5 @@
 import { dryLeg, junctions, onLand } from "./archipelago";
-import { obstacles as zones } from "./chess-place";
+import { walkObstacles as zones } from "./island-paths";
 import type { Position } from "./movement";
 
 import { perimeter } from "./deck-bounds";
@@ -25,10 +25,13 @@ function segmentFree(a: Position, b: Position) {
 const via = [
   ...junctions,
   ...zones.flatMap((o) =>
-    Array.from({ length: 16 }, (_, i) => ({
-      x: o.x + Math.cos((i * Math.PI) / 8) * (o.radius + 0.45),
-      z: o.z + Math.sin((i * Math.PI) / 8) * (o.radius + 0.45),
-    })),
+    Array.from({ length: o.id === "grove" ? 10 : 16 }, (_, i) => {
+      const angle = (i * Math.PI) / (o.id === "grove" ? 5 : 8);
+      return {
+        x: o.x + Math.cos(angle) * (o.radius + 0.45),
+        z: o.z + Math.sin(angle) * (o.radius + 0.45),
+      };
+    }),
   ),
 ].filter(
   (p) => onLand(p.x, p.z) && zones.every((o) => distance(o, p) > o.radius),

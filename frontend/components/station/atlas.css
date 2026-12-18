@@ -790,6 +790,17 @@
   width: clamp(30px, 4.7vw, 42px);
   aspect-ratio: 1;
 }
+.at-grove.at-vista {
+  width: clamp(25px, 3.2vw, 34px);
+  background: #324052;
+  color: #fff3c4;
+  cursor: pointer;
+  z-index: 3;
+}
+.at-grove.at-vista svg {
+  width: 70%;
+  height: 70%;
+}
 .at-grove.at-chess {
   background: #352642;
   color: #ffe1a2;

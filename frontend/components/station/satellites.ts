@@ -1,4 +1,5 @@
 import * as T from "three";
+import { skyHarbour } from "./tour";
 import type { Outlook } from "./windows";
 import { group, part, radial } from "./parts";
 
@@ -212,7 +213,9 @@ export function satellites(
   lookout: Outlook,
 ) {
   radial(land, 9, (arm, i) => {
-    const p = group(arm, 0, 1 + Math.sin(i * 53) * 2.7, 49 + (i % 3) * 9);
+    const harbour = skyHarbour(i);
+    const p = group(arm, 0, harbour.y, harbour.radius);
+    p.scale.setScalar(harbour.scale);
     shell(
       p,
       m.amber,

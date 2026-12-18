@@ -25,6 +25,9 @@ export function paintDeck(c: Brush) {
     for (let j = -tiles; j < tiles; j++) {
       const x = i * 1.5,
         z = j * 1.5;
+      // Distant hills have their own full-coverage painted soil.
+      const reach2 = x * x + z * z;
+      if (reach2 > 34 * 34 && reach2 < (gardenInner - 2.5) ** 2) continue;
       // Warm bevels face the sun on the northwest edges of each tile.
       c.fillStyle = "#fff4d8";
       c.fillRect(x + 0.017, z + 0.017, 1.463, 1.458);

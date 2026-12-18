@@ -1,3 +1,4 @@
+import { trailheads, traceTrails, tarn } from "./terrain";
 import { islandPath, bridges } from "./archipelago";
 import { atlasScale } from "./atlas";
 import { elderRadius } from "./deck-bounds";
@@ -292,11 +293,30 @@ const gardens = {
 
 // Keep the beds inside the rim and leave the approach to each door open.
 function IslandGardens() {
-  return bridges.map(({ site, radius, x, z }) => {
+  return bridges.map((bridge) => {
+    const { site, radius, x, z } = bridge;
+    const pool = tarn(bridge),
+      marks = trailheads(bridge);
+    let trail = "";
+    const pen =
+      (command: string) =>
+      (...p: number[]) => {
+        trail += command + p.map((n) => n.toFixed(2)).join(" ");
+      };
+    traceTrails(
+      {
+        moveTo: pen("M"),
+        lineTo: pen("L"),
+        closePath: pen("Z"),
+        bezierCurveTo: pen("C"),
+        quadraticCurveTo: pen("Q"),
+      },
+      marks,
+    );
     const { ground, tree, accent, color } = gardens[site.id];
     const start = (Math.atan2(-z, -x) * 180) / Math.PI;
     const edge = radius * atlasScale;
-    const bed = ((radius + site.radius) * atlasScale) / 2;
+    const bed = edge - 12;
     return (
       <g
         key={site.id}
@@ -304,20 +324,43 @@ function IslandGardens() {
       >
         <circle r={edge} fill={ground} opacity=".76" />
         <circle r={edge - 4} fill="none" stroke="#fff1cf" strokeWidth="2" />
-        <circle
-          r={bed}
-          fill="none"
-          stroke="#fff4d4"
-          strokeOpacity=".74"
-          strokeWidth="10"
-        />
-        <circle
-          r={bed}
-          fill="none"
-          stroke="#b08450"
-          strokeDasharray="2 6"
-          strokeWidth="2"
-        />
+        <g transform={`rotate(${start - 90}) scale(${atlasScale})`}>
+          <path
+            d={trail}
+            fill="none"
+            stroke="#785531"
+            strokeWidth="2.45"
+            opacity=".46"
+          />
+          <path d={trail} fill="none" stroke="#ffedbd" strokeWidth="1.65" />
+          <path d={`M0 0V${radius}`} stroke="#fcdfa1" strokeWidth="2.8" />
+          <ellipse
+            cx={pool.x}
+            cy={pool.z}
+            rx={pool.rx}
+            ry={pool.rz}
+            fill="url(#a-water)"
+            stroke="#fff1cb"
+            strokeWidth=".6"
+          />
+          {marks.map((p, j) => (
+            <g key={j} transform={`translate(${p.x} ${p.z})`}>
+              <circle
+                r={p.radius + 1.6}
+                fill={`url(#a-${color})`}
+                stroke="#fbe3b4"
+                strokeWidth=".47"
+              />
+              <circle
+                r={p.radius + 3}
+                fill="none"
+                stroke="#7b5935"
+                strokeWidth=".36"
+                strokeDasharray=".7 1"
+              />
+            </g>
+          ))}
+        </g>
         {steps(15).map((i) => (
           <use
             key={i}

@@ -101,13 +101,13 @@ export default function RadarPlate({
             fill={stamps[mark.stamp].color}
             stroke={ivory}
             strokeWidth={1.2}
-            transform={`translate(${50 + x * radarUnit} ${50 + z * radarUnit})`}
+            transform={`translate(${50 + x * radarUnit} ${50 + z * radarUnit}) scale(2.45)`}
             d="M0-4 3.3 0 0 4 -3.3 0Z"
           />
         ))}
         {/* The live polyline supplies both the route and its paper edging. */}
-        <use href={`#${route}`} stroke={ivory} strokeWidth="5" />
-        <g stroke="#d94611" strokeWidth="2.7">
+        <use href={`#${route}`} stroke={ivory} strokeWidth="10" />
+        <g stroke="#d94611" strokeWidth="5.6">
           <polyline id={route} ref={path} fill="none" />
         </g>
 
@@ -117,7 +117,7 @@ export default function RadarPlate({
           return (
             <g
               key={id}
-              transform={`translate(${50 + radarUnit * x} ${50 + radarUnit * z})`}
+              transform={`translate(${50 + radarUnit * x} ${50 + radarUnit * z}) scale(2.55)`}
             >
               <circle
                 r={r + 1}
@@ -142,7 +142,7 @@ export default function RadarPlate({
         })}
         {destination?.id === "pin" && (
           <g
-            transform={`translate(${50 + destination.x * radarUnit} ${50 + destination.z * radarUnit})`}
+            transform={`translate(${50 + destination.x * radarUnit} ${50 + destination.z * radarUnit}) scale(2.45)`}
           >
             <circle r="5" fill={ink} stroke={ivory} strokeWidth="1" />
             <path d="M0 -4 3 0 0 4 -3 0Z" fill="#ffac47" />

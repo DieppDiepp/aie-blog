@@ -140,7 +140,7 @@ export function promenade(
   }
   // Render a static shot with its own lens. Do not move the walk camera,
   // simulation, or avatar in order to frame the conversation.
-  const portrait = new T.PerspectiveCamera(34, 1, 0.05, 200);
+  const portrait = new T.PerspectiveCamera(34, 1, 0.05, 280);
   function frame(host: Host, aspect: number, height = 820) {
     const actor = actors[hosts.indexOf(host)];
     portrait.aspect = aspect;

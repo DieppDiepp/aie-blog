@@ -36,7 +36,14 @@ test("the three meetings finish away from doors and face the right host at 30, 6
         const cam = new RouteCamera();
         cam.begin(pose);
         let yaw = start.yaw;
-        for (let i = 0; i < hz * 10; i++) {
+        for (
+          let i = 0,
+            n =
+              hz *
+              (walker.remaining / require("./.compiled/movement").RUN + 2.5);
+          i < n;
+          i++
+        ) {
           yaw = cam.step(walker, yaw, 1 / hz, false);
           walker.step(1 / hz);
           if (!walker.goal && Math.abs(Math.cos(yaw - pose.yaw) - 1) < 1e-6)

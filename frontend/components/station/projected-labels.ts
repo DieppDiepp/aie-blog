@@ -1,3 +1,4 @@
+import { terrainHeight } from "./terrain";
 import * as T from "three";
 import { hosts, type Host } from "./crew";
 import type { Pose } from "./movement";
@@ -71,7 +72,7 @@ export function projectedLabels(
     // Keep labels clear of the header, radar and route controls.
     // Keep projected prompts above the avatar, including when the player
     // looks up at a tower or zooms in. Project the crown once per view.
-    projector.set(x, 2.08 + lift, z).project(camera);
+    projector.set(x, 2.08 + lift + terrainHeight(x, z), z).project(camera);
     const actorX = (1 + projector.x) * width * 0.5;
     const aboveHead = Math.round((1 - projector.y) * height * 0.5) - 22;
     // Anchor above the sun, except on shallow landscape displays where

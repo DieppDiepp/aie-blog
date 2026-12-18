@@ -43,6 +43,8 @@ export function addSky(scene: T.Scene, load: LoadSheet = localSheet) {
       void main(){
         skyUV=vec2(uv.x,3.0*uv.y-1.0);
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        // Keep the painted sky behind the opposite shore from every island.
+        gl_Position.z=gl_Position.w;
       }
     `,
     fragmentShader: `
@@ -58,6 +60,7 @@ export function addSky(scene: T.Scene, load: LoadSheet = localSheet) {
   const dome = new T.Mesh(skyShell(), material);
   // Draw last among opaque objects to shade only uncovered sky pixels.
   dome.renderOrder = 100;
+  dome.frustumCulled = false;
   dome.onBeforeRender = (_renderer, _scene, camera) => {
     dome.matrixWorld.copyPosition(camera.matrixWorld);
   };

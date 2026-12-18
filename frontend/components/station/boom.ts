@@ -1,6 +1,7 @@
 import type { PerspectiveCamera, Vector3 } from "three";
 import { cameraEdge, elderRadius } from "./deck-bounds";
-import { obstacles as zones } from "./chess-place";
+import { walkObstacles as zones } from "./island-paths";
+import { terrainHeight } from "./terrain";
 import type { Pose, Position, Walker } from "./movement";
 
 // For a wall at distance d and radius r, a camera ray intersects at
@@ -153,10 +154,33 @@ export function frameBoom(
   );
   const rise = boomHeight(distance, reach, natural);
   camera.position.set(ux * distance, rise, uz * distance).add(target);
+  // A turn against a hillside may put the lens behind a crest.
+  // Clear both the lens and the sight line without tilting the avatar.
+  if (Math.abs(target.x) > 10 && distance > 0.05) {
+    let lift = 0;
+    for (const t of [0.25, 0.5, 0.75, 1]) {
+      const ground = terrainHeight(
+        target.x + ux * distance * t,
+        target.z + uz * distance * t,
+      );
+      if (ground > 0)
+        lift = Math.max(lift, (ground + 0.38 - target.y) / t - rise);
+    }
+    camera.position.y += lift;
+  }
   camera.lookAt(target);
   const halfHeight = Math.tan((camera.fov * Math.PI) / 360) / camera.zoom;
   const lead = bridgeLead(target, ux, uz, distance, rise, natural, halfHeight);
   if (lead) camera.rotateX(lead);
+  // At a lookout the boom has already reached its lower stop. Tilt the
+  // lens the remaining few degrees, keeping the feet inside the frame.
+  if (pitch < -0.13 && !lead && distance > 0.1) {
+    const vertical = camera.position.y - target.y;
+    const feet =
+      Math.atan2(vertical + 1.75, distance) - Math.atan2(vertical, distance);
+    const spare = Math.max(0, Math.atan(0.82 * halfHeight) - feet);
+    camera.rotateX(Math.min(spare, -pitch - 0.13));
+  }
   clearEaves(camera.position, target, rise, camera.aspect, camera.zoom);
 }
 

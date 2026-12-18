@@ -1,5 +1,6 @@
 import * as T from "three";
-import type { WindowPanels } from "./windows";
+import { islandRelief } from "./terrain";
+import { floatingCrags } from "./floating-crags";
 import { bridges, coastline, shore } from "./archipelago";
 import {
   deckOpening,
@@ -13,18 +14,70 @@ import { rigidTools, group, part, type Paint } from "./parts";
 // Preserve world-space paving and baked lighting across the separate
 // garden ring, the four causeways and their island landings.
 export function islandDeck() {
-  const outline = new T.Shape(shore.map((p) => new T.Vector2(p.x, -p.z)));
+  // Stop the flat triangulation at each bridge mouth, then stitch the
+  // radial hillside grid to the same two vertices on the shoreline.
+  const central = shore.filter(
+    (_, i) =>
+      !bridges.some(({ rim }) => i > rim.first && i < rim.first + rim.count),
+  );
+  const outline = new T.Shape(central.map((p) => new T.Vector2(p.x, -p.z)));
   const well = new T.Path();
   well.absarc(0, 0, deckOpening, 0, Math.PI * 2, true);
   outline.holes.push(well);
   const main = new T.ShapeGeometry(outline, 64);
-  const { position, uv } = main.attributes;
-  for (let i = 0; i < position.count; i++)
+  const middle = main.getAttribute("position");
+  let count = middle.count,
+    elements = main.index!.count;
+  for (const bridge of bridges) {
+    const { profile } = islandRelief(bridge);
+    count += 1 + profile.length * profile[0].length;
+    elements += profile.length * (3 + 6 * (profile[0].length - 1));
+  }
+  const position = new T.BufferAttribute(new Float32Array(3 * count), 3);
+  const uv = new T.BufferAttribute(new Float32Array(2 * count), 2);
+  const index = new Uint16Array(elements);
+  position.array.set(middle.array);
+  index.set(main.index!.array);
+  let v = middle.count,
+    e = main.index!.count;
+  for (const bridge of bridges) {
+    const { profile } = islandRelief(bridge);
+    const center = v++,
+      stride = profile[0].length;
+    position.setXYZ(center, bridge.site.x, -bridge.site.z, 0);
+    for (let i = 0; i < profile.length; i++) {
+      const row = profile[i];
+      const next = center + 1 + ((i + 1) % profile.length) * stride;
+      index[e++] = center;
+      index[e++] = next;
+      index[e++] = v;
+      for (let j = 0; j < row.length; j++) {
+        const { x, z, height } = row[j];
+        const p = v++;
+        position.setXYZ(p, x, -z, height);
+        if (!j) continue;
+        const q = next + j;
+        // Keep this diagonal in sync with terrainHeight.
+        index[e++] = p - 1;
+        index[e++] = q - 1;
+        index[e++] = p;
+        index[e++] = p;
+        index[e++] = q - 1;
+        index[e++] = q;
+      }
+    }
+  }
+  for (let i = 0; i < count; i++)
     uv.setXY(
       i,
       0.5 + position.getX(i) / (2 * deckRadius),
       0.5 + position.getY(i) / (2 * deckRadius),
     );
+  main.setIndex(new T.BufferAttribute(index, 1));
+  main.setAttribute("position", position);
+  main.setAttribute("uv", uv);
+  main.deleteAttribute("normal");
+  main.computeVertexNormals();
   return [main, new T.RingGeometry(garden, deckRadius, 128)];
 }
 
@@ -48,8 +101,7 @@ function trim(
   const vertices: number[] = [],
     indices: number[] = [];
   a.forEach((p, i) => {
-    // The strip starts on the solid central rim. Along a window run
-    // keep only the two jambs that join the adjoining solid panels.
+    // The island rim itself has a separate natural cliff profile.
     const gap = openings?.has(i);
     if (gap && openings?.has(i - 1)) return;
     const j = vertices.length / 3,
@@ -63,69 +115,6 @@ function trim(
   g.setIndex(indices);
   g.computeVertexNormals();
   part(land, g, paint, 0, 0, 0);
-}
-
-// Rows of lit galleries under the four landings, between the bevel and
-// the copper keel. Replace the wall here so there is no second skin.
-// Each bank narrows towards the keel between two sloping ceramic plates.
-function lowerGallery(land: T.Group, m: Finish, panes: WindowPanels) {
-  const high = coastline(0.23),
-    low = coastline(-0.3);
-  const upper = -0.62,
-    lower = -2.3;
-  type Point = [number, number, number];
-  const plate: number[] = [],
-    faces: number[] = [];
-  const openings = new Set<number>();
-  const light = [0.32, 0.67, 0.55, 0.26, 0.76, 0.43];
-  for (const { site, rim } of bridges) {
-    const tile = site.id === "lab" ? 1 : site.id === "plaza" ? 2 : 0;
-    for (let j = 0; j < rim.count; j++) {
-      const bay = j % 6;
-      if (bay === 0 || bay === 5) continue;
-      const i = rim.first + j;
-      openings.add(i);
-      const top = (u: number): Point => [
-        high[i].x + (high[i + 1].x - high[i].x) * u,
-        upper,
-        high[i].z + (high[i + 1].z - high[i].z) * u,
-      ];
-      const bottom = (u: number): Point => [
-        low[i].x + (low[i + 1].x - low[i].x) * u,
-        lower,
-        low[i].z + (low[i + 1].z - low[i].z) * u,
-      ];
-      const left = bay === 1,
-        right = bay === 4;
-      const a = top(left ? 0.19 : 0),
-        b = top(right ? 0.81 : 1);
-      const c = bottom(left ? 0.68 : 0),
-        d = bottom(right ? 0.32 : 1);
-      if (left || right) {
-        const n = plate.length / 3;
-        if (left) plate.push(...top(0), ...a, ...bottom(0), ...c);
-        else plate.push(...b, ...top(1), ...d, ...bottom(1));
-        faces.push(n, n + 1, n + 2, n + 2, n + 1, n + 3);
-      }
-      panes.quad(
-        d,
-        c,
-        a,
-        b,
-        tile + (j % 2) * 3,
-        0,
-        light[Math.floor(j / 6)] * (left || right ? 0.7 : 1),
-        j % 3 === 0,
-      );
-    }
-  }
-  trim(land, m.ink, 0.23, upper, -0.3, lower, openings);
-  const g = new T.BufferGeometry();
-  g.setAttribute("position", new T.Float32BufferAttribute(plate, 3));
-  g.setIndex(faces);
-  g.computeVertexNormals();
-  part(land, g, m.ivory, 0, 0, 0);
-  panes.build();
 }
 
 // Each landing slab sinks into its base. The lower half of the roof
@@ -175,17 +164,21 @@ function sleeve(base: number, top: number, height: number) {
   return g;
 }
 
-export function islandEdges(land: T.Group, m: Finish, panes: WindowPanels) {
+export function islandEdges(land: T.Group, m: Finish) {
   const { box } = rigidTools();
   // The sector edge points along the coast. With increasing XZ winding
   // the raised curb faces the traveller, the retaining wall faces the sea.
-  trim(land, m.ink, 0.24, deckY, 0.24, 0.055);
-  trim(land, m.brass, 0.24, 0.055, 0.43, 0.055);
-  trim(land, m.ivory, 0.43, 0.055, 0.43, -0.26);
-  trim(land, m.amber, 0.43, -0.26, 0.43, -0.314);
-  trim(land, m.grey, 0.43, -0.314, 0.23, -0.62);
-  lowerGallery(land, m, panes);
-  trim(land, m.copper, -0.3, -2.3, -0.38, -2.44);
+  const rims = new Set<number>();
+  for (const { rim } of bridges)
+    for (let i = 0; i < rim.count; i++) rims.add(rim.first + i);
+  trim(land, m.ink, 0.24, deckY, 0.24, 0.055, rims);
+  trim(land, m.brass, 0.24, 0.055, 0.43, 0.055, rims);
+  trim(land, m.ivory, 0.43, 0.055, 0.43, -0.26, rims);
+  trim(land, m.amber, 0.43, -0.26, 0.43, -0.314, rims);
+  trim(land, m.grey, 0.43, -0.314, 0.23, -0.62, rims);
+  trim(land, m.ink, 0.23, -0.62, -0.3, -2.3, rims);
+  trim(land, m.copper, -0.3, -2.3, -0.38, -2.44, rims);
+  floatingCrags(land);
   // The core is enclosed below the plaza, including from the new gaps.
   part(
     land,
@@ -250,8 +243,9 @@ export function islandEdges(land: T.Group, m: Finish, panes: WindowPanels) {
       part(bridge, grip, m.copper, rail, 0.64, 0);
       part(bridge, light, m.amber, rail, 0.59, 0);
       part(bridge, bar, m.grey, rail, 0.32, 0);
-      for (const end of [-1, 1]) {
-        const at = post * end;
+      const sections = Math.ceil(length / 5.9);
+      for (let i = 0; i <= sections; i++) {
+        const at = post * ((2 * i) / sections - 1);
         part(bridge, housing, m.ink, rail, 0.297, at);
         box(bridge, m.brass, rail, 0.699, at, 0.285, 0.071, 0.285);
         part(bridge, diffuser, m.white, rail, 0.845, at);
