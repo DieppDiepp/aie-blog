@@ -51,34 +51,39 @@ function smooth(v: number) {
 function relief(bridge: Bridge) {
   const markers = clearings(bridge);
   const pool = tarn(bridge);
-  return (x: number, z: number) => {
+  return (x: number, z: number, r: number) => {
     const dx = x - bridge.site.x,
       dz = z - bridge.site.z;
-    const r = Math.hypot(dx, dz);
+    if (r <= 9.6 || r >= bridge.radius - 1.34) return 0;
     const side = Math.abs(dx * bridge.z - dz * bridge.x);
     const lane =
       dx * bridge.x + dz * bridge.z < 0 ? smooth((side - 3.1) / 6) : 1;
-    const swell =
-      0.86 +
-      0.53 * Math.sin(0.25 * x + 0.093 * z) +
-      0.42 * Math.sin(0.37 * z - 0.1 * x) +
-      0.14 * Math.cos(0.44 * z + 0.53 * x);
+    if (!lane) return 0;
+    const u = dz * bridge.x - dx * bridge.z,
+      v = -dx * bridge.x - dz * bridge.z;
+    const pond = ((u - pool.x) / pool.rx) ** 2 + ((v - pool.z) / pool.rz) ** 2;
+    if (pond <= 1.36 ** 2) return 0;
+    const bank =
+      pond >= 2.08 ** 2 ? 1 : smooth((Math.sqrt(pond) - 1.36) / 0.72);
     let hill = 0,
       shoulder = 0;
     for (const p of markers) {
-      const d = Math.hypot(p.x - x, p.z - z);
-      const blend = 1 - smooth((d - p.radius - 1.1) / 8.1);
+      const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
+      const flat = p.radius + 1.1;
+      if (d2 >= (flat + 8.1) ** 2) continue;
+      const blend =
+        d2 <= flat * flat ? 1 : 1 - smooth((Math.sqrt(d2) - flat) / 8.1);
       hill = Math.max(hill, p.height * blend);
       shoulder = Math.max(shoulder, blend);
     }
     const inner = smooth((r - 9.6) / 4.15);
     const outer = smooth((bridge.radius - 1.34 - r) / 4.45);
-    const u = dz * bridge.x - dx * bridge.z,
-      v = -dx * bridge.x - dz * bridge.z;
-    const bank = smooth(
-      (Math.hypot((u - pool.x) / pool.rx, (v - pool.z) / pool.rz) - 1.36) /
-        0.72,
-    );
+    if (shoulder === 1) return lane * inner * outer * bank * hill;
+    const swell =
+      0.86 +
+      0.53 * Math.sin(0.25 * x + 0.093 * z) +
+      0.42 * Math.sin(0.37 * z - 0.1 * x) +
+      0.14 * Math.cos(0.44 * z + 0.53 * x);
     return (
       lane * inner * outer * bank * (hill + Math.max(0, swell) * (1 - shoulder))
     );
@@ -106,10 +111,15 @@ function makeTerrain(bridge: Bridge) {
       const d = Math.hypot(dx, dz);
       const row: Point[] = [];
       for (let k = 0; k <= rings; k++) {
-        const f = (inner + ((d - inner) * k) / rings) / d;
+        const r = inner + ((d - inner) * k) / rings;
+        const f = r / d;
         const x = site.x + dx * f,
           z = site.z + dz * f;
-        row.push({ x, z, height: k === 0 || k === rings ? 0 : surface(x, z) });
+        row.push({
+          x,
+          z,
+          height: k === 0 || k === rings ? 0 : surface(x, z, r),
+        });
       }
       profile.push(row);
     }
@@ -127,6 +137,20 @@ export function islandRelief(bridge: Bridge) {
   return data;
 }
 
+// Expand the same annuli as the point sampler by the full projected
+// footprint. A flat bridge or pavilion can skip all 25 shadow probes.
+const flatRadius = 9,
+  edgePadding = 0.6;
+export function mayTouchHills(x: number, z: number, radius: number) {
+  const inner2 = Math.max(0, flatRadius - radius) ** 2;
+  for (const bridge of bridges) {
+    const d2 = (x - bridge.site.x) ** 2 + (z - bridge.site.z) ** 2;
+    if (d2 >= inner2 && d2 <= (bridge.radius + edgePadding + radius) ** 2)
+      return true;
+  }
+  return false;
+}
+
 // Intersect the spoke pair, then interpolate the exact triangle used by
 // the renderer. No sampling, raycaster or allocation in the walking loop.
 export function terrainHeight(x: number, z: number) {
@@ -134,7 +158,8 @@ export function terrainHeight(x: number, z: number) {
     const dx = x - bridge.site.x,
       dz = z - bridge.site.z;
     const d2 = dx * dx + dz * dz;
-    if (d2 <= 81 || d2 >= (bridge.radius + 0.6) ** 2) continue;
+    if (d2 <= flatRadius ** 2 || d2 >= (bridge.radius + edgePadding) ** 2)
+      continue;
     const { profile, angles } = islandRelief(bridge);
     let a = Math.atan2(dz, dx);
     if (a < angles[0]) a += tau;

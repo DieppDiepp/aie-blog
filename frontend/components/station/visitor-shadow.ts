@@ -1,4 +1,4 @@
-import { terrainHeight } from "./terrain";
+import { mayTouchHills, terrainHeight } from "./terrain";
 import * as T from "three";
 import { ShadowFootprint, shadowVertex, receiver } from "./shadow-footprint";
 import { tip } from "./sword";
@@ -69,10 +69,22 @@ export function visitorShadow(
   });
   const geometry = new T.PlaneGeometry(1, 1, 4, 4).rotateX(-Math.PI / 2);
   const heights = geometry.attributes.position;
+  const deckOffset = 0.063;
   let raised = false;
   function conform() {
     const { axis, bounds } = footprint;
-    if (!raised && Math.abs(body.position.x) < 15) return;
+    // Include the offset of the fitted shadow, not just the walker's
+    // position. Always flatten stale heights after leaving a hillside.
+    if (
+      !raised &&
+      patch.position.y === -deckOffset &&
+      !mayTouchHills(
+        patch.position.x + sphere.center.x,
+        patch.position.z + sphere.center.z,
+        sphere.radius,
+      )
+    )
+      return;
     let changed = false;
     raised = false;
     for (let i = 0; i < heights.count; i++) {
@@ -80,7 +92,9 @@ export function visitorShadow(
       const v = T.MathUtils.lerp(bounds.y, bounds.w, heights.getZ(i) + 0.5);
       const x = patch.position.x + axis.x * u - axis.y * v;
       const z = patch.position.z + axis.y * u + axis.x * v;
-      const h = Math.fround(terrainHeight(x, z) - patch.position.y - 0.063);
+      const h = Math.fround(
+        terrainHeight(x, z) - patch.position.y - deckOffset,
+      );
       if (h !== 0) raised = true;
       if (heights.getY(i) !== h) {
         heights.setY(i, h);
@@ -116,7 +130,7 @@ export function visitorShadow(
   return () => {
     patch.position.set(
       body.position.x + 0.52,
-      terrainHeight(body.position.x, body.position.z) - 0.063,
+      terrainHeight(body.position.x, body.position.z) - deckOffset,
       body.position.z + 0.32,
     );
     for (const node of nodes) node.updateWorldMatrix(false, false);

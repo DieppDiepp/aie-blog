@@ -480,6 +480,62 @@ test("the dancer draws from her back, grips five distinct cuts and resheathes", 
   assert.ok(home.distanceTo(rig.blade.position) < 0.05);
 });
 
+test("projected shadows skip flat spans and clear the old slope on returning to a pavilion", (t) => {
+  const terrain = require("./.compiled/terrain.js");
+  const { bridges } = require("./.compiled/archipelago.js");
+  const { visitorShadow } = require("./.compiled/visitor-shadow.js");
+  const raw = terrain.terrainHeight,
+    probes = t.mock.method(terrain, "terrainHeight");
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    w = new Walker({ ...spawn }),
+    pose = animateVisitor(rig);
+  const shadow = visitorShadow(scene, rig, new T.Vector3(-16, 24, -9));
+  const patch = scene.children.at(-1),
+    pos = patch.geometry.attributes.position;
+  const {
+    shadowAxis: { value: axis },
+    shadowBounds: { value: bounds },
+  } = patch.material.uniforms;
+  function at(x, z) {
+    w.pose.x = x;
+    w.pose.z = z;
+    pose(w, 0, 0, true);
+    const before = probes.mock.callCount();
+    shadow();
+    for (let i = 0; i < pos.count; i++) {
+      const u = T.MathUtils.lerp(bounds.x, bounds.z, pos.getX(i) + 0.5);
+      const v = T.MathUtils.lerp(bounds.y, bounds.w, pos.getZ(i) + 0.5);
+      const px = patch.position.x + axis.x * u - axis.y * v;
+      const pz = patch.position.z + axis.y * u + axis.x * v;
+      const expected = Math.fround(raw(px, pz) - patch.position.y - 0.063);
+      assert.ok(Math.abs(pos.getY(i) - expected) < 1e-6);
+    }
+    return probes.mock.callCount() - before;
+  }
+  for (const b of bridges) {
+    const { x, z } = b.site;
+    assert.ok(terrain.mayTouchHills(x, z, 12));
+    assert.equal(at(b.x * 24, b.z * 24), 1);
+    assert.equal(at(x + b.x * 4, z + b.z * 4), 1);
+    const hill = terrain.clearings(b)[0];
+    let sloped = false;
+    for (let i = 7; i < 16; i++) {
+      at(
+        T.MathUtils.lerp(x, hill.x, i / 20),
+        T.MathUtils.lerp(z, hill.z, i / 20),
+      );
+      if (pos.array.some((h, k) => k % 3 === 1 && Math.abs(h) > 0.001)) {
+        sloped = true;
+        break;
+      }
+    }
+    assert.ok(sloped);
+    at(x, z);
+    assert.equal(at(x, z), 1);
+  }
+});
+
 test("the sword casts from its own hilt and the light trail clears during sprint, jump and dash transitions", () => {
   const { visitorShadow } = require("./.compiled/visitor-shadow.js");
   const { swordTrail } = require("./.compiled/sword-trail.js");
