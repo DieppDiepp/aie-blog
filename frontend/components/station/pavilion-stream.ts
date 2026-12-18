@@ -196,8 +196,21 @@ export function pavilionStream(
     }
     return { room };
   }
-  function approach(point: Position) {
-    prepare(nearbyPavilion(point, region));
+  function approach(point: Position, destination?: Position) {
+    const next = nearbyPavilion(point, region);
+    // The route from the library to the chess court brushes the study
+    // bridge. Don't start a new painter for a bank we're only passing.
+    // An existing room keeps its normal eviction boundary on a U-turn.
+    if (
+      next &&
+      next !== region &&
+      destination &&
+      nearbyPavilion(destination) !== next
+    ) {
+      prepare(undefined);
+      return;
+    }
+    prepare(next);
   }
   function prepare(next: Pavilion | undefined, visit = false) {
     // Don't retry a failed chunk on every frame. F can retry without

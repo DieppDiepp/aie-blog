@@ -587,7 +587,8 @@ export function plaza(
       walker.pose.yaw = desiredYaw;
     if (Math.abs(desiredPitch - pitch) < 1e-6) pitch = desiredPitch;
     walker.step(dt);
-    rooms.approach(walker.pose);
+    const endpoint = walker.waypoints.at(-1);
+    rooms.approach(walker.pose, endpoint);
     daylight.advance(dt, reduce);
     transit(dt, reduce);
     surfaceWhale(dt, reduce);
@@ -611,7 +612,6 @@ export function plaza(
     update(walker, now, dt, reduce);
     const { x, z, yaw } = walker.pose;
     marker.visible = !!walker.goal;
-    const endpoint = walker.waypoints.at(-1);
     if (endpoint) marker.position.set(endpoint.x, -0.04, endpoint.z);
     lens.step(dt, reduce);
     const reach = (camera.aspect < 1 ? 7.55 : 6.95) / lens.value;

@@ -108,6 +108,29 @@ function delayed() {
   return { source, gate };
 }
 
+test("manual bridge departures defer the archive while steering toward the well or pressing F starts it immediately", async () => {
+  const point = { x: 0, z: 8.8 };
+  for (const action of ["turn", "stop", "F", "close", "reroute"]) {
+    const { source, gate } = delayed();
+    source.approach(point, undefined, false, { x: 0, z: 10 });
+    source.approach(point, undefined, false, { x: 10, z: -0.2 });
+    source.approach(point, undefined, true, { x: 0, z: -10 });
+    source.approach({ x: 0, z: 5.22 }, { x: -11, z: 8 });
+    assert.equal(gate.calls, undefined);
+    if (action === "turn")
+      source.approach(point, undefined, false, { x: 0, z: -7 });
+    if (action === "stop")
+      source.approach(point, undefined, false, { x: 0, z: 0 });
+    if (action === "F") void source.load();
+    if (action === "close") source.approach({ x: 0, z: 6.6 }, undefined, true);
+    if (action === "reroute") source.approach(point, { x: 0, z: 6.66 }, true);
+    assert.equal(gate.calls, 1, action);
+    gate.open();
+    assert.equal(await source.load(), core);
+    assert.equal(gate.calls, 1);
+  }
+});
+
 test("walk code excludes the archive until approach, shares a request and retries only on demand", async () => {
   assert.equal(loadedWithWalk, false);
   const { source, gate } = delayed();

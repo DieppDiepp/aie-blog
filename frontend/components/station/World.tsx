@@ -1409,7 +1409,12 @@ function MountedWorld({
       if (city) {
         const zone = city.render(dt, now, reduce);
         if (!saveData && rack.current.length)
-          archiveSource.approach(city.walker.pose);
+          archiveSource.approach(
+            city.walker.pose,
+            city.walker.waypoints.at(-1),
+            city.nearPavilion,
+            city.walker.velocity,
+          );
         standby?.approach(
           city.walker.pose,
           zone === "core" && focused && cadence.resting && !active,

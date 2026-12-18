@@ -323,6 +323,68 @@ function workers(t, reading, source) {
   return { ...state, finish, list };
 }
 
+test("guided trips warm the destination alone even when a shortcut touches the well and a second bridge", (t) => {
+  const { Walker, spawn } = require("./.compiled/movement");
+  const { archiveLoader } = require("./.compiled/archive-loader");
+  const { chessSeat } = require("./.compiled/chess-place");
+  const { grove } = require("./.compiled/grove");
+  const { stream, list } = workers(t);
+  const islands = zones.filter((z) => z !== hub);
+  for (const hz of [30, 90]) {
+    for (const destination of [...zones, chessSeat, grove]) {
+      for (const start of [
+        spawn,
+        ...islands.filter((z) => z !== destination).map(landing),
+      ]) {
+        const w = new Walker(start);
+        w.walkTo(landing(destination));
+        let loads = 0;
+        const archive = archiveLoader(async () => {
+          loads++;
+          return {};
+        });
+        const prior = list.length;
+        for (let i = 0; i < hz * 10; i++) {
+          w.step(1 / hz);
+          const end = w.waypoints.at(-1);
+          stream.approach(w.pose, end);
+          archive.approach(w.pose, end, stream.local, w.velocity);
+          if (!w.goal && !w.speed) break;
+        }
+        assert.ok(!w.goal && !w.speed);
+        assert.equal(loads, Number(destination === hub), destination.id);
+        const expected = islands.includes(destination) ? [destination.id] : [];
+        assert.deepEqual(
+          list.slice(prior).map((p) => p.id),
+          expected,
+        );
+        stream.approach(hub);
+      }
+    }
+  }
+});
+
+test("abandoning a route on the bridge starts the local room and a U-turn keeps its painter", (t) => {
+  const { stream, list } = workers(t);
+  const { bridges } = require("./.compiled/archipelago");
+  for (const bridge of bridges) {
+    const point = {
+      x: bridge.x * (bridge.start + 0.2),
+      z: bridge.z * (bridge.start + 0.2),
+    };
+    const before = list.length;
+    stream.approach(point, landing(hub));
+    assert.equal(list.length, before);
+    stream.approach(point);
+    assert.equal(list.at(-1).id, bridge.site.id);
+    stream.approach(point, landing(hub));
+    assert.equal(list.length, before + 1);
+    assert.ok(!list.at(-1).stopped);
+    stream.approach(hub);
+    assert.ok(list.at(-1).stopped);
+  }
+});
+
 test("a first island starts one shared download while workers can finish or be evicted first", async (t) => {
   let downloads = 0,
     deliver;

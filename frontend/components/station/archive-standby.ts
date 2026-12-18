@@ -1,5 +1,9 @@
 import * as T from "three";
-import { archiveSource, type ArchiveKit } from "./archive-loader";
+import {
+  archiveSource,
+  assemblyRadius,
+  type ArchiveKit,
+} from "./archive-loader";
 import { disposeScene } from "./parts";
 import type { StationSound } from "./sound";
 import type { Entry } from "./zones";
@@ -113,7 +117,7 @@ export function archiveStandby(
       // Evict before the island streams start. A small dead band avoids
       // discarding a partially built hall on a single step backwards.
       if (island || r2 >= 7.6 ** 2) return release();
-      if (!resting || r2 > 6.9 ** 2) return cancel();
+      if (!resting || r2 > assemblyRadius ** 2) return cancel();
       if (visited || pending || plan?.ready || !source.current) return;
       queue(source.current);
     },

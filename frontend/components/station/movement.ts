@@ -5,7 +5,7 @@ import { landing } from "./atlas";
 import { DriveKeys } from "./drive-keys";
 import { cycleLength } from "./gait";
 import { perimeter as edge, route } from "./path";
-import { zones, type Room } from "./zones";
+import { interactionDistance, zones, type Room } from "./zones";
 
 export type Position = { x: number; z: number };
 export type Pose = Position & { yaw: number; heading: number };
@@ -40,7 +40,9 @@ const PEAK = 1.08;
 const RECOVERY = 0.18;
 // A wider exit radius prevents the interaction panel flickering at the boundary.
 export const withinReach = (p: Position, current?: Room) =>
-  zones.find((z) => dist(p, z) < z.radius + (current === z.id ? 3 : 2.55))?.id;
+  zones.find(
+    (z) => dist(p, z) < z.radius + (current === z.id ? 3 : interactionDistance),
+  )?.id;
 
 // Walk on the deck plane. Character radius is included in the collision circles.
 // Project penetration onto the boundary, preserving tangential movement.

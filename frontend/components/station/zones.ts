@@ -30,6 +30,7 @@ export type Entry = {
   storyId?: number;
   author?: string;
 };
+export const interactionDistance = 2.55;
 export const zones = [
   { id: "core", x: 0, z: 0, radius: 5.2 },
   { id: "sky", x: 15, z: -7, radius: 3.8 },
