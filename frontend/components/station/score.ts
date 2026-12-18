@@ -62,12 +62,24 @@ export class StationScore {
     this.schedule();
   }
 
-  stop() {
-    if (this.timer === undefined) return;
-    window.clearInterval(this.timer);
+  stop(immediate = false) {
+    if (this.timer === undefined && (!immediate || !this.voices.size)) return;
+    if (this.timer !== undefined) window.clearInterval(this.timer);
     this.timer = undefined;
     const now = this.ctx.currentTime;
     const fade = this.bus.gain;
+    // Mute and visibility changes also retire a previous release. A
+    // suspended context may never deliver the scheduled ended callback.
+    if (immediate) {
+      fade.cancelScheduledValues(now);
+      fade.setValueAtTime(0, now);
+      this.quietAt = now;
+      for (const [osc, voice] of this.voices) {
+        osc.stop(now);
+        voice.release();
+      }
+      return;
+    }
     fade.cancelScheduledValues(Math.max(this.startTime, now));
     if (now > this.startTime) {
       fade.setValueAtTime(
@@ -89,8 +101,7 @@ export class StationScore {
 
   dispose() {
     this.disposed = true;
-    this.stop();
-    for (const voice of this.voices.values()) voice.release();
+    this.stop(true);
     this.bus.disconnect();
   }
 

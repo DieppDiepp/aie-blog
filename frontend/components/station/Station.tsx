@@ -115,8 +115,7 @@ export default function Station({
     try {
       localStorage.setItem("aie.muted", String(sound.muted));
     } catch {}
-    if (sound.muted) sound.silence();
-    else {
+    if (!sound.muted) {
       sound.unlock();
       sound.play("confirm");
     }
@@ -182,9 +181,10 @@ export default function Station({
     function resume() {
       sound.background(true);
     }
-    function quiet() {
-      sound.silence();
-      sound.background(!document.hidden && document.hasFocus());
+    function quiet(event: Event) {
+      sound.background(
+        event.type !== "blur" && !document.hidden && document.hasFocus(),
+      );
     }
     window.addEventListener("pointerdown", activate, true);
     window.addEventListener("keydown", activate, true);

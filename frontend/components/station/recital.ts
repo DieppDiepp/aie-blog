@@ -491,7 +491,7 @@ export class Recital {
     this.timer = setInterval(this.schedule, 100);
     this.schedule();
   }
-  stop() {
+  stop(immediate = false) {
     if (this.timer !== undefined) clearInterval(this.timer);
     this.timer = undefined;
     this.piece = undefined;
@@ -502,7 +502,11 @@ export class Recital {
     const now = this.ctx.currentTime;
     for (const voice of this.live) {
       const { source, gain, note } = voice;
-      if (this.ctx.state !== "running" || this.startTime + note.at >= now) {
+      if (
+        immediate ||
+        this.ctx.state !== "running" ||
+        this.startTime + note.at >= now
+      ) {
         source.stop(now);
         this.release(voice);
       } else {
@@ -515,10 +519,14 @@ export class Recital {
       }
     }
     this.live.clear();
+    if (immediate)
+      for (const voice of this.fading) {
+        voice.source.stop(now);
+        this.release(voice);
+      }
   }
   dispose() {
-    this.stop();
-    for (const voice of this.fading) this.release(voice);
+    this.stop(true);
     this.disposed = true;
     this.bank.dispose();
   }

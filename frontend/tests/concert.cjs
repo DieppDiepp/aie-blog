@@ -299,18 +299,23 @@ test("self-talk loads one local clip, follows speech energy and cancels even dur
       : delete global.document,
   );
   let count = 0,
+    decodes = 0,
     stops = 0;
-  const mock = t.mock.method(global, "fetch", async (url) => {
+  const mock = t.mock.method(global, "fetch", async (url, options) => {
+    assert.equal(options.signal.aborted, false);
     assert.ok(url.startsWith("/station/voice/"));
     return { ok: true, arrayBuffer: async () => new ArrayBuffer(1) };
   });
   const ctx = {
     currentTime: 1,
     state: "running",
-    decodeAudioData: async () => ({
-      sampleRate: 300,
-      getChannelData: () => new Float32Array(40).fill(0.4, 10, 20),
-    }),
+    decodeAudioData: async () => {
+      decodes++;
+      return {
+        sampleRate: 300,
+        getChannelData: () => new Float32Array(40).fill(0.4, 10, 20),
+      };
+    },
     createBufferSource: () => ({
       context: ctx,
       start() {
@@ -349,6 +354,16 @@ test("self-talk loads one local clip, follows speech energy and cancels even dur
   assert.equal(aside.speak("core", 75), false);
   assert.ok(aside.speak("piano", 75));
   await Promise.resolve();
+  aside.stop();
+  await tick();
+  assert.equal(aside.caption, "");
+  assert.equal(mock.mock.calls[1].arguments[1].signal.aborted, true);
+  assert.equal(decodes, 1, "do not decode an interrupted response");
+  ctx.currentTime += 18;
+  assert.ok(aside.speak("lab", 75));
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(decodes, 2);
   aside.stop();
   await tick();
   assert.equal(aside.caption, "");

@@ -64,7 +64,7 @@
 }
 .st-concert section {
   margin: auto 0;
-  width: min(350px, 38vw);
+  width: min(350px, max(268px, 38vw), 100%);
   padding: 22px;
   background: linear-gradient(125deg, #101e32f5, #162e42f5);
   border-block: 1px solid #e9c08091;
@@ -117,16 +117,57 @@
   background: linear-gradient(90deg, #49b9d430, #6dd6fa0d);
   color: #abebff;
 }
-.st-concert .recital-enable {
+.recital-level {
+  margin-top: 8px;
+  border-top: 1px solid #d9edff29;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--gold);
-  text-decoration: underline;
-  min-height: 32px;
-  font-size: 14px;
+}
+.st-concert .recital-level button {
+  display: grid;
+  place-items: center;
+  min-height: 40px;
+  min-width: 38px;
+  padding: 0;
+}
+.recital-level label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ivory);
+  font-size: 12px;
+}
+.recital-level output {
+  color: var(--gold);
+  font: 12px monospace;
+  text-align: right;
+  width: 4ch;
+}
+.recital-level input {
+  min-width: 0;
+  margin: 0;
+  flex: 1;
+  height: 36px;
+  cursor: pointer;
+  accent-color: var(--gold);
+  touch-action: pan-y;
+}
+.recital-level input:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+.recital-level :focus-visible {
+  outline: 2px solid #abebff;
+  outline-offset: 1px;
 }
 .st-concert footer {
   font-size: 12px;
   color: #d8dfec;
-  margin-top: 15px;
+  margin-top: 3px;
 }
 .recital-now {
   display: grid;
@@ -196,7 +237,7 @@
   }
   .st-concert section {
     padding: 10px;
-    width: min(340px, 45vw);
+    width: min(340px, max(255px, 45vw), 100%);
   }
   .st-concert h2,
   .st-concert header,
@@ -207,12 +248,20 @@
     padding: 8px 3px;
     font-size: 12px;
   }
-  .st-concert footer {
-    margin-top: 8px;
+  .st-concert footer,
+  .recital-level {
+    margin-top: 0;
   }
+  .recital-now {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+}
+@media (max-height: 590px) and (min-width: 580px) {
   .recital-now {
     position: absolute;
     bottom: 10px;
+    left: 10px;
     max-width: 40%;
   }
 }

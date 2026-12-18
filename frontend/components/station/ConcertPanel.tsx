@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Program } from "./concert";
+import type { StationSound } from "./sound";
 import "./concert.css";
 const clock = (seconds: number) =>
   Math.floor(seconds / 60) +
@@ -7,39 +8,29 @@ const clock = (seconds: number) =>
   String(Math.floor(seconds % 60)).padStart(2, "0");
 export function ConcertPanel({
   program,
-  muted,
+  sound,
   toggleSound,
 }: {
   program: Program;
-  muted: boolean;
+  sound: StationSound;
   toggleSound: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [{ index, seconds, message }, set] = useState(program.status);
+  const { index, seconds, message } = useSyncExternalStore(
+    program.subscribe,
+    program.status,
+    program.status,
+  );
   const [hidden, hide] = useState(false);
+  const [level, setLevel] = useState(sound.pianoVolume);
+  const muted = sound.muted;
+  const muteLabel = muted ? "Bật âm thanh" : "Tắt toàn bộ âm thanh";
   useEffect(() => {
     const el = ref.current!;
     el.showModal();
     return () => el.close();
   }, [program]);
-  useEffect(() => {
-    if (index < 0) return;
-    const timer = window.setInterval(() => {
-      const status = program.status();
-      set((old) =>
-        old.index === status.index &&
-        old.seconds === status.seconds &&
-        old.message === status.message
-          ? old
-          : status,
-      );
-    }, 400);
-    return () => clearInterval(timer);
-  }, [program, index]);
-  function pick(i: number) {
-    program.play(i);
-    set(program.status());
-  }
+  const pick = program.play;
   const piece = program.pieces[index];
   return (
     <dialog
@@ -111,17 +102,64 @@ export function ConcertPanel({
               <time>{clock(p.duration)}</time>
             </button>
           ))}
+          <div className="recital-level">
+            <button
+              type="button"
+              aria-label={muteLabel}
+              title={muteLabel + " (N)"}
+              onClick={toggleSound}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="20"
+                height="20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3 9h4l5-4v14l-5-4H3Z" />
+                {muted ? (
+                  <path d="m16 10 5 5m0-5-5 5" />
+                ) : (
+                  <>
+                    <path d="M16 9q2.5 3 0 6" />
+                    {level > 50 && <path d="M19 6q5 6 0 12" />}
+                  </>
+                )}
+              </svg>
+            </button>
+            <label>
+              <span>Đàn</span>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+                value={level}
+                disabled={muted}
+                aria-label="Âm lượng đại dương cầm"
+                aria-valuetext={level ? level + "%" : "Tắt"}
+                onChange={(e) => {
+                  const value = e.target.valueAsNumber;
+                  sound.pianoVolume = value;
+                  setLevel(value);
+                }}
+              />
+              <output>{muted || !level ? "Tắt" : level + "%"}</output>
+            </label>
+          </div>
           <footer aria-live="polite">
-            {muted ? (
-              <button className="recital-enable" onClick={toggleSound}>
-                Bật âm thanh
-              </button>
-            ) : (
-              message ||
-              (piece
-                ? "Chọn lại bản đang phát để dừng."
-                : "Chọn một bản nhạc để bắt đầu.")
-            )}
+            {muted
+              ? "Bấm biểu tượng loa để bật âm thanh."
+              : message ||
+                (!level
+                  ? "Tăng âm lượng đàn để nghe."
+                  : piece
+                    ? "Chọn lại bản đang phát để dừng."
+                    : "Chọn một bản nhạc để bắt đầu.")}
           </footer>
         </section>
       )}

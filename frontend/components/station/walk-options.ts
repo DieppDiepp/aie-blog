@@ -2,6 +2,8 @@ import type { PerspectiveCamera } from "three";
 export type Avatar = "male" | "female";
 export type WalkOptions = {
   voice: number;
+  musicVolume: number;
+  pianoVolume: number;
   sensitivity: number;
   inverted: boolean;
   tap: boolean;
@@ -12,6 +14,8 @@ export type WalkOptions = {
 };
 export const defaults: WalkOptions = {
   voice: 75,
+  musicVolume: 80,
+  pianoVolume: 80,
   sensitivity: 100,
   inverted: false,
   tap: true,
@@ -21,15 +25,19 @@ export const defaults: WalkOptions = {
   quality: "auto",
 };
 const key = "aie.walk.options.v1";
+function volume(value: unknown, fallback: number, min = 0) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.max(min, Math.min(100, Math.round(value)))
+    : fallback;
+}
 export function walkOptions(value: unknown): WalkOptions {
   const v = (
     value && typeof value === "object" ? value : {}
   ) as Partial<WalkOptions>;
   return {
-    voice:
-      typeof v.voice === "number" && Number.isFinite(v.voice)
-        ? Math.max(0, Math.min(100, Math.round(v.voice)))
-        : defaults.voice,
+    voice: volume(v.voice, defaults.voice),
+    musicVolume: volume(v.musicVolume, defaults.musicVolume, 5),
+    pianoVolume: volume(v.pianoVolume, defaults.pianoVolume),
     sensitivity:
       typeof v.sensitivity === "number" && Number.isFinite(v.sensitivity)
         ? Math.min(180, Math.max(40, Math.round(v.sensitivity / 5) * 5))

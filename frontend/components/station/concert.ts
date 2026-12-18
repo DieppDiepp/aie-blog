@@ -9,12 +9,14 @@ import { Recital, pieces, Soundboard } from "./recital";
 import type { plaza } from "./plaza";
 import type { StationSound } from "./sound";
 
+type Playback = { index: number; seconds: number; message: string };
 export type Program = {
   pieces: typeof pieces;
   play: (id: number) => void;
   close: () => void;
   angle: () => void;
-  status: () => { index: number; seconds: number; message: string };
+  status: () => Playback;
+  subscribe: (notify: () => void) => () => void;
 };
 const silent: readonly number[] = [];
 // Wide over the open side, close portrait past the prop, overhead keyboard.
@@ -108,6 +110,21 @@ function* buildConcert(
     elapsed = 0,
     nowKeys = silent;
   let message = "";
+  let snapshot: Playback = { index, seconds: 0, message };
+  let notify: (() => void) | undefined;
+  // Use the active concert frame and audio clock. The panel does not
+  // need its own interval while seated, paused or in a background tab.
+  function publish() {
+    const seconds = index < 0 ? 0 : Math.floor(music?.time ?? 0);
+    if (
+      snapshot.index === index &&
+      snapshot.seconds === seconds &&
+      snapshot.message === message
+    )
+      return;
+    snapshot = { index, seconds, message };
+    notify?.();
+  }
   let idleTime = 0;
   const seat = new T.Vector3(x, deck, z + seatZ);
   const walk = new BenchWalk();
@@ -131,11 +148,13 @@ function* buildConcert(
     closing = false;
     message = "";
     index = -1;
+    publish();
     wake();
   }
-  function stop() {
-    music?.stop();
+  function stop(immediate = false) {
+    music?.stop(immediate);
     index = -1;
+    publish();
     wake();
   }
   function play(id: number) {
@@ -145,13 +164,14 @@ function* buildConcert(
       stop();
       return;
     }
-    if (sound.muted) {
+    if (sound.muted || document.hidden || !document.hasFocus()) {
       return;
     }
     if (!music) {
-      const audio = sound.concert(stop);
+      const audio = sound.concert(() => stop(true));
       if (!audio) {
         message = "Thiết bị chưa mở được âm thanh.";
+        publish();
         return;
       }
       music = new Recital(
@@ -163,6 +183,7 @@ function* buildConcert(
     sound.unlock();
     index = id;
     if (elapsed >= travel + 0.52) music.start(id);
+    publish();
     wake();
   }
   function leave() {
@@ -199,8 +220,12 @@ function* buildConcert(
         stop();
       }
     },
-    status() {
-      return { index, seconds: Math.floor(music?.time ?? 0), message };
+    status: () => snapshot,
+    subscribe(listener) {
+      notify = listener;
+      return () => {
+        if (notify === listener) notify = undefined;
+      };
     },
   };
   function bearing(value: number) {
@@ -236,6 +261,7 @@ function* buildConcert(
     if (before < duration && elapsed >= duration && index >= 0)
       music?.start(index);
     if (elapsed === duration && index >= 0 && !music?.playing) index = -1;
+    publish();
     nowKeys = music?.keys ?? silent;
     grand.play(nowKeys, dt, reduced);
     if (elapsed < travel) player?.leave();

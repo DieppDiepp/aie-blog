@@ -37,6 +37,7 @@ export function contour(buffer: AudioBuffer) {
 export class Aside {
   private generation = 0;
   private source?: AudioBufferSourceNode;
+  private request?: AbortController;
   private levels?: Float32Array;
   private start = 0;
   private until = 0;
@@ -63,6 +64,8 @@ export class Aside {
   ) {}
   stop() {
     this.generation++;
+    this.request?.abort();
+    this.request = undefined;
     if (this.source) {
       this.source.onended = null;
       this.source.stop();
@@ -91,11 +94,22 @@ export class Aside {
   }
   private async load(line: Line, volume: number, id: number) {
     try {
-      const response = await fetch("/station/voice/" + line + ".mp3");
+      this.request?.abort();
+      const request = (this.request = new AbortController());
+      const response = await fetch("/station/voice/" + line + ".mp3", {
+        signal: request.signal,
+      });
       if (!response.ok || this.generation !== id) return;
-      const buffer = await this.ctx.decodeAudioData(
-        await response.arrayBuffer(),
-      );
+      const bytes = await response.arrayBuffer();
+      if (
+        this.generation !== id ||
+        this.ctx.currentTime > this.until ||
+        document.hidden ||
+        !document.hasFocus()
+      )
+        return;
+      this.request = undefined;
+      const buffer = await this.ctx.decodeAudioData(bytes);
       const now = this.ctx.currentTime;
       if (
         this.generation !== id ||
@@ -121,6 +135,8 @@ export class Aside {
       source.start(this.start);
     } catch {
       if (id === this.generation) this.stop();
+    } finally {
+      if (id === this.generation) this.request = undefined;
     }
   }
 }

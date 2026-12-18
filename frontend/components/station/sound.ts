@@ -1,5 +1,6 @@
 import { Aside, type Line } from "./aside";
 import { StationScore } from "./score";
+import { defaults } from "./walk-options";
 export type Cue =
   | "whale"
   | "leaf"
@@ -32,13 +33,34 @@ export class StationSound {
   private ctx?: AudioContext;
   private master?: GainNode;
   private noise?: AudioBuffer;
-  private live = new Set<AudioScheduledSourceNode>();
+  private live = new Map<AudioScheduledSourceNode, () => void>();
   private left = false;
   private score?: StationScore;
   captionChange?: (text: string) => void;
   private bed?: GainNode;
   private speech?: Aside;
-  private performance?: { stop: () => void };
+  private performance?: { stop: () => void; output: GainNode };
+  private scoreOutput?: GainNode;
+  private musicLevel = defaults.musicVolume;
+  private pianoLevel = defaults.pianoVolume;
+  // Keep the original mix at the default setting. User gain sits outside
+  // the score's fade envelope and the automatic dip under spoken lines.
+  private level(output: GainNode | undefined, fraction: number) {
+    if (!output || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    output.gain.setTargetAtTime(fraction, now, 0.018);
+  }
+  set musicVolume(value: number) {
+    this.musicLevel = value;
+    this.level(this.scoreOutput, value / defaults.musicVolume);
+  }
+  get pianoVolume() {
+    return this.pianoLevel;
+  }
+  set pianoVolume(value: number) {
+    this.pianoLevel = value;
+    this.level(this.performance?.output, value / defaults.pianoVolume);
+  }
   speak(line: Line, volume: number) {
     if (
       this.muted ||
@@ -71,13 +93,25 @@ export class StationSound {
   }
   concert(stop: () => void) {
     this.unlock();
-    if (!this.ctx || !this.master || this.muted) return;
+    if (
+      !this.ctx ||
+      !this.master ||
+      this.muted ||
+      document.hidden ||
+      !document.hasFocus()
+    )
+      return;
     this.silence();
-    this.performance = { stop };
+    this.performance?.output.disconnect();
+    const output = this.ctx.createGain();
+    output.gain.value = this.pianoLevel / defaults.pianoVolume;
+    output.connect(this.master);
+    this.performance = { stop, output };
     this.syncMusic();
-    return { ctx: this.ctx, output: this.master };
+    return { ctx: this.ctx, output };
   }
   leaveConcert() {
+    this.performance?.output.disconnect();
     this.performance = undefined;
     this.syncMusic();
   }
@@ -96,22 +130,24 @@ export class StationSound {
     this.syncMusic();
   }
   private syncMusic() {
-    if (
-      !this.enabled ||
-      this.performance ||
-      this.muted ||
-      document.hidden ||
-      !document.hasFocus()
-    ) {
-      this.score?.stop();
+    const quiet = this.muted || document.hidden || !document.hasFocus();
+    if (!this.enabled || this.performance || quiet) {
+      this.score?.stop(quiet);
     } else if (this.ctx && this.bed) {
-      this.score ??= new StationScore(this.ctx, this.bed);
+      if (!this.scoreOutput) {
+        this.scoreOutput = this.ctx.createGain();
+        this.scoreOutput.gain.value = this.musicLevel / defaults.musicVolume;
+        this.scoreOutput.connect(this.bed);
+      }
+      this.score ??= new StationScore(this.ctx, this.scoreOutput);
       this.score.start();
     }
   }
   background(active: boolean) {
-    if (!active) this.score?.stop();
-    else this.syncMusic();
+    if (!active) {
+      this.silence();
+      this.score?.stop(true);
+    } else this.syncMusic();
   }
 
   unlock() {
@@ -143,8 +179,10 @@ export class StationSound {
   silence() {
     this.hush();
     this.performance?.stop();
-    for (const node of this.live) node.stop();
-    this.live.clear();
+    for (const [node, release] of this.live) {
+      node.stop();
+      release();
+    }
   }
   dispose() {
     this.score?.dispose();
@@ -152,7 +190,9 @@ export class StationSound {
     this.silence();
     void this.ctx?.close().catch(() => {});
     this.ctx = this.master = this.noise = undefined;
-    this.performance = this.speech = this.bed = undefined;
+    this.performance?.output.disconnect();
+    this.scoreOutput?.disconnect();
+    this.performance = this.speech = this.bed = this.scoreOutput = undefined;
   }
   private voice(
     from: number,
@@ -171,11 +211,11 @@ export class StationSound {
     envelope.gain.linearRampToValueAtTime(volume, t + rise);
     envelope.gain.exponentialRampToValueAtTime(0.0001, t + length);
     envelope.connect(this.master);
-    let source: AudioScheduledSourceNode;
+    let source: AudioScheduledSourceNode, color: BiquadFilterNode | undefined;
     if (wave === "air") {
       const sample = ctx.createBufferSource();
       sample.buffer = this.noise!;
-      const color = ctx.createBiquadFilter();
+      color = ctx.createBiquadFilter();
       color.type = "bandpass";
       color.Q.value = 0.75;
       color.frequency.setValueAtTime(from, t);
@@ -190,12 +230,15 @@ export class StationSound {
       oscillator.connect(envelope);
       source = oscillator;
     }
-    this.live.add(source);
-    source.onended = () => {
+    const release = () => {
+      source.onended = null;
       source.disconnect();
+      color?.disconnect();
       envelope.disconnect();
       this.live.delete(source);
     };
+    this.live.set(source, release);
+    source.onended = release;
     source.start(t);
     source.stop(t + length + 0.01);
   }
@@ -204,6 +247,7 @@ export class StationSound {
       this.muted ||
       !this.ctx ||
       document.hidden ||
+      !document.hasFocus() ||
       this.ctx.state !== "running"
     )
       return;

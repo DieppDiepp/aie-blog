@@ -20,6 +20,7 @@ function stage(t, bank) {
       ...props,
       connect(n) {
         nodes.add(this);
+        this.output = n;
         return n;
       },
       disconnect() {
@@ -57,6 +58,7 @@ function stage(t, bank) {
           value: 1,
           setTargetAtTime(v, at, decay) {
             assert.ok(Number.isFinite(v) && Number.isFinite(at) && decay > 0);
+            this.target = v;
           },
           cancelScheduledValues(at) {
             assert.ok(Number.isFinite(at));
@@ -87,6 +89,162 @@ function stage(t, bank) {
     budget: () => maxVoices,
   };
 }
+
+test("the concert follows the audio clock without panel polling and mute clears both tracks even mid-crossfade", (t) => {
+  const T = require("three"),
+    lib = (n) => require("./.compiled/" + n);
+  const scene = new T.Scene(),
+    actor = lib("visitorModel").explorer(scene);
+  const walker = new (lib("movement").Walker)(
+    lib("atlas").landing(lib("piano-place").pianoSeat),
+  );
+  const sound = new (lib("sound").StationSound)();
+  const concert = lib("concert").concert(
+    scene,
+    {
+      actor,
+      walker,
+      reaction: {},
+      render(dt, now, reduce, staging) {
+        staging?.pose();
+      },
+    },
+    new T.PerspectiveCamera(),
+    sound,
+    () => {},
+  );
+  const { ctx, nodes, advance, sources, timers } = stage(t);
+  const noop = () => {};
+  const active = () => sources.filter((s) => s.onended);
+  ctx.sampleRate = 8000;
+  ctx.createPeriodicWave = noop;
+  ctx.close = async () => {};
+  const createGain = ctx.createGain;
+  ctx.createGain = () => {
+    const gain = createGain();
+    Object.assign(gain.gain, {
+      setValueAtTime: noop,
+      linearRampToValueAtTime: noop,
+      exponentialRampToValueAtTime: noop,
+    });
+    return gain;
+  };
+  ctx.createOscillator = () =>
+    Object.assign(ctx.createBufferSource(), {
+      setPeriodicWave: noop,
+      frequency: { setValueAtTime: noop, exponentialRampToValueAtTime: noop },
+      detune: { setValueAtTime: noop, linearRampToValueAtTime: noop },
+    });
+  const doc = { hidden: false, hasFocus: () => !doc.hidden };
+  for (const [name, value] of Object.entries({
+    document: doc,
+    window: globalThis,
+    AudioContext: class {
+      constructor() {
+        return ctx;
+      }
+    },
+  })) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true });
+    t.after(() =>
+      old
+        ? Object.defineProperty(globalThis, name, old)
+        : delete globalThis[name],
+    );
+  }
+  sound.musicVolume = 40;
+  sound.music(true);
+  assert.equal(nodes.size, 0, "no Web Audio before interaction");
+  sound.unlock();
+  assert.equal(timers.size, 1);
+  const music = active()[0].output.output.output.output;
+  assert.equal(music.gain.value, 0.5);
+  const count = sources.length;
+  sound.musicVolume = 80;
+  assert.equal(music.gain.target, 1);
+  assert.equal(sources.length, count);
+  assert.equal(
+    music.output.gain.target,
+    undefined,
+    "keep speech ducking independent",
+  );
+  advance(1);
+  sound.music(false);
+  assert.ok(active().length > 0, "normal fade");
+  sound.muted = true;
+  assert.equal(active().length, 0);
+  assert.equal(timers.size, 0);
+  sound.muted = false;
+  sound.music(true);
+  sound.pianoVolume = 60;
+  const program = concert.controls;
+  const updates = [];
+  const unsubscribe = program.subscribe(() => updates.push(program.status()));
+  concert.enter();
+  program.play(0);
+  assert.equal(timers.size, 0, "wait for bench");
+  concert.render(0.04, 0, true);
+  assert.equal(timers.size, 1);
+  const piano = active().at(-1).output.output.output;
+  assert.equal(piano.gain.value, 0.75);
+  for (let tick = 0; tick < 70; tick++) {
+    advance(1 / 60, tick % 6 === 0);
+    concert.render(1 / 60, (tick * 1000) / 60, false);
+  }
+  assert.deepEqual(
+    updates.map((s) => [s.index, s.seconds]),
+    [
+      [0, 0],
+      [0, 1],
+    ],
+  );
+  const before = program.status();
+  sound.pianoVolume = 20;
+  assert.equal(piano.gain.target, 0.25);
+  assert.equal(music.gain.target, 1);
+  assert.equal(program.status(), before);
+  program.play(1);
+  advance(0.12);
+  program.play(2);
+  assert.ok(active().length > 0);
+  sound.muted = true;
+  assert.equal(active().length, 0);
+  assert.equal(timers.size, 0);
+  assert.equal(program.status().index, -1);
+  sound.muted = false;
+  assert.equal(timers.size, 0, "unmute never restarts a stopped track");
+  program.play(3);
+  advance(0.19);
+  doc.hidden = true;
+  sound.background(false);
+  program.play(0);
+  assert.equal(active().length, 0);
+  assert.equal(timers.size, 0);
+  assert.equal(program.status().index, -1);
+  doc.hidden = false;
+  sound.background(true);
+  assert.equal(timers.size, 0, "still at the piano");
+  unsubscribe();
+  const n = updates.length;
+  program.play(2);
+  advance(pieces[2].duration + 1);
+  concert.render(0.04, 4000, false);
+  assert.equal(program.status().index, -1);
+  assert.equal(updates.length, n);
+  program.close();
+  concert.render(0.04, 4100, true);
+  assert.ok(!nodes.has(piano));
+  assert.equal(timers.size, 1, "the plaza score returns on exit");
+  sound.play("confirm");
+  assert.ok(active().some((s) => s.at > ctx.currentTime));
+  doc.hidden = true;
+  sound.background(false);
+  assert.equal(timers.size, 0);
+  assert.equal(active().length, 0);
+  sound.dispose();
+  lib("parts").disposeScene(scene);
+});
 
 test("opening samples transfer once per root, and neither a failed worker nor an early leave retains the bank", (t) => {
   const { Soundboard } = require("./.compiled/recital");

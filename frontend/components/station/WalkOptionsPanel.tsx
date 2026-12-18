@@ -134,6 +134,20 @@ export function WalkOptionsPanel({ session }: { session: AdjustSession }) {
           />
         </label>
         <label className="wo-gain">
+          <span>Âm lượng nhạc nền</span>
+          <output>{prefs.musicVolume}%</output>
+          <input
+            type="range"
+            min="5"
+            max="100"
+            step="5"
+            value={prefs.musicVolume}
+            aria-label="Âm lượng nhạc nền"
+            aria-valuetext={prefs.musicVolume + "%"}
+            onChange={(e) => update({ musicVolume: e.target.valueAsNumber })}
+          />
+        </label>
+        <label className="wo-gain">
           <span>Giọng nhân vật</span>
           <output>{prefs.voice ? prefs.voice + "%" : "Tắt"}</output>
           <input

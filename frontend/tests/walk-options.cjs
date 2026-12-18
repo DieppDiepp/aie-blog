@@ -633,11 +633,19 @@ test("walk preferences recover from damaged data and denied storage", (t) => {
   ])
     assert.deepEqual(loadOptions(), defaults);
   assert.deepEqual(walkOptions({ sensitivity: NaN }), defaults);
+  assert.deepEqual(
+    walkOptions({ musicVolume: NaN, pianoVolume: "100" }),
+    defaults,
+  );
+  assert.equal(walkOptions({ pianoVolume: 0 }).pianoVolume, 0);
+  assert.equal(walkOptions({ pianoVolume: 150 }).pianoVolume, 100);
+  assert.equal(walkOptions({ musicVolume: -1 }).musicVolume, 5);
   assert.equal(walkOptions({ sensitivity: 250 }).sensitivity, 180);
   assert.equal(walkOptions({ sensitivity: -40 }).sensitivity, 40);
   const value = {
     ...defaults,
-
+    pianoVolume: 35,
+    musicVolume: 65,
     sensitivity: 140,
     inverted: true,
     labels: false,

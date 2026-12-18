@@ -382,6 +382,8 @@ function MountedWorld({
       navigator as Navigator & { connection?: { saveData?: boolean } }
     ).connection?.saveData;
     const prefs = loadOptions();
+    sound.musicVolume = prefs.musicVolume;
+    sound.pianoVolume = prefs.pianoVolume;
     let limits = displayLimit(prefs.quality, low);
     let fitting: import("./model-stand").StageFrame | null = null;
     let tuning = false,
@@ -546,7 +548,14 @@ function MountedWorld({
     let room: ReturnType<NonNullable<typeof city>["visitRoom"]> | null = null;
     let entered = false,
       door = false;
+    // The slider is live. Persist it once on exit, never while dragging.
+    function rememberPiano() {
+      if (!stage || prefs.pianoVolume === sound.pianoVolume) return;
+      prefs.pianoVolume = sound.pianoVolume;
+      saveOptions(prefs);
+    }
     function preserve() {
+      if (stage?.active) rememberPiano();
       if (city)
         try {
           sessionStorage.setItem(
@@ -1313,6 +1322,7 @@ function MountedWorld({
         const view = stage.render(seconds, now, reduce);
         renderer.render(scene, view);
         if (!stage.active) {
+          rememberPiano();
           setProgram(null);
           reconnect();
           labelsDirty = true;
@@ -2445,6 +2455,10 @@ function MountedWorld({
           value.tap !== prefs.tap ||
           value.framing !== prefs.framing;
         if (value.quality !== prefs.quality) budget.reset();
+        if (value.musicVolume !== prefs.musicVolume)
+          sound.musicVolume = value.musicVolume;
+        if (value.pianoVolume !== prefs.pianoVolume)
+          sound.pianoVolume = value.pianoVolume;
         Object.assign(prefs, value);
         if (flags) {
           showLabels();
@@ -2599,6 +2613,11 @@ function MountedWorld({
     }
     document.addEventListener("visibilitychange", visibility);
     return () => {
+      if (tuning) {
+        const saved = loadOptions();
+        sound.musicVolume = saved.musicVolume;
+        sound.pianoVolume = saved.pianoVolume;
+      }
       tuning = false;
       fitting = null;
       tuneKey.current = () => {};
@@ -2954,7 +2973,7 @@ function MountedWorld({
       {program && (
         <ConcertPanel
           program={program}
-          muted={sound.muted}
+          sound={sound}
           toggleSound={toggleSound}
         />
       )}
