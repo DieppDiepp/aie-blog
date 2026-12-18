@@ -123,7 +123,7 @@ test("the first indirect trip checks only the corners it reaches and reuses thei
   const first = itinerary(spawn, destination);
   const cold = measure.mock.callCount();
   assert.ok(first.points.length > 2);
-  assert.ok(cold > 0 && cold < 1000, "coastline tests " + cold);
+  assert.ok(cold > 0 && cold < 420, "coastline tests " + cold);
   const second = itinerary(spawn, destination);
   assert.deepEqual(second, first);
   const warm = measure.mock.callCount() - cold;
@@ -135,6 +135,62 @@ test("the first indirect trip checks only the corners it reaches and reuses thei
     assert.ok(Math.abs(forward.length - backward.length) < 1e-8);
   }
   assert.deepEqual(itinerary(spawn, destination), first);
+});
+
+test("bridge sight lines keep diagonal approaches and reject exits through a rail", (t) => {
+  const { route } = lib("path");
+  const coast = lib("archipelago");
+  const check = t.mock.method(coast, "dryLeg");
+  for (const { x, z, start, length, half, site } of bridges) {
+    const mouth = start + length;
+    const at = (along, side) => ({
+      x: x * along + z * side,
+      z: z * along - x * side,
+    });
+    const inside = at(mouth + 5, 0);
+    const pad = landing(site);
+    const before = check.mock.callCount();
+    assert.deepEqual(route(inside, pad), [pad]);
+    assert.equal(
+      check.mock.callCount(),
+      before,
+      "interior chords skip the shore",
+    );
+    for (const sign of [-1, 1]) {
+      const rail = sign * (half - 0.001);
+      for (const d of [
+        0,
+        0.01,
+        length * 0.5,
+        length - 0.01,
+        length,
+        length + 1,
+      ]) {
+        const a = at(start + d, rail),
+          b = at(mouth + 5, -rail);
+        assert.deepEqual(route(a, b), [b]);
+        assert.deepEqual(route(b, a), [a]);
+      }
+      // Intersect the far rail 1 cm to either side of the opening.
+      const foot = at(start, 0);
+      for (const miss of [-0.01, 0.01]) {
+        const b = at(mouth + 5, (sign * (half + miss) * (length + 5)) / length);
+        for (const [a, end] of [
+          [foot, b],
+          [b, foot],
+        ]) {
+          const path = route(a, end);
+          assert.equal(path.length === 1, miss < 0);
+          assert.deepEqual(path.at(-1), end);
+          let prior = a;
+          for (const next of path) {
+            assert.ok(coast.dryLeg(prior, next));
+            prior = next;
+          }
+        }
+      }
+    }
+  }
 });
 
 test("each bridge leads straight through its inlay toward the door, without a final detour", () => {

@@ -1,17 +1,75 @@
 import { woods } from "./woodland";
-import { dryLeg, junctions, onLand } from "./archipelago";
+import { bridges, dryLeg, junctions, onLand } from "./archipelago";
 import { walkObstacles as zones } from "./island-paths";
 import type { Position } from "./movement";
 
 import { perimeter } from "./deck-bounds";
 export { perimeter };
 const distance = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.z - b.z);
-function segmentFree(a: Position, b: Position) {
+// Each pavilion occupies a convex polygon with one opening to its bridge.
+// Only classify the inscribed disc. Points near a rail still use the exact
+// polygon test, even if they sit just past the end of a bridge.
+const islands = bridges.map(
+  ({ site, radius, rim, x, z, half, start, length }) => ({
+    site,
+    x,
+    z,
+    half,
+    length,
+    mouth: start + length,
+    inner2: Math.min(
+      radius * radius - half * half,
+      (radius * Math.cos(Math.PI / rim.count)) ** 2,
+    ),
+    outer2: (radius + 1e-6) ** 2,
+    obstacles: zones.filter((o) => distance(o, site) < radius + o.radius),
+  }),
+);
+function islandAt(p: Position) {
+  for (const island of islands) {
+    const dx = p.x - island.site.x,
+      dz = p.z - island.site.z;
+    if (dx * dx + dz * dz < island.inner2) return island;
+  }
+}
+type Island = (typeof islands)[number];
+
+// A route leaving an island has to fit through both ends of its bridge.
+// Interpolate the lateral offset without dividing by the axial span.
+// A point on the bridge itself only needs to pass the first opening.
+function reachesMouth(a: Position, b: Position, island: Island) {
+  const { site, x, z, half, mouth } = island;
+  if ((b.x - site.x) ** 2 + (b.z - site.z) ** 2 <= island.outer2) return true;
+  const near = a.x * x + a.z * z - mouth;
+  const far = mouth - b.x * x - b.z * z;
+  if (far < 0) return false;
+  const u = a.x * z - a.z * x,
+    v = b.x * z - b.z * x;
+  const width = (half + 1e-6) * (near + far);
+  const side = u * far + v * near;
+  if (Math.abs(side) > width) return false;
+  return (
+    far <= island.length || Math.abs(side + (v - u) * island.length) <= width
+  );
+}
+
+function segmentFree(
+  a: Position,
+  b: Position,
+  from: Island | undefined,
+  to: Island | undefined,
+) {
+  const local = from === to ? from : undefined;
+  if (
+    !local &&
+    ((from && !reachesMouth(a, b, from)) || (to && !reachesMouth(b, a, to)))
+  )
+    return false;
   const dx = b.x - a.x,
     dz = b.z - a.z;
   const len = dx * dx + dz * dz || 1;
   // Reject rays through the well and pavilions before testing the coast.
-  for (const o of zones) {
+  for (const o of local?.obstacles ?? zones) {
     const t = Math.max(
       0,
       Math.min(1, ((o.x - a.x) * dx + (o.z - a.z) * dz) / len),
@@ -20,7 +78,7 @@ function segmentFree(a: Position, b: Position) {
       z = o.z - a.z - dz * t;
     if (x * x + z * z < (o.radius - 0.00001) ** 2) return false;
   }
-  return dryLeg(a, b);
+  return !!local || dryLeg(a, b);
 }
 // Include both banks of every bridge, plus tangents around each building.
 const via = [
@@ -37,6 +95,7 @@ const via = [
 ].filter(
   (p) => onLand(p.x, p.z) && zones.every((o) => distance(o, p) > o.radius),
 );
+const regions = via.map(islandAt);
 type Neighbor = { index: number; cost: number };
 // Resolve sight lines only from corners that an actual trip reaches.
 // A completed row has also populated the reverse links in all other rows.
@@ -45,7 +104,12 @@ function neighbors(i: number) {
   const node = network[i];
   if (node.ready) return node.links;
   for (let j = 0; j < via.length; j++) {
-    if (j === i || network[j].ready || !segmentFree(via[i], via[j])) continue;
+    if (
+      j === i ||
+      network[j].ready ||
+      !segmentFree(via[i], via[j], regions[i], regions[j])
+    )
+      continue;
     const cost = distance(via[i], via[j]);
     node.links.push({ index: j, cost });
     network[j].links.push({ index: i, cost });
@@ -55,27 +119,41 @@ function neighbors(i: number) {
 }
 
 function baseRoute(start: Position, end: Position): Position[] {
-  if (segmentFree(start, end)) return [end];
-  const cost = via.map((p) =>
-    segmentFree(start, p) ? distance(start, p) : Infinity,
-  );
-  // The direct distance to the target is a lower bound on any detour.
-  // A* can stop at the first popped corner with a clear final leg.
-  const remaining = via.map((p) => distance(p, end));
+  const from = islandAt(start),
+    to = islandAt(end);
+  if (segmentFree(start, end, from, to)) return [end];
+  const cost = new Float64Array(via.length).fill(Infinity);
+  // Search the discovered frontier only. Compute the lower bound for
+  // a corner once, when a clear path first reaches it.
+  const open: number[] = [];
+  const remaining = new Float64Array(via.length);
+  function discover(i: number) {
+    remaining[i] = distance(via[i], end);
+    open.push(i);
+  }
+  for (let i = 0; i < via.length; i++) {
+    if (!segmentFree(start, via[i], from, regions[i])) continue;
+    cost[i] = distance(start, via[i]);
+    discover(i);
+  }
   const parent = new Int16Array(via.length).fill(-1);
   const closed = new Uint8Array(via.length);
-  while (true) {
-    let i = -1,
+  while (open.length) {
+    let best = 0,
       minimum = Infinity;
-    for (let k = 0; k < via.length; k++) {
-      const estimate = cost[k] + remaining[k];
-      if (!closed[k] && estimate < minimum) {
+    for (let k = 0; k < open.length; k++) {
+      const j = open[k];
+      const estimate = cost[j] + remaining[j];
+      // Preserve the original corner order on symmetric routes.
+      if (estimate < minimum || (estimate === minimum && j < open[best])) {
         minimum = estimate;
-        i = k;
+        best = k;
       }
     }
-    if (i < 0) return [];
-    if (segmentFree(via[i], end)) {
+    const i = open[best];
+    open[best] = open[open.length - 1];
+    open.pop();
+    if (segmentFree(via[i], end, regions[i], to)) {
       const path = [end];
       for (let j = i; j !== -1; j = parent[j]) path.push(via[j]);
       return path.reverse();
@@ -84,10 +162,12 @@ function baseRoute(start: Position, end: Position): Position[] {
     for (const edge of neighbors(i)) {
       const j = edge.index;
       if (closed[j] || cost[i] + edge.cost >= cost[j]) continue;
+      if (cost[j] === Infinity) discover(j);
       cost[j] = cost[i] + edge.cost;
       parent[j] = i;
     }
   }
+  return [];
 }
 
 // A trunk's safety ring never overlaps another ring, building or cliff.

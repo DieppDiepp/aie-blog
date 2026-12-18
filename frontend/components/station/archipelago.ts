@@ -194,6 +194,14 @@ export function dock(p: Position) {
   if (bank && nearestBank(p, bank, sweepMargin)) return;
   nearestBank(p, edges, Infinity);
 }
+// A segment between two points in the central disc cannot reach an
+// island's rim. Keep the bridge rails and every corner of the plaza.
+const innerLimit = Math.min(...bridges.map((b) => b.start + b.length)) ** 2;
+const centralEdges = edges.filter(
+  (_, i) =>
+    !bridges.some(({ rim }) => i >= rim.first && i < rim.first + rim.count),
+);
+
 // Intersect the whole leg, including departures from a boundary. A route
 // grazing a corner is safe only when both neighbouring spans stay on land.
 export function dryLeg(a: Position, b: Position) {
@@ -203,7 +211,11 @@ export function dryLeg(a: Position, b: Position) {
     maxX = Math.max(a.x, b.x),
     minZ = Math.min(a.z, b.z),
     maxZ = Math.max(a.z, b.z);
-  for (const e of edges) {
+  const candidates =
+    a.x * a.x + a.z * a.z < innerLimit && b.x * b.x + b.z * b.z < innerLimit
+      ? centralEdges
+      : edges;
+  for (const e of candidates) {
     if (e.minX > maxX || e.maxX < minX || e.minZ > maxZ || e.maxZ < minZ)
       continue;
     const den = dx * e.dz - dz * e.dx;
