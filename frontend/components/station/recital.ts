@@ -1,4 +1,4 @@
-import { frames, rate, synthesize } from "./piano-wave";
+import { type WaveRequest, rate, synthesize } from "./piano-wave";
 type Strike = {
   key: number;
   anchor: number;
@@ -330,6 +330,21 @@ export const pieces: ReadonlyArray<{
 const rootOf = (key: number) => Math.round(key / 3) * 3;
 type Wave = { key: number; data: Float32Array };
 
+const releaseTail = 0.8;
+const transpose = (key: number, root: number) => 2 ** ((key - root) / 12);
+// Each root can serve several pitches and pieces. Keep enough frames for
+// the longest pedal and damper tail, including faster transposed playback.
+const lengths = new Map<number, number>();
+for (const piece of repertoire) {
+  for (const note of piece.notes) {
+    const root = rootOf(note.key);
+    const seconds =
+      (note.damp + releaseTail - note.at) * transpose(note.key, root);
+    const frames = Math.ceil(rate * seconds) + 128;
+    if (frames > (lengths.get(root) ?? 0)) lengths.set(root, frames);
+  }
+}
+
 // One bank for the visit to the bench. Render the possible opening chords
 // during the walk to the seat. Only a chosen piece needs its remaining keys.
 export class Soundboard {
@@ -346,36 +361,40 @@ export class Soundboard {
           worker === this.worker &&
           this.requested.has(key) &&
           !this.samples.has(key) &&
-          data?.length === frames
+          data?.length === lengths.get(key)
         )
           this.ready.set(key, data);
       };
       worker.onerror = () => this.endWorker();
-      for (const piece of repertoire) this.prepare(piece, 1.6);
+      for (const piece of repertoire) this.prepare(piece, 0.24);
     } catch {
       this.endWorker();
     }
   }
-  prepare(piece: Piece, until = Infinity) {
-    if (!this.worker) return;
-    for (const note of piece.notes) {
-      if (note.at > until) break;
-      const key = rootOf(note.key);
-      if (this.requested.has(key)) continue;
+  prepare(piece: Piece, until: number, cursor = 0) {
+    if (!this.worker) return cursor;
+    const notes = piece.notes;
+    while (cursor < notes.length && notes[cursor].at <= until) {
+      const key = rootOf(notes[cursor++].key);
+      if (this.requested.has(key) || this.samples.has(key)) continue;
       this.requested.add(key);
       try {
-        this.worker.postMessage(key);
+        this.worker.postMessage({
+          key,
+          frames: lengths.get(key)!,
+        } satisfies WaveRequest);
       } catch {
         this.endWorker();
         break;
       }
     }
+    return cursor;
   }
   sample(ctx: AudioContext, key: number) {
     const root = rootOf(key);
     let sample = this.samples.get(root);
     if (!sample) {
-      sample = ctx.createBuffer(1, frames, rate);
+      sample = ctx.createBuffer(1, lengths.get(root) ?? rate * 4, rate);
       const data = sample.getChannelData(0);
       const wave = this.ready.get(root);
       // Slow, absent or blocked workers cannot delay the audio clock.
@@ -431,7 +450,9 @@ export class Recital {
   private readonly held: number[] = [];
   private piece?: Piece;
   private startTime = 0;
+  private audibleAt = 0;
   private index = 0;
+  private ahead = 0;
   private timer?: ReturnType<typeof setInterval>;
   private disposed = false;
   constructor(
@@ -444,7 +465,7 @@ export class Recital {
     return this.piece
       ? Math.min(
           this.piece.duration,
-          Math.max(0, this.ctx.currentTime - this.startTime),
+          Math.max(0, this.ctx.currentTime - this.audibleAt),
         )
       : 0;
   }
@@ -453,7 +474,7 @@ export class Recital {
   }
   get keys(): readonly number[] {
     this.held.length = 0;
-    const t = this.ctx.currentTime - this.startTime;
+    const t = this.ctx.currentTime - this.audibleAt;
     const { left, right } = this.lead;
     left.delay = right.delay = Infinity;
     left.held = right.held = 0;
@@ -502,8 +523,17 @@ export class Recital {
     if (this.disposed || !Number.isInteger(index) || !repertoire[index]) return;
     this.stop();
     this.piece = repertoire[index];
-    this.bank.prepare(this.piece);
+    this.ahead = 0;
     this.startTime = this.ctx.currentTime + preparation;
+    // Keep scheduling on the render clock. Hands, keys and progress follow
+    // the estimated speaker clock, including buffered wireless output.
+    // Sample once per piece to avoid a visible jump on device changes.
+    const { baseLatency, outputLatency } = this.ctx;
+    const latency = (seconds: number) =>
+      Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+    this.audibleAt =
+      this.startTime +
+      Math.min(0.4, latency(baseLatency) + latency(outputLatency));
     this.index = 0;
     this.timer = setInterval(this.schedule, 100);
     this.schedule();
@@ -582,9 +612,9 @@ export class Recital {
       const pan = this.ctx.createStereoPanner();
       const at = Math.max(now, this.startTime + note.at);
       const damp = this.startTime + note.damp;
-      const end = damp + 0.8;
+      const end = damp + releaseTail;
       source.buffer = sample;
-      source.playbackRate.value = 2 ** ((note.key - root) / 12);
+      source.playbackRate.value = transpose(note.key, root);
       pan.pan.value = (note.key - 57) / 80;
       gain.gain.value = note.level * 0.46;
       gain.gain.setTargetAtTime(0, damp, 0.112);
@@ -595,5 +625,12 @@ export class Recital {
       source.start(at);
       source.stop(end);
     }
+    // Stay about a second ahead of the audio queue without preparing
+    // the entire piece on selection. Never backfill a skipped passage.
+    this.ahead = this.bank.prepare(
+      this.piece,
+      t + 1.6,
+      Math.max(this.index, this.ahead),
+    );
   };
 }

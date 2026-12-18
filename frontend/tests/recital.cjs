@@ -248,20 +248,38 @@ test("the concert follows the audio clock without panel polling and mute clears 
 
 test("opening samples transfer once per root, and neither a failed worker nor an early leave retains the bank", (t) => {
   const { Soundboard } = require("./.compiled/recital");
-  const { frames, synthesize } = require("./.compiled/piano-wave");
+  const { synthesize } = require("./.compiled/piano-wave");
   const queued = [];
   let terminated = 0;
   const worker = {
-    postMessage: (n) => queued.push(n),
+    postMessage: (request) => queued.push(request),
     terminate: () => terminated++,
   };
   const bank = new Soundboard(() => worker);
   const { ctx, player, buffers } = stage(t, bank);
   assert.equal(buffers.length, 0);
-  assert.ok(queued.includes(63) && queued.includes(36));
-  const data = new Float32Array(frames);
-  synthesize(data, 63);
-  worker.onmessage({ data: { key: 63, data } });
+  const previous = Object.getOwnPropertyDescriptor(global, "self");
+  t.after(() =>
+    previous
+      ? Object.defineProperty(global, "self", previous)
+      : delete global.self,
+  );
+  const rendered = new Map();
+  global.self = {
+    postMessage(message, options) {
+      const copy = structuredClone(message, options);
+      assert.equal(message.data.byteLength, 0);
+      rendered.set(copy.key, copy);
+    },
+  };
+  require("./.compiled/piano.worker.js");
+  for (const request of queued) self.onmessage({ data: request });
+  const { data } = rendered.get(63);
+  const whole = new Float32Array(4 * 24000);
+  synthesize(whole, 63);
+  assert.ok(data.length < whole.length);
+  assert.deepEqual(data, whole.subarray(0, data.length));
+  worker.onmessage({ data: rendered.get(63) });
   const instant = t.mock.method(
     require("./.compiled/piano-wave"),
     "synthesize",
@@ -274,11 +292,11 @@ test("opening samples transfer once per root, and neither a failed worker nor an
   assert.equal(instant.mock.callCount(), 1);
   // Key 36 was already needed on the audio clock. Its late reply must not replace the attack.
   const bass = bank.sample(ctx, 36);
-  worker.onmessage({ data: { key: 36, data } });
+  worker.onmessage({ data: rendered.get(36) });
   assert.equal(bank.sample(ctx, 36), bass);
-  assert.notDeepEqual(bass.getChannelData(0), data);
+  assert.deepEqual(bass.getChannelData(0), rendered.get(36).data);
   player.start(1);
-  assert.equal(new Set(queued).size, queued.length);
+  assert.equal(new Set(queued.map((q) => q.key)).size, queued.length);
   worker.onerror();
   assert.equal(terminated, 1);
   assert.equal(worker.onmessage, null);
@@ -289,6 +307,91 @@ test("opening samples transfer once per root, and neither a failed worker nor an
   aborted.dispose();
   assert.equal(worker.onmessage, null);
   assert.equal(terminated, 2);
+});
+
+test("the worker streams upcoming roots once and each transposed sample covers its full release", (t) => {
+  const { Soundboard } = require("./.compiled/recital");
+  const { synthesize, rate } = require("./.compiled/piano-wave");
+  const requests = [];
+  const worker = {
+    postMessage(request) {
+      requests.push(request);
+    },
+    terminate() {},
+  };
+  const bank = new Soundboard(() => worker);
+  const { player, advance, sources } = stage(t, bank);
+  const main = t.mock.method(require("./.compiled/piano-wave"), "synthesize");
+  let loaded = 0,
+    bytes = 0;
+  function deliver() {
+    while (loaded < requests.length) {
+      const { key, frames } = requests[loaded++];
+      assert.ok(Number.isInteger(frames) && frames > 0);
+      const data = new Float32Array(frames);
+      synthesize(data, key);
+      bytes += data.byteLength;
+      worker.onmessage({ data: { key, data } });
+    }
+  }
+  deliver();
+  assert.ok(bytes < 2.2e6, "opening bank " + bytes);
+  for (const id of [3, 1, 0, 2]) {
+    player.start(id);
+    deliver();
+    if (id === 3) assert.ok(bytes < 3.2e6, "only the first phrase is prepared");
+    for (let i = 0; i < pieces[id].duration + 0.4; i += 0.1) {
+      advance(0.1);
+      deliver();
+    }
+  }
+  assert.equal(main.mock.callCount(), 0, "no synthesis on the render thread");
+  assert.equal(new Set(requests.map((r) => r.key)).size, requests.length);
+  assert.ok(bytes < 6e6, "four performances " + bytes);
+  assert.ok(sources.length > 500);
+  for (const s of sources) {
+    const remaining =
+      s.buffer.duration - (s.until - s.at) * s.playbackRate.value;
+    assert.ok(remaining >= 127 / rate, "truncated sustain");
+  }
+  player.dispose();
+});
+
+test("keyboard, expression and progress wait for the speakers without rescheduling audio", (t) => {
+  const { player, advance, ctx, sources } = stage(t);
+  ctx.baseLatency = 0.012;
+  ctx.outputLatency = 0.16;
+  const start = ctx.currentTime;
+  player.start(0);
+  assert.equal(sources[0].at, start + preparation);
+  advance(preparation + 0.08);
+  assert.deepEqual(player.keys, []);
+  assert.equal(player.time, 0);
+  assert.equal(player.lead.accent, 0);
+  assert.equal(player.lead.right.key, 64);
+  assert.ok(Math.abs(player.lead.right.delay - 0.092) < 1e-6);
+  // A headset change during a chord must not jump its visual clock.
+  ctx.outputLatency = 0;
+  advance(0.101);
+  assert.deepEqual(player.keys, [64, 36]);
+  assert.ok(player.lead.accent > 0.6);
+  assert.ok(Math.abs(player.time - 0.009) < 1e-6);
+  advance(pieces[0].duration - 0.1);
+  assert.ok(player.playing);
+  advance(0.12);
+  assert.equal(player.playing, false);
+  player.start(1);
+  advance(preparation + 0.016);
+  assert.deepEqual(player.keys, [48]);
+  player.stop(true);
+  assert.equal(player.time, 0);
+  assert.deepEqual(player.keys, []);
+  ctx.outputLatency = NaN;
+  ctx.baseLatency = -1;
+  player.start(1);
+  advance(preparation + 0.002);
+  assert.deepEqual(player.keys, [48]);
+  player.dispose();
 });
 
 // Measure the nearest fingertip vertex against the moving top face of

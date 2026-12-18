@@ -1,5 +1,5 @@
 export const rate = 24000;
-export const frames = rate * 4;
+export type WaveRequest = { key: number; frames: number };
 // Build one small soundboard sample per minor third, only when called for.
 // Each decaying partial uses a second-order recurrence. The upper strings
 // stretch out of tune slightly, and paired strings beat against each other.
@@ -58,7 +58,7 @@ export function synthesize(data: Float32Array, key: number) {
     if (i >= 2473) data[i] += 0.061 * data[i - 2473];
   }
   let peak = 0.7;
-  for (let i = 0; i < rate * 0.28; i++)
+  for (let i = 0; i < Math.min(data.length, rate * 0.28); i++)
     peak = Math.max(peak, Math.abs(data[i]));
   for (let i = 0; i < data.length; i++) data[i] *= 0.82 / peak;
 }
