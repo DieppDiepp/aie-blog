@@ -22,49 +22,52 @@ const tau = 2 * Math.PI;
 // Each vertex belongs to one rigid pivot. Send a palette of world matrices
 // instead of issuing a separate draw for every paw, beak, tail and wing.
 function flock(roots: T.Group[]) {
-  const joints: T.Matrix4[] = [],
-    points: number[] = [],
-    colors: number[] = [],
-    normals: number[] = [],
-    indices: number[] = [],
-    ids: number[] = [];
+  const parts: T.Mesh<T.BufferGeometry, T.Material>[] = [];
+  const joints: T.Matrix4[] = [];
   const paints = new Set<T.Material>();
+  let vertices = 0,
+    count = 0;
   for (const root of roots)
     root.traverse((part) => {
       if (!(part instanceof T.Mesh)) return;
-      const g = part.geometry as T.BufferGeometry;
-      const base = ids.length;
-      for (const i of g.index!.array) indices.push(i + base);
-      for (let i = 0; i < g.attributes.position.count; i++)
-        ids.push(joints.length);
-      points.push(...g.attributes.position.array);
-      normals.push(...g.attributes.normal.array);
-      colors.push(...g.attributes.color.array);
-      joints.push(part.matrixWorld);
-      paints.add(part.material);
-      g.dispose();
+      parts.push(part);
+      vertices += part.geometry.attributes.position.count;
+      count += part.geometry.index!.count;
     });
+  const position = new Float32Array(vertices * 3);
+  const normal = new Int16Array(vertices * 3);
+  const color = new Uint8Array(vertices * 3);
+  const joint = new Uint8Array(vertices);
+  const index = new Uint16Array(count);
+  let base = 0,
+    write = 0;
+  // Only the transforms survive the bake. The rig never renders on its own.
+  const empty = new T.BufferGeometry();
+  for (const part of parts) {
+    const g = part.geometry;
+    const p = g.attributes.position,
+      n = g.attributes.normal,
+      c = g.attributes.color;
+    for (const i of g.index!.array) index[write++] = base + i;
+    position.set(p.array, base * 3);
+    joint.fill(joints.length, base, base + p.count);
+    for (let j = 0; j < p.count * 3; j++) {
+      normal[base * 3 + j] = Math.round(32767 * n.array[j]);
+      color[base * 3 + j] = Math.round(255 * c.array[j]);
+    }
+    base += p.count;
+    joints.push(part.matrixWorld);
+    paints.add(part.material);
+    part.geometry = empty;
+    g.dispose();
+  }
   paints.forEach((p) => p.dispose());
   const model = new T.BufferGeometry();
-  model.setIndex(indices);
-  model.setAttribute("position", new T.Float32BufferAttribute(points, 3));
-  model.setAttribute(
-    "normal",
-    new T.Int16BufferAttribute(
-      normals.map((n) => Math.round(32767 * n)),
-      3,
-      true,
-    ),
-  );
-  model.setAttribute(
-    "color",
-    new T.Uint8BufferAttribute(
-      colors.map((c) => Math.round(255 * c)),
-      3,
-      true,
-    ),
-  );
-  model.setAttribute("joint", new T.Uint8BufferAttribute(ids, 1));
+  model.setIndex(new T.BufferAttribute(index, 1));
+  model.setAttribute("position", new T.BufferAttribute(position, 3));
+  model.setAttribute("normal", new T.BufferAttribute(normal, 3, true));
+  model.setAttribute("color", new T.BufferAttribute(color, 3, true));
+  model.setAttribute("joint", new T.BufferAttribute(joint, 1));
   const paint = new T.MeshLambertMaterial({ vertexColors: true });
   paint.customProgramCacheKey = () => "meadow-" + joints.length;
   paint.onBeforeCompile = (shader) => {
@@ -108,15 +111,25 @@ function contacts() {
   return shadows;
 }
 
-export function inhabitants(bridge: Bridge, index: number) {
+export type Household = {
+  root: T.Group;
+  advance: (at: Position, dt: number, reduce: boolean) => void;
+};
+export function* assemblePets(
+  bridge: Bridge,
+  index: number,
+): Generator<void, Household> {
   const root = new T.Group();
   root.name = "Meadow " + bridge.site.id;
   const side = Math.sign(tarn(bridge).x);
-  const family = species.map((kind, i) => ({
-    ...petModel(kind, index + i),
-    step: i,
-    swerve: 0,
-  }));
+  const family: (ReturnType<typeof petModel> & {
+    step: number;
+    swerve: number;
+  })[] = [];
+  for (const [i, kind] of species.entries()) {
+    family.push({ ...petModel(kind, index + i), step: i, swerve: 0 });
+    yield;
+  }
   const mesh = flock(family.map((a) => a.root)),
     shadows = contacts();
   const centre = onIsland(bridge, 0, 17);

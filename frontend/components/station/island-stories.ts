@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { bridges } from "./archipelago";
+import { assembly } from "./assembly";
 import { deckY } from "./deck-bounds";
 import { scatter } from "./scatter";
 import { terrainHeight, clearings } from "./terrain";
@@ -15,12 +16,26 @@ const gold = 0xe9a942,
   stone = 0x937461,
   jade = 0x337054;
 
-// A single immutable mesh for each island. The prefix contains the
-// silhouettes. Close details append indices without replacing the trees
-// as the traveller turns around or backs off the bridge.
-export function islandStory(bridge: (typeof bridges)[number]) {
+type Bridge = (typeof bridges)[number];
+
+// Record the random stream after the permanent landmarks. A revisit
+// reproduces every tuft exactly without rebuilding the towers or trees.
+export function islandStory(bridge: Bridge) {
+  const { geometry, seed } = assembly(storyGeometry(bridge)).finish();
+  const material = new T.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.75,
+    metalness: 0.05,
+    side: T.DoubleSide,
+  });
+  const mesh = new T.Mesh(geometry, material);
+  mesh.name = "Island story " + bridge.site.id;
+  return { mesh, meadow: () => storyGeometry(bridge, seed) };
+}
+
+function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
   const id = bridge.site.id;
-  const rand = scatter(1947 + id.charCodeAt(0) * 73);
+  const rand = scatter(meadowSeed ?? 1947 + id.charCodeAt(0) * 73);
   const positions: number[] = [],
     colors: number[] = [],
     far: number[] = [],
@@ -37,7 +52,7 @@ export function islandStory(bridge: (typeof bridges)[number]) {
     oz = z;
     oy = deckY + terrainHeight(x, z);
   }
-  let followSlope = false;
+  const followSlope = meadowSeed !== undefined;
   function vertex(p: Point, color: number, k = 1) {
     const j = positions.length / 3;
     const x = ox + p[0] * outZ + p[2] * outX,
@@ -806,125 +821,125 @@ export function islandStory(bridge: (typeof bridges)[number]) {
     lab: [0xad5934, 0xe9a852, 0x5bada0, 0xf29b3c],
     sky: [0x374567, 0x78afc6, 0x7ee8ef, 0xf6f8ff],
   }[id];
-  anchors.forEach(({ x, z, radius }, i) => {
-    base(x, z);
-    // Face the bridge, angled out so the story also reads from the pavilion.
-    const a =
-      Math.atan2(-bridge.x, -bridge.z) +
-      (i === 0
-        ? id === "sky" || id === "plaza"
-          ? 1.13
-          : -1.13
-        : i === 1
-          ? -0.25
-          : 0.34);
-    outX = Math.sin(a);
-    outZ = Math.cos(a);
-    cairn(radius, theme[0], theme[1]);
-    if (!i) {
-      if (id === "desk") cherry(true);
-      if (id === "plaza") arcade();
-      if (id === "sky") heavens();
-      if (id === "lab") sailMill();
-    } else if (id === "desk") {
-      if (i === 1) shrine();
-      else cherry(false);
-    } else if (id === "sky") {
-      if (i === 1) {
-        for (let j = 0; j < 5; j++)
-          glacier(
-            radial((tau * j) / 5, 1.14, 0.19),
-            3.65 + rand() * 4.7,
-            0.69,
-            rand() - 0.5,
-          );
-      } else {
-        pine([-1, 0.26, 0.19], 6.2, 0x144759, 0xd6fcff);
-        pine([0.84, 0.14, -0.69], 8.48, 0x255275, 0x95e4f2);
-        pine([0.92, 0.1, 1.11], 4, 0x3d7e87, 0xc0f7ff);
-      }
-    } else if (id === "lab") {
-      if (i === 1) {
-        for (let j = 0; j < 3; j++)
-          palm(radial((tau * j) / 3, 1, 0.15), 4.9 + rand() * 2.62);
-      } else {
-        for (let j = 0; j < 4; j++) {
-          turn(
-            radial((tau * j) / 4, 1.19, 0.05),
-            [
-              [-0.4, 0.82, bronze],
-              [1.1, 1, 0xce7844],
-              [2.98, 0.61, 0xe5a45a],
-              [3.41, 0.89, 0xc77642],
-              [4.86 + j * 0.84, 0.72, 0xffd689],
-            ],
-            6,
-            1,
-            0.16,
-          );
+  if (!followSlope)
+    anchors.forEach(({ x, z, radius }, i) => {
+      base(x, z);
+      // Face the bridge, angled out so the story also reads from the pavilion.
+      const a =
+        Math.atan2(-bridge.x, -bridge.z) +
+        (i === 0
+          ? id === "sky" || id === "plaza"
+            ? 1.13
+            : -1.13
+          : i === 1
+            ? -0.25
+            : 0.34);
+      outX = Math.sin(a);
+      outZ = Math.cos(a);
+      cairn(radius, theme[0], theme[1]);
+      if (!i) {
+        if (id === "desk") cherry(true);
+        if (id === "plaza") arcade();
+        if (id === "sky") heavens();
+        if (id === "lab") sailMill();
+      } else if (id === "desk") {
+        if (i === 1) shrine();
+        else cherry(false);
+      } else if (id === "sky") {
+        if (i === 1) {
+          for (let j = 0; j < 5; j++)
+            glacier(
+              radial((tau * j) / 5, 1.14, 0.19),
+              3.65 + rand() * 4.7,
+              0.69,
+              rand() - 0.5,
+            );
+        } else {
+          pine([-1, 0.26, 0.19], 6.2, 0x144759, 0xd6fcff);
+          pine([0.84, 0.14, -0.69], 8.48, 0x255275, 0x95e4f2);
+          pine([0.92, 0.1, 1.11], 4, 0x3d7e87, 0xc0f7ff);
         }
+      } else if (id === "lab") {
+        if (i === 1) {
+          for (let j = 0; j < 3; j++)
+            palm(radial((tau * j) / 3, 1, 0.15), 4.9 + rand() * 2.62);
+        } else {
+          for (let j = 0; j < 4; j++) {
+            turn(
+              radial((tau * j) / 4, 1.19, 0.05),
+              [
+                [-0.4, 0.82, bronze],
+                [1.1, 1, 0xce7844],
+                [2.98, 0.61, 0xe5a45a],
+                [3.41, 0.89, 0xc77642],
+                [4.86 + j * 0.84, 0.72, 0xffd689],
+              ],
+              6,
+              1,
+              0.16,
+            );
+          }
+        }
+      } else {
+        column(-1.26, 0, 4.16);
+        column(1.18, -0.16, i === 1 ? 6.34 : 3.21);
+        ivy([-1.26, 4.06, 0.58], 2.23);
+        tome([0.28, 4, 1.02], 0.79, -0.37);
+        pine([0.14, 0.14, -1.25], i === 1 ? 4.18 : 7.18, jade, 0xaec847);
       }
-    } else {
-      column(-1.26, 0, 4.16);
-      column(1.18, -0.16, i === 1 ? 6.34 : 3.21);
-      ivy([-1.26, 4.06, 0.58], 2.23);
-      tome([0.28, 4, 1.02], 0.79, -0.37);
-      pine([0.14, 0.14, -1.25], i === 1 ? 4.18 : 7.18, jade, 0xaec847);
-    }
-  });
+    });
   // Wind-combed ground cover. Plant every tuft against the same triangle
   // used by the walker. The centre promenade and door apron stay clear.
-  indices = near;
-  outX = -bridge.x;
-  outZ = -bridge.z;
-  followSlope = true;
-  for (let i = 0; i < 168; i++) {
-    const a = tau * i * 0.381966,
-      d = Math.sqrt(114 + rand() * 654);
-    const dx = d * Math.cos(a),
-      dz = d * Math.sin(a);
-    if (dz > 0 && Math.abs(dx) < 4.28) continue;
-    const x = bridge.site.x + dx * outZ + dz * outX,
-      z = bridge.site.z - dx * outX + dz * outZ;
-    if (anchors.some((p) => Math.hypot(x - p.x, z - p.z) < p.radius + 0.51))
-      continue;
-    base(x, z);
-    const tint = theme[2 + (i % 2)];
-    if (i % 6 === 0) {
-      stoneBud([0, 0.04, 0], 0.29, 0.25, theme[0], theme[1], 5);
-      continue;
-    }
-    const length = 0.17 + 0.17 * rand();
-    for (let j = 0; j < 10; j++) {
-      const k = a + j * 2.4;
-      const q = radial(k, 0.16 + rand() * 0.34, -0.16);
-      const w = radial(k + 1.57, 0.066 + rand() * 0.06, 0);
-      const tip = add(
-        q,
-        radial(k, 0.12 + rand() * 0.18, length * (0.9 + rand() * 0.62)),
-      );
-      tip[0] += 0.17;
-      indices.push(
-        vertex(add(q, w, -1), theme[0]),
-        vertex(add(q, w), theme[1]),
-        vertex(tip, j % 3 ? theme[1] : tint),
-      );
-    }
-    if (i % 4 === 1) {
-      for (let j = 0; j < 3; j++) {
-        const p = radial(2.4 * j, 0.19, 0.13 + 0.08 * rand());
-        beam([p[0], -0.08, p[2]], p, 0.014, 0.012, jade, 3);
-        for (let k = 0; k < 4; k++) {
-          const a = (tau * k) / 4;
-          indices.push(
-            vertex(p, light),
-            vertex(add(p, radial(a, 0.13, 0.065)), tint),
-            vertex(add(p, radial(a + 0.95, 0.13, 0.065)), tint),
-          );
+  if (followSlope)
+    for (let i = 0; i < 168; i++) {
+      if (i > 0 && i % 12 === 0) yield;
+      const a = tau * i * 0.381966,
+        d = Math.sqrt(114 + rand() * 654);
+      const dx = d * Math.cos(a),
+        dz = d * Math.sin(a);
+      if (dz > 0 && Math.abs(dx) < 4.28) continue;
+      const x = bridge.site.x + dx * outZ + dz * outX,
+        z = bridge.site.z - dx * outX + dz * outZ;
+      if (anchors.some((p) => Math.hypot(x - p.x, z - p.z) < p.radius + 0.51))
+        continue;
+      base(x, z);
+      const tint = theme[2 + (i % 2)];
+      if (i % 6 === 0) {
+        stoneBud([0, 0.04, 0], 0.29, 0.25, theme[0], theme[1], 5);
+        continue;
+      }
+      const length = 0.17 + 0.17 * rand();
+      for (let j = 0; j < 10; j++) {
+        const k = a + j * 2.4;
+        const q = radial(k, 0.16 + rand() * 0.34, -0.16);
+        const w = radial(k + 1.57, 0.066 + rand() * 0.06, 0);
+        const tip = add(
+          q,
+          radial(k, 0.12 + rand() * 0.18, length * (0.9 + rand() * 0.62)),
+        );
+        tip[0] += 0.17;
+        indices.push(
+          vertex(add(q, w, -1), theme[0]),
+          vertex(add(q, w), theme[1]),
+          vertex(tip, j % 3 ? theme[1] : tint),
+        );
+      }
+      if (i % 4 === 1) {
+        for (let j = 0; j < 3; j++) {
+          const p = radial(2.4 * j, 0.19, 0.13 + 0.08 * rand());
+          beam([p[0], -0.08, p[2]], p, 0.014, 0.012, jade, 3);
+          for (let k = 0; k < 4; k++) {
+            const a = (tau * k) / 4;
+            indices.push(
+              vertex(p, light),
+              vertex(add(p, radial(a, 0.13, 0.065)), tint),
+              vertex(add(p, radial(a + 0.95, 0.13, 0.065)), tint),
+            );
+          }
         }
       }
     }
-  }
+  if (followSlope) yield;
   const geometry = new T.BufferGeometry();
   geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
   geometry.setAttribute("color", new T.Uint8BufferAttribute(colors, 3, true));
@@ -936,14 +951,5 @@ export function islandStory(bridge: (typeof bridges)[number]) {
   for (let i = 0; i < normals.count; i++)
     packed.setXYZ(i, normals.getX(i), normals.getY(i), normals.getZ(i));
   geometry.setAttribute("normal", packed);
-  geometry.computeBoundingSphere();
-  const material = new T.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.75,
-    metalness: 0.05,
-    side: T.DoubleSide,
-  });
-  const mesh = new T.Mesh(geometry, material);
-  mesh.name = "Island story " + id;
-  return mesh;
+  return { geometry, seed: rand.snapshot() };
 }

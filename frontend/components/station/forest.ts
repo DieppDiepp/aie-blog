@@ -1,4 +1,5 @@
 import * as T from "three";
+import { preparation, schedule, type Schedule } from "./idle";
 import { deckY } from "./deck-bounds";
 import { woods } from "./woodland";
 import { forestTree } from "./forest-art";
@@ -86,7 +87,12 @@ function canopy(
   };
 }
 
-export function forest(scene: T.Scene, wake: () => void) {
+export function forest(
+  scene: T.Scene,
+  wake: () => void,
+  defer: Schedule = schedule,
+) {
+  const job = preparation(defer);
   const paint = new T.MeshStandardMaterial({
     vertexColors: true,
     side: T.DoubleSide,
@@ -96,25 +102,76 @@ export function forest(scene: T.Scene, wake: () => void) {
   const groups = woods.map((h) =>
     [0, 1, 2].map((v) => canopy(scene, h, v, paint)),
   );
+  const lastMatrix = new T.Matrix4();
+  let lastX = NaN,
+    lastZ = NaN,
+    lastRegion = -1;
   const matrix = new T.Matrix4(),
     frustum = new T.Frustum();
   let current = -1,
     kit: Wildlife | undefined,
     pending = false,
     retryAfter = 0;
-  let inhabitants: ReturnType<Wildlife["inhabitants"]> | undefined;
+  let inhabitants: import("./wildlife").Household | undefined;
   let decor: T.Mesh | undefined;
+  function release() {
+    current = -1;
+    job.clear();
+    if (decor) {
+      decor.removeFromParent();
+      disposeScene(decor);
+      decor = undefined;
+    }
+    if (inhabitants) {
+      inhabitants.root.removeFromParent();
+      disposeScene(inhabitants.root);
+      inhabitants = undefined;
+    }
+  }
+  function prepare(module: Wildlife) {
+    if (current === -1) return;
+    const index = current,
+      { bridge } = woods[index];
+    job.queue(() => {
+      decor = module.woodlandDecor(bridge);
+      scene.add(decor);
+      wake();
+      job.build(module.assemblePets(bridge, index), (pets) => {
+        inhabitants = pets;
+        pets.advance(bridge.site, 0, true);
+        scene.add(pets.root);
+        wake();
+      });
+    });
+  }
   return {
+    dispose: release,
+    get local() {
+      return current;
+    },
     view(camera: T.Camera, at: T.Vector3) {
       sight(camera, at);
-      frustum.setFromProjectionMatrix(
-        matrix.multiplyMatrices(
-          camera.projectionMatrix,
-          camera.matrixWorldInverse,
-        ),
+      // Ambient animation and a breathing avatar leave the frustum and
+      // the horizontal detail radii unchanged. Still refresh the fade above.
+      matrix.multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
       );
+      if (
+        current === lastRegion &&
+        at.x === lastX &&
+        at.z === lastZ &&
+        matrix.equals(lastMatrix)
+      )
+        return frustum;
+      lastMatrix.copy(matrix);
+      lastX = at.x;
+      lastZ = at.z;
+      lastRegion = current;
+      frustum.setFromProjectionMatrix(matrix);
       for (let i = 0; i < groups.length; i++)
         for (const update of groups[i]) update(frustum, at, current === i);
+      return frustum;
     },
     advance(at: Position, dt: number, reduce: boolean) {
       const index = woods.findIndex(
@@ -122,22 +179,12 @@ export function forest(scene: T.Scene, wake: () => void) {
           (site.x - at.x) ** 2 + (site.z - at.z) ** 2 <
           (radius + (current === i ? 18 : 13)) ** 2,
       );
-      if (current !== index) {
-        if (decor) {
-          decor.removeFromParent();
-          disposeScene(decor);
-          decor = undefined;
-        }
-        if (inhabitants) {
-          inhabitants.root.removeFromParent();
-          disposeScene(inhabitants.root);
-          inhabitants = undefined;
-        }
+      if (index !== current) {
+        release();
         current = index;
+        if (kit) prepare(kit);
       }
-      if (index < 0) return;
-      // Never attach from a promise callback. Crossing back over a bridge
-      // (or disposing the city) while the chunk loads must remain safe.
+      if (index === -1) return;
       if (!kit) {
         if (!pending && Date.now() >= retryAfter) {
           pending = true;
@@ -145,7 +192,7 @@ export function forest(scene: T.Scene, wake: () => void) {
             .then(
               (module) => {
                 kit = module;
-                if (current !== -1) wake();
+                prepare(module);
               },
               () => {
                 retryAfter = Date.now() + 10000;
@@ -157,18 +204,7 @@ export function forest(scene: T.Scene, wake: () => void) {
         }
         return;
       }
-      const { bridge } = woods[index];
-      if (!decor) {
-        decor = kit.woodlandDecor(bridge);
-        scene.add(decor);
-        wake();
-        return;
-      }
-      if (!inhabitants) {
-        inhabitants = kit.inhabitants(bridge, index);
-        scene.add(inhabitants.root);
-      }
-      inhabitants.advance(at, dt, reduce);
+      inhabitants?.advance(at, dt, reduce);
     },
   };
 }

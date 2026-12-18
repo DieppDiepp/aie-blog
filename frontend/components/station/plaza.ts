@@ -3,6 +3,7 @@ import { terraces } from "./plaza-vines";
 import type { Scenery } from "./scenery";
 import { plazaBatches, packPosition } from "./plaza-batches";
 import { bridges } from "./archipelago";
+import { meadowStream } from "./meadow-stream";
 import { islandStory } from "./island-stories";
 import { forest } from "./forest";
 import { gardenSight } from "./island-gardens";
@@ -313,23 +314,28 @@ export function plaza(
   // A static index prefix keeps distant landmarks legible. Warm the
   // meadow before the lens reaches shore and retain it on U-turns.
   const stories = bridges.map((bridge) => {
-    const mesh = islandStory(bridge);
+    const { mesh, meadow } = islandStory(bridge);
     const sight = gardenSight(mesh.material);
     packPosition(mesh);
     mesh.renderOrder = 10;
     land.add(mesh);
     let near = false;
-    return (view: T.Camera, at: T.Vector3) => {
-      sight(view, at);
-      const x = view.position.x - bridge.site.x,
-        z = view.position.z - bridge.site.z;
-      near = x * x + z * z < (bridge.radius + (near ? 16 : 10)) ** 2;
-      mesh.geometry.setDrawRange(
-        0,
-        near ? Infinity : mesh.geometry.userData.farCount,
-      );
+    return {
+      mesh,
+      meadow,
+      view(view: T.Camera, at: T.Vector3) {
+        sight(view, at);
+        const x = view.position.x - bridge.site.x,
+          z = view.position.z - bridge.site.z;
+        near = x * x + z * z < (bridge.radius + (near ? 16 : 10)) ** 2;
+        mesh.geometry.setDrawRange(
+          0,
+          near ? Infinity : mesh.geometry.userData.farCount,
+        );
+      },
     };
   });
+  const meadows = meadowStream(land, stories, wake);
   // The station's origin stays fixed. Rebuilding its matrix would force
   // all 25 baked island batches to recalculate their world transforms.
   fixLocal(scene);
@@ -337,8 +343,8 @@ export function plaza(
   const lamp = pavilionLight();
   scene.onBeforeRender = (_renderer, _scene, view) => {
     gardenView(view, target);
-    woodland.view(view, target);
-    for (const update of stories) update(view, target);
+    for (const story of stories) story.view(view, target);
+    meadows.view(woodland.view(view, target));
     cull(view);
     lamp.view(view);
   };
@@ -649,6 +655,7 @@ export function plaza(
     if (Math.abs(desiredPitch - pitch) < 1e-6) pitch = desiredPitch;
     walker.step(dt);
     woodland.advance(walker.pose, dt, reduce);
+    meadows.approach(woodland.local);
     const endpoint = walker.waypoints.at(-1);
     rooms.approach(walker.pose, endpoint);
     daylight.advance(dt, reduce);
@@ -1028,7 +1035,11 @@ export function plaza(
     ride,
     enter,
     visitRoom,
-    disposeRooms: rooms.dispose,
+    disposeRooms() {
+      woodland.dispose();
+      meadows.dispose();
+      rooms.dispose();
+    },
     get holdingSword() {
       return walker.sword.holdingPose && !movingWithoutSword();
     },

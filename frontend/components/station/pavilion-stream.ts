@@ -1,3 +1,4 @@
+import { preparation, schedule, type Schedule } from "./idle";
 import * as T from "three";
 import type { domeShutters } from "./astronomy/shutters";
 import { observatoryOutline } from "./astronomy/outline";
@@ -20,60 +21,6 @@ export type PavilionReading = {
   journal: () => Leaf | undefined;
 };
 type Position = { x: number; z: number };
-type Schedule = (run: (until: number) => void) => () => void;
-const schedule: Schedule = (run) => {
-  const start = () => run(performance.now() + 2);
-  if (
-    typeof requestIdleCallback === "function" &&
-    typeof cancelIdleCallback === "function"
-  ) {
-    const until = performance.now() + 180;
-    let id = requestIdleCallback(atRest, { timeout: 180 });
-    function atRest(slot: IdleDeadline) {
-      const remaining = until - performance.now();
-      if (!slot.didTimeout && slot.timeRemaining() < 5 && remaining > 0) {
-        id = requestIdleCallback(atRest, { timeout: Math.ceil(remaining) });
-      } else start();
-    }
-    return () => cancelIdleCallback(id);
-  }
-  const timer = setTimeout(start, 48);
-  return () => clearTimeout(timer);
-};
-
-// A frame of the entrance can take work that would otherwise wait for
-// browser idle time. An already queued callback must not run it again.
-function preparation(defer: Schedule) {
-  let next: ((until: number) => void) | undefined;
-  let cancel: (() => void) | undefined;
-  function queue(step: (until: number) => void) {
-    const run = (until: number) => {
-      if (next !== run) return;
-      next = cancel = undefined;
-      step(until);
-    };
-    next = run;
-    cancel = defer(run);
-  }
-  return {
-    queue,
-    advance(until: number) {
-      if (!next) return false;
-      cancel?.();
-      next(until);
-      return true;
-    },
-    get busy() {
-      return !!next;
-    },
-    clear() {
-      next = undefined;
-      cancel?.();
-      cancel = undefined;
-    },
-  };
-}
-
 // Measure against the traveller, not the orbiting camera. A second,
 // wider boundary prevents repeated allocation while backing off a bridge.
 export function nearbyPavilion(point: Position, previous?: Pavilion) {

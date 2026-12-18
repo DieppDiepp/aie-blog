@@ -68,10 +68,38 @@ test("assisted walks from either side of every new solid go around it without ca
     }
 });
 
+function slots() {
+  const pending = new Set();
+  return {
+    defer(run) {
+      pending.add(run);
+      return () => pending.delete(run);
+    },
+    take() {
+      const [first] = pending;
+      assert.ok(first);
+      pending.delete(first);
+      return first;
+    },
+    get count() {
+      return pending.size;
+    },
+    flush() {
+      let steps = 0;
+      while (pending.size) {
+        assert.ok(++steps < 24);
+        this.take()(-1);
+      }
+      return steps;
+    },
+  };
+}
+
 test("the bridge streams one household, keeps it across a turn and drops it on the way back", async () => {
   const scene = new T.Scene();
   let wakes = 0;
-  const forest = lib("forest").forest(scene, () => wakes++);
+  const idle = slots();
+  const forest = lib("forest").forest(scene, () => wakes++, idle.defer);
   assert.ok(!require.cache[require.resolve("./.compiled/pet-models")]);
   const camera = new T.PerspectiveCamera(58, 16 / 9, 0.1, 150);
   const look = (at) => {
@@ -85,11 +113,26 @@ test("the bridge streams one household, keeps it across a turn and drops it on t
   forest.advance(hub, 0, true);
   await new Promise((r) => setImmediate(r));
   assert.equal(wakes, 0);
+  assert.equal(idle.count, 0);
+  forest.advance(woods[0].bridge.site, 0, true);
+  assert.equal(idle.count, 1);
+  idle.take()(-1); // prop
+  idle.take()(-1); // first pet
+  const late = idle.take();
+  forest.advance(hub, 0, true);
+  late(Infinity);
+  assert.equal(idle.count, 0);
+  assert.ok(
+    !scene.getObjectByName("woodland-decor-" + woods[0].bridge.site.id),
+  );
   assert.equal(scene.getObjectByName("Meadow companions"), undefined);
   for (const { bridge, trees } of woods) {
     const near = trees[0];
     forest.advance(near, 0, true);
     forest.advance(near, 0, true);
+    assert.equal(scene.getObjectByName("Meadow companions"), undefined);
+    assert.equal(idle.count, 1);
+    assert.ok(idle.flush() >= 8);
     look(near);
     const mesh = scene.getObjectByName("Meadow companions");
     assert.ok(
@@ -116,12 +159,18 @@ test("the bridge streams one household, keeps it across a turn and drops it on t
       ),
     );
   }
+  forest.advance(woods[0].bridge.site, 0, true);
+  assert.equal(idle.count, 1);
+  forest.dispose();
+  assert.equal(idle.count, 0);
   disposeScene(scene);
 });
 
 test("pets share one lit batch, the chicks follow the hen and reduced motion freezes all joints", () => {
   for (const [index, { bridge }] of woods.entries()) {
-    const pets = lib("wildlife").inhabitants(bridge, index);
+    const pets = lib("assembly")
+      .assembly(lib("wildlife").assemblePets(bridge, index))
+      .finish();
     const [mesh, shadow] = pets.root.children;
     assert.equal(shadow.count, 7);
     assert.ok(mesh.geometry.index.count <= 6000 * 3);
@@ -168,4 +217,130 @@ test("pets share one lit batch, the chicks follow the hen and reduced motion fre
     assert.deepEqual(joints, frozen);
     disposeScene(pets.root);
   }
+});
+
+test("the four silhouette buffers stay light and returning reproduces every flower", () => {
+  const { islandStory } = lib("island-stories"),
+    { packPosition } = lib("plaza-batches");
+  const { assembly } = lib("assembly");
+  let bytes = 0,
+    total = 0;
+  for (const { bridge } of woods) {
+    const story = islandStory(bridge);
+    packPosition(story.mesh);
+    const g = story.mesh.geometry;
+    for (const a of [g.index, ...Object.values(g.attributes)])
+      bytes += a.array.byteLength;
+    const first = assembly(story.meadow()).finish().geometry;
+    const second = assembly(story.meadow()).finish().geometry;
+    assert.deepEqual(first.index.array, second.index.array);
+    for (const k of ["position", "color", "normal"])
+      assert.deepEqual(first.attributes[k].array, second.attributes[k].array);
+    assert.ok(first.index.count >= 9000);
+    assert.ok(g.userData.farCount < (g.index.count + first.index.count) * 0.62);
+    total += g.index.count + first.index.count;
+    first.dispose();
+    second.dispose();
+    disposeScene(story.mesh);
+  }
+  assert.ok(bytes <= 305000, "opening bytes " + bytes);
+  assert.equal(total, 28572 * 3);
+});
+
+test("only one hillside meadow is built in idle slices, clipped, reused and retired safely", () => {
+  const idle = slots(),
+    land = new T.Group();
+  const stories = woods.map((w) => lib("island-stories").islandStory(w.bridge));
+  let woke = 0,
+    materialReleased = 0;
+  for (const { mesh } of stories)
+    mesh.material.addEventListener("dispose", () => materialReleased++);
+  const stream = lib("meadow-stream").meadowStream(
+    land,
+    stories,
+    () => woke++,
+    idle.defer,
+  );
+  stream.approach(0);
+  idle.take()(-1);
+  const stale = idle.take();
+  stream.approach(1);
+  stale(Infinity);
+  assert.equal(woke, 0);
+  assert.equal(land.children.length, 0);
+  stream.approach(1);
+  assert.equal(idle.count, 1);
+  assert.ok(idle.flush() > 10);
+  assert.equal(woke, 1);
+  const [mesh] = land.children;
+  assert.equal(land.children.length, 1);
+  assert.equal(mesh.material[0], stories[1].mesh.material);
+  let released = 0;
+  mesh.geometry.addEventListener("dispose", () => released++);
+  const camera = new T.PerspectiveCamera(88, 1, 0.1, 150);
+  const { site } = woods[1].bridge;
+  camera.position.set(site.x, 60, site.z);
+  const aim = (y) => {
+    camera.lookAt(site.x, y, site.z + 0.02);
+    camera.updateMatrixWorld();
+    stream.view(
+      new T.Frustum().setFromProjectionMatrix(
+        new T.Matrix4().multiplyMatrices(
+          camera.projectionMatrix,
+          camera.matrixWorldInverse,
+        ),
+      ),
+    );
+    return mesh.geometry.groups.reduce((n, p) => n + p.count, 0);
+  };
+  assert.equal(aim(0), mesh.geometry.index.count);
+  stories[1].mesh.geometry.setDrawRange(
+    0,
+    stories[1].mesh.geometry.userData.farCount,
+  );
+  aim(0);
+  assert.equal(mesh.visible, false);
+  stories[1].mesh.geometry.setDrawRange(0, Infinity);
+  assert.equal(aim(90), 0);
+  assert.equal(mesh.visible, true);
+  assert.equal(aim(0), mesh.geometry.index.count);
+  stream.approach(1);
+  assert.equal(idle.count, 0);
+  stream.approach(-1);
+  assert.equal(released, 1);
+  assert.equal(materialReleased, 0);
+  assert.equal(land.children.length, 0);
+  stream.approach(3);
+  stream.dispose();
+  assert.equal(idle.count, 0);
+  assert.equal(woke, 1);
+  for (const { mesh } of stories) disposeScene(mesh);
+});
+test("ambient frames skip tree tests until the lens, region or horizontal position changes", (t) => {
+  const scene = new T.Scene(),
+    forest = lib("forest").forest(scene, () => {});
+  const camera = new T.PerspectiveCamera(45, 1, 0.1, 180);
+  camera.updateMatrixWorld();
+  const at = new T.Vector3(0, 1, 0);
+  const check = t.mock.method(T.Frustum.prototype, "intersectsSphere");
+  forest.view(camera, at);
+  const count = check.mock.callCount();
+  assert.equal(count, 312);
+  at.y += 0.1;
+  forest.view(camera, at);
+  assert.equal(check.mock.callCount(), count);
+  camera.aspect = 2;
+  camera.updateProjectionMatrix();
+  forest.view(camera, at);
+  camera.rotation.y = 0.6;
+  camera.updateMatrixWorld();
+  forest.view(camera, at);
+  at.x += 1;
+  forest.view(camera, at);
+  assert.equal(check.mock.callCount(), count * 4);
+  forest.advance(woods[0].bridge.site, 0, true);
+  forest.view(camera, at);
+  assert.equal(check.mock.callCount(), count * 5);
+  forest.dispose();
+  disposeScene(scene);
 });
