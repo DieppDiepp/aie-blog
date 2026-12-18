@@ -115,6 +115,43 @@ test("only visible crew reach the GPU, with stable colours and bounded matrix wr
   assert.deepEqual(sample(), all);
 });
 
+test("camera-only fades avoid joint and shadow uploads but every pose input invalidates the cache", () => {
+  const scene = new T.Scene(),
+    crew = crewModel(scene, 7);
+  const attrs = scene.children.flatMap((m) => [
+    m.instanceMatrix,
+    ...Object.entries(m.geometry.attributes)
+      .filter(([name]) => /^(joint|shadowBounds)/.test(name))
+      .map(([, a]) => a),
+  ]);
+  const versions = () => attrs.map((a) => a.version);
+  const params = [0, 2, 3, 0.1, 0.8, 0.5, 0.6, 4];
+  function pose(alpha) {
+    crew.pose(...params, alpha);
+    crew.commit();
+  }
+  pose(1);
+  const initial = versions();
+  pose(1);
+  pose(0.3);
+  assert.deepEqual(versions(), initial);
+  for (const m of scene.children)
+    assert.equal(m.geometry.attributes.crewAlpha.array[0], 77);
+  for (let i = 1; i < params.length; i++) {
+    const before = versions();
+    const old = visible(scene);
+    params[i] += 0.25;
+    pose(0.3);
+    assert.ok(versions().every((v, j) => v === before[j] + 1));
+    assert.notDeepEqual(visible(scene), old);
+  }
+  const last = visible(scene);
+  crew.hide(0);
+  crew.commit();
+  pose(0.3);
+  assert.deepEqual(visible(scene), last);
+});
+
 test("portraits and jacket panels follow the speaker when visibility compacts the batches", () => {
   const scene = new T.Scene(),
     crew = crewModel(scene, 7);

@@ -76,6 +76,7 @@ export function crewModel(
     patch,
   ];
   const totals = shapes.map(() => 0);
+  const mount = new T.Object3D();
   function makePerson(i: number) {
     const [coat, trim, skin, hair, size] = uniforms[i % uniforms.length];
     const root = new T.Object3D();
@@ -85,7 +86,8 @@ export function crewModel(
     const head = joint(chest, 0, 0.625, 0.01);
     const parts: {
       shape: number;
-      node: T.Object3D;
+      parent: T.Object3D;
+      local: T.Matrix4;
       color: number;
       tile: number;
     }[] = [];
@@ -103,13 +105,14 @@ export function crewModel(
         pitch = 0,
         tile = 7,
       ) => {
-        const node = joint(parent, x, y, z);
-        node.scale.set(w, h, d);
-        node.rotation.set(pitch, 0, roll);
-        node.updateMatrix();
-        node.matrixAutoUpdate = false;
+        // Rigid trim needs only a local transform. Keep it out of the
+        // skeleton traversal and compose directly into the instance bank.
+        mount.position.set(x, y, z);
+        mount.scale.set(w, h, d);
+        mount.rotation.set(pitch, 0, roll);
+        mount.updateMatrix();
         totals[shape]++;
-        parts.push({ shape, node, color, tile });
+        parts.push({ shape, parent, local: mount.matrix.clone(), color, tile });
       };
     }
     const box = primitive(0),
@@ -435,6 +438,10 @@ export function crewModel(
       parts,
       limbs,
       size,
+      time: NaN,
+      stride: 0,
+      walk: 0,
+      attention: 0,
       coverage: 255,
       visible: false,
     };
@@ -475,7 +482,10 @@ export function crewModel(
   // Pack visible figures in a stable order. Submitting a zero scale
   // matrix for an invisible body still runs every vertex shader.
   let paletteDirty = true;
-  const paint = new T.Color();
+  const paint = new T.Color(),
+    world = new T.Matrix4();
+  let posed = false,
+    faded = false;
   function hide(index: number) {
     if (!people[index].visible) return;
     people[index].visible = false;
@@ -492,12 +502,34 @@ export function crewModel(
     time: number,
     opacity = 1,
   ) {
-    people[index].coverage = Math.round(255 * opacity);
-    const { root, hips, chest, head, limbs, size } = people[index];
-    if (!people[index].visible) {
-      people[index].visible = true;
+    const person = people[index];
+    const { root, hips, chest, head, limbs, size } = person;
+    if (!person.visible) {
+      person.visible = true;
       paletteDirty = true;
     }
+    const coverage = Math.round(255 * opacity);
+    if (coverage !== person.coverage) {
+      person.coverage = coverage;
+      faded = true;
+    }
+    // A camera pan can change only the silhouette fade in photo mode,
+    // a paused tour, a room or a reduced-motion walk.
+    if (
+      time === person.time &&
+      stride === person.stride &&
+      walk === person.walk &&
+      attention === person.attention &&
+      root.position.x === x &&
+      root.position.z === z &&
+      root.rotation.y === yaw
+    )
+      return;
+    person.time = time;
+    person.stride = stride;
+    person.walk = walk;
+    person.attention = attention;
+    posed = true;
     const breath = Math.sin(time * 2.12 + index * 4);
     const swing = Math.cos(stride) * walk;
     root.position.set(x, -0.052, z);
@@ -555,12 +587,14 @@ export function crewModel(
   }
 
   function commit() {
+    const writePose = posed || paletteDirty;
+    if (!writePose && !faded) return;
     for (let i = 0; i < batches.length; i++) batches[i].count = 0;
     for (let i = 0; i < people.length; i++) {
       if (!people[i].visible) continue;
       const parts = people[i].parts;
       for (let j = 0; j < parts.length; j++) {
-        const { shape, node, color } = parts[j];
+        const { shape, parent, local, color } = parts[j];
         const batch = batches[shape];
         const slot = batch.count++;
         const channel = fades[shape];
@@ -568,7 +602,11 @@ export function crewModel(
           channel.array[slot] = people[i].coverage;
           changed[shape] = true;
         }
-        batch.setMatrixAt(slot, node.matrixWorld);
+        if (!writePose) continue;
+        batch.setMatrixAt(
+          slot,
+          world.multiplyMatrices(parent.matrixWorld, local),
+        );
         if (batch.geometry === patch) shade.place(slot, people[i]);
         if (paletteDirty) {
           batch.setColorAt(slot, paint.setHex(color));
@@ -581,7 +619,7 @@ export function crewModel(
       const batch = batches[i];
       batch.visible = batch.count > 0;
       if (!batch.visible) continue;
-      if (batch.geometry === patch) shade.upload(batch.count);
+      if (writePose && batch.geometry === patch) shade.upload(batch.count);
       if (paletteDirty && batch.instanceColor) {
         batch.instanceColor.needsUpdate = true;
         if (batch.geometry === heads.geometry || batch.geometry === tailored)
@@ -594,12 +632,13 @@ export function crewModel(
         channel.needsUpdate = true;
         changed[i] = false;
       }
+      if (!writePose) continue;
       const matrices = batch.instanceMatrix;
       matrices.clearUpdateRanges();
       matrices.addUpdateRange(0, batch.count * 16);
       matrices.needsUpdate = true;
     }
-    paletteDirty = false;
+    paletteDirty = posed = faded = false;
   }
   return {
     pose,
