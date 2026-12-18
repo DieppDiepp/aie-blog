@@ -40,6 +40,14 @@ test("walking outfit sends one set of rigid transforms for the actual lens and r
     { stitch, tailoring } = g.attributes;
   const count = pieces.length;
   assert.equal(count, rig.fabric.defines.OUTFIT_PARTS);
+  assert.ok(g.attributes.position.normalized);
+  assert.ok(g.attributes.position.array instanceof Int16Array);
+  assert.ok(g.index.array instanceof Uint16Array);
+  const total = [g.index, ...Object.values(g.attributes)].reduce(
+    (sum, a) => sum + a.array.byteLength,
+    0,
+  );
+  assert.ok(total <= 380000, "outfit bytes " + total);
   const visible = [];
   scene.traverse((o) => {
     if (o.material === rig.fabric) visible.push(o);
@@ -54,10 +62,24 @@ test("walking outfit sends one set of rigid transforms for the actual lens and r
       assert.equal(g.index.getX(cursor++), source.index.getX(k) + first);
     for (let k = 0; k < source.attributes.position.count; k++) {
       assert.equal(stitch.getX(first + k), j);
-      assert.equal(
-        tailoring.getZ(first + k),
-        source.attributes.tailoring?.getZ(k) ?? 0,
-      );
+      for (let axis = 0; axis < 3; axis++) {
+        const raw = source.attributes.position.getComponent(k, axis);
+        const decoded = g.attributes.position.getComponent(first + k, axis);
+        assert.ok(Math.abs(raw - decoded) <= 0.5 / 32767);
+        // Loose side locks use sign(p.x) to choose which side opens.
+        if (!axis && tailoring.getZ(first + k) === 1)
+          assert.equal(Math.sign(decoded), Math.sign(raw));
+        for (const name of ["color", "normal"])
+          assert.equal(
+            g.attributes[name].getComponent(first + k, axis),
+            source.attributes[name].getComponent(k, axis),
+          );
+      }
+      for (let flag = 0; flag < 4; flag++)
+        assert.equal(
+          tailoring.getComponent(first + k, flag),
+          source.attributes.tailoring?.getComponent(k, flag) ?? 0,
+        );
     }
     first += source.attributes.position.count;
   }
@@ -100,6 +122,22 @@ test("walking outfit sends one set of rigid transforms for the actual lens and r
   }
   assert.equal(stitch.version, 0);
   assert.equal(g.index.version, 0);
+});
+test("oversized joint accessories leave the unbatched outfit and shader intact", () => {
+  const { batchOutfit } = require("./.compiled/outfit");
+  const scene = new T.Scene(),
+    rig = explorer(scene);
+  const original = scene.getObjectsByProperty("material", rig.fabric);
+  const first = original[0].geometry;
+  first.attributes.position.setX(0, 1.01);
+  assert.equal(batchOutfit(scene, rig.body, rig.fabric), undefined);
+  assert.equal(rig.fabric.defines.OUTFIT_PARTS, undefined);
+  assert.equal(rig.fabric.uniforms.outfitView, undefined);
+  assert.deepEqual(
+    scene.getObjectsByProperty("material", rig.fabric),
+    original,
+  );
+  for (const o of original) assert.ok(!o.geometry.attributes.stitch);
 });
 function steady(animate, speed, reduce) {
   const w = new Walker({ ...spawn, x: 7.5, z: -11, heading: 0 });
