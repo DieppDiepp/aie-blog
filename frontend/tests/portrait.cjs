@@ -322,7 +322,7 @@ test("the split trains reach below the knees and the painted panels have matchin
   g.dispose();
 });
 
-test("both hands stay outside the pleated skirt at each extreme of an idle breath", () => {
+test("both hands clear the pleated skirt through idle breathing, shifts and the raised hand gesture", () => {
   const rig = explorer(new T.Scene());
   const step = animateVisitor(rig);
   const w = new Walker({ ...spawn });
@@ -332,8 +332,26 @@ test("both hands stay outside the pleated skirt at each extreme of an idle breat
     origin = new T.Vector3();
   const skirt = rig.skirt.children[0];
   skirt.material.side = T.DoubleSide;
-  for (const phase of [0, Math.PI / 2, (3 * Math.PI) / 2]) {
-    step(w, phase / 0.0026, 1 / 60, false);
+  let elapsed = 0;
+  for (const t of [
+    0,
+    Math.PI / 0.0052,
+    1500,
+    (3 * Math.PI) / 0.0052,
+    3150,
+    4500,
+    6700,
+    9150,
+    10000,
+    11300,
+    14800,
+    15700,
+  ]) {
+    do {
+      const dt = Math.min(50, t - elapsed);
+      elapsed += dt;
+      step(w, elapsed, dt * 0.001, false);
+    } while (elapsed < t);
     rig.body.updateMatrixWorld(true);
     for (const { forearm } of rig.limbs) {
       const glove = forearm.children[0],
@@ -355,7 +373,12 @@ test("both hands stay outside the pleated skirt at each extreme of an idle breat
           "hand clearance " + (hit.distance - 0.35),
         );
       }
-      assert.ok(samples > 0);
+      if (!samples) {
+        // A raised glove can miss every horizontal ray only when it clears the waist.
+        const fingertips = new T.Box3().setFromObject(glove, true).min.y;
+        const waist = new T.Box3().setFromObject(skirt, true).max.y;
+        assert.ok(fingertips > waist, `missing skirt intersection at ${t} ms`);
+      }
     }
   }
   require("./.compiled/parts").disposeScene(rig.body.parent);

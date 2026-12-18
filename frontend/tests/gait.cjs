@@ -182,6 +182,66 @@ test("resting feet close without overlap and reopen without snapping on a quick 
   assert.equal(foot.gathered, 0);
 });
 
+test("idle weight transfers keep both feet gathered on the deck at ambient and active rates", () => {
+  const rig = explorer(new T.Scene()),
+    pose = animateVisitor(rig);
+  const joint = new T.Vector3();
+  for (const hz of [12, 24, 60, 144]) {
+    const w = new Walker({ ...spawn, x: 0, z: 12, heading: 0, yaw: Math.PI });
+    const original = { ...w.pose };
+    pose(w, 0, 0, false);
+    const start = rig.limbs.map(({ boot }) =>
+      boot.getWorldPosition(new T.Vector3()),
+    );
+    let min = 0,
+      max = 0,
+      peak = 0;
+    const hand = rig.limbs[1].forearm;
+    for (let i = 1; i <= hz * 18; i++) {
+      w.step(1 / hz);
+      pose(w, (i * 1000) / hz, 1 / hz, false);
+      const x = rig.torso.position.x;
+      min = Math.min(min, x);
+      max = Math.max(max, x);
+      peak = Math.max(peak, hand.localToWorld(joint.set(0, -0.375, 0.003)).y);
+      rig.limbs.forEach(({ boot }, k) => {
+        assert.ok(boot.getWorldPosition(joint).distanceTo(start[k]) < 0.0015);
+        if (i % 6 === 0) {
+          const contact = sole(boot);
+          assert.ok(contact >= 0 && contact < 0.011);
+        }
+      });
+    }
+    assert.ok(min < -0.034 && max > 0.036 && peak > 0.97);
+    assert.deepEqual(w.pose, original);
+    assert.equal(w.stride, 0);
+    assert.equal(w.locomotionActive, false);
+    pose(w, 18000, 0, true);
+    assert.equal(rig.torso.position.x, 0);
+    assert.equal(hand.rotation.y, 0);
+  }
+});
+
+test("a held idle gesture freezes with the preview and releases before the first cut", () => {
+  const { RestPose } = require("./.compiled/visitor-rest");
+  for (const hz of [12, 24, 60, 144]) {
+    const idle = new RestPose();
+    for (let i = 0; i < hz * 10; i++) idle.step(1 / hz, true, false);
+    assert.ok(idle.lift > 0.99);
+    const before = { ...idle };
+    idle.step(0, true, false);
+    assert.deepEqual({ ...idle }, before);
+    idle.step(1 / hz, false, false);
+    assert.ok(idle.lift > 0 && idle.lift < before.lift);
+    const partial = idle.lift;
+    idle.step(1 / hz, true, false);
+    assert.ok(idle.lift > partial && idle.lift <= before.lift);
+    for (let i = 0; i < Math.ceil(0.2 * hz); i++)
+      idle.step(1 / hz, false, false);
+    assert.deepEqual(idle, new RestPose());
+  }
+});
+
 test("the support ankle stays planted and the boot rolls clear of the deck at walking, running and sprint speeds", () => {
   const rig = explorer(new T.Scene()),
     animate = animateVisitor(rig),

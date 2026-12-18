@@ -3,6 +3,7 @@ import * as T from "three";
 import { swordPose } from "./sword-pose";
 import { swordTrail } from "./sword-trail";
 import { Reactions } from "./visitor-expression";
+import { RestPose } from "./visitor-rest";
 import { Glance } from "./visitor-glance";
 import { Drape } from "./drape";
 import { visitorShadow } from "./visitor-shadow";
@@ -18,6 +19,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
   const { body, torso, head, sash, limbs, bot } = rig;
   const drape = new Drape();
   const look = new Glance();
+  const idle = new RestPose();
   const reaction = new Reactions(rig.mood);
   const wield = swordPose(rig);
   const legs = limbs.map((limb) => ({ ...limb, foot: new Footstep(limb.s) }));
@@ -52,6 +54,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       previousTwist = rotation = lastMove = 0;
       pivoting = false;
       look.reset();
+      idle.reset();
       reaction.clear();
     }
     const difference = heading - (previousHeading ?? heading);
@@ -84,6 +87,10 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
     // Plant a lead foot when fencing from rest. Ease back into the
     // existing gait as soon as input moves the runner, with no root motion.
     const sword = walker.sword;
+    const atRest =
+      walker.speed < 0.05 && !walker.airborne && !walker.dashing && !sword.busy;
+    idle.step(dt, atRest && !walker.striding && !settle, reduce);
+    const shift = 0.043 * idle.hip;
     const beat = sword.move ? sword.phase : 1;
     const planted = sword.figure
       ? (1 - run) *
@@ -133,10 +140,17 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       0.156 * settle -
       0.066 * planted +
       0.092 * pivot -
-      lunge * 0.61;
+      lunge * 0.61 -
+      0.009 * idle.amount +
+      0.0045 * idle.breath +
+      0.004 * idle.hip ** 2;
     body.position.set(x, ground + liftOff - 0.069, z);
     body.rotation.y = heading + rotation;
-    torso.position.set(0.015 * swing - drive * 0.035, height, lunge * 0.53);
+    torso.position.set(
+      0.015 * swing - drive * 0.035 + shift,
+      height,
+      lunge * 0.53,
+    );
     torso.rotation.set(
       0.035 +
         0.175 * run +
@@ -145,8 +159,8 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
         0.01 * breath +
         0.18 * settle +
         0.11 * airborne,
-      0.166 * swing,
-      -0.043 * swing - lean,
+      0.166 * swing + 0.104 * idle.shoulder,
+      -0.043 * swing - lean + 0.036 * idle.shoulder - 0.012 * idle.breath,
     );
     head.rotation.set(
       -torso.rotation.x * 0.74,
@@ -158,23 +172,23 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
     rig.tails.rotation.set(
       0.1 + 0.21 * run + 0.19 * dash + 0.14 * airborne,
       reduce ? 0 : -0.14 * swing,
-      reduce ? 0 : 0.05 * swing - lean * 0.4,
+      reduce ? 0 : 0.05 * swing - lean * 0.4 - 0.036 * idle.wrist,
     );
     sash.rotation.x = -0.079 - 0.116 * dash - 0.13 * airborne;
     const rest = (1 - run) * (1 - dash) * (1 - airborne) * (1 - planted);
-    head.rotation.z -= rest * (0.036 + 0.013 * breath);
+    head.rotation.z -= rest * (0.036 + 0.013 * breath) + 0.086 * idle.wrist;
+    head.rotation.x += 0.029 * idle.breath - 0.033 * idle.lift;
     torso.rotation.y -= rest * 0.085;
     head.rotation.y += rest * 0.126;
-    const atRest =
-      walker.speed < 0.05 && !walker.airborne && !walker.dashing && !sword.busy;
     const lastLook = look.yaw;
     look.step(dt, (previewAngle ?? yaw) - heading, atRest, bot.visible, reduce);
-    head.rotation.y += look.yaw;
+    head.rotation.y += look.yaw - 0.072 * idle.shoulder * (1 - look.reply);
     head.rotation.x += look.pitch;
     rig.gaze.copy(look.eyes);
     reaction.step(walker, dt, reduce, rig.gaze, head.rotation, look.reply);
     if (sword.busy || walker.dashing) rig.gaze.z = 0;
     for (const light of rig.lights) light.scale.y = 1 - 0.86 * look.pulse;
+    const gesture = Math.max(idle.lift, 0.48 * look.reply * idle.amount);
     for (const { s, thigh, calf, boot, arm, forearm, foot } of legs) {
       const t = (phase + (s === 1 ? 0 : 0.5)) % 1;
       foot.step(t, pace, walker.striding, travel, dt);
@@ -202,17 +216,33 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
         s > 0 ? 0.27 : 1.03,
         airborne,
       );
-      const drop = height - ankleHeight(pitch) - lift;
-      const knee =
-        2 * Math.acos(Math.min(0.999, Math.hypot(drop, forward) / 0.9));
+      const hipHeight = height + 0.005 * s * idle.hip;
+      const drop = hipHeight - ankleHeight(pitch) - lift;
+      // The gathered ankles sit 29 mm inboard of their hips. Add the
+      // change in squared lateral reach while leaning onto one side.
+      const span = shift
+        ? Math.sqrt(
+            Math.max(
+              0,
+              drop * drop + forward * forward + shift * (shift + s * 0.058),
+            ),
+          )
+        : Math.hypot(drop, forward);
+      const reach = Math.min(0.999, span / 0.9);
+      const knee = 2 * Math.acos(reach);
       const gather =
         foot.gathered * (1 - planted) * (1 - airborne) * (1 - dash);
-      thigh.position.set(s * (0.089 - 0.008 * gather), height, 0);
+      thigh.position.set(s * (0.089 - 0.008 * gather) + shift, hipHeight, 0);
       thigh.rotation.x = -Math.atan2(forward, drop) - knee * 0.5;
       thigh.rotation.z =
         s *
         T.MathUtils.lerp(0.042 - 0.034 * run + 0.118 * planted, -0.033, gather);
       thigh.rotation.z += pivot * (s > 0 ? -0.1 : 0.24);
+      // The two 45 cm links project onto the thigh's lateral axis.
+      // Cancel the hip translation at the ankle instead of moving the feet.
+      const tilt = shift ? shift / (0.9 * Math.max(0.25, reach * reach)) : 0;
+      thigh.rotation.z -= tilt;
+      boot.rotation.z = tilt * thigh.scale.x * calf.scale.x;
       calf.rotation.x = knee;
       boot.rotation.x = pitch - thigh.rotation.x - knee;
       boot.rotation.y =
@@ -243,6 +273,18 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
         -0.72,
         airborne,
       );
+      // Let the weighted arm hang lower. The opposite sleeve follows
+      // the rib cage before the forearm and fingers catch up.
+      arm.rotation.z +=
+        s * (-0.074 * idle.amount + 0.023 * idle.breath) -
+        0.049 * idle.shoulder;
+      arm.rotation.x += 0.047 * s * idle.wrist - 0.045 * idle.breath;
+      forearm.rotation.x += 0.104 * idle.amount + 0.101 * s * idle.wrist;
+      if (s > 0) {
+        arm.rotation.z += 0.31 * gesture;
+        arm.rotation.x -= 0.15 * gesture;
+        forearm.rotation.x -= 0.78 * gesture;
+      }
     }
 
     rig.stride.set(
@@ -251,6 +293,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       Math.min(1, run * 0.68 + dash * 0.62 + 0.75 * airborne),
     );
     wield(walker.sword, run, dash, airborne);
+    limbs[1].forearm.rotation.y += 0.38 * gesture + 0.127 * idle.wrist;
     // Spot the turn like a dancer: the eyes stay on the audience,
     // then find it again before the shoulders complete the pirouette.
     if (pivot) {
@@ -283,7 +326,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
     rig.skirt.rotation.set(
       -0.61 * torso.rotation.x,
       0.04 * swing - 0.25 * drape.twist,
-      -0.052 * swing,
+      -0.052 * swing + 0.039 * idle.hip,
     );
     if (!bot.visible) return;
     const hover = reduce ? 0 : Math.sin(now * 0.003);
