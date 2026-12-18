@@ -510,19 +510,25 @@ test("the single player rig keeps layered silk and hair in one batch each", () =
     draws <= 19 && triangles < 19000,
     JSON.stringify({ draws, triangles }),
   );
-  // A highlight above 1 would wrap red to zero in the packed buffer.
-  for (const group of [rig.head, rig.pony])
-    group.traverse((o) => {
-      const attr = o.geometry?.attributes;
-      if (!attr?.tailoring) return;
-      for (let i = 0; i < attr.color.count; i++) {
-        if (![1, 2].includes(attr.tailoring.getZ(i))) continue;
-        assert.ok(
-          attr.color.getX(i) > attr.color.getY(i) &&
-            attr.color.getY(i) > attr.color.getZ(i),
-        );
-      }
-    });
+  // Silver hair carries blue shadows and an aqua gradient at the tips.
+  for (const group of [rig.head, rig.pony]) {
+    const { color, tailoring } = group.children[0].geometry.attributes;
+    let silver = 0,
+      blue = 0,
+      end = 0;
+    for (let i = 0; i < color.count; i++) {
+      if (tailoring.getZ(i) !== (group === rig.pony ? 2 : 1)) continue;
+      const r = color.getX(i),
+        g = color.getY(i),
+        b = color.getZ(i);
+      assert.ok(r > 0 && r < g && g < b);
+      if (r > 0.58 && b > 0.85) silver++;
+      if (b - r > 0.41 && r < 0.17) blue++;
+      if (tailoring.getY(i) > 80 && g - r > 0.18) end++;
+    }
+    assert.ok(silver > 20 && blue > 0);
+    if (group === rig.pony) assert.ok(end > 30);
+  }
 });
 test("cloth keeps packed normals and only the continuous face samples UVs", () => {
   const { explorer } = require("./.compiled/visitorModel.js");

@@ -16,9 +16,12 @@ const taper = [0.16, 0.74, 1, 0.96, 0.94, 0.705, 0.444, 0.183, 0.008];
 // A closed, tapered cross section swept down each lock. Curves use local
 // millimetres. The highlight band follows the bend rather than the camera.
 export function hairstyle(tail = false) {
-  const ink = new T.Color(0xb98256),
-    base = new T.Color(0xffe3a7),
-    glint = new T.Color(0xfff5cd);
+  const ink = new T.Color(0x7885b7),
+    base = new T.Color(0xe3ecff),
+    glint = new T.Color(0xffffff);
+  const blue = new T.Color(0x4174ca),
+    deep = new T.Color(0x263c83),
+    aqua = new T.Color(0x65dfff);
   const strands: number[] = [];
   const pos: number[] = [],
     indices: number[] = [],
@@ -30,8 +33,31 @@ export function hairstyle(tail = false) {
     v = new T.Vector3(),
     paint = new T.Color();
   let id = 0;
-  function lock(a: Point, b: Point, c: Point, d: Point, r: number, out: Point) {
-    const ring = r <= 22 ? wisp : section;
+  function lock(
+    a: Point,
+    b: Point,
+    c: Point,
+    d: Point,
+    r: number,
+    out: Point,
+    azure = false,
+    striped = false,
+  ) {
+    const ring = striped
+      ? [
+          [-1, 0],
+          [-0.78, 0.65],
+          [-0.21, 1],
+          [0.15, 0.96],
+          [0.22, 0.925],
+          [0.52, 0.81],
+          [0.58, 0.745],
+          [1, 0],
+          [0, -0.89],
+        ]
+      : r <= 22
+        ? wisp
+        : section;
     const sides = ring.length;
     const curve = new T.CubicBezierCurve3(
       new T.Vector3(...a),
@@ -41,14 +67,23 @@ export function hairstyle(tail = false) {
     );
     const front = new T.Vector3(...out).normalize();
     const offset = Math.sin(++id * 7.51);
-    for (let j = 0; j < stops.length; j++) {
+    // Subdivide only the crown and the long reverse curl. Their silhouettes
+    // remain smooth in a portrait without doubling the whole hairstyle.
+    const pieces =
+      striped || d[1] > 400 || (!tail && a[1] > 300 && d[1] > 140 && r > 42)
+        ? 2
+        : 1;
+    for (let row = 0; row <= (stops.length - 1) * pieces; row++) {
+      const j = row / pieces,
+        left = Math.floor(j),
+        right = Math.min(left + 1, stops.length - 1);
       const first = pos.length / 3;
-      const t = stops[j];
+      const t = T.MathUtils.lerp(stops[left], stops[right], j - left);
       curve.getPoint(t, p);
       curve.getTangent(t, tan);
       lateral.crossVectors(tan, front).normalize();
       normal.crossVectors(lateral, tan);
-      const width = r * taper[j];
+      const width = r * T.MathUtils.lerp(taper[left], taper[right], j - left);
       for (let k = 0; k < sides; k++) {
         const [x, y] = ring[k];
         v.copy(p)
@@ -68,16 +103,24 @@ export function hairstyle(tail = false) {
           Math.max(0, y) *
           (0.63 + 0.31 * offset);
         paint
-          .copy(ink)
+          .copy(azure ? deep : ink)
           .lerp(
-            base,
+            azure ? blue : base,
             (k === sides - 1 ? 0.5 : 0.19) +
               0.735 * Math.max(0, y) +
               0.05 * offset,
           )
           .lerp(glint, highlight);
         if (y === 1) paint.lerp(glint, j === 3 ? 0.39 : 0.065);
-        if (tail) paint.lerp(glint, 0.36 * t * t);
+        if (striped && (k === 4 || k === 5))
+          paint.lerp(blue, T.MathUtils.smoothstep(t, 0, 0.35));
+        if (tail) {
+          const turn = T.MathUtils.smoothstep(t, 0.16, 0.99);
+          paint.lerp(
+            azure ? blue : aqua,
+            turn * (0.45 + 0.33 * Math.max(0, y)),
+          );
+        }
         colors.push(
           Math.round(65535 * paint.r),
           Math.round(65535 * paint.g),
@@ -92,330 +135,306 @@ export function hairstyle(tail = false) {
   }
   const forward: Point = [0, 0.4, 1];
   if (tail) {
-    for (let i = -3; i <= 3; i++) {
-      const edge = Math.abs(i);
-      lock(
-        [i * 6, 0, -8],
-        [i * 52, 70 - edge * 21, -177 + edge * 31],
-        [i * 28 - 152, -386, -154 - edge * 11],
-        [
-          i * 62 + 63,
-          -697 + edge * 64 + 23 * Math.sin(i * 4),
-          -202 + 26 * Math.cos(i * 3),
-        ],
-        60 - edge * 6,
-        [0.21 * i, 0.26, -1],
-      );
-    }
+    // The two cascades start at the nape. Open the centre at the
+    // shoulders so the diagonal sword and the waist clasp read in motion.
     for (const s of [-1, 1]) {
+      const back: Point = [s * 0.27, 0.06, -1];
       lock(
-        [0, 10, 0],
-        [s * 166, -90, -167],
-        [s * 100 - 60, -388, -218],
-        [s * 222, -526, -173],
-        18,
-        [s * 0.42, 0.1, -1],
+        [s * 48, 55, -13],
+        [s * 167, -81, -82],
+        [s * 136, -681, -150],
+        [s * 363, -982, -152],
+        86,
+        back,
       );
       lock(
-        [0, -19, 0],
-        [s * 198, 24, -117],
-        [s * 209, -405, -80],
-        [s * 144 - 54, -450, -110],
-        26,
-        [s * 0.53, 0.24, -1],
+        [s * 84, 32, 23],
+        [s * 215, -94, -104],
+        [s * 185, -633, -177],
+        [s * 394, -873, -178],
+        60,
+        back,
       );
       lock(
-        [s * 24, -8, -17],
-        [s * 236, 55, -117],
-        [s * 232, -344, -171],
-        [s * 200, -380, -70],
+        [s * 36, 27, -19],
+        [s * 86, -184, -132],
+        [s * 84, -754, -173],
+        [s * 264, -965, -246],
+        52,
+        back,
+      );
+      lock(
+        [s * 89, 30, 21],
+        [s * 231, -167, -56],
+        [s * 169, -621, -159],
+        [s * 386, -789, -73],
+        29,
+        [s * 0.88, 0.06, 0.48],
+      );
+      lock(
+        [s * 30, 14, -6],
+        [s * 217, -71, -154],
+        [s * 114, -751, -210],
+        [s * 283, -837, -229],
+        16,
+        back,
+        true,
+      );
+      lock(
+        [s * 40, 34, -29],
+        [s * 61, -192, -87],
+        [s * 143, -605, -260],
+        [s * 163, -742, -196],
+        14,
+        back,
+      );
+      lock(
+        [s * 120, 0, 44],
+        [s * 183, -245, -76],
+        [s * 281, -816, -98],
+        [s * 430, -828, -101],
         8,
-        [s * 0.5, 0.4, -1],
+        [s, 0.06, -0.42],
+      );
+      // These fine outer locks turn inward again just above the train.
+      lock(
+        [s * 101, 18, -12],
+        [s * 128, -267, -156],
+        [s * 418, -742, -245],
+        [s * 313, -901, -226],
+        17,
+        back,
+      );
+      lock(
+        [s * 82, 25, -32],
+        [s * 282, -216, -128],
+        [s * 121, -563, -261],
+        [s * 328, -940, -202],
+        12,
+        back,
       );
     }
   } else {
-    // Fine overlapping locks break the line between fringe and skin.
+    // Layer the crown into a short bell at the nape, over the long hair.
+    for (const s of [-1, 1]) {
+      for (let j = 0; j < 5; j++) {
+        const a = (j + 0.5) * 0.31,
+          x = s * Math.sin(a),
+          z = -Math.cos(a);
+        lock(
+          [s * 8, 342, -9],
+          [178 * x, 366, 176 * z - 6],
+          [193 * x, 155, 175 * z - 12],
+          [
+            135 * x,
+            15 + 24 * Math.sin(j * 3.9) + Math.abs(x) * 34,
+            124 * z - 9,
+          ],
+          47,
+          [x, 0.27, z],
+        );
+      }
+      const outer: Point = [s * 0.92, 0.12, 0.32];
+      lock(
+        [s * 24, 332, -18],
+        [s * 162, 331, 8],
+        [s * 166, 166, 48],
+        [s * 192, 95, 65],
+        46,
+        outer,
+      );
+      lock(
+        [s * 145, 219, 31],
+        [s * 207, 119, 46],
+        [s * 101, 128, 108],
+        [s * 134, 4, 83],
+        34,
+        outer,
+        true,
+      );
+      lock(
+        [s * 133, 184, 64],
+        [s * 191, 107, 77],
+        [s * 99, 152, 133],
+        [s * 137, 58, 112],
+        23,
+        [s * 0.61, 0, 1],
+      );
+      lock(
+        [s * 137, 136, 78],
+        [s * 174, 76, 126],
+        [s * 106, 61, 128],
+        [s * 165, 42, 98],
+        11,
+        forward,
+      );
+      // Paired curled sidelocks resting against the high collar.
+      lock(
+        [s * 121, 116, 77],
+        [s * 88, 25, 124],
+        [s * 61, -25, 82],
+        [s * 97, -36, 111],
+        27,
+        [s * 0.15, 0, 1],
+      );
+      lock(
+        [s * 104, 57, 115],
+        [s * 117, -2, 127],
+        [s * 65, -67, 119],
+        [s * 39, -31, 124],
+        18,
+        forward,
+      );
+      lock(
+        [s * 120, 96, 88],
+        [s * 89, -9, 128],
+        [s * 63, -32, 108],
+        [s * 108, -19, 115],
+        7,
+        forward,
+      );
+    }
+    // Sweep away from an off-centre part. The gaps between ridges
+    // trace blue arcs, leaving both pupils visible from the front.
     lock(
-      [-14, 336, -2],
-      [-12, 344, 149],
-      [62, 227, 161],
-      [28, 172, 146],
-      14,
-      forward,
+      [-33, 328, 8],
+      [-114, 345, 97],
+      [-109, 184, 116],
+      [-181, 148, 76],
+      47,
+      [-0.5, 0.4, 1],
     );
     lock(
-      [-32, 326, 25],
-      [47, 322, 158],
-      [-79, 215, 183],
-      [-45, 161, 141],
-      10,
-      forward,
-    );
-    lock(
-      [6, 329, 43],
-      [86, 331, 127],
-      [66, 222, 151],
-      [103, 194, 122],
-      9,
-      forward,
-    );
-    lock(
-      [-46, 326, 10],
-      [-104, 289, 172],
-      [-64, 234, 141],
-      [-124, 148, 108],
-      11,
-      forward,
-    );
-    lock(
-      [0, 334, 24],
-      [56, 348, 144],
-      [56, 245, 179],
-      [91, 180, 113],
-      5,
-      forward,
-    );
-    // The hairline is asymmetric and the central fringe parts over the eyes.
-    lock(
-      [-8, 325, -19],
-      [-112, 343, 54],
-      [-91, 244, 149],
-      [-146, 165, 95],
-      44,
-      [-0.4, 0.65, 1],
-    );
-    lock(
-      [1, 321, -31],
-      [-65, 345, 107],
-      [-100, 242, 138],
-      [-59, 189, 143],
+      [-27, 334, 21],
+      [-85, 339, 142],
+      [-58, 186, 147],
+      [-146, 150, 114],
       45,
       forward,
     );
     lock(
-      [-34, 324, -18],
-      [24, 380, 100],
-      [-2, 237, 156],
-      [69, 189, 147],
-      48,
+      [-35, 348, 12],
+      [-106, 322, 131],
+      [-74, 172, 155],
+      [-182, 163, 106],
+      28,
       forward,
     );
     lock(
-      [-17, 326, -37],
-      [93, 381, 67],
-      [71, 248, 143],
-      [115, 144, 97],
-      46,
-      [0.4, 0.5, 1],
-    );
-    lock(
-      [-14, 346, 0],
-      [102, 382, 52],
-      [132, 284, 103],
-      [162, 171, 54],
-      37,
-      [0.72, 0.6, 0.6],
-    );
-    lock(
-      [-19, 344, 1],
-      [18, 350, 101],
-      [-16, 263, 186],
-      [-63, 183, 155],
-      37,
-      forward,
-    );
-    lock(
-      [-11, 348, 27],
-      [37, 323, 155],
-      [-12, 233, 167],
-      [6, 212, 157],
-      16,
-      forward,
-    );
-    for (const s of [-1, 1]) {
-      const side: Point = [s, 0.4, 0.36];
-      lock(
-        [-8, 328, -18],
-        [s * 160, 357, 60],
-        [s * 126, 202, 82],
-        [s * 145, -6, 81],
-        42,
-        side,
-      );
-      lock(
-        [s * 76, 283, 60],
-        [s * 165, 242, 99],
-        [s * 68, 105, 94],
-        [s * 128, 30, 87],
-        18,
-        side,
-      );
-      lock(
-        [-35, 322, -47],
-        [s * 129, 386, -51],
-        [s * 155, 253, 26],
-        [s * 161, 146, 25],
-        50,
-        side,
-      );
-      lock(
-        [-28, 337, -38],
-        [s * 98, 343, -159],
-        [s * 159, 172, -122],
-        [s * 153, 81, -68],
-        47,
-        [s, 0.37, -0.45],
-      );
-    }
-    // Separate tapered ribbons frame the jaw. Each end curls back towards
-    // the cheek, leaving the earrings visible between the two layers.
-    for (const s of [-1, 1]) {
-      lock(
-        [s * 96, 275, 94],
-        [s * 161, 181, 130],
-        [s * 74, -9, 156],
-        [s * 149, -39, 121],
-        19,
-        [s * 0.44, 0.21, 1],
-      );
-      lock(
-        [s * 100, 246, 91],
-        [s * 169, 121, 111],
-        [s * 116, 28, 111],
-        [s * 152, 4, 134],
-        6,
-        [s * 0.31, 0.07, 1],
-      );
-      lock(
-        [0, 327, 8],
-        [s * 179, 398, -73],
-        [s * 169, 121, 0],
-        [s * 115, 38, -80],
-        36,
-        [s, 0.13, -0.2],
-      );
-    }
-    lock(
-      [-16, 340, -9],
-      [58, 330, 145],
-      [-75, 237, 201],
-      [-88, 144, 138],
-      8,
-      forward,
-    );
-    lock(
-      [-8, 336, -18],
-      [77, 380, 95],
-      [28, 225, 159],
-      [95, 176, 135],
-      15,
-      forward,
-    );
-    // Overlapping whorls can be seen from the usual over-the-shoulder view.
-    for (let i = -3; i <= 3; i++) {
-      const edge = Math.abs(i);
-      const a = i * 0.453;
-      const x = Math.sin(a),
-        z = -Math.cos(a);
-      lock(
-        [-18, 347, -28],
-        [x * 179, 363, z * 189 - 23],
-        [x * 171, 174, z * 187 - 25],
-        [x * 114 - 32, 39 + 12 * edge + 10 * Math.sin(i * 5), z * 142 - 32],
-        47,
-        [x, 0.41, z],
-      );
-    }
-    lock(
-      [14, 328, -37],
-      [-42, 398, -5],
-      [-125, 347, -40],
-      [-122, 313, -53],
+      [-42, 345, 27],
+      [-99, 302, 134],
+      [-67, 165, 174],
+      [-173, 167, 126],
       9,
-      [0, 0.74, 1],
-    );
-  }
-  if (!tail)
-    for (const s of [-1, 1]) {
-      lock(
-        [108 * s, 235, 32],
-        [211 * s, 146, 39],
-        [111 * s, 2, 183],
-        [183 * s, -42, 142],
-        24,
-        [0.53 * s, 0.05, 1],
-      );
-      lock(
-        [113 * s, 206, 5],
-        [223 * s, 132, 0],
-        [101 * s, -11, 160],
-        [185 * s, -35, 106],
-        9,
-        [0.6 * s, 0.08, 1],
-      );
-      lock(
-        [0, 315, 12],
-        [172 * s, 339, -11],
-        [173 * s, 160, -112],
-        [58 * s, 158, -169],
-        21,
-        [0.78 * s, 0.46, -0.77],
-      );
-    }
-  if (!tail) {
-    // Wrap behind the comb and the ear. Keep the lower ends apart from
-    // the long locks so the pendant still peeks through in profile.
-    for (const s of [-1, 1]) {
-      lock(
-        [s * 67, 297, 80],
-        [s * 141, 276, 103],
-        [s * 144, 194, 83],
-        [s * 132, 136, 35],
-        28,
-        [s * 0.65, 0.2, 1],
-      );
-      lock(
-        [s * 83, 305, 8],
-        [s * 176, 254, 50],
-        [s * 132, 93, -77],
-        [s * 116, 40, -29],
-        31,
-        [s, 0.38, -0.27],
-      );
-      lock(
-        [s * 105, 270, 103],
-        [s * 152, 184, 162],
-        [s * 68, 67, 128],
-        [s * 141, 3, 110],
-        6,
-        [s * 0.4, 0.22, 1],
-      );
-      lock(
-        [s * 89, 290, 89],
-        [s * 181, 215, 109],
-        [s * 59, 116, 99],
-        [s * 109, 53, 91],
-        4,
-        [s * 0.4, 0.16, 1],
-      );
-    }
-    // A fine rising forelock follows the part instead of meeting the
-    // heavier sections at a hard point.
-    lock(
-      [-7, 348, 27],
-      [-5, 391, 64],
-      [112, 349, 127],
-      [121, 257, 100],
-      6,
       forward,
     );
     lock(
-      [-6, 345, 22],
-      [32, 387, 109],
-      [-83, 257, 194],
-      [-52, 171, 140],
-      5,
+      [-24, 341, 32],
+      [-73, 302, 128],
+      [-17, 185, 149],
+      [-134, 153, 130],
+      32,
       forward,
+    );
+    lock(
+      [-26, 344, 23],
+      [-73, 291, 144],
+      [-14, 173, 173],
+      [-98, 148, 136],
+      7,
+      forward,
+    );
+    lock(
+      [-27, 330, 0],
+      [74, 353, 47],
+      [145, 243, 58],
+      [178, 107, 61],
+      57,
+      [0.53, 0.37, 0.8],
+    );
+    lock(
+      [-34, 341, 12],
+      [32, 356, 148],
+      [95, 182, 147],
+      [186, 124, 63],
+      52,
+      forward,
+    );
+    lock(
+      [-30, 334, 33],
+      [-8, 344, 138],
+      [84, 175, 148],
+      [168, 152, 114],
+      52,
+      forward,
+    );
+    lock(
+      [-30, 340, 27],
+      [-63, 261, 147],
+      [42, 191, 179],
+      [129, 151, 111],
+      42,
+      forward,
+    );
+    lock(
+      [-31, 343, 21],
+      [-52, 265, 147],
+      [-2, 168, 171],
+      [69, 147, 145],
+      26,
+      forward,
+    );
+    lock(
+      [-29, 326, 50],
+      [-36, 255, 165],
+      [20, 151, 172],
+      [72, 149, 139],
+      7,
+      forward,
+    );
+    lock(
+      [-23, 346, 17],
+      [17, 339, 175],
+      [93, 178, 188],
+      [194, 215, 112],
+      36,
+      forward,
+      false,
+      true,
+    );
+    lock(
+      [-28, 349, 14],
+      [59, 337, 136],
+      [83, 200, 187],
+      [183, 224, 122],
+      10,
+      forward,
+    );
+    lock(
+      [-14, 337, 28],
+      [47, 372, 102],
+      [93, 282, 123],
+      [115, 222, 125],
+      7,
+      forward,
+      true,
+    );
+    // A single loop lifts off the crown, with a tapered reverse curl.
+    lock(
+      [-27, 345, 0],
+      [-117, 370, -17],
+      [-159, 464, 7],
+      [-55, 481, 16],
+      10,
+      [0, 0, 1],
+    );
+    lock(
+      [-97, 466, 12],
+      [-31, 518, 17],
+      [58, 467, 10],
+      [4, 441, 6],
+      7,
+      [0, 0, 1],
     );
   }
   const geo = new T.BufferGeometry();

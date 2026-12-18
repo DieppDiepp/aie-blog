@@ -105,10 +105,10 @@ export class ModelStand {
     const jump = action === "jump";
     const centre = this.focus;
     if (near) {
-      this.rig.head.localToWorld(centre.set(0, 0.094, 0.034));
+      this.rig.head.localToWorld(centre.set(0, 0.148, 0.028));
     } else centre.set(0, jump ? 1.48 : 1.022, 0);
     const distance = near ? 3.1 : 5.8;
-    const span = near ? 0.72 : jump ? 3.39 : 2.34;
+    const span = near ? 0.754 : jump ? 3.39 : 2.34;
     const visible =
       Math.max(
         span / Math.max(1, area.height),

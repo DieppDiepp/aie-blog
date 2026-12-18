@@ -295,10 +295,15 @@ test("the dancer stays within the physical dimensions of the rig in every local 
     // Catch shifted cross-section fields (e.g. a tint used as a dip).
     const p = o.geometry.getAttribute("position");
     for (let i = 0; i < p.count; i++) {
-      assert.ok(
-        Math.hypot(p.getX(i), p.getY(i), p.getZ(i)) < 0.88,
-        "vertex " + i,
-      );
+      // The two long locks and the skirt petals extend past the old
+      // coat. Every component must still fit the signed outfit buffer.
+      const limit =
+        o.parent === rig.pony ? 1.07 : o.parent === rig.skirt ? 0.98 : 0.88;
+      const x = p.getX(i),
+        y = p.getY(i),
+        z = p.getZ(i);
+      assert.ok(Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) <= 1);
+      assert.ok(Math.hypot(x, y, z) < limit, "vertex " + i);
     }
   });
   assert.ok(

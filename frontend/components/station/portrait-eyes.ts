@@ -46,8 +46,8 @@ export function installEyes(material: T.MeshBasicMaterial, gaze: T.Vector3) {
   float facing=max(0.,normalize(faceNormal).z);
   float line=(1.-smoothstep(.07,.35,facing))*(1.-smoothstep(3.,18.,footprint));
   float halfTone=(1.-smoothstep(.3,.59,facing));
-  skin.rgb*=mix(vec3(1.),vec3(.96,.84,.78),halfTone);
-  diffuseColor.rgb*=mix(skin.rgb,vec3(.24,.066,.065),line*.82);
+  skin.rgb*=mix(vec3(1.),vec3(.94,.80,.83),halfTone);
+  diffuseColor.rgb*=mix(skin.rgb,vec3(.23,.083,.112),line*.82);
 #endif
 `,
       );

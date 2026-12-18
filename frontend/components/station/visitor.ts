@@ -132,7 +132,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       walker.speed < 0.05 && !walker.airborne && !walker.dashing && !sword.busy;
     const lastLook = look.yaw;
     look.step(dt, (previewAngle ?? yaw) - heading, atRest, bot.visible, reduce);
-    // Let the ponytail trail the turn of the head. The skirt is driven
+    // Let the long locks trail the turn of the head. The skirt is driven
     // only by the body, so looking aside never moves the hem.
     drape.step(
       dt,
@@ -147,7 +147,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       look.yaw - lastLook,
     );
     rig.bend.set(drape.curl, drape.sway, drape.lift, drape.twist);
-    rig.pony.rotation.set(drape.pitch, 0, 0.15 + drape.roll);
+    rig.pony.rotation.set(drape.pitch, 0, drape.roll * 0.82);
     sash.rotation.z = 0.064 * swing + 0.24 * drape.twist;
     rig.skirt.rotation.set(
       -0.61 * torso.rotation.x,

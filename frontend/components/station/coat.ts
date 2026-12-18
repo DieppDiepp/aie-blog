@@ -108,7 +108,7 @@ export function coatMaterial() {
                   *(1.-smoothstep(.35,.89,abs(wave)));
          float ink=1.-smoothstep(.75,.98,abs(u));
          float mid=1.-smoothstep(.0,.105,stroke);
-         col*=mix(vec3(.56,.43,.42),vec3(1.),ink);
+         col*=mix(vec3(.49,.57,.76),vec3(1.),ink);
          col*=1.-detail*(.18*mid+.09*smoothstep(.3,.42,stroke));
          // Broken, inked arcs follow the convex crest of each lock.
          float pens=wave*9.+phase*13.+t*.53;
@@ -117,7 +117,7 @@ export function coatMaterial() {
          float silk=glint*cut*(.75+.25*filaments);
          float edge=1.-smoothstep(.012,.034,abs(delta-.043));
          float thread=filaments*edge*(1.-smoothstep(.77,.96,abs(u)));
-         col+=edgeTone*(.12+.48*pigment)*(silk+.33*thread)*detail*(.41+.59*band);
+         col+=vec3(.65,.87,1.)*(.12+.48*pigment)*(silk+.33*thread)*detail*(.41+.59*band);
        }else{
          // Fine woven lines follow each piece of cloth, fading before
          // the threads become smaller than a pixel on a moving traveller.

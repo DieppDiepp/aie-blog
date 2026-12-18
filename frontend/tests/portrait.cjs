@@ -84,7 +84,31 @@ test("a glance cues the guide without moving the walker or stepping the hem, and
   assert.ok(rig.lights.every((m) => m.scale.y === 1));
 });
 
-test("live close-ups fit the jaw, crest and both combs in the stand at every angle, and freeze on pause", () => {
+test("the sweeping fringe leaves both pupil centres visible from the front and shallow side angles", () => {
+  const rig = explorer(new T.Group());
+  rig.head.updateWorldMatrix(true, true);
+  for (const x of [-0.05, 0.05]) {
+    for (const y of [0.134, 0.14]) {
+      for (const offset of [-0.4, -0.2, 0, 0.2, 0.4]) {
+        const target = new T.Vector3(x, y, 0.119);
+        const start = rig.head.localToWorld(
+          target.clone().add(new T.Vector3(offset, 0, 1)),
+        );
+        const direction = rig.head.localToWorld(target).sub(start).normalize();
+        const hit = new T.Raycaster(start, direction).intersectObject(
+          rig.head,
+        )[0];
+        assert.equal(
+          hit?.object === rig.face,
+          true,
+          JSON.stringify({ x, y, offset }),
+        );
+      }
+    }
+  }
+  require("./.compiled/parts").disposeScene(rig.body.parent);
+});
+test("live close-ups fit the jaw, lifted curl and both sidelocks in the stand at every angle, and freeze on pause", () => {
   const mode = {
     action: "idle",
     near: true,

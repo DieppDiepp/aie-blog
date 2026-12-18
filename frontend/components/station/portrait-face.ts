@@ -25,8 +25,8 @@ const profile = [
 // shared crowd mesh on the original profile and texture coordinates.
 const portraitRows = [
   [0.024, 0.003, 0.103, 0.097, 0],
-  [0.026, 0.014, 0.11, 0.073, 0],
-  [0.032, 0.027, 0.117, 0.043, 0],
+  [0.026, 0.012, 0.109, 0.073, 0],
+  [0.032, 0.025, 0.116, 0.043, 0],
   [0.042, 0.045, 0.121, 0.009, 0],
   [0.054, 0.062, 0.123, -0.018, 0],
   [0.066, 0.078, 0.125, -0.036, 0.002],
@@ -63,11 +63,11 @@ export function faceSurface(
       const z =
         back +
         depth * (1 + c) +
-        (heroine ? 0.7 : 1) * nose * Math.max(0, c) ** 146;
+        (heroine ? 0.55 : 1) * nose * Math.max(0, c) ** 146;
       // Narrow the bottom of the jaw, with a soft transition up to the
       // cheekbone. Keep the fitted hairline and shared crowd mesh intact.
       const taper = heroine
-        ? 1 - 0.06 * Math.exp(-(((y - 0.086) / 0.041) ** 2))
+        ? 1 - 0.036 * Math.exp(-(((y - 0.077) / 0.043) ** 2))
         : 1;
       const cheek = heroine
         ? 0.0032 *
@@ -145,28 +145,28 @@ export function paintFace(
   // passing visitors. The iris is a layered wash over the same UV surface.
   const heroine = tied && !colors;
   function oceanEye(closed: boolean, lid = 0) {
-    const lash = "#291e35";
+    const lash = "#332a46";
     // Whisper of color from the cheekbone, feathered across the temple.
     ctx.save();
     ctx.translate(107, 335);
     ctx.scale(1, 0.52);
     const flush = ctx.createRadialGradient(0, 0, 1, 0, 0, 80);
-    flush.addColorStop(0, "#f581773e");
+    flush.addColorStop(0, "#ec787b30");
     flush.addColorStop(1, "#fb817400");
     oval(flush, 0, 0, 81);
     ctx.restore();
     fill(
-      "#cd75654d",
+      "#db777444",
       "M77 335L83 340L80 340ZM88 334L94 340L91 339ZM99 333L105 338L102 338Z",
     );
     fill(
-      "#955532",
+      "#787599",
       closed
-        ? "M32 210 Q70 184 125 208 Q82 193 39 214Z"
-        : "M32 198 C62 198 89 183 126 205 C88 193 62 205 36 203 Q33 202 32 198Z",
+        ? "M35 209 Q74 182 126 206 Q82 190 40 212Z"
+        : "M31 192 C56 197 98 186 128 213 C97 193 54 201 34 196 Q31 195 31 192Z",
     );
     ctx.translate(73, 281);
-    ctx.scale(1, 1.055);
+    ctx.scale(1.025, 0.92);
     if (closed) {
       fill("#cc786652", "M-46 7 Q-5 -30 44 -4 L36 10 Q-5 -8 -46 13");
       fill(
@@ -179,15 +179,15 @@ export function paintFace(
     // The top lash sweeps down over the iris, while the lower lid
     // travels only a few pixels. Preserve the open eye's lower contour.
     const x = 44 - lid * 3,
-      corner = -27 + 35 * lid;
-    const y = -2 + 9 * lid,
-      a = -37 + 65 * lid,
-      b = -45 + 72 * lid;
-    const upper = `M-50 ${y} C-32 ${a} 10 ${b} ${x} ${corner}`;
+      corner = -23 + 31 * lid;
+    const y = -9 + 16 * lid,
+      a = -32 + 60 * lid,
+      b = -34 + 61 * lid;
+    const upper = `M-49 ${y} C-32 ${a} 10 ${b} ${x} ${corner}`;
     if (lid < 1) {
       const opening =
         upper +
-        ` C${52 - lid * 10} ${lid * 16} 37 ${25 - lid * 4} 13 ${31 - lid * 7} Q-24 ${38 - lid * 7} -43 ${16 + lid * 2}Z`;
+        ` C${52 - lid * 10} ${lid * 16} 37 ${25 - lid * 4} 13 ${31 - lid * 7} C-18 ${38 - lid * 7} -38 ${23 - lid * 4} -49 ${y}Z`;
       fill(
         "#d8847259",
         upper +
@@ -196,8 +196,8 @@ export function paintFace(
       ctx.save();
       ctx.clip(new Path2D(opening));
       ctx.fillStyle = fade(-34 + lid * 44, 15 + lid * 14, [
-        "#aca2b7",
-        "#e2dbe7",
+        "#a69db8",
+        "#e7e4f1",
         "#fffefe",
         "#fffefe",
       ]);
@@ -209,7 +209,7 @@ export function paintFace(
       ctx.fillRect(-58, -52, 119, 110);
       ctx.restore();
       fill(
-        "#81505a",
+        "#876879",
         `M2 ${33 - lid * 7} Q29 ${30 - lid * 6} 42 ${8 + lid * 5} Q34 ${30 - lid * 6} 2 ${33 - lid * 7}Z`,
       );
       fill(
@@ -219,72 +219,71 @@ export function paintFace(
     }
     ctx.save();
     ctx.translate(0, lid * 16);
-    fill("#b47063", "M-40 -25Q-22 -50 15 -47 Q-22 -45 -40 -25Z");
+    fill("#ba7778", "M-42 -25Q-25 -45 17 -40 Q-24 -41 -42 -25Z");
     ctx.restore();
     fill(
       lash,
       upper +
-        ` Q${x + 6} ${corner - 1} 59 ${corner - 11} Q${x + 10} ${corner + 3} ${x - 1} ${corner + 2} C10 ${b - 9} -32 ${a - 7} -52 ${y + 1}Z`,
+        ` Q${x + 6} ${corner - 1} 59 ${corner - 12} Q${x + 10} ${corner + 3} ${x - 1} ${corner + 2} C10 ${b - 9} -32 ${a - 7} -52 ${y + 1}Z`,
     );
     ctx.translate(x, corner);
     ctx.rotate(-0.65 * lid);
     fill(
       lash,
-      "M-28 -8 Q-12 -9 -8 -21 Q-9 -11 -16 -6Z M-15 -6 Q-1 -9 4 -18 Q2 -8 -5 -2Z M-6 -3 Q9 -4 20 -16 Q14 -3 1 0Z M1 0 Q14 1 20 -5 Q15 4 -1 4Z",
+      "M-29 -10 Q-16 -10 -12 -21 Q-12 -11 -19 -8Z M-16 -7 Q-2 -10 0 -20 Q0 -11 -7 -4Z M-6 -3 Q5 -5 14 -17 Q11 -6 1 -1Z M0 0 Q14 2 20 -6 Q14 4 -1 3Z",
     );
-    fill("#674253", "M1 6 Q12 9 15 5 Q11 12 2 10Z");
+    fill("#564365", "M1 6 Q12 9 15 5 Q11 12 2 10Z");
     if (lid < 0.6) fill(lash, "M-5 0 Q2 9 1 22 Q8 8 3 -3Z");
   }
   function iris(side: number) {
-    // Sapphire at the lash line, violet facets, turquoise near the lower
-    // waterline. Leave a sliver of white under the tapered iris.
-    oval(fade(-30, 32, ["#201432", "#142156", "#196080"]), -3, -7, 31.5, 38);
+    // The pale centre sits under a dark upper reflection. A rim of
+    // caustics and a small droplet follow the pupil when looking aside.
+    oval(fade(-25, 30, ["#29214b", "#324480", "#5383ba"]), -3, -6, 30, 34);
     oval(
-      fade(-28, 30, [
-        "#271844",
-        "#40316e",
-        "#3e519b",
-        "#2885bd",
-        "#47d2da",
-        "#bafcea",
+      fade(-27, 28, [
+        "#312456",
+        "#495197",
+        "#616dcb",
+        "#6f9cf1",
+        "#90ceff",
+        "#d2faff",
       ]),
       -3,
-      -7,
-      28.8,
-      35.9,
+      -6,
+      27.5,
+      32,
     );
     fill(
-      "#a8ffef96",
-      "M-29 1 Q-20 20 -10 16 Q1 22 13 13 L15 18 Q22 13 24 0 C19 35 -20 40 -29 1Z",
+      "#cec8ff65",
+      "M-30 -5Q-31 -22 -17 -29L-16 -9ZM12 -28Q27 -21 24 1L12 -6Z",
     );
     fill(
-      "#8069cc85",
-      "M-31 -1Q-33 -22 -18 -31L-15 -12ZM12 -31 Q26 -27 25 1 L11 -7Z",
+      "#bdeeffab",
+      "M-29 -2 Q-21 15 -13 11 Q-6 22 11 12 L12 16 Q21 11 24 0 C18 31 -21 37 -29 -2Z",
     );
-    for (let j = 0; j < 13; j++) {
-      const a = 0.15 + j * 0.236;
+    for (let j = 0; j < 12; j++) {
+      const a = 0.22 + j * 0.246;
       ctx.save();
-      ctx.translate(-3 + Math.cos(a) * 23, -6 + Math.sin(a) * 29);
+      ctx.translate(-3 + Math.cos(a) * 22, -6 + Math.sin(a) * 27);
       ctx.rotate(a - Math.PI / 2);
-      oval(j % 2 ? "#e0ffffba" : "#0e6bbda0", 0, 0, 0.72, 1.9 + (j % 4));
+      oval(j % 2 ? "#f5ffffc4" : "#496cc296", 0, 0, 0.76, 1.5 + (j % 4));
       ctx.restore();
     }
-    oval(fade(-18, 17, ["#1b1133", "#181942", "#144877"]), -3, -6, 12.7, 21.3);
-    fill("#579adba8", "M-12 6 Q-3 17 7 5 Q-1 23 -12 6Z");
-    fill("#100c274c", "M-33 -6 Q-13 -28 27 -8 Q27 -42 -3 -44 Q-29 -41 -33 -6Z");
-    // Match highlights across both eyes while keeping each lash mirrored.
+    oval(fade(-16, 15, ["#30255e", "#4058a1", "#4672c4"]), -3, -5, 11.8, 18);
+    fill("#a8dfff", "M-3 -9 Q-2 -3 2 1 Q1 7 -3 9 Q-8 7 -8 1 Q-4 -4 -3 -9Z");
+    fill("#1b184747", "M-32 -5 Q-15 -20 26 -7 Q28 -39 -3 -42 Q-29 -39 -32 -5Z");
     ctx.save();
     ctx.translate(-3, 0);
     ctx.scale(side, 1);
-    fill("#bcaafa7f", "M-24 -10 Q-25 -22 -10 -25 L-4 -16 Q-11 -9 -24 -10Z");
-    fill("#fffdf9", "M-21 -15 C-19 -25 -6 -24 -6 -16 C-6 -8 -20 -6 -21 -15Z");
-    oval("#f8ffff", -21, -5, 2.6);
-    oval("#ffffff", 15, 7, 3.4, 3.8);
+    fill("#a4adff99", "M-25 -7 Q-26 -23 -11 -25 L-6 -15 Q-14 -8 -25 -7Z");
+    oval("#fffefc", -14, -12, 6.1, 5.1);
+    oval("#f1ffff", -20, -5, 2.3);
+    oval("#ffffff", 15, 8, 3, 3.2);
     fill(
-      "#fff9ce",
-      "M-11 13 Q-10 19 -5 20 Q-10 21 -11 26 Q-12 21 -17 20 Q-12 19 -11 13Z",
+      "#faffff",
+      "M-11 10 Q-10 16 -6 17 Q-10 18 -11 22 Q-12 18 -16 17 Q-12 16 -11 10Z",
     );
-    oval("#dde7ff", 9, -17, 2.3, 1.5);
+    oval("#daeaff", 10, -15, 2.1, 1.5);
     ctx.restore();
   }
   function skin() {
@@ -292,7 +291,7 @@ export function paintFace(
       105,
       487,
       heroine
-        ? ["#edb08e", "#ffdec7", "#ffe8d2", "#ffe4cf", "#ffe2c8"]
+        ? ["#e0a9a2", "#ffdbcd", "#ffebdf", "#ffe5d9", "#ffdfce"]
         : (colors?.skin ?? [
             "#e78f77",
             "#ffceac",
@@ -305,8 +304,8 @@ export function paintFace(
     // Soft cast shadow below the fringe, following the parting.
     if (heroine) {
       fill(
-        fade(130, 245, ["#a33b4f34", "#aa48552b", "#da666411"]),
-        "M0 0H512V262Q452 241 397 181L412 244Q354 227 306 172L326 210Q280 197 249 166L211 209L215 181Q155 233 120 237L129 190Q94 252 0 270Z",
+        fade(130, 245, ["#7f567c38", "#a55c762b", "#e1778812"]),
+        "M0 0H512V263Q141 247 214 132Q226 205 348 249Q285 201 271 155Q368 229 512 249V0Z",
       );
     } else if (tied)
       fill(
@@ -435,14 +434,14 @@ export function paintFace(
     fill("#fb9486", "M-28 409Q0 399 26 410Q0 436 -28 409");
     fill("#fff4e5", "M-39 390Q0 394 39 390L34 397Q6 401 -33 397Z");
   } else if (heroine) {
-    ctx.translate(0, 6);
-    fill("#d35d6747", "M-28 397 Q-3 402 28 396 Q4 409 -28 397");
+    ctx.translate(0, 1);
+    fill("#d35d6747", "M-23 398 Q-3 402 23 396 Q4 409 -23 398");
     fill("#fff7e5", "M-10 405 Q-4 403 3 405 Q-4 408 -10 405");
     fill(
-      "#953f44",
+      "#955059",
       expression === "wink"
         ? "M-32 390 Q-5 401 34 387 Q7 404 -32 390Z"
-        : "M-32 394 Q-9 401 3 398 Q19 398 33 391 Q17 401 4 401 Q-12 403 -32 394Z",
+        : "M-27 393 Q-18 397 -6 397 L-3 399 Q-17 400 -27 393Z M0 397 Q16 398 26 392 Q18 400 1 400Z",
     );
   } else {
     fill(

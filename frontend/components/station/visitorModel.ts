@@ -17,19 +17,19 @@ type Ring = [
   dip?: number,
   shade?: number,
 ];
-const shell = 0xfffaf3,
-  seam = 0xb1c2dd,
+const shell = 0xf6f7ff,
+  seam = 0xafbfe9,
   lining = 0x33305d,
   ink = 0x20212b,
   twill = 0x41414a,
   orange = 0xff6811,
-  gold = 0xf0bb67;
+  gold = 0xecc78e;
 
 export function explorer(scene: T.Object3D) {
-  const hair = 0xd9a768,
+  const hair = 0xb0bce3,
     skin = 0xffcead;
   const mantle = 0x202853,
-    piping = 0x71e2e3,
+    piping = 0x82caff,
     accent = 0xfbd482;
   // Keep the colour breaks across seams without adding a draw call per trim.
   const { fabric, illuminate, bend, stride } = coatMaterial();
@@ -139,245 +139,186 @@ export function explorer(scene: T.Object3D) {
   // Every rigid group is baked before attaching its animated children.
   const body = group(scene),
     torso = group(body);
-  cut(torso, twill, [
-    [-0.079, 0.148, 0.103],
-    [0.016, 0.198, 0.132],
-    [0.14, 0.17, 0.11],
-  ]);
+  // Midnight silk under pearl-white shoulders. The inset, filigree and
+  // stones follow the curvature of the bodice, including the narrow waist.
   cut(
     torso,
-    lining,
+    mantle,
     [
-      [0.015, 0.206, 0.14],
-      [0.058, 0.211, 0.142],
+      [-0.05, 0.164, 0.109],
+      [0.044, 0.219, 0.155, 0, 0, 0, 0x243a78],
+      [0.087, 0.209, 0.152, 0, 0, 0, 0x1b265e],
+      [0.152, 0.172, 0.132, 0, 0, 0, 0x141946],
+      [0.221, 0.151, 0.113, 0, 0, 0, 0x141738],
+      [0.282, 0.159, 0.119, 0, 0, 0, 0x161938],
+      [0.366, 0.187, 0.142, 0.006, 0, 0, 0x161634],
+      [0.425, 0.206, 0.148, 0.009, 0, 0, 0x1c1b39],
+      [0.481, 0.211, 0.135, 0.003, 0, 0, 0x13142c],
+      [0.534, 0.19, 0.118, 0, 0, 0, 0x1b1c37],
+      [0.581, 0.105, 0.083],
     ],
-    0.74,
+    0.89,
+    24,
   );
   cut(
     torso,
     shell,
     [
-      [0.038, 0.216, 0.143, 0, 0, 0, seam],
-      [0.056, 0.218, 0.146],
-      [0.065, 0.213, 0.144, 0, 0, 0, seam],
-      [0.074, 0.213, 0.142],
-      [0.102, 0.201, 0.151, 0, 0.019, -0.014],
-      [0.119, 0.207, 0.139, 0, 0.014, -0.025, seam],
-      [0.164, 0.181, 0.144, 0, -0.016],
-      [0.205, 0.171, 0.137, 0, -0.014, 0.022],
-      [0.251, 0.174, 0.13, 0, 0.016],
-      [0.41, 0.227, 0.145],
-      [0.49, 0.242, 0.134, 0, 0, 0.009, seam],
-      [0.545, 0.21, 0.107],
-      [0.589, 0.105, 0.103],
+      [0.456, 0.209, 0.127, -0.005, 0, -0.065, seam],
+      [0.512, 0.239, 0.122, 0, 0, -0.036],
+      [0.552, 0.209, 0.117, 0, 0, -0.011],
+      [0.577, 0.117, 0.102],
+      [0.59, 0.085, 0.078, 0, 0, 0, 0xbbc9e4],
+      [0.65, 0.073, 0.068],
+      [0.664, 0.077, 0.073, 0, 0, 0, 0xdbe4ff],
     ],
-    0.78,
+    0.9,
+    18,
   );
-  // A fitted waist, crossed ribbons and a small enamel star.
-  cut(
-    torso,
-    mantle,
-    [
-      [0.031, 0.224, 0.156, 0, 0, 0.015, gold],
-      [0.048, 0.224, 0.16, 0, 0, 0.012],
-      [0.114, 0.214, 0.157, 0, 0, 0.013],
-      [0.195, 0.181, 0.145, 0, 0, 0.01],
-      [0.234, 0.184, 0.144, 0, 0, -0.048],
-      [0.241, 0.185, 0.145, 0, 0, -0.048, gold],
-      [0.247, 0.184, 0.144, 0, 0, -0.048, shell],
-    ],
-    0.8,
-    20,
-  );
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < 3; i++) {
-      const stitch = group(torso, 0, 0.12 + i * 0.037, 0.163 - 0.004 * i);
-      stitch.rotation.z = s * 0.338;
-      panel(stitch, i === 2 ? gold : seam, 0, 0, 0, 0.114, 0.006, 0.005);
-      panel(
-        torso,
-        gold,
-        0.058 * s,
-        0.122 + 0.037 * i,
-        0.155 - 0.005 * i,
-        0.014,
-        0.014,
-        0.01,
-      ).rotation.z = 0.785;
-    }
-    const dart = group(torso, s * 0.102, 0.288, 0.132);
-    dart.rotation.z = -s * 0.225;
-    cut(
-      dart,
-      mantle,
-      [
-        [-0.057, 0.008, 0.006],
-        [0.003, 0.026, 0.009],
-        [0.127, 0.005, 0.008],
-      ],
-      0.8,
-      6,
-    );
-    panel(
-      dart,
-      gold,
-      -s * 0.013,
-      0.047,
-      0.006,
-      0.005,
-      0.147,
-      0.007,
-    ).rotation.z = 0.024 * s;
-  }
-  for (const i of [-1, 1]) {
-    const band = group(torso, 0, 0.081, i * 0.168);
-    band.rotation.z = 0.785;
-    panel(band, gold, 0, 0, 0, 0.064, 0.064, 0.012);
-    panel(band, mantle, 0, 0, i * 0.008, 0.051, 0.051, 0.01);
-    panel(band, piping, 0, 0, i * 0.014, 0.029, 0.029, 0.008);
-  }
   cut(
     torso,
     skin,
     [
-      [0.56, 0.077, 0.069],
-      [0.609, 0.061, 0.056],
-      [0.638, 0.056, 0.055, 0, 0, 0, 0xffc1a4],
-      [0.668, 0.057, 0.057, 0, 0, 0, 0xe49882],
-      [0.733, 0.075, 0.062, 0, 0, 0, 0xce826a],
+      [0.632, 0.059, 0.055],
+      [0.67, 0.056, 0.056, 0, 0, 0, 0xebaa9e],
+      [0.736, 0.071, 0.064],
     ],
     1,
-    14,
+    12,
   );
   cut(
     torso,
-    mantle,
+    0x1e1d3d,
     [
-      [0.568, 0.111, 0.097],
-      [0.587, 0.093, 0.084, 0, 0, 0.016, gold],
-      [0.598, 0.09, 0.082],
-      [0.613, 0.089, 0.081],
-      [0.619, 0.09, 0.082, 0, 0, 0, gold],
-    ],
-    1,
-    16,
-  );
-  cut(
-    torso,
-    0x1b7185,
-    [
-      [0.538, 0.002, 0.004, 0.128],
-      [0.572, 0.02, 0.012, 0.106],
-      [0.586, 0.005, 0.006, 0.098],
+      [0.584, 0.003, 0.005, 0.094],
+      [0.637, 0.011, 0.006, 0.075],
+      [0.663, 0.005, 0.004, 0.07],
     ],
     1,
     6,
   );
-  for (const s of [-1, 1]) {
-    const chain = group(torso, 0.022 * s, 0.565, 0.124);
-    chain.rotation.z = -s * 0.69;
-    panel(chain, gold, 0, 0, 0, 0.006, 0.078, 0.005);
-  }
-  // Follow the curve of each shoulder from the clasp to the collar.
-  // The reverse fold goes over the shoulder so the edge is never floating.
-  for (const side of [-1, 1]) {
-    const path = [
-      [0, 0.425, 0.165],
-      [0.061, 0.452, 0.167],
-      [0.126, 0.485, 0.171],
-      [0.171, 0.504, 0.168],
-      [0.209, 0.506, 0.143],
-      [0.219, 0.504, 0.014],
-      [0.203, 0.487, -0.086],
-      [0.14, 0.468, -0.135],
-      [0.092, 0.47, -0.145],
-    ];
-    const coords: number[] = [],
-      faces: number[] = [],
-      dye: number[] = [];
-    const lines = [
-      [0, ink],
-      [0.003, gold],
-      [0.009, gold],
-      [0.011, mantle],
-      [0.047, mantle],
-      [0.05, piping],
-      [0.054, piping],
-      [0.056, mantle],
-      [0.068, mantle],
-      [0.093, mantle],
-    ];
-    for (let i = 0; i < path.length; i++) {
-      const [x, y, z] = path[i];
-      for (let j = 0; j < lines.length; j++) {
-        const [height, color] = lines[j];
-        const fold = height > 0.068 ? 0.66 : 1;
-        coords.push(side * x * fold, y + Math.min(0.068, height), z * fold);
-        const c = new T.Color(color);
-        dye.push(c.r * 65535, c.g * 65535, c.b * 65535);
-        if (!i || !j) continue;
-        const a = coords.length / 3 - 1,
-          b = a - lines.length;
-        if (side > 0) faces.push(b - 1, a - 1, b, b, a - 1, a);
-        else faces.push(b - 1, b, a - 1, b, a, a - 1);
-      }
-    }
-    const panel = new T.BufferGeometry();
-    panel.setAttribute("position", new T.Float32BufferAttribute(coords, 3));
-    panel.setAttribute(
-      "color",
-      new T.BufferAttribute(new Uint16Array(dye), 3, true),
+  // A pearl collar with an alternating scalloped edge.
+  for (let i = -4; i <= 4; i++) {
+    const a = i * 0.305;
+    const bead = tint(
+      torso,
+      new T.SphereGeometry(0.015, 5, 3),
+      i % 2 ? 0xe1e8ff : shell,
+      0.087 * Math.sin(a),
+      0.568 + 0.021 * Math.abs(Math.sin(a)),
+      0.114 * Math.cos(a) + 0.015,
     );
-    panel.setAttribute(
-      "uv",
-      new T.BufferAttribute(new Float32Array((coords.length / 3) * 2), 2),
-    );
-    panel.setIndex(faces);
-    panel.computeVertexNormals();
-    part(torso, panel, fabric, 0, 0, 0);
+    bead.scale.set(0.92, i % 2 ? 0.76 : 1.05, 0.74);
   }
-  const clasp = group(torso, 0, 0.451, 0.17);
-  clasp.rotation.z = Math.PI / 4;
-  panel(clasp, gold, 0, 0, 0, 0.063, 0.063, 0.02);
-  panel(clasp, mantle, 0, 0, 0.012, 0.047, 0.047, 0.01);
-  panel(clasp, piping, 0, 0, 0.02, 0.022, 0.022, 0.009);
-  // Brass leaves radiate from the central stone.
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < 3; i++) {
-      const wing = group(
-        torso,
-        s * (0.041 + i * 0.014),
-        0.461 + i * 0.013,
-        0.177 - i * 0.002,
-      );
-      wing.rotation.z = -s * (0.93 + 0.16 * i);
+  cut(
+    torso,
+    0x191433,
+    [
+      [0.494, 0.002, 0.004, 0.154],
+      [0.545, 0.034, 0.017, 0.134],
+      [0.561, 0.016, 0.01, 0.132],
+    ],
+    0.83,
+    8,
+  );
+  // Folded satin in front of the stays, pale at the neck and sapphire at the waist.
+  cut(
+    torso,
+    0xcddfff,
+    [
+      [0.092, 0.004, 0.004, 0.152, 0, 0, 0x4077f4],
+      [0.147, 0.052, 0.015, 0.136, 0, 0, 0x385dd8],
+      [0.228, 0.084, 0.024, 0.103, 0, 0, 0x4164d2],
+      [0.303, 0.081, 0.027, 0.11, 0, 0, 0x899cf2],
+      [0.374, 0.102, 0.024, 0.134, 0, 0, 0xd2cdf0],
+      [0.44, 0.122, 0.028, 0.14, 0, 0, 0xffe4d9],
+      [0.491, 0.105, 0.021, 0.133, 0, 0, 0xffe6de],
+      [0.518, 0.078, 0.011, 0.131, 0, 0, 0xfff2e4],
+      [0.538, 0.012, 0.009, 0.131],
+    ],
+    0.94,
+    16,
+  );
+  function drop(y: number, z: number, h: number, r: number) {
+    for (let i = 0; i < 2; i++) {
+      const d = group(torso, 0, y, z + i * 0.008);
+      const k = i ? 0.79 : 1;
       cut(
-        wing,
-        i === 1 ? 0xb48043 : 0xffd382,
+        d,
+        i ? 0x557edc : 0xb47947,
         [
-          [-0.025, 0.002, 0.003],
-          [0.001, 0.007, 0.004],
-          [0.032, 0.0005, 0.001],
+          [-h * k, 0.001, 0.002, 0, 0, 0, i ? 0x4276d2 : gold],
+          [0, r * k, 0.009, 0, 0, 0, i ? 0x8fc7ff : 0xffdfa4],
+          [h * k, 0.001, 0.002, 0, 0, 0, i ? 0xf5faff : 0xb47541],
         ],
         1,
         4,
       );
     }
   }
-  const jewel = group(torso, 0, 0.451, 0.194);
-  cut(
-    jewel,
-    0x187488,
-    [
-      [-0.028, 0.001, 0.002],
-      [-0.002, 0.018, 0.009],
-      [0.024, 0.002, 0.002, 0, 0, 0, 0x85ecfa],
-    ],
-    1,
-    6,
-  );
-  panel(jewel, shell, -0.004, 0.004, 0.009, 0.004, 0.008, 0.001).rotation.z =
-    -0.37;
+  drop(0.443, 0.167, 0.061, 0.036);
+  drop(0.256, 0.14, 0.066, 0.031);
+  drop(0.11, 0.168, 0.044, 0.034);
+  // Two raised ribs in each gilt leaf catch light from opposite sides.
+  for (const s of [-1, 1]) {
+    for (const [y, z, rise, reach, dz] of [
+      [0.338, 0.152, 0.119, 0.137, 0.018],
+      [0.194, 0.127, 0.144, 0.116, -0.008],
+      [0.103, 0.154, 0.064, 0.081, 0.028],
+    ]) {
+      const leaf = group(torso, 0, y, z);
+      leaf.rotation.set(
+        Math.atan2(-dz, rise),
+        0,
+        -s * Math.atan2(reach, rise),
+        "ZXY",
+      );
+      const h = Math.hypot(reach, rise);
+      cut(
+        leaf,
+        gold,
+        [
+          [-0.012, 0.001, 0.002],
+          [0.32 * h, 0.016, 0.009, 0.009, 0, 0, 0xb18260],
+          [0.66 * h, 0.024, 0.014, 0.014, 0, 0, 0xf8d598],
+          [0.82 * h, 0.013, 0.009, 0.011, 0, 0, 0xffe8c1],
+          [h, 0.001, 0.001, 0.005],
+        ],
+        0.87,
+        6,
+      );
+      cut(
+        leaf,
+        0xffecbb,
+        [
+          [0.11 * h, 0.001, 0.002, 0.009],
+          [0.61 * h, 0.004, 0.002, 0.028],
+          [0.96 * h, 0.001, 0.002, 0.01],
+        ],
+        1,
+        4,
+      );
+    }
+    for (let i = 0; i < 18; i++) {
+      const x = 0.069 + 0.093 * ((i * 0.618) % 1),
+        y = 0.065 + 0.16 * (1 - i / 19) * (1 - x * 2.7);
+      const z =
+        (0.161 - 0.34 * (y - 0.057)) *
+          Math.sqrt(1 - (x / (0.239 - 0.393 * y)) ** 2) +
+        0.003;
+      const size = i % 5 ? 0.0023 : 0.004;
+      panel(
+        torso,
+        i % 3 ? 0x9cc8ff : shell,
+        s * x,
+        y,
+        z,
+        size,
+        size * 1.5,
+        0.003,
+      ).rotation.z = 0.73;
+    }
+  }
   bake(torso, "painted");
   const tails = group(torso, 0, 0.09, -0.134);
   const skirt = group(torso, 0, 0.063, 0);
@@ -432,53 +373,6 @@ export function explorer(scene: T.Object3D) {
   head.scale.set(1.147, 0.963, 1.003);
   oval(head, hair, 0, 0.206, -0.023, 0.148, 0.148, 0.143);
   part(head, hairstyle(), fabric, 0, 0, 0);
-  // The brass comb sweeps above one temple, with tapered porcelain leaves.
-  for (const s of [-1, 1]) {
-    const pin = group(head, s * 0.14, 0.223, 0.079);
-    pin.rotation.set(-0.21, s * 0.66, -0.07 * s);
-    for (let j = 0; j < 4; j++) {
-      const leaf = group(pin, 0, 0, 0.014 + j * 0.002);
-      leaf.rotation.z = s * (j * 0.49 - 0.96);
-      const l = (s === 1 ? 0.113 : 0.078) * (1 - j * 0.151);
-      cut(
-        leaf,
-        j === 2 ? piping : shell,
-        [
-          [0, 0.004, 0.004],
-          [l * 0.38, 0.014, 0.009],
-          [l * 0.69, 0.011, 0.007],
-          [l, 0.0008, 0.001, 0, 0, 0, gold],
-        ],
-        0.75,
-        6,
-      );
-      panel(leaf, gold, 0, l * 0.4, 0.008, 0.003, l * 0.62, 0.003);
-    }
-    // Anchor the spray through the side lock. A faceted bezel catches
-    // the rim light instead of leaving a flat floating square.
-    const stone = group(pin, 0, 0, 0.031);
-    stone.rotation.z = 0.785;
-    panel(stone, mantle, 0, 0, -0.03, 0.031, 0.031, 0.069);
-    const bezel = group(stone);
-    bezel.rotation.x = Math.PI * 0.5;
-    cut(
-      bezel,
-      gold,
-      [
-        [-0.007, 0.029, 0.029],
-        [0.003, 0.029, 0.029],
-        [0.007, 0.026, 0.026, 0, 0, 0, accent],
-        [0.008, 0.024, 0.024, 0, 0, 0, mantle],
-        [0.009, 0.019, 0.019, 0, 0, 0, mantle],
-        [0.01, 0.016, 0.016, 0, 0, 0, 0x217fa6],
-        [0.016, 0.009, 0.009, 0, 0, 0, piping],
-        [0.017, 0.003, 0.003, 0, 0, 0, shell],
-      ],
-      0.73,
-      8,
-    );
-    panel(stone, shell, -0.007, 0.006, 0.016, 0.004, 0.004, 0.002);
-  }
   for (const s of [-1, 1]) {
     // Enamel ear pendants are set behind the long strands.
     const ear = group(head, s * 0.117, 0.122, 0.015);
@@ -537,57 +431,8 @@ export function explorer(scene: T.Object3D) {
   const { face, express, gaze } = portraitFace("female");
   head.add(face);
 
-  const pony = group(head, 0, 0.232, -0.161);
-  cut(
-    pony,
-    mantle,
-    [
-      [-0.069, 0.031, 0.033],
-      [-0.011, 0.071, 0.066],
-      [0.048, 0.059, 0.057],
-      [0.069, 0.032, 0.03],
-    ],
-    1,
-    6,
-  );
+  const pony = group(head, 0, 0.184, -0.114);
   part(pony, hairstyle(true), fabric, 0, 0, 0);
-  for (const s of [-1, 1]) {
-    const loop = group(pony, s * 0.037, 0.009, -0.055);
-    loop.rotation.set(-0.27, 0.21 * s, -s * 1.144);
-    cut(
-      loop,
-      mantle,
-      [
-        [0, 0.021, 0.016],
-        [0.073, 0.048, 0.022, -0.016],
-        [0.117, 0.043, 0.015, -0.023, 0, 0, 0x24627c],
-        [0.134, 0.04, 0.01, -0.02, 0, 0, gold],
-        [0.151, 0.015, 0.006, -0.02],
-      ],
-      0.69,
-      8,
-    );
-  }
-  // A four-point star at the ribbon knot stays legible from behind.
-  for (const a of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
-    const needle = group(pony, 0, 0.017, -0.093);
-    needle.rotation.z = a;
-    cut(
-      needle,
-      shell,
-      [
-        [0, 0.014, 0.005],
-        [0.027, 0.019, 0.006],
-        [0.078, 0.001, 0.002, 0, 0, 0, gold],
-      ],
-      0.8,
-      4,
-    );
-  }
-  const gem = group(pony, 0, 0.017, -0.104);
-  gem.rotation.z = 0.785;
-  panel(gem, gold, 0, 0, 0, 0.054, 0.054, 0.01);
-  panel(gem, piping, 0, 0, -0.008, 0.035, 0.035, 0.012);
   finishTrim(pony);
   const sash = group(torso, 0, 0.108, -0.174);
   for (const s of [-1, 1]) {
@@ -615,11 +460,11 @@ export function explorer(scene: T.Object3D) {
 
   const limbs = [-1, 1].map((s) => {
     const thigh = group(body, s * 0.096, 0, 0);
-    thigh.scale.x = 0.84;
+    thigh.scale.x = 0.81;
 
     cut(
       thigh,
-      0x39395b,
+      0xe0e7fc,
       [
         [-0.506, 0.049, 0.068],
         [-0.458, 0.081, 0.091],
@@ -636,10 +481,10 @@ export function explorer(scene: T.Object3D) {
     calf.scale.set(0.83, 1, 1);
     cut(
       calf,
-      0x222546,
+      0xe8edff,
       [
-        [-0.444, 0.077, 0.083],
-        [-0.384, 0.078, 0.084],
+        [-0.444, 0.077, 0.083, 0, 0, 0, 0x252445],
+        [-0.384, 0.078, 0.084, 0, 0, 0, 0x252445],
         [-0.376, 0.08, 0.088, 0, 0, 0, gold],
         [-0.364, 0.081, 0.087],
         [-0.311, 0.071, 0.08],
@@ -648,9 +493,9 @@ export function explorer(scene: T.Object3D) {
         [-0.096, 0.088, 0.095, -0.008],
         [-0.076, 0.095, 0.098, -0.003, s * 0.02, 0, ink],
         [-0.057, 0.095, 0.099, -0.002, s * 0.02, 0, 0xebbc79],
-        [-0.049, 0.092, 0.098, 0, s * 0.02, 0, 0x263654],
-        [0.008, 0.082, 0.094, 0, 0, 0, 0x253455],
-        [0.039, 0.061, 0.071, 0, 0, 0, 0x283754],
+        [-0.049, 0.092, 0.098, 0, s * 0.02, 0, 0xc2ceec],
+        [0.008, 0.082, 0.094, 0, 0, 0, 0xd7e0fa],
+        [0.039, 0.061, 0.071, 0, 0, 0, 0xd7e0fa],
       ],
       1,
       10,
@@ -680,7 +525,7 @@ export function explorer(scene: T.Object3D) {
     for (const piece of calf.children) piece.scale.z *= 0.83;
     bake(calf, "painted");
     const boot = group(calf, 0, -0.45, 0);
-    boot.scale.set(0.96, 1, 1);
+    boot.scale.set(0.8, 1, 1);
     cut(
       boot,
       ink,
@@ -689,7 +534,7 @@ export function explorer(scene: T.Object3D) {
         [-0.076, 0.094, 0.164, 0.057],
         [-0.054, 0.094, 0.159, 0.057],
       ],
-      0.56,
+      0.86,
     );
     cut(
       boot,
@@ -698,24 +543,29 @@ export function explorer(scene: T.Object3D) {
         [-0.075, 0.093, 0.162, 0.057],
         [-0.051, 0.094, 0.161, 0.057],
         [-0.011, 0.092, 0.146, 0.051],
-        [0.031, 0.083, 0.101, 0.006],
-        [0.072, 0.079, 0.085],
+        [0.031, 0.106, 0.101, 0.006],
+        [0.072, 0.109, 0.088],
       ],
-      0.65,
+      0.89,
     );
-    panel(boot, ink, 0, -0.034, -0.095, 0.112, 0.069, 0.018);
-    panel(boot, accent, 0, 0.011, -0.095, 0.039, 0.082, 0.023);
-    for (let i = 0; i < 3; i++)
-      panel(
-        boot,
-        ink,
-        0,
-        0.04 - i * 0.02,
-        0.093 + i * 0.029,
-        0.12,
-        0.017,
-        0.022,
+    const shoe = group(boot, 0, 0.01, 0.146);
+    shoe.rotation.x = -0.64;
+    for (const dir of [-1, 1]) {
+      const petal = group(shoe, 0, 0, 0);
+      petal.rotation.z = dir * 0.88;
+      cut(
+        petal,
+        gold,
+        [
+          [0, 0.004, 0.005],
+          [0.047, 0.014, 0.007],
+          [0.078, 0.001, 0.002],
+        ],
+        0.83,
+        5,
       );
+    }
+    panel(shoe, piping, 0, 0, 0.006, 0.032, 0.032, 0.012).rotation.z = 0.785;
     // Segmented outsole stays within the ankle solver's contact plane.
     for (const z of [-0.05, 0.018, 0.086, 0.154]) {
       const width = z < 0 || z > 0.14 ? 0.143 : 0.169;
@@ -738,66 +588,58 @@ export function explorer(scene: T.Object3D) {
 
     const arm = group(torso, 0.241 * s, 0.487, 0);
     arm.scale.set(0.75, 1, 0.79);
-    const cuff = 0x182f50;
-    cut(arm, mantle, [
-      [-0.376, 0.064, 0.065],
-      [-0.329, 0.09, 0.095, -0.008, 0, 0, cuff],
-      [-0.3, 0.09, 0.095, -0.008, 0.021 * s, 0.011],
-      [-0.276, 0.082, 0.086, -0.002, 0.016 * s, 0.018, cuff],
-      [-0.24, 0.09, 0.092, -0.003, -0.011 * s, 0.011],
-      [-0.209, 0.082, 0.088, 0, -0.019 * s, 0.011],
-      [-0.164, 0.084, 0.088],
-      [-0.07, 0.093, 0.098],
-      [0.019, 0.089, 0.092],
-      [0.069, 0.064, 0.069],
-      [0.085, 0.031, 0.039],
+    cut(arm, shell, [
+      [-0.368, 0.055, 0.063],
+      [-0.274, 0.069, 0.072, 0, 0, 0, 0xbfc6e5],
+      [-0.23, 0.072, 0.074],
+      [-0.211, 0.085, 0.086, 0, 0.011 * s, 0, 0xbd895e],
+      [-0.189, 0.09, 0.09, 0, 0.011 * s, 0, 0xf2d2a1],
+      [-0.168, 0.09, 0.092, 0, 0.017 * s, 0, 0x9a735e],
+      [-0.146, 0.106, 0.107, 0, 0.012 * s, 0, 0xffdfb0],
+      [-0.113, 0.097, 0.097, 0, 0.023 * s, 0, 0xb98767],
+      [-0.105, 0.095, 0.097, 0, 0.023 * s, 0, 0xf6d6a5],
     ]);
     cut(
       arm,
-      0xe2edf9,
+      shell,
       [
-        [-0.104, 0.099, 0.105, 0, -s * 0.019, 0, 0xdaa552],
-        [-0.093, 0.101, 0.107, 0, -s * 0.019, 0, 0xffde89],
-        [-0.086, 0.102, 0.108, 0, -s * 0.018],
-        [-0.072, 0.102, 0.108, 0, -s * 0.018],
-        [-0.065, 0.102, 0.108, 0, -s * 0.018, 0, 0xaccee1],
-        [-0.056, 0.102, 0.108, 0, -s * 0.018],
-        [0.021, 0.095, 0.101, 0, -s * 0.007],
-        [0.073, 0.072, 0.072],
-        [0.087, 0.024, 0.041, 0, 0, 0, 0xb4d7e6],
+        [-0.137, 0.092, 0.092, 0, 0.024 * s, 0, 0x9a704e],
+        [-0.096, 0.123, 0.121, 0, 0.013 * s, 0, 0xfbe1b6],
+        [-0.081, 0.129, 0.124, 0, 0.01 * s, 0, 0x9b795c],
+        [-0.073, 0.133, 0.125, 0, 0.009 * s, 0, 0xc6cfee],
+        [-0.047, 0.126, 0.123, 0, 0.004 * s, 0, 0xf6f7ff],
+        [-0.001, 0.099, 0.103],
+        [0.054, 0.101, 0.097],
+        [0.078, 0.072, 0.076],
+        [0.088, 0.028, 0.046],
+      ],
+      0.93,
+      14,
+    );
+    bake(arm, "painted");
+    const forearm = group(arm, 0, -0.337, 0);
+    cut(forearm, shell, [
+      [-0.3, 0.055, 0.056],
+      [-0.273, 0.052, 0.056, 0, 0, 0, seam],
+      [-0.235, 0.054, 0.057],
+      [-0.13, 0.068, 0.07],
+      [-0.084, 0.074, 0.076],
+      [-0.03, 0.069, 0.073],
+      [0.014, 0.062, 0.063],
+      [0.039, 0.045, 0.047],
+    ]);
+    cut(
+      forearm,
+      gold,
+      [
+        [-0.312, 0.064, 0.066],
+        [-0.299, 0.071, 0.071, 0, 0, 0, 0xfde2b2],
+        [-0.283, 0.072, 0.075],
       ],
       1,
       10,
     );
-    panel(arm, 0xe8bd6b, 0.104 * s, -0.032, 0, 0.009, 0.044, 0.044).rotation.x =
-      0.785;
-    cut(arm, gold, [
-      [-0.192, 0.085, 0.092],
-      [-0.181, 0.085, 0.092],
-    ]);
-    bake(arm, "painted");
-    const forearm = group(arm, 0, -0.337, 0);
-    cut(forearm, shell, [
-      [-0.295, 0.061, 0.058],
-      [-0.261, 0.078, 0.082, 0, 0.015 * s, 0.011],
-      [-0.242, 0.072, 0.074, 0, 0.018 * s, 0.012, seam],
-      [-0.202, 0.085, 0.083, 0, -0.016 * s, 0.018],
-      [-0.184, 0.076, 0.08, 0, -0.019 * s, 0.016, 0xddcdb5],
-      [-0.132, 0.081, 0.083, 0, 0.014 * s, 0.007],
-      [-0.086, 0.094, 0.095, -0.001, -0.015 * s, 0.011],
-      [-0.062, 0.08, 0.086, 0, -0.01 * s, 0.008, seam],
-      [0.008, 0.081, 0.083],
-      [0.04, 0.063, 0.067],
-    ]);
-    cut(forearm, lining, [
-      [-0.31, 0.062, 0.065],
-      [-0.272, 0.071, 0.074],
-    ]);
-    cut(forearm, ink, [
-      [-0.302, 0.067, 0.07],
-      [-0.285, 0.071, 0.074],
-    ]);
-    // Knit cuff, reinforced knuckles, fingers curled towards the palm.
+    // Pearl gloves, with fingers curled towards the palm.
     panel(
       forearm,
       gold,
@@ -810,22 +652,22 @@ export function explorer(scene: T.Object3D) {
     ).rotation.y = -0.62 * s;
     cut(
       forearm,
-      ink,
+      shell,
       [
         [-0.398, 0.042, 0.057, 0.012],
         [-0.37, 0.049, 0.063, 0.009],
-        [-0.337, 0.048, 0.059, 0.007, 0, 0, twill],
+        [-0.337, 0.048, 0.059, 0.007, 0, 0, seam],
         [-0.302, 0.044, 0.048],
       ],
       0.8,
     );
-    panel(forearm, twill, s * 0.047, -0.36, 0.006, 0.009, 0.056, 0.065);
-    panel(forearm, mantle, s * 0.053, -0.375, 0.006, 0.007, 0.016, 0.053);
+    panel(forearm, seam, s * 0.047, -0.36, 0.006, 0.009, 0.056, 0.065);
+    panel(forearm, gold, s * 0.053, -0.375, 0.006, 0.007, 0.016, 0.053);
     const thumb = group(forearm, -s * 0.033, -0.358, 0.055);
     thumb.rotation.x = -0.53;
     cut(
       thumb,
-      ink,
+      shell,
       [
         [-0.057, 0.012, 0.014],
         [-0.039, 0.024, 0.024],
@@ -840,10 +682,10 @@ export function explorer(scene: T.Object3D) {
       finger.scale.y = [0.77, 0.96, 1, 0.89][i];
       cut(
         finger,
-        ink,
+        shell,
         [
           [-0.071, 0.018, 0.011],
-          [-0.049, 0.03, 0.014, 0, 0, 0, twill],
+          [-0.049, 0.03, 0.014, 0, 0, 0, seam],
           [0.005, 0.036, 0.016],
         ],
         0.75,
