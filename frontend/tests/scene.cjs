@@ -230,6 +230,42 @@ test("compact rigid batches keep mapped UVs, custom attributes and rotated unit 
   assert.equal(surface.attributes.normal.normalized, false);
 });
 
+test("reused plaza tools keep local transforms, material cuts and original packed normals", () => {
+  const tools = require("./.compiled/parts.js");
+  const stamp = tools.rigidTools();
+  const lamp = lit(0xeaa242),
+    metal = tools.metal(0x655332);
+  function build(set) {
+    const root = new T.Group();
+    const a = set.box(root, metal, 1, 0, 2, 0.06, 3, 0.41);
+    const b = set.box(root, lamp, 3, 0, 1, 0.06, 3, 0.41);
+    const c = set.box(root, metal, 3, 0, 1, 0.06, 3, 0.41);
+    c.rotation.set(0.73, 0.33, 0.91);
+    c.scale.set(-2, 0.7, 0.4);
+    const band = set.ring(root, metal, 2.3, 0.75, 0.05);
+    const glow = set.ring(root, lamp, 2.3, 1.1, 0.05);
+    const leg = set.drum(root, metal, 1, 0, 3, 0.5, 1, 6);
+    const cap = set.drum(root, metal, 1, 1, 3, 0.5, 1, 12);
+    assert.notEqual(leg.geometry, cap.geometry);
+    assert.notEqual(band.geometry, glow.geometry);
+    if (set === stamp) {
+      assert.equal(a.geometry, b.geometry);
+      assert.equal(a.geometry, c.geometry);
+      assert.notEqual(
+        a.geometry,
+        tools.rigidTools().box(new T.Group(), metal, 1, 0, 2, 0.06, 3, 0.41)
+          .geometry,
+      );
+    }
+    bake(root, "compact");
+    return root.children.map(({ geometry: g }) => [
+      g.index.array,
+      g.attributes.position.array,
+      g.attributes.normal?.array,
+    ]);
+  }
+  assert.deepEqual(build(stamp), build(tools));
+});
 test("thin trim keeps its dimensions and uses fewer triangles than a heavy rim", () => {
   const { ring, metal } = require("./.compiled/parts.js");
   const root = new T.Group();

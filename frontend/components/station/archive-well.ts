@@ -1,6 +1,15 @@
 import * as T from "three";
 import { crownAssembly, type Finish } from "./crown";
-import { bake, box, drum, group, part, radial, ring } from "./parts";
+import {
+  bake,
+  box,
+  drum,
+  group,
+  part,
+  radial,
+  ring,
+  rigidTools,
+} from "./parts";
 import { packPosition } from "./plaza-batches";
 
 const tau = 2 * Math.PI;
@@ -11,6 +20,7 @@ const rim = 4.74;
 // A cutaway with a continuous wall behind the projecting galleries. The
 // pattern is periodic around the cylinder, including the last window bay.
 function galleries(land: T.Group, m: Finish) {
+  const { box, ring } = rigidTools();
   const panels = new T.ShaderMaterial({
     side: T.BackSide,
     vertexShader: /* glsl */ `
@@ -73,20 +83,20 @@ function galleries(land: T.Group, m: Finish) {
     -depth,
     0,
   ).rotation.x = -Math.PI / 2;
+  // One continuous bent flange per floor. Open centre all the way down.
+  const profile = [
+    [3.05, -0.21],
+    [2.86, -0.17],
+    [2.8, -0.03],
+    [2.86, 0.018],
+    [3.05, 0.018],
+  ];
+  const flange = new T.LatheGeometry(
+    profile.reverse().map(([r, h]) => new T.Vector2(r, h)),
+    72,
+  );
   for (let i = 0; i < 4; i++) {
     const y = (-i * depth) / 4;
-    // One continuous bent flange per floor. Open centre all the way down.
-    const profile = [
-      [3.05, -0.21],
-      [2.86, -0.17],
-      [2.8, -0.03],
-      [2.86, 0.018],
-      [3.05, 0.018],
-    ];
-    const flange = new T.LatheGeometry(
-      profile.reverse().map(([r, h]) => new T.Vector2(r, h)),
-      72,
-    );
     part(land, flange, m.grey, 0, y, 0);
     ring(land, m.amber, 2.8, y - 0.043, 0.022);
   }
@@ -99,6 +109,7 @@ function galleries(land: T.Group, m: Finish) {
 
 // An uncapped guard, so an overhead shot sees straight through to the lamp.
 function railing(land: T.Group, m: Finish, glass: T.Material) {
+  const { box, ring } = rigidTools();
   const curb = new T.LatheGeometry(
     [
       [4.59, -0.13],
@@ -190,6 +201,7 @@ function winding(land: T.Group, clock: ReturnType<typeof miniatureSun>) {
 }
 
 function generator(land: T.Group, m: Finish) {
+  const { box, ring } = rigidTools();
   drum(land, m.ink, 0, -5.52, 0, 1.35, 1.36);
   ring(land, m.amber, 1.35, -5.14, 0.062);
   drum(land, m.copper, 0, -4.9, 0, 1.4, 0.19);

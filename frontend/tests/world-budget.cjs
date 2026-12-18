@@ -39,6 +39,24 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   const lib = (n) => require("./.compiled/" + n);
   const scene = new T.Scene(),
     cam = new T.PerspectiveCamera(53, 16 / 9, 0.1, 200);
+  // Count backing stores once even for repeated placements or views
+  // into one buffer. This measures source geometry, not JS heap or VRAM.
+  let outdoorBytes = 0;
+  const parts = lib("parts");
+  const bake = parts.bake;
+  const measure = t.mock.method(parts, "bake", (root, layout, onMerged) => {
+    if (onMerged) {
+      const buffers = new Set();
+      root.traverse((o) => {
+        if (!o.isMesh) return;
+        const g = o.geometry;
+        for (const a of [g.index, ...Object.values(g.attributes)])
+          if (a) buffers.add(a.array.buffer);
+      });
+      for (const buffer of buffers) outdoorBytes += buffer.byteLength;
+    }
+    return bake(root, layout, onMerged);
+  });
   const city = lib("plaza").plaza(
     scene,
     cam,
@@ -50,6 +68,11 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     noop,
     noop,
     6,
+  );
+  measure.mock.restore();
+  assert.ok(
+    outdoorBytes > 0 && outdoorBytes <= 3200000,
+    "outdoor tool bytes " + outdoorBytes,
   );
   const session = lib("chess-session").chessSession(
     scene,

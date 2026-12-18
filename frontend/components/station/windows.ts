@@ -1,5 +1,5 @@
 import * as T from "three";
-import { group, part, box } from "./parts";
+import { group, part, rigidTools } from "./parts";
 import { atelierAtlas } from "./atelier-atlas";
 
 type Point = [number, number, number];
@@ -74,6 +74,10 @@ export function windows(map = atelierAtlas()) {
     return { quad, build };
   }
   function gallery(p: T.Group, id: Kind, m: Furniture) {
+    // Ownership marks are per room, never share these across islands.
+    const { box } = rigidTools();
+    const shade = new T.CylinderGeometry(0.058, 0.205, 0.135, 10, 1, true);
+    const bulb = new T.CylinderGeometry(0.189, 0.174, 0.043, 10);
     const kind = { desk: 0, lab: 1, plaza: 2 }[id];
     // The end bays are half-width to leave the entrance sector free.
     // Full-width bays align with the arches and their shared mullions.
@@ -108,17 +112,10 @@ export function windows(map = atelierAtlas()) {
         const lamp = group(bay, side * (j % 2 ? 0.32 : -0.41), ceil, 2.61);
         const drop = j % 2 ? 0.84 : 0.66;
         box(lamp, m.ink, 0, -drop * 0.5, 0, 0.017, drop, 0.017);
+        part(lamp, shade, id === "lab" ? m.ink : m.copper, 0, -drop - 0.067, 0);
         part(
           lamp,
-          new T.CylinderGeometry(0.058, 0.205, 0.135, 10, 1, true),
-          id === "lab" ? m.ink : m.copper,
-          0,
-          -drop - 0.067,
-          0,
-        );
-        part(
-          lamp,
-          new T.CylinderGeometry(0.189, 0.174, 0.043, 10),
+          bulb,
           id === "lab" ? m.cyan : m.lampGlass,
           0,
           -drop - 0.156,

@@ -1,5 +1,5 @@
 import * as T from "three";
-import { box, group, part } from "./parts";
+import { rigidTools, group, part } from "./parts";
 
 export type Finish = Record<
   | "ivory"
@@ -34,6 +34,7 @@ const sections = [
 ];
 
 function spire(p: T.Group, m: Finish, sign: number) {
+  const { box } = rigidTools();
   const rise = sign < 0 ? 0.83 : 1;
   function point(i: number, u: number, v: number) {
     const [h, inner, outer, front, back] = sections[i];
@@ -133,6 +134,7 @@ function spire(p: T.Group, m: Finish, sign: number) {
 // The fins sit on stepped masonry that continues down the inside of the
 // well. Keep their bases behind the moving rings even at full extension.
 export function crownAssembly(p: T.Group, m: Finish) {
+  const { box } = rigidTools();
   for (const sign of [-1, 1]) {
     const fin = group(p, -sign * 1.16, -0.24, -1.55);
     fin.scale.y = 0.84;

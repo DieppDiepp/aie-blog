@@ -1,6 +1,6 @@
 import * as T from "three";
 import { railGrade, railHeight, railRadius as radius } from "./tour";
-import { bake, box, drum, group, part } from "./parts";
+import { bake, box, drum, group, part, rigidTools } from "./parts";
 import { sampleSky, type skyLighting } from "./glazing";
 
 type Paints = Record<
@@ -37,6 +37,7 @@ function panel(
 }
 
 function viaduct(land: T.Group, p: Paints) {
+  const { box } = rigidTools();
   // Cross-section from the outer crown to the dark underside of the beam.
   const edges: [number, number, T.Material][] = [
     [0.69, 0, p.grey],

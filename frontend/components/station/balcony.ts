@@ -1,6 +1,6 @@
 import { deckRadius as rim } from "./deck-bounds";
 import * as T from "three";
-import { box, group, part, radial } from "./parts";
+import { rigidTools, group, part, radial } from "./parts";
 
 type Finish = Record<
   | "ivory"
@@ -37,6 +37,7 @@ function shell(
 // From the upper line the deck rim is in the foreground. Give it a real
 // cross-section under the tiles. No side faces inside the plinth.
 export function promenadeEdge(land: T.Group, m: Finish) {
+  const { box } = rigidTools();
   shell(land, m.ivory, rim, -0.078, 0.225, 128);
   shell(land, m.copper, rim, -0.303, 0.062, 128);
   shell(land, m.ink, rim, -0.365, 1.49, 128, 1.37);

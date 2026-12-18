@@ -44,6 +44,15 @@ export const drum = (
   h: number,
   n = 48,
 ) => part(p, new T.CylinderGeometry(r, r, h, n), m, x, y, z);
+function tube(r: number, t: number, sides: number) {
+  // Keep the chord error under 5 mm for rails up to 6 m. Smaller lamp
+  // tubes don't need as many segments as the outer rim of the gallery.
+  const arc = Math.min(80, Math.max(24, Math.ceil(8 * Math.sqrt(r)) * 4));
+  return new T.TorusGeometry(r, t, sides, arc);
+}
+function sides(m: Paint, t: number) {
+  return t > 0.1 ? 8 : m instanceof T.MeshBasicMaterial ? 4 : 6;
+}
 export const ring = (
   p: T.Object3D,
   m: Paint,
@@ -51,14 +60,50 @@ export const ring = (
   y: number,
   t: number,
 ) => {
-  // Keep the chord error under 5 mm for rails up to 6 m. Smaller lamp
-  // tubes don't need as many segments as the outer rim of the gallery.
-  const arc = Math.min(80, Math.max(24, Math.ceil(8 * Math.sqrt(r)) * 4));
-  const sides = t > 0.1 ? 8 : m instanceof T.MeshBasicMaterial ? 4 : 6;
-  const o = part(p, new T.TorusGeometry(r, t, sides, arc), m, 0, y, 0);
+  const o = part(p, tube(r, t, sides(m, t)), m, 0, y, 0);
   o.rotation.x = Math.PI / 2;
   return o;
 };
+// Scope these read-only templates to one rigid build. Each placement
+// keeps its own material and transform. Use the ordinary constructors
+// for painted parts, room ownership tags or edits to the vertex data.
+export function rigidTools() {
+  const templates = new Map<string, T.BufferGeometry>();
+  function reuse(key: string, create: () => T.BufferGeometry) {
+    let g = templates.get(key);
+    if (!g) {
+      g = create();
+      templates.set(key, g);
+    }
+    return g;
+  }
+  const block: typeof box = (p, m, x, y, z, w, h, d) =>
+    part(
+      p,
+      reuse(`b/${w}/${h}/${d}`, () => new T.BoxGeometry(w, h, d)),
+      m,
+      x,
+      y,
+      z,
+    );
+  const cylinder: typeof drum = (p, m, x, y, z, r, h, n = 48) =>
+    part(
+      p,
+      reuse(`d/${r}/${h}/${n}`, () => new T.CylinderGeometry(r, r, h, n)),
+      m,
+      x,
+      y,
+      z,
+    );
+  const hoop: typeof ring = (p, m, r, y, t) => {
+    const n = sides(m, t);
+    const g = reuse(`r/${r}/${t}/${n}`, () => tube(r, t, n));
+    const o = part(p, g, m, 0, y, 0);
+    o.rotation.x = Math.PI / 2;
+    return o;
+  };
+  return { box: block, drum: cylinder, ring: hoop };
+}
 export function radial(
   p: T.Object3D,
   n: number,
@@ -90,9 +135,26 @@ function joinRigid(
     (compact && !Object.values(paint).some((v) => v instanceof T.Texture));
   const skipNormal = compact && basic && !paint.envMap;
   const out = new T.BufferGeometry();
+  let packed: Int16Array | undefined;
   for (const name of Object.keys(sources[0].attributes)) {
     if ((name === "uv" && skipUV) || (name === "normal" && skipNormal))
       continue;
+    // The transformed normal goes straight from the tool into its
+    // final packed slot. Avoid an intermediate float copy of the land.
+    if (
+      name === "normal" &&
+      (layout === "painted" || compact) &&
+      sources[0].attributes.normal.itemSize === 3 &&
+      !sources[0].attributes.normal.normalized
+    ) {
+      const vertices = sources.reduce(
+        (n, g) => n + g.attributes.position.count,
+        0,
+      );
+      packed = new Int16Array(3 * vertices);
+      out.setAttribute(name, new T.BufferAttribute(packed, 3, true));
+      continue;
+    }
     const attr = mergeAttributes(
       sources.map((g) => g.attributes[name] as T.BufferAttribute),
     );
@@ -121,14 +183,22 @@ function joinRigid(
   for (let i = 0; i < items.length; i++) {
     const g = sources[i];
     const end = offset + g.attributes.position.count;
+    const input = g.attributes.normal;
     matrix.multiplyMatrices(inverse, items[i].matrixWorld);
     if (normal) transform.getNormalMatrix(matrix);
     for (let j = offset; j < end; j++) {
       v.fromBufferAttribute(position, j).applyMatrix4(matrix);
       position.setXYZ(j, v.x, v.y, v.z);
       if (normal) {
-        v.fromBufferAttribute(normal, j).applyNormalMatrix(transform);
-        normal.setXYZ(j, v.x, v.y, v.z);
+        v.fromBufferAttribute(input, j - offset).applyNormalMatrix(transform);
+        // Retain Float32 rounding before quantization for matching
+        // lighting on templates shared with uncompressed materials.
+        if (packed) {
+          const k = j * 3;
+          packed[k] = Math.round(Math.fround(v.x) * 32767);
+          packed[k + 1] = Math.round(Math.fround(v.y) * 32767);
+          packed[k + 2] = Math.round(Math.fround(v.z) * 32767);
+        } else normal.setXYZ(j, v.x, v.y, v.z);
       }
       if (tangent) {
         v.fromBufferAttribute(tangent, j).transformDirection(matrix);
@@ -153,16 +223,7 @@ function joinRigid(
     offset = end;
   }
   if (indexed) out.setIndex(new T.BufferAttribute(indices, 1));
-  if (layout === "painted" || compact) packNormals(out);
   return { out, sources };
-}
-function packNormals(geo: T.BufferGeometry) {
-  const normal = geo.getAttribute("normal");
-  if (!normal || normal.itemSize !== 3 || normal.normalized) return;
-  const packed = new Int16Array(normal.count * 3);
-  for (let i = 0; i < packed.length; i++)
-    packed[i] = Math.round(Math.max(-1, Math.min(1, normal.array[i])) * 32767);
-  geo.setAttribute("normal", new T.BufferAttribute(packed, 3, true));
 }
 
 // Bake all rigid parts sharing a material in local space into one draw call.

@@ -6,7 +6,7 @@ import {
   deckY,
   gardenInner as garden,
 } from "./deck-bounds";
-import { box, group, part, type Paint } from "./parts";
+import { rigidTools, group, part, type Paint } from "./parts";
 
 // Preserve world-space paving and baked lighting across the separate
 // garden ring, the four causeways and their island landings.
@@ -58,6 +58,7 @@ function trim(
 }
 
 export function islandEdges(land: T.Group, m: Finish) {
+  const { box } = rigidTools();
   // The sector edge points along the coast. With increasing XZ winding
   // the raised curb faces the traveller, the retaining wall faces the sea.
   trim(land, m.ink, 0.24, deckY, 0.24, 0.055);

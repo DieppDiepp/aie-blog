@@ -1,5 +1,5 @@
 import * as T from "three";
-import { box, drum, group, part, radial, ring } from "../parts";
+import { rigidTools, group, part, radial } from "../parts";
 import { objective, type skyLighting } from "../glazing";
 import { roomFloor } from "../room-walk";
 import { barrelAngle, barrelOrigin } from "../entry-lens";
@@ -64,6 +64,7 @@ export function mullion(
 // A continuous annulus from the horizontal header to the tilted oculus.
 // The glass ends at the brass bearing, never across the optical path.
 function roof(root: T.Group, m: DomePaint, pane: T.Material) {
+  const { box, drum, ring } = rigidTools();
   const h = barrelOrigin - roomFloor;
   const vertical = h * Math.cos(barrelAngle);
   const distance = Math.sqrt(radius ** 2 - h ** 2 + vertical ** 2) - vertical;
@@ -189,6 +190,7 @@ export function domeShell(
   pane: T.Material,
   sky: ReturnType<typeof skyLighting>,
 ) {
+  const { box, ring } = rigidTools();
   const tube = roof(root, m, pane);
   const lens = objective(sky);
   lens.position.y = 3.244;

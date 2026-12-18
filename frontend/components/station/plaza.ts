@@ -72,14 +72,12 @@ import {
   bake,
   disposeScene,
   visibleHit,
-  box,
-  drum,
+  rigidTools,
   group,
   lit,
   metal,
   part,
   radial,
-  ring,
 } from "./parts";
 import { zones, type Entry } from "./zones";
 import { libraryCarousel, libraryIndex } from "./library-carousel";
@@ -160,6 +158,7 @@ export function plaza(
   const petals = fallenPetals(scene);
   const pane = glazing(sky.uniforms);
   const motor = archiveWell(scene, land, palette, pane);
+  const { box, drum, ring } = rigidTools();
   const shells = roomShells();
   const { gallery, lookout } = windows();
   const furniture = { ink, copper, brass, grey, lampGlass, cyan };
@@ -167,6 +166,22 @@ export function plaza(
   foliage.push(eaves.material);
   let skySite!: T.Group;
   let shutters!: ReturnType<typeof domeShutters>;
+  // Only the open sector faces the bridge. All three glazed rotundas
+  // use this same section, oriented by the island's local frame.
+  const opening = Math.PI / 8;
+  const sweep = 2 * (Math.PI - opening);
+  const glazingBand = new T.CylinderGeometry(
+    3.18,
+    3.18,
+    3,
+    21,
+    1,
+    true,
+    opening,
+    sweep,
+  );
+  const rail = new T.TorusGeometry(3.219, 0.037, 5, 48, sweep);
+  rail.rotateZ(Math.PI / 2 + opening).rotateX(Math.PI / 2);
   for (const zone of zones) {
     const { id, x, z, radius } = zone;
     const p = group(land, x, 0, z);
@@ -190,26 +205,11 @@ export function plaza(
     const flats = group(p);
     gallery(flats, id, furniture);
     shells.mark(flats, id);
-    // Leave the entry sector open. Continuous glazing and rails would
-    // cut through the doors in their retracted position.
-    const opening = Math.PI / 8;
-    const sweep = 2 * (Math.PI - opening);
-    part(
-      p,
-      new T.CylinderGeometry(3.18, 3.18, 3, 21, 1, true, opening, sweep),
-      pane,
-      0,
-      1.91,
-      0,
-    );
+    part(p, glazingBand, pane, 0, 1.91, 0);
     drum(p, ink, 0, 3.46, 0, 3.52, 0.26);
     drum(p, ivory, 0, 3.73, 0, 3.53, 0.32);
     ring(p, amber, 3.51, 3.45, 0.041);
-    for (const y of [0.76, 2.91, 3.19]) {
-      const rail = new T.TorusGeometry(3.219, 0.037, 5, 48, sweep);
-      rail.rotateZ(Math.PI / 2 + opening).rotateX(Math.PI / 2);
-      part(p, rail, brass, 0, y, 0);
-    }
+    for (const y of [0.76, 2.91, 3.19]) part(p, rail, brass, 0, y, 0);
     radial(p, 24, (a, i) => {
       if (i === 0 || i === 1 || i === 23) return;
       box(
@@ -242,16 +242,8 @@ export function plaza(
         0,
         0,
       );
-      radial(roof, 7, (g) =>
-        part(
-          g,
-          new T.TorusGeometry(3.009, 0.034, 4, 24, Math.PI),
-          brass,
-          0,
-          0,
-          0,
-        ),
-      );
+      const rib = new T.TorusGeometry(3.009, 0.034, 4, 24, Math.PI);
+      radial(roof, 7, (g) => part(g, rib, brass, 0, 0, 0));
       ring(roof, grey, 2.35, 1.78, 0.039);
       radial(roof, 14, (a, i) =>
         crown(a, 0, 0.34, 2.63, 0.96, i % 4 === 0 ? 1 : 0),
