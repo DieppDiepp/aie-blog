@@ -621,7 +621,9 @@ test("the open guard and lily basin leave a clear view of the four-storey shaft"
     assert.ok(attributes.position.array.every(Number.isFinite));
     if (index)
       assert.ok(index.array.every((i) => i < attributes.position.count));
-    faces += (index?.count ?? attributes.position.count) / 3;
+    faces +=
+      ((index?.count ?? attributes.position.count) / 3) *
+      (o.isInstancedMesh ? o.count : 1);
     draws++;
   });
   assert.ok(
@@ -656,6 +658,65 @@ test("approaching the archive raises the sun independently of frame rate and red
     assert.ok(sun.position.y < start + 0.081);
   }
   assert.ok(Math.max(...heights) - Math.min(...heights) < 1e-6);
+});
+
+test("the archive levels its races, parts the two sets of jaws and sends one pulse down the winding", () => {
+  const { scene, step } = wellFixture();
+  const inner = scene.getObjectByName("Archive inner race"),
+    outer = scene.getObjectByName("Archive outer race"),
+    jaws = scene.getObjectByName("Archive clutch");
+  const waves = [];
+  scene.traverse((o) => {
+    if (o.material?.uniforms?.front) waves.push(o.material.uniforms.front);
+  });
+  assert.equal(waves.length, 3);
+  assert.equal(new Set(waves).size, 1);
+  const matrix = new T.Matrix4(),
+    point = new T.Vector3();
+  function radius(i) {
+    jaws.getMatrixAt(i, matrix);
+    const p = point.setFromMatrixPosition(matrix);
+    return Math.hypot(p.x, p.z);
+  }
+  step(0, true, true);
+  const rest = jaws.instanceMatrix.array.slice();
+  const start = radius(0),
+    version = jaws.instanceMatrix.version;
+  for (let i = 0; i < 24; i++) step(1 / 24, false, true);
+  assert.equal(jaws.instanceMatrix.version, version);
+  step(0, false, true, 0.25);
+  assert.ok(radius(1) > radius(0) + 0.09);
+  assert.ok(Math.abs(radius(1) - radius(9)) < 1e-6);
+  assert.ok(Math.abs(inner.rotation.z) + Math.abs(outer.rotation.x) < 1e-6);
+  assert.ok(Math.abs(outer.position.y - inner.position.y) < 0.02);
+  const mid = jaws.instanceMatrix.array.slice();
+  let previous = waves[0].value;
+  for (let i = 26; i <= 58; i++) {
+    step(0.033, false, true, i / 100);
+    assert.ok(waves[0].value <= previous);
+    previous = waves[0].value;
+  }
+  assert.ok(previous < -6.12);
+  assert.ok(outer.position.y - inner.position.y > 1.1);
+  assert.equal(jaws.count, 16);
+  for (let i = 0; i < jaws.count; i++) {
+    assert.ok(Math.abs(radius(i) - start - 0.283) < 1e-6);
+    const attr = jaws.geometry.attributes.position;
+    for (let v = 0; v < attr.count; v++) {
+      point.fromBufferAttribute(attr, v).applyMatrix4(matrix);
+      assert.ok(jaws.boundingSphere.containsPoint(point));
+      assert.ok(Math.hypot(point.x, point.z) < 1.79);
+    }
+  }
+  step(0, false, true, 0.25);
+  assert.deepEqual(jaws.instanceMatrix.array, mid);
+  step(0, false, true, 0);
+  assert.deepEqual(jaws.instanceMatrix.array, rest);
+  const still = jaws.instanceMatrix.version;
+  step(0.4, true, true, 0.35);
+  assert.equal(jaws.instanceMatrix.version, still);
+  assert.equal(inner.position.y, outer.position.y);
+  assert.ok(waves[0].value > 5);
 });
 
 test("entrance cameras start on the walk lens and frame the extended instrument without moving the player", () => {

@@ -1041,6 +1041,13 @@ export function plaza(
     notice: update.notice,
     daylight,
     sunlight,
+    shaft(dt: number, reduce: boolean, progress: number, lens: T.Camera) {
+      motor(dt, reduce, true, progress);
+      // The walking lens stays parked. Cull against the travelling lens
+      // before submitting the upper pass, even when the shaft fills it.
+      people.advance(walker.pose, dt, reduce);
+      people.show(lens, undefined, false, update.body.position);
+    },
     compose,
     ride,
     enter,

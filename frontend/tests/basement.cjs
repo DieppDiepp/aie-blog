@@ -97,6 +97,9 @@ function setup(
     3,
     source,
     plan,
+    (dt, reduced, progress, lens) => {
+      state.shaft = { dt, reduced, progress, lens };
+    },
   );
   return { room, state, renderer, entries, sound, surface };
 }
@@ -490,6 +493,34 @@ for (const [hz, quality, rate, aspect] of [
     assert.ok(state.position.distanceTo(new T.Vector3(2, 1.8, 10)) < 1e-6);
   });
 }
+
+test("the well uses the live descent lens and catches the lock once in each direction", (t) => {
+  const { room, state, sound } = setup(t);
+  const events = [];
+  sound.play = (cue) => {
+    if (cue === "pawl") events.push(cue);
+  };
+  let now = 0;
+  function tick(reduce = false) {
+    const last = state.surface;
+    const frame = state.shaft;
+    room.render((now += 40), 40, reduce);
+    if (last === state.surface) assert.equal(frame, state.shaft);
+    else {
+      assert.ok(state.position.equals(state.shaft.lens.position));
+      assert.equal(state.shaft.dt, 0.04);
+      assert.ok(state.shaft.progress < 0.62);
+    }
+  }
+  for (let i = 0; i < 86; i++) tick();
+  assert.equal(events.length, 1);
+  assert.ok(!room.moving);
+  room.ascend();
+  for (let i = 0; i < 65 && !room.outside; i++) tick();
+  assert.equal(events.length, 2);
+  assert.equal(state.shaft.progress, 0);
+  room.dispose();
+});
 
 test("cold 30 Hz descent keeps the handoff bounded and shares tools across the vault", (t) => {
   const parts = require("./.compiled/parts");

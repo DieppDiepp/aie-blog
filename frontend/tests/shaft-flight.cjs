@@ -71,7 +71,8 @@ test("the flight passes through the actual annular opening and clears the cryost
       "white",
     ].map((key) => [key, lit(0xffccaa)]),
   );
-  archiveWell(world, land, palette, lit(0xabcdef));
+  const motor = archiveWell(world, land, palette, lit(0xabcdef));
+  motor(0, true, true);
   bake(land, "compact");
   const hall = new T.Scene();
   hall.position.y = -machineDepth;
@@ -90,6 +91,8 @@ test("the flight passes through the actual annular opening and clears the cryost
   const ray = new T.Raycaster();
   for (let i = 1; i <= 100; i++) {
     move(view, end, i / 100);
+    motor(0.033, false, true, i / 100);
+    world.updateMatrixWorld();
     const delta = view.position.clone().sub(last);
     ray.far = delta.length();
     ray.set(last, delta.normalize());

@@ -3,6 +3,8 @@ import * as T from "three";
 // The machine has its own local coordinates. Its suspension ends exactly
 // beneath the plasma column. Both cameras share the same projection in flight.
 export const machineDepth = 19.2;
+// Normalized shaft progress when the last radial shoe reaches its stop.
+export const clutchOpen = 0.332;
 const { lerp, smoothstep } = T.MathUtils;
 const bearing = (p: T.Vector3) => Math.atan2(p.x, p.z);
 const radius = (p: T.Vector3) => Math.hypot(p.x, p.z);

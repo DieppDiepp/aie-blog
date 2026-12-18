@@ -3,7 +3,7 @@ import { archiveSource, type ArchiveKit } from "./archive-loader";
 import { browseFrame } from "./rack-picker";
 import { foundryProbe } from "./foundry-light";
 import { archivePlan } from "./archive-standby";
-import { machineDepth, shaftFlight } from "./shaft-flight";
+import { machineDepth, shaftFlight, clutchOpen } from "./shaft-flight";
 import type { Entry } from "./zones";
 import type { StationSound } from "./sound";
 
@@ -19,6 +19,12 @@ export function basement(
   selection: number,
   source = archiveSource,
   plan = archivePlan(sound, entries, wake),
+  shaft?: (
+    dt: number,
+    reduce: boolean,
+    progress: number,
+    lens: T.Camera,
+  ) => void,
 ) {
   const { hall, camera } = plan;
   camera.aspect = surface.aspect;
@@ -102,6 +108,7 @@ export function basement(
       camera.updateProjectionMatrix();
     }
     const pending = direction > 0 && !kit;
+    const before = progress;
     if (reduce || skip) {
       if (!pending) progress = Number(direction > 0);
     } else {
@@ -145,6 +152,12 @@ export function basement(
       renderer.render(hall, progress === 1 ? camera : lower);
     }
     if (above) {
+      // Keep the same motor running while its surface is still drawn.
+      // The machine alone needs frames once the lens clears the shaft.
+      shaft?.(Math.min(0.08, elapsed * 0.001), reduce || skip, progress, lens);
+      const engaged = before >= clutchOpen;
+      const next = progress >= clutchOpen;
+      if (!skip && !reduce && engaged !== next) sound.play("pawl");
       renderer.toneMapping = tone;
       renderer.toneMappingExposure = exposure;
       if (both) {

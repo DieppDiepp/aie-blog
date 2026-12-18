@@ -1978,6 +1978,7 @@ function MountedWorld({
           selection.current,
           archiveSource,
           standby?.take(),
+          city.shaft,
         );
         sound.silence();
         lastFocus = -1;

@@ -11,6 +11,7 @@ import {
   rigidTools,
 } from "./parts";
 import { packPosition } from "./plaza-batches";
+import { clutchOpen } from "./shaft-flight";
 
 const tau = 2 * Math.PI;
 const depth = 6.12;
@@ -19,10 +20,11 @@ const rim = 4.74;
 
 // A cutaway with a continuous wall behind the projecting galleries. The
 // pattern is periodic around the cylinder, including the last window bay.
-function galleries(land: T.Group, m: Finish) {
+function galleries(land: T.Group, m: Finish, front: { value: number }) {
   const { box, ring } = rigidTools();
   const panels = new T.ShaderMaterial({
     side: T.BackSide,
+    uniforms: { front },
     vertexShader: /* glsl */ `
       varying vec2 bay;
       void main(){
@@ -32,6 +34,7 @@ function galleries(land: T.Group, m: Finish) {
     `,
     fragmentShader: /* glsl */ `
       varying vec2 bay;
+      uniform float front;
       void main(){
         vec2 a=fract(bay);
         float lit=fract(dot(floor(bay),vec2(.37,.63)));
@@ -59,6 +62,8 @@ function galleries(land: T.Group, m: Finish) {
         color+=vec3(2.,.88,.21)*span*strip*(.5+.8*lit);
         color+=vec3(.72,.21,.037)*span*exp2(-10.*abs(a.y-.79));
         color*=.47+.13*bay.y;
+        float signal=1.-smoothstep(.08,.65,abs(front-(bay.y-4.)*1.53));
+        color+=signal*vec3(.34,1.23,1.5)*span*(strip+.23*pane);
         gl_FragColor=vec4(color,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -147,7 +152,7 @@ function railing(land: T.Group, m: Finish, glass: T.Material) {
 // sample the same phase and proximity value as the sun above the well.
 function winding(land: T.Group, clock: ReturnType<typeof miniatureSun>) {
   const plasma = new T.ShaderMaterial({
-    uniforms: { phase: clock.phase, charge: clock.charge },
+    uniforms: { phase: clock.phase, charge: clock.charge, front: clock.front },
     vertexShader: /* glsl */ `
       varying vec3 local;
       void main(){
@@ -158,7 +163,7 @@ function winding(land: T.Group, clock: ReturnType<typeof miniatureSun>) {
     fragmentShader: /* glsl */ `
       varying vec3 local;
       uniform float phase;
-      uniform float charge;
+      uniform float charge, front;
       void main(){
         float r=length(local.xz);
         float angle=atan(local.z,local.x+.00001);
@@ -182,6 +187,8 @@ function winding(land: T.Group, clock: ReturnType<typeof miniatureSun>) {
           c=vec3(1.9,.68,.079)*heat+vec3(.55,.47,.23)*smoothstep(.75,1.1,heat);
           c=mix(c,vec3(.27,.065,.021),max(cage,edge)*.94);
         }
+        float band=1.-smoothstep(.06,.68,abs(front-local.y));
+        c+=vec3(.5,1.24,1.48)*band*band;
         gl_FragColor=vec4(c,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -229,9 +236,7 @@ function generator(land: T.Group, m: Finish) {
   ring(land, m.brass, 1.24, 0.385, 0.057);
   drum(land, m.grey, 0, 0.46, 0, 0.89, 0.13);
   ring(land, m.amber, 0.79, 0.525, 0.045);
-  radial(land, 16, (a, i) => {
-    box(a, i % 4 ? m.ivory : m.orange, 0, 0.26, 1.27, 0.28, 0.32, 0.17);
-    box(a, m.white, 0, 0.26, 1.36, 0.16, 0.058, 0.027);
+  radial(land, 16, (a) => {
     box(a, m.copper, 0, 0.423, 1.03, 0.068, 0.04, 0.206);
   });
 }
@@ -277,50 +282,120 @@ function miniatureSun(scene: T.Scene) {
   });
   const sun = part(scene, new T.SphereGeometry(0.72, 36, 20), plasma, 0, 0, 0);
   sun.name = "Archive sun";
-  return { sun, phase, charge };
+  return { sun, phase, charge, front: { value: 6 } };
+}
+
+function plate(geometry: T.BufferGeometry, color: number) {
+  const count = geometry.attributes.position.count;
+  const c = new T.Color(color);
+  const colorAttribute = new T.Uint8BufferAttribute(count * 3, 3, true);
+  for (let i = 0; i < count; i++) colorAttribute.setXYZ(i, c.r, c.g, c.b);
+  geometry.setAttribute("color", colorAttribute);
+}
+
+// Sixteen captive shoes travel on bronze slides, in opposed pairs.
+// The dark base and enamel cap pull away to reveal the ram between them
+// and the housing. The two combs have overlapping travel, but the same
+// final stroke. One instanced draw stays still between latch changes.
+function clutch(scene: T.Scene) {
+  const blank = new T.Group();
+  const alloy = new T.MeshStandardMaterial({
+    vertexColors: true,
+    metalness: 0.46,
+    roughness: 0.28,
+  });
+  function block(
+    color: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+  ) {
+    plate(box(blank, alloy, 0, y, z, w, h, d).geometry, color);
+  }
+  block(0xa56936, 0.238, -0.23, 0.116, 0.138, 0.48);
+  block(0xffc971, 0.314, -0.239, 0.046, 0.018, 0.46);
+  block(0x19243c, 0.235, 0, 0.314, 0.291, 0.195);
+  block(0xfff2d9, 0.357, 0.021, 0.286, 0.119, 0.212);
+  block(0xcb8338, 0.125, 0.008, 0.286, 0.049, 0.204);
+  block(0xffdd89, 0.237, 0.102, 0.175, 0.048, 0.021);
+  bake(blank, "painted");
+  const jaws = new T.InstancedMesh(
+    (blank.children[0] as T.Mesh).geometry,
+    alloy,
+    16,
+  );
+  jaws.name = "Archive clutch";
+  jaws.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  jaws.boundingSphere = new T.Sphere(new T.Vector3(0, 0.26, 0), 1.8);
+  scene.add(jaws);
+  const axis = new T.Matrix4(),
+    tint = new T.Color();
+  const guides = Array.from({ length: jaws.count }, (_, i) => {
+    jaws.setColorAt(i, tint.setHex(i % 4 ? 0xffffff : 0xff752e));
+    return new T.Matrix4().makeRotationY((i * tau) / jaws.count);
+  });
+  let lastInner = -1,
+    lastOuter = -1;
+  return (charge: number, stroke: number) => {
+    // Quantize only the asymptotic approach. Always land on both end
+    // stops of the mechanical stroke, even after a tiny last frame.
+    const base = Math.round(520 * charge) * 0.0001;
+    const inner = base + 0.283 * T.MathUtils.smootherstep(stroke, 0.19, 0.3);
+    const outer =
+      base + 0.283 * T.MathUtils.smootherstep(stroke, 0.222, clutchOpen);
+    if (inner === lastInner && outer === lastOuter) return;
+    lastInner = inner;
+    lastOuter = outer;
+    for (let i = 0; i < guides.length; i++) {
+      const slide = 1.269 + (i % 2 ? inner : outer);
+      axis.makeTranslation(0, 0, slide).premultiply(guides[i]);
+      jaws.setMatrixAt(i, axis);
+    }
+    jaws.instanceMatrix.needsUpdate = true;
+  };
 }
 
 // Copper, graphite and enamel share a single shaded batch on each axis.
 // The luminous tracks are separate so they remain lit through dusk.
 function gimbal(scene: T.Scene, r: number, m: Finish) {
   const axis = group(scene);
+  axis.name = r < 1.4 ? "Archive inner race" : "Archive outer race";
   const alloy = new T.MeshStandardMaterial({
     vertexColors: true,
     metalness: 0.53,
     roughness: 0.31,
   });
-  function plate(mesh: T.Mesh, color: number) {
-    const count = mesh.geometry.attributes.position.count;
-    const c = new T.Color(color);
-    const data = new Uint8Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      data[3 * i] = Math.round(255 * c.r);
-      data[3 * i + 1] = Math.round(255 * c.g);
-      data[3 * i + 2] = Math.round(255 * c.b);
-    }
-    mesh.geometry.setAttribute("color", new T.BufferAttribute(data, 3, true));
-  }
-  plate(ring(axis, alloy, r, 0, 0.067), 0xd79853);
+  plate(ring(axis, alloy, r, 0, 0.067).geometry, 0xd79853);
   ring(axis, m.white, r - 0.083, 0, 0.018);
+  // The eight saddles reuse two enamel finishes and one shared clamp.
+  // Four sections keep chord error below 3 mm on the outer race.
+  const arc = new T.LatheGeometry(
+    [
+      [r - 0.035, 0.081],
+      [r + 0.052, 0.081],
+      [r + 0.093, 0.04],
+      [r + 0.093, -0.04],
+      [r + 0.052, -0.081],
+      [r - 0.035, -0.081],
+    ]
+      .reverse()
+      .map(([x, y]) => new T.Vector2(x, y)),
+    4,
+    -0.235,
+    0.47,
+  );
+  const orange = arc.clone(),
+    clip = new T.BoxGeometry(0.196, 0.209, 0.112),
+    lamp = new T.BoxGeometry(0.114, 0.06, 0.021);
+  plate(arc, 0xfff3d7);
+  plate(orange, 0xfd5e17);
+  plate(clip, 0x213246);
   radial(axis, 8, (a, i) => {
-    const arc = new T.LatheGeometry(
-      [
-        [r - 0.035, 0.081],
-        [r + 0.052, 0.081],
-        [r + 0.093, 0.04],
-        [r + 0.093, -0.04],
-        [r + 0.052, -0.081],
-        [r - 0.035, -0.081],
-      ]
-        .reverse()
-        .map(([x, y]) => new T.Vector2(x, y)),
-      6,
-      -0.235,
-      0.47,
-    );
-    plate(part(a, arc, alloy, 0, 0, 0), i % 4 ? 0xfff3d7 : 0xfd5e17);
-    plate(box(a, alloy, 0, 0, r + 0.079, 0.196, 0.209, 0.112), 0x213246);
-    box(a, m.white, 0, 0, r + 0.142, 0.114, 0.06, 0.021);
+    part(a, i % 4 ? arc : orange, alloy, 0, 0, 0);
+    part(a, clip, alloy, 0, 0, r + 0.079);
+    part(a, lamp, m.white, 0, 0, r + 0.142);
     a.rotation.y += Math.PI / 8;
   });
   bake(axis, "compact");
@@ -334,6 +409,7 @@ function lightColumn(scene: T.Scene, clock: ReturnType<typeof miniatureSun>) {
     uniforms: {
       phase: clock.phase,
       height: { value: 0 },
+      front: clock.front,
       charge: clock.charge,
     },
     transparent: true,
@@ -351,7 +427,7 @@ function lightColumn(scene: T.Scene, clock: ReturnType<typeof miniatureSun>) {
     fragmentShader: /* glsl */ `
       varying vec2 p;
       uniform float phase;
-      uniform float height;
+      uniform float height,front;
       uniform float charge;
       void main(){
         float x=abs(p.x);
@@ -364,6 +440,8 @@ function lightColumn(scene: T.Scene, clock: ReturnType<typeof miniatureSun>) {
         float flare=exp2(-34.*x)*.85 + exp2(-4.*x)*.25;
         vec3 light=vec3(1.,.52,.12)*(1.55*glow*glow+beam*(strands+flare));
         light+=vec3(.4,.39,.22)*beam*exp2(-19.*x);
+        float spark=1.-smoothstep(.03,.53,abs(p.y-front));
+        light+=vec3(.29,.84,1.)*beam*spark*exp2(-7.*x);
         gl_FragColor=vec4(light,.75+.19*charge);
       }
     `,
@@ -378,16 +456,17 @@ export function archiveWell(
   m: Finish,
   glass: T.Material,
 ) {
-  galleries(land, m);
+  const clock = miniatureSun(scene);
+  galleries(land, m, clock.front);
   railing(land, m, glass);
   generator(land, m);
   crownAssembly(land, m);
-  const clock = miniatureSun(scene);
   winding(land, clock);
   const height = lightColumn(scene, clock);
   const inner = gimbal(scene, 1.13, m),
     outer = gimbal(scene, 1.58, m);
-  function advance(dt: number, reduce: boolean, near: boolean) {
+  const clutchStep = clutch(scene);
+  function advance(dt: number, reduce: boolean, near: boolean, stroke = 0) {
     if (!reduce) clock.phase.value = (clock.phase.value + dt * 0.37) % tau;
     const target = near ? 1 : 0;
     clock.charge.value = reduce
@@ -395,15 +474,33 @@ export function archiveWell(
       : T.MathUtils.damp(clock.charge.value, target, 4.1, dt);
     const energy = clock.charge.value;
     const spin = clock.phase.value;
+    // The gimbals first level into two concentric races, then separate
+    // along the spindle. Seeking or reversing uses the same cam profile.
+    const travel = reduce ? 0 : stroke;
+    const levelled = T.MathUtils.smootherstep(travel, 0.036, 0.24);
+    const tilt = 1 - levelled;
+    const parting = T.MathUtils.smootherstep(travel, 0.24, 0.346);
     const level = 2.29 + energy * 0.78 + 0.08 * Math.sin(spin * 3);
-    height.value =
-      clock.sun.position.y =
-      inner.position.y =
-      outer.position.y =
-        level;
+    height.value = clock.sun.position.y = level + 0.37 * parting;
+    inner.position.y = level - 0.67 * parting;
+    outer.position.y = level + 0.46 * parting;
     clock.sun.scale.setScalar(1 + 0.14 * energy);
-    inner.rotation.set(0.24, spin * 2, -0.61 - energy * 0.58, "YXZ");
-    outer.rotation.set(-0.23, -spin, 0.37 + energy * 0.41, "YXZ");
+    inner.rotation.set(
+      0.24 * tilt,
+      spin * 2 + levelled * Math.PI * 0.5,
+      (-0.61 - energy * 0.58) * tilt,
+      "YXZ",
+    );
+    outer.rotation.set(
+      -0.23 * tilt,
+      -spin - levelled * Math.PI * 0.25,
+      (0.37 + energy * 0.41) * tilt,
+      "YXZ",
+    );
+    clutchStep(energy, travel);
+    // The energy front leads the camera from the emitter to the four
+    // galleries and disappears into the suspension under the last floor.
+    clock.front.value = 6 - 14 * T.MathUtils.smoothstep(travel, 0.12, 0.578);
   }
   advance(0, true, false);
   return advance;

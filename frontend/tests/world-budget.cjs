@@ -1246,6 +1246,38 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     },
   );
   await t.test(
+    "the archive descent stops drawing the street crowd below the lip and restores it on return",
+    () => {
+      const heads = scene.children.find(
+        (o) => o.isMesh && o.geometry.attributes.haircut,
+      );
+      const { shaftFlight } = lib("shaft-flight");
+      for (const aspect of [16 / 9, 390 / 844]) {
+        cam.aspect = aspect;
+        cam.clearViewOffset();
+        cam.updateProjectionMatrix();
+        city.arrive({ ...lib("movement").spawn, z: 5.7 });
+        city.render(0, 0, true);
+        const before = heads.count;
+        assert.ok(before > 0);
+        const saved = city.walker.pose;
+        const pose = { ...saved };
+        const flight = shaftFlight(cam),
+          lens = cam.clone();
+        const end = new T.PerspectiveCamera(39, aspect, 0.1, 200);
+        end.position.set(-7, 0.32, 7);
+        end.lookAt(0, 0, 0);
+        for (const t of [0, 0.13, 0.25, 0.34, 0.42, 0.51, 0.25, 0]) {
+          flight(lens, end, t);
+          city.shaft(0.04, false, t, lens);
+          if (t > 0.4) assert.equal(heads.count, 0);
+          assert.deepEqual(city.walker.pose, pose);
+        }
+        assert.ok(heads.count > 0);
+      }
+    },
+  );
+  await t.test(
     "the overhead piano camera culls the crowd independently and returns to the live walking lens",
     () => {
       const { pianoSeat } = lib("piano-place");
