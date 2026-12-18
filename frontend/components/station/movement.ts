@@ -256,6 +256,7 @@ export class Walker {
   // Overlays may resume a planned trip, but must never replay a manual
   // dash, held key or coasting velocity when the user closes the panel.
   suspendControls() {
+    this.blockedYaw = undefined;
     this.keys.clear();
     this.stick.x = this.stick.z = 0;
     this.endBurst();
@@ -273,18 +274,41 @@ export class Walker {
   }
   private axisX = 0;
   private axisZ = 0;
+  private right = 0;
+  private back = 0;
+  private blockedYaw?: number;
+
+  // Sprint alone and opposing directions cannot move a stationary body.
+  // Once a wall absorbs the whole input, allow the scene to idle until
+  // steering or camera yaw changes. Never suppress a slide or a tap.
+  get locomotionActive() {
+    if (
+      this.goal ||
+      this.dashing ||
+      this.speed > 1e-6 ||
+      this.keys.pending ||
+      Math.abs(this.velocity.x) + Math.abs(this.velocity.z) > 1e-6
+    )
+      return true;
+    if (!this.keys.size && !this.stick.x && !this.stick.z) return false;
+    const right = this.keys.right + this.stick.x,
+      back = this.keys.back + this.stick.z;
+    return (
+      !!(right || back) &&
+      (this.blockedYaw !== this.pose.yaw ||
+        this.right !== right ||
+        this.back !== back)
+    );
+  }
   private readAxes() {
     const p = this.pose;
-    const axis = (a: string, b: string) =>
-      Number(this.keys.has(a) || this.keys.has(b));
-    const right =
-      axis("d", "arrowright") - axis("a", "arrowleft") + this.stick.x;
-    const forward =
-      axis("s", "arrowdown") - axis("w", "arrowup") + this.stick.z;
+    this.blockedYaw = undefined;
+    this.right = this.keys.right + this.stick.x;
+    this.back = this.keys.back + this.stick.z;
     const sin = Math.sin(p.yaw),
       cos = Math.cos(p.yaw);
-    this.axisX = right * cos + forward * sin;
-    this.axisZ = forward * cos - right * sin;
+    this.axisX = this.right * cos + this.back * sin;
+    this.axisZ = this.back * cos - this.right * sin;
   }
   step(dt: number) {
     this.landed = false;
@@ -421,6 +445,10 @@ export class Walker {
       dz = p.z - oldZ,
       distance = Math.hypot(dx, dz);
     this.speed = dt ? distance / dt : 0;
+    this.blockedYaw =
+      r2 > 1e-16 && !bursting && !this.airborne && this.speed <= 1e-6
+        ? p.yaw
+        : undefined;
     if (this.speed > 0.04) {
       const turn = Math.atan2(dx, dz) - p.heading;
       p.heading +=

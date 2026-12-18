@@ -534,12 +534,8 @@ export function plaza(
       walker.sword.busy ||
       walker.airborne ||
       walker.compression > 0 ||
-      walker.goal ||
-      walker.keys.size ||
-      walker.stick.x ||
-      walker.stick.z ||
+      walker.locomotionActive ||
       walker.cooldown > 0 ||
-      walker.speed > 0.01 ||
       Math.abs(desiredYaw - walker.pose.yaw) > 0.0001 ||
       Math.abs(desiredPitch - pitch) > 0.0001
     );

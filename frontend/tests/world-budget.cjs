@@ -272,6 +272,64 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   }
 
   await t.test(
+    "blocked controls let the plaza idle and wake on the next change of direction",
+    () => {
+      const { Cadence } = lib("cadence");
+      const w = city.walker;
+      const { start, length, x, z, half } = lib("archipelago").bridges[1];
+      const distance = start + length / 2;
+      const rail = {
+        ...lib("movement").spawn,
+        x: x * distance - z * half,
+        z: z * distance + x * half,
+        yaw: Math.atan2(z, -x),
+      };
+      for (const [hz, reduced] of [
+        [60, false],
+        [144, true],
+      ]) {
+        for (const hold of ["rmb", "opposed", "wall", "rail", "touchSprint"]) {
+          const clock = new Cadence();
+          city.arrive(hold === "rail" ? rail : lib("movement").spawn);
+          if (hold === "rmb" || hold === "touchSprint") w.keys.add(hold);
+          else w.keys.add("w", 0);
+          if (hold === "opposed") w.keys.add("s", 0);
+          if (hold === "rmb") w.dash();
+          let paints = 0;
+          for (let i = 0; i < hz * 5; i++) {
+            const now = (i * 1000) / hz;
+            const dt = clock.tick(
+              now,
+              i ? 1000 / hz : 0,
+              city.moving(),
+              reduced,
+              "auto",
+              true,
+              false,
+              i === 0,
+            );
+            if (dt < 0) continue;
+            city.render(dt, now, reduced);
+            if (i >= hz * 3) paints++;
+          }
+          assert.ok(
+            reduced ? paints === 0 : Math.abs(paints - 24) <= 1,
+            hold + " paints " + paints,
+          );
+          assert.ok(!city.moving(), hold);
+          if (hold === "opposed") w.keys.delete("s", 5000);
+          else if (hold === "wall" || hold === "rail") city.rotate(120, 0);
+          else w.keys.add("d", 5000);
+          assert.ok(city.moving(), hold);
+          const { x: px, z: pz } = w.pose;
+          city.render(1 / 60, 5000, reduced);
+          assert.ok(Math.hypot(px - w.pose.x, pz - w.pose.z) > 0, hold);
+        }
+      }
+      city.reset();
+    },
+  );
+  await t.test(
     "bridge approaches frame the doorway and boots, including P or F midway through a double dash",
     () => {
       const w = city.walker;

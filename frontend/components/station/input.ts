@@ -71,6 +71,7 @@ export function bindInput(
     for (const key of pressed.values()) city.walker.keys.delete(key);
     pressed.clear();
     city.walker.keys.cancelTaps();
+    actions.activity?.();
   }
   function press(e: KeyboardEvent) {
     if (
@@ -203,7 +204,10 @@ export function bindInput(
       }
     }
     for (const other of pressed.values()) if (other === key) return;
-    city?.walker.keys.delete(key, e.timeStamp);
+    if (!city?.walker.keys.has(key)) return;
+    city.walker.keys.delete(key, e.timeStamp);
+    // Releasing just one of two opposing keys can restart a parked view.
+    actions.activity?.();
   }
   let lastScroll = -Infinity;
   function wheel(e: WheelEvent) {
@@ -431,6 +435,7 @@ export function bindInput(
     if (event && event.pointerId !== stickPointer) return;
     stickPointer = null;
     if (city) city.walker.stick = { x: 0, z: 0 };
+    if (event) actions.activity?.();
     pad?.removeAttribute("data-steering");
     pad?.style.removeProperty("--bearing");
     pad?.style.removeProperty("--dx");

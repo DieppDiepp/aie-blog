@@ -10,6 +10,23 @@ export class DriveKeys {
   get size() {
     return this.held.size + this.taps.size;
   }
+  // A tap can outlive its physical key. A pair of opposite presses
+  // must also be sampled before either release can become a new tap.
+  get pending() {
+    return !!(this.fresh.size || this.taps.size);
+  }
+  get right() {
+    return (
+      Number(this.has("d") || this.has("arrowright")) -
+      Number(this.has("a") || this.has("arrowleft"))
+    );
+  }
+  get back() {
+    return (
+      Number(this.has("s") || this.has("arrowdown")) -
+      Number(this.has("w") || this.has("arrowup"))
+    );
+  }
   // The footer mirrors only physically held keys, never a buffered tap,
   // an automatic route or the short braking tail.
   get directions() {

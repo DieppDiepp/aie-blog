@@ -54,6 +54,15 @@ for (const site of zones.filter((z) => z.id !== "core")) {
           for (let i = 0; i < rate * 2; i++) path.tick(1 / rate, reduced);
           const q = space.local(walker.pose);
           assert.ok(q.z < 0.1 && q.z >= -0.391);
+          assert.equal(
+            path.moving,
+            false,
+            "a steady push into the desk can park",
+          );
+          walker.keys.add("d");
+          assert.ok(path.moving);
+          path.tick(1 / rate, reduced);
+          assert.ok(space.local(walker.pose).x > q.x);
           walker.keys.clear();
           path.rotate(-Math.PI, 0);
           for (let i = 0; i < rate; i++) path.tick(1 / rate, reduced);

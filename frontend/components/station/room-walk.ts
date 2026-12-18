@@ -317,10 +317,7 @@ export function indoorWalk(
       return Boolean(
         time !== crossing ||
           direction < 0 ||
-          walker.keys.size ||
-          walker.stick.x ||
-          walker.stick.z ||
-          walker.speed > 0.005 ||
+          walker.locomotionActive ||
           Math.abs(desired - walker.pose.yaw) > 0.0001 ||
           Math.abs(view.rotation.x + pitch) > 0.0001,
       );

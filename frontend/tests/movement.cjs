@@ -528,6 +528,55 @@ test("air dash streaks track boot height through the apex", () => {
     assert.ok(g.attributes.position.getY(g.index.getX(i)) > 1);
 });
 
+test("stationary modifiers and opposite directions can rest without losing the next tap or release", () => {
+  for (const key of ["rmb", "touchSprint"]) {
+    const w = new Walker(spawn);
+    w.keys.add(key);
+    assert.equal(w.locomotionActive, false);
+    w.keys.add("arrowup", 1);
+    w.keys.add("s", 2);
+    assert.ok(w.locomotionActive);
+    w.step(0);
+    assert.ok(w.locomotionActive);
+    w.step(1 / 120);
+    assert.equal(w.locomotionActive, false);
+    w.keys.delete("s", 4500);
+    assert.ok(w.locomotionActive);
+    w.step(1 / 120);
+    assert.ok(w.pose.z < spawn.z);
+    w.keys.delete("arrowup", 4510);
+    assert.ok(w.locomotionActive);
+    for (let i = 0; i < 80; i++) w.step(1 / 120);
+    assert.equal(w.locomotionActive, false);
+    w.keys.add("a", 5000);
+    w.keys.delete("a", 5005);
+    assert.ok(w.locomotionActive);
+    w.step(1 / 120);
+    assert.ok(w.pose.x < spawn.x);
+  }
+});
+
+test("a stationary push rests at a facade but every change of axis or yaw releases it immediately", () => {
+  for (const site of zones)
+    for (const hz of [24, 60, 144, 240])
+      for (const mode of ["stick", "keys", "turn", "dash"]) {
+        const w = new Walker({ ...spawn, x: site.x, z: site.z + site.radius });
+        w.keys.add("w");
+        w.step(1 / hz);
+        assert.equal(w.locomotionActive, false);
+        if (mode === "turn") w.pose.yaw += 0.35;
+        if (mode === "stick") w.stick.x = 0.3;
+        if (mode === "keys") w.keys.add("d");
+        if (mode === "dash") w.dash();
+        assert.ok(w.locomotionActive);
+        w.step(1 / hz);
+        if (mode !== "dash") {
+          assert.notEqual(w.pose.x, site.x);
+          assert.ok(w.locomotionActive);
+        }
+      }
+});
+
 test("between-frame taps move once at any refresh rate and never stick after blur", () => {
   const travel = [];
   for (const hz of [20, 30, 60, 90, 144, 165]) {
