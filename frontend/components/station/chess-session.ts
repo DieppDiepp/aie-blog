@@ -1,6 +1,7 @@
 import * as T from "three";
 import type { Color, Square } from "chess.js";
 import { table } from "./chess-place";
+import type { Position } from "./movement";
 import { chessCamera, type Field } from "./chess-camera";
 import type { ChessState, Match, RecordBook } from "./chess-match";
 import { wizardChess } from "./wizard-chess";
@@ -165,7 +166,8 @@ export function chessSession(
     get active() {
       return !!lens;
     },
-    nearby(view: T.PerspectiveCamera, photo = false) {
+    nearby(view: T.PerspectiveCamera, photo = false, walker?: Position) {
+      if (lens) return false;
       relative.copy(target).applyMatrix4(view.matrixWorldInverse);
       const distance =
         (relative.length() * Math.tan(T.MathUtils.degToRad(view.fov * 0.5))) /
@@ -173,8 +175,19 @@ export function chessSession(
       // A close player can have the camera another seven metres back.
       // Keep the small set while behind the lens. Only work on a single
       // new figure per displayed frame when the board comes into sight.
-      if (distance > 10 || relative.z > 2.5) model.detail(Infinity);
-      else if (photo || model.prepare()) model.detail(distance);
+      if (distance > 10 || relative.z > 2.5) {
+        model.detail(Infinity);
+        // A camera swing, a photograph or a short dash is not a departure.
+        if (
+          !photo &&
+          walker &&
+          distance > 14 &&
+          (walker.x - table.x) ** 2 + (walker.z - table.z) ** 2 > 16 ** 2
+        )
+          model.evict();
+      } else if (photo || model.prepare()) model.detail(distance);
+      else return distance <= 8;
+      return false;
     },
     render(
       renderer: T.WebGLRenderer,

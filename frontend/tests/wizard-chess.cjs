@@ -182,6 +182,131 @@ test("a freshly loaded promenade draws all six ranks with one shared mesh and no
   assert.equal(released.size, 12);
   assert.equal(freed, true);
 });
+test("both teams share carved data with independent GPU lifetimes, even when the first team disappears", () => {
+  const { disposeScene } = require("./.compiled/parts");
+  const board = wizardChess(true);
+  board.detail(0);
+  const buffers = new Set();
+  let bytes = 0;
+  for (const p of board.pieces) {
+    const g = p.children[0].geometry;
+    for (const a of [...Object.values(g.attributes), g.index]) {
+      if (!a || buffers.has(a.array.buffer)) continue;
+      buffers.add(a.array.buffer);
+      bytes += a.array.buffer.byteLength;
+    }
+  }
+  assert.ok(bytes < 400000, bytes);
+  const refs = new Map();
+  for (const p of board.pieces)
+    refs.set(p.userData.piece, p.children[0].geometry);
+  for (const code of "rnbqkp") {
+    const dark = refs.get(code),
+      light = refs.get(code.toUpperCase());
+    for (const attr of ["position", "normal", "polish"]) {
+      assert.notEqual(dark.attributes[attr], light.attributes[attr]);
+      assert.equal(dark.attributes[attr].array, light.attributes[attr].array);
+    }
+    assert.notEqual(dark.index, light.index);
+    assert.equal(dark.index.array, light.index.array);
+    assert.notDeepEqual(
+      dark.attributes.color.array,
+      light.attributes.color.array,
+    );
+  }
+  let releases = 0;
+  refs.get("r").addEventListener("dispose", () => releases++);
+  board.evict();
+  assert.equal(releases, 0);
+  board.setPosition("4k3/8/8/8/8/8/8/R3K3 b - - 0 1");
+  assert.equal(releases, 1);
+  assert.equal(at(board, "a1").children[0].geometry, refs.get("R"));
+  board.setPosition("r3k3/8/8/8/8/8/8/R3K3 w - - 0 1");
+  const rook = at(board, "a8").children[0].geometry;
+  assert.notEqual(rook, refs.get("r"));
+  assert.deepEqual(
+    rook.attributes.color.array,
+    refs.get("r").attributes.color.array,
+  );
+  assert.equal(
+    rook.attributes.position.array,
+    refs.get("R").attributes.position.array,
+  );
+  board.detail(20);
+  board.evict();
+  assert.ok(board.pieces.every((p) => !p.children.length));
+  board.detail(0);
+  assert.equal(board.pieces.length, 4);
+  assert.notEqual(at(board, "a1").children[0].geometry, refs.get("R"));
+  assert.equal(at(board, "a8").children[0].userData.piece, "r");
+  disposeScene(board.root);
+});
+
+test("a distant walk releases even a partial chess set, turns and photographs keep it warm, and a stationary arrival finishes", () => {
+  const { chessSession } = require("./.compiled/chess-session");
+  const { table } = require("./.compiled/chess-place");
+  const scene = new T.Scene();
+  const camera = new T.PerspectiveCamera(53, 16 / 9, 0.1, 160);
+  const session = chessSession(
+    scene,
+    camera,
+    { play() {} },
+    () => {},
+    () => {},
+    () => {},
+  );
+  function aim(distance, back = false) {
+    camera.position.set(table.x, 1.8, table.z + distance);
+    camera.lookAt(table.x, 1, table.z + (back ? distance + 5 : 0));
+    camera.updateMatrixWorld(true);
+  }
+  function parts() {
+    const list = new Set();
+    scene.traverse((o) => {
+      if (o.isMesh && o.userData.square) list.add(o.geometry);
+    });
+    return list;
+  }
+  const away = { x: table.x, z: table.z - 22 };
+  const proxy = scene.getObjectByName("Promenade chessmen");
+  aim(5);
+  assert.ok(session.nearby(camera, false, table));
+  assert.equal(parts().size, 1);
+  aim(20);
+  session.nearby(camera, false, away);
+  assert.equal(parts().size, 0);
+  aim(5);
+  let frames = 0;
+  while (session.nearby(camera, false, table)) assert.ok(++frames <= 12);
+  assert.equal(frames, 12);
+  assert.ok(!proxy.visible);
+  const models = parts();
+  let released = 0;
+  for (const model of models)
+    model.addEventListener("dispose", () => released++);
+  aim(5, true);
+  session.nearby(camera, false, table);
+  assert.ok(proxy.visible);
+  aim(20);
+  session.nearby(camera, true, away);
+  session.nearby(camera, false, { x: table.x, z: table.z + 13 });
+  assert.equal(released, 0);
+  aim(5);
+  assert.equal(session.nearby(camera, false, table), false);
+  assert.ok(!proxy.visible);
+  aim(20);
+  session.nearby(camera, false, away);
+  session.nearby(camera, false, away);
+  assert.equal(released, 12);
+  assert.equal(parts().size, 0);
+  assert.ok(proxy.visible && proxy.count === 32);
+  aim(5);
+  session.nearby(camera, true, table);
+  assert.equal(parts().size, 12);
+  assert.ok(!proxy.visible);
+  session.dispose();
+  require("./.compiled/parts").disposeScene(scene);
+});
 test("a promoted piece and a capture during a partially prepared walk cannot leave stale mesh references", () => {
   const board = wizardChess(true);
   board.prepare();

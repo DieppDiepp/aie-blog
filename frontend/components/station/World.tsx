@@ -1350,7 +1350,14 @@ function MountedWorld({
         const zone = city.render(dt, now, reduce);
         if (!saveData && rack.current.length)
           archiveSource.approach(city.walker.pose);
-        chessboard?.nearby(camera);
+        // Reduced motion can park immediately on arrival. Finish the last
+        // few visible carvings before putting the canvas to sleep.
+        if (
+          chessboard?.nearby(camera, false, city.walker.pose) &&
+          cadence.wait === Infinity &&
+          document.hasFocus()
+        )
+          wake();
         const directions = city.walker.keys.directions;
         if (directions !== held) {
           held = directions;

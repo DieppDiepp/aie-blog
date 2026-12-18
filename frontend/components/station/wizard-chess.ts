@@ -132,6 +132,48 @@ function atelier(parent: T.Group, material: T.Material) {
 }
 type Point2 = [number, number];
 
+const ivory = [0xf4e5c6, 0x9a4934, 0xe9b654, 0xdc3816];
+const obsidian = [0x253956, 0x13213b, 0xcf955b, 0x4febda];
+
+// Each pair uses the same carving and gilding. Match the linear bytes
+// written by atelier, leaving the common ink and the polish field intact.
+function pigment(tint: number) {
+  const c = new T.Color(tint);
+  return [c.r, c.g, c.b].map((channel) => Math.round(channel * 255));
+}
+function swatch(r: number, g: number, b: number) {
+  return (r << 16) | (g << 8) | b;
+}
+const opposite = new Map<number, number[]>();
+for (let i = 0; i < ivory.length; i++) {
+  const [r, g, b] = pigment(ivory[i]),
+    [u, v, w] = pigment(obsidian[i]);
+  opposite.set(swatch(r, g, b), [u, v, w]);
+  opposite.set(swatch(u, v, w), [r, g, b]);
+}
+
+function counterpart(source: T.BufferGeometry) {
+  const copy = new T.BufferGeometry();
+  // Keep a separate GPU lifetime for each side. Capturing the final
+  // black rook can dispose its attributes while the white rook survives.
+  for (const [name, attr] of Object.entries(source.attributes)) {
+    if (name === "color") continue;
+    copy.setAttribute(
+      name,
+      new T.BufferAttribute(attr.array, attr.itemSize, attr.normalized),
+    );
+  }
+  if (source.index) copy.setIndex(new T.BufferAttribute(source.index.array, 1));
+  const color = source.attributes.color.clone();
+  const rgb = color.array;
+  for (let i = 0; i < rgb.length; i += 3) {
+    const other = opposite.get(swatch(rgb[i], rgb[i + 1], rgb[i + 2]));
+    if (other) rgb.set(other, i);
+  }
+  copy.setAttribute("color", color);
+  return copy;
+}
+
 function miniature(code: string, enamel: T.Material) {
   const model = new T.Group();
   const { block, cone, oval, gem, wand, hoop, turned, shape } = atelier(
@@ -139,11 +181,7 @@ function miniature(code: string, enamel: T.Material) {
     enamel,
   );
   const kind = code.toLowerCase();
-  const light = code !== kind;
-  const body = light ? 0xf4e5c6 : 0x253956;
-  const relief = light ? 0x9a4934 : 0x13213b;
-  const trim = light ? 0xe9b654 : 0xcf955b;
-  const stone = light ? 0xdc3816 : 0x4febda;
+  const [body, relief, trim, stone] = code === kind ? obsidian : ivory;
   const ink = 0x0e1420;
   const pupil = kind === "p";
   const foot = pupil ? 10.8 : 13.6;
@@ -643,7 +681,10 @@ export function wizardChess(walking = false) {
   function resolve(code: string) {
     let geometry = models.get(code);
     if (!geometry) {
-      geometry = miniature(code, enamel);
+      const twin = models.get(
+        code === code.toLowerCase() ? code.toUpperCase() : code.toLowerCase(),
+      );
+      geometry = twin ? counterpart(twin) : miniature(code, enamel);
       models.set(code, geometry);
     }
     return geometry;
@@ -671,6 +712,13 @@ export function wizardChess(walking = false) {
         if (!p.children.length) fit(p, resolve(p.userData.piece));
         p.visible = true;
       }
+  }
+  function evict() {
+    if (!figures.visible || !models.size) return;
+    for (const piece of pieces) piece.clear();
+    for (const geometry of models.values()) geometry.dispose();
+    models.clear();
+    enamel.dispose();
   }
   let enPassant = "-";
   function setPosition(fen: string) {
@@ -748,5 +796,15 @@ export function wizardChess(walking = false) {
     shade.update(pieces);
   }
   setPosition(opening);
-  return { root, pieces, setPosition, move, highlight, detail, prepare, shade };
+  return {
+    root,
+    pieces,
+    setPosition,
+    move,
+    highlight,
+    detail,
+    prepare,
+    evict,
+    shade,
+  };
 }
