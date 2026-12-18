@@ -1,10 +1,10 @@
 import * as T from "three";
-import { deckRadius } from "./deck-bounds";
+import { deckRadius, deckY } from "./deck-bounds";
 
 // Oblique orthographic projection. A point on the deck and any point
 // along its sun ray share the same texel. Leave a margin around the rim.
 export const span = deckRadius * 2 + 3;
-export const planeY = -0.078;
+export const planeY = deckY;
 const top = 19,
   depth = 21;
 export function sunSlope(light: T.Vector3) {
@@ -157,7 +157,9 @@ export function plazaSun(
           shader.vertexShader.replace(
             /gl_Position\s*=/,
             "plazaCoord=projectPlaza(" +
-              (kind === "pool" ? "vWorld" : "(modelMatrix*vec4(p,1.)).xyz") +
+              (kind === "pool"
+                ? "vWorld"
+                : "cameraPosition + v.xyz*mat3(viewMatrix)") +
               ");\ngl_Position=",
           );
       const target = direct ? "gl_FragColor.rgb" : "outgoingLight";

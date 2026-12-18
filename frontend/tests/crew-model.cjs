@@ -11,7 +11,10 @@ test("seven crew share five batches, including floor shadows", () => {
   let triangles = 0;
   for (const mesh of batches) {
     assert.ok(mesh.isInstancedMesh);
-    triangles += (mesh.geometry.index.count * mesh.count) / 3;
+    triangles +=
+      (Math.min(mesh.geometry.index.count, mesh.geometry.drawRange.count) *
+        mesh.count) /
+      3;
   }
   assert.ok(triangles <= 17000);
   assert.ok(

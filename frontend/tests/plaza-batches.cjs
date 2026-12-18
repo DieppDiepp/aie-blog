@@ -158,6 +158,78 @@ test("sort cells conservatively across the angle seam, wide floor triangles and 
     }
   }
 });
+test("the solid deck hides only lower galleries and releases them on descent and aerial shots", () => {
+  const root = new T.Group(),
+    paint = metal(0xc68125);
+  for (const h of [-5.1, -3.45, -1.77, -0.84, 0.6]) {
+    for (let i = 0; i < 24; i++) {
+      const a = (i * Math.PI) / 12;
+      box(root, paint, 2.8 * Math.sin(a), h, 2.8 * Math.cos(a), 0.1, 0.12, 0.1);
+    }
+  }
+  // Crosses the shaft boundary. Its inner corner alone cannot decide visibility.
+  box(root, paint, 3, -3, 0, 2, 0.08, 0.1);
+  bake(root, "compact");
+  const mesh = root.children[0],
+    cull = plazaBatches(root),
+    g = mesh.geometry,
+    idx = g.index;
+  const camera = new T.PerspectiveCamera(85, 1.8, 0.1, 200);
+  function count(x, y, z, near = 0.1) {
+    camera.position.set(x, y, z);
+    camera.near = near;
+    camera.lookAt(0, -2, 0);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    cull(camera);
+    assert.equal(idx.version, 0);
+    return g.groups.reduce((s, p) => s + p.count, 0) / 3;
+  }
+  const low = count(0, 1, 20);
+  // The narrow end face (two triangles) is completely inside the shaft.
+  assert.equal(low, 24 * 12 + 10);
+  assert.equal(count(0, 18, 7), 121 * 12);
+  assert.equal(count(0, 1, 20, 1), 121 * 12);
+  assert.equal(count(0, 1, 31), 121 * 12);
+  assert.equal(count(0, 1, 20), low);
+  // Every vertex visible through the opening must survive culling at
+  // every angle. Test against the actual ray-plane intersection.
+  const { deckY, deckOpening } = require("./.compiled/deck-bounds.js");
+  const f = new T.Frustum(),
+    v = new T.Vector3(),
+    hit = new T.Vector3();
+  mesh.updateMatrixWorld();
+  for (let j = 0; j < 44; j++) {
+    const a = j * 0.43,
+      r = 22 - j * 0.5;
+    count(r * Math.sin(a), j > 38 ? -1 : 1 + (j % 6) * 0.68, r * Math.cos(a));
+    f.setFromProjectionMatrix(
+      new T.Matrix4().multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      ),
+    );
+    for (let k = 0; k < idx.count; k++) {
+      v.fromBufferAttribute(g.attributes.position, idx.getX(k)).applyMatrix4(
+        mesh.matrixWorld,
+      );
+      if (!f.containsPoint(v)) continue;
+      if (v.y < deckY && camera.position.y > deckY) {
+        hit.lerpVectors(
+          v,
+          camera.position,
+          (deckY - v.y) / (camera.position.y - v.y),
+        );
+        if (Math.hypot(hit.x, hit.z) > deckOpening) continue;
+      }
+      assert.ok(
+        g.groups.some((p) => k >= p.start && k < p.start + p.count),
+        "missing visible corner at step " + j,
+      );
+    }
+  }
+  disposeScene(root);
+});
 test("clustered static geometry shares immutable buffers, packs within 2mm and switches cameras without stale ranges", () => {
   const scene = new T.Scene();
   const root = group(scene);

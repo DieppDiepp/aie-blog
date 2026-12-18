@@ -1,4 +1,5 @@
 import * as T from "three";
+import { crewProfiles } from "./crew-profiles";
 import { mapPanel, panelIndex } from "./crew-sheet";
 import { faceSurface, paintFace, type FaceColors } from "./portrait-face";
 
@@ -80,8 +81,8 @@ function portraitSheet() {
 }
 
 type Point = [number, number, number];
-function headShape() {
-  const skin = faceSurface("female", true);
+function headShape(distant: boolean) {
+  const skin = faceSurface("female", distant ? "distant" : true);
   const pos = Array.from(skin.attributes.position.array),
     indices = Array.from(skin.index!.array);
   const uv: number[] = [],
@@ -105,7 +106,7 @@ function headShape() {
   }
   // An unbroken crown wraps round to the nape. Raise the front hairline
   // for the temples so the painted eyelids remain clear in profile.
-  const sides = 16;
+  const sides = distant ? 8 : 16;
   for (const [j, [r, y]] of [
     [0, 343],
     [0.7, 320],
@@ -141,6 +142,7 @@ function headShape() {
     const dx = Math.cos(angle),
       dz = -Math.sin(angle);
     for (const [j, t] of [0, 0.38, 0.53, 0.72, 1].entries()) {
+      if (distant && (j === 1 || j === 3)) continue;
       const q = 1 - t;
       const at = (axis: number) =>
         q * q * start[axis] + 2 * q * t * bend[axis] + t * t * end[axis];
@@ -241,7 +243,10 @@ function headShape() {
 }
 
 export function crewHeads(count: number) {
-  const geometry = headShape();
+  const { geometry, distance } = crewProfiles(
+    headShape(false),
+    headShape(true),
+  );
   const assign = panelIndex(geometry, count);
   const style = new T.InstancedBufferAttribute(new Float32Array(count * 4), 4);
   geometry.setAttribute("haircut", style);
@@ -287,5 +292,5 @@ export function crewHeads(count: number) {
     assign(slot, tile);
     style.set(cuts[tile], slot * 4);
   }
-  return { geometry, material, select };
+  return { geometry, material, select, distance };
 }

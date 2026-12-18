@@ -1,5 +1,7 @@
 import {
   deckRadius,
+  deckOpening,
+  deckY,
   gardenRadius,
   elderRadius,
   lampRadius,
@@ -252,7 +254,7 @@ export function deck(parent: T.Group, stone: T.DataTexture) {
       vec2 deckPoint=slab;
       float gloss=1.-smoothstep(.455,.492,joint);
       float grain=fract(dot(panelId,vec2(.314,.711)));
-      vec3 eye=cameraPosition-vec3(deckPoint.x,-.078,deckPoint.y);
+      vec3 eye=cameraPosition-vec3(deckPoint.x,${deckY},deckPoint.y);
       vec3 ray=normalize(vec3(-eye.x,eye.y,-eye.z));
       float spread=max(length(slopeX),length(slopeY));
       float detail=1.-smoothstep(.025,.11,spread);
@@ -279,10 +281,10 @@ export function deck(parent: T.Group, stone: T.DataTexture) {
   };
   part(
     parent,
-    new T.RingGeometry(4.71, deckRadius, 128),
+    new T.RingGeometry(deckOpening, deckRadius, 128),
     material,
     0,
-    -0.078,
+    deckY,
     0,
   ).rotation.x = -Math.PI / 2;
   return material;

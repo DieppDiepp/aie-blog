@@ -24,6 +24,83 @@ function sole(boot) {
   return y + 0.078;
 }
 
+test("walking outfit sends one set of rigid transforms for the actual lens and retains the unscaled pose at each joint", () => {
+  const { batchOutfit } = require("./.compiled/outfit.js");
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    animate = animateVisitor(rig),
+    w = new Walker({ ...spawn });
+  const pieces = [];
+  scene.traverse((o) => {
+    if (o.material === rig.fabric)
+      pieces.push({ joint: o.parent, g: o.geometry });
+  });
+  const batch = batchOutfit(scene, rig.body, rig.fabric);
+  const g = batch.geometry,
+    { stitch, tailoring } = g.attributes;
+  const count = pieces.length;
+  assert.equal(count, rig.fabric.defines.OUTFIT_PARTS);
+  const visible = [];
+  scene.traverse((o) => {
+    if (o.material === rig.fabric) visible.push(o);
+  });
+  assert.equal(visible.length, 1);
+  assert.equal(visible[0], batch);
+  assert.ok(rig.blade.parent && rig.face.parent);
+  let first = 0,
+    cursor = 0;
+  for (const [j, { g: source }] of pieces.entries()) {
+    for (let k = 0; k < source.index.count; k++)
+      assert.equal(g.index.getX(cursor++), source.index.getX(k) + first);
+    for (let k = 0; k < source.attributes.position.count; k++) {
+      assert.equal(stitch.getX(first + k), j);
+      assert.equal(
+        tailoring.getZ(first + k),
+        source.attributes.tailoring?.getZ(k) ?? 0,
+      );
+    }
+    first += source.attributes.position.count;
+  }
+  assert.equal(cursor, g.index.count);
+  const view = new T.PerspectiveCamera(48, 0.64, 0.1, 150);
+  const { outfitView, outfitNormal } = rig.fabric.uniforms;
+  const ambient = new T.Matrix4(),
+    normal = new T.Matrix3();
+  const sphere = new T.Sphere(),
+    p = new T.Vector3();
+  for (let i = 0; i < 130; i++) {
+    if (i === 2) w.keys.add("d");
+    if (i === 17) w.jump();
+    if (i === 46) w.dash();
+    if (i === 70) {
+      w.keys.clear();
+      w.sword.press();
+    }
+    w.step(1 / 60);
+    animate(w, (i * 1000) / 60, 1 / 60, false);
+    scene.updateMatrixWorld();
+    view.position.set(5 * Math.sin(i), i % 7, 4 * Math.cos(i));
+    view.lookAt(rig.body.position);
+    view.updateMatrixWorld();
+    batch.onBeforeRender(null, scene, view);
+    sphere.copy(g.boundingSphere).applyMatrix4(batch.matrixWorld);
+    for (const [j, { joint, g: original }] of pieces.entries()) {
+      ambient.multiplyMatrices(view.matrixWorldInverse, joint.matrixWorld);
+      assert.ok(ambient.equals(outfitView.value[j]));
+      assert.ok(normal.getNormalMatrix(ambient).equals(outfitNormal.value[j]));
+      for (let k = 0; k < original.attributes.position.count; k += 41)
+        assert.ok(
+          sphere.containsPoint(
+            p
+              .fromBufferAttribute(original.attributes.position, k)
+              .applyMatrix4(joint.matrixWorld),
+          ),
+        );
+    }
+  }
+  assert.equal(stitch.version, 0);
+  assert.equal(g.index.version, 0);
+});
 function steady(animate, speed, reduce) {
   const w = new Walker({ ...spawn, x: 7.5, z: -11, heading: 0 });
   w.stick.z = Math.min(speed / RUN, 1);

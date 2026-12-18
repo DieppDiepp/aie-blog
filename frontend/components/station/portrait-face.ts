@@ -35,12 +35,15 @@ const portraitRows = [
   [0.097, 0.109, 0.129, -0.07, 0.003],
   ...profile.slice(5),
 ];
-export function faceSurface(avatar: Avatar, crowd = false) {
+export function faceSurface(
+  avatar: Avatar,
+  crowd: boolean | "distant" = false,
+) {
   const position: number[] = [],
     uv: number[] = [],
     indices: number[] = [],
     tone: number[] = [];
-  const count = crowd ? 16 : 32;
+  const count = crowd === "distant" ? 8 : crowd ? 16 : 32;
   const heroine = avatar === "female" && !crowd;
   const rows = crowd
     ? [0, 2, 4, 6, 8, 9, 10, 11, 13].map((i) => profile[i])

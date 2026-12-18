@@ -3,6 +3,7 @@ import { uploadPanels } from "./crew-sheet";
 import { crewCloth } from "./crew-cloth";
 import { crewShadow } from "./crew-shadow";
 import { fadeCrew } from "./crew-view";
+import { crewProfiles } from "./crew-profiles";
 import { crewHeads } from "./crew-head";
 
 const ink = 0x252432,
@@ -34,29 +35,38 @@ export function crewModel(scene: T.Object3D, count: number, slope?: T.Vector2) {
   const shade = crewShadow(count, slope),
     patch = shade.geometry;
   // Soft shoulders, full through the upper sleeve and narrower at the wrist.
-  const tailored = new T.LatheGeometry(
-    [
-      new T.Vector2(0, -0.5),
-      new T.Vector2(0.39, -0.46),
-      new T.Vector2(0.5, 0.22),
-      new T.Vector2(0.4, 0.43),
-      new T.Vector2(0, 0.5),
-    ],
-    8,
-  );
-  // Both ends close at a single point. Drop the repeated triangles on
-  // the axis before instancing sleeves, hands, boots and trouser legs.
-  tailored.setIndex(
-    Array.from(tailored.index!.array).filter((_, k) => {
-      const tri = Math.floor(k / 3) % 8;
-      return tri !== 0 && tri !== 7;
-    }),
+  function sleeve(sides: number) {
+    const tailored = new T.LatheGeometry(
+      [
+        new T.Vector2(0, -0.5),
+        new T.Vector2(0.39, -0.46),
+        new T.Vector2(0.5, 0.22),
+        new T.Vector2(0.4, 0.43),
+        new T.Vector2(0, 0.5),
+      ],
+      sides,
+    );
+    // Both ends close at a single point. Drop the repeated triangles on
+    // the axis before instancing sleeves, hands, boots and trouser legs.
+    tailored.setIndex(
+      Array.from(tailored.index!.array).filter((_, k) => {
+        const tri = Math.floor(k / 3) % 8;
+        return tri !== 0 && tri !== 7;
+      }),
+    );
+    return tailored;
+  }
+  const sleeves = crewProfiles(sleeve(8), sleeve(6));
+  const tailored = sleeves.geometry;
+  const bands = crewProfiles(
+    new T.CylinderGeometry(0.5, 0.5, 1, 8),
+    new T.CylinderGeometry(0.5, 0.5, 1, 6),
   );
   const heads = crewHeads(count);
   const shapes = [
     new T.BoxGeometry(),
     heads.geometry,
-    new T.CylinderGeometry(0.5, 0.5, 1, 8),
+    bands.geometry,
     tailored,
     patch,
   ];
@@ -590,6 +600,11 @@ export function crewModel(scene: T.Object3D, count: number, slope?: T.Vector2) {
     pose,
     hide,
     commit,
+    distance(distant: boolean) {
+      heads.distance(distant);
+      sleeves.distance(distant);
+      bands.distance(distant);
+    },
     paints: [fabric, cloth.material, heads.material],
   };
 }

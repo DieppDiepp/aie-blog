@@ -1,35 +1,80 @@
 import * as T from "three";
+import { deckRadius, deckOpening, deckY } from "./deck-bounds";
+
+// Below the archive opening, the opaque deck blocks an entire range of
+// depths from a low viewpoint. The most distant edge of the shaft is the
+// last to disappear. For an eye h above the floor and R from the axis,
+// the ray to depth d crosses the floor at radius >= (R*d - shaft*h)/(h+d).
+// A conservative hole and outer rim allow for packed vertices and chords.
+const hole = deckOpening + 0.04,
+  shaft = 3.25;
+const levels = [-4.4, -2.9, -1.4, -0.7];
+function hiddenBelow(camera: T.Camera) {
+  if (!(camera instanceof T.PerspectiveCamera)) return -Infinity;
+  const m = camera.matrixWorld.elements;
+  const r = Math.hypot(m[12], m[14]);
+  if (r <= hole || r > deckRadius - 0.1) return -Infinity;
+  const h = m[13] - deckY + 0.004;
+  // Even the corners of an off-centre near plane must clear the floor.
+  const p = camera.projectionMatrix.elements;
+  if (
+    h <=
+    0.01 +
+      camera.near *
+        (1 + (1 + Math.abs(p[8])) / p[0] + (1 + Math.abs(p[9])) / p[5])
+  )
+    return -Infinity;
+  return deckY - 0.004 - (h * (shaft + hole)) / (r - hole);
+}
+function band(a: T.Vector3, b: T.Vector3, c: T.Vector3) {
+  const y = Math.max(a.y, b.y, c.y);
+  if (
+    y <= levels[levels.length - 1] &&
+    a.x * a.x + a.z * a.z <= 10 &&
+    b.x * b.x + b.z * b.z <= 10 &&
+    c.x * c.x + c.z * c.z <= 10
+  )
+    for (let i = 0; i < levels.length; i++) if (y <= levels[i]) return i;
+  return levels.length + cell((a.x + b.x + c.x) / 3, (a.z + b.z + c.z) / 3);
+}
 
 // The static deck is already baked into one mesh per finish. Keep those
 // buffers, but order the opaque triangles in concentric strips. A view
 // across the plaza normally sees contiguous parts of each strip.
 function cell(x: number, z: number) {
   const r2 = x * x + z * z;
-  const angle = Math.atan2(x, z) / (Math.PI * 2);
+  const angle = Math.atan2(z, -x) / (Math.PI * 2);
   const a = angle < 0 ? Math.min(1 - Number.EPSILON, 1 + angle) : angle;
-  if (r2 < 49) return Math.floor(a * 8);
-  if (r2 < 441) return 8 + Math.floor(a * 16);
-  return (r2 < 900 ? 24 : 56) + Math.floor(a * 32);
+  // Walk the middle strip in reverse so adjoining ends meet on the
+  // same bearing. One gap can skip both invisible arcs. Each garden
+  // wedge covers the railing and its distant skyline in a single span.
+  if (r2 < 36) return Math.floor(a * 12);
+  if (r2 < 484) return 71 - Math.floor(a * 60);
+  return 72 + Math.floor(a * 72);
 }
 type Span = { start: number; count: number; materialIndex: number };
-type Patch = { box: T.Box3; start: number; end: number };
+type Patch = { ceiling: number; box: T.Box3; start: number; end: number };
 const newSpan = (): Span => ({ start: 0, count: 0, materialIndex: 0 });
 
 // The material array activates Three's draw groups. Skip the two largest
 // interior gaps instead of issuing a separate call for every visible tile.
 // All ranges reference the same immutable index buffer.
-export function partition(geo: T.BufferGeometry) {
+export function partition(geo: T.BufferGeometry, margin = 0.004) {
   const pos = geo.getAttribute("position");
   const count = geo.index?.count ?? pos.count;
   const src = geo.index?.array;
   const dst =
     pos.count <= 65535 ? new Uint16Array(count) : new Uint32Array(count);
   const tags = new Uint8Array(count / 3);
-  const patches: Patch[] = Array.from({ length: 88 }, () => ({
-    box: new T.Box3(),
-    start: 0,
-    end: 0,
-  }));
+  const patches: Patch[] = Array.from(
+    { length: levels.length + 144 },
+    (_, i) => ({
+      ceiling: levels[i] ?? Infinity,
+      box: new T.Box3(),
+      start: 0,
+      end: 0,
+    }),
+  );
   const a = new T.Vector3(),
     b = new T.Vector3(),
     c = new T.Vector3();
@@ -37,7 +82,7 @@ export function partition(geo: T.BufferGeometry) {
     a.fromBufferAttribute(pos, src ? src[i] : i);
     b.fromBufferAttribute(pos, src ? src[i + 1] : i + 1);
     c.fromBufferAttribute(pos, src ? src[i + 2] : i + 2);
-    const key = cell((a.x + b.x + c.x) / 3, (a.z + b.z + c.z) / 3);
+    const key = band(a, b, c);
     tags[i / 3] = key;
     const patch = patches[key];
     patch.end += 3;
@@ -48,7 +93,7 @@ export function partition(geo: T.BufferGeometry) {
   if (cells.length < 3) return null;
   let offset = 0;
   for (const patch of cells) {
-    patch.box.expandByScalar(0.004);
+    patch.box.expandByScalar(margin);
     patch.start = offset;
     offset += patch.end;
     patch.end = patch.start;
@@ -63,7 +108,7 @@ export function partition(geo: T.BufferGeometry) {
   geo.clearGroups();
   const spans = [newSpan(), newSpan(), newSpan()];
   const gapFloor = 3 * 450;
-  return (frustum: T.Frustum) => {
+  return (frustum: T.Frustum, hidden = -Infinity) => {
     let first = -1,
       last = -1;
     let biggest = gapFloor,
@@ -73,7 +118,7 @@ export function partition(geo: T.BufferGeometry) {
       al = -1,
       ar = -1;
     for (const p of cells) {
-      if (!frustum.intersectsBox(p.box)) continue;
+      if (p.ceiling < hidden || !frustum.intersectsBox(p.box)) continue;
       if (first < 0) first = p.start;
       else {
         const gap = p.start - last;
@@ -213,16 +258,17 @@ export function plazaBatches(
   land: T.Group,
   sorted?: (g: T.BufferGeometry) => void,
 ) {
-  const cull: Array<(view: T.Frustum) => void> = [];
+  const cull: Array<(view: T.Frustum, hidden: number) => void> = [];
   for (const mesh of land.children) {
     if (!(mesh instanceof T.Mesh)) continue;
     const mat = mesh.material as T.Material;
     const geo = mesh.geometry as T.BufferGeometry;
     if (
       !mat.transparent &&
-      (geo.index?.count ?? geo.attributes.position.count) >= 3 * 1400
+      (geo.index?.count ?? geo.attributes.position.count) >= 3 * 620
     ) {
-      const clip = partition(geo);
+      // The wind shader can lift the tips of the folded leaves by 57 mm.
+      const clip = partition(geo, mat.alphaTest > 0 ? 0.064 : 0.004);
       if (clip) {
         mesh.material = [mat];
         cull.push(clip);
@@ -254,6 +300,7 @@ export function plazaBatches(
     if (current.equals(previous)) return;
     previous.copy(current);
     frustum.setFromProjectionMatrix(current);
-    for (const update of cull) update(frustum);
+    const hidden = hiddenBelow(camera);
+    for (const update of cull) update(frustum, hidden);
   };
 }

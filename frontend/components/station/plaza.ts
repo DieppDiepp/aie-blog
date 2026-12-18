@@ -580,6 +580,7 @@ export function plaza(
         undefined,
         !!sitter,
         subject.visible ? update.body.position : undefined,
+        true,
       );
       return lens;
     }

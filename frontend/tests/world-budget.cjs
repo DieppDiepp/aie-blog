@@ -105,8 +105,14 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
 
   function checkOpening() {
     const { draws, tris, bytes } = estimate(cam);
-    assert.ok(draws > 0 && draws <= 105, "visible mesh draws " + draws);
-    assert.ok(tris > 0 && tris <= 170000, "triangles " + tris);
+    assert.ok(
+      draws > 0 && draws <= (cam.aspect > 1 ? 86 : 68),
+      "visible mesh draws " + draws,
+    );
+    assert.ok(
+      tris > 0 && tris <= (cam.aspect > 1 ? 144000 : 92000),
+      "triangles " + tris,
+    );
     assert.ok(bytes > 0 && bytes <= 4100000, "visible geometry bytes " + bytes);
     assert.equal(city.moving(), false);
     assert.equal(scene.getObjectsByProperty("isPointLight", true).length, 1);

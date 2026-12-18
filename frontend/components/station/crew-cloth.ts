@@ -156,7 +156,7 @@ function coatSheet() {
   return texture;
 }
 
-export function crewCloth(geometry: T.LatheGeometry, count: number) {
+export function crewCloth(geometry: T.BufferGeometry, count: number) {
   geometry.rotateY(Math.PI);
   const { uv, position } = geometry.attributes;
   for (let i = 0; i < position.count; i++) {

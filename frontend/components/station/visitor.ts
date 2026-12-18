@@ -5,6 +5,7 @@ import { Glance } from "./visitor-glance";
 import { Drape } from "./drape";
 import { visitorShadow } from "./visitor-shadow";
 import { RUN, SPRINT, type Walker } from "./movement";
+import { batchOutfit } from "./outfit";
 import { explorer } from "./visitorModel";
 import { Footstep, ankleHeight } from "./gait";
 import { clearShoulder } from "./companion";
@@ -243,6 +244,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
 
 export function visitor(scene: T.Object3D, sun: T.Vector3) {
   const rig = explorer(scene);
+  batchOutfit(scene, rig.body, rig.fabric);
   const pose = animateVisitor(rig);
   const trail = swordTrail(scene, rig.blade);
   const shadow = visitorShadow(scene, rig, sun);

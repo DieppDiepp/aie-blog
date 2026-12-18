@@ -21,6 +21,11 @@ export function coatMaterial() {
      uniform vec4 bend;
      uniform vec3 stride;
      attribute vec4 tailoring;
+     #ifdef OUTFIT_PARTS
+       attribute float stitch;
+       uniform mat4 outfitView[OUTFIT_PARTS];
+       uniform mat3 outfitNormal[OUTFIT_PARTS];
+     #endif
      varying vec3 pigment, n, eye, sun, strand, local;
      void main(){
        vec3 p=position, normalLocal=normal;
@@ -60,8 +65,14 @@ export function coatMaterial() {
          normalLocal.z+=weight*lift*strand.z*.3;
        }
        if(tailoring.z>=3.||tailoring.z==0.)strand.y=-1.;
-       vec4 v=modelViewMatrix*vec4(p,1.);
-       n=normalMatrix*normalLocal;
+       #ifdef OUTFIT_PARTS
+         int partIndex=int(stitch);
+         vec4 v=outfitView[partIndex]*vec4(p,1.);
+         n=outfitNormal[partIndex]*normalLocal;
+       #else
+         vec4 v=modelViewMatrix*vec4(p,1.);
+         n=normalMatrix*normalLocal;
+       #endif
        local=position;
        eye=-v.xyz;
        sun=mat3(viewMatrix)*normalize(vec3(-16.,24.,-9.));

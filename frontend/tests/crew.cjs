@@ -134,6 +134,64 @@ test("each guide points to real posts by slug and the observatory follows the pu
   }
 });
 
+test("the wide lens shares distant outlines until a zoom, photograph or conversation needs the fine seams", () => {
+  const scene = new T.Scene(),
+    people = promenade(scene);
+  const camera = new T.PerspectiveCamera(53, 1.7, 0.1, 200);
+  people.advance(spawn, 0, true);
+  camera.position.set(0, 2, 18);
+  camera.lookAt(0, 1.66, 11);
+  camera.updateMatrixWorld();
+  const count = () =>
+    scene.children.reduce(
+      (sum, o) =>
+        sum +
+        (Math.min(o.geometry.drawRange.count, o.geometry.index.count) *
+          o.count) /
+          3,
+      0,
+    );
+  const profiles = scene.children
+    .map((o) => o.geometry)
+    .filter((g) => Number.isFinite(g.drawRange.count));
+  assert.equal(profiles.length, 3);
+  const high = profiles.map((g) => g.drawRange.count);
+  people.show(camera);
+  const far = count();
+  assert.ok(far > 10000 && far < 12000);
+  for (const [i, g] of profiles.entries()) {
+    assert.equal(g.drawRange.start, high[i]);
+    assert.equal(g.drawRange.count + high[i], g.index.count);
+    assert.ok(Math.max(...g.index.array) < g.attributes.position.count);
+  }
+  people.show(camera, undefined, false, undefined, true);
+  const full = count();
+  assert.ok(full > far + 4400 && full <= 17000);
+  people.show(camera);
+  assert.equal(count(), far);
+  camera.zoom = 1.2;
+  camera.updateProjectionMatrix();
+  people.show(camera);
+  assert.equal(count(), far);
+  camera.zoom = 1.6;
+  camera.updateProjectionMatrix();
+  people.show(camera);
+  for (const g of profiles) assert.equal(g.drawRange.start, 0);
+  camera.zoom = 1.2;
+  camera.updateProjectionMatrix();
+  people.show(camera);
+  assert.equal(count(), full);
+  camera.zoom = 1;
+  camera.updateProjectionMatrix();
+  people.show(camera);
+  assert.equal(count(), far);
+  people.frame(hosts[0], 0.5);
+  for (const [i, g] of profiles.entries()) {
+    assert.equal(g.drawRange.start, 0);
+    assert.equal(g.drawRange.count, high[i]);
+    assert.equal(g.index.version, 0);
+  }
+});
 test("the phone portrait, overview and a view turned away submit different visible batches", () => {
   const scene = new T.Scene();
   const people = promenade(scene);
