@@ -46,7 +46,7 @@ import {
   type Journey,
   type Trip,
 } from "./atlas";
-import { withinReach, type Pose } from "./movement";
+import type { Pose } from "./movement";
 
 import { plazaProbe } from "./gloaming";
 import { disposeScene } from "./parts";
@@ -2255,9 +2255,7 @@ function MountedWorld({
       if (!city) return;
       if (mode === "ride") return board(zone.id === "pin" ? "core" : zone.id);
       if (mode === "jump") {
-        const end = landing(zone);
-        city.arrive(end);
-        city.walker.active = withinReach(end);
+        city.arrive(landing(zone));
         requested = null;
         preserve();
       } else {

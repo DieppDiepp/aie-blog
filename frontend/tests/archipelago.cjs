@@ -20,6 +20,80 @@ const stops = [
   ...hosts.map(meeting),
 ];
 
+test("the first indirect trip checks only the corners it reaches and reuses their sight lines", (t) => {
+  const coast = lib("archipelago"),
+    { itinerary } = lib("atlas");
+  const measure = t.mock.method(coast, "dryLeg");
+  const destination = zones.find((z) => z.id === "sky");
+  const first = itinerary(spawn, destination);
+  const cold = measure.mock.callCount();
+  assert.ok(first.points.length > 2);
+  assert.ok(cold > 0 && cold < 1000, "coastline tests " + cold);
+  const second = itinerary(spawn, destination);
+  assert.deepEqual(second, first);
+  const warm = measure.mock.callCount() - cold;
+  assert.ok(warm < cold, "repeated sight lines " + warm);
+  // Exploring the rest of the map must not affect the first itinerary.
+  for (const site of zones) {
+    const forward = itinerary(landing(site), destination);
+    const backward = itinerary(landing(destination), site);
+    assert.ok(Math.abs(forward.length - backward.length) < 1e-8);
+  }
+  assert.deepEqual(itinerary(spawn, destination), first);
+});
+
+test("reversing diagonally along either rail moves back on the very first step", () => {
+  for (const { x, z, start, length, half, site } of bridges)
+    for (const side of [-1, 1])
+      for (const sign of [-1, 1])
+        for (const hz of [20, 30, 60, 90, 144, 240])
+          for (const sprint of [false, true]) {
+            const d = start + length * 0.5 - sign * 0.35;
+            const w = new Walker({
+              ...spawn,
+              x: x * d - z * side * half,
+              z: z * d + x * side * half,
+              yaw: Math.atan2(-x, -z),
+            });
+            if (sprint) w.keys.add("rmb");
+            const forward = sign > 0 ? "w" : "s",
+              reverse = sign > 0 ? "s" : "w";
+            w.keys.add(forward);
+            w.keys.add(side > 0 ? "d" : "a");
+            w.step(0.1);
+            w.step(0.025);
+            const { x: a, z: b } = w.pose;
+            assert.ok(w.speed > 4);
+            w.keys.delete(forward);
+            w.keys.add(reverse);
+            w.step(1 / hz);
+            const delta = sign * ((w.pose.x - a) * x + (w.pose.z - b) * z);
+            assert.ok(delta < 0, [site.id, side, sign, hz, sprint, delta]);
+            assert.ok(onLand(w.pose.x, w.pose.z));
+            assert.ok(
+              Math.abs(w.pose.z * x - w.pose.x * z - side * half) < 1e-6,
+            );
+          }
+});
+
+test("a saved island landing offers its interaction without consuming a physics tick", () => {
+  for (const site of zones) {
+    const pad = landing(site);
+    const w = new Walker(pad);
+    assert.equal(w.active, site.id);
+    w.dash();
+    w.jump();
+    w.relocate(spawn);
+    assert.ok(!w.airborne && !w.dashing);
+    w.step(0);
+    assert.equal(w.active, undefined);
+    w.relocate(pad);
+    assert.equal(w.active, site.id);
+    assert.deepEqual(w.pose, pad);
+    assert.notEqual(w.pose, pad);
+  }
+});
+
 test("no room wakes across the water, including the chess terrace beside the studio", () => {
   const { nearbyPavilion } = lib("pavilion-stream");
   for (const { x, z, start, site } of bridges) {

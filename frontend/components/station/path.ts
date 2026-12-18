@@ -9,18 +9,17 @@ function segmentFree(a: Position, b: Position) {
   const dx = b.x - a.x,
     dz = b.z - a.z;
   const len = dx * dx + dz * dz || 1;
-  return (
-    dryLeg(a, b) &&
-    zones.every((o) => {
-      const t = Math.max(
-        0,
-        Math.min(1, ((o.x - a.x) * dx + (o.z - a.z) * dz) / len),
-      );
-      const x = o.x - a.x - dx * t,
-        z = o.z - a.z - dz * t;
-      return x * x + z * z >= (o.radius - 0.00001) ** 2;
-    })
-  );
+  // Reject rays through the well and pavilions before testing the coast.
+  for (const o of zones) {
+    const t = Math.max(
+      0,
+      Math.min(1, ((o.x - a.x) * dx + (o.z - a.z) * dz) / len),
+    );
+    const x = o.x - a.x - dx * t,
+      z = o.z - a.z - dz * t;
+    if (x * x + z * z < (o.radius - 0.00001) ** 2) return false;
+  }
+  return dryLeg(a, b);
 }
 // Include both banks of every bridge, plus tangents around each building.
 const via = [
@@ -35,57 +34,54 @@ const via = [
   (p) => onLand(p.x, p.z) && zones.every((o) => distance(o, p) > o.radius),
 );
 type Neighbor = { index: number; cost: number };
-function buildNetwork() {
-  const neighbors: Neighbor[][] = via.map(() => []);
-  for (let i = 0; i < via.length; i++)
-    for (let j = i + 1; j < via.length; j++) {
-      if (!segmentFree(via[i], via[j])) continue;
-      const cost = distance(via[i], via[j]);
-      neighbors[i].push({ index: j, cost });
-      neighbors[j].push({ index: i, cost });
-    }
-  return neighbors;
+// Resolve sight lines only from corners that an actual trip reaches.
+// A completed row has also populated the reverse links in all other rows.
+const network = via.map(() => ({ ready: false, links: [] as Neighbor[] }));
+function neighbors(i: number) {
+  const node = network[i];
+  if (node.ready) return node.links;
+  for (let j = 0; j < via.length; j++) {
+    if (j === i || network[j].ready || !segmentFree(via[i], via[j])) continue;
+    const cost = distance(via[i], via[j]);
+    node.links.push({ index: j, cost });
+    network[j].links.push({ index: i, cost });
+  }
+  node.ready = true;
+  return node.links;
 }
-let network: Neighbor[][] | undefined;
 
 export function route(start: Position, end: Position): Position[] {
   if (segmentFree(start, end)) return [end];
-  // Build the fixed edges only once, on the first indirect journey.
-  const neighbors = (network ??= buildNetwork());
   const cost = via.map((p) =>
     segmentFree(start, p) ? distance(start, p) : Infinity,
   );
-  const toEnd = via.map((p) =>
-    segmentFree(p, end) ? distance(p, end) : Infinity,
-  );
+  // The direct distance to the target is a lower bound on any detour.
+  // A* can stop at the first popped corner with a clear final leg.
+  const remaining = via.map((p) => distance(p, end));
   const parent = new Int16Array(via.length).fill(-1);
   const closed = new Uint8Array(via.length);
-  let best = Infinity,
-    last = -1;
   while (true) {
     let i = -1,
-      minimum = best;
+      minimum = Infinity;
     for (let k = 0; k < via.length; k++) {
-      if (!closed[k] && cost[k] < minimum) {
-        minimum = cost[k];
+      const estimate = cost[k] + remaining[k];
+      if (!closed[k] && estimate < minimum) {
+        minimum = estimate;
         i = k;
       }
     }
-    if (i < 0) break;
-    closed[i] = 1;
-    if (minimum + toEnd[i] < best) {
-      best = minimum + toEnd[i];
-      last = i;
+    if (i < 0) return [];
+    if (segmentFree(via[i], end)) {
+      const path = [end];
+      for (let j = i; j !== -1; j = parent[j]) path.push(via[j]);
+      return path.reverse();
     }
-    for (const edge of neighbors[i]) {
+    closed[i] = 1;
+    for (const edge of neighbors(i)) {
       const j = edge.index;
-      if (closed[j] || minimum + edge.cost >= cost[j]) continue;
-      cost[j] = minimum + edge.cost;
+      if (closed[j] || cost[i] + edge.cost >= cost[j]) continue;
+      cost[j] = cost[i] + edge.cost;
       parent[j] = i;
     }
   }
-  if (last === -1) return [];
-  const path = [end];
-  for (let i = last; i !== -1; i = parent[i]) path.push(via[i]);
-  return path.reverse();
 }

@@ -170,7 +170,11 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     const site = lib("zones").zones.find((s) => s.id === id);
     const start = lib("atlas").landing(site);
     city.arrive(start);
-    city.render(0, 0, true);
+    assert.equal(
+      city.render(0, 0, true),
+      id,
+      "first reduced-motion paint at " + id,
+    );
     const entry = { slug: "local", title: "Inside", minutes: 1 };
     const visit = city.visitRoom(id, { entry, number: 1, direction: 1 }, () => [
       entry,

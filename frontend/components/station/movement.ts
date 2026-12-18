@@ -1,4 +1,4 @@
-import { dock } from "./archipelago";
+import { dock, onLand } from "./archipelago";
 import { SwordSequence } from "./sword-sequence";
 import { obstacles } from "./chess-place";
 import { landing } from "./atlas";
@@ -85,12 +85,13 @@ function sweepDash(p: Position, x: number, z: number, ux: number, uz: number) {
 // the direction the wall actually permits, so reversing a diagonal slide
 // doesn't first push the traveller farther along the original tangent.
 function pivot(p: Position, velocity: Position, x: number, z: number) {
-  if (velocity.x * x + velocity.z * z >= 0) return;
-  const r2 = p.x * p.x + p.z * p.z;
-  if (r2 >= edge * edge - 1e-6) {
-    const out = Math.max(0, (p.x * x + p.z * z) / r2);
-    x -= out * p.x;
-    z -= out * p.z;
+  if (velocity.x * x + velocity.z * z >= -1e-9) return;
+  // Against a rail the previous slide has only one free axis. An
+  // opposing diagonal that still points out of bounds reverses it
+  // completely, including at the corner between two rail segments.
+  if (!onLand(p.x + x * 0.001, p.z + z * 0.001)) {
+    velocity.x = velocity.z = 0;
+    return;
   }
   for (const zone of obstacles) {
     const nx = p.x - zone.x,
@@ -242,6 +243,15 @@ export class Walker {
   constructor(initial: Pose) {
     this.pose = { ...initial };
     resolve(this.pose);
+    this.active = withinReach(this.pose);
+  }
+  relocate(pose: Pose) {
+    this.stop();
+    this.pose = { ...pose };
+    resolve(this.pose);
+    // Teleports have no previous interaction radius. A reduced-motion
+    // view may park immediately after this first, zero-time paint.
+    this.active = withinReach(this.pose);
   }
   // Overlays may resume a planned trip, but must never replay a manual
   // dash, held key or coasting velocity when the user closes the panel.

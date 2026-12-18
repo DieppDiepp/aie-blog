@@ -65,7 +65,7 @@ import { guide } from "./wayfinding";
 import { boomLimit, boomHeight, clearEaves, RouteCamera } from "./boom";
 import { deck } from "./plaza-deck";
 import { garden } from "./plaza-garden";
-import { resolve, spawn, Walker, type Pose } from "./movement";
+import { spawn, Walker, type Pose } from "./movement";
 import { visitor } from "./visitor";
 import * as T from "three";
 import {
@@ -883,9 +883,7 @@ export function plaza(
   }
   function arrive(pose: Pose) {
     guideCamera.release();
-    walker.stop();
-    walker.pose = { ...pose };
-    resolve(walker.pose);
+    walker.relocate(pose);
     rooms.approach(walker.pose);
     desiredYaw = pose.yaw;
     pitch = desiredPitch =
