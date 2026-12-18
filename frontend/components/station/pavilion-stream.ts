@@ -9,11 +9,17 @@ import { bridges } from "./archipelago";
 import { assembly } from "./assembly";
 import type { installLab } from "./instrument";
 import { libraryIndex } from "./library-carousel";
+import type { Entry } from "./zones";
+import type { Leaf } from "./journal";
 import { assembleLectern, type installJournal } from "./lectern";
 import { assembleTable } from "./lab-table";
 import { requestSheet } from "./pavilion-paint";
 import { globesReady, prepareGlobes } from "./astronomy/globes";
 
+export type PavilionReading = {
+  entries: () => Entry[];
+  journal: () => Leaf | undefined;
+};
 type Position = { x: number; z: number };
 type Schedule = (run: (until: number) => void) => () => void;
 const schedule: Schedule = (run) => {
@@ -78,6 +84,7 @@ export function pavilionStream(
   defer: Schedule = schedule,
   launch?: () => Worker,
   shutters?: ReturnType<typeof domeShutters>,
+  reading?: PavilionReading,
 ) {
   const outline = observatoryOutline(scene, skySite, count);
   let region: Pavilion | undefined;
@@ -125,8 +132,12 @@ export function pavilionStream(
     // Keep the near room detached until the door opens. Its inexpensive
     // window scenery is already part of the outdoor geometry batch.
     if (warm && id === "desk")
-      return { room, lectern: assembly(assembleLectern(room)) };
-    if (warm && id === "plaza") return { room, library: libraryIndex(room) };
+      return {
+        room,
+        lectern: assembly(assembleLectern(room, reading?.journal())),
+      };
+    if (warm && id === "plaza")
+      return { room, library: libraryIndex(room, reading?.entries) };
     if (id === "lab" && (warm || glass)) {
       const base = new T.Group();
       room.add(base);

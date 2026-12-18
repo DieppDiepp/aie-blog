@@ -96,8 +96,17 @@ function letter(map: T.CanvasTexture, entry: Entry, index: number) {
   map.needsUpdate = true;
 }
 
-export function libraryIndex(room: T.Group) {
-  return assembly(drumIndex(room));
+export function libraryIndex(room: T.Group, entries?: () => Entry[]) {
+  const hardware = assembly(drumIndex(room));
+  return {
+    finish: hardware.finish,
+    // Give the ink its own idle slices. An early F goes straight to
+    // pose(), which reconciles the live shelf without a speculative pass.
+    advance() {
+      if (!hardware.advance()) return false;
+      return !entries || hardware.finish().prepare(entries());
+    },
+  };
 }
 function* drumIndex(room: T.Group) {
   const root = group(room, 0, 1.023, -1.16);
@@ -154,28 +163,31 @@ function* drumIndex(room: T.Group) {
   }
   weld(rotor);
   yield;
-  const drivers = [-1, 1].map((s) => {
-    const pinion = group(root, s * 0.385);
-    pinion.name = "Library pinion";
-    teeth(pinion, 0.077, 16);
-    weld(pinion);
-    return pinion;
-  });
+  const pinion = group(root);
+  pinion.name = "Library pinion";
+  teeth(pinion, 0.077, 16);
+  weld(pinion);
+  // All copies stay in one room, with independent pivots but a single
+  // welded buffer for each repeating piece of hardware.
+  function pair(original: T.Group, x: number) {
+    const other = original.clone();
+    root.add(other);
+    original.position.x = -x;
+    other.position.x = x;
+    return [original, other];
+  }
+  const drivers = pair(pinion, 0.385);
   // Spring clips tuck into the guide rails before the index can turn.
-  const clamps = [-1, 1].map((side) => {
-    const clamp = group(root, side * 0.071, 0.065, 0.391);
-    drum(clamp, m.copper, 0, 0.012, 0, 0.007, 0.027, 12);
-    box(clamp, m.carbon, 0, 0.026, -0.012, 0.023, 0.014, 0.042);
-    box(clamp, m.copper, 0, 0.035, 0.005, 0.022, 0.019, 0.009);
-    box(clamp, m.lamp, 0, 0.035, 0.01, 0.012, 0.006, 0.002);
-    weld(clamp);
-    return clamp;
-  });
+  const clamp = group(root, 0, 0.065, 0.391);
+  drum(clamp, m.copper, 0, 0.012, 0, 0.007, 0.027, 12);
+  box(clamp, m.carbon, 0, 0.026, -0.012, 0.023, 0.014, 0.042);
+  box(clamp, m.copper, 0, 0.035, 0.005, 0.022, 0.019, 0.009);
+  box(clamp, m.lamp, 0, 0.035, 0.01, 0.012, 0.006, 0.002);
+  weld(clamp);
+  const clamps = pair(clamp, 0.071);
   yield;
-  const books = Array.from({ length: slots }, (_, i) => {
-    const pivot = group(rotor);
-    pivot.rotation.y = i * step;
-    const book = group(pivot, 0, 0.243, 0.291);
+  function binding() {
+    const book = new T.Group();
     box(book, m.void, 0, 0, 0, 0.217, 0.304, 0.023);
     for (const s of [-1, 1]) {
       box(book, m.copper, 0, s * 0.144, 0.012, 0.214, 0.01, 0.004);
@@ -194,6 +206,16 @@ function* drumIndex(room: T.Group) {
         box(book, m.copper, s * 0.1, k * 0.13, 0.014, 0.011, 0.019, 0.004);
     }
     weld(book);
+    return book;
+  }
+  const frame = binding();
+  const page = new T.PlaneGeometry(1.022 * size, 1.392 * size);
+  const books = Array.from({ length: slots }, (_, i) => {
+    const pivot = group(rotor);
+    pivot.rotation.y = i * step;
+    const book = frame.clone();
+    book.position.set(0, 0.243, 0.291);
+    pivot.add(book);
     const canvas = document.createElement("canvas");
     canvas.width = 450;
     canvas.height = 612;
@@ -202,7 +224,7 @@ function* drumIndex(room: T.Group) {
     map.anisotropy = 4;
     const face = part(
       book,
-      new T.PlaneGeometry(1.022 * size, 1.392 * size),
+      page,
       new T.MeshBasicMaterial({ map, toneMapped: false }),
       0,
       0,
@@ -216,6 +238,34 @@ function* drumIndex(room: T.Group) {
       index: -1,
     };
   });
+  function occupied(offset: number, count: number) {
+    return (
+      count >= slots ||
+      (offset >= -Math.floor((count - 1) / 2) &&
+        offset <= Math.floor(count / 2))
+    );
+  }
+  function printCover(v: (typeof books)[number], entry: Entry, index: number) {
+    if (v.entry === entry && v.index === index) return;
+    letter(v.map, entry, index);
+    v.entry = entry;
+    v.index = index;
+  }
+  // Prepare the centre first. Visit each carrier at most once even
+  // when Studio publishes a new list during a crossing.
+  const order = [0, -1, 1, -2, 2, -3, 3, 4];
+  let nextCover = 0;
+  function prepare(entries: Entry[]) {
+    if (!entries.length) return true;
+    while (nextCover < order.length) {
+      const offset = order[nextCover++];
+      if (!occupied(offset, entries.length)) continue;
+      const index = wrap(offset, entries.length);
+      printCover(books[wrap(offset, slots)], entries[index], index);
+      break;
+    }
+    return nextCover === order.length;
+  }
   let last = -Infinity,
     previous: Entry[] | undefined;
   function pose(
@@ -238,18 +288,10 @@ function* drumIndex(room: T.Group) {
         const v = books[wrap(at, slots)];
         const index = entries.length ? wrap(at + bias, entries.length) : -1;
         const entry = entries[index];
-        v.book.visible =
-          !!entry &&
-          (entries.length >= slots ||
-            (offset >= -Math.floor((entries.length - 1) / 2) &&
-              offset <= Math.floor(entries.length / 2)));
+        v.book.visible = !!entry && occupied(offset, entries.length);
         if (!v.book.visible) continue;
         v.book.userData.volume = offset;
-        if (v.entry !== entry || v.index !== index) {
-          letter(v.map, entry, index);
-          v.entry = entry;
-          v.index = index;
-        }
+        printCover(v, entry, index);
       }
       last = front;
       previous = entries;
@@ -260,6 +302,7 @@ function* drumIndex(room: T.Group) {
   }
   return {
     root,
+    prepare,
     pose,
     front: (position: number) => books[wrap(Math.round(position), slots)].face,
   };

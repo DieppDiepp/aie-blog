@@ -437,6 +437,10 @@ function MountedWorld({
           scenery
             ? () => new Worker(new URL("./pavilion.worker.ts", import.meta.url))
             : undefined,
+          {
+            entries: () => rack.current,
+            journal: () => journalPage.current,
+          },
         )
       : null;
     const chessboard = city

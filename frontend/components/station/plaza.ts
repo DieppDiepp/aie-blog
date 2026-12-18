@@ -13,7 +13,7 @@ import { islandEdges } from "./island-deck";
 import { promenadeEdge } from "./balcony";
 import { domeShell } from "./astronomy/shell";
 import { domeShutters } from "./astronomy/shutters";
-import { pavilionStream } from "./pavilion-stream";
+import { pavilionStream, type PavilionReading } from "./pavilion-stream";
 import { roomShells } from "./room-shell";
 import { roomSheet } from "./room-art-sheets";
 import { roomDetail } from "./room-detail";
@@ -97,6 +97,7 @@ export function plaza(
   topicCount = 6,
   scenery?: Scenery,
   launch?: () => Worker,
+  reading?: PavilionReading,
 ) {
   const ivory = metal(0xd7c9b3, 0.12),
     orange = metal(0xd46022),
@@ -365,6 +366,7 @@ export function plaza(
     undefined,
     launch,
     shutters,
+    reading,
   );
   lamp.bind(scene);
   const target = new T.Vector3();

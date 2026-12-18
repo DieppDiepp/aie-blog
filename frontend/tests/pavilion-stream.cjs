@@ -12,7 +12,7 @@ const { disposeScene } = require("./.compiled/parts");
 const site = (id) => zones.find((s) => s.id === id);
 const hub = site("core");
 
-function setup(t, launch, shutters) {
+function setup(t, launch, shutters, reading) {
   const scene = new T.Scene(),
     sky = new T.Group(),
     loc = site("sky");
@@ -45,6 +45,7 @@ function setup(t, launch, shutters) {
     },
     launch,
     shutters,
+    reading,
   );
   t.after(() => {
     stream.dispose();
@@ -240,7 +241,7 @@ test("evicting the observatory retains its two-draw outline and restores the par
   assert.deepEqual(painted, ["sky", "sky"]);
   again.dome.leave();
 });
-function workers(t) {
+function workers(t, reading) {
   const list = [];
   const original = global.document;
   const noop = () => {};
@@ -274,7 +275,7 @@ function workers(t) {
     list.push(painter);
     return painter;
   };
-  const state = setup(t, launch);
+  const state = setup(t, launch, undefined, reading);
   function finish(painter = list.at(-1)) {
     const image = {
       width: 1024,
@@ -358,6 +359,83 @@ test("paint failure still prepares each island in stages and F finishes the exac
     stream.approach(hub);
   }
   assert.deepEqual(freed, ["desk", "plaza", "lab", "lab"]);
+});
+
+test("a crossing prepares only local covers, reuses hardware and reconciles edits before the first room frame", (t) => {
+  const entries = Array.from({ length: 8 }, (_, i) => ({
+    slug: "post-" + i,
+    title: "Entry " + i,
+    minutes: i + 1,
+  }));
+  const page = { entry: entries[0], direction: 1, number: 1 };
+  let shelf = 0,
+    desk = 0;
+  const { stream, finish, jobs, scene } = workers(t, {
+    entries() {
+      shelf++;
+      return entries;
+    },
+    journal() {
+      desk++;
+      return page;
+    },
+  });
+  stream.approach(hub);
+  assert.equal(jobs.length, 0);
+  stream.approach(landing(site("plaza")));
+  finish();
+  // Stop after printing the nearest two covers and change islands.
+  while (shelf < 2) jobs.shift().run();
+  assert.equal(desk, 0);
+  stream.approach(landing(site("desk")));
+  const stale = jobs.shift();
+  assert.ok(stale.cancelled);
+  stale.run();
+  assert.equal(shelf, 2);
+  finish();
+  while (jobs.length) jobs.shift().run();
+  const study = stream.enter("desk");
+  assert.equal(desk, 1);
+  assert.equal(shelf, 2);
+  const journal = study.lectern.finish().book;
+  assert.ok(study.room.getObjectByName("journal-article"));
+  journal.reopen(undefined);
+  assert.equal(study.room.getObjectByName("journal-article"), undefined);
+  stream.park("desk", study);
+  stream.approach(landing(site("plaza")));
+  finish();
+  while (jobs.length) jobs.shift().run();
+  assert.equal(desk, 1);
+  const local = stream.enter("plaza");
+  const drum = local.library.finish();
+  const covers = entries.map((_, i) => drum.front(i));
+  assert.equal(new Set(covers.map((m) => m.geometry)).size, 1);
+  assert.equal(
+    new Set(covers.map((m) => m.parent.children[0].geometry)).size,
+    1,
+  );
+  assert.equal(new Set(covers.map((m) => m.material.map)).size, 8);
+  const versions = () => covers.map((m) => m.material.map.version);
+  const expected = versions();
+  assert.ok(expected.every((v) => v > 1));
+  // The public article list can change after the last idle job.
+  const edited = entries.slice();
+  edited[3] = { ...edited[3], title: "Edited" };
+  const { libraryCarousel } = require("./.compiled/library-carousel");
+  const visit = libraryCarousel(
+    scene,
+    local.room,
+    new T.PerspectiveCamera(),
+    () => edited,
+    () => {},
+    undefined,
+    local.library,
+  );
+  expected[3]++;
+  assert.deepEqual(versions(), expected);
+  visit.dispose();
+  stream.park("plaza", local);
+  stream.approach(hub);
 });
 
 test("F takes over the real mechanism at any idle boundary and never rebuilds an installed part", (t) => {
