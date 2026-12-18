@@ -29,6 +29,39 @@ function joint(parent: T.Object3D, x: number, y: number, z: number) {
   return node;
 }
 
+// Rigid accessories have an affine local transform. Most use only
+// translation and scale. Write the result directly into the visible
+// instance slot, including the homogeneous row of each matrix.
+export function placePart(
+  out: Float32Array,
+  slot: number,
+  parent: T.Matrix4,
+  local: T.Matrix4,
+  aligned: boolean,
+) {
+  const a = parent.elements,
+    b = local.elements,
+    i = slot * 16;
+  for (let k = 0; k < 3; k++) {
+    const x = a[k],
+      y = a[k + 4],
+      z = a[k + 8];
+    if (aligned) {
+      // Keep zeroes unsigned, matching the full dot product byte for byte.
+      out[i + k] = x * b[0] + 0;
+      out[i + 4 + k] = y * b[5] + 0;
+      out[i + 8 + k] = z * b[10] + 0;
+    } else {
+      out[i + k] = x * b[0] + y * b[1] + z * b[2];
+      out[i + 4 + k] = x * b[4] + y * b[5] + z * b[6];
+      out[i + 8 + k] = x * b[8] + y * b[9] + z * b[10];
+    }
+    out[i + 12 + k] = x * b[12] + y * b[13] + z * b[14] + a[k + 12];
+  }
+  out[i + 3] = out[i + 7] = out[i + 11] = 0;
+  out[i + 15] = 1;
+}
+
 // Rigid joints live off scene. Group the parts by shape across the entire
 // crowd so a cuff costs one extra matrix, independent of its colour.
 export function crewModel(
@@ -89,6 +122,7 @@ export function crewModel(
       shape: number;
       parent: T.Object3D;
       local: T.Matrix4;
+      aligned: boolean;
       color: number;
       tile: number;
     }[] = [];
@@ -113,7 +147,14 @@ export function crewModel(
         mount.rotation.set(pitch, 0, roll);
         mount.updateMatrix();
         totals[shape]++;
-        parts.push({ shape, parent, local: mount.matrix.clone(), color, tile });
+        parts.push({
+          shape,
+          parent,
+          local: mount.matrix.clone(),
+          aligned: roll === 0 && pitch === 0,
+          color,
+          tile,
+        });
       };
     }
     const box = primitive(0),
@@ -222,6 +263,7 @@ export function crewModel(
       box(head, gold, 0, 0.148, 0.174, 0.032, 0.007, 0.006);
       const book = joint(chest, 0.073, 0.292, 0.209);
       book.rotation.z = -0.14;
+      fixLocal(book);
       box(book, linen, 0, 0, 0, 0.191, 0.262, 0.062);
       box(book, 0x913d2e, -0.096, 0, 0, 0.031, 0.277, 0.083);
       for (const s of [-1, 1]) {
@@ -399,10 +441,12 @@ export function crewModel(
         // inward against the binocular strap.
         const palm = joint(elbow, 0, -0.302, 0.006);
         palm.rotation.z = i === 0 ? -0.47 : -0.14;
+        fixLocal(palm);
         oval(palm, skin, 0, 0, 0, 0.061, 0.096, 0.095);
         for (let k = 0; k < 4; k++) {
           const finger = joint(palm, 0, -0.035, (1.5 - k) * 0.021);
           finger.rotation.z = -0.25 - 0.07 * k;
+          fixLocal(finger);
           const span = [0.047, 0.055, 0.05, 0.036][k];
           box(finger, skin, 0, -span / 2, 0, 0.026, span, 0.018);
           box(
@@ -429,7 +473,23 @@ export function crewModel(
           0.148,
           0.112,
         );
-      return { s, thigh, calf, shoe, arm, elbow };
+      // Arms holding a book, a tool or binoculars stay fixed relative to the chest.
+      let held = true;
+      if (i === 0 && s === 1) {
+        arm.rotation.set(-0.14, 0, 0.11);
+        elbow.rotation.set(-1.67, -0.7, 0, "YXZ");
+      } else if (i === 1 && s === -1) {
+        arm.rotation.set(0.25, 0, -0.47);
+        elbow.rotation.set(-0.98, 1.04, 0, "YXZ");
+      } else if (i === 2 && s === 1) {
+        arm.rotation.set(-0.64, 0, 0.095);
+        elbow.rotation.set(-1.79, -0.32, 0, "YXZ");
+      } else held = false;
+      if (held) {
+        fixLocal(arm);
+        fixLocal(elbow);
+      }
+      return { s, thigh, calf, shoe, arm, elbow, held };
     });
     return {
       root,
@@ -484,8 +544,7 @@ export function crewModel(
   // Pack visible figures in a stable order. Submitting a zero scale
   // matrix for an invisible body still runs every vertex shader.
   let paletteDirty = true;
-  const paint = new T.Color(),
-    world = new T.Matrix4();
+  const paint = new T.Color();
   let posed = false,
     faded = false;
   function hide(index: number) {
@@ -515,6 +574,8 @@ export function crewModel(
       person.coverage = coverage;
       faded = true;
     }
+    const sameBase =
+      root.position.x === x && root.position.z === z && root.rotation.y === yaw;
     // A camera pan can change only the silhouette fade in photo mode,
     // a paused tour, a room or a reduced-motion walk.
     if (
@@ -522,11 +583,11 @@ export function crewModel(
       stride === person.stride &&
       walk === person.walk &&
       attention === person.attention &&
-      root.position.x === x &&
-      root.position.z === z &&
-      root.rotation.y === yaw
+      sameBase
     )
       return;
+    const planted =
+      sameBase && !walk && !person.walk && Number.isFinite(person.time);
     person.time = time;
     person.stride = stride;
     person.walk = walk;
@@ -534,9 +595,11 @@ export function crewModel(
     posed = true;
     const breath = Math.sin(time * 2.12 + index * 4);
     const swing = Math.cos(stride) * walk;
-    root.position.set(x, -0.052, z);
-    root.rotation.y = yaw;
-    hips.position.y = 0.941 - 0.082 * swing * swing;
+    if (!planted) {
+      root.position.set(x, -0.052, z);
+      root.rotation.y = yaw;
+      hips.position.y = 0.941 - 0.082 * swing * swing;
+    }
     chest.position.y = 0.005 * breath;
     chest.rotation.set(
       0.04 * walk,
@@ -553,30 +616,23 @@ export function crewModel(
       (index === 2 ? -0.063 : index === 0 ? 0.065 : 0) * attention,
     );
     for (let k = 0; k < limbs.length; k++) {
-      const { s, thigh, calf, shoe, arm, elbow } = limbs[k];
-      // A planted sole travels back by half a stride. Recover over a
-      // smooth arc, solving the two equal leg segments for each ankle.
-      const phase =
-        Math.atan2(s * Math.sin(stride), s * Math.cos(stride)) / Math.PI;
-      const forward = phase >= 0 ? 1 - 2 * phase : Math.cos(Math.PI * phase);
-      const reach = (0.355 * walk * forward) / size + s * 0.044 * (1 - walk);
-      const lift =
-        phase < 0 ? 0.134 * walk * Math.sin(Math.PI * phase) ** 2 : 0;
-      const drop = hips.position.y - 0.1 - lift;
-      const bend = Math.acos(Math.min(1, Math.hypot(drop, reach) / 0.85));
-      thigh.rotation.x = -Math.atan2(reach, drop) - bend;
-      calf.rotation.x = 2 * bend;
-      shoe.rotation.x = -thigh.rotation.x - calf.rotation.x + lift * 1.8;
-      if (index === 0 && s === 1) {
-        arm.rotation.set(-0.14, 0, 0.11);
-        elbow.rotation.set(-1.67, -0.7, 0, "YXZ");
-      } else if (index === 1 && s === -1) {
-        arm.rotation.set(0.25, 0, -0.47);
-        elbow.rotation.set(-0.98, 1.04, 0, "YXZ");
-      } else if (index === 2 && s === 1) {
-        arm.rotation.set(-0.64, 0, 0.095);
-        elbow.rotation.set(-1.79, -0.32, 0, "YXZ");
-      } else {
+      const { s, thigh, calf, shoe, arm, elbow, held } = limbs[k];
+      if (!planted) {
+        // A planted sole travels back by half a stride. Recover over a
+        // smooth arc, solving the two equal leg segments for each ankle.
+        const phase =
+          Math.atan2(s * Math.sin(stride), s * Math.cos(stride)) / Math.PI;
+        const forward = phase >= 0 ? 1 - 2 * phase : Math.cos(Math.PI * phase);
+        const reach = (0.355 * walk * forward) / size + s * 0.044 * (1 - walk);
+        const lift =
+          phase < 0 ? 0.134 * walk * Math.sin(Math.PI * phase) ** 2 : 0;
+        const drop = hips.position.y - 0.1 - lift;
+        const bend = Math.acos(Math.min(1, Math.hypot(drop, reach) / 0.85));
+        thigh.rotation.x = -Math.atan2(reach, drop) - bend;
+        calf.rotation.x = 2 * bend;
+        shoe.rotation.x = -thigh.rotation.x - calf.rotation.x + lift * 1.8;
+      }
+      if (!held) {
         arm.rotation.set(
           0.11 + s * 0.41 * swing,
           0,
@@ -585,7 +641,10 @@ export function crewModel(
         elbow.rotation.x = -0.29 - 0.21 * walk - 0.04 * breath;
       }
     }
-    root.updateMatrixWorld(true);
+    // A stationary guide can breathe and look towards the visitor
+    // without solving the same ankles or traversing the legs again.
+    if (planted) chest.updateMatrixWorld(true);
+    else root.updateMatrixWorld(true);
   }
 
   function commit() {
@@ -605,9 +664,12 @@ export function crewModel(
           changed[shape] = true;
         }
         if (!writePose) continue;
-        batch.setMatrixAt(
+        placePart(
+          batch.instanceMatrix.array as Float32Array,
           slot,
-          world.multiplyMatrices(parent.matrixWorld, local),
+          parent.matrixWorld,
+          local,
+          parts[j].aligned,
         );
         if (batch.geometry === patch) shade.place(slot, people[i]);
         if (paletteDirty) {

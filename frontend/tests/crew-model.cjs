@@ -3,6 +3,72 @@ const assert = require("node:assert/strict");
 const T = require("three");
 const { crewModel } = require("./.compiled/crew-model.js");
 
+test("parts with and without local rotation write the same slot as a full affine multiply", () => {
+  const { placePart } = require("./.compiled/crew-model");
+  const parent = new T.Object3D(),
+    local = new T.Object3D();
+  const reference = new T.Matrix4(),
+    actual = new Float32Array(48).fill(29),
+    expected = actual.slice();
+  for (let i = 0; i < 120; i++) {
+    parent.position.set(-2, 5, i * 0.01);
+    parent.scale.set(0.9, 1.04, 0.96);
+    parent.rotation.set(0.08 * i, 0.26 * i, -0.05 * i);
+    local.position.set(0.25, -0.09, i * 0.002);
+    local.scale.set(0.031, 0.332, 0.107);
+    const aligned = i % 2 === 0;
+    local.rotation.set(aligned ? 0 : -0.1 * i, 0, aligned ? 0 : 0.2 * i);
+    parent.updateMatrix();
+    local.updateMatrix();
+    reference
+      .multiplyMatrices(parent.matrix, local.matrix)
+      .toArray(expected, 16);
+    placePart(actual, 1, parent.matrix, local.matrix, aligned);
+    assert.deepEqual(actual, expected);
+  }
+});
+
+test("planted guides keep ankle and shadow poses across breathing, turns and crowd changes", () => {
+  const live = new T.Scene(),
+    reference = new T.Scene(),
+    crew = crewModel(live, 3),
+    full = crewModel(reference, 3);
+  for (let frame = 0; frame < 30; frame++) {
+    for (let i = 0; i < 3; i++) {
+      if ((i + frame) % 7 === 3) {
+        crew.hide(i);
+        full.hide(i);
+        continue;
+      }
+      const params = [
+        i,
+        i + 1,
+        -3,
+        Math.floor(frame / 6) * 0.43,
+        frame * 0.23,
+        frame === 12 ? 1 : 0,
+        Math.sin(frame) ** 2,
+        frame * 0.1,
+      ];
+      crew.pose(...params);
+      // Move the comparison rig off its spot so it must solve both legs.
+      full.pose(i, 9, 10, 0, 0, 1, 0, 0);
+      full.pose(...params);
+    }
+    crew.commit();
+    full.commit();
+    live.children.forEach((o, j) => {
+      const baseline = reference.children[j];
+      assert.equal(o.count, baseline.count);
+      assert.deepEqual(o.instanceMatrix.array, baseline.instanceMatrix.array);
+      for (const [name, a] of Object.entries(o.geometry.attributes)) {
+        if (a.isInstancedBufferAttribute)
+          assert.deepEqual(a.array, baseline.geometry.attributes[name].array);
+      }
+    });
+  }
+});
+
 test("seven crew share five batches, including floor shadows", () => {
   const scene = new T.Scene();
   const crew = crewModel(scene, 7);
