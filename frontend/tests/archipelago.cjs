@@ -75,6 +75,80 @@ test("each bridge leads straight through its inlay toward the door, without a fi
   }
 });
 
+test("short collision searches match the whole coastline on both sides of the substep limit and for old saves", () => {
+  const border = coastline(0);
+  const segments = border.map((p, i) => {
+    const q = border[(i + 1) % border.length];
+    return new T.Line3(new T.Vector3(p.x, 0, p.z), new T.Vector3(q.x, 0, q.z));
+  });
+  const foot = new T.Vector3(),
+    projected = new T.Vector3();
+  let samples = 0;
+  function check(x, z) {
+    if (onLand(x, z)) return;
+    samples++;
+    foot.set(x, 0, z);
+    let nearest = Infinity;
+    for (const edge of segments) {
+      edge.closestPointToPoint(foot, true, projected);
+      nearest = Math.min(nearest, foot.distanceToSquared(projected));
+    }
+    const pose = { x, z };
+    dock(pose);
+    assert.ok(onLand(pose.x, pose.z));
+    assert.ok(Math.abs((x - pose.x) ** 2 + (z - pose.z) ** 2 - nearest) < 1e-9);
+  }
+  for (const edge of segments) {
+    const { x, z } = edge.getCenter(new T.Vector3());
+    const d = edge.delta(new T.Vector3()).normalize();
+    for (const r of [0.003, 0.225, 0.24999, 0.25, 0.25001, 0.37, 3.4, 33])
+      check(x + d.z * r, z - d.x * r);
+  }
+  assert.ok(samples > 1000);
+});
+
+test("stationary pans, sword forms and wall contact reuse a resolved position until the next real step", (t) => {
+  const calls = t.mock.method(lib("archipelago"), "dock");
+  const w = new Walker(spawn);
+  w.step(1 / 60);
+  const initial = calls.mock.callCount();
+  w.sword.press();
+  for (let i = 0; i < 33; i++) {
+    w.pose.yaw += 0.01;
+    w.step(1 / 12);
+    if (i === 4) assert.equal(w.sword.move, 1);
+  }
+  assert.equal(w.sword.carry, "back");
+  assert.equal(calls.mock.callCount(), initial);
+  w.pose.x = 0;
+  w.pose.z = 0;
+  w.step(1 / 60);
+  assert.equal(w.active, "core");
+  assert.ok(w.pose.z >= 5);
+  w.pose.yaw = 0;
+  w.keys.add("w");
+  w.step(1 / 60);
+  const atWall = calls.mock.callCount();
+  assert.ok(atWall > initial);
+  for (let i = 0; i < 12; i++) w.step(1 / 12);
+  assert.equal(calls.mock.callCount(), atWall);
+  w.pose.yaw = 0.1;
+  w.step(1 / 60);
+  assert.ok(w.pose.x < 0);
+  assert.ok(calls.mock.callCount() > atWall);
+  w.relocate(spawn);
+  w.step(1 / 60);
+  w.jump();
+  w.step(0.05);
+  assert.ok(w.altitude > 0);
+  w.stop();
+  w.step(1 / 60);
+  w.keys.add("d", 10);
+  w.keys.delete("d", 14);
+  w.step(1 / 60);
+  assert.ok(w.pose.x > 0);
+});
+
 test("reversing diagonally along either rail moves back on the very first step", () => {
   for (const { x, z, start, length, half, site } of bridges)
     for (const side of [-1, 1])

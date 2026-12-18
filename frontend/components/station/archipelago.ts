@@ -145,12 +145,21 @@ export function onLand(x: number, z: number) {
   }
   return inside;
 }
-export function dock(p: Position) {
-  if (onLand(p.x, p.z)) return;
+// A dash covers at most 27/120 m per substep. Keep all edges within a
+// quarter metre of each strip in coast order, including the next strip's
+// corners. Also handle longer corrections (e.g. an old save in the clouds).
+const margin = 0.25;
+const banks = bands.map((_, i) =>
+  edges.filter(
+    (e) => e.minZ <= i + 1 - extent + margin && e.maxZ >= i - extent - margin,
+  ),
+);
+function nearestBank(p: Position, candidates: typeof edges, reach: number) {
   let best = Infinity,
     x = 0,
     z = 0;
-  for (const e of edges) {
+  for (const e of candidates) {
+    if (p.x < e.minX - reach || p.x > e.maxX + reach) continue;
     const t = Math.min(
       1,
       Math.max(0, ((p.x - e.a.x) * e.dx + (p.z - e.a.z) * e.dz) * e.inverse),
@@ -164,8 +173,16 @@ export function dock(p: Position) {
       z = pz;
     }
   }
+  if (best > reach * reach) return false;
   p.x = x;
   p.z = z;
+  return true;
+}
+export function dock(p: Position) {
+  if (onLand(p.x, p.z)) return;
+  const bank = banks[Math.floor(p.z) + extent];
+  if (bank && nearestBank(p, bank, margin)) return;
+  nearestBank(p, edges, Infinity);
 }
 // Intersect the whole leg, including departures from a boundary. A route
 // grazing a corner is safe only when both neighbouring spans stay on land.

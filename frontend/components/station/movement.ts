@@ -47,6 +47,11 @@ export const withinReach = (p: Position, current?: Room) =>
 export function resolve(p: Position) {
   dock(p);
   for (const zone of obstacles) {
+    if (
+      Math.abs(p.x - zone.x) >= zone.radius ||
+      Math.abs(p.z - zone.z) >= zone.radius
+    )
+      continue;
     const d = dist(p, zone);
     if (d >= zone.radius) continue;
     p.x = zone.x + (d ? (p.x - zone.x) / d : 0) * zone.radius;
@@ -277,6 +282,8 @@ export class Walker {
   private right = 0;
   private back = 0;
   private blockedYaw?: number;
+  private checkedX = NaN;
+  private checkedZ = NaN;
 
   // Sprint alone and opposing directions cannot move a stationary body.
   // Once a wall absorbs the whole input, allow the scene to idle until
@@ -317,6 +324,19 @@ export class Walker {
     // Split exactly at dash end, including at non-integer frame rates.
     let left = Math.min(0.1, dt);
     this.sword.advance(left);
+    // A stationary outdoor pose has already been projected onto the
+    // island. Camera pans and sword poses alone need no collision steps.
+    // Recheck a held push on any steering change, including camera yaw.
+    if (
+      this.pose.x === this.checkedX &&
+      this.pose.z === this.checkedZ &&
+      !this.indoorBounds &&
+      !this.flight &&
+      !this.settling &&
+      !this.cooldown &&
+      !this.locomotionActive
+    )
+      return;
     this.readAxes();
     while (left > 1e-9) {
       const h = Math.min(
@@ -330,6 +350,8 @@ export class Walker {
       if (this.keys.consume(h)) this.readAxes();
       left -= h;
     }
+    this.checkedX = this.indoorBounds ? NaN : this.pose.x;
+    this.checkedZ = this.pose.z;
     this.active = withinReach(this.pose, this.active);
   }
   private advance(dt: number) {
