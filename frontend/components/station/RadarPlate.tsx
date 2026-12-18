@@ -1,3 +1,4 @@
+import { islandPath } from "./archipelago";
 import { useId, useEffect, useState, type Ref } from "react";
 import { loadMarks, marksKey, stamps, type MapMark } from "./map-marks";
 import { symbols } from "./landmarks";
@@ -72,57 +73,22 @@ export default function RadarPlate({
         ))}
       </g>
 
-      <circle cx="50" cy="50" r="43" fill="#538366" stroke="#ffdfa2" />
+      <circle cx="50" cy="50" r="44" fill="#245765" stroke="#d0ad78" />
+      <path
+        d={islandPath}
+        transform="translate(50 50) scale(2)"
+        fill="#bddbd0"
+        stroke="#ffedb8"
+        strokeWidth=".68"
+      />
       <circle
         cx="50"
         cy="50"
-        r="40"
+        r="12.7"
         fill="none"
-        stroke="#91b868"
-        strokeWidth="4"
-        strokeDasharray="5 2"
+        stroke="#aa895c"
+        strokeWidth="1.4"
       />
-      <circle
-        cx="50"
-        cy="50"
-        r="36"
-        fill="#abd3cc"
-        stroke={ivory}
-        strokeWidth="3"
-      />
-      <circle
-        cx="50"
-        cy="50"
-        r="21.5"
-        fill="#d1e6dc"
-        stroke="#a98459"
-        strokeWidth="4.5"
-      />
-      <circle
-        cx="50"
-        cy="50"
-        r="21.5"
-        fill="none"
-        stroke={ivory}
-        strokeWidth="3"
-      />
-      {bearings.map((angle) => (
-        <g key={angle} transform={`rotate(${angle} 50 50)`}>
-          <path
-            d="M48 12H52V29H48Z"
-            fill={ivory}
-            stroke="#b49872"
-            strokeWidth=".8"
-          />
-          <path
-            d="M48 16H52M48 19H52M48 22H52"
-            stroke="#dfc29b"
-            strokeWidth=".8"
-          />
-          <path d="M50 30V40" stroke="#80aca6" />
-          <path d="M50 32l2 3-2 3-2-3z" fill="#62928b" />
-        </g>
-      ))}
       <path d={spokes} stroke="#ae8459" strokeWidth="5.5" />
       <path d={spokes} stroke={ivory} strokeWidth="4" />
       <path d="M50 1l4.5 10L50 9l-4.5 2z" fill={copper} stroke={ivory} />

@@ -1,3 +1,4 @@
+import { dock } from "./archipelago";
 import { SwordSequence } from "./sword-sequence";
 import { obstacles } from "./chess-place";
 import { landing } from "./atlas";
@@ -44,30 +45,13 @@ export const withinReach = (p: Position, current?: Room) =>
 // Walk on the deck plane. Character radius is included in the collision circles.
 // Project penetration onto the boundary, preserving tangential movement.
 export function resolve(p: Position) {
-  const radius = Math.hypot(p.x, p.z);
-  if (radius > edge) {
-    p.x *= edge / radius;
-    p.z *= edge / radius;
-  }
+  dock(p);
   for (const zone of obstacles) {
     const d = dist(p, zone);
     if (d >= zone.radius) continue;
     p.x = zone.x + (d ? (p.x - zone.x) / d : 0) * zone.radius;
     p.z = zone.z + (d ? (p.z - zone.z) / d : 1) * zone.radius;
-    if (p.x * p.x + p.z * p.z <= edge * edge) return zone;
-    // Behind a pavilion both constraints can be active. Clamping back to
-    // the rim would put the walker inside the building and strand routing.
-    // The station footprints are disjoint, so one circle intersection suffices.
-    const length = Math.hypot(zone.x, zone.z);
-    const along =
-      (edge * edge + length * length - zone.radius * zone.radius) /
-      (2 * length);
-    const side =
-      (zone.x * p.z - zone.z * p.x < 0 ? -1 : 1) *
-      Math.sqrt(Math.max(0, edge * edge - along * along));
-    p.x = (along * zone.x - side * zone.z) / length;
-    p.z = (along * zone.z + side * zone.x) / length;
-    return;
+    return zone;
   }
 }
 

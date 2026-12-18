@@ -1,6 +1,6 @@
+import { islandDeck } from "./island-deck";
 import {
   deckRadius,
-  deckOpening,
   deckY,
   gardenRadius,
   elderRadius,
@@ -274,13 +274,7 @@ export function deck(parent: T.Group, stone: T.DataTexture) {
       `,
         );
   };
-  part(
-    parent,
-    new T.RingGeometry(deckOpening, deckRadius, 128),
-    material,
-    0,
-    deckY,
-    0,
-  ).rotation.x = -Math.PI / 2;
+  for (const panel of islandDeck())
+    part(parent, panel, material, 0, deckY, 0).rotation.x = -Math.PI / 2;
   return material;
 }

@@ -55,7 +55,11 @@ test("the well and spawn request no room, each landing prepares only its own isl
     assert.equal(nearbyPavilion(hub, id), undefined);
   }
   assert.equal(nearbyPavilion({ x: 0, z: 11 }), undefined);
-  const approach = (d) => ({ x: site("desk").x + d, z: site("desk").z });
+  const approach = (d) => {
+    const { x, z } = site("desk"),
+      f = 1 - d / Math.hypot(x, z);
+    return { x: x * f, z: z * f };
+  };
   assert.equal(nearbyPavilion(approach(9.1)), undefined);
   assert.equal(nearbyPavilion(approach(8.9)), "desk");
   assert.equal(nearbyPavilion(approach(11.4), "desk"), "desk");

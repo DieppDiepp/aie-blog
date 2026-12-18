@@ -66,6 +66,13 @@ function cloudSprites() {
       puff(r * Math.sin(a), y, -r * Math.cos(a), w, h, 0.81 + random() * 0.18);
     }
   }
+  // Low broken banks appear through the island gaps. Reuse the atlas,
+  // light, draw call and drift of the distant sea, below the flight path.
+  for (let i = 0; i < 14; i++) {
+    const a = ((i + 0.21) * Math.PI) / 7;
+    const r = i % 2 ? 18 : 24;
+    puff(r * Math.sin(a), -13 - (i % 3) * 2, r * Math.cos(a), 19, 11, 0.86);
+  }
   const banks = center.length / 4;
   // Rolling mist pulled up as the head breaks through and the flukes
   // slip under. Positions are local to a single pass, not to the body.

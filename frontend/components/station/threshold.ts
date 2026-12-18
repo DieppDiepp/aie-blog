@@ -104,12 +104,13 @@ export function thresholds(scene: THREE.Scene) {
 
     const { x, z, yaw } = landing(zone);
     const center = positions.length / 3;
+    const size = zone.id === "pin" || zone.id === "core" ? 1.12 : 0.74;
     const vertex = (u: number, v: number) => {
       // Between the deck (-0.078) and the projected visitor shadow (-0.063).
       positions.push(
-        x + 1.12 * (u * Math.cos(yaw) + v * Math.sin(yaw)),
+        x + size * (u * Math.cos(yaw) + v * Math.sin(yaw)),
         -0.072,
-        z + 1.12 * (v * Math.cos(yaw) - u * Math.sin(yaw)),
+        z + size * (v * Math.cos(yaw) - u * Math.sin(yaw)),
       );
       // Keep a navy gutter for mip filtering between adjacent atlas tiles.
       uv.push(

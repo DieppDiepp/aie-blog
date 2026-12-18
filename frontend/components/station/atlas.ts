@@ -1,3 +1,4 @@
+import { onLand, dock } from "./archipelago";
 import { chessSeat, table } from "./chess-place";
 import type { Host } from "./crew";
 import type { Mark } from "./map-marks";
@@ -29,7 +30,9 @@ export function entranceYaw(site: Landmark) {
 }
 export function landing(site: Destination): Pose {
   if (site.id === "pin") {
-    const { x, z } = site;
+    const target = { x: site.x, z: site.z };
+    dock(target);
+    const { x, z } = target;
     if (site.chess) return { x, z, yaw: Math.PI / 2, heading: -Math.PI / 2 };
     if (site.grove) return { x, z, yaw: 0, heading: Math.PI };
     if (site.mark) {
@@ -42,7 +45,7 @@ export function landing(site: Destination): Pose {
     return { x, z, yaw: site.host ? yaw - 1.08 : yaw, heading: yaw + Math.PI };
   }
   const yaw = entranceYaw(site);
-  const d = site.radius + 1.46;
+  const d = site.radius + (site.id === "core" ? 1.46 : 1.16);
   return {
     x: site.x + Math.sin(yaw) * d,
     z: site.z + Math.cos(yaw) * d,
@@ -64,7 +67,7 @@ export function pickDestination(
     if (Math.hypot(zone.x - px, zone.z - pz) <= zone.radius) return zone;
   }
   if (Math.hypot(table.x - px, table.z - pz) <= table.radius) return chessSeat;
-  if (Math.hypot(px, pz) > perimeter) return null;
+  if (Math.hypot(px, pz) > perimeter || !onLand(px, pz)) return null;
   return { id: "pin", x: px, z: pz };
 }
 export function itinerary(position: Position, site: Destination) {

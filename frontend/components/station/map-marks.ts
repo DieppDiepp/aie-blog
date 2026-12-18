@@ -1,3 +1,4 @@
+import { dock } from "./archipelago";
 import { perimeter } from "./deck-bounds";
 import { obstacles as zones } from "./chess-place";
 import type { Position } from "./movement";
@@ -73,10 +74,11 @@ function validMark(value: unknown): MapMark | null {
     bearing >= 360
   )
     return null;
+  const restored = { x, z };
+  dock(restored);
   return {
     id: "pin",
-    x,
-    z,
+    ...restored,
     mark: { key, name: markTitle(name), stamp, bearing },
   };
 }

@@ -204,11 +204,13 @@ test("collision at centers and deck perimeter", () => {
 test("run, sprint and dash remain consistent across refresh rates", () => {
   for (const hz of [20, 30, 60, 90, 120, 144, 165]) {
     for (const pace of [RUN, SPRINT]) {
-      const w = new Walker(spawn);
+      // Start on the west side of the arrival terrace so a full sprint
+      // still measures free running without reaching the east rail.
+      const w = new Walker({ ...spawn, x: -5.5 });
       w.keys.add("d");
       if (pace === SPRINT) w.keys.add("rmb");
       for (let i = 0; i < hz; i++) w.step(1 / hz);
-      assert.ok(Math.abs(w.pose.x - pace * (1 - 1 / 23)) < 0.001);
+      assert.ok(Math.abs(w.pose.x + 5.5 - pace * (1 - 1 / 23)) < 0.001);
     }
     const w = new Walker(spawn);
     assert.equal(w.dash(), true);
@@ -286,7 +288,7 @@ test("map zoom keeps the pointer anchored and resets within bounds", () => {
   assert.deepEqual(magnify(a, 0.5, 70, -80, 800), origin);
 });
 test("holding right mouse maintains sprint after one dash, release returns to running", () => {
-  const w = new Walker(spawn);
+  const w = new Walker({ ...spawn, x: -5.5 });
   w.keys.add("d");
   w.keys.add("rmb");
   w.dash();
@@ -651,7 +653,7 @@ test("manual input releases arrival steering, reduced motion preserves the view"
 
 test("touch hold sprints after one impulse and releases independently of mouse", () => {
   for (const hz of [24, 60, 120]) {
-    const w = new Walker(spawn);
+    const w = new Walker({ ...spawn, x: -5.5 });
     w.stick.x = 1;
     w.stick.z = 0.3;
     w.keys.add("touchSprint");

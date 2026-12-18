@@ -4,13 +4,13 @@ import { crewVisibility } from "./crew-view";
 import { crewModel } from "./crew-model";
 import * as T from "three";
 
-const radius = 11.18;
+const radius = 6.38;
 const speed = 1.23;
 const turn = Math.PI * 2;
-const offsets = [0.68, 0.79, 2.84, 5.52];
+const offsets = [0.68, 0.87, 2.84, 5.52];
 
-// A pair and two solitary commuters share the clear lane between the
-// rail and the pavilions. The stride is tied to arc length, not frame count.
+// Keep a full stride of clearance from the shaft and the island gaps,
+// including the lateral step when yielding to the traveller.
 export function commuter(i: number, seconds: number, out: Position) {
   const a = offsets[i] + (seconds * speed) / radius;
   out.x = radius * Math.sin(a);

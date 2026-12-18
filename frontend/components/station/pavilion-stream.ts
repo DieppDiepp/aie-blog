@@ -4,7 +4,7 @@ import type { Pavilion } from "./entry-lens";
 import { roomInterior } from "./room-interior";
 import { roomSheet } from "./room-art-sheets";
 import { disposeScene } from "./parts";
-import { zones } from "./zones";
+import { bridges } from "./archipelago";
 
 type Position = { x: number; z: number };
 type Schedule = (run: () => void) => () => void;
@@ -23,22 +23,25 @@ const schedule: Schedule = (run) => {
 // Measure against the traveller, not the orbiting camera. A second,
 // wider boundary prevents repeated allocation while backing off a bridge.
 export function nearbyPavilion(point: Position, previous?: Pavilion) {
-  let best = 9 * 9,
-    id: Pavilion | undefined;
-  for (const site of zones) {
-    if (site.id === "core") continue;
-    const d = (point.x - site.x) ** 2 + (point.z - site.z) ** 2;
-    if (d < best) {
-      best = d;
-      id = site.id;
-    }
+  let keep: Pavilion | undefined;
+  for (const { site, x, z, start, half } of bridges) {
+    const dx = point.x - site.x,
+      dz = point.z - site.z;
+    const d2 = dx * dx + dz * dz;
+    if (site.id === previous && d2 < 11.5 ** 2) keep = previous;
+    // A nearby building can be on the other side of a gap. Warm its
+    // interior only on its own bank, approach or bridge. Fast travel
+    // directly to the far side of the island doesn't need a bridge event.
+    if (d2 < 5.6 ** 2) return site.id;
+    const along = x * point.x + z * point.z;
+    if (
+      along >= start - 1.2 &&
+      Math.abs(x * point.z - z * point.x) <= half + 0.45 &&
+      (d2 < 9 ** 2 || along >= start)
+    )
+      return site.id;
   }
-  if (previous && id !== previous) {
-    const last = zones.find((z) => z.id === previous)!;
-    const distance = Math.hypot(point.x - last.x, point.z - last.z);
-    if (distance < 11.5 && distance < Math.sqrt(best) + 2.5) return previous;
-  }
-  return id;
+  return keep;
 }
 
 type LocalRoom = { room: T.Group; dome?: ReturnType<typeof observatoryRoom> };

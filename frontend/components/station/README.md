@@ -274,9 +274,17 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 - `walk-options.ts` kiểm tra dữ liệu đọc từ `aie.walk.options.v1`. Thay góc bố cục bằng phép chiếu lệch tâm để giữ nguyên tia chọn mặt sàn, hướng chạy và va chạm. `WalkOptionsPanel` dùng bản nháp. World chỉ ghi sau khi xác nhận, tạm ngưng mô phỏng khi chỉnh và giữ nguyên WebGL context.
 - Khi nhấn Esc để nhả chuột hoặc hệ thống thu hồi quyền điều khiển, bỏ các phím di chuyển và lệnh lướt đang giữ. Alt cũng ngắt thao tác thủ công, giữ lộ trình đã chọn và trả lại chế độ xoay khi nhả. Khi nhấn phím hướng, hủy dẫn đường ngay trước khung hình kế tiếp. Lưu mã phím vật lý lúc nhấn và dùng tên phím khi bàn phím ảo bỏ qua mã lúc nhả.
 
+## Quần đảo và cầu nối
+
+Giếng nằm trên đảo giữa. Thư viện, phòng tác giả, phòng thí nghiệm và đài quan sát nằm ở bốn đảo bên. Bốn cây cầu rộng 2,72 m trong phạm vi nhân vật có thể chạy. Bàn cờ ở sân phía tây nam và cây cổ thụ ở đầu bắc. Vành vườn bên ngoài là cảnh nền.
+
+- `archipelago.ts` xác định đường biên đi lại và phần lề phía ngoài. Mặt sàn, dải đồng, radar và bản đồ dùng chung đường biên. `dryLeg` kiểm tra đoạn thẳng đi qua mép vực trước khi thêm cạnh vào đồ thị tìm đường. Các đầu cầu có điểm đệm để nhân vật có thể chạy qua góc cua.
+- Chạm vào biển mây không đặt đích. Vị trí lưu từ bản quảng trường cũ nằm ngoài sàn được đưa về mép gần nhất. `tests/archipelago.cjs` chiếu tia vào mặt sàn Three.js và kiểm tra đường tìm được, vị trí hạ cánh, lướt sát lan can cùng tuyến đi của khách.
+- Các dải hình học gần cầu được xét riêng với tường cao ở xa. Vệt mây thấp tái sử dụng cùng tập ảnh và lượt vẽ với mây ở đường chân trời.
+
 ## Tải nội thất theo vị trí
 
-Quảng trường chỉ giữ mặt ngoài của bốn tòa nhà và mô hình hành tinh nhỏ nhìn qua vòm kính. Khi nhân vật đến cách tâm tòa nhà dưới 9 m, `pavilion-stream.ts` chuẩn bị bản vẽ rồi dựng nội thất trong hai lượt rảnh của trình duyệt. Camera xoay tại chỗ không làm đổi vùng. Giữ vùng đến 11,5 m trừ khi tòa nhà khác gần hơn ít nhất 2,5 m. Tại một thời điểm chỉ chuẩn bị một phòng. Khi bấm F trước khi hoàn tất, dùng lại phần đã dựng và hoàn thành ngay phần còn thiếu.
+Quảng trường giữ mặt ngoài của bốn tòa nhà và mô hình hành tinh nhỏ nhìn qua vòm kính. Khi nhân vật tiến thẳng về cầu trong khoảng 9 m tới tâm đảo, bước lên cầu hoặc dịch chuyển tới đảo, `pavilion-stream.ts` chuẩn bị bản vẽ rồi dựng nội thất trong hai lượt rảnh của trình duyệt. Băng qua sân cờ cạnh đảo tác giả không kích hoạt tải phòng. Camera xoay tại chỗ không làm đổi vùng. Giữ vùng đến 11,5 m trừ khi đi vào vùng khác. Tại một thời điểm chỉ chuẩn bị một phòng. Khi bấm F sớm, dùng lại phần đã dựng và hoàn thành ngay phần còn thiếu.
 
 Phòng có cửa kín bàn giao tài nguyên cho lượt vào. Đài quan sát có vòm kính nên giữ nội thất đến khi rời vùng. Khi giải phóng, chỉ giữ lại góc xoay cùng mô hình hành tinh đơn giản. `tests/pavilion-stream.cjs` kiểm tra quay đầu, chuyển vùng, nhảy tới điểm đến, bấm F sớm và khôi phục vị trí hành tinh.
 

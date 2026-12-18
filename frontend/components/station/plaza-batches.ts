@@ -45,12 +45,13 @@ function cell(x: number, z: number) {
   const r2 = x * x + z * z;
   const angle = Math.atan2(z, -x) / (Math.PI * 2);
   const a = angle < 0 ? Math.min(1 - Number.EPSILON, 1 + angle) : angle;
-  // Walk the middle strip in reverse so adjoining ends meet on the
-  // same bearing. One gap can skip both invisible arcs. Each garden
-  // wedge covers the railing and its distant skyline in a single span.
+  // Keep low bridge spans separate from pavilion walls. A long kerb
+  // must not enlarge the culling box of the entire island behind it.
+  // Reverse alternate strips to keep the visible ranges adjacent.
   if (r2 < 36) return Math.floor(a * 12);
-  if (r2 < 484) return 71 - Math.floor(a * 60);
-  return 72 + Math.floor(a * 72);
+  if (r2 < 13 * 13) return 71 - Math.floor(a * 60);
+  if (r2 < 484) return 72 + Math.floor(a * 60);
+  return 203 - Math.floor(a * 72);
 }
 type Span = { start: number; count: number; materialIndex: number };
 type Patch = { ceiling: number; box: T.Box3; start: number; end: number };
@@ -67,7 +68,7 @@ export function partition(geo: T.BufferGeometry, margin = 0.004) {
     pos.count <= 65535 ? new Uint16Array(count) : new Uint32Array(count);
   const tags = new Uint8Array(count / 3);
   const patches: Patch[] = Array.from(
-    { length: levels.length + 144 },
+    { length: levels.length + 204 },
     (_, i) => ({
       ceiling: levels[i] ?? Infinity,
       box: new T.Box3(),

@@ -9,6 +9,7 @@ import { shadeStructure } from "./plaza-shade";
 import { relic } from "./relic";
 import { elder } from "./elder";
 import { elderRadius } from "./deck-bounds";
+import { islandEdges } from "./island-deck";
 import { promenadeEdge } from "./balcony";
 import { domeShell } from "./astronomy/shell";
 import { domeShutters } from "./astronomy/shutters";
@@ -64,7 +65,7 @@ import { guide } from "./wayfinding";
 import { boomLimit, boomHeight, clearEaves, RouteCamera } from "./boom";
 import { deck } from "./plaza-deck";
 import { garden } from "./plaza-garden";
-import { spawn, Walker, type Pose } from "./movement";
+import { resolve, spawn, Walker, type Pose } from "./movement";
 import { visitor } from "./visitor";
 import * as T from "three";
 import {
@@ -148,6 +149,7 @@ export function plaza(
     orange,
   };
   promenadeEdge(land, palette);
+  islandEdges(land, palette);
   const transit = skyway(scene, land, palette, sky.uniforms);
   const pool = reflectingPool(scene, land);
   const gates = portals(scene, { ink, brass, ivory, orange, white, grey });
@@ -842,6 +844,7 @@ export function plaza(
     guideCamera.release();
     walker.stop();
     walker.pose = { ...pose };
+    resolve(walker.pose);
     rooms.approach(walker.pose);
     desiredYaw = pose.yaw;
     pitch = desiredPitch =

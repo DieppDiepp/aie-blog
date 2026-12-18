@@ -1,3 +1,5 @@
+import { islandPath, bridges } from "./archipelago";
+import { table } from "./chess-place";
 import { zones } from "./zones";
 
 const steps = (count: number) => Array.from({ length: count }, (_, i) => i);
@@ -22,6 +24,7 @@ const pigments = {
 function Paint() {
   return (
     <defs>
+      <path id="a-shore" d={islandPath} />
       {Object.entries(pigments).map(([name, colors]) => (
         <radialGradient key={name} id={`a-${name}`} cx="32%" cy="22%" r="81%">
           <stop stopColor={colors[0]} />
@@ -68,6 +71,31 @@ function Paint() {
           fill="#fffef1"
           opacity=".14"
         />
+      </pattern>
+      <pattern
+        id="a-checks"
+        width="14"
+        height="14"
+        patternUnits="userSpaceOnUse"
+      >
+        <rect width="14" height="14" fill="#f5ce89" />
+        <path d="M0 0h7v7H0zM7 7h7v7H7z" fill="#163a43" />
+      </pattern>
+      <pattern
+        id="a-inlay"
+        width="2"
+        height="2"
+        patternUnits="userSpaceOnUse"
+        patternTransform="rotate(45)"
+      >
+        <path
+          d="M2 0H0V2"
+          stroke="#496c7a"
+          strokeOpacity=".29"
+          strokeWidth=".07"
+          fill="none"
+        />
+        <path d="M0 .23L.23 0 .46 .23 .23 .46Z" fill="#947046" opacity=".55" />
       </pattern>
       <g id="a-cloudBank" fill="url(#a-cloud)">
         <path d="M-127 22Q-121-9-83-6Q-80-42-46-35C-26-97 56-68 54-24Q93-39 105-8Q133-12 147 15Q104 43 55 37Q18 60-28 39Q-94 55-127 22" />
@@ -153,32 +181,17 @@ function Paint() {
           fill="#fff6c6"
         />
       </g>
-      <g id="a-bridge">
-        <path
-          d="M110-20H171V20H110"
-          fill="#143c41"
-          opacity=".42"
-          transform="translate(6 8)"
-        />
-        <path
-          d="M89-21H211V21H89"
-          fill="url(#a-stone)"
-          stroke="#94633d"
-          strokeWidth="2"
-        />
-        <path
-          d="M93 0H207"
-          stroke="#ad8965"
-          strokeDasharray="1 10"
-          strokeWidth="33"
-          opacity=".47"
-        />
-        <path d="M93-17H209M93 17H209" stroke="#ce7334" strokeWidth="3" />
-        <path d="M93-19H209M93 19H209" stroke="#ffffdf" strokeWidth="1.5" />
-        {[-17, 17].map((y) =>
-          [110, 181].map((x) => <use key={x} href="#a-lamp" x={x} y={y} />),
-        )}
-      </g>
+      <mask
+        id="a-rim"
+        maskUnits="userSpaceOnUse"
+        x="-500"
+        y="-500"
+        width="1000"
+        height="1000"
+      >
+        <circle r="493" fill="white" />
+        <circle r="390" fill="black" />
+      </mask>
     </defs>
   );
 }
@@ -222,132 +235,179 @@ function Sky() {
 function Gardens() {
   return (
     <>
-      <g transform="scale(1.104)">
-        <circle
-          r="408"
-          cy="20"
-          fill="#1a3b47"
-          stroke="#264d54"
-          strokeWidth="5"
-        />
-        <circle
-          r="409"
-          cy="13"
-          fill="#365361"
-          stroke="#b46b32"
-          strokeWidth="4"
-        />
-        <circle
-          r="406"
-          cy="10"
-          fill="#365361"
-          stroke="#f6bb62"
-          strokeWidth="5"
-          strokeDasharray="25 6 3 6"
-        />
-        <circle r="408" fill="url(#a-stone)" stroke="#835030" strokeWidth="4" />
-        <circle r="405" fill="url(#a-tile)" stroke="#fffcdf" strokeWidth="4" />
-        <circle r="400" fill="none" stroke="#d06931" strokeWidth="3" />
-        <circle r="370" fill="none" stroke="#93633b" strokeWidth="44" />
-        <circle r="370" fill="none" stroke="url(#a-grass)" strokeWidth="40" />
-        {steps(4).map((i) => (
-          <g key={i} transform={`rotate(${90 * i})`}>
-            <use href="#a-port" />
-            {steps(7).map((j) => (
-              <g
-                key={j}
-                transform={`rotate(${11.25 * (j + 1)}) translate(0 -370)`}
-              >
-                <use
-                  href="#a-terrace"
-                  fill={j % 3 === 1 ? "url(#a-flame)" : "url(#a-green)"}
-                />
-              </g>
-            ))}
-          </g>
-        ))}
-        <circle r="338" fill="none" stroke="#9d6839" strokeWidth="2" />
-      </g>
-      <circle r="310" fill="url(#a-marble)" stroke="#a47043" strokeWidth="5" />
-      <circle r="307" fill="url(#a-mosaic)" stroke="#fff5cf" strokeWidth="3" />
-      <circle r="298" fill="none" stroke="#658d92" strokeWidth="2" />
-      <circle r="162" fill="none" stroke="#658d92" strokeWidth="2" />
-      <circle r="124" fill="none" stroke="#ffffef" strokeWidth="2" />
-      {steps(4).map((i) => (
-        <g key={i} transform={`rotate(${i * 90})`}>
-          <path
-            d="M-92-295Q-75-216-13-223C37-230 26-282 95-294Q9-326-92-295Z"
-            fill="url(#a-grass)"
-            stroke="#f6deae"
+      <g mask="url(#a-rim)">
+        <g transform="scale(1.104)">
+          <circle
+            r="408"
+            cy="20"
+            fill="#1a3b47"
+            stroke="#264d54"
             strokeWidth="5"
           />
-          <use href="#a-grove" fill="url(#a-pine)" x="-44" y="-271" />
-          <use
-            href="#a-tree"
-            fill={i % 2 ? "url(#a-green)" : "url(#a-flame)"}
-            x="39"
-            y="-279"
+          <circle
+            r="409"
+            cy="13"
+            fill="#365361"
+            stroke="#b46b32"
+            strokeWidth="4"
           />
-          <path
-            d="M-54-190Q0-206 54-190"
-            fill="none"
-            stroke="#bb7744"
+          <circle
+            r="406"
+            cy="10"
+            fill="#365361"
+            stroke="#f6bb62"
+            strokeWidth="5"
+            strokeDasharray="25 6 3 6"
+          />
+          <circle
+            r="408"
+            fill="url(#a-stone)"
+            stroke="#835030"
+            strokeWidth="4"
+          />
+          <circle
+            r="405"
+            fill="url(#a-tile)"
+            stroke="#fffcdf"
+            strokeWidth="4"
+          />
+          <circle r="400" fill="none" stroke="#d06931" strokeWidth="3" />
+          <circle r="370" fill="none" stroke="#93633b" strokeWidth="44" />
+          <circle r="370" fill="none" stroke="url(#a-grass)" strokeWidth="40" />
+          {steps(4).map((i) => (
+            <g key={i} transform={`rotate(${90 * i})`}>
+              <use href="#a-port" />
+              {steps(7).map((j) => (
+                <g
+                  key={j}
+                  transform={`rotate(${11.25 * (j + 1)}) translate(0 -370)`}
+                >
+                  <use
+                    href="#a-terrace"
+                    fill={j % 3 === 1 ? "url(#a-flame)" : "url(#a-green)"}
+                  />
+                </g>
+              ))}
+            </g>
+          ))}
+          <circle r="338" fill="none" stroke="#9d6839" strokeWidth="2" />
+        </g>
+      </g>
+      <circle r="390" fill="none" stroke="#ffe09a" strokeWidth="2" />
+      <g transform="scale(17)" strokeLinejoin="round">
+        <use
+          href="#a-shore"
+          transform="translate(.28 .82)"
+          fill="#124951"
+          opacity=".74"
+        />
+        <use
+          href="#a-shore"
+          transform="translate(0 .33)"
+          fill="#254459"
+          stroke="#213642"
+          strokeWidth=".31"
+        />
+        <use
+          href="#a-shore"
+          fill="url(#a-marble)"
+          stroke="#9f6838"
+          strokeWidth=".3"
+        />
+        <use
+          href="#a-shore"
+          fill="url(#a-inlay)"
+          stroke="#fff0bd"
+          strokeWidth=".115"
+        />
+      </g>
+      <use
+        href="#a-shore"
+        transform="scale(17)"
+        fill="none"
+        stroke="#f9cd8a"
+        strokeWidth=".055"
+        strokeDasharray=".42 .36"
+      />
+      <g stroke="#b48351" fill="none">
+        {[-1, 1].map((s) => (
+          <g key={s} transform={`scale(1 ${s})`}>
+            <path d="M-42 84V186L-18 210H18L42 186V84" strokeWidth="7" />
+            <path
+              d="M-42 84V186L-18 210H18L42 186V84"
+              stroke="#fff3c4"
+              strokeWidth="3"
+            />
+            <path d="M0 105V210" strokeDasharray="1 10" strokeWidth="17" />
+            <path
+              d="M0 128L11 151 0 174 -11 151Z"
+              fill="#ffedba"
+              strokeWidth="2"
+            />
+            <path d="M0 137L6 151 0 165 -6 151Z" fill="#42828a" />
+          </g>
+        ))}
+        <path d="M-147 258H-32L0 226" strokeWidth="6" />
+        <path d="M-147 258H-32L0 226" strokeWidth="3" stroke="#ffebb0" />
+        <g transform={`translate(${table.x * 17} ${table.z * 17})`}>
+          <circle r="48" fill="#42636a" strokeWidth="4" />
+          <circle
+            r="42"
+            stroke="#ffdf98"
+            strokeDasharray="2 4"
             strokeWidth="3"
           />
+          <rect
+            x="-28"
+            y="-28"
+            width="56"
+            height="56"
+            fill="url(#a-checks)"
+            stroke="#fee3aa"
+            strokeWidth="2"
+          />
         </g>
-      ))}
-      <circle
-        r="191"
-        stroke="#19535a"
-        strokeWidth="40"
-        fill="none"
-        cy="5"
-        opacity=".5"
-      />
-      <circle r="191" stroke="#9e6739" strokeWidth="39" fill="none" />
-      <circle r="191" stroke="url(#a-stone)" strokeWidth="35" fill="none" />
-      <circle r="191" stroke="url(#a-tile)" strokeWidth="33" fill="none" />
-      <circle r="191" stroke="#b57a3c" strokeWidth="2" fill="none" />
-      {[0, 90, 180, 270].map((a) => (
-        <g key={a} transform={`rotate(${a})`}>
-          <path
-            d="M193-14H323V14H193Z"
-            fill="url(#a-stone)"
-            stroke="#b57a3c"
+      </g>
+      {bridges.map(({ x, z, start, length }, i) => (
+        <g
+          key={i}
+          transform={`rotate(${(Math.atan2(z, x) * 180) / Math.PI}) translate(${17 * start} 0)`}
+        >
+          <rect
+            y="-26"
+            width={17 * length}
+            height="52"
+            fill="#436171"
+            stroke="#935b2f"
             strokeWidth="2"
           />
           <path
-            d="M204 0H309"
-            stroke="#ab7953"
-            strokeWidth="24"
-            strokeDasharray="1 9"
-            opacity=".5"
+            d={`M0 0h${17 * length}`}
+            stroke="#e6cb9b"
+            strokeDasharray="1 7"
+            strokeWidth="46"
           />
-          <use href="#a-lamp" x="192" y="0" />
+          {[-23, 23].map((y) => (
+            <g key={y}>
+              <path
+                d={`M0 ${y}h${17 * length}`}
+                stroke="#ffce72"
+                strokeWidth="3"
+              />
+              <use href="#a-lamp" y={y} />
+              <use href="#a-lamp" x={17 * length} y={y} />
+            </g>
+          ))}
         </g>
       ))}
-      <circle r="112" cy="6" fill="#15545b" opacity=".6" />
-      <circle r="112" fill="url(#a-stone)" stroke="#a86937" strokeWidth="3" />
-      <circle r="108" fill="url(#a-tile)" stroke="#fff8d0" strokeWidth="2" />
-      {[
-        -90,
-        90,
-        ...zones
-          .filter((z) => z.id !== "core")
-          .map((z) => (Math.atan2(z.z, z.x) * 180) / Math.PI),
-      ].map((angle) => (
-        <use key={angle} href="#a-bridge" transform={`rotate(${angle})`} />
-      ))}
-      {[-146, -111, -65, -43, -9, 12, 46, 65, 115, 136, 166, 193].map(
-        (angle, i) => (
-          <use
-            key={angle}
-            href="#a-grove"
-            transform={`${polar(angle, 209)} scale(.76)`}
-            fill={i % 3 === 0 ? "url(#a-flame)" : "url(#a-green)"}
-          />
-        ),
-      )}
+      <circle r="113" fill="url(#a-stone)" stroke="#996638" strokeWidth="3" />
+      <circle r="108" fill="url(#a-tile)" stroke="#fff7c5" strokeWidth="2" />
+      <g transform="translate(0 -325) scale(1.25)">
+        <use href="#a-grove" fill="url(#a-pine)" />
+      </g>
+      <g transform="translate(0 304)">
+        <use href="#a-grove" fill="url(#a-flame)" />
+      </g>
     </>
   );
 }

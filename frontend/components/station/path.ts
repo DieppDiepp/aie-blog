@@ -1,3 +1,4 @@
+import { dryLeg, junctions, onLand } from "./archipelago";
 import { obstacles as zones } from "./chess-place";
 import type { Position } from "./movement";
 
@@ -8,38 +9,31 @@ function segmentFree(a: Position, b: Position) {
   const dx = b.x - a.x,
     dz = b.z - a.z;
   const len = dx * dx + dz * dz || 1;
-  return zones.every((o) => {
-    const t = Math.max(
-      0,
-      Math.min(1, ((o.x - a.x) * dx + (o.z - a.z) * dz) / len),
-    );
-    const x = o.x - a.x - dx * t,
-      z = o.z - a.z - dz * t;
-    return x * x + z * z >= (o.radius - 0.00001) ** 2;
-  });
+  return (
+    dryLeg(a, b) &&
+    zones.every((o) => {
+      const t = Math.max(
+        0,
+        Math.min(1, ((o.x - a.x) * dx + (o.z - a.z) * dz) / len),
+      );
+      const x = o.x - a.x - dx * t,
+        z = o.z - a.z - dz * t;
+      return x * x + z * z >= (o.radius - 0.00001) ** 2;
+    })
+  );
 }
-// Fixed tangent points make the same graph available to the map and walker.
-// A narrow gap where a footprint intersects the rim needs an extra point
-// on each side. Otherwise a legal position can have no visible neighbor.
-const via = zones.flatMap((o) => {
-  const points: Position[] = [];
-  function add(t: number, r: number) {
-    const x = o.x + Math.cos(t) * r,
-      z = o.z + Math.sin(t) * r;
-    if (Math.hypot(x, z) < perimeter) points.push({ x, z });
-  }
-  for (let i = 0; i < 16; i++) add((i * Math.PI) / 8, o.radius + 0.45);
-  const d = Math.hypot(o.x, o.z);
-  if (d + o.radius > perimeter) {
-    const axis = Math.atan2(o.z, o.x);
-    const half = Math.acos(
-      (perimeter ** 2 - d * d - o.radius ** 2) / (2 * d * o.radius),
-    );
-    for (const sign of [-1, 1])
-      add(axis + sign * (half + 0.16), o.radius + 0.15);
-  }
-  return points;
-});
+// Include both banks of every bridge, plus tangents around each building.
+const via = [
+  ...junctions,
+  ...zones.flatMap((o) =>
+    Array.from({ length: 16 }, (_, i) => ({
+      x: o.x + Math.cos((i * Math.PI) / 8) * (o.radius + 0.45),
+      z: o.z + Math.sin((i * Math.PI) / 8) * (o.radius + 0.45),
+    })),
+  ),
+].filter(
+  (p) => onLand(p.x, p.z) && zones.every((o) => distance(o, p) > o.radius),
+);
 type Neighbor = { index: number; cost: number };
 function buildNetwork() {
   const neighbors: Neighbor[][] = via.map(() => []);

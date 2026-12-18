@@ -65,6 +65,7 @@ import type { Leaf } from "./journal";
 import { passage, contentShot, type OpenInstrument } from "./passage";
 import { bindInput } from "./input";
 import { routeBearing } from "./wayfinding";
+import { onLand } from "./archipelago";
 import { Cadence, RenderBudget } from "./cadence";
 import ArchiveControls, { type ArchiveDisplay } from "./ArchiveControls";
 import { foundryProbe } from "./foundry-light";
@@ -1751,6 +1752,7 @@ export default function World({
               specimen
             )
               return;
+            if (!onLand(point.x, point.z)) return;
             tapRoute = true;
             city.steer(point.x, point.z);
             requested = point;
