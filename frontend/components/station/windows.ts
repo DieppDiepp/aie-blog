@@ -199,6 +199,7 @@ export function windows(map = atelierAtlas()) {
     }
     build();
   }
-  return { gallery, lookout, finish };
+  return { gallery, lookout, finish, panels };
 }
+export type WindowPanels = ReturnType<ReturnType<typeof windows>["panels"]>;
 export type Outlook = ReturnType<typeof windows>["lookout"];

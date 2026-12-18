@@ -338,6 +338,101 @@ test("the pedestrian circuit and guides stay ashore while yielding to the travel
   for (const p of hosts) assert.ok(onLand(p.x, p.z));
 });
 
+test("every bay under the four islands has one outer surface and uses the existing gallery sheet", () => {
+  const { islandEdges } = lib("island-deck");
+  const { panels, finish } = lib("windows").windows(new T.Texture());
+  const { bake, disposeScene } = lib("parts");
+  const m = Object.fromEntries(
+    ["ink", "grey", "ivory", "brass", "amber", "white", "copper"].map((key) => [
+      key,
+      new T.MeshStandardMaterial(),
+    ]),
+  );
+  const land = new T.Group();
+  islandEdges(land, m, panels(land));
+  bake(land, "compact");
+  land.updateMatrixWorld();
+  const sheets = land.children.filter((o) => o.material === finish);
+  assert.equal(sheets.length, 1);
+  const top = coastline(0.23),
+    bottom = coastline(-0.3);
+  const ray = new T.Raycaster();
+  ray.far = 0.45;
+  for (const { site, rim } of bridges) {
+    let lit = 0;
+    for (let j = 0; j < rim.count; j++) {
+      const i = rim.first + j;
+      const bay = j % 6;
+      const dir = new T.Vector3(
+        top[i + 1].z - top[i].z,
+        0,
+        top[i].x - top[i + 1].x,
+      ).normalize();
+      for (const t of [0.25, 0.79])
+        for (const u of [0.09, 0.51, 0.91]) {
+          function line(points, y) {
+            return new T.Vector3(
+              T.MathUtils.lerp(points[i].x, points[i + 1].x, u),
+              y,
+              T.MathUtils.lerp(points[i].z, points[i + 1].z, u),
+            );
+          }
+          const center = line(bottom, -2.3).lerp(line(top, -0.62), t);
+          ray.ray.origin.copy(center).addScaledVector(dir, 0.22);
+          ray.ray.direction.copy(dir).negate();
+          const hits = ray.intersectObject(land);
+          const tag = [site.id, j, t, u].join(" ");
+          assert.equal(hits.length, 1, tag);
+          const wall = hits[0].object.material;
+          if (bay === 0 || bay === 5) assert.equal(wall, m.ink, tag);
+          else if (
+            (bay === 1 && u < 0.68 - 0.49 * t) ||
+            (bay === 4 && u > 0.32 + 0.49 * t)
+          )
+            assert.equal(wall, m.ivory, tag);
+          else {
+            assert.equal(wall, finish, tag);
+            assert.ok(hits[0].uv.y > 0.625 && hits[0].uv.y < 1, tag);
+            lit++;
+          }
+        }
+    }
+    assert.ok(lit > 0);
+  }
+  disposeScene(land);
+});
+
+test("the open plinths keep their floor, ceiling and outer amber profile at every bearing", () => {
+  const { pavilionSlabs } = lib("island-deck");
+  const { disposeScene } = lib("parts");
+  const rig = new T.Group(),
+    m = new T.MeshStandardMaterial(),
+    light = new T.MeshBasicMaterial();
+  const kit = pavilionSlabs();
+  kit.base(rig, m);
+  kit.lintel(rig, m, light);
+  rig.updateMatrixWorld();
+  const ray = new T.Raycaster();
+  for (let i = 0; i < 120; i++) {
+    const a = ((i + 0.27) * Math.PI) / 60,
+      x = Math.cos(a),
+      z = Math.sin(a);
+    ray.ray.origin.set(x * 3.46, 1, z * 3.46);
+    for (const sign of [-1, 1]) {
+      ray.ray.direction.set(0, sign, 0);
+      const hit = ray.intersectObject(rig)[0];
+      assert.ok(Math.abs(hit.point.y - (sign < 0 ? 0.405 : 3.33)) < 1e-6);
+    }
+    ray.ray.direction.set(-x, 0, -z);
+    for (const dy of [-0.055, -0.015, 0.015, 0.055]) {
+      ray.ray.origin.set(x * 4, 3.45 + dy, z * 4);
+      const hit = ray.intersectObject(rig)[0];
+      assert.equal(hit.object.material, Math.abs(dy) < 0.03 ? light : m);
+    }
+  }
+  disposeScene(rig);
+});
+
 test("coastal bevels keep simple contours and stay clear of the peripheral garden", () => {
   function sign(a, b, c) {
     return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);

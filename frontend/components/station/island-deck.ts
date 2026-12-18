@@ -1,4 +1,5 @@
 import * as T from "three";
+import type { WindowPanels } from "./windows";
 import { bridges, coastline, shore } from "./archipelago";
 import {
   deckOpening,
@@ -39,15 +40,21 @@ function trim(
   top: number,
   inner: number,
   bottom: number,
+  openings?: ReadonlySet<number>,
 ) {
   const a = coastline(outer),
     b = coastline(inner);
   const vertices: number[] = [],
     indices: number[] = [];
   a.forEach((p, i) => {
+    // The strip starts on the solid central rim. Along a window run
+    // keep only the two jambs that join the adjoining solid panels.
+    const gap = openings?.has(i);
+    if (gap && openings?.has(i - 1)) return;
+    const j = vertices.length / 3,
+      k = i + 1 === a.length ? 0 : j + 2;
     vertices.push(p.x, top, p.z, b[i].x, bottom, b[i].z);
-    const j = i * 2,
-      k = 2 * ((i + 1) % a.length);
+    if (gap) return;
     indices.push(j, k, j + 1, j + 1, k, k + 1);
   });
   const g = new T.BufferGeometry();
@@ -55,6 +62,100 @@ function trim(
   g.setIndex(indices);
   g.computeVertexNormals();
   part(land, g, paint, 0, 0, 0);
+}
+
+// Rows of lit galleries under the four landings, between the bevel and
+// the copper keel. Replace the wall here so there is no second skin.
+// Each bank narrows towards the keel between two sloping ceramic plates.
+function lowerGallery(land: T.Group, m: Finish, panes: WindowPanels) {
+  const high = coastline(0.23),
+    low = coastline(-0.3);
+  const upper = -0.62,
+    lower = -2.3;
+  type Point = [number, number, number];
+  const plate: number[] = [],
+    faces: number[] = [];
+  const openings = new Set<number>();
+  const light = [0.32, 0.67, 0.55, 0.26, 0.76, 0.43];
+  for (const { site, rim } of bridges) {
+    const tile = site.id === "lab" ? 1 : site.id === "plaza" ? 2 : 0;
+    for (let j = 0; j < rim.count; j++) {
+      const bay = j % 6;
+      if (bay === 0 || bay === 5) continue;
+      const i = rim.first + j;
+      openings.add(i);
+      const top = (u: number): Point => [
+        high[i].x + (high[i + 1].x - high[i].x) * u,
+        upper,
+        high[i].z + (high[i + 1].z - high[i].z) * u,
+      ];
+      const bottom = (u: number): Point => [
+        low[i].x + (low[i + 1].x - low[i].x) * u,
+        lower,
+        low[i].z + (low[i + 1].z - low[i].z) * u,
+      ];
+      const left = bay === 1,
+        right = bay === 4;
+      const a = top(left ? 0.19 : 0),
+        b = top(right ? 0.81 : 1);
+      const c = bottom(left ? 0.68 : 0),
+        d = bottom(right ? 0.32 : 1);
+      if (left || right) {
+        const n = plate.length / 3;
+        if (left) plate.push(...top(0), ...a, ...bottom(0), ...c);
+        else plate.push(...b, ...top(1), ...d, ...bottom(1));
+        faces.push(n, n + 1, n + 2, n + 2, n + 1, n + 3);
+      }
+      panes.quad(
+        d,
+        c,
+        a,
+        b,
+        tile + (j % 2) * 3,
+        0,
+        light[Math.floor(j / 6)] * (left || right ? 0.7 : 1),
+        j % 3 === 0,
+      );
+    }
+  }
+  trim(land, m.ink, 0.23, upper, -0.3, lower, openings);
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(plate, 3));
+  g.setIndex(faces);
+  g.computeVertexNormals();
+  part(land, g, m.ivory, 0, 0, 0);
+  panes.build();
+}
+
+// Each landing slab sinks into its base. The lower half of the roof
+// similarly overlaps its cap. Keep the two exposed faces and the sides
+// on the same 48 bearings as the neighbouring drums.
+export function pavilionSlabs() {
+  const floor = new T.CylinderGeometry(3.54, 3.54, 0.19, 48, 1, true);
+  const tread = new T.CircleGeometry(3.54, 48).rotateX(-Math.PI / 2);
+  const roof = new T.CylinderGeometry(3.52, 3.52, 0.26, 48, 1, true);
+  const ceiling = new T.CircleGeometry(3.52, 48).rotateX(Math.PI / 2);
+  // Only the outer two facets of this diamond light tube emerge from
+  // the 3.52 m roof. Continue their slope a few mm inside the drum.
+  const light = new T.LatheGeometry(
+    [
+      new T.Vector2(3.505, -0.046),
+      new T.Vector2(3.551, 0),
+      new T.Vector2(3.505, 0.046),
+    ],
+    60,
+  );
+  return {
+    base(parent: T.Group, paint: Paint) {
+      part(parent, floor, paint, 0, 0.31, 0);
+      part(parent, tread, paint, 0, 0.405, 0);
+    },
+    lintel(parent: T.Group, paint: Paint, amber: Paint) {
+      part(parent, roof, paint, 0, 3.46, 0);
+      part(parent, ceiling, paint, 0, 3.33, 0);
+      part(parent, light, amber, 0, 3.45, 0);
+    },
+  };
 }
 
 // Square sections terminate inside their sockets. Use flat normals at
@@ -73,7 +174,7 @@ function sleeve(base: number, top: number, height: number) {
   return g;
 }
 
-export function islandEdges(land: T.Group, m: Finish) {
+export function islandEdges(land: T.Group, m: Finish, panes: WindowPanels) {
   const { box } = rigidTools();
   // The sector edge points along the coast. With increasing XZ winding
   // the raised curb faces the traveller, the retaining wall faces the sea.
@@ -82,7 +183,7 @@ export function islandEdges(land: T.Group, m: Finish) {
   trim(land, m.ivory, 0.43, 0.055, 0.43, -0.26);
   trim(land, m.amber, 0.43, -0.26, 0.43, -0.314);
   trim(land, m.grey, 0.43, -0.314, 0.23, -0.62);
-  trim(land, m.ink, 0.23, -0.62, -0.3, -2.3);
+  lowerGallery(land, m, panes);
   trim(land, m.copper, -0.3, -2.3, -0.38, -2.44);
   // The core is enclosed below the plaza, including from the new gaps.
   part(

@@ -9,7 +9,7 @@ import { shadeStructure } from "./plaza-shade";
 import { relic } from "./relic";
 import { elder } from "./elder";
 import { elderRadius } from "./deck-bounds";
-import { islandEdges } from "./island-deck";
+import { islandEdges, pavilionSlabs } from "./island-deck";
 import { promenadeEdge } from "./balcony";
 import { domeShell } from "./astronomy/shell";
 import { domeShutters } from "./astronomy/shutters";
@@ -152,7 +152,8 @@ export function plaza(
     orange,
   };
   promenadeEdge(land, palette);
-  islandEdges(land, palette);
+  const { gallery, lookout, panels } = windows();
+  islandEdges(land, palette, panels(land));
   const transit = skyway(scene, land, palette, sky.uniforms);
   const pool = reflectingPool(scene, land);
   const gates = portals(scene, { ink, brass, ivory, orange, white, grey });
@@ -161,7 +162,7 @@ export function plaza(
   const motor = archiveWell(scene, land, palette, pane);
   const { box, drum, ring } = rigidTools();
   const shells = roomShells();
-  const { gallery, lookout } = windows();
+  const slabs = pavilionSlabs();
   const furniture = { ink, copper, brass, grey, lampGlass, cyan };
   const eaves = terraces(load);
   foliage.push(eaves.material);
@@ -192,7 +193,7 @@ export function plaza(
       continue;
     }
     drum(p, ink, 0, 0.07, 0, radius - 0.22, 0.34);
-    drum(p, ivory, 0, 0.31, 0, 3.54, 0.19);
+    slabs.base(p, ivory);
     ring(p, copper, 3.56, 0.21, 0.052);
     if (id === "sky") {
       domeShell(p, palette, pane, sky.uniforms);
@@ -207,9 +208,8 @@ export function plaza(
     gallery(flats, id, furniture);
     shells.mark(flats, id);
     part(p, glazingBand, pane, 0, 1.91, 0);
-    drum(p, ink, 0, 3.46, 0, 3.52, 0.26);
+    slabs.lintel(p, ink, amber);
     drum(p, ivory, 0, 3.73, 0, 3.53, 0.32);
-    ring(p, amber, 3.51, 3.45, 0.041);
     for (const y of [0.76, 2.91, 3.19]) part(p, rail, brass, 0, y, 0);
     radial(p, 24, (a, i) => {
       if (i === 0 || i === 1 || i === 23) return;

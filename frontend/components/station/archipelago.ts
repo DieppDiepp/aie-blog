@@ -18,6 +18,7 @@ export const bridges: {
   start: number;
   length: number;
   half: number;
+  rim: { first: number; count: number };
 }[] = [];
 function island(id: Pavilion) {
   const site = zones.find((o) => o.id === id)!;
@@ -31,6 +32,7 @@ function island(id: Pavilion) {
   const opening = Math.asin(half / r);
   point(x * throat + z * half, z * throat - x * half);
   const segments = 36;
+  const rim = { first: path.length, count: segments };
   for (let i = 0; i <= segments; i++) {
     const a =
       angle + Math.PI + opening + ((2 * Math.PI - 2 * opening) * i) / segments;
@@ -41,6 +43,7 @@ function island(id: Pavilion) {
     site,
     x,
     z,
+    rim,
     start: throat,
     length: d - Math.sqrt(r * r - half * half) - throat,
     half,

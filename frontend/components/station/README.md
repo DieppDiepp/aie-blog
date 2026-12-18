@@ -282,6 +282,7 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 
 Giếng nằm trên đảo giữa. Thư viện, phòng tác giả, phòng thí nghiệm và đài quan sát nằm ở bốn đảo bên. Bốn cây cầu rộng 2,72 m trong phạm vi nhân vật có thể chạy. Bàn cờ ở sân phía tây nam và cây cổ thụ ở đầu bắc. Vành vườn bên ngoài là cảnh nền.
 
+- Bên dưới mỗi đảo có sáu dãy cửa sổ, dùng chung ảnh với các phòng phía trên. Dãy cửa thay hẳn các mặt tường cũ. Mặt sàn, trần và đèn ở diềm mái đã bỏ các mặt khuất bên trong bệ. `tests/archipelago.cjs` kiểm tra độ kín của vỏ đảo và hướng mặt sàn, trần, đèn bằng tia nhìn.
 - `bridge-plates.ts` vẽ nửa tấm lát sứ, phản chiếu qua trục cầu rồi lặp dọc cả bốn cầu. Mặt cầu, vạch chỉ đường và huy hiệu sàn dùng chung một ảnh và một lượt vẽ. `tests/world-budget.cjs` kiểm tra từng tấm lát và phần huy hiệu chồng lên tấm cuối.
 - `archipelago.ts` xác định đường biên đi lại và phần lề phía ngoài. Mặt sàn, dải đồng, radar và bản đồ dùng chung đường biên. `dryLeg` kiểm tra đoạn thẳng đi qua mép vực trước khi thêm cạnh vào đồ thị tìm đường. Các đầu cầu có điểm đệm để nhân vật có thể chạy qua góc cua.
 - Chạm vào biển mây không đặt đích. Vị trí lưu từ bản quảng trường cũ nằm ngoài sàn được đưa về mép gần nhất. `tests/archipelago.cjs` chiếu tia vào mặt sàn Three.js và kiểm tra đường tìm được, vị trí hạ cánh, lướt sát lan can cùng tuyến đi của khách.
