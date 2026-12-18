@@ -100,7 +100,7 @@ module.exports = async function jumpCheck(t, browser, base) {
     if (width === 480 || width === 844) {
       const core = phone
         .locator(".st-marker")
-        .filter({ hasText: "Lõi tri thức" });
+        .filter({ hasText: "Giếng tri thức" });
       await core.waitFor({ state: "visible" });
       const marker = await core.boundingBox();
       assert.ok(
@@ -136,7 +136,7 @@ module.exports = async function jumpCheck(t, browser, base) {
   }
   // Reduced motion holds the camera steady, but the label still needs
   // to clear the top of the head as it rises.
-  const core = phone.locator(".st-marker").filter({ hasText: "Lõi tri thức" });
+  const core = phone.locator(".st-marker").filter({ hasText: "Giếng tri thức" });
   const before = await core.boundingBox();
   await button.tap();
   await rise(phone);

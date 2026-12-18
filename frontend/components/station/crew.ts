@@ -16,7 +16,7 @@ export const hosts = [
     line: "Mới dựng web à? Thử chạy một container trên máy trước, rồi gắn tên miền nhé.",
     note: "Mai giữ những cuốn sổ nhập môn về Docker và cách tên miền hoạt động.",
     room: "plaza",
-    action: "Đến quảng trường",
+    action: "Đến thư viện",
     topics: ["hoc-docker-qua-du-an-web-that", "domain-dns-tls-cho-nguoi-moi"],
     icon: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
   },

@@ -2,9 +2,9 @@ const assert = require("node:assert/strict");
 module.exports = async function checkTour(t, browser, base) {
   const errors = [];
   const labels = [
-    "Lõi tri thức",
+    "Giếng tri thức",
     "Phòng tác giả",
-    "Quảng trường",
+    "Thư viện",
     "Đài quan sát",
     "Phòng thí nghiệm",
   ];

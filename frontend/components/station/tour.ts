@@ -1,5 +1,5 @@
 import { Lens } from "./lens";
-import { rooms, zones } from "./zones";
+import { siteName, zones } from "./zones";
 import type { Site } from "./atlas";
 
 // The viaduct, exterior shuttle and passenger lens use one track profile.
@@ -15,7 +15,7 @@ export const railGrade = (a: number) =>
 
 function station(id: Site, angle: number, height: number, detail: string) {
   const zone = zones.find((z) => z.id === id)!;
-  return { id, zone, name: rooms[id].name, angle, height, detail };
+  return { id, zone, name: siteName(id), angle, height, detail };
 }
 
 // Angles are sight lines, independent of the landing pads. A little

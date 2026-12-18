@@ -20,6 +20,18 @@ const stops = [
   ...hosts.map(meeting),
 ];
 
+test("the map, guides and train name the same islands while page titles stay intact", () => {
+  const { rooms, siteName } = lib("zones");
+  assert.equal(siteName("core"), "Giếng tri thức");
+  assert.equal(siteName("plaza"), "Thư viện");
+  assert.equal(rooms.core.name, "Lõi tri thức");
+  assert.equal(rooms.plaza.name, "Quảng trường");
+  for (const stop of lib("tour").stops)
+    assert.equal(stop.name, siteName(stop.zone.id));
+  for (const host of hosts)
+    assert.equal(host.action, "Đến " + siteName(host.room).toLowerCase());
+});
+
 test("the first indirect trip checks only the corners it reaches and reuses their sight lines", (t) => {
   const coast = lib("archipelago"),
     { itinerary } = lib("atlas");

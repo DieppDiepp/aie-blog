@@ -32,7 +32,7 @@ module.exports = async function lensCheck(t, browser, base) {
     return page;
   }
   const p = await open(false);
-  const core = p.locator(".st-marker").filter({ hasText: "Lõi tri thức" });
+  const core = p.locator(".st-marker").filter({ hasText: "Giếng tri thức" });
   const zoom = p.locator(".wc-lens");
   await core.waitFor();
   const original = await core.boundingBox();
@@ -93,7 +93,7 @@ module.exports = async function lensCheck(t, browser, base) {
     );
     await phone
       .locator(".st-marker")
-      .filter({ hasText: "Lõi tri thức" })
+      .filter({ hasText: "Giếng tri thức" })
       .waitFor();
     // The viewport updates before ResizeObserver and the next projected
     // frame. A visible label may still be from the preceding orientation.

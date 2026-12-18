@@ -73,7 +73,7 @@ test("pavilion camera journeys in Chrome", { timeout: 285000 }, async (t) => {
           ["desk", "Phòng tác giả"],
           ["sky", "Đài quan sát"],
           ["lab", "Phòng thí nghiệm"],
-          ["plaza", "Quảng trường"],
+          ["plaza", "Thư viện"],
         ]) {
           if (phone) await p.locator(".st-atlas-key").tap();
           else await p.keyboard.press("m");

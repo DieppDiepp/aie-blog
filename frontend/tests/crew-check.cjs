@@ -140,7 +140,7 @@ module.exports = async function crew(t, browser, base) {
       await page.waitForFunction(() => !!document.pointerLockElement);
       await press("q");
       await press("f");
-      await page.locator('.st-interact[aria-label="Quảng trường"]').waitFor();
+      await page.locator('.st-interact[aria-label="Thư viện"]').waitFor();
       await no(loc(".st-guidance"));
       await press("r");
       await no(prompt);

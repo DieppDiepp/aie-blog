@@ -177,7 +177,7 @@ module.exports = async function options(t, b, base) {
   await d.getByRole("button", { name: "Phải", exact: true }).click();
   await d.getByText("Áp dụng").click();
   await k.press("r");
-  await p.locator(".st-marker").filter({ hasText: "Lõi tri thức" }).click();
+  await p.locator(".st-marker").filter({ hasText: "Giếng tri thức" }).click();
   await p.locator(".st-interact").waitFor();
   const popup = await p.locator(".st-interact").boundingBox();
   assert.ok(popup.x + popup.width < 1360 * 0.56);
@@ -223,7 +223,7 @@ module.exports = async function options(t, b, base) {
   assert.equal(await pose(phone), place);
   assert.equal(await phone.locator(".st-guidance").count(), 0);
   // Deliberate routing from a marker stays available when floor taps are disabled.
-  await phone.locator(".st-marker").filter({ hasText: "Lõi tri thức" }).tap();
+  await phone.locator(".st-marker").filter({ hasText: "Giếng tri thức" }).tap();
   await phone.locator(".st-interact").waitFor();
   await phone.locator(".st-interact button").first().tap();
   await phone.waitForSelector('.st-world[data-depth="slots"] .vault-slots');

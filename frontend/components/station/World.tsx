@@ -87,7 +87,7 @@ import { PhotoControls } from "./PhotoControls";
 import type { Period } from "./daylight";
 import { plaza } from "./plaza";
 import { prepareScenery } from "./scenery";
-import { rooms, zones, type Room, type Entry } from "./zones";
+import { rooms, siteName, zones, type Room, type Entry } from "./zones";
 
 type Conversation = {
   host: Host;
@@ -1595,7 +1595,7 @@ function MountedWorld({
         const anchor = Math.round((1 - projector.y) * height * 0.5);
         // The radar changes height when a touch interaction opens. Cache
         // its bounds on resize so moving the camera never forces layout.
-        const halfWidth = id === "core" ? (width <= 850 ? 42 : 59) : 80;
+        const halfWidth = id === "core" ? (width <= 850 ? 52 : 70) : 80;
         const underRadar = left > radarLeft - halfWidth;
         const center = Math.abs(left - actorX) < 80 + height * 0.082;
         const top = center
@@ -2696,8 +2696,7 @@ function MountedWorld({
             ? volume !== null
               ? "Kệ sách · Dùng mũi tên để xoay, F để đọc"
               : detailLabel ||
-                (indoor === "plaza" ? "Thư viện" : rooms[indoor].name) +
-                  " · Chạm vào vật thể để xem gần"
+                siteName(indoor) + " · Chạm vào vật thể để xem gần"
             : walking && depth === "deck"
               ? "Điều khiển nhân vật trong quảng trường"
               : "Tay máy mở bài viết đã chọn"
@@ -2744,7 +2743,7 @@ function MountedWorld({
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d={symbols[z.id]} />
               </svg>
-              {rooms[z.id].name}
+              {siteName(z.id)}
             </button>
           ))}
         </div>
@@ -2908,7 +2907,7 @@ function MountedWorld({
           </button>
           <section
             className="st-interact room-actions"
-            aria-label={rooms[indoor].name}
+            aria-label={siteName(indoor)}
           >
             {[0, 1].map((i) => (
               <button

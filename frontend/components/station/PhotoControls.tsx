@@ -305,13 +305,13 @@ export function PhotoControls({
                 <button
                   type="button"
                   className="ph-well"
-                  title="Giếng lõi (G)"
+                  title="Giếng tri thức (G)"
                   aria-pressed={well}
                   aria-keyshortcuts="G"
                   onClick={() => switchLens("well")}
                 >
                   <Icon name="well" />
-                  Giếng lõi
+                  Soi giếng
                 </button>
                 <button
                   className="ph-light"

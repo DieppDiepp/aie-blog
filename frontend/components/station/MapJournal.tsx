@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { rooms, zones } from "./zones";
+import { siteName, zones } from "./zones";
 import { symbols } from "./landmarks";
 import {
   itinerary,
@@ -393,7 +393,7 @@ export default function MapJournal({
                   onClick={() => choose(zones.find((z) => z.id === id)!)}
                 >
                   <Glyph d={symbols[id]} />
-                  {rooms[id].name}
+                  {siteName(id)}
                   <Glyph d="m9 5 7 7-7 7" />
                 </button>
               ))}

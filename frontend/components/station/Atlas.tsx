@@ -10,7 +10,7 @@ import {
   useState,
   type PointerEvent,
 } from "react";
-import { rooms, zones, destinations } from "./zones";
+import { rooms, siteName, zones, destinations } from "./zones";
 import { hosts, meeting } from "./crew";
 import { symbols } from "./landmarks";
 import { restorePose } from "./position";
@@ -40,11 +40,12 @@ import "./atlas.css";
 
 const Chart = memo(AtlasArt);
 const notes = {
-  core: "Cỗ máy lưu trữ giữa trạm. Chọn một bài và xem tay máy đưa thẻ kiến thức ra khỏi kho.",
+  core: "Lõi tri thức nằm dưới giếng. Xuống kho, xoay vòng thẻ rồi chọn một bài để tay máy đưa ra.",
   lab: "Khảo sát quỹ đạo trong phòng thí nghiệm vật lý hoặc xem các dự án thực nghiệm.",
   desk: "Gặp người viết đứng sau các bài kỹ thuật, hoặc mở bàn viết để bắt đầu một bản thảo.",
   sky: "Từ mái vòm kính, khám phá các mối liên hệ giữa những chủ đề trong thư viện.",
-  plaza: "Ghé khu vườn trên mây và tìm đường vào thư viện của trạm.",
+  plaza:
+    "Qua cầu tây bắc đến thư viện dưới vòm kính. Chọn một cuốn trên kệ xoay để đọc.",
 };
 type Props = {
   pose?: Pose;
@@ -461,7 +462,7 @@ export default function Atlas({
                     className="at-pin"
                     style={where(z)}
                     aria-pressed={!point && site === z.id}
-                    aria-label={rooms[z.id].name}
+                    aria-label={siteName(z.id)}
                     onClick={(e) => {
                       if (!dragged.current || !e.detail) change(z.id);
                     }}
@@ -470,7 +471,7 @@ export default function Atlas({
                       <Icon d={symbols[z.id]} />
                     </i>
                     {saved.includes(z.id) && <b aria-label="Đã ghim">★</b>}
-                    <span>{rooms[z.id].name}</span>
+                    <span>{siteName(z.id)}</span>
                   </button>
                 ))}
             {point && !person && !point.mark && (
@@ -708,12 +709,12 @@ export default function Atlas({
               ) : point.grove ? (
                 "Cây cổ thụ"
               ) : point.site ? (
-                rooms[point.site].name
+                siteName(point.site)
               ) : (
                 (point.mark?.name ?? "Mốc tự đặt")
               )
             ) : (
-              room.name
+              siteName(site)
             )}
           </h2>
           <p>
@@ -749,7 +750,7 @@ export default function Atlas({
               className="at-ride"
               type="button"
               onClick={() => close("ride", chosen)}
-              aria-label={"Ngắm " + room.name + " từ tàu trên mây"}
+              aria-label={"Ngắm " + siteName(site) + " từ tàu trên mây"}
               title="Tàu trên mây (V)"
               aria-keyshortcuts="V"
             >

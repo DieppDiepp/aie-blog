@@ -1,7 +1,7 @@
 import { rookIcon } from "./chess-place";
 import type { Host } from "./crew";
 import { symbols } from "./landmarks";
-import { rooms, type Room } from "./zones";
+import { siteName, type Room } from "./zones";
 import type { Destination } from "./atlas";
 
 export type Target = Room | Host | "grove" | "chess";
@@ -14,11 +14,11 @@ export const actions = {
 } as const;
 
 export function routeLabel(to: Destination) {
-  if (to.id !== "pin") return rooms[to.id].name;
+  if (to.id !== "pin") return siteName(to.id);
   if (to.host) return "Gặp " + to.host.name;
   if (to.chess) return "Bàn cờ phù thủy";
   if (to.grove) return "Cây cổ thụ";
-  if (to.site) return rooms[to.site].name;
+  if (to.site) return siteName(to.site);
   return to.mark?.name ?? "Mốc tự đặt";
 }
 const books = "M3 4h6l3 2 3-2h6v15h-6l-3 2-3-2H3z M12 6v15";
@@ -57,7 +57,7 @@ function choices(target: Exclude<Target, "home">) {
       icons: icons.grove,
     };
   return {
-    title: rooms[target].name,
+    title: siteName(target),
     labels: actions[target],
     icons: icons[target],
   };

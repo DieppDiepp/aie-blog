@@ -587,7 +587,7 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
       await depth("book");
       await p.keyboard.press("Escape");
       await depth("deck");
-      await p.waitForSelector('.st-interact[aria-label="Lõi tri thức"]');
+      await p.waitForSelector('.st-interact[aria-label="Giếng tri thức"]');
       assert.deepEqual(errors, []);
     },
   );

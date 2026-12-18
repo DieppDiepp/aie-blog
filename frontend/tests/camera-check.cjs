@@ -268,7 +268,7 @@ module.exports = async function cameraCheck(t, browser, base) {
     if (width === 320 || width === 390 || width === 568)
       await take(phone, "phone-" + width);
   }
-  const well = phone.getByRole("button", { name: "Giếng lõi" });
+  const well = phone.getByRole("button", { name: "Soi giếng" });
   await well.tap();
   const trackDepth = phone.getByRole("slider", { name: "Độ sâu máy ảnh" });
   await trackDepth.tap();

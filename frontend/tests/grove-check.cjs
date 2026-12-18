@@ -37,7 +37,7 @@ module.exports = async (t, browser, base) => {
         l(".st-compass span").evaluate((e) => e.style.transform);
       const initial = await pos(),
         floor = { x: 195, y: 390, id: 2 };
-      const core = l(".st-marker").filter({ hasText: "Lõi tri thức" });
+      const core = l(".st-marker").filter({ hasText: "Giếng tri thức" });
       const box = await core.boundingBox();
       const pin = {
         x: box.x + box.width / 2,

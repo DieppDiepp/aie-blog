@@ -8,6 +8,13 @@ export const rooms = {
 } as const;
 
 export type Room = keyof typeof rooms;
+// Keep the legacy page titles and hashes. On foot, the library is on
+// its own island and the archive machine sits underneath the central well.
+export function siteName(id: Room) {
+  if (id === "plaza") return "Thư viện";
+  if (id === "core") return "Giếng tri thức";
+  return rooms[id].name;
+}
 export const destinations: Exclude<Room, "home">[] = [
   "plaza",
   "core",
