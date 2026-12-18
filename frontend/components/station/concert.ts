@@ -2,7 +2,7 @@ import * as T from "three";
 import { grandPiano, seatZ } from "./grand-piano";
 import { pianist } from "./pianist";
 import { piano } from "./piano-place";
-import { Recital, pieces } from "./recital";
+import { Recital, pieces, Soundboard } from "./recital";
 import type { plaza } from "./plaza";
 import type { StationSound } from "./sound";
 
@@ -24,21 +24,46 @@ export function concert(
   camera: T.PerspectiveCamera,
   sound: StationSound,
   wake: () => void,
+  launch?: () => Worker,
 ) {
   const grand = grandPiano(scene, x, z);
   const view = new T.PerspectiveCamera(40, 1, 0.04, 300);
   const focus = new T.Vector3();
   const destination = new T.Vector3();
   const start = new T.Vector3();
+  // Interpolate a boom around the moving pianist. A straight chord from
+  // behind the tail to the audience can cut through the lid and the actor.
+  const walkRay = new T.Vector3(),
+    orbit = new T.Vector3();
+  let homeAngle = 0,
+    homeRange = 0,
+    homeRise = 0;
+  const wide = -2.59;
+  function setHome(reference: number) {
+    homeRange = Math.max(
+      0.1,
+      camera.position.distanceTo(walkRay.set(start.x, 1.28, start.z)),
+    );
+    camera.getWorldDirection(walkRay).negate();
+    const bearing = Math.atan2(walkRay.z, walkRay.x);
+    homeAngle =
+      reference +
+      Math.atan2(Math.sin(bearing - reference), Math.cos(bearing - reference));
+    homeRise = Math.asin(T.MathUtils.clamp(walkRay.y, -1, 1));
+    walkRay.multiplyScalar(-homeRange).add(camera.position).sub(start);
+  }
   const heading = new T.Quaternion();
   const subject = city.actor;
   let player: ReturnType<typeof pianist> | undefined;
   let music: Recital | undefined;
+  let bank: Soundboard | undefined;
   let index = -1,
     angle = 0,
     blend = 0,
     travel = 0,
     turn = 0,
+    fromAngle = 0,
+    turnTime = 0,
     closing = false,
     elapsed = 0,
     nowKeys = silent;
@@ -56,8 +81,10 @@ export function concert(
     city.walker.stop();
     city.reaction.voice = 0;
     player = pianist(subject, x, z);
+    if (!sound.muted) bank = new Soundboard(launch);
     const p = city.walker.pose;
     start.set(p.x, -0.078, p.z);
+    setHome(wide);
     heading.setFromAxisAngle(new T.Vector3(0, 1, 0), p.heading);
     route = new T.CurvePath<T.Vector3>();
     // Walk around the rim of the instrument if approached from its tail.
@@ -67,7 +94,7 @@ export function concert(
     line(seat);
     route.updateArcLengths();
     travel = Math.max(0.68, route.getLength() / 3.55);
-    elapsed = turn = angle = blend = 0;
+    elapsed = turn = angle = blend = fromAngle = turnTime = 0;
     idleTime = 0;
     closing = false;
     message = "";
@@ -95,7 +122,11 @@ export function concert(
         message = "Thiết bị chưa mở được âm thanh.";
         return;
       }
-      music = new Recital(audio.ctx, audio.output);
+      music = new Recital(
+        audio.ctx,
+        audio.output,
+        (bank ??= new Soundboard(launch)),
+      );
     }
     sound.unlock();
     index = id;
@@ -108,7 +139,9 @@ export function concert(
     subject.body.position.copy(start);
     subject.body.quaternion.copy(heading);
     player = undefined;
-    music?.dispose();
+    if (music) music.dispose();
+    else bank?.dispose();
+    bank = undefined;
     music = undefined;
     sound.leaveConcert();
     grand.play(silent, 0, true);
@@ -118,11 +151,15 @@ export function concert(
     pieces,
     play,
     angle() {
+      if (closing) return;
+      fromAngle = turn;
+      turnTime = 0;
       angle = (angle + 1) % 3;
       wake();
     },
     close() {
       if (!closing) {
+        if (elapsed === travel + 0.52) setHome(bearing(turn));
         closing = true;
         stop();
       }
@@ -131,6 +168,9 @@ export function concert(
       return { index, seconds: Math.floor(music?.time ?? 0), message };
     },
   };
+  function bearing(value: number) {
+    return wide - 1.21 * Math.max(0, value) + 0.53 * Math.max(0, -value);
+  }
   let dt = 0,
     reduced = false;
   const next = new T.Vector3(),
@@ -163,7 +203,7 @@ export function concert(
     } else {
       body.position.copy(seat);
       body.rotation.set(0, 0, 0);
-      player?.step(nowKeys, dt, reduced, seated);
+      player?.step(nowKeys, dt, reduced, seated, music?.lead);
     }
   }
   function render(delta: number, now: number, reduce: boolean) {
@@ -188,28 +228,56 @@ export function concert(
     }
     blend = smooth(elapsed / duration, 0, 1);
     const targetAngle = angles[angle];
-    turn = lerp(turn, targetAngle, reduce ? 1 : 1 - Math.exp(-dt * 5.5));
+    // Ease the camera into each shot instead of spending most of the
+    // turn on the first couple of frames. A second click continues here.
+    turnTime += dt;
+    const span = 0.5 + 0.29 * Math.abs(targetAngle - fromAngle);
+    turn = reduce
+      ? targetAngle
+      : lerp(fromAngle, targetAngle, smooth(turnTime, 0, span));
     idleTime += reduce ? 0 : dt;
     const portrait = Math.max(0, turn);
     const keys = Math.max(0, -turn);
-    const a =
-      -2.59 - 1.21 * portrait + 0.53 * keys + 0.024 * Math.sin(idleTime * 0.25);
+    const a = bearing(turn) + 0.024 * Math.sin(idleTime * 0.25);
     const aspect = camera.aspect;
     const narrow = aspect < 1;
     const radius =
       (3.62 - 1.36 * portrait - 1.65 * keys) *
       (narrow ? Math.max(1.04, 0.83 / aspect) : 1);
     const focusZ = z - 0.27 - 0.67 * portrait - 0.38 * keys;
-    destination.set(
-      x + radius * Math.cos(a),
-      1.74 - 0.12 * portrait + 1.26 * keys,
-      focusZ + radius * Math.sin(a),
-    );
+    const focusY = 0.91 + 0.21 * portrait - 0.085 * keys;
+    const rise = 1.74 - 0.12 * portrait + 1.26 * keys - focusY;
+    if (blend === 1) {
+      focus.set(x, focusY, focusZ);
+      destination.set(
+        x + radius * Math.cos(a),
+        focusY + rise,
+        focusZ + radius * Math.sin(a),
+      );
+    } else {
+      const range = lerp(homeRange, Math.hypot(radius, rise), blend);
+      const azimuth = lerp(homeAngle, a, blend);
+      const pitch = lerp(homeRise, Math.atan2(rise, radius), blend);
+      const horizontal = range * Math.cos(pitch);
+      orbit.set(x, focusY, focusZ).sub(seat);
+      focus.copy(walkRay).lerp(orbit, blend).add(subject.body.position);
+      destination
+        .set(
+          horizontal * Math.cos(azimuth),
+          range * Math.sin(pitch),
+          horizontal * Math.sin(azimuth),
+        )
+        .add(focus);
+      // Rise over the instrument on a long arc, including a portrait
+      // lens approaching from behind. The ends match both live cameras.
+      const clearance =
+        1 - smooth(Math.hypot(destination.x - x, destination.z - z), 1.72, 2.5);
+      const lift =
+        clearance * smooth(blend, 0, 0.16) * (1 - smooth(blend, 0.75, 1));
+      destination.y += Math.max(0, 3.12 - destination.y) * lift;
+    }
     view.position.copy(destination);
-    focus.set(x, 0.91 + 0.21 * portrait - 0.085 * keys, focusZ);
     view.lookAt(focus);
-    view.quaternion.slerp(camera.quaternion, 1 - blend);
-    view.position.lerp(camera.position, 1 - blend);
     view.aspect = aspect;
     view.fov = lerp(camera.fov, narrow ? 50 : 42, blend);
     const width = 1000 * aspect;
@@ -244,7 +312,7 @@ export function concert(
         closing ||
         elapsed < travel + 0.52 ||
         !!music?.playing ||
-        Math.abs(turn - angles[angle]) > 0.005
+        turn !== angles[angle]
       );
     },
     nearby(px: number, pz: number) {

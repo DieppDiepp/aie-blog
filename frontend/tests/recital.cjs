@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { pieces, Recital } = require("./.compiled/recital.js");
 
 // Advance the wall timer and the audio clock independently.
-function stage(t) {
+function stage(t, bank) {
   const timers = new Set(),
     nodes = new Set(),
     sources = [],
@@ -68,7 +68,7 @@ function stage(t) {
       return port({ pan: { value: 0 } });
     },
   };
-  const player = new Recital(ctx, {});
+  const player = new Recital(ctx, {}, bank);
   const advance = (seconds, pump = true) => {
     ctx.currentTime += seconds;
     for (const s of sources)
@@ -87,6 +87,91 @@ function stage(t) {
     budget: () => maxVoices,
   };
 }
+
+test("opening samples transfer once per root, and neither a failed worker nor an early leave retains the bank", (t) => {
+  const { Soundboard } = require("./.compiled/recital");
+  const { frames, synthesize } = require("./.compiled/piano-wave");
+  const queued = [];
+  let terminated = 0;
+  const worker = {
+    postMessage: (n) => queued.push(n),
+    terminate: () => terminated++,
+  };
+  const bank = new Soundboard(() => worker);
+  const { ctx, player, buffers } = stage(t, bank);
+  assert.equal(buffers.length, 0);
+  assert.ok(queued.includes(63) && queued.includes(36));
+  const data = new Float32Array(frames);
+  synthesize(data, 63);
+  worker.onmessage({ data: { key: 63, data } });
+  const instant = t.mock.method(
+    require("./.compiled/piano-wave"),
+    "synthesize",
+  );
+  const first = bank.sample(ctx, 64);
+  assert.equal(instant.mock.callCount(), 0);
+  assert.deepEqual(first.getChannelData(0), data);
+  assert.equal(first, bank.sample(ctx, 62));
+  player.start(0);
+  assert.equal(instant.mock.callCount(), 1);
+  // Key 36 was already needed on the audio clock. Its late reply must not replace the attack.
+  const bass = bank.sample(ctx, 36);
+  worker.onmessage({ data: { key: 36, data } });
+  assert.equal(bank.sample(ctx, 36), bass);
+  assert.notDeepEqual(bass.getChannelData(0), data);
+  player.start(1);
+  assert.equal(new Set(queued).size, queued.length);
+  worker.onerror();
+  assert.equal(terminated, 1);
+  assert.equal(worker.onmessage, null);
+  assert.ok(bank.sample(ctx, 84).duration > 0);
+  player.dispose();
+  assert.equal(terminated, 1);
+  const aborted = new Soundboard(() => worker);
+  aborted.dispose();
+  assert.equal(worker.onmessage, null);
+  assert.equal(terminated, 2);
+});
+
+test("hands reach new attacks before the key sounds without fast snaps between held notes", (t) => {
+  const T = require("three");
+  const { keyX } = require("./.compiled/grand-piano");
+  const rig = require("./.compiled/visitorModel").explorer(new T.Scene());
+  const { player, advance } = stage(t);
+  const tip = new T.Vector3();
+  const errors = [];
+  let fastest = 0;
+  const hz = 60;
+  for (let i = 0; i < pieces.length; i++) {
+    const sit = require("./.compiled/pianist").pianist(rig, 0, 0);
+    const last = [0, 0];
+    let held = new Set();
+    player.start(i);
+    for (let tick = 0; tick < hz * pieces[i].duration; tick++) {
+      advance(1 / hz, tick % 6 === 0);
+      const keys = player.keys;
+      sit.step(keys, 1 / hz, false, 1, player.lead);
+      for (const { s, forearm } of rig.limbs) {
+        forearm.localToWorld(tip.set(0, -0.45, 0.025));
+        const index = s > 0 ? 1 : 0;
+        if (tick)
+          fastest = Math.max(fastest, Math.abs(tip.x - last[index]) * hz);
+        last[index] = tip.x;
+        const attack = keys.filter((n) => (s > 0 ? n < 60 : n >= 60));
+        if (!attack.length || attack.some((n) => held.has(n))) continue;
+        errors.push(Math.min(...attack.map((n) => Math.abs(tip.x - keyX(n)))));
+      }
+      held = new Set(keys);
+    }
+    sit.leave();
+  }
+  assert.ok(errors.length > 530);
+  errors.sort((a, b) => a - b);
+  assert.ok(errors[Math.floor(errors.length * 0.95)] < 0.015);
+  assert.ok(fastest < 2.65);
+  player.dispose();
+  require("./.compiled/parts").disposeScene(rig.body.parent);
+});
 
 test("four two-handed scores keep keys on the audio clock, reuse samples and come to rest", (t) => {
   const { player, advance, timers, nodes, sources, buffers, budget } = stage(t);

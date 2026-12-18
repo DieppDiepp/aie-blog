@@ -509,7 +509,19 @@ function MountedWorld({
                 if (!ended) {
                   const { x, z } = city.walker.pose;
                   if ((x - piano.x) ** 2 + (z - piano.z) ** 2 < 26 ** 2) {
-                    stage = mod.concert(scene, city, camera, sound, wake);
+                    stage = mod.concert(
+                      scene,
+                      city,
+                      camera,
+                      sound,
+                      wake,
+                      typeof Worker !== "undefined"
+                        ? () =>
+                            new Worker(
+                              new URL("./piano.worker.ts", import.meta.url),
+                            )
+                        : undefined,
+                    );
                     stage.nearby(x, z);
                     wake();
                   }

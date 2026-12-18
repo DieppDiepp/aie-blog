@@ -1,3 +1,4 @@
+import { frames, rate, synthesize } from "./piano-wave";
 type Strike = {
   key: number;
   at: number;
@@ -302,71 +303,81 @@ export const pieces: ReadonlyArray<{
   duration,
 }));
 
-// Build one small soundboard sample per minor third, only when called for.
-// Each decaying partial uses a second-order recurrence. The upper strings
-// stretch out of tune slightly, and paired strings beat against each other.
-function piano(ctx: AudioContext, key: number) {
-  const hz = 440 * 2 ** ((key - 69) / 12);
-  const rate = 24000;
-  const buffer = ctx.createBuffer(1, rate * 4, rate);
-  const data = buffer.getChannelData(0);
-  function partial(f: number, level: number, decay: number, phase = 0) {
-    if (f >= rate * 0.43) return;
-    const step = (2 * Math.PI * f) / rate;
-    const r = Math.exp(-decay / rate);
-    const a = 2 * Math.cos(step) * r,
-      b = r * r;
-    let first = (level * Math.sin(phase - step)) / r;
-    let second = level * Math.sin(phase);
-    const frames = Math.min(data.length, Math.ceil((6 * rate) / decay));
-    for (let j = 0; j < frames; j++) {
-      data[j] += second;
-      const next = second * a - first * b;
-      first = second;
-      second = next;
+const rootOf = (key: number) => Math.round(key / 3) * 3;
+type Wave = { key: number; data: Float32Array };
+
+// One bank for the visit to the bench. Render the possible opening chords
+// during the walk to the seat. Only a chosen piece needs its remaining keys.
+export class Soundboard {
+  private worker?: Worker;
+  private requested = new Set<number>();
+  private ready = new Map<number, Float32Array>();
+  private samples = new Map<number, AudioBuffer>();
+  constructor(launch?: () => Worker) {
+    if (!launch) return;
+    try {
+      const worker = (this.worker = launch());
+      worker.onmessage = ({ data: { key, data } }: MessageEvent<Wave>) => {
+        if (
+          worker === this.worker &&
+          this.requested.has(key) &&
+          !this.samples.has(key) &&
+          data?.length === frames
+        )
+          this.ready.set(key, data);
+      };
+      worker.onerror = () => this.endWorker();
+      for (const piece of repertoire) this.prepare(piece, 1.6);
+    } catch {
+      this.endWorker();
     }
   }
-  const strengths = [
-    1, 0.55, 0.33, 0.17, 0.14, 0.059, 0.018, 0.011, 0.033, 0.026, 0.017, 0.013,
-  ];
-  const bright = Math.min(1, 275 / hz);
-  strengths.forEach((value, i) => {
-    const h = i + 1;
-    const f = hz * h * Math.sqrt(1 + 0.00022 * (h * h - 1));
-    const level = 0.287 * value * (i ? 0.33 + 0.67 * bright : 1);
-    const decay = 1 + 0.0013 * hz + i * (0.41 + 0.00069 * hz);
-    const phase = 2.16 * Math.sin(h * 5.7 + key * 0.31);
-    partial(f, level, decay, phase);
-    if (i < 3) partial(f * 1.0014, level * 0.36, decay * 1.14, phase + 0.41);
-    // Fast energy transfer from the hammer into the shorter modes.
-    partial(f * 0.9988, level * 0.55, decay + 17, phase - 0.54);
-  });
-  partial(hz * 0.5, 0.044, 19);
-  partial(118, 0.09, 27, 0.4);
-  partial(196, 0.062, 21);
-  partial(370, 0.06, 32);
-  let seed = key,
-    wood = 0;
-  for (let i = 0; i < rate * 0.045; i++) {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    const attack = Math.min(1, i / (rate * 0.002));
-    const weight = 1 - i / (rate * 0.045);
-    wood += 0.45 * (seed / 4294967296 - 0.5 - wood);
-    data[i] = (data[i] + wood * 0.083 * weight ** 3) * attack;
+  prepare(piece: Piece, until = Infinity) {
+    if (!this.worker) return;
+    for (const note of piece.notes) {
+      if (note.at > until) break;
+      const key = rootOf(note.key);
+      if (this.requested.has(key)) continue;
+      this.requested.add(key);
+      try {
+        this.worker.postMessage(key);
+      } catch {
+        this.endWorker();
+        break;
+      }
+    }
   }
-  // Sparse early room reflections have no run-time effect node or timer.
-  for (let i = 0; i < data.length; i++) {
-    if (i >= 353) data[i] += 0.118 * data[i - 353];
-    if (i >= 929) data[i] -= 0.093 * data[i - 929];
-    if (i >= 1423) data[i] += 0.089 * data[i - 1423];
-    if (i >= 2473) data[i] += 0.061 * data[i - 2473];
+  sample(ctx: AudioContext, key: number) {
+    const root = rootOf(key);
+    let sample = this.samples.get(root);
+    if (!sample) {
+      sample = ctx.createBuffer(1, frames, rate);
+      const data = sample.getChannelData(0);
+      const wave = this.ready.get(root);
+      // Slow, absent or blocked workers cannot delay the audio clock.
+      if (wave) {
+        data.set(wave);
+        this.ready.delete(root);
+      } else synthesize(data, root);
+      this.samples.set(root, sample);
+    }
+    return sample;
   }
-  let peak = 0.7;
-  for (let i = 0; i < rate * 0.28; i++)
-    peak = Math.max(peak, Math.abs(data[i]));
-  for (let i = 0; i < data.length; i++) data[i] *= 0.82 / peak;
-  return buffer;
+  private endWorker() {
+    if (!this.worker) return;
+    this.worker.onmessage = this.worker.onerror = null;
+    this.worker.terminate();
+    this.worker = undefined;
+  }
+  dispose() {
+    this.endWorker();
+    this.requested.clear();
+    this.samples.clear();
+    this.ready.clear();
+  }
 }
+export type HandCue = { key: number; delay: number };
+export type HandLead = { left: HandCue; right: HandCue };
 
 type Voice = {
   source: AudioBufferSourceNode;
@@ -376,7 +387,10 @@ type Voice = {
 };
 
 export class Recital {
-  private readonly samples = new Map<number, AudioBuffer>();
+  readonly lead: HandLead = {
+    left: { key: 0, delay: Infinity },
+    right: { key: 0, delay: Infinity },
+  };
   private readonly live = new Set<Voice>();
   private readonly fading = new Set<Voice>();
   private readonly held: number[] = [];
@@ -388,6 +402,7 @@ export class Recital {
   constructor(
     private readonly ctx: AudioContext,
     private readonly output: AudioNode,
+    private readonly bank = new Soundboard(),
   ) {}
 
   get time() {
@@ -404,16 +419,38 @@ export class Recital {
   get keys(): readonly number[] {
     this.held.length = 0;
     const t = this.ctx.currentTime - this.startTime;
+    const { left, right } = this.lead;
+    left.delay = right.delay = Infinity;
+    let bassUntil = 0,
+      trebleUntil = 0;
     for (const { note } of this.live) {
-      if (t >= note.at && t < note.lift && !this.held.includes(note.key))
-        this.held.push(note.key);
+      const delay = note.at - t;
+      // Keep the physical key down until its notated lift. Wrists can
+      // already be crossing to the next group during the sustain.
+      if (delay > 0 && delay < 0.152) {
+        const cue = note.key < 60 ? left : right;
+        if (delay < cue.delay) {
+          cue.key = note.key;
+          cue.delay = delay;
+        }
+      }
+      if (t >= note.at && t < note.lift) {
+        if (!this.held.includes(note.key)) this.held.push(note.key);
+        if (note.key < 60) bassUntil = Math.max(bassUntil, note.lift);
+        else trebleUntil = Math.max(trebleUntil, note.lift);
+      }
     }
+    // Do not send a wrist away from a held bass or pull it across a
+    // rolled chord to chase the next finger of the very same gesture.
+    if (bassUntil > t + left.delay + 0.05) left.delay = Infinity;
+    if (trebleUntil > t + right.delay + 0.05) right.delay = Infinity;
     return this.held;
   }
   start(index: number) {
     if (this.disposed || !Number.isInteger(index) || !repertoire[index]) return;
     this.stop();
     this.piece = repertoire[index];
+    this.bank.prepare(this.piece);
     this.startTime = this.ctx.currentTime + 0.045;
     this.index = 0;
     this.timer = setInterval(this.schedule, 100);
@@ -445,7 +482,7 @@ export class Recital {
     this.stop();
     for (const voice of this.fading) this.release(voice);
     this.disposed = true;
-    this.samples.clear();
+    this.bank.dispose();
   }
   private release(voice: Voice) {
     voice.source.onended = null;
@@ -474,12 +511,8 @@ export class Recital {
     while (this.index < notes.length && notes[this.index].at < t + horizon) {
       const note = notes[this.index++];
       if (note.at < t - 0.035) continue;
-      const root = Math.round(note.key / 3) * 3;
-      let sample = this.samples.get(root);
-      if (!sample) {
-        sample = piano(this.ctx, root);
-        this.samples.set(root, sample);
-      }
+      const root = rootOf(note.key);
+      const sample = this.bank.sample(this.ctx, note.key);
       const source = this.ctx.createBufferSource();
       const gain = this.ctx.createGain();
       const pan = this.ctx.createStereoPanner();
