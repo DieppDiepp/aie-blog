@@ -436,6 +436,48 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     },
   );
   await t.test(
+    "turning on every bridge stays within the static island budget",
+    () => {
+      // Count the ranges submitted by the material batches before Three's
+      // additional per-object test. Cover both ends and the centre of each bridge.
+      for (const a of [16 / 9, 390 / 844]) {
+        let faces = 0,
+          draws = 0,
+          samples = 0;
+        cam.aspect = a;
+        cam.updateProjectionMatrix();
+        for (const { x, z, start, length } of lib("archipelago").bridges) {
+          for (const d of [5.5, start + length / 2, start + length + 0.8]) {
+            for (const turn of [0, -0.4, 0.4, Math.PI / 2, Math.PI]) {
+              const yaw = Math.atan2(-x, -z) + turn;
+              city.arrive({ x: d * x, z: d * z, yaw, heading: yaw + Math.PI });
+              city.render(0, 0, true);
+              scene.onBeforeRender(null, scene, cam);
+              for (const o of floor.parent.children) {
+                if (!Array.isArray(o.material)) continue;
+                for (const group of o.geometry.groups) {
+                  faces += group.count / 3;
+                  draws++;
+                }
+              }
+              samples++;
+            }
+          }
+        }
+        const maxFaces = a > 1 ? 36000 : 22000;
+        assert.ok(
+          faces > 0 && faces <= maxFaces * samples,
+          "mean triangles " + faces / samples,
+        );
+        assert.ok(
+          draws > 0 && draws <= 30 * samples,
+          "mean draws " + draws / samples,
+        );
+      }
+    },
+  );
+
+  await t.test(
     "the last raised causeway plates never mask the landing emblem",
     () => {
       const inlays = scene.getObjectByName("Landing inlays");

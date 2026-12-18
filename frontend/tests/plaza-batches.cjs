@@ -113,7 +113,7 @@ test("sort cells conservatively across the angle seam, wide floor triangles and 
     }
     for (let i = 0; i < 150; i++) {
       let a = (i * Math.PI) / 75;
-      for (const r of [4, 12, 25, 34])
+      for (const r of [1, 3, 4, 12, 14, 16, 20, 25, 34, 55])
         emit(r * Math.sin(a), 0, r * Math.cos(a), 0.23);
     }
     emit(-1e-17, 0, 38, 0);
@@ -131,6 +131,7 @@ test("sort cells conservatively across the angle seam, wide floor triangles and 
     const f = new T.Frustum();
     const p = new T.Vector3();
     for (let i = 0; i < 16; i++) {
+      camera.setViewOffset(1000, 1000, i % 2 ? 0 : 420, 0, 580, 1000);
       camera.position.set(0, 1, 13);
       camera.lookAt(Math.sin(i) * 6, 0.5, 13 + 6 * Math.cos(i));
       camera.updateMatrixWorld();

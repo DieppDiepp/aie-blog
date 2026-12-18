@@ -45,13 +45,21 @@ function cell(x: number, z: number) {
   const r2 = x * x + z * z;
   const angle = Math.atan2(z, -x) / (Math.PI * 2);
   const a = angle < 0 ? Math.min(1 - Number.EPSILON, 1 + angle) : angle;
-  // Keep low bridge spans separate from pavilion walls. A long kerb
-  // must not enlarge the culling box of the entire island behind it.
-  // Reverse alternate strips to keep the visible ranges adjacent.
-  if (r2 < 36) return Math.floor(a * 12);
-  if (r2 < 13 * 13) return 71 - Math.floor(a * 60);
-  if (r2 < 484) return 72 + Math.floor(a * 60);
-  return 203 - Math.floor(a * 72);
+  // Walk along each arc, keeping different depths of the same sector
+  // adjacent. Otherwise a nearby bush can keep a whole distant island
+  // alive. Reverse alternate arcs to keep the visible ranges together.
+  if (r2 < 6 * 6)
+    return 3 * Math.floor(a * 12) + (r2 < 4 ? 0 : r2 < 16 ? 1 : 2);
+  if (r2 < 13 * 13) return 36 + (59 - Math.floor(a * 60));
+  if (r2 < 22 * 22)
+    return (
+      96 + 3 * Math.floor(a * 60) + (r2 < 15 * 15 ? 0 : r2 < 18 * 18 ? 1 : 2)
+    );
+  return (
+    276 +
+    3 * (71 - Math.floor(a * 72)) +
+    (r2 < 27 * 27 ? 0 : r2 < 36 * 36 ? 1 : 2)
+  );
 }
 type Span = { start: number; count: number; materialIndex: number };
 type Patch = { ceiling: number; box: T.Box3; start: number; end: number };
@@ -66,16 +74,9 @@ export function partition(geo: T.BufferGeometry, margin = 0.004) {
   const src = geo.index?.array;
   const dst =
     pos.count <= 65535 ? new Uint16Array(count) : new Uint32Array(count);
-  const tags = new Uint8Array(count / 3);
-  const patches: Patch[] = Array.from(
-    { length: levels.length + 204 },
-    (_, i) => ({
-      ceiling: levels[i] ?? Infinity,
-      box: new T.Box3(),
-      start: 0,
-      end: 0,
-    }),
-  );
+  const tags = new Uint16Array(count / 3);
+  // Sparse while sorting. Only occupied sectors need bounds.
+  const patches: Patch[] = [];
   const a = new T.Vector3(),
     b = new T.Vector3(),
     c = new T.Vector3();
@@ -85,12 +86,17 @@ export function partition(geo: T.BufferGeometry, margin = 0.004) {
     c.fromBufferAttribute(pos, src ? src[i + 2] : i + 2);
     const key = band(a, b, c);
     tags[i / 3] = key;
-    const patch = patches[key];
+    const patch = (patches[key] ??= {
+      ceiling: levels[key] ?? Infinity,
+      box: new T.Box3(),
+      start: 0,
+      end: 0,
+    });
     patch.end += 3;
     // A large face crossing cell boundaries still belongs to the full box.
     patch.box.expandByPoint(a).expandByPoint(b).expandByPoint(c);
   }
-  const cells = patches.filter((p) => p.end);
+  const cells = patches.filter(Boolean);
   if (cells.length < 3) return null;
   let offset = 0;
   for (const patch of cells) {
@@ -107,6 +113,18 @@ export function partition(geo: T.BufferGeometry, margin = 0.004) {
   }
   geo.setIndex(new T.BufferAttribute(dst, 1));
   geo.clearGroups();
+  // Keep only the two corners and index range per occupied box on the
+  // hot path. Doubles preserve the exact padded bounds, including wind.
+  const stride = 9;
+  const bounds = new Float64Array(cells.length * stride);
+  cells.forEach(({ box, start, end, ceiling }, i) => {
+    const k = i * stride;
+    box.min.toArray(bounds, k);
+    box.max.toArray(bounds, k + 3);
+    bounds[k + 6] = start;
+    bounds[k + 7] = end;
+    bounds[k + 8] = ceiling;
+  });
   const spans = [newSpan(), newSpan(), newSpan()];
   const gapFloor = 3 * 450;
   return (frustum: T.Frustum, hidden = -Infinity) => {
@@ -118,25 +136,41 @@ export function partition(geo: T.BufferGeometry, margin = 0.004) {
       right = -1,
       al = -1,
       ar = -1;
-    for (const p of cells) {
-      if (p.ceiling < hidden || !frustum.intersectsBox(p.box)) continue;
-      if (first < 0) first = p.start;
+    const planes = frustum.planes;
+    next: for (let k = 0; k < bounds.length; k += stride) {
+      if (bounds[k + 8] < hidden) continue;
+      // Same support corner as Frustum.intersectsBox. Reject a patch
+      // only if the entire box is outside one of the six planes.
+      for (let i = 0; i < 6; i++) {
+        const plane = planes[i],
+          n = plane.normal;
+        if (
+          n.x * bounds[k + (n.x > 0 ? 3 : 0)] +
+            n.y * bounds[k + (n.y > 0 ? 4 : 1)] +
+            n.z * bounds[k + (n.z > 0 ? 5 : 2)] +
+            plane.constant <
+          0
+        )
+          continue next;
+      }
+      const start = bounds[k + 6];
+      if (first < 0) first = start;
       else {
-        const gap = p.start - last;
+        const gap = start - last;
         if (gap > biggest) {
           other = biggest;
           al = left;
           ar = right;
           biggest = gap;
           left = last;
-          right = p.start;
+          right = start;
         } else if (gap > other) {
           other = gap;
           al = last;
-          ar = p.start;
+          ar = start;
         }
       }
-      last = p.end;
+      last = bounds[k + 7];
     }
     geo.groups.length = 0;
     if (first < 0) return;
