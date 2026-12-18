@@ -1359,7 +1359,7 @@ function MountedWorld({
       }
       if (tuning && city) {
         if (fitting) {
-          if (fitting(renderer, elapsed * 0.001)) frames.request();
+          frames.defer(now, fitting(renderer, now));
           return;
         }
         renderer.render(scene, camera);

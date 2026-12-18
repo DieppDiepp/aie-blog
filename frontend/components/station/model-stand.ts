@@ -13,7 +13,9 @@ export type StageView = {
   zoom?: number;
   expression: Expression;
 };
-export type StageFrame = (renderer: T.WebGLRenderer, dt: number) => boolean;
+// Both displays use the rAF timestamp and a delay in milliseconds.
+// Zero follows the display, Infinity parks until the next invalidation.
+export type StageFrame = (renderer: T.WebGLRenderer, now: number) => number;
 export type StageHost = (render: StageFrame | null) => void;
 const sampleTime = { idle: 0, run: 0.31, jump: 0.295, dash: 0.153 };
 

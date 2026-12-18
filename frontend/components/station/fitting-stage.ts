@@ -5,6 +5,7 @@ import {
   type StageHost,
   type StageView,
 } from "./model-stand";
+import { FrameQueue, PreviewClock } from "./cadence";
 import { disposeScene } from "./parts";
 
 // One static, square engraving. Its edges extend into the deep blue
@@ -160,39 +161,27 @@ function ownDisplay(canvas: HTMLCanvasElement) {
   });
   gl.toneMapping = T.NeutralToneMapping;
   gl.toneMappingExposure = 1.03;
-  let draw: StageFrame | null = null,
-    raf = 0,
-    last = 0;
-  function tick(now: number) {
-    raf = 0;
-    if (!draw || document.hidden) return;
-    const w = canvas.clientWidth,
-      h = canvas.clientHeight;
-    if (!w || !h) return;
+  let draw: StageFrame | null = null;
+  const frames = new FrameQueue((now) => {
+    if (draw) frames.defer(now, draw(gl, now));
+  }, window);
+  function fit(w: number, h: number) {
     const scale = Math.min(1.6, devicePixelRatio, Math.sqrt(1800000 / (w * h)));
     if (
       canvas.width !== Math.floor(w * scale) ||
       canvas.height !== Math.floor(h * scale)
     )
       gl.setDrawingBufferSize(w, h, scale);
-    const active = draw(gl, last ? (now - last) * 0.001 : 0);
-    last = active ? now : 0;
-    if (active) raf = requestAnimationFrame(tick);
   }
   const host: StageHost = (fn) => {
     draw = fn;
-    if (!raf && fn && !document.hidden) raf = requestAnimationFrame(tick);
+    if (fn) frames.request();
   };
-  function resume() {
-    last = 0;
-    if (!document.hidden) host(draw);
-  }
-  document.addEventListener("visibilitychange", resume);
   return {
     host,
+    fit,
     dispose() {
-      document.removeEventListener("visibilitychange", resume);
-      cancelAnimationFrame(raf);
+      frames.dispose();
       gl.dispose();
       gl.forceContextLoss();
     },
@@ -213,23 +202,30 @@ export function mountStand(
   const stand = new ModelStand(view, () => refresh());
   scene.add(sky, plinth(), stand.root);
   let bounds = area.getBoundingClientRect();
-  let pending = 0,
+  const clock = new PreviewClock();
+  let focused = document.hasFocus(),
     dirty = true;
   const refresh = () => {
     dirty = true;
     host(draw);
   };
-  const draw: StageFrame = (renderer, dt) => {
+  const draw: StageFrame = (renderer, now) => {
+    // Let idle fabric settle at 20 Hz. Preserve the faster beat for
+    // close-up blinks. Direct manipulation always wins over a deadline.
+    const live = !view.paused && focused;
+    const close = (view.zoom ?? (view.near ? 3 : 1)) >= 2;
+    const dt = clock.tick(
+      now,
+      dirty,
+      live && view.action !== "idle",
+      live ? (close ? 24 : 20) : 0,
+    );
+    if (dt < 0) return clock.wait;
     const width = renderer.domElement.clientWidth,
       height = renderer.domElement.clientHeight;
-    if (!width || !height) return false;
-    // Animate the resting model at plaza idle cadence. Rotation,
-    // resize and explicit controls still draw on the very next frame.
-    pending += Math.max(0, dt);
-    if (!dirty && view.action === "idle" && !view.paused && pending < 1 / 24)
-      return true;
-    const active = stand.place(camera, bounds, width, height, pending);
-    pending = 0;
+    if (!width || !height) return Infinity;
+    own?.fit(width, height);
+    stand.place(camera, bounds, width, height, dt);
     dirty = false;
     // Centre the engraving on the optical axis, at a constant screen size.
     const size =
@@ -242,12 +238,22 @@ export function mountStand(
       .add(camera.position);
     sky.scale.set(size, size, 1);
     renderer.render(scene, camera);
-    return active;
+    return clock.wait;
   };
   const resize = () => {
     bounds = area.getBoundingClientRect();
     refresh();
   };
+  const visibility = () => {
+    focused = !document.hidden && document.hasFocus();
+    if (focused) {
+      clock.reset();
+      refresh();
+    }
+  };
+  document.addEventListener("visibilitychange", visibility);
+  window.addEventListener("blur", visibility);
+  window.addEventListener("focus", visibility);
   const observer = new ResizeObserver(resize);
   observer.observe(area);
   window.addEventListener("resize", resize);
@@ -264,6 +270,9 @@ export function mountStand(
     },
     dispose() {
       observer.disconnect();
+      window.removeEventListener("blur", visibility);
+      window.removeEventListener("focus", visibility);
+      document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("resize", resize);
       host(null);
       disposeScene(scene);

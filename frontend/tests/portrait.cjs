@@ -164,10 +164,13 @@ test("the portrait tapers gradually from the cheekbones to the chin at the fitte
   require("./.compiled/parts").disposeScene(rig.body.parent);
 });
 
-test("the iris sheet can arrive during a wink and a closed preview releases both art textures", (t) => {
+function portraitCanvas(t, extras = {}) {
   const images = [];
   for (const [name, value] of Object.entries({
-    document: { createElement: () => ({ getContext: () => ctx }) },
+    document: Object.assign(new EventTarget(), {
+      createElement: () => ({ getContext: () => ctx }),
+    }),
+    ...extras,
     Image: class {
       constructor() {
         images.push(this);
@@ -186,8 +189,7 @@ test("the iris sheet can arrive during a wink and a closed preview releases both
   }
   const noop = () => {},
     gradient = () => ({ addColorStop: noop });
-  let tiles = 0,
-    wakes = 0;
+  let tiles = 0;
   const ctx = new Proxy(
     {
       createRadialGradient: gradient,
@@ -196,6 +198,78 @@ test("the iris sheet can arrive during a wink and a closed preview releases both
     },
     { get: (target, key) => target[key] ?? noop },
   );
+  return { images, tiles: () => tiles };
+}
+
+test("the fitting preview sleeps between poses and wakes immediately for input and focus", (t) => {
+  const { mountStand } = require("./.compiled/fitting-stage");
+  portraitCanvas(t, {
+    window: new EventTarget(),
+    ResizeObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+  });
+  let focused = true,
+    paint,
+    wakes = 0,
+    paints = 0,
+    reads = 0;
+  document.hasFocus = () => focused;
+  const view = {
+    action: "idle",
+    near: false,
+    paused: false,
+    expression: "calm",
+  };
+  const area = {
+    getBoundingClientRect: () => ({ x: 0, y: 0, width: 354, height: 520 }),
+  };
+  const renderer = {
+    domElement: {
+      get clientWidth() {
+        reads++;
+        return 390;
+      },
+      clientHeight: 844,
+    },
+    render() {
+      paints++;
+    },
+  };
+  const stage = mountStand(area, null, view, (fn) => {
+    paint = fn;
+    wakes++;
+  });
+  const frame = (now) => paint(renderer, now);
+  assert.equal(frame(0), 50);
+  assert.equal(frame(15), 35);
+  assert.equal(reads, 1);
+  stage.rotate(0.13);
+  assert.equal(frame(16), 50);
+  stage.update({ ...view, near: true });
+  assert.ok(Math.abs(frame(17) - 1000 / 24) < 1e-6);
+  assert.equal(paints, 3);
+  focused = false;
+  window.dispatchEvent(new Event("blur"));
+  assert.equal(frame(60), Infinity);
+  assert.equal(paints, 3);
+  focused = true;
+  window.dispatchEvent(new Event("focus"));
+  assert.equal(wakes, 4);
+  assert.ok(frame(4000) > 40);
+  stage.update({ ...view, action: "run" });
+  assert.equal(frame(4001), 0);
+  stage.update({ ...view, paused: true });
+  assert.equal(frame(4002), Infinity);
+  assert.equal(paints, 6);
+  stage.dispose();
+  window.dispatchEvent(new Event("focus"));
+  assert.equal(paint, null);
+});
+test("the iris sheet can arrive during a wink and a closed preview releases both art textures", (t) => {
+  const { images, tiles } = portraitCanvas(t);
+  let wakes = 0;
   const scene = new T.Scene(),
     rig = explorer(scene, () => wakes++);
   const eye = images.find((img) => img.src.endsWith("eye.webp"));
@@ -206,11 +280,11 @@ test("the iris sheet can arrive during a wink and a closed preview releases both
   const version = map.version;
   eye.onload();
   assert.equal(map.version, version + 1);
-  assert.equal(tiles, 2);
+  assert.equal(tiles(), 2);
   rig.express("wink");
   assert.equal(map.version, version + 1);
   rig.express("calm");
-  assert.equal(tiles, 4);
+  assert.equal(tiles(), 4);
   silk.onload();
   const cloth = rig.fabric.uniforms.silkMap.value;
   assert.equal(cloth.image, silk);
