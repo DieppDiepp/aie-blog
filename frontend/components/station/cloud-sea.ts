@@ -3,8 +3,42 @@ import { scatter } from "./plaza-deck";
 import type { skyLighting } from "./glazing";
 import { blowTime, duration, vent } from "./whale-path";
 
+// Counterclockwise outlines of the four nimbus tiles, in hundredths of a
+// billboard. Their margins cover the texel footprint through mip level 3.
+// One shared fan keeps the far-to-near order of the transparent instances.
+// prettier-ignore
+const hull01 = [
+  50, -7, 50, -5,
+  34, 24, 31, 32,
+  6, 40, 9, 44,
+  -13, 40, -8, 44,
+  -32, 29, -27, 33,
+  -50, -4, -49, -5,
+  -50, -21, -49, -30,
+  -42, -37, -46, -35,
+  -27, -46, -26, -47,
+  30, -46, 28, -47,
+  46, -36, 44, -37,
+  50, -27, 50, -23
+];
+// prettier-ignore
+const hull23 = [
+  50, -2, 50, 11,
+  26, 42, 32, 45,
+  14, 50, 23, 50,
+  -4, 50, -3, 50,
+  -35, 32, -24, 38,
+  -50, 2, -49, -5,
+  -50, -23, -49, -29,
+  -45, -35, -44, -37,
+  -25, -47, -21, -50,
+  28, -47, 18, -50,
+  45, -37, 45, -35,
+  50, -25, 50, -23
+];
+
 // The four tiles store density and sunlight integrated through 3D noise.
-// Distant banks, the wake and the two jets share one instanced quad.
+// Distant banks, the wake and the two jets share one instanced mesh.
 function cloudSprites() {
   const random = scatter(80651);
   const center: number[] = [],
@@ -116,14 +150,18 @@ function cloudSprites() {
     );
   }
   const g = new T.InstancedBufferGeometry();
-  g.setIndex([0, 1, 2, 2, 1, 3]);
-  g.setAttribute(
-    "position",
-    new T.Float32BufferAttribute(
-      [-0.5, -0.5, 0, 0.5, -0.5, 0, -0.5, 0.5, 0, 0.5, 0.5, 0],
-      3,
-    ),
-  );
+  // Small spray and distant banks use coarser mips. Fall back to the
+  // original square for these, without a second pass or a buffer rewrite.
+  const fan: number[] = [];
+  for (let i = 1; i < 11; i++) fan.push(0, i, i + 1);
+  g.setIndex(fan);
+  // prettier-ignore
+  g.setAttribute("position",new T.Float32BufferAttribute([
+    .5,0,0, .5,.5,0, .2,.5,0, -.2,.5,0, -.5,.5,0, -.5,0,0,
+    -.5,-.2,0, -.5,-.5,0, -.2,-.5,0, .2,-.5,0, .5,-.5,0, .5,-.2,0
+  ],3));
+  g.setAttribute("hull01", new T.Int8BufferAttribute(hull01, 4));
+  g.setAttribute("hull23", new T.Int8BufferAttribute(hull23, 4));
   for (const [key, values] of [
     ["origin", center],
     ["sizeTile", extent],
@@ -139,6 +177,8 @@ function cloudSprites() {
 
 const vertexShader = `
  attribute vec4 origin,sizeTile,flow;
+ attribute vec4 hull01,hull23;
+ uniform vec4 bankViewport;
  uniform float drift;
  uniform vec3 breach;
  varying vec2 tex;
@@ -170,9 +210,17 @@ const vertexShader = `
     p.xz=mat2(breach.z,breach.y,-breach.y,breach.z)*p.xz + 73.*vec2(breach.y,-breach.z);
  }
  vec2 tileOrigin=vec2(mod(tile,2.),floor(tile*.5));
- tex=.5*(tileOrigin+.5+position.xy*.985);
  vec4 eye=viewMatrix*vec4(p,1.);
- eye.xy+=position.xy*size;
+ // Twice the projected pixel extent, before the perspective divide.
+ vec2 extent=size*bankViewport.zw*vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
+ vec2 corner=position.xy;
+ // At 80 pixels the 512 x 384 source fits within the first four mips.
+ if(min(extent.x,extent.y)>=-160.*eye.z){
+    vec4 pair=tile<2.?hull01:hull23;
+    corner=.01*(tileOrigin.x<.5?pair.xy:pair.zw);
+ }
+ tex=.5*(tileOrigin+.5+corner*.985);
+ eye.xy+=corner*size;
  gl_Position=projectionMatrix*eye;
  }`;
 
@@ -202,14 +250,18 @@ export function cloudSea(
   const bank = { value: null as T.Texture | null },
     drift = { value: 0 },
     breach = { value: new T.Vector3() };
+  const bankViewport = { value: new T.Vector4() };
   const material = new T.ShaderMaterial({
-    uniforms: { bank, drift, breach, skyWeights: sky.skyWeights },
+    uniforms: { bank, drift, breach, bankViewport, skyWeights: sky.skyWeights },
     vertexShader,
     fragmentShader,
     transparent: true,
     depthWrite: false,
   });
   const sea = new T.Mesh(geometry, material);
+  sea.onBeforeRender = (renderer) => {
+    renderer.getCurrentViewport(bankViewport.value);
+  };
   sea.frustumCulled = false;
   sea.visible = false;
   sea.renderOrder = -5;

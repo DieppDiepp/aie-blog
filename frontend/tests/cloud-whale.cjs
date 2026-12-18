@@ -91,6 +91,95 @@ function horizon() {
     },
   };
 }
+test("the four cloud outlines preserve every filtered texel of the nimbus atlas", async (t) => {
+  // Sharp ships as an optional Next dependency on supported platforms.
+  try {
+    require.resolve("sharp");
+  } catch {
+    return t.skip("no image decoder");
+  }
+  const h = horizon();
+  t.after(() => disposeScene(h.scene));
+  const g = h.clouds.geometry;
+  const p = g.attributes.position;
+  let fallback = 0;
+  for (let i = 0; i < g.index.count; i += 3) {
+    const a = new T.Vector3().fromBufferAttribute(p, g.index.getX(i)),
+      b = new T.Vector3().fromBufferAttribute(p, g.index.getX(i + 1)),
+      c = new T.Vector3().fromBufferAttribute(p, g.index.getX(i + 2));
+    const face = b.sub(a).cross(c.sub(a)).z;
+    assert.ok(face >= 0);
+    fallback += face / 2;
+  }
+  assert.ok(Math.abs(1 - fallback) < 1e-6);
+  for (const [w, hgt] of [
+    [1920, 1080],
+    [585, 1266],
+    [360, 220],
+  ]) {
+    h.clouds.onBeforeRender({ getCurrentViewport: (v) => v.set(0, 0, w, hgt) });
+    assert.deepEqual(h.clouds.material.uniforms.bankViewport.value.toArray(), [
+      0,
+      0,
+      w,
+      hgt,
+    ]);
+  }
+
+  const {
+    data,
+    info: { width, height, channels },
+  } = await require("sharp")("public/station/nimbus.webp")
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  assert.deepEqual([width, height, channels], [1024, 768, 4]);
+  const w = width / 2,
+    tileHeight = height / 2;
+  for (let tile = 0; tile < 4; tile++) {
+    const attribute = tile < 2 ? g.attributes.hull01 : g.attributes.hull23;
+    const polygon = Array.from({ length: attribute.count }, (_, i) =>
+      (tile % 2
+        ? [attribute.getZ(i), attribute.getW(i)]
+        : [attribute.getX(i), attribute.getY(i)]
+      ).map((n) => n * 0.01),
+    );
+    const edges = polygon.map(([x, y], i) => {
+      const [u, v] = polygon[(i + 1) % polygon.length];
+      return (a, b) => (u - x) * (b - y) - (v - y) * (a - x);
+    });
+    const area = edges.reduce((s, f) => s + f(0, 0), 0) / 2;
+    assert.ok(area > 0 && area < 0.8);
+    // All nonzero mip texels plus their full bilinear footprint must
+    // stay inside the outline. WebGL flips this atlas vertically.
+    const block = 8;
+    const left = (tile % 2) * w,
+      top = (1 - Math.floor(tile / 2)) * tileHeight;
+    let opaque = 0,
+      min = Infinity;
+    for (let y = 0; y < tileHeight; y += block)
+      for (let x = 0; x < w; x += block) {
+        let present = false;
+        for (let b = 0; b < block && !present; b++)
+          for (let a = 0; a < block; a++)
+            if (data[((top + y + b) * width + left + x + a) * 4 + 3]) {
+              present = true;
+              break;
+            }
+        if (!present) continue;
+        opaque++;
+        for (const i of [x - block / 2, x + block * 1.5])
+          for (const j of [y - block / 2, y + block * 1.5]) {
+            const u = (i / w - 0.5) / 0.985,
+              v = (0.5 - j / tileHeight) / 0.985;
+            for (const side of edges) min = Math.min(min, side(u, v));
+          }
+      }
+    assert.ok(
+      opaque > 1500 && min > 0,
+      "filtering crossed the edge of tile " + tile,
+    );
+  }
+});
 test("one cloud draw, no new uploads per pass, a single breath, still in reduced motion", () => {
   const h = horizon();
   const { geometry: g, material: m } = h.clouds;
