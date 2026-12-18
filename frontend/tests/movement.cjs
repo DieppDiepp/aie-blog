@@ -596,8 +596,7 @@ test("walk, map and teleport converge on the same doors from both sides", () => 
   for (const target of zones)
     for (const start of [spawn, ...zones.map(landing)]) {
       const end = landing(target);
-      const door =
-        target.id === "core" ? 0 : Math.atan2(-target.x, 10 - target.z);
+      const door = target.id === "core" ? 0 : Math.atan2(-target.x, -target.z);
       assert.ok(gap(door, end.yaw) < 1e-6);
       for (const hz of [24, 60, 144]) {
         const w = new Walker(start);
@@ -892,6 +891,50 @@ test("releasing controls in a dialog does not resume a dash on close", () => {
   w.suspendControls();
   assert.equal(w.goal, goal);
 });
+test("extending the view across the well toward the chess terrace never reverses zoom", () => {
+  // The table enters the soft clearance range before a ray is long
+  // enough to hit it. Test both sides of the old 10.1 m discontinuity.
+  for (const p of [
+    { x: 0, z: 5.9 },
+    ...zones.map((s) => ({ x: s.x, z: s.z + s.radius })),
+  ]) {
+    for (let i = 0; i < 360; i++) {
+      const a = (i * Math.PI) / 180,
+        ux = Math.sin(a),
+        uz = Math.cos(a);
+      let last = 0;
+      for (let k = 1; k <= 110; k++) {
+        const d = boomLimit(p, ux, uz, k / 10);
+        assert.ok(d >= last - 1e-8 && d <= last + 0.100001);
+        last = d;
+      }
+    }
+  }
+});
+
+test("a turn at the well stays smooth at the widest phone zoom and keeps the boots in view", () => {
+  const { frameBoom } = require("./.compiled/boom");
+  const T = require("three");
+  const cam = new T.PerspectiveCamera(53, 390 / 844, 0.1, 200);
+  const reach = 7.55 / 0.74;
+  const pivot = new T.Vector3(0, 1.66, 5.2),
+    q = new T.Quaternion(),
+    foot = new T.Vector3();
+  for (const pitch of [-0.13, 0.147, 0.55, 1.18]) {
+    for (let i = 0; i <= 360; i++) {
+      const a = (i * Math.PI) / 180,
+        ux = Math.sin(a),
+        uz = Math.cos(a);
+      const arm = boomLimit(pivot, ux, uz, reach * Math.cos(pitch));
+      frameBoom(cam, pivot, ux, uz, arm, reach, pitch);
+      cam.updateMatrixWorld();
+      if (i) assert.ok(q.angleTo(cam.quaternion) < 0.14);
+      q.copy(cam.quaternion);
+      assert.ok(Math.abs(foot.set(0, -0.078, 5.2).project(cam).y) < 0.85);
+    }
+  }
+});
+
 test("one-degree pans while touching a wall never cut through it or snap the boom", () => {
   for (const zone of zones) {
     const angle = Math.atan2(-zone.x, -zone.z);

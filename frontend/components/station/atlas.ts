@@ -26,7 +26,9 @@ export const toAtlas = (v: number) => 500 + 17 * v;
 // Each landing pad sits between a landmark and the promenade. The camera
 // faces the building and the player can interact without taking a step.
 export function entranceYaw(site: Landmark) {
-  return site.id === "core" ? 0 : Math.atan2(-site.x, 10 - site.z);
+  // Each doorway, pad and entry camera shares the centreline of the
+  // bridge back to the well, even when coming from a different island.
+  return site.id === "core" ? 0 : Math.atan2(-site.x, -site.z);
 }
 export function landing(site: Destination): Pose {
   if (site.id === "pin") {

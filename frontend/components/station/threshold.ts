@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { landing, type Site } from "./atlas";
+import { deckY } from "./deck-bounds";
 import { grove } from "./grove";
 import { symbols } from "./landmarks";
 import { zones } from "./zones";
@@ -106,10 +107,11 @@ export function thresholds(scene: THREE.Scene) {
     const center = positions.length / 3;
     const size = zone.id === "pin" || zone.id === "core" ? 1.12 : 0.74;
     const vertex = (u: number, v: number) => {
-      // Between the deck (-0.078) and the projected visitor shadow (-0.063).
+      // The far lip of a landing overlaps the last bridge plate. Keep it
+      // above the plate (+7.5 mm) and below the contact shadow (+15 mm).
       positions.push(
         x + size * (u * Math.cos(yaw) + v * Math.sin(yaw)),
-        -0.072,
+        deckY + 0.011,
         z + size * (v * Math.cos(yaw) - u * Math.sin(yaw)),
       );
       // Keep a navy gutter for mip filtering between adjacent atlas tiles.
@@ -140,6 +142,8 @@ export function thresholds(scene: THREE.Scene) {
     polygonOffset: true,
     polygonOffsetUnits: -1,
   });
-  scene.add(new THREE.Mesh(geometry, material));
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = "Landing inlays";
+  scene.add(mesh);
   return material;
 }

@@ -1,3 +1,4 @@
+import type { PerspectiveCamera, Vector3 } from "three";
 import { cameraEdge } from "./deck-bounds";
 import { obstacles as zones } from "./chess-place";
 import type { Pose, Position, Walker } from "./movement";
@@ -20,13 +21,18 @@ export function boomLimit(
     reach,
     -dot + Math.sqrt(Math.max(0, dot * dot + cameraEdge ** 2 - x * x - z * z)),
   );
+  // Widen the turn close to a wall. Base the span on clearance, not
+  // requested zoom, so extending the lens can never pull it inward.
+  const widest = 4.9;
   for (const zone of zones) {
     const dx = zone.x - x,
       dz = zone.z - z;
     const a = dx * ux + dz * uz;
     const radius = zone.radius - 0.12;
     const g2 = dx * dx + dz * dz - radius * radius;
-    if (a < -2.6 || g2 > reach * reach + 2 * radius * reach) continue;
+    // The soft approach starts before actual contact. Skipping a wall
+    // until the arm can touch it causes a jump when scrolling or running.
+    if (a < -widest) continue;
     const g = Math.sqrt(Math.max(0, g2));
     const delta = join * g - a;
     if (delta <= 0) {
@@ -36,7 +42,10 @@ export function boomLimit(
     const start = g * (join - root);
     if (start >= limit) continue;
     const range = reach - start;
-    const span = Math.min(2.6, (1.8 * range) / slope);
+    const span = Math.min(
+      Math.max(2.6, widest - 0.625 * g),
+      (1.8 * range) / slope,
+    );
     if (delta >= span) continue;
     const t = delta / span;
     const soft =
@@ -52,6 +61,36 @@ export function boomHeight(distance: number, reach: number, natural: number) {
   const radius = Math.min(reach, 6.45);
   const t = Math.max(0, 1 - (distance / radius) ** 2);
   return natural + Math.max(0, radius - natural) * t * t;
+}
+
+// Looking out from the well, the compressed boom can point almost
+// straight down and hide the door at the far end of a bridge. Pitch
+// forward only for the extra lift caused by the well. Keep the same
+// yaw, orbit position and input pitch, and leave room for the boots.
+function bridgeLead(
+  target: Position,
+  ux: number,
+  uz: number,
+  arm: number,
+  rise: number,
+  natural: number,
+  zoom = 1,
+) {
+  const lift = rise - natural;
+  if (lift <= 0) return 0;
+  const towardWell = -(ux * target.x + uz * target.z);
+  if (towardWell <= 0) return 0;
+  const x = target.x + arm * ux,
+    z = target.z + arm * uz;
+  const r2 = x * x + z * z;
+  if (r2 >= 100) return 0;
+  const ease = (v: number) => (v >= 1 ? 1 : v * v * (3 - 2 * v));
+  const align = ease(towardWell / (0.9 * Math.hypot(target.x, target.z)));
+  // Fade out between 7 and 10 m from the well, before reaching the
+  // island. The last angle is the vertical span of the standing player.
+  const weight = align * ease((100 - r2) / 51) * ease(lift / 4.8);
+  const feet = Math.atan2(arm * 1.75, arm * arm + rise * (rise + 1.75));
+  return Math.min(0.28 * weight, Math.max(0, Math.atan(0.41 / zoom) - feet));
 }
 
 // When the boom is almost vertical, a wall can clear the lens but
@@ -91,6 +130,29 @@ export function clearEaves(
     camera.z += (shift * z) / r;
     return;
   }
+}
+
+// Walking and photography share the same framing. Resolve collision
+// distance before this step so the shutter can retain a recovering arm.
+export function frameBoom(
+  camera: PerspectiveCamera,
+  target: Vector3,
+  ux: number,
+  uz: number,
+  distance: number,
+  reach: number,
+  pitch: number,
+) {
+  const natural = Math.max(
+    0.42 - target.y,
+    Math.sin(pitch) * Math.min(reach, 7.2),
+  );
+  const rise = boomHeight(distance, reach, natural);
+  camera.position.set(ux * distance, rise, uz * distance).add(target);
+  camera.lookAt(target);
+  const lead = bridgeLead(target, ux, uz, distance, rise, natural, camera.zoom);
+  if (lead) camera.rotateX(lead);
+  clearEaves(camera.position, target, rise, camera.aspect, camera.zoom);
 }
 
 // Aim through an approaching bend so the camera doesn't chase each tiny

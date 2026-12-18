@@ -42,6 +42,27 @@ test("the first indirect trip checks only the corners it reaches and reuses thei
   assert.deepEqual(itinerary(spawn, destination), first);
 });
 
+test("each bridge leads straight through its inlay toward the door, without a final detour", () => {
+  const { itinerary } = lib("atlas");
+  const { roomSpace } = lib("room-walk");
+  for (const { x, z, start, length, site } of bridges) {
+    const foot = { x: start * x, z: start * z };
+    const path = itinerary(foot, site);
+    const room = roomSpace(site);
+    assert.equal(path.points.length, 2);
+    assert.ok(Math.abs(room.local(foot).x) < 1e-9);
+    assert.ok(Math.abs(room.local(path.end).x) < 1e-9);
+    assert.ok(path.length > length);
+    const walker = new Walker({ ...path.end, ...foot });
+    walker.keys.add("w");
+    for (let i = 0; i < 90; i++) walker.step(1 / 60);
+    assert.equal(walker.active, site.id);
+    const local = room.local(walker.pose);
+    assert.ok(Math.abs(local.x) < 1e-6);
+    assert.ok(Math.abs(local.z - site.radius) < 1e-6);
+  }
+});
+
 test("reversing diagonally along either rail moves back on the very first step", () => {
   for (const { x, z, start, length, half, site } of bridges)
     for (const side of [-1, 1])

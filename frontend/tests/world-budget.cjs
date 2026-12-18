@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 // Count scene submissions with real Three geometry. Skip texture rasterization and GPU work.
 // This models a single visible mesh pass, not frame time, total VRAM or driver calls.
-test("plaza stays within its opening mesh budget and can sleep again after an observatory visit", (t) => {
+test("plaza stays within its opening mesh budget and can sleep again after an observatory visit", async (t) => {
   for (const key of ["document", "Path2D"]) {
     const original = Object.getOwnPropertyDescriptor(global, key);
     t.after(() => {
@@ -270,4 +270,85 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     city.render(0, 500, true);
     assert.equal(freed, 1);
   }
+
+  await t.test(
+    "bridge approaches frame the doorway and boots, including P or F midway through a double dash",
+    () => {
+      const w = city.walker;
+      for (const a of [16 / 9, 390 / 844])
+        for (const { x, z, site, start, length } of lib("archipelago")
+          .bridges) {
+          const yaw = Math.atan2(-x, -z),
+            d = 5.28;
+          cam.aspect = a;
+          cam.updateProjectionMatrix();
+          city.arrive({ x: x * d, z: z * d, yaw, heading: yaw + Math.PI });
+          city.render(0, 0, false);
+          w.keys.add("w");
+          w.dash();
+          w.dash();
+          const door = new T.Vector3(
+            site.x - x * 3.15,
+            1.62,
+            site.z - z * 3.15,
+          );
+          let crossed = false;
+          for (let i = 0; i < 60; i++) {
+            city.render(1 / 60, (i * 1000) / 60, false);
+            const distance = w.pose.x * x + w.pose.z * z;
+            if (distance < start) continue;
+            const centre = door.clone().project(cam);
+            const foot = new T.Vector3(w.pose.x, -0.07, w.pose.z).project(cam);
+            assert.ok(
+              Math.abs(centre.x) < 1e-6 &&
+                Math.abs(centre.y) < 0.9 &&
+                centre.z < 1,
+              site.id,
+            );
+            assert.ok(Math.abs(foot.y) < 0.85);
+            const photo = city.frame();
+            const frozen = photo.place(a);
+            assert.ok(frozen.position.distanceTo(cam.position) < 1e-5);
+            assert.ok(frozen.quaternion.angleTo(cam.quaternion) < 1e-6);
+            if (w.active === site.id) {
+              crossed = true;
+              assert.ok(distance <= start + length);
+              w.suspendControls();
+              const pose = { ...w.pose };
+              const visit = city.visitRoom(site.id, undefined, () => []);
+              try {
+                const first = visit.render(1000, 1 / 60, false);
+                assert.ok(cam.position.distanceTo(first.position) < 0.02);
+                assert.ok(cam.quaternion.angleTo(first.quaternion) < 0.003);
+                visit.path.exit();
+                visit.render(1100, 0, true);
+              } finally {
+                visit.dispose();
+              }
+              assert.deepEqual(w.pose, pose);
+              break;
+            }
+          }
+          assert.ok(crossed);
+        }
+    },
+  );
+  await t.test(
+    "the last raised causeway plates never mask the landing emblem",
+    () => {
+      const inlays = scene.getObjectByName("Landing inlays");
+      const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+      for (const { site, x, z } of lib("archipelago").bridges) {
+        const pad = lib("atlas").landing(site);
+        city.arrive(pad);
+        city.render(0, 0, true);
+        estimate(cam);
+        for (const dy of [0, 0.4, 0.72]) {
+          ray.ray.origin.set(pad.x - dy * x, 1.2, pad.z - dy * z);
+          const hit = ray.intersectObjects([floor.parent, inlays], true)[0];
+          assert.ok(hit?.object === inlays, site.id + " " + dy);
+        }
+      }
+    },
+  );
 });

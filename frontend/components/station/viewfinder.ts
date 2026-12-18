@@ -1,6 +1,6 @@
 import * as T from "three";
 import type { ArchiveShot } from "./archive-view";
-import { boomHeight, boomLimit, clearEaves } from "./boom";
+import { boomLimit, frameBoom } from "./boom";
 import type { Expression } from "./portrait-face";
 
 type Subject = { body: T.Group; head: T.Group };
@@ -172,6 +172,7 @@ export class Viewfinder {
     pitch: number,
     private readonly model?: Subject,
     walkingYaw?: number,
+    private readonly openingArm = Infinity,
   ) {
     this.camera = from.clone();
     this.pivot = target.clone();
@@ -179,6 +180,15 @@ export class Viewfinder {
     const v = from.position.clone().sub(target);
     this.azimuth = this.yaw = walkingYaw ?? Math.atan2(v.x, v.z);
     this.elevation = this.pitch = pitch;
+    if (Number.isFinite(openingArm)) {
+      const limit = boomLimit(
+        target,
+        Math.sin(this.yaw),
+        Math.cos(this.yaw),
+        reach * Math.cos(pitch),
+      );
+      if (openingArm >= limit - 1e-6) this.openingArm = Infinity;
+    }
   }
   rotate(dx: number, dy: number) {
     if (!Number.isFinite(dx + dy)) return;
@@ -209,23 +219,21 @@ export class Viewfinder {
     const { camera, pivot, yaw, pitch, reach } = this;
     const ux = Math.sin(yaw),
       uz = Math.cos(yaw);
-    const distance = boomLimit(pivot, ux, uz, reach * Math.cos(pitch));
-    const rise = Math.max(
-      0.42 - pivot.y,
-      Math.sin(pitch) * Math.min(reach, 7.2),
-    );
-    camera.position
-      .set(ux * distance, boomHeight(distance, reach, rise), uz * distance)
-      .add(pivot);
-    camera.lookAt(pivot);
-    clearEaves(
-      camera.position,
-      pivot,
-      camera.position.y - pivot.y,
-      aspect,
-      camera.zoom,
-    );
+    const limit = boomLimit(pivot, ux, uz, reach * Math.cos(pitch));
+    // P can freeze a sprint while the walking camera is still easing out
+    // of a collision. Start exactly there. Release the remaining extension
+    // as the photographer orbits, always respecting the current wall.
+    const turn = Math.hypot(yaw - this.azimuth, pitch - this.elevation);
+    const distance =
+      this.openingArm < limit
+        ? T.MathUtils.lerp(
+            this.openingArm,
+            limit,
+            T.MathUtils.smoothstep(turn, 0, 0.6),
+          )
+        : limit;
     camera.aspect = aspect;
+    frameBoom(camera, pivot, ux, uz, distance, reach, pitch);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     return camera;

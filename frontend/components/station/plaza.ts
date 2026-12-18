@@ -62,7 +62,7 @@ import { glazing } from "./glazing";
 import { addSky } from "./plaza-sky";
 import { dashEffects } from "./dash-fx";
 import { guide } from "./wayfinding";
-import { boomLimit, boomHeight, clearEaves, RouteCamera } from "./boom";
+import { boomLimit, frameBoom, RouteCamera } from "./boom";
 import { deck } from "./plaza-deck";
 import { garden } from "./plaza-garden";
 import { spawn, Walker, type Pose } from "./movement";
@@ -368,7 +368,6 @@ export function plaza(
   );
   lamp.bind(scene);
   const target = new T.Vector3();
-  const offset = new T.Vector3();
   const marker = part(
     directions,
     new T.RingGeometry(0.19, 0.245, 24),
@@ -423,7 +422,13 @@ export function plaza(
     const local = rooms.enter(id);
     const { room: interior, dome } = local;
     const close = shells.open(id);
-    const path = (indoors = indoorWalk(site, walker, camera, target.y));
+    const path = (indoors = indoorWalk(
+      site,
+      walker,
+      camera,
+      target.y,
+      distance,
+    ));
     if (!dome) {
       interior.position.set(site.x, 0.42, site.z);
       interior.rotation.y = entranceYaw(site);
@@ -590,18 +595,7 @@ export function plaza(
       !Number.isFinite(distance) || reduce || limit <= distance
         ? limit
         : distance + (limit - distance) * (1 - Math.exp(-dt * 8));
-    const natural = Math.max(
-      0.42 - focus,
-      Math.sin(pitch) * Math.min(reach, 7.2),
-    );
-    offset.set(
-      ux * distance,
-      boomHeight(distance, reach, natural),
-      uz * distance,
-    );
-    camera.position.copy(target).add(offset);
-    camera.lookAt(target);
-    clearEaves(camera.position, target, offset.y, camera.aspect);
+    frameBoom(camera, target, ux, uz, distance, reach, pitch);
     camera.updateMatrixWorld();
     people.advance(walker.pose, dt, reduce);
     people.show(camera, undefined, false, update.body.position);
@@ -880,6 +874,7 @@ export function plaza(
       pitch,
       update,
       walker.pose.yaw,
+      distance,
     );
   }
   function arrive(pose: Pose) {

@@ -51,6 +51,7 @@ function approachCurve(
   outside: Pose,
   camera: T.PerspectiveCamera,
   focus: number,
+  boom: number,
 ) {
   const { yaw, local, place } = space;
   const start = local(outside);
@@ -72,9 +73,11 @@ function approachCurve(
   );
   const eye = camera.position;
   const rise = eye.y - focus;
-  // Preserve the sideways translation applied by clearEaves overhead.
-  const distance =
-    origin.x < -0.6
+  // Preserve the actual boom length when a bridge tilted the lens or
+  // the eaves moved it sideways. Standalone views can infer the length.
+  const distance = Number.isFinite(boom)
+    ? boom
+    : origin.x < -0.6
       ? -rise / Math.tan(origin.x)
       : Math.hypot(eye.x - outside.x, eye.z - outside.z);
   const shiftX = eye.x - outside.x - Math.sin(origin.y) * distance;
@@ -150,12 +153,13 @@ export function indoorWalk(
   walker: Walker,
   exterior: T.PerspectiveCamera,
   focus = shoulderHeight,
+  boom = Infinity,
 ) {
   const space = roomSpace(site);
   const { yaw, place, local, confine } = space;
   const outside = { ...walker.pose };
   const view = exterior.clone();
-  const curve = approachCurve(space, outside, exterior, focus);
+  const curve = approachCurve(space, outside, exterior, focus, boom);
   const { duration: alignTime, staging } = curve;
   const crossing = 1.28;
   const target: Pose = place(
