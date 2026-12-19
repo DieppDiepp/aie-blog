@@ -328,6 +328,55 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       city.render(0, 0, false);
     },
   );
+  await t.test(
+    "the elder retains branch tips and stable shadows across distant views and zoom",
+    () => {
+      const mesh = scene.getObjectByName("Elder wood");
+      const g = mesh.geometry;
+      const attr = g.index;
+      const version = attr.version;
+      const centre = new T.Vector3().setFromMatrixPosition(mesh.matrixWorld);
+      const eye = new T.PerspectiveCamera(53, 16 / 9, 0.1, 300);
+      function sample(distance, zoom = 1) {
+        eye.position.copy(centre);
+        eye.position.z += distance;
+        eye.lookAt(centre);
+        eye.zoom = zoom;
+        eye.updateProjectionMatrix();
+        estimate(eye);
+        assert.ok(mesh.visible);
+        assert.equal(g.index, attr);
+        assert.equal(attr.version, version);
+        return { ...g.drawRange };
+      }
+      const far = sample(60);
+      const close = sample(28);
+      assert.ok(far.count > 0 && far.count <= close.count * 0.62);
+      assert.equal(close.start, 0);
+      assert.equal(close.count, far.start);
+      assert.equal(far.start + far.count, attr.count);
+      const nearVertices = new Set(attr.array.subarray(0, far.start));
+      for (const i of attr.array.subarray(far.start))
+        assert.ok(nearVertices.has(i));
+      assert.deepEqual(sample(35), close);
+      assert.deepEqual(sample(42), far);
+      assert.deepEqual(sample(35), far);
+      assert.deepEqual(sample(60, 3), close);
+      assert.deepEqual(sample(60), far);
+      const pass = lib("sun-pass").sunPass(
+        floor.parent,
+        surface,
+        new T.Vector2(),
+      );
+      try {
+        assert.deepEqual(g.drawRange, close);
+        assert.ok(pass.scene.children.some((o) => o.geometry === g));
+      } finally {
+        pass.release();
+      }
+      assert.deepEqual(g.drawRange, far);
+    },
+  );
   function checkOpening() {
     const { draws, tris, bytes } = estimate(cam);
     assert.ok(

@@ -32,6 +32,7 @@ export function sunPass(
   trees?: ForestShade,
 ) {
   const scene = new T.Scene();
+  const restore: Array<() => void> = [];
   const passes = new Map<T.Texture | null, T.ShaderMaterial>();
   for (const mesh of land.children) {
     if (!(mesh instanceof T.Mesh)) continue;
@@ -71,6 +72,14 @@ export function sunPass(
       });
       passes.set(cut, pass);
     }
+    // Context restoration can rebuild the shadow map with the camera
+    // looking away. Cast the full tree, then restore the walking view.
+    const geometry = mesh.geometry;
+    if (geometry.userData.shadowCount) {
+      const { start, count } = geometry.drawRange;
+      restore.push(() => geometry.setDrawRange(start, count));
+      geometry.setDrawRange(0, geometry.userData.shadowCount);
+    }
     const proxy = new T.Mesh(mesh.geometry, pass);
     proxy.matrixAutoUpdate = false;
     proxy.matrix.copy(mesh.matrix);
@@ -109,6 +118,7 @@ export function sunPass(
   return {
     scene,
     release() {
+      for (const reset of restore) reset();
       for (const item of proxies) item.dispose();
       canopy?.dispose();
       for (const m of passes.values()) m.dispose();

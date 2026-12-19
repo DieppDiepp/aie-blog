@@ -29,7 +29,12 @@ export type Limb = [x: number, y: number, z: number, r: number];
 // Parallel transport keeps the bark running along the grain even around
 // elbows. Duplicate only the seam vertices so interpolation never crosses
 // through the trunk, then share their normals for continuous highlights.
-export function grow(tree: T.Group, bark: T.Material, rand: () => number) {
+export function grow(
+  tree: T.Group,
+  bark: T.Material,
+  rand: () => number,
+  distant?: number[],
+) {
   const paint = new T.Color(),
     shade = new T.Color(0x594c44),
     ridge = new T.Color(0xfff7e6);
@@ -112,6 +117,16 @@ export function grow(tree: T.Group, bark: T.Material, rand: () => number) {
         );
         if (i)
           index.push(a - stride, a + 1 - stride, a + 1, a - stride, a + 1, a);
+      }
+      // The distant silhouette follows each branch knot and every
+      // fluted trunk ring, with the same normals, bark grain and seam.
+      if (distant && i && (density !== 2 || i % 2 === 0)) {
+        const previous = start - stride * (density === 2 ? 2 : 1);
+        for (let j = 0; j < sides; j++) {
+          const a = previous + j,
+            b = start + j;
+          distant.push(a, a + 1, b + 1, a, b + 1, b);
+        }
       }
       const off = start * 3;
       positions.push(positions[off], positions[off + 1], positions[off + 2]);

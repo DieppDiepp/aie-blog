@@ -1607,6 +1607,34 @@ test("a curving limb keeps bark grain, lighting and colour continuous across the
   assert.equal(freed, 1);
 });
 
+test("distant wood keeps the original rings at the root, elbow and tip of each limb", () => {
+  const { grow } = require("./.compiled/wood.js");
+  const distant = [];
+  const g = grow(
+    new T.Group(),
+    new T.MeshStandardMaterial(),
+    () => 0.42,
+    distant,
+  );
+  for (const x of [0, 1])
+    g.limb(
+      [
+        [x, 0, 0, 0.3],
+        [x + 0.2, 1, 0, 0.15],
+        [x - 0.15, 2, 0, 0.05],
+      ],
+      6,
+      2,
+    );
+  const wood = g.finish();
+  assert.equal(wood.geometry.index.count, 2 * distant.length);
+  const vertices = new Set(distant);
+  for (let i = 0; i < wood.geometry.attributes.position.count; i++)
+    assert.equal(vertices.has(i), (Math.floor(i / 7) % 5) % 2 === 0);
+  wood.material.dispose();
+  wood.geometry.dispose();
+});
+
 test("the three galleries keep furniture behind clear glass, the full doorway open and all wall tiles on a single batch", () => {
   const { windows } = require("./.compiled/windows.js");
   const { disposeScene } = require("./.compiled/parts.js");

@@ -324,7 +324,12 @@ export function plaza(
   drum(roots, brass, 0, 0.112, 0, 2.16, 0.055, 40);
   drum(roots, ivory, 0, 0.159, 0, 2.09, 0.056, 40);
   undergrowth(roots);
-  elder(group(land, 0, 0, 23.4 - elderRadius), crown, palette, bark);
+  const ancient = elder(
+    group(land, 0, 0, 23.4 - elderRadius),
+    crown,
+    palette,
+    bark,
+  );
   const gardenView = islandGardens(land);
   const towers = skyline(scene, hull.paint, land, crown);
   bake(land, "compact", shells.merged);
@@ -351,6 +356,9 @@ export function plaza(
       part.renderOrder = part.material === floor ? 90 : 10;
   }
   const cull = plazaBatches(land, shells, whenShaded);
+  packPosition(ancient.mesh);
+  ancient.mesh.renderOrder = 10;
+  land.add(ancient.mesh);
   // A static index prefix keeps distant landmarks legible. Warm the
   // meadow before the lens reaches shore and retain it on U-turns.
   const stories = bridges.map((bridge) => {
@@ -381,6 +389,7 @@ export function plaza(
     // Reuse the forest's lens test while the moving animals still update.
     if (clipped !== woodland.revision) {
       clipped = woodland.revision;
+      ancient.view(view, frustum);
       hull(frustum);
       towers(frustum);
       falls(frustum);

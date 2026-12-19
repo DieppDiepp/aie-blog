@@ -1,5 +1,6 @@
 import * as T from "three";
-import { group, part } from "./parts";
+import { partition } from "./plaza-batches";
+import { bake, group, part } from "./parts";
 import { grow, type Limb } from "./wood";
 import { scatter } from "./plaza-deck";
 
@@ -31,7 +32,8 @@ export function elder(
 ) {
   const tree = group(land, 0, 0.15, -23.4);
   const rand = scatter(7729);
-  const { limb, finish } = grow(tree, bark, rand);
+  const distant: number[] = [];
+  const { limb, finish } = grow(tree, bark, rand, distant);
   const turn = Math.PI * 2;
   limb(
     [
@@ -178,5 +180,58 @@ export function elder(
     limb(shoot, 6);
     crown(tree, x, y, z, 1.52 + rand() * 0.24, i % 3 === 0 ? 1 : 2);
   });
-  finish();
+  return barkView(finish(), distant);
+}
+
+function barkView(trunk: T.Mesh, distant: number[]) {
+  // The garden and the elder share one bark material. Keep the elder
+  // independently clipped so switching distance doesn't re-upload bark.
+  const batch = new T.Group();
+  batch.attach(trunk);
+  bake(batch, "compact");
+  const mesh = batch.children[0] as T.Mesh;
+  mesh.name = "Elder wood";
+  const geometry = mesh.geometry;
+  const clip = partition(geometry);
+  const full = geometry.index!.count,
+    coarse = distant.length;
+  const Index =
+    geometry.attributes.position.count <= 65535 ? Uint16Array : Uint32Array;
+  const indices = new Index(full + coarse);
+  indices.set(geometry.index!.array);
+  indices.set(distant, full);
+  geometry.setIndex(new T.BufferAttribute(indices, 1));
+  geometry.setDrawRange(0, full);
+  geometry.userData.shadowCount = full;
+  geometry.computeBoundingBox();
+  const bounds = geometry.boundingBox!.clone().expandByScalar(0.001);
+  const center = bounds.getCenter(new T.Vector3());
+  // The two thresholds keep the same detail on small camera movements.
+  // A narrow photo lens resolves bark from farther away.
+  let near = false;
+  function view(camera: T.Camera, frustum: T.Frustum) {
+    const zoom = Math.max(1, camera.projectionMatrix.elements[5] * 0.5);
+    const d = camera.position.distanceToSquared(center) / (zoom * zoom);
+    if (d < 32 ** 2) near = true;
+    else if (d > 38 ** 2) near = false;
+    mesh.visible = frustum.intersectsBox(bounds);
+    if (!mesh.visible) return;
+    if (!near) {
+      geometry.setDrawRange(full, coarse);
+      return;
+    }
+    // One material and a single contiguous draw. Omit sectors that
+    // fall before or after the visible run when close to the roots.
+    if (!clip) {
+      geometry.setDrawRange(0, full);
+      return;
+    }
+    clip(frustum);
+    const first = geometry.groups[0],
+      last = geometry.groups.at(-1);
+    if (first && last)
+      geometry.setDrawRange(first.start, last.start + last.count - first.start);
+    else mesh.visible = false;
+  }
+  return { mesh, view };
 }
