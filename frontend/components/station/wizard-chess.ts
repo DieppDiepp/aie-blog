@@ -471,6 +471,8 @@ function lectern(enamel: T.Material) {
   const table = new T.Group();
   const { block, cone, oval, gem, wand, hoop, shape } = atelier(table, enamel);
   const glow = atelier(table, new T.MeshBasicMaterial({ vertexColors: true }));
+  // Put the thin gold rods after the silhouettes and before the lettering.
+  const rods = new T.Group();
   const brass = 0xc28a46,
     gold = 0xf8ca73,
     wood = 0x442835,
@@ -513,11 +515,13 @@ function lectern(enamel: T.Material) {
       cone(wood, x, 78, z, 14, 22, 10, 8);
       for (let i = 0; i < 8; i++) {
         const a = (i * tau) / 8;
-        wand(
-          brass,
-          [x + 8 * Math.cos(a), 32, z + 8 * Math.sin(a)],
-          [x + 12 * Math.cos(a), 69, z + 12 * Math.sin(a)],
-          0.9,
+        rods.add(
+          wand(
+            brass,
+            [x + 8 * Math.cos(a), 32, z + 8 * Math.sin(a)],
+            [x + 12 * Math.cos(a), 69, z + 12 * Math.sin(a)],
+            0.9,
+          ),
         );
       }
       wand(brass, [x, 47, z], [x * 0.58, 82, z], 3.6);
@@ -529,18 +533,29 @@ function lectern(enamel: T.Material) {
       cone(slate, lx, 109, lz, 8, 5.8, 5, 8);
       glow.gem(t === 1 ? 0xffdb86 : 0x76f9ef, lx, 118, lz, 5.75, 8);
       for (const h of [-1, 1]) {
-        wand(gold, [lx + h * 5.7, 110, lz], [lx + h * 5.7, 125, lz], 0.72);
-        wand(gold, [lx, 110, lz + h * 5.7], [lx, 125, lz + h * 5.7], 0.72);
+        rods.add(
+          wand(gold, [lx + h * 5.7, 110, lz], [lx + h * 5.7, 125, lz], 0.72),
+        );
+        rods.add(
+          wand(gold, [lx, 110, lz + h * 5.7], [lx, 125, lz + h * 5.7], 0.72),
+        );
       }
       cone(brass, lx, 126, lz, 7, 1.2, 6, 8);
       gem(gold, lx, 130, lz, 1.6, 3);
     }
   // Keep the inscribed border in the tail of the same index buffer.
   // Distant views skip it without changing the playing surface or lights.
-  let base = 0;
-  for (const node of table.children)
-    if (node instanceof T.Mesh && node.material === enamel)
-      base += (node.geometry.index ?? node.geometry.attributes.position).count;
+  function indexCount(group: T.Group) {
+    let count = 0;
+    for (const node of group.children)
+      if (node instanceof T.Mesh && node.material === enamel)
+        count += (node.geometry.index ?? node.geometry.attributes.position)
+          .count;
+    return count;
+  }
+  const silhouette = indexCount(table);
+  const base = silhouette + indexCount(rods);
+  table.add(rods);
   const letters = inlayStrips(),
     trim = inlayStrips(),
     up = new T.Vector3(0, 1, 0);
@@ -585,8 +600,11 @@ function lectern(enamel: T.Material) {
   ) as T.Mesh;
   return {
     table,
-    detail(close: boolean) {
-      frame.geometry.setDrawRange(0, close ? Infinity : base);
+    detail(close: boolean, far = false) {
+      frame.geometry.setDrawRange(
+        0,
+        close ? Infinity : far ? silhouette : base,
+      );
     },
   };
 }
@@ -676,7 +694,8 @@ export function wizardChess(walking = false) {
   const models = new Map<string, T.BufferGeometry>();
   // Choose detail from the lens, including overhead views. Miniatures are
   // resolved one rank and colour at a time near the table or on approach.
-  const { figures, place } = paradePieces();
+  const { figures, place, profileDetail } = paradePieces();
+  let far = false;
   figures.visible = walking;
   group(root).add(figures);
   // Board, legal-square markers and the distant set move only through
@@ -719,10 +738,14 @@ export function wizardChess(walking = false) {
   }
   function detail(distance: number) {
     const distant = distance > (figures.visible ? 8 : 10);
+    const aerial = distance > (far ? 23 : 28);
+    if (distant === figures.visible && aerial === far) return;
+    far = aerial;
+    profileDetail(far);
+    board.detail(!distant, far);
     if (distant === figures.visible) return;
     figures.visible = distant;
     carved.visible = !distant;
-    board.detail(!distant);
     if (distant) place(pieces);
     else
       for (const p of pieces) {

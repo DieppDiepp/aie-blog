@@ -275,6 +275,100 @@ test("both teams share carved data with independent GPU lifetimes, even when the
   disposeScene(board.root);
 });
 
+test("the flight lens drops carving work while the player stays beside the table", () => {
+  const { chessSession } = require("./.compiled/chess-session");
+  const { table } = require("./.compiled/chess-place");
+  const scene = new T.Scene();
+  const walk = new T.PerspectiveCamera(53, 16 / 9, 0.1, 200);
+  const flight = new T.PerspectiveCamera(39, 9 / 16, 0.1, 300);
+  const noop = () => {};
+  const session = chessSession(scene, walk, { play: noop }, noop, noop, noop);
+  const proxy = scene.getObjectByName("Promenade chessmen");
+  function frame(camera, distance, photo = false) {
+    camera.position.set(table.x, 1.05, table.z + distance);
+    camera.lookAt(table.x, 1.05, table.z);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    session.nearby(camera, photo);
+    let calls = 0,
+      triangles = 0;
+    scene.traverseVisible((o) => {
+      if (!o.isMesh) return;
+      calls++;
+      const g = o.geometry;
+      triangles +=
+        (Math.min(g.drawRange.count, (g.index ?? g.attributes.position).count) /
+          3) *
+        (o.isInstancedMesh ? o.count : 1);
+    });
+    return { calls, triangles };
+  }
+  const seated = frame(walk, 5, true);
+  assert.equal(seated.calls, 34);
+  const carvings = new Set();
+  scene.traverse((o) => {
+    if (o.userData.square && o.isMesh) carvings.add(o.geometry);
+  });
+  assert.equal(carvings.size, 12);
+  let disposed = 0;
+  for (const g of carvings) g.addEventListener("dispose", () => disposed++);
+  const far = frame(flight, 110);
+  assert.equal(far.calls, 3);
+  assert.ok(far.triangles > 0 && far.triangles <= 5400);
+  assert.equal(proxy.count, 32);
+  const version = proxy.instanceMatrix.version;
+  const middle = frame(walk, 16);
+  assert.equal(middle.calls, 3);
+  assert.ok(middle.triangles > far.triangles && middle.triangles <= 8300);
+  // Lens zoom and a dead band prevent flicker on the boundary.
+  assert.deepEqual(frame(walk, 26), middle);
+  assert.deepEqual(frame(walk, 30), far);
+  assert.deepEqual(frame(walk, 26), far);
+  walk.zoom = 2;
+  assert.deepEqual(frame(walk, 26), middle);
+  assert.equal(proxy.instanceMatrix.version, version);
+  assert.deepEqual(frame(walk, 5), seated);
+  assert.equal(disposed, 0);
+  session.dispose();
+  require("./.compiled/parts").disposeScene(scene);
+});
+
+test("both promenade ranges preserve the rank silhouettes without degenerate pole triangles", () => {
+  const board = wizardChess(true);
+  const proxy = board.root.getObjectByName("Promenade chessmen");
+  const g = proxy.geometry,
+    sample = new T.Mesh(g, proxy.material);
+  const a = new T.Vector3(),
+    b = new T.Vector3(),
+    c = new T.Vector3();
+  const profiles = new Map();
+  for (const distance of [18, 80]) {
+    board.detail(distance);
+    const { start, count } = g.drawRange;
+    assert.ok(start >= 0 && start + count <= g.index.count && count % 3 === 0);
+    const ranks = new Set();
+    for (const [i, piece] of board.pieces.entries()) {
+      const rank = piece.userData.piece.toLowerCase();
+      if (ranks.has(rank)) continue;
+      ranks.add(rank);
+      proxy.getMorphAt(i, sample);
+      const bounds = new T.Box3();
+      for (let j = start; j < start + count; j += 3) {
+        sample.getVertexPosition(g.index.getX(j), a);
+        sample.getVertexPosition(g.index.getX(j + 1), b);
+        sample.getVertexPosition(g.index.getX(j + 2), c);
+        bounds.expandByPoint(a).expandByPoint(b).expandByPoint(c);
+        assert.ok(b.sub(a).cross(c.sub(a)).lengthSq() > 1e-12, rank);
+      }
+      if (profiles.has(rank))
+        assert.ok(bounds.equals(profiles.get(rank)), rank);
+      else profiles.set(rank, bounds);
+    }
+    assert.equal(ranks.size, 6);
+  }
+  require("./.compiled/parts").disposeScene(board.root);
+});
+
 test("a distant walk releases even a partial chess set, turns and photographs keep it warm, and a stationary arrival finishes", () => {
   const { chessSession } = require("./.compiled/chess-session");
   const { table } = require("./.compiled/chess-place");

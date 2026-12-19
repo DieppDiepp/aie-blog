@@ -1570,7 +1570,11 @@ function MountedWorld({
           dirty = false;
           if (excursion.advance(dt) && !excursion.scenic) sound.play("station");
           beforePaint(tourClock.interval, tourClock.moving);
-          renderer.render(scene, city.ride(excursion, dt, reduce));
+          const view = city.ride(excursion, dt, reduce);
+          // The traveller can still be beside the table during the flight.
+          // Only the active lens controls detail. Keep the carvings warm.
+          chessboard?.nearby(view);
+          renderer.render(scene, view);
         }
         frames.defer(now, tourClock.wait);
         return;

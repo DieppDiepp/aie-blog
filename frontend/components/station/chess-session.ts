@@ -178,7 +178,7 @@ export function chessSession(
       // Keep the small set while behind the lens. Only work on a single
       // new figure per displayed frame when the board comes into sight.
       if (distance > 10 || relative.z > 2.5) {
-        model.detail(Infinity);
+        model.detail(relative.z > 2.5 ? Infinity : distance);
         // A camera swing, a photograph or a short dash is not a departure.
         if (
           !photo &&
@@ -188,7 +188,12 @@ export function chessSession(
         )
           model.evict();
       } else if (photo || model.prepare()) model.detail(distance);
-      else return distance <= 8;
+      else {
+        // A close arrival from the flight lens may still be carving the
+        // full set. Restore the detailed profiles for those few frames.
+        model.detail(10);
+        return distance <= 8;
+      }
       return false;
     },
     render(
