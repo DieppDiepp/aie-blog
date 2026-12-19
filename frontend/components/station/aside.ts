@@ -1,17 +1,17 @@
 import type { Walker } from "./movement";
 
 export const lines = {
-  signal: "À, có tín hiệu rồi. Đi xem thử nào!",
+  signal: "Ồ, có tín hiệu rồi! Mình đi theo nhé!",
   core: "Ánh sáng dưới giếng kia… hình như đang gọi mình.",
   sky: "Không biết từ đây, mình có thấy được nhà không nhỉ?",
   lab: "Lần này, mình sẽ thử đảo chiều trọng lực.",
   desk: "Cốc trà vẫn còn ấm. Ai vừa ngồi đây nhỉ?",
-  plaza: "Chỉ đọc thêm một trang nữa thôi.",
+  plaza: "Thêm một trang nữa thôi. Hứa đấy!",
   grove: "Nghe kìa, cả tán cây đang hát đấy.",
   chess: "Nếu mình đưa mã lên đây thì sao nhỉ?",
   whale: "Nhìn kìa! Nó đang bơi giữa những đám mây.",
   wind: "Gió đổi chiều rồi. Tóc mình lại rối mất thôi.",
-  orbit: "Ngôi sao ấy… hôm qua đâu có ở đó.",
+  orbit: "Ngôi sao nhỏ kia… hôm qua đâu có ở đó.",
   blade: "Đẹp thật. Cứ như vẽ lên trời vậy.",
   piano: "Một cây đàn giữa biển mây. Thử một khúc nhé?",
 } as const;
@@ -103,7 +103,7 @@ export class Aside {
     try {
       this.request?.abort();
       const request = (this.request = new AbortController());
-      const response = await fetch("/station/voice/" + line + ".mp3", {
+      const response = await fetch("/station/voice/" + line + ".mp3?take=en1", {
         signal: request.signal,
       });
       if (!response.ok || this.generation !== id) return;

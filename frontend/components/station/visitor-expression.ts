@@ -23,19 +23,19 @@ type Delivery = {
 };
 // prettier-ignore
 const readings: Record<Line, Delivery> = {
-  signal: { turn: 0.52, from: 0.33, to: 0.02, tilt: -0.083, brow: 0.68, smile: 0.74 },
-  core:   { turn: 0.5, from: -0.55, to: -0.23, tilt: 0.075, brow: 0.66, smile: 0.23 },
-  sky:    { turn: 0.35, from: 0.28, to: 0.81, tilt: -0.078, brow: 0.42, smile: 0.32 },
-  lab:    { turn: 0.26, from: -0.29, to: 0.23, tilt: 0.053, brow: 0.36, smile: 0.66 },
-  desk:   { turn: 0.53, from: -0.52, to: 0.14, tilt: 0.105, brow: 0.39, smile: 0.45 },
-  plaza:  { turn: 0.5, from: -0.39, to: -0.11, tilt: -0.071, brow: 0.27, smile: 0.65 },
-  grove:  { turn: 0.26, from: 0.12, to: 0.77, tilt: 0.091, brow: 0.53, smile: 0.61 },
-  chess:  { turn: 0.64, from: -0.62, to: -0.07, tilt: -0.11, brow: 0.26, smile: 0.42 },
-  whale:  { turn: 0.27, from: 0.88, to: 0.47, tilt: -0.069, brow: 0.93, smile: 0.78 },
-  wind:   { turn: 0.47, from: 0.24, to: -0.33, tilt: 0.114, brow: 0.47, smile: 0.49 },
-  orbit:  { turn: 0.43, from: 0.78, to: 0.49, tilt: 0.092, brow: 0.59, smile: 0.2 },
-  blade:  { turn: 0.22, from: -0.18, to: 0.52, tilt: -0.053, brow: 0.43, smile: 0.72 },
-  piano:  { turn: 0.58, from: -0.51, to: 0.16, tilt: -0.096, brow: 0.37, smile: 0.73 },
+  signal: { turn: 0.48, from: 0.33, to: 0.02, tilt: -0.083, brow: 0.68, smile: 0.74 },
+  core:   { turn: 0.54, from: -0.55, to: -0.23, tilt: 0.075, brow: 0.66, smile: 0.23 },
+  sky:    { turn: 0.39, from: 0.28, to: 0.81, tilt: -0.078, brow: 0.42, smile: 0.32 },
+  lab:    { turn: 0.3, from: -0.29, to: 0.23, tilt: 0.053, brow: 0.36, smile: 0.66 },
+  desk:   { turn: 0.54, from: -0.52, to: 0.14, tilt: 0.105, brow: 0.39, smile: 0.45 },
+  plaza:  { turn: 0.62, from: -0.39, to: -0.11, tilt: -0.071, brow: 0.27, smile: 0.65 },
+  grove:  { turn: 0.39, from: 0.12, to: 0.77, tilt: 0.091, brow: 0.53, smile: 0.61 },
+  chess:  { turn: 0.71, from: -0.62, to: -0.07, tilt: -0.11, brow: 0.26, smile: 0.42 },
+  whale:  { turn: 0.29, from: 0.88, to: 0.47, tilt: -0.069, brow: 0.93, smile: 0.78 },
+  wind:   { turn: 0.46, from: 0.24, to: -0.33, tilt: 0.114, brow: 0.47, smile: 0.49 },
+  orbit:  { turn: 0.44, from: 0.78, to: 0.49, tilt: 0.092, brow: 0.59, smile: 0.2 },
+  blade:  { turn: 0.35, from: -0.18, to: 0.52, tilt: -0.053, brow: 0.43, smile: 0.72 },
+  piano:  { turn: 0.61, from: -0.51, to: 0.16, tilt: -0.096, brow: 0.37, smile: 0.73 },
 };
 
 // Use the same target selected for F. Looking back over the shoulder

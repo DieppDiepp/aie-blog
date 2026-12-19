@@ -410,7 +410,7 @@ test("self-talk loads one local clip, follows speech energy and cancels even dur
     stops = 0;
   const mock = t.mock.method(global, "fetch", async (url, options) => {
     assert.equal(options.signal.aborted, false);
-    assert.ok(url.startsWith("/station/voice/"));
+    assert.match(url, /^\/station\/voice\/[a-z]+\.mp3\?take=en1$/);
     return { ok: true, arrayBuffer: async () => new ArrayBuffer(1) };
   });
   const ctx = {
