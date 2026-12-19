@@ -97,6 +97,61 @@ test("building the concert in slices never shows a partial instrument or remount
   lib("parts").disposeScene(scene);
 });
 
+test("the distant piano shares the lid, keyboard, bench and plinth with the playable grand", () => {
+  const scene = new T.Scene();
+  const vista = lib("piano-vista").pianoVista(scene);
+  const shape = scene.getObjectByName("Concert silhouette");
+  const g = shape.geometry;
+  const bytes = [g.index, ...Object.values(g.attributes)].reduce(
+    (n, a) => n + a.array.byteLength,
+    0,
+  );
+  assert.ok(
+    shape.visible && shape.isMesh && g.index.count <= 1500 && bytes <= 8192,
+  );
+  const { root } = lib("grand-piano").grandPiano(scene, piano.x, piano.z);
+  vista.bind(root);
+  scene.updateMatrixWorld();
+  const ray = new T.Raycaster();
+  for (const [x, z] of [
+    [0, -1.09],
+    [0.012, -0.64],
+    [-0.33, 0],
+    [0.5, 0],
+    [0.41, 1.25],
+    [0, 1.65],
+  ]) {
+    ray.set(
+      new T.Vector3(piano.x + x, 3, piano.z + z),
+      new T.Vector3(0, -1, 0),
+    );
+    const surface = ray.intersectObject(shape)[0];
+    const target = ray.intersectObject(root, true)[0];
+    assert.ok(
+      surface && target && Math.abs(surface.point.y - target.point.y) < 0.006,
+      "profile " + x + " " + z,
+    );
+  }
+  const view = new T.PerspectiveCamera(53, 1, 0.1, 300);
+  function see(distance, full, zoom = 1) {
+    view.position.set(piano.x, 1, piano.z - distance);
+    view.zoom = zoom;
+    view.updateProjectionMatrix();
+    view.updateMatrixWorld();
+    vista.view(view);
+    assert.equal(root.visible, full);
+    assert.equal(shape.visible, !full);
+  }
+  see(100, false);
+  see(20, false);
+  see(16, true);
+  see(20, true);
+  see(24, false);
+  see(32, true, 2);
+  see(32, false);
+  lib("parts").disposeScene(scene);
+});
+
 function concertRig() {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(53, 16 / 9, 0.1, 300);
@@ -393,8 +448,7 @@ test("recital seats the same rig and restores the walker and lens after an early
   session.controls.close();
   assert.equal(sample(1, true), camera);
   assert.equal(hand.matrixAutoUpdate, true);
-  session.nearby(60, 40);
-  assert.equal(scene.getObjectByName("Celestial grand").visible, false);
+  assert.equal(scene.getObjectByName("Celestial grand"), session.instrument);
   lib("parts").disposeScene(scene);
 });
 test("self-talk loads one local clip, follows speech energy and cancels even during decode", async (t) => {

@@ -485,8 +485,6 @@ function* buildConcert(
         closing || elapsed < travel + 0.52 || !!music?.playing || lens.moving
       );
     },
-    nearby(px: number, pz: number) {
-      grand.root.visible = (px - x) ** 2 + (pz - z) ** 2 < 32 ** 2;
-    },
+    instrument: grand.root,
   };
 }

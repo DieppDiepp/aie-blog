@@ -495,12 +495,8 @@ function MountedWorld({
       ended = false,
       retryAt = 0;
     function approachPiano(now: number) {
-      if (!city) return;
+      if (!city || stage) return;
       const { x, z } = city.walker.pose;
-      if (stage) {
-        stage.nearby(x, z);
-        return;
-      }
       const range = (x - piano.x) ** 2 + (z - piano.z) ** 2;
       if (pianoBuild && range < 8 ** 2)
         pianoBuild.advance(performance.now() + 1.5);
@@ -525,8 +521,7 @@ function MountedWorld({
               (result) => {
                 if (result) {
                   stage = result;
-                  const { x, z } = city.walker.pose;
-                  stage.nearby(x, z);
+                  city.instrument.bind(stage.instrument);
                   wake();
                 }
                 resolve();

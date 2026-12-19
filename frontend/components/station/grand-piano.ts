@@ -6,9 +6,9 @@ import { harmonicDial } from "./harmonic-dial";
 import { bakeSteps, group, part } from "./parts";
 import { assembly } from "./assembly";
 import { closedCylinder } from "./closed-cylinder";
-
-export const deck = -0.078,
-  seatZ = -1.09;
+import { deckY as deck } from "./deck-bounds";
+import { hinge, legs, pianoOutline, seatZ } from "./piano-case";
+export { deck, seatZ };
 const spacing = 0.0236;
 const black = [
   false,
@@ -205,14 +205,7 @@ export function* buildGrand(x: number, z: number) {
     V = T.Vector3;
   // Satin stepped soundboard and curved treble rim. Bass edge doubles
   // as the hinge line for the fully raised lid.
-  const outline = new T.Shape();
-  outline.moveTo(0.77, -0.474);
-  outline.lineTo(0.77, 1.097);
-  outline.bezierCurveTo(0.77, 1.6, 0.05, 1.692, -0.075, 1.288);
-  outline.bezierCurveTo(-0.188, 0.82, -0.147, 0.729, -0.533, 0.573);
-  outline.bezierCurveTo(-0.786, 0.456, -0.77, 0.303, -0.77, 0.066);
-  outline.lineTo(-0.77, -0.474);
-  outline.closePath();
+  const outline = pianoOutline();
   const plate = new T.ExtrudeGeometry(outline, {
     depth: 1,
     curveSegments: 10,
@@ -283,9 +276,9 @@ export function* buildGrand(x: number, z: number) {
   binding(0.924, 0.074, ebony);
   binding(0.967, 0.013, brass);
   binding(0.961, 0.005, ice, 0.958, root, true);
-  const lid = group(root, 0.77, 0.981, 0);
-  lid.rotation.z = -0.659;
-  const leaf = group(lid, -0.77, 0, 0);
+  const lid = group(root, hinge.x, hinge.y, 0);
+  lid.rotation.z = hinge.angle;
+  const leaf = group(lid, -hinge.x, 0, 0);
   board(ebony, 0.041, 0.039, 1.014, leaf);
   yield;
   const dial = harmonicDial();
@@ -343,11 +336,7 @@ export function* buildGrand(x: number, z: number) {
   add(new T.TorusGeometry(0.035, 0.0035, 4, 16), light, 0, 0.872, -0.501);
   yield;
   // Faceted tapered legs, brass collars and double casters.
-  for (const [px, pz] of [
-    [0.664, -0.413],
-    [-0.664, -0.413],
-    [0.4, 1.282],
-  ]) {
+  for (const [px, pz] of legs) {
     add(closedCylinder(0.079, 0.038, 0.492, 8), ebony, px, 0.357, pz);
     for (const [y, r, d, c] of [
       [0.116, 0.046, 0.049, brass],

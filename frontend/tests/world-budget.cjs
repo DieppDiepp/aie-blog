@@ -98,6 +98,8 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   // Check actual imports before giving the simulated world its direct-link
   // kit. The expensive builders stay out of the first walking frame.
   for (const name of [
+    "grand-piano",
+    "concert",
     "room-kit",
     "room-interior",
     "room-paint",
@@ -1872,6 +1874,8 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       const heads = scene.children.find(
         (o) => o.isMesh && o.geometry.attributes.haircut,
       );
+      const distant = scene.getObjectByName("Concert silhouette");
+      assert.ok(distant.visible);
       const stage = lib("concert").concert(
         scene,
         city,
@@ -1879,6 +1883,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
         { hush: noop, leaveConcert: noop, muted: true },
         noop,
       );
+      city.instrument.bind(stage.instrument);
       for (const aspect of [16 / 9, 390 / 844]) {
         cam.aspect = aspect;
         cam.clearViewOffset();
@@ -1893,6 +1898,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
         const overhead = stage.render(0.016, 10, true);
         assert.notEqual(overhead, cam);
         estimate(overhead);
+        assert.ok(stage.instrument.visible && !distant.visible);
         const hidden = ["Landing inlays", "Pavilion doors", "Plaza petals"];
         for (const name of hidden)
           assert.equal(scene.getObjectByName(name).visible, false, name);
@@ -1907,6 +1913,18 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
         stage.controls.close();
         assert.equal(stage.render(0.016, 250, true), cam);
         assert.equal(heads.count, original);
+        const tour = new (lib("tour").Tour)("core", false, true);
+        const here = { ...city.walker.pose };
+        const keys = stage.instrument.getObjectByName("Concert keys");
+        const upload = keys.instanceMatrix.version;
+        estimate(city.ride(tour, 1 / 24, false));
+        assert.ok(!stage.instrument.visible && distant.visible);
+        assert.deepEqual(city.walker.pose, here);
+        city.compose(null);
+        city.render(0, 270, true);
+        estimate(cam);
+        assert.ok(stage.instrument.visible && !distant.visible);
+        assert.equal(keys.instanceMatrix.version, upload);
       }
     },
   );

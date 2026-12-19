@@ -35,6 +35,7 @@ import { canopies } from "./canopies";
 import { windows } from "./windows";
 import { satellites } from "./satellites";
 import { promenade } from "./promenade";
+import { pianoVista } from "./piano-vista";
 import type { Host } from "./crew";
 import { Viewfinder } from "./viewfinder";
 import { Daylight, type Period } from "./daylight";
@@ -386,7 +387,9 @@ export function plaza(
   fixLocal(scene);
   land.traverse(fixLocal);
   const lamp = pavilionLight();
+  const instrument = pianoVista(scene);
   scene.onBeforeRender = (_renderer, _scene, view) => {
+    instrument.view(view);
     gardenView(view, target);
     const frustum = woodland.view(view, target);
     for (const story of stories) story.sight(view, target);
@@ -1231,6 +1234,7 @@ export function plaza(
   return {
     walker,
     actor: update.rig,
+    instrument,
     reaction: update.reaction,
     notice: update.notice,
     daylight,
