@@ -1,6 +1,6 @@
 import * as T from "three";
 import { bridges } from "./archipelago";
-import { tarn, shoreRadius } from "./terrain";
+import { tarn, shoreRadius, waterline } from "./terrain";
 import { sampleSky, type skyLighting } from "./glazing";
 import { waveField } from "./pool-waves";
 import type { Walker } from "./movement";
@@ -14,7 +14,7 @@ export function inSpring(x: number, z: number) {
     if (Math.abs(u) > 1.1) continue;
     const v = (-dx * bridge.x - dz * bridge.z - pool.z) / pool.rz;
     const r2 = u * u + v * v;
-    if (r2 < 1.22 && r2 <= (1.01 * shoreRadius(Math.atan2(v, u))) ** 2)
+    if (r2 < 1.22 && r2 <= (waterline * shoreRadius(Math.atan2(v, u))) ** 2)
       return true;
   }
   return false;
@@ -82,23 +82,15 @@ export function springWater(
   return { uniforms, advance, reset };
 }
 
-// Keep the contour and the pads painted by the island worker. Reject
-// dry parts of the deck before evaluating any waves or sampling the sky.
-const centres = pools.map(({ bridge: { site, x, z }, pool }) => {
-  const u = site.x - z * pool.x - x * pool.z,
-    v = site.z + x * pool.x - z * pool.z;
-  return `vec2(${u.toFixed(4)},${v.toFixed(4)})`;
-});
+// Read the wetness painted in the deck's existing alpha channel. Only the
+// interior of an island can contain water. Keep the half-alpha cliff edges
+// and their mip transitions out of this band.
 export const shoals = /* glsl */ `
   ${sampleSky}
   ${waveField}
   uniform float journey;
-  float springMask(vec2 p,vec3 albedo){
-    if(albedo.g-albedo.r<.037||albedo.b<albedo.g*.75)return 0.;
-    ${centres.map((pt, i) => `vec2 d${i}=p-${pt};`).join("\n")}
-    float edge=min(min(dot(d0,d0),dot(d1,d1)),min(dot(d2,d2),dot(d3,d3)));
-    return (1.-smoothstep(45.,51.,edge))*smoothstep(.037,.091,albedo.g-albedo.r)
-      *smoothstep(.75,.87,albedo.b/max(.04,albedo.g));
+  float springMask(float radius2, float coverage){
+    return step(radius2,841.)*step(.95,coverage)*smoothstep(.005,.035,1.-coverage);
   }
   vec3 springLight(vec3 bed,vec2 p,vec3 eye,float detail){
     float phase=journey*3.14159265;

@@ -621,6 +621,77 @@ test("turns and teleports never build trees in the view pass or lose a visible i
   disposeScene(scene);
 });
 
+test("the deck folds four symmetric courts onto the same plinth without mixing warm and cool reflections", () => {
+  const corner = woods.find(({ bridge }) => bridge.site.id === "lab").bridge
+    .site;
+  const signs = new Set();
+  for (const {
+    bridge: { site },
+  } of woods) {
+    assert.equal(Math.abs(site.x), corner.x);
+    assert.equal(Math.abs(site.z), corner.z);
+    assert.equal(site.x < 0, site.id === "desk" || site.id === "plaza");
+    signs.add(Math.sign(site.x) + "," + Math.sign(site.z));
+  }
+  assert.equal(signs.size, 4);
+});
+
+test("the deck paints just the waterline into the contact atlas, before the lily pads and independent of day tint", () => {
+  const { paintIsland } = lib("island-paving");
+  const { shoals } = lib("spring-water");
+  assert.doesNotMatch(shoals, /albedo/);
+  for (const { bridge } of woods) {
+    let outline, water, alpha, path;
+    const stack = [];
+    const c = new Proxy(
+      {
+        globalAlpha: 1,
+        globalCompositeOperation: "source-over",
+        save() {
+          stack.push([
+            this.globalAlpha,
+            this.globalCompositeOperation,
+            this.fillStyle,
+          ]);
+        },
+        restore() {
+          [this.globalAlpha, this.globalCompositeOperation, this.fillStyle] =
+            stack.pop();
+        },
+        createRadialGradient: () => ({ addColorStop() {} }),
+        beginPath() {
+          path = [];
+        },
+        moveTo(u, v) {
+          path.push([u, v]);
+        },
+        lineTo(u, v) {
+          path.push([u, v]);
+        },
+        fill() {
+          if (this.fillStyle === "#76cbb7") outline = path;
+          if (this.globalCompositeOperation === "destination-out") {
+            assert.ok(!water);
+            water = path;
+            alpha = 1 - this.globalAlpha;
+          }
+          if (this.fillStyle === "#598748") assert.ok(water);
+        },
+      },
+      { get: (target, key) => (key in target ? target[key] : () => {}) },
+    );
+    paintIsland(c, bridge);
+    assert.equal(stack.length, 0);
+    assert.ok(alpha > 0.95 && alpha < 0.965);
+    assert.equal(water.length, 65);
+    assert.deepEqual(water, outline);
+    const pool = lib("terrain").tarn(bridge);
+    for (const [u, v] of water) {
+      assert.ok(Math.hypot(pool.x + u, pool.z + v) < 29);
+    }
+  }
+});
+
 test("spring contacts follow the scalloped shores on every rotated island", () => {
   const { inSpring } = lib("spring-water");
   for (const { bridge } of woods) {

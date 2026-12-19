@@ -1,4 +1,10 @@
-import { trailheads, traceTrails, tarn, shoreRadius } from "./terrain";
+import {
+  trailheads,
+  traceTrails,
+  tarn,
+  shoreRadius,
+  waterline,
+} from "./terrain";
 import type { Brush } from "./paint-paper";
 import type { bridges } from "./archipelago";
 import { scatter } from "./scatter";
@@ -135,19 +141,11 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
   c.stroke();
   c.setLineDash([]);
 
-  // A shallow spring, bands of mineral colour, reed beds and drifting
-  // lily pads. Blue-green water gets a separate glint in plaza-deck.
+  // Keep one outline for the mineral bands, the water and the shoreline.
   const pool = tarn(bridge);
   c.save();
   c.translate(pool.x, pool.z);
-  for (const [f, col] of [
-    [1.13, moss],
-    [1.07, trail],
-    [1.01, "#76cbb7"],
-    [0.94, "#38b7ae"],
-    [0.78, "#238a98"],
-    [0.54, "#216b83"],
-  ] as const) {
+  function contour(f: number) {
     c.beginPath();
     for (let i = 0; i <= 64; i++) {
       const a = (i * tau) / 64,
@@ -157,9 +155,30 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
       if (!i) c.moveTo(u, v);
       else c.lineTo(u, v);
     }
+    c.closePath();
+  }
+  for (const [f, col] of [
+    [1.13, moss],
+    [1.07, trail],
+    [waterline, "#76cbb7"],
+    [0.94, "#38b7ae"],
+    [0.78, "#238a98"],
+    [0.54, "#216b83"],
+  ] as const) {
+    contour(f);
     c.fillStyle = col;
     c.fill();
   }
+  // Opaque paving already uses half alpha for voids. Water at 245/255 stays
+  // above the contact shadow's .95 cutoff.
+  // Painting the pads afterwards restores full alpha under each leaf.
+  c.save();
+  c.globalCompositeOperation = "destination-out";
+  c.fillStyle = "#000";
+  c.globalAlpha = 10 / 255;
+  contour(waterline);
+  c.fill();
+  c.restore();
   for (let i = 0; i < 42; i++) {
     const a = random() * tau,
       r = 0.54 + random() * 0.32;

@@ -24,15 +24,10 @@ export function surface(
 // The stone resolves only the broad bands of the nearest facade. Trace
 // the reflection to its cylindrical plinth and let the local slope of
 // each slab break up vertical highlights. No mirror camera is needed.
-const facade = zones
-  .filter((z) => z.id !== "core")
-  .map(
-    (z) =>
-      `nearestWall=nearer(nearestWall,vec3(vec2(${z.x.toFixed(1)},${z.z.toFixed(1)})-slab,${z.id === "desk" || z.id === "plaza" ? "1." : "0."}));`,
-  )
-  .join("\n");
+// The four island courts mirror one another across both axes.
+// Folding the plane by quadrant avoids four distance tests per pixel.
+const corner = zones.find((z) => z.id === "lab")!;
 const polishedStone = `
-vec3 nearer(vec3 a,vec3 b){return dot(a.xy,a.xy)<dot(b.xy,b.xy)?a:b;}
 vec3 galleryBounce(vec3 nearestWall,vec3 ray,vec2 noise,float night,vec3 light){
    // Match the enlarged shell in the same local metres as the trim.
    nearestWall.xy /= ${pavilionScale};
@@ -84,13 +79,13 @@ export function deck(
           `
       #include <color_fragment>
       vec2 slab=(vMapUv-.5)*vec2(${deckRadius * 2},-${deckRadius * 2});
-      vec3 nearestWall=vec3(120.);
-      ${facade}
+      vec2 eastSouth=step(vec2(0.),slab);
+      vec3 nearestWall=vec3((eastSouth*2.-1.)*vec2(${corner.x.toFixed(1)},${corner.z.toFixed(1)})-slab,1.-eastSouth.x);
       float radius2=dot(nearestWall.xy,nearestWall.xy);
       // Break up the tile grid beyond the court, without an extra
       // material or a second set of terrain textures.
       float meadow=smoothstep(52.,72.,radius2)*(1.-smoothstep(${((islandRadius + 0.4) ** 2).toFixed(2)},${((islandRadius + 0.6) ** 2).toFixed(2)},radius2));
-      float spring=meadow*springMask(slab,diffuseColor.rgb);
+      float spring=meadow*springMask(radius2,diffuseColor.a);
       vec2 uv=slab/1.5;
       vec2 panelId=floor(uv);
       vec2 seam=fract(uv)-.5;
@@ -112,6 +107,16 @@ export function deck(
       diffuseColor.rgb*=1.-.088*fissure-.23*wear*clarity;
       diffuseColor.rgb+=vec3(.025,.014,.002)*max(0.,chalk);
     `,
+        )
+        .replace(
+          "#include <emissivemap_fragment>",
+          `
+        // Dusk and night both light the deck. At noon the entire draw
+        // can skip the emission atlas without changing shader programs.
+        if (emissive.r>0.) {
+          #include <emissivemap_fragment>
+        }
+      `,
         )
         .replace(
           "#include <roughnessmap_fragment>",
