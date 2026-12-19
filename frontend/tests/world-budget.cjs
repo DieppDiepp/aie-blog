@@ -568,6 +568,71 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       city.daylight.choose("day");
       settle();
       assert.equal(estimate(visit.path.view).draws > 0, true);
+      await t.test(
+        id +
+          " approaches the moving device from behind without a camera flip or crossing the display",
+        () => {
+          const space = lib("room-walk").roomSpace(site);
+          const ray = new T.Raycaster(),
+            delta = new T.Vector3();
+          for (const [x, z, turn] of [
+            [0, -3.45, Math.PI],
+            [-2.36, -2.65, Math.PI / 4],
+            [0.45, -2.11, Math.PI],
+            [0, 3.65, Math.PI],
+          ]) {
+            const walker = city.walker;
+            space.place(walker.pose, x, z);
+            space.confine(walker.pose);
+            visit.render(0, 0, true);
+            visit.path.rotate(walker.pose.yaw - space.yaw - turn, 0);
+            const origin = visit.render(0, 0, true).clone();
+            const previous = origin.position.clone(),
+              rotation = origin.quaternion.clone();
+            const books = visit.library;
+            const device = books
+              ? undefined
+              : city.enter(id, { entry, number: 1, direction: 1 }, 6);
+            if (books) assert.ok(books.open());
+            try {
+              for (let step = 0; step <= 120; step++) {
+                if (step === 61) books?.close();
+                const progress = 1 - Math.abs(step / 60 - 1);
+                const view = books
+                  ? books.render(
+                      step === 0 ? 0 : (step <= 60 ? 1.04 : 0.72) / 60,
+                      aspect,
+                      false,
+                    )
+                  : device.render(progress, 0, true);
+                assert.ok(
+                  rotation.angleTo(view.quaternion) < 0.31,
+                  "unexpected turn at " + step,
+                );
+                ray.far = delta.subVectors(view.position, previous).length();
+                assert.ok(ray.far < 0.28);
+                if (ray.far > 1e-6) {
+                  inside.updateMatrixWorld(true);
+                  ray.set(previous, delta.normalize());
+                  assert.equal(
+                    ray.intersectObject(inside).length,
+                    0,
+                    "camera hit at " + step,
+                  );
+                }
+                previous.copy(view.position);
+                rotation.copy(view.quaternion);
+                if (step === 0 || step === 120) {
+                  assert.ok(previous.distanceTo(origin.position) < 1e-6);
+                  assert.ok(rotation.angleTo(origin.quaternion) < 1e-6);
+                }
+              }
+            } finally {
+              device?.dispose();
+            }
+          }
+        },
+      );
       visit.path.exit();
       assert.ok(visit.moving);
       visit.render(200, 1 / 60, true);

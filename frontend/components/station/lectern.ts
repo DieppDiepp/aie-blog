@@ -1,4 +1,5 @@
 import * as T from "three";
+import { worktopApproach } from "./worktop-lens";
 import { finishes } from "./instrument-finishes";
 import { focusDepth, type InstrumentSample } from "./instrument-frame";
 import { assembly } from "./assembly";
@@ -176,6 +177,11 @@ export function lecternLens(
   const aim = new T.Vector3(),
     end = new T.Quaternion(),
     orbit = new T.Euler(0, 0, 0, "YXZ");
+  const guide = worktopApproach(
+    seat,
+    model.getWorldPosition(new T.Vector3()),
+    orientation,
+  );
   let yaw = -0.085,
     pitch = 0.22;
   function rotate(dx: number, dy: number) {
@@ -217,11 +223,9 @@ export function lecternLens(
       )
       .multiplyScalar(size)
       .applyQuaternion(end)
-      .add(aim)
-      .lerp(seat.position, 1 - travel);
+      .add(aim);
     if (t < 1) {
-      view.lookAt(aim);
-      view.quaternion.slerp(seat.quaternion, 1 - track);
+      guide(view, aim, travel, track);
       const clear = Math.max(0.25, view.position.distanceTo(aim) - 0.17);
       const wide = T.MathUtils.radToDeg(
         2 * Math.atan(Math.max(0.26, 0.313 / view.aspect) / clear),

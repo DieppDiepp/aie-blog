@@ -1,4 +1,5 @@
 import * as T from "three";
+import { worktopApproach } from "./worktop-lens";
 import { box, drum, group, part, ring } from "./parts";
 import { screenTravel } from "./instrument-frame";
 import { alloy } from "./metalwork";
@@ -236,6 +237,11 @@ export function benchLens(
     end = new T.Quaternion();
   const local = new T.Quaternion(),
     orbit = new T.Euler(0, 0, 0, "YXZ");
+  const guide = worktopApproach(
+    seat,
+    model.getWorldPosition(new T.Vector3()),
+    axis,
+  );
   const inverse = axis.clone().invert();
   let yaw = 0,
     pitch = 0;
@@ -261,16 +267,10 @@ export function benchLens(
       end.copy(local);
     }
     end.premultiply(axis);
-    view.position
-      .copy(relative)
-      .applyQuaternion(axis)
-      .add(aim)
-      .lerp(seat.position, 1 - dolly);
+    view.position.copy(relative).applyQuaternion(axis).add(aim);
     if (t < 1) {
-      view.lookAt(aim);
-      view.quaternion
-        .slerp(end, smoothstep(t, 0.59, 0.95))
-        .slerp(seat.quaternion, 1 - track);
+      guide(view, aim, dolly, track);
+      view.quaternion.slerp(end, smoothstep(t, 0.59, 0.95));
       const distance = view.position.distanceTo(aim);
       // A visitor may be almost touching the glass. Keep the near edge in
       // frame as the lens clears it, especially on a tall phone.

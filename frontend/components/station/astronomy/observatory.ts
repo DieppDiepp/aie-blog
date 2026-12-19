@@ -1,4 +1,5 @@
 import * as T from "three";
+import { worktopApproach } from "../worktop-lens";
 import { alloy } from "../metalwork";
 import { box, drum, group, radial, ring } from "../parts";
 import type { InstrumentSample } from "../instrument-frame";
@@ -209,6 +210,11 @@ export function observatoryLens(
   const center = new T.Vector3(),
     end = new T.Quaternion(),
     orbit = new T.Euler(0, 0, 0, "YXZ");
+  const guide = worktopApproach(
+    seat,
+    model.getWorldPosition(new T.Vector3()),
+    orientation,
+  );
   let yaw = -0.09,
     elevation = 0.16;
   function rotate(dx: number, dy: number) {
@@ -229,11 +235,9 @@ export function observatoryLens(
     view.position
       .set(0, 0, scale * (2.36 - 0.83 * focus))
       .applyQuaternion(end)
-      .add(center)
-      .lerp(seat.position, 1 - travel);
+      .add(center);
     if (t < 1) {
-      view.lookAt(center);
-      view.quaternion.slerp(seat.quaternion, 1 - track);
+      guide(view, center, travel, track);
       const clearance = Math.max(0.5, view.position.distanceTo(center) - 0.56);
       const half = Math.max(0.78, 1.06 / view.aspect);
       const wide = T.MathUtils.radToDeg(2 * Math.atan(half / clearance));

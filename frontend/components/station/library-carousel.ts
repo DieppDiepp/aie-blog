@@ -1,4 +1,5 @@
 import * as T from "three";
+import { worktopApproach } from "./worktop-lens";
 import { assembly } from "./assembly";
 import { archivePage } from "./archive-page";
 import { alloy } from "./metalwork";
@@ -328,6 +329,7 @@ export function libraryCarousel(
   const drum = indexBuild.finish();
   const pages = group(scene);
   const eye = seat.clone();
+  let guide: ReturnType<typeof worktopApproach>;
   const aim = new T.Vector3(),
     end = new T.Vector3(),
     orientation = new T.Quaternion();
@@ -422,9 +424,8 @@ export function libraryCarousel(
     const travel = smoothstep(progress, 0, 0.97),
       track = smoothstep(progress, 0, 0.39);
     end.set(0, 0, 0.78).applyQuaternion(orientation).add(aim);
-    eye.position.lerp(end, travel);
-    eye.lookAt(aim);
-    eye.quaternion.slerp(seat.quaternion, 1 - track);
+    eye.position.copy(end);
+    guide(eye, aim, travel, track);
     const span = Math.max(0.263, 0.192 / aspect);
     const fov = T.MathUtils.radToDeg(2 * Math.atan(span / 0.78));
     const wide = T.MathUtils.radToDeg(
@@ -450,6 +451,9 @@ export function libraryCarousel(
       if (direction) return false;
       sync();
       if (!entries.length) return false;
+      drum.root.getWorldQuaternion(orientation);
+      const pivot = drum.root.localToWorld(new T.Vector3(0, 0.243, 0.303));
+      guide = worktopApproach(seat, pivot, orientation);
       direction = 1;
       advance(delta);
       wake();
