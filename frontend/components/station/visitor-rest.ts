@@ -43,7 +43,7 @@ export class RestPose {
     }
     if (dt <= 0) return;
     const step = Math.min(dt, 0.1);
-    // Ease off the lifted hand before the drawing arm reaches the hilt.
+    // Give the new gesture control of the lifted hand early.
     // Reverse the blend from its current value on a quick tap and release.
     if (still) this.age += step;
     this.blend = MathUtils.clamp(

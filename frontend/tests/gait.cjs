@@ -821,6 +821,59 @@ test("waltz preview frames the hands and toes through a turn and freezes when pa
   stand.dispose();
 });
 
+test("the turning foot steps off the deck before the spin and the pointed bow clears the supporting leg", () => {
+  const scene = new T.Scene(),
+    rig = explorer(scene);
+  const [support, free] = rig.limbs;
+  const m = new (require("./.compiled/companion-moments").CompanionMoments)();
+  m.enabled = true;
+  const pose = animateVisitor(rig, m);
+  const bounds = new T.Box3(),
+    toe = new T.Vector3();
+  for (const linked of [false, true]) {
+    const w = new Walker({ ...spawn, heading: 0, x: 0, z: 10 });
+    pose(w, 0, 0, false);
+    let prepare = 0,
+      land = 0,
+      bow = 0;
+    if (linked) for (let i = 0; i < 5; i++) w.danceStep();
+    for (let i = 0; i < (linked ? 540 : 950); i++) {
+      if (!linked && i % 190 === 0) w.danceStep();
+      w.step(1 / 60);
+      pose(w, ((i + 1) * 1000) / 60, 1 / 60, false);
+      const { pivot, point, spin } = m.waltz;
+      if (!pivot && !point) continue;
+      const a = sole(support.boot),
+        b = sole(free.boot);
+      assert.ok(Math.min(a, b) >= -0.001 && Math.min(a, b) < 0.012);
+      if (pivot && a > 0.025) {
+        assert.ok(b < 0.011 && spin === 0);
+        if (w.dance.time < 3) prepare++;
+        else land++;
+      }
+      if (spin > 0.06 && spin < 2 * Math.PI - 0.06) {
+        support.boot.localToWorld(toe.set(0.078, -0.106, 0.209));
+        assert.ok(Math.hypot(toe.x, toe.z - 10) < 0.005);
+      }
+      if (!point) continue;
+      // At zero heading the deck's X axis separates the two legs.
+      // Include toes and ankle jewellery, not just the joint origins.
+      rig.body.updateMatrixWorld(true);
+      const maxX = (limb) => bounds.setFromObject(limb.children[0], true).max.x;
+      const minX = (limb) => bounds.setFromObject(limb.children[0], true).min.x;
+      assert.ok(maxX(support.boot) < minX(free.boot));
+      assert.ok(maxX(support.calf) < minX(free.calf));
+      if (point > 0.99) {
+        free.boot.localToWorld(toe.set(-0.078, -0.106, 0.209));
+        assert.ok(toe.z > 10.3 && b < 0.012);
+        bow++;
+      }
+    }
+    assert.ok(prepare && land && bow);
+  }
+  require("./.compiled/parts").disposeScene(scene);
+});
+
 test("five queued clicks follow the preview's hands, rotation and footwork without a weapon", () => {
   const { CompanionMoments } = require("./.compiled/companion-moments");
   const scene = new T.Scene(),

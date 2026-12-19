@@ -59,7 +59,7 @@ export class Waltz {
   weight = 0;
   spin = 0;
   pivot = 0;
-  cross = 0;
+  point = 0;
   sink = 0;
   step(t: number, dt: number, reset: boolean, strength = 1, still = false) {
     if (reset) {
@@ -67,7 +67,7 @@ export class Waltz {
         this.weight =
         this.spin =
         this.pivot =
-        this.cross =
+        this.point =
         this.sink =
           0;
       return;
@@ -84,13 +84,13 @@ export class Waltz {
     } else {
       this.time = t;
       this.weight = strength * windowed(t, 0, 0.78, 7.54, 8.45);
-      const rotation = smooth(t, 2.38, 4.03);
+      const rotation = smooth(t, 2.5, 4.04);
       this.spin = still || rotation === 1 ? 0 : 2 * Math.PI * rotation;
     }
     const at = this.time,
       w = this.weight;
-    this.pivot = w * windowed(at, 1.93, 2.6, 3.85, 4.49);
-    this.cross = w * windowed(at, 5.69, 6.58, 7.46, 8.35);
+    this.pivot = w * windowed(at, 1.84, 2.64, 3.79, 4.58);
+    this.point = w * windowed(at, 5.69, 6.58, 7.46, 8.35);
     this.sink =
       w *
       (0.05 * windowed(at, 0.37, 1.28, 1.35, 2.04) +

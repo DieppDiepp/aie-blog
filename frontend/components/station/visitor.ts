@@ -101,18 +101,23 @@ export function animateVisitor(
     );
     const crouch = moments.pet;
     const dance = moments.waltz;
-    const toe = dance.pivot,
-      cross = dance.cross,
+    // Transfer weight in two beats. Step back onto the turning toe
+    // before lifting the free leg, then reverse the order on landing.
+    const plant = T.MathUtils.smoothstep(dance.pivot, 0, 0.5),
+      rise = T.MathUtils.smoothstep(dance.pivot, 0.5, 1),
+      point = dance.point,
       spin = dance.spin;
 
     const shift =
-      0.043 * idle.hip * (1 - crouch) * (1 - toe) - 0.033 * toe - 0.027 * cross;
+      0.043 * idle.hip * (1 - crouch) * (1 - rise) -
+      0.033 * rise -
+      0.027 * point;
     const transfer = -0.126 * crouch;
     // Hips settle on the support foot and rise through flight.
     const height =
       1.004 -
       0.25 * crouch +
-      0.06 * toe -
+      0.06 * rise -
       dance.sink -
       0.107 * run -
       (reduce ? 0.02 : 0.05) * loading * run -
@@ -121,7 +126,7 @@ export function animateVisitor(
       0.009 * idle.amount +
       0.0045 * idle.breath +
       0.004 * idle.hip ** 2;
-    body.position.set(x, ground + liftOff - 0.069 - 0.008 * toe, z);
+    body.position.set(x, ground + liftOff - 0.069 - 0.008 * rise, z);
     body.rotation.set(0, heading + spin, 0);
     torso.position.set(0.015 * swing + shift, height, transfer);
     torso.rotation.set(
@@ -176,7 +181,7 @@ export function animateVisitor(
       // then transfer the load from heel to toe before recovery.
       const forward = T.MathUtils.lerp(
         foot.forward * (1 - dash) +
-          (s < 0 ? -0.077 * toe : -0.244 * toe + 0.128 * cross) +
+          (s < 0 ? -0.077 * plant : -0.244 * rise + 0.193 * point) +
           dash * (s * 0.439 - 0.18) -
           transfer,
         s > 0 ? 0.21 : -0.39,
@@ -184,14 +189,16 @@ export function animateVisitor(
       );
       const lift = T.MathUtils.lerp(
         foot.lift * (1 - dash) +
-          (s > 0 ? 0.141 * toe + 0.034 * 4 * cross * (1 - cross) : 0) +
+          (s > 0
+            ? 0.141 * rise + 0.034 * 4 * point * (1 - point)
+            : 0.032 * 4 * plant * (1 - plant)) +
           dash * (s > 0 ? 0.012 : 0.18),
         s > 0 ? 0.27 : 0.14,
         airborne,
       );
       const pitch = T.MathUtils.lerp(
         foot.pitch * (1 - dash) +
-          (s < 0 ? 0.72 * toe : 1.13 * toe + 0.49 * cross) +
+          (s < 0 ? 0.72 * plant : 1.13 * rise + 0.63 * point) +
           (s < 0 ? 1.24 : 0.08) * dash,
         s > 0 ? 0.27 : 1.03,
         airborne,
@@ -219,7 +226,9 @@ export function animateVisitor(
       thigh.rotation.x = -Math.atan2(forward, drop) - knee * 0.5;
       thigh.rotation.z =
         s * T.MathUtils.lerp(0.042 - 0.034 * run, -0.033, gather);
-      thigh.rotation.z += s < 0 ? 0.011 * toe : 0.048 * toe - 0.093 * cross;
+      // The bow points the free foot past the planted toes. A slight
+      // turnout keeps the ankles clear as the knees bend.
+      thigh.rotation.z += s < 0 ? 0.007 * rise : 0.048 * rise + 0.008 * point;
       // The two 45 cm links project onto the thigh's lateral axis.
       // Cancel the hip translation at the ankle instead of moving the feet.
       const tilt = shift ? shift / (0.9 * Math.max(0.25, reach * reach)) : 0;
@@ -228,7 +237,7 @@ export function animateVisitor(
       calf.rotation.x = knee;
       boot.rotation.x = pitch - thigh.rotation.x - knee;
       boot.rotation.y =
-        (s > 0 ? 0.26 * toe + 0.23 * cross : 0) +
+        (s > 0 ? 0.26 * rise + 0.23 * point : 0) +
         (0.103 - 0.068 * gather) * s * (1 - run);
       arm.scale.y = forearm.scale.y = 1;
       // Wrist follow-through and the journal add rotations to this frame.
