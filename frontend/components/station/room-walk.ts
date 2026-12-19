@@ -41,7 +41,7 @@ export function roomSpace(site: Landmark) {
   // Keep the aisle behind the instruments open. Only the wall fittings
   // grow with the shell. The human-height desks have a fixed footprint.
   const radius = 1.94 * pavilionScale;
-  const desk =
+  const { left, right, front, back } =
     site.id === "sky"
       ? { left: -2.78, right: 1.3, back: -2.58, front: -0.02 }
       : { left: -1.69, right: 1.69, back: -2.07, front: -0.36 };
@@ -52,7 +52,6 @@ export function roomSpace(site: Landmark) {
       a.x *= radius / d;
       a.z *= radius / d;
     }
-    const { left, right, front, back } = desk;
     if (a.x > left && a.x < right && a.z > back && a.z < front) {
       const nearest = Math.min(
         a.x - left,
@@ -66,44 +65,38 @@ export function roomSpace(site: Landmark) {
     }
     place(p, a.x, a.z);
   }
-  // The floor is convex apart from one rectangular workstation. A shortest
-  // detour needs at most two adjacent corners. Test only on a floor tap.
-  function route(from: Position, to: Position) {
-    const end = { x: to.x, z: to.z };
-    confine(end);
-    const a = local(from),
-      b = local(end);
-    const distance = (u: Position, v: Position) =>
-      Math.hypot(u.x - v.x, u.z - v.z);
-    if (distance(a, b) < 0.18) return [];
-    const { left, right, front, back } = desk;
-    function clear(u: Position, v: Position) {
-      const epsilon = 1e-6;
-      if (
-        Math.max(u.x, v.x) <= left + epsilon ||
-        Math.min(u.x, v.x) >= right - epsilon ||
-        Math.max(u.z, v.z) <= back + epsilon ||
-        Math.min(u.z, v.z) >= front - epsilon
-      )
-        return true;
-      // The line normal is the last separating axis after X and Z.
-      const nx = v.z - u.z,
-        nz = u.x - v.x;
-      const offset =
-        nx * (u.x - (left + right) / 2) + nz * (u.z - (back + front) / 2);
-      return (
-        2 * Math.abs(offset) >=
-        Math.abs(nx) * (right - left) + Math.abs(nz) * (front - back)
-      );
-    }
-    if (clear(a, b)) return [end];
-    // Allow space for steering through the bend, even beside the telescope.
+  const span = (u: Position, v: Position) => Math.hypot(u.x - v.x, u.z - v.z);
+  function clear(u: Position, v: Position) {
+    const epsilon = 1e-6;
+    if (
+      Math.max(u.x, v.x) <= left + epsilon ||
+      Math.min(u.x, v.x) >= right - epsilon ||
+      Math.max(u.z, v.z) <= back + epsilon ||
+      Math.min(u.z, v.z) >= front - epsilon
+    )
+      return true;
+    // The line normal is the last separating axis after X and Z.
+    const nx = v.z - u.z,
+      nz = u.x - v.x;
+    const offset =
+      nx * (u.x - (left + right) / 2) + nz * (u.z - (back + front) / 2);
+    return (
+      2 * Math.abs(offset) >=
+      Math.abs(nx) * (right - left) + Math.abs(nz) * (front - back)
+    );
+  }
+  // A convex floor with one rectangular workstation needs at most two
+  // adjacent corners. Plan only on a floor tap or when leaving the room.
+  function detour(a: Position, b: Position, leaving = false) {
+    if (clear(a, b)) return [];
     const gap = 0.09;
+    // Keep the first leg level if we're already against the back edge.
+    const rear = leaving ? clamp(a.z, back - gap, back) : back - gap;
     const corners = [
       { x: left - gap, z: front + gap },
       { x: right + gap, z: front + gap },
-      { x: right + gap, z: back - gap },
-      { x: left - gap, z: back - gap },
+      { x: right + gap, z: rear },
+      { x: left - gap, z: rear },
     ];
     let best = Infinity,
       via: Position[] = [];
@@ -111,34 +104,66 @@ export function roomSpace(site: Landmark) {
       if (!clear(a, c)) continue;
       for (const d of corners) {
         if ((c.x !== d.x && c.z !== d.z) || !clear(d, b)) continue;
-        const length = distance(a, c) + distance(c, d) + distance(d, b);
+        const length = span(a, c) + span(c, d) + span(d, b);
         if (length < best) {
           best = length;
           via = c === d ? [c] : [c, d];
         }
       }
     }
-    return [...via.map((p) => place(p, p.x, p.z)), end];
+    return via;
   }
-  // Esc can be pressed from the far side of the worktop. Retrace the
-  // clear side aisle before joining the straight doorway shot.
+  function route(from: Position, to: Position) {
+    const end = { x: to.x, z: to.z };
+    confine(end);
+    const a = local(from),
+      b = local(end);
+    if (span(a, b) < 0.18) return [];
+    return [...detour(a, b).map((p) => place(p, p.x, p.z)), end];
+  }
   function aisle(p: Position) {
     const origin = local(p);
-    const points = [origin];
-    const { left, right, front, back } = desk;
-    if (origin.z < front - 1e-6) {
-      const side = origin.x < (left + right) / 2 ? left : right;
-      if (origin.z <= back + 1e-6) points.push({ x: side, z: back });
-      points.push({ x: side, z: front });
-    }
     // Join the doorway track at our current depth if we already passed
     // the landing. Returning to the desk first would reverse the walk.
     const joinZ = Math.max(landingZ, origin.z);
-    points.push({ x: 0, z: joinZ });
+    const end = { x: 0, z: joinZ };
+    const path = [origin, ...detour(origin, end, true), end];
+    const points = [origin];
+    const segments = 10;
+    for (let i = 1; i < path.length - 1; i++) {
+      const a = path[i - 1],
+        c = path[i],
+        b = path[i + 1];
+      const before = span(a, c),
+        after = span(c, b);
+      // Round each turn once, before playback. Shorten the tangents if
+      // any chord of the sampled Bézier would cut into the furniture.
+      const start = points.length;
+      let trim = Math.min(1, before * 0.49, after * 0.49);
+      while (trim > 0.02) {
+        const u = trim / before,
+          v = trim / after;
+        for (let j = 0; j <= segments; j++) {
+          const t = j / segments,
+            l = u * (1 - t) ** 2,
+            r = v * t ** 2;
+          const q = {
+            x: c.x + l * (a.x - c.x) + r * (b.x - c.x),
+            z: c.z + l * (a.z - c.z) + r * (b.z - c.z),
+          };
+          if (!clear(points[points.length - 1], q)) break;
+          points.push(q);
+        }
+        if (points.length === start + segments + 1) break;
+        points.length = start;
+        trim *= 0.7;
+      }
+      if (points.length === start) points.push(c);
+    }
+    points.push(end);
     let distance = 0;
     const lengths = points.map((q, i) => {
-      if (i)
-        distance += Math.hypot(q.x - points[i - 1].x, q.z - points[i - 1].z);
+      if (i) distance += span(q, points[i - 1]);
       return distance;
     });
     function sample(t: number, out: Position) {

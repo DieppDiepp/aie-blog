@@ -633,6 +633,68 @@ test("leaving from the door keeps moving outward and unfolds the camera through 
       }
 });
 
+test("leave along the open aisle and steer progressively past each workstation", () => {
+  for (const site of zones.slice(1)) {
+    const space = roomSpace(site);
+    for (const [x, z] of [
+      [0, -3.4],
+      [-3.25, -2.14],
+      [2.55, -2.9],
+      [1.95, -1.22],
+    ]) {
+      let p = space.place({}, x, z);
+      const route = space.aisle(p);
+      const direct = Math.hypot(x, route.joinZ - z);
+      if (x === -3.25 && site.id !== "sky")
+        assert.ok(route.distance < direct + 0.03, "unnecessary sideways leg");
+      let heading;
+      for (let i = 1; i <= 180; i++) {
+        const q = {};
+        route.sample(i / 180, q);
+        const angle = Math.atan2(q.x - p.x, q.z - p.z);
+        if (heading !== undefined)
+          assert.ok(
+            Math.cos(angle - heading) > Math.cos(Math.PI / 18),
+            site.id + " abrupt turn",
+          );
+        heading = angle;
+        p = q;
+      }
+      const end = space.local(p);
+      assert.ok(Math.hypot(end.x, end.z - route.joinZ) < 1e-6);
+    }
+  }
+});
+
+test("departure stays on the floor and never reverses along the rear edge or in a tight corner", () => {
+  for (const site of zones.slice(1)) {
+    const space = roomSpace(site);
+    for (const x of [-3.2, -2.78, -1.69, -1, 0, 1.3, 1.69, 2.2, 3.2]) {
+      for (const z of [
+        -3.8, -2.61, -2.58, -2.1, -2.07, -1, -0.36, -0.02, 1.6,
+      ]) {
+        const start = space.place({}, x, z);
+        space.confine(start);
+        const path = space.aisle(start);
+        let depth = space.local(start).z;
+        for (let i = 1; i <= 120; i++) {
+          const q = {};
+          path.sample(i / 120, q);
+          const here = space.local(q);
+          assert.ok(here.z >= depth - 1e-6, site.id + " backtracking");
+          depth = here.z;
+          const safe = { ...q };
+          space.confine(safe);
+          assert.ok(
+            Math.hypot(q.x - safe.x, q.z - safe.z) < 1e-6,
+            site.id + " clipped furniture",
+          );
+        }
+      }
+    }
+  }
+});
+
 test("walk around each workstation and leave from the rear aisle without crossing furniture", () => {
   for (const site of zones.slice(1))
     for (const hz of [30, 120]) {
