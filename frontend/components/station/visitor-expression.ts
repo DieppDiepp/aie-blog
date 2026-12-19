@@ -198,7 +198,7 @@ export class Reactions {
         greeting,
         0.76 * reply,
         0.31 * wonder,
-        s.holdingPose ? 0.71 : 0,
+        s.holdingPose ? 0.71 : s.bow * 0.85,
       );
     const surprise = Math.max(
       wonder * (1 - smoothstep(this.age, 0.48, 1.44)),

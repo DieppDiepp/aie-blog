@@ -1,6 +1,7 @@
 import * as T from "three";
 import { Walker } from "./movement";
 import { explorer } from "./visitorModel";
+import { swordTrail } from "./sword-trail";
 import { animateVisitor } from "./visitor";
 import { batchOutfit } from "./outfit";
 import { disposeScene } from "./parts";
@@ -35,6 +36,7 @@ export class ModelStand {
   private actor = new T.Group();
   private walker!: Walker;
   private rig: ReturnType<typeof explorer>;
+  private trail: ReturnType<typeof swordTrail>;
   private pose: ReturnType<typeof animateVisitor>;
   private time = 0;
   private nextDance = 0;
@@ -50,6 +52,7 @@ export class ModelStand {
     // platform, so bind the current joint matrices at render time.
     batchOutfit(this.actor, this.rig.body, this.rig.fabric, "stand");
     this.pose = animateVisitor(this.rig);
+    this.trail = swordTrail(this.actor, this.rig.blade);
     this.restart();
   }
   apply(next: StageView) {
@@ -94,6 +97,7 @@ export class ModelStand {
     this.time += dt;
     w.step(dt);
     this.pose(w, this.time * 1000, dt, false, -this.angle);
+    this.trail(w, dt, false);
     if (this.mode.expression !== "calm") {
       this.rig.gaze.set(0, 0, 0);
       this.rig.mood.set(0, 0, 0, 0);

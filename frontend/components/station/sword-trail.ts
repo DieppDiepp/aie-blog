@@ -66,7 +66,7 @@ export function swordTrail(scene: T.Object3D, blade: T.Group) {
     previous = move;
     if (reduce || !move || dt <= 0) return;
     for (let i = 0; i < count; i++) age[i] += dt;
-    const lifetime = move === 5 ? 0.146 : 0.108;
+    const lifetime = move === 4 ? 0.172 : move === 5 ? 0.146 : 0.108;
     while (count && age[count - 1] > lifetime) count--;
     if (phase >= 0.19 && phase <= 0.79) {
       // Store points in the actor's parent space. In the fitting room
@@ -88,7 +88,7 @@ export function swordTrail(scene: T.Object3D, blade: T.Group) {
     }
     mesh.visible = count >= 2;
     if (!mesh.visible) return;
-    const palette = move === 5 ? gold : ice;
+    const palette = move >= 4 ? gold : ice;
     for (let i = 0; i < count; i++) {
       const fade = (1 - age[i] / lifetime) ** 2;
       for (let j = 0; j < width; j++) {

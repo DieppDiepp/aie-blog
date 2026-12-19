@@ -864,6 +864,85 @@ test("the dancer draws from her back, grips five distinct cuts and resheathes", 
   assert.ok(home.distanceTo(rig.blade.position) < 0.05);
 });
 
+test("the fourth figure rides one water bead and a fifth-cut bow can link straight into the next phrase", () => {
+  for (const reduce of [false, true]) {
+    const rig = explorer(new T.Scene()),
+      animate = animateVisitor(rig);
+    const w = new Walker({ ...spawn, heading: 0 }),
+      s = w.sword;
+    for (let j = 0; j < 5; j++) s.press();
+    const sample = (dt) => {
+      w.step(dt);
+      animate(w, 0, dt, reduce);
+    };
+    let spun = 0,
+      saluted = false;
+    for (let i = 0; i < 480; i++) {
+      sample(1 / 120);
+      const bead = rig.body.getObjectByName("Sword water seat");
+      if (bead?.visible) {
+        assert.equal(s.move, 4);
+        assert.ok(bead.position.y >= bead.scale.y - 0.015);
+        if (bead.scale.x > 0.38) {
+          spun++;
+          for (const limb of rig.limbs) assert.ok(sole(limb.boot) > 0.1);
+        }
+      }
+      if (s.bow > 0.998) {
+        saluted = true;
+        if (reduce) {
+          assert.ok(Math.abs(rig.torso.rotation.x) < 0.09);
+          assert.ok(!bead);
+        } else {
+          assert.ok(rig.torso.rotation.x > 0.4 && rig.gaze.z > 0.98);
+          assert.equal(s.holdingPose, false);
+        }
+        const wrist = rig.blade.getWorldPosition(new T.Vector3());
+        const head = rig.head.getWorldPosition(new T.Vector3());
+        s.press();
+        sample(0);
+        assert.ok(
+          rig.blade.getWorldPosition(new T.Vector3()).distanceTo(wrist) < 1e-5,
+        );
+        assert.ok(
+          rig.head.getWorldPosition(new T.Vector3()).distanceTo(head) < 1e-5,
+        );
+        for (let j = 0; j < 22; j++) sample(1 / 120);
+        assert.equal(s.move, 1);
+        assert.equal(s.bow, 0);
+        s.press();
+        for (let j = 0; j < 26; j++) {
+          sample(1 / 120);
+          assert.equal(s.bow, 0);
+        }
+        assert.equal(s.move, 2);
+        break;
+      }
+    }
+    assert.equal(saluted, true);
+    assert.equal(spun > 12, !reduce);
+  }
+});
+
+test("the support ankle stays in place as the hips drive forward into the third stroke", () => {
+  const rig = explorer(new T.Scene()),
+    animate = animateVisitor(rig);
+  const w = new Walker({ ...spawn, heading: 0 });
+  for (let i = 0; i < 3; i++) w.sword.press();
+  const toe = [],
+    hips = [];
+  for (let i = 0; i < 180; i++) {
+    w.step(1 / 120);
+    animate(w, (i * 1000) / 120, 1 / 120, false);
+    if (w.sword.move === 3 && w.sword.phase < 0.72) {
+      toe.push(rig.limbs[1].boot.getWorldPosition(new T.Vector3()).z);
+      hips.push(rig.torso.position.z);
+    }
+  }
+  assert.ok(Math.max(...hips) - Math.min(...hips) > 0.115);
+  assert.ok(Math.max(...toe) - Math.min(...toe) < 0.018);
+});
+
 test("projected shadows skip flat spans and clear the old slope on returning to a pavilion", (t) => {
   const terrain = require("./.compiled/terrain.js");
   const { bridges } = require("./.compiled/archipelago.js");

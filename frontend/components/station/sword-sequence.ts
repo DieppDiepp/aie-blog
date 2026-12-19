@@ -5,11 +5,25 @@ const readySeconds = 1.05;
 // This is visual only: a press can still begin the next figure immediately.
 const follow = 0.18;
 const join = 0.74;
-const duration = [0.43, 0.45, 0.53, 0.72, 0.64];
+// Pick-up, brisk reply, suspended point, turn, then a longer cadence.
+const duration = [0.43, 0.374, 0.543, 0.737, 0.66];
+function ease(t: number) {
+  t = Math.min(1, Math.max(0, t));
+  return t * t * (3 - 2 * t);
+}
 export class SwordSequence {
   // Reversing mid-return continues from the exact current reach.
   private reach = 0;
   private rest = 0;
+  private lastBow = 0;
+  // The acknowledgement lives inside the existing ready window. Queueing
+  // the next phrase skips it; a later click unwinds from the exact pose.
+  get bow() {
+    if (this.current) return this.lastBow * (1 - ease(this.phase / 0.32));
+    if (this.next !== 1 || !this.rest) return 0;
+    const time = readySeconds - this.rest;
+    return ease((time - 0.04) / 0.38) * (1 - ease((time - 0.52) / 0.46));
+  }
   get drawn() {
     return this.reach;
   }
@@ -19,7 +33,9 @@ export class SwordSequence {
   // Keep the trail and cloth at full speed after the cut. Resume a few
   // frames early so returning the blade always starts at motion cadence.
   get holdingPose() {
-    return this.rest <= readySeconds - follow && this.rest > 0.1;
+    return (
+      this.next !== 1 && this.rest <= readySeconds - follow && this.rest > 0.1
+    );
   }
   get carry() {
     if (this.current) return this.reach < 1 ? "drawing" : "swing";
@@ -78,6 +94,7 @@ export class SwordSequence {
   private start() {
     // Carry the exact remaining pose across a late click, including
     // presses made just as the last cut enters the ready interval.
+    this.lastBow = this.current ? 0 : this.bow;
     this.from = this.figure;
     this.fromWeight =
       this.current && !this.link
@@ -124,7 +141,7 @@ export class SwordSequence {
   cancel() {
     // Interrupting the reach before a cut starts must not skip a form.
     if (this.current && this.reach < 1) this.next = this.current;
-    this.rest = 0;
+    this.lastBow = this.rest = 0;
     this.link = false;
     this.finishing = this.fromWeight = 0;
     this.from = this.pending = this.current = this.elapsed = 0;
