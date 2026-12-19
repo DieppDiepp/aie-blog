@@ -1,4 +1,5 @@
 import * as T from "three";
+import { surfaceNormals } from "./float-xyz";
 import type { bridges } from "./archipelago";
 import { packPosition } from "./plaza-batches";
 import { fixLocal } from "./parts";
@@ -412,13 +413,7 @@ export function* woodlandDecor(bridge: (typeof bridges)[number]) {
   geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
   geometry.setAttribute("color", new T.Uint8BufferAttribute(pigments, 3, true));
   geometry.setIndex(new T.BufferAttribute(sorted, 1));
-  geometry.computeVertexNormals();
-  yield;
-  const normals = geometry.getAttribute("normal");
-  const packed = new T.Int16BufferAttribute(normals.count * 3, 3, true);
-  for (let i = 0; i < normals.count; i++)
-    packed.setXYZ(i, normals.getX(i), normals.getY(i), normals.getZ(i));
-  geometry.setAttribute("normal", packed);
+  surfaceNormals(geometry, 16);
   yield;
   const mesh = new T.Mesh(
     geometry,

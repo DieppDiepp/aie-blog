@@ -31,7 +31,7 @@ export function elder(
 ) {
   const tree = group(land, 0, 0.15, -23.4);
   const rand = scatter(7729);
-  const limb = grow(tree, bark, rand);
+  const { limb, finish } = grow(tree, bark, rand);
   const turn = Math.PI * 2;
   limb(
     [
@@ -178,4 +178,5 @@ export function elder(
     limb(shoot, 6);
     crown(tree, x, y, z, 1.52 + rand() * 0.24, i % 3 === 0 ? 1 : 2);
   });
+  finish();
 }

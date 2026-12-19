@@ -1,4 +1,5 @@
 import * as T from "three";
+import { floatXYZ } from "./float-xyz";
 import { closedCylinder } from "./closed-cylinder";
 import { mergeAttributes } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
@@ -126,6 +127,35 @@ export function radial(
 }
 type Layout = "full" | "compact" | "painted";
 
+function packDirection(out: Int16Array, i: number, v: T.Vector3) {
+  // Match the Float32 rounding of a transformed, uncompressed tool.
+  out[i] = Math.round(Math.fround(v.x) * 32767);
+  out[i + 1] = Math.round(Math.fround(v.y) * 32767);
+  out[i + 2] = Math.round(Math.fround(v.z) * 32767);
+}
+
+// The compact plaza uses plain Float32 source positions. Transform them
+// directly into their final slots instead of copying them through mergeAttributes.
+// Keep the same rounding, including normal quantization, as the general path.
+function placeRigid(
+  input: Float32Array,
+  output: Float32Array,
+  first: number,
+  matrix: T.Matrix4,
+  normals: Float32Array | undefined,
+  packed: Int16Array | undefined,
+  transform: T.Matrix3,
+  v: T.Vector3,
+) {
+  for (let i = 0, j = first * 3; i < input.length; i += 3, j += 3) {
+    v.fromArray(input, i).applyMatrix4(matrix).toArray(output, j);
+    if (packed && normals) {
+      v.fromArray(normals, i).applyNormalMatrix(transform);
+      packDirection(packed, j, v);
+    }
+  }
+}
+
 // Merge once per finish. The plaza contains thousands of small tools.
 // Transform each slice of the final buffers in place so sharing a tool does
 // not require a temporary BufferGeometry or a second attribute allocation.
@@ -145,10 +175,25 @@ function* joinRigid(
     (compact && !Object.values(paint).some((v) => v instanceof T.Texture));
   const skipNormal = compact && basic && !paint.envMap;
   const out = new T.BufferGeometry();
+  const attrs = sources[0].attributes;
+  const direct =
+    (compact || layout === "painted") &&
+    !attrs.tangent &&
+    sources.every(
+      ({ attributes: a }) =>
+        floatXYZ(a.position) &&
+        (skipNormal || !attrs.normal || floatXYZ(a.normal)),
+    );
+  const vertices = sources.reduce((n, g) => n + g.attributes.position.count, 0);
+  const points = direct ? new Float32Array(vertices * 3) : undefined;
   let packed: Int16Array | undefined;
   for (const name of Object.keys(sources[0].attributes)) {
     if ((name === "uv" && skipUV) || (name === "normal" && skipNormal))
       continue;
+    if (name === "position" && points) {
+      out.setAttribute(name, new T.BufferAttribute(points, 3));
+      continue;
+    }
     // The transformed normal goes straight from the tool into its
     // final packed slot. Avoid an intermediate float copy of the land.
     if (
@@ -157,10 +202,6 @@ function* joinRigid(
       sources[0].attributes.normal.itemSize === 3 &&
       !sources[0].attributes.normal.normalized
     ) {
-      const vertices = sources.reduce(
-        (n, g) => n + g.attributes.position.count,
-        0,
-      );
       packed = new Int16Array(3 * vertices);
       out.setAttribute(name, new T.BufferAttribute(packed, 3, true));
       continue;
@@ -198,25 +239,31 @@ function* joinRigid(
     const input = g.attributes.normal;
     matrix.multiplyMatrices(inverse, items[i].matrixWorld);
     if (normal) transform.getNormalMatrix(matrix);
-    for (let j = offset; j < end; j++) {
-      v.fromBufferAttribute(position, j).applyMatrix4(matrix);
-      position.setXYZ(j, v.x, v.y, v.z);
-      if (normal) {
-        v.fromBufferAttribute(input, j - offset).applyNormalMatrix(transform);
-        // Retain Float32 rounding before quantization for matching
-        // lighting on templates shared with uncompressed materials.
-        if (packed) {
-          const k = j * 3;
-          packed[k] = Math.round(Math.fround(v.x) * 32767);
-          packed[k + 1] = Math.round(Math.fround(v.y) * 32767);
-          packed[k + 2] = Math.round(Math.fround(v.z) * 32767);
-        } else normal.setXYZ(j, v.x, v.y, v.z);
+    if (points) {
+      placeRigid(
+        g.attributes.position.array as Float32Array,
+        points,
+        offset,
+        matrix,
+        input?.array as Float32Array | undefined,
+        packed,
+        transform,
+        v,
+      );
+    } else
+      for (let j = offset; j < end; j++) {
+        v.fromBufferAttribute(position, j).applyMatrix4(matrix);
+        position.setXYZ(j, v.x, v.y, v.z);
+        if (normal) {
+          v.fromBufferAttribute(input, j - offset).applyNormalMatrix(transform);
+          if (packed) packDirection(packed, j * 3, v);
+          else normal.setXYZ(j, v.x, v.y, v.z);
+        }
+        if (tangent) {
+          v.fromBufferAttribute(tangent, j).transformDirection(matrix);
+          tangent.setXYZ(j, v.x, v.y, v.z);
+        }
       }
-      if (tangent) {
-        v.fromBufferAttribute(tangent, j).transformDirection(matrix);
-        tangent.setXYZ(j, v.x, v.y, v.z);
-      }
-    }
     if (indexed) {
       const start = cursor;
       const src = g.index?.array;

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { surfaceNormals } from "./float-xyz";
 import {
   skyHarbour,
   railGrade,
@@ -37,7 +38,7 @@ function panel(
     new T.BufferAttribute(new Float32Array(4 * (segments + 1)), 2),
   );
   geo.setIndex(indices);
-  geo.computeVertexNormals();
+  surfaceNormals(geo);
   part(parent, geo, paint, 0, 0, 0);
 }
 

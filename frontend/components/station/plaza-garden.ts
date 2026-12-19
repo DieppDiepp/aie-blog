@@ -24,7 +24,7 @@ export function garden(
     const rand = habit;
     const h = 2.56 + rand() * 1.22;
     const lean = rand() * 0.49 - 0.24;
-    const limb = grow(p, bark, rand);
+    const { limb, finish } = grow(p, bark, rand);
     limb(
       [
         [0, -0.1, 0, 0.31],
@@ -72,6 +72,7 @@ export function garden(
       crown(p, x, rise, z, 0.9 + rand() * 0.61, j === 0 ? 0 : i);
     }
     crown(p, lean * 1.9, h + 1.55, 0.11, 1.24, i);
+    finish();
   }
   const botanic = new T.MeshStandardMaterial({
     vertexColors: true,

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { floatXYZ } from "./float-xyz";
 import type { roomShells } from "./room-shell";
 import { deckRadius, deckOpening, deckY } from "./deck-bounds";
 
@@ -77,37 +78,32 @@ type Span = { start: number; count: number; materialIndex: number };
 type Patch = { ceiling: number; box: T.Box3; start: number; end: number };
 const newSpan = (): Span => ({ start: 0, count: 0, materialIndex: 0 });
 
-// The material array activates Three's draw groups. Skip the two largest
-// interior gaps instead of issuing a separate call for every visible tile.
-// All ranges reference the same immutable index buffer.
-export function partition(
-  geo: T.BufferGeometry,
-  margin = 0.004,
-  shells?: ReturnType<typeof roomShells>,
-) {
-  const pos = geo.getAttribute("position");
-  const count = geo.index?.count ?? pos.count;
-  const src = geo.index?.array;
-  const dst =
-    pos.count <= 65535 ? new Uint16Array(count) : new Uint32Array(count);
-  const tags = new Uint16Array(count / 3);
-  // Even keys are static. Leave one odd key beside each site for
-  // the part that is swapped out when its interior is fitted.
-  const record = shells?.sectors(
-    geo,
-    tags,
-    (x, z) => 2 * (levels.length + cell(x, z)) + 1,
-  );
-  // Sparse while sorting. Only occupied sectors need bounds.
+// Classify the baked faces before the draw buffers are quantized. Most
+// inputs have contiguous float positions. Preserve component decoding for
+// the interleaved or normalized geometries used by individual props.
+function sectors(geo: T.BufferGeometry, tags: Uint16Array) {
+  const pos = geo.getAttribute("position"),
+    src = geo.index?.array;
+  const xyz = floatXYZ(pos);
   const patches: Patch[] = [];
   const a = new T.Vector3(),
     b = new T.Vector3(),
     c = new T.Vector3();
-  for (let i = 0; i < count; i += 3) {
-    a.fromBufferAttribute(pos, src ? src[i] : i);
-    b.fromBufferAttribute(pos, src ? src[i + 1] : i + 1);
-    c.fromBufferAttribute(pos, src ? src[i + 2] : i + 2);
-    const key = (tags[i / 3] ||= 2 * band(a, b, c));
+  for (let face = 0, i = 0; face < tags.length; face++, i += 3) {
+    const ia = src ? src[i] : i,
+      ib = src ? src[i + 1] : i + 1,
+      ic = src ? src[i + 2] : i + 2;
+    if (xyz) {
+      a.fromArray(xyz, 3 * ia);
+      b.fromArray(xyz, 3 * ib);
+      c.fromArray(xyz, 3 * ic);
+    } else {
+      a.fromBufferAttribute(pos, ia);
+      b.fromBufferAttribute(pos, ib);
+      c.fromBufferAttribute(pos, ic);
+    }
+    const key = tags[face] || 2 * band(a, b, c);
+    tags[face] = key;
     const patch = (patches[key] ??= {
       ceiling: levels[key >> 1] ?? Infinity,
       box: new T.Box3(),
@@ -118,6 +114,43 @@ export function partition(
     // A large face crossing cell boundaries still belongs to the full box.
     patch.box.expandByPoint(a).expandByPoint(b).expandByPoint(c);
   }
+  return patches;
+}
+
+function sortFaces(geo: T.BufferGeometry, tags: Uint16Array, patches: Patch[]) {
+  const src = geo.index?.array;
+  const Count =
+    geo.getAttribute("position").count <= 65535 ? Uint16Array : Uint32Array;
+  const dst = new Count(tags.length * 3);
+  for (let face = 0, i = 0; face < tags.length; face++, i += 3) {
+    const patch = patches[tags[face]];
+    const j = patch.end;
+    dst[j] = src ? src[i] : i;
+    dst[j + 1] = src ? src[i + 1] : i + 1;
+    dst[j + 2] = src ? src[i + 2] : i + 2;
+    patch.end = j + 3;
+  }
+  geo.setIndex(new T.BufferAttribute(dst, 1));
+}
+
+// The material array activates Three's draw groups. Skip the two largest
+// interior gaps instead of issuing a separate call for every visible tile.
+// All ranges reference the same immutable index buffer.
+export function partition(
+  geo: T.BufferGeometry,
+  margin = 0.004,
+  shells?: ReturnType<typeof roomShells>,
+) {
+  const count = geo.index?.count ?? geo.getAttribute("position").count;
+  const tags = new Uint16Array(count / 3);
+  // Even keys are static. Leave one odd key beside each site for
+  // the part that is swapped out when its interior is fitted.
+  const record = shells?.sectors(
+    geo,
+    tags,
+    (x, z) => 2 * (levels.length + cell(x, z)) + 1,
+  );
+  const patches = sectors(geo, tags);
   const cells = patches.filter(Boolean);
   if (cells.length < 3) return null;
   let offset = 0;
@@ -127,13 +160,7 @@ export function partition(
     offset += patch.end;
     patch.end = patch.start;
   }
-  for (let i = 0; i < count; i += 3) {
-    const p = patches[tags[i / 3]];
-    dst[p.end++] = src ? src[i] : i;
-    dst[p.end++] = src ? src[i + 1] : i + 1;
-    dst[p.end++] = src ? src[i + 2] : i + 2;
-  }
-  geo.setIndex(new T.BufferAttribute(dst, 1));
+  sortFaces(geo, tags, patches);
   geo.clearGroups();
   record?.(patches);
   return clipRanges(geo, cells);

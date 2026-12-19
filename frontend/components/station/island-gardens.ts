@@ -1,4 +1,5 @@
 import * as T from "three";
+import { surfaceNormals } from "./float-xyz";
 import { bridges } from "./archipelago";
 import { deckY } from "./deck-bounds";
 import { scatter } from "./scatter";
@@ -501,13 +502,7 @@ export function islandGardens(land: T.Group) {
   geo.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
   geo.setAttribute("color", new T.Uint8BufferAttribute(colors, 3, true));
   geo.setIndex(indices);
-  geo.computeVertexNormals();
-  // Reuse the final compact normal format during the static bake.
-  const normals = geo.getAttribute("normal");
-  const packed = new T.Int16BufferAttribute(normals.count * 3, 3, true);
-  for (let i = 0; i < normals.count; i++)
-    packed.setXYZ(i, normals.getX(i), normals.getY(i), normals.getZ(i));
-  geo.setAttribute("normal", packed);
+  surfaceNormals(geo, 16);
   const material = new T.MeshStandardMaterial({
     vertexColors: true,
     side: T.DoubleSide,

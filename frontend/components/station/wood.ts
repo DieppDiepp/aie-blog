@@ -1,4 +1,5 @@
 import * as T from "three";
+import { surfaceNormals } from "./float-xyz";
 import { part } from "./parts";
 import { barkPixels, barkSize } from "./bark-paint";
 
@@ -32,37 +33,51 @@ export function grow(tree: T.Group, bark: T.Material, rand: () => number) {
   const paint = new T.Color(),
     shade = new T.Color(0x594c44),
     ridge = new T.Color(0xfff7e6);
-  return (knots: Limb[], sides = 7, density = 2) => {
+  // Every limb of a tree has the same material and local transform.
+  // Append them before computing the normals so the grove does not
+  // allocate a Mesh, a geometry and five typed buffers per branch.
+  const geo = new T.BufferGeometry();
+  const trunk = part(tree, geo, bark, 0, 0, 0);
+  const positions: number[] = [],
+    colors: number[] = [],
+    texels: number[] = [],
+    index: number[] = [],
+    seams: number[] = [];
+  const normal = new T.Vector3(),
+    binormal = new T.Vector3(),
+    rotation = new T.Quaternion(),
+    point = new T.Vector3(),
+    last = new T.Vector3(),
+    center = new T.Vector3(),
+    next = new T.Vector3(),
+    tangent = new T.Vector3();
+  function limb(knots: Limb[], sides = 7, density = 2) {
     const path = new T.CatmullRomCurve3(
       knots.map(([x, y, z]) => new T.Vector3(x, y, z)),
     );
     const steps = (knots.length - 1) * density;
-    const tangent = path.getTangent(0),
-      normal = new T.Vector3()
-        .crossVectors(
-          tangent,
-          Math.abs(tangent.x) < 0.9
-            ? new T.Vector3(1, 0, 0)
-            : new T.Vector3(0, 0, 1),
-        )
-        .normalize();
-    const binormal = new T.Vector3(),
-      rotation = new T.Quaternion(),
-      point = new T.Vector3(),
-      last = path.getPoint(0);
+    path.getPoint(0, last);
+    path.getTangent(0, tangent);
+    point.set(
+      Math.abs(tangent.x) < 0.9 ? 1 : 0,
+      0,
+      Math.abs(tangent.x) < 0.9 ? 0 : 1,
+    );
+    normal.crossVectors(tangent, point).normalize();
     const flutes = Array.from({ length: sides }, () => rand());
-    const stride = sides + 1,
-      count = (steps + 1) * stride;
-    const pos = new T.BufferAttribute(new Float32Array(count * 3), 3);
-    const color = new T.BufferAttribute(new Uint8Array(count * 3), 3, true);
-    const uv = new T.BufferAttribute(new Uint16Array(count * 2), 2, true);
-    const index: number[] = [];
+    const stride = sides + 1;
     // Whole turns around the circumference make the two edge texels match.
     const wraps = Math.max(1, Math.round(knots[0][3] * 4));
     let length = flutes[0];
     for (let i = 0; i <= steps; i++) {
-      const center = path.getPoint(i / steps),
-        next = path.getTangent(i / steps);
+      if (i) {
+        path.getPoint(i / steps, center);
+        path.getTangent(i / steps, next);
+      } else {
+        center.copy(last);
+        next.copy(tangent);
+      }
+      const start = positions.length / 3;
       length += center.distanceTo(last) * 0.68;
       last.copy(center);
       normal.applyQuaternion(rotation.setFromUnitVectors(tangent, next));
@@ -82,40 +97,50 @@ export function grow(tree: T.Group, bark: T.Material, rand: () => number) {
           .copy(center)
           .addScaledVector(normal, r * Math.cos(angle))
           .addScaledVector(binormal, r * Math.sin(angle));
-        const a = i * stride + j;
-        pos.setXYZ(a, point.x, point.y, point.z);
+        const a = start + j;
+        positions.push(point.x, point.y, point.z);
         paint.copy(shade).lerp(ridge, 0.33 + 0.56 * grain + (0.1 * i) / steps);
         const occlusion = 0.5 + 0.5 * T.MathUtils.smoothstep(point.y, 0, 0.81);
-        color.setXYZ(
-          a,
-          occlusion * paint.r,
-          occlusion * paint.g,
-          occlusion * paint.b,
+        colors.push(
+          Math.round(occlusion * paint.r * 255),
+          Math.round(occlusion * paint.g * 255),
+          Math.round(occlusion * paint.b * 255),
         );
-        uv.setXY(a, (wraps * j) / sides / 16, length / 16);
+        texels.push(
+          Math.round(((wraps * j) / sides / 16) * 65535),
+          Math.round((length / 16) * 65535),
+        );
         if (i)
           index.push(a - stride, a + 1 - stride, a + 1, a - stride, a + 1, a);
       }
-      const start = i * stride;
-      pos.copyAt(start + sides, pos, start);
-      color.copyAt(start + sides, color, start);
-      uv.setXY(start + sides, wraps / 16, length / 16);
+      const off = start * 3;
+      positions.push(positions[off], positions[off + 1], positions[off + 2]);
+      colors.push(colors[off], colors[off + 1], colors[off + 2]);
+      texels.push(
+        Math.round((wraps / 16) * 65535),
+        Math.round((length / 16) * 65535),
+      );
+      seams.push(start, start + sides);
     }
-    const geo = new T.BufferGeometry();
-    geo.setAttribute("position", pos);
-    geo.setAttribute("uv", uv);
-    geo.setAttribute("color", color);
+  }
+  function finish() {
+    geo.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("uv", new T.Uint16BufferAttribute(texels, 2, true));
+    geo.setAttribute("color", new T.Uint8BufferAttribute(colors, 3, true));
     geo.setIndex(index);
-    geo.computeVertexNormals();
+    surfaceNormals(geo);
     const n = geo.getAttribute("normal");
-    for (let i = 0; i < count; i += stride) {
+    for (let j = 0; j < seams.length; j += 2) {
+      const i = seams[j],
+        other = seams[j + 1];
       normal
         .fromBufferAttribute(n, i)
-        .add(point.fromBufferAttribute(n, i + sides))
+        .add(point.fromBufferAttribute(n, other))
         .normalize();
       n.setXYZ(i, normal.x, normal.y, normal.z);
-      n.setXYZ(i + sides, normal.x, normal.y, normal.z);
+      n.setXYZ(other, normal.x, normal.y, normal.z);
     }
-    return part(tree, geo, bark, 0, 0, 0);
-  };
+    return trunk;
+  }
+  return { limb, finish };
 }

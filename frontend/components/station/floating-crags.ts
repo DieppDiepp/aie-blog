@@ -1,4 +1,5 @@
 import * as T from "three";
+import { surfaceNormals } from "./float-xyz";
 import { bridges } from "./archipelago";
 import { islandRelief } from "./terrain";
 import { deckY } from "./deck-bounds";
@@ -91,7 +92,7 @@ export function floatingCrags(land: T.Group) {
   geometry.setAttribute("position", new T.Float32BufferAttribute(xyz, 3));
   geometry.setAttribute("color", new T.Uint8BufferAttribute(tints, 3, true));
   geometry.setIndex(indices);
-  geometry.computeVertexNormals();
+  surfaceNormals(geometry);
   const material = new T.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.89,

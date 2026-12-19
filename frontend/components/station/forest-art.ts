@@ -1,4 +1,5 @@
 import * as T from "three";
+import { surfaceNormals, packNormals } from "./float-xyz";
 import { scatter } from "./scatter";
 
 type Island = "lab" | "desk" | "plaza" | "sky";
@@ -518,7 +519,7 @@ export function forestTree(
   geo.setIndex(indices);
   geo.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
   geo.setAttribute("color", new T.Uint8BufferAttribute(colors, 3, true));
-  geo.computeVertexNormals();
+  surfaceNormals(geo);
   if (close) {
     const normal = geo.attributes.normal;
     const left = new T.Vector3(),
@@ -532,10 +533,6 @@ export function forestTree(
     }
   }
   geo.setAttribute("twig", new T.Uint8BufferAttribute(twig, 3));
-  const normal = geo.attributes.normal.array;
-  const packed = new Int16Array(normal.length);
-  for (let j = 0; j < packed.length; j++)
-    packed[j] = Math.round(normal[j] * 32767);
-  geo.setAttribute("normal", new T.BufferAttribute(packed, 3, true));
+  packNormals(geo, 16);
   return geo;
 }

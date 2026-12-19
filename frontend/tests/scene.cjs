@@ -10,6 +10,113 @@ const {
   minZoom,
 } = require("./.compiled/lens.js");
 
+test("indexed terrain normals match Three for uneven faces, unused points, degeneracies and each packing depth", () => {
+  const { floatXYZ, surfaceNormals } = require("./.compiled/float-xyz");
+  const source = new T.BufferGeometry();
+  source.setAttribute(
+    "position",
+    new T.Float32BufferAttribute(
+      [
+        1.37, 0.1, -2.5, 0, 0, 0, 0.1, 0.75, 4, 0.005, 0, 0, 0, -1.3, 0.87, 0,
+        0, 0, 41, 12, 5,
+      ],
+      3,
+    ),
+  );
+  source.setIndex(
+    new T.Uint32BufferAttribute(
+      [0, 1, 2, 1, 3, 2, 3, 1, 4, 3, 3, 1, 4, 1, 5],
+      1,
+    ),
+  );
+  const reference = source.clone();
+  reference.computeVertexNormals();
+  const normals = reference.attributes.normal;
+  for (const bits of [8, 16, 32]) {
+    const g = source.clone();
+    surfaceNormals(g, bits);
+    const dst = g.attributes.normal;
+    if (bits === 32) assert.deepEqual(dst.array, normals.array);
+    else {
+      const packed =
+        bits === 8
+          ? new T.Int8BufferAttribute(normals.count * 3, 3, true)
+          : new T.Int16BufferAttribute(normals.count * 3, 3, true);
+      for (let i = 0; i < normals.count; i++)
+        packed.setXYZ(i, normals.getX(i), normals.getY(i), normals.getZ(i));
+      assert.deepEqual(dst.array, packed.array);
+      assert.equal(dst.normalized, true);
+      assert.equal(floatXYZ(dst), undefined);
+    }
+    assert.deepEqual(g.index.array, source.index.array);
+    g.dispose();
+  }
+  const flat = source.toNonIndexed(),
+    expected = flat.clone();
+  surfaceNormals(flat);
+  expected.computeVertexNormals();
+  assert.deepEqual(
+    flat.attributes.normal.array,
+    expected.attributes.normal.array,
+  );
+  for (const g of [flat, expected, reference, source]) g.dispose();
+});
+
+test("dense and interleaved rigid tools yield the same reflected batches and clipping sectors", () => {
+  const { floatXYZ } = require("./.compiled/float-xyz");
+  const { partition } = require("./.compiled/plaza-batches");
+  const sample = new T.BoxGeometry(1.3, 0.83, 2, 4, 3, 4);
+  const raw = sample.attributes.position.array.slice();
+  function build(interleaved) {
+    const geo = sample.clone();
+    if (interleaved) {
+      const p = geo.attributes.position,
+        n = geo.attributes.normal;
+      const buffer = new T.InterleavedBuffer(new Float32Array(p.count * 7), 7);
+      for (let i = 0; i < p.count; i++) {
+        buffer.array.set(p.array.subarray(3 * i, 3 * i + 3), i * 7);
+        buffer.array.set(n.array.subarray(3 * i, 3 * i + 3), i * 7 + 4);
+      }
+      geo.setAttribute(
+        "position",
+        new T.InterleavedBufferAttribute(buffer, 3, 0),
+      );
+      geo.setAttribute(
+        "normal",
+        new T.InterleavedBufferAttribute(buffer, 3, 4),
+      );
+      assert.equal(floatXYZ(geo.attributes.position), undefined);
+    }
+    const mat = new T.MeshStandardMaterial(),
+      root = new T.Group();
+    root.rotation.y = 0.53;
+    for (let i = 0; i < 8; i++) {
+      const mesh = part(
+        root,
+        geo,
+        mat,
+        43 * Math.cos(0.7 * i),
+        0.72,
+        39 * Math.sin(0.7 * i),
+      );
+      mesh.scale.set(i % 2 ? -1.07 : 1.36, 0.534, 1.9);
+      mesh.rotation.set(0.123, 0.456, i * 0.45);
+    }
+    bake(root, "compact");
+    const g = root.children[0].geometry;
+    assert.ok(partition(g));
+    mat.dispose();
+    return g;
+  }
+  const a = build(false),
+    b = build(true);
+  for (const key of ["position", "normal"])
+    assert.deepEqual(a.attributes[key].array, b.attributes[key].array);
+  assert.deepEqual(a.index.array, b.index.array);
+  assert.deepEqual(sample.attributes.position.array, raw);
+  for (const g of [a, b, sample]) g.dispose();
+});
+
 test("rigid batches preserve winding, normals, UVs and transforms with shared and flat triangles", () => {
   const scene = new T.Scene();
   const root = group(scene, 9, 3, -1);
@@ -414,7 +521,9 @@ test("the outer garden shares its repeated fixtures and keeps one worker bark ma
       if (a) arrays.add(a.array.buffer);
   });
   const size = Array.from(arrays).reduce((s, b) => s + b.byteLength, 0);
-  assert.ok(meshes > 1300);
+  assert.equal(indices, 83022);
+  assert.ok(meshes <= 1140, "one bark mesh per tree");
+  assert.ok(arrays.size <= 1200, "temporary garden buffers " + arrays.size);
   assert.ok(size < 500000, "temporary garden attributes " + size);
   bake(root, "compact");
   assert.equal(root.children.length, 10);
@@ -1464,7 +1573,8 @@ test("a curving limb keeps bark grain, lighting and colour continuous across the
   const { scatter } = require("./.compiled/plaza-deck.js");
   const bark = barkMaterial();
   const tree = new T.Group();
-  const limb = grow(tree, bark, scatter(71))(
+  const wood = grow(tree, bark, scatter(71));
+  wood.limb(
     [
       [0, 0, 0, 1.1],
       [-0.4, 2, 0.5, 0.74],
@@ -1474,7 +1584,7 @@ test("a curving limb keeps bark grain, lighting and colour continuous across the
     9,
     3,
   );
-  const { position, normal, uv, color } = limb.geometry.attributes;
+  const { position, normal, uv, color } = wood.finish().geometry.attributes;
   assert.equal(bark.map, bark.bumpMap);
   assert.equal(bark.map.wrapS, T.RepeatWrapping);
   const turn = bark.map.repeat.x;

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { surfaceNormals } from "./float-xyz";
 import type { bridges } from "./archipelago";
 import { meadowLayout } from "./meadow-layout";
 import { reedBeds } from "./reed-beds";
@@ -1124,13 +1125,7 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
     yield;
   } else geometry.setIndex(far.concat(near));
   geometry.userData.farCount = far.length;
-  geometry.computeVertexNormals();
-  const normals = geometry.getAttribute("normal");
-  // At roughness .75 the half-degree precision of signed bytes is
-  // sufficient. Even with stiffness this saves two bytes per vertex.
-  const packed = new T.Int8BufferAttribute(normals.count * 3, 3, true);
-  for (let i = 0; i < normals.count; i++)
-    packed.setXYZ(i, normals.getX(i), normals.getY(i), normals.getZ(i));
-  geometry.setAttribute("normal", packed);
+  // At roughness .75 signed bytes leave room for the separate stiffness channel.
+  surfaceNormals(geometry, 8);
   return { geometry, seed: rand.snapshot(), hills, beds: meadow?.beds ?? [] };
 }

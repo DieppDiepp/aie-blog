@@ -1,4 +1,5 @@
 import * as T from "three";
+import { surfaceNormals } from "./float-xyz";
 import { islandRelief } from "./terrain";
 import { floatingCrags } from "./floating-crags";
 import { bridges, coastline, shore } from "./archipelago";
@@ -77,7 +78,7 @@ export function islandDeck() {
   main.setAttribute("position", position);
   main.setAttribute("uv", uv);
   main.deleteAttribute("normal");
-  main.computeVertexNormals();
+  surfaceNormals(main);
   return [main, new T.RingGeometry(garden, deckRadius, 128)];
 }
 
