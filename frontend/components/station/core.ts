@@ -73,6 +73,7 @@ export function* assembleArchive(
     clipSuspension(frustum);
     clipShaft(frustum);
     clipGallery(frustum);
+    clipArm(frustum);
   };
   yield;
   const rack = group(scene);
@@ -182,6 +183,7 @@ export function* assembleArchive(
   const {
     unfold,
     syncArm,
+    clipArm,
     carriage,
     drive,
     volume,
@@ -240,7 +242,6 @@ export function* assembleArchive(
   carriage.add(trayLight);
   let lastTray = -1;
   const solve = armSolver();
-  const jointAxis = new T.Vector3(1, 0, 0);
   const linkBasis = new T.Matrix4();
   const along = new T.Vector3(),
     up = new T.Vector3();
@@ -397,8 +398,6 @@ export function* assembleArchive(
         joints[2].position,
         pose.tray,
       );
-      for (const joint of joints)
-        joint.quaternion.setFromUnitVectors(jointAxis, normal);
       links.forEach((l, i) => {
         const p = joints[i].position,
           q = joints[i + 1].position;
@@ -409,6 +408,11 @@ export function* assembleArchive(
           linkBasis.makeBasis(normal, up, along),
         );
       });
+      // Key the bearing faces to their shafts. Aligning the hinge axes
+      // alone leaves the bolt circles free to spin as the arm unfolds.
+      joints[0].quaternion.copy(links[0].quaternion);
+      joints[1].quaternion.copy(links[1].quaternion);
+      joints[2].quaternion.copy(links[1].quaternion);
       syncArm();
     }
     if (!shot && page?.active) {

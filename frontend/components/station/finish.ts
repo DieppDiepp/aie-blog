@@ -1,4 +1,5 @@
 import * as T from "three";
+import { bake } from "./parts";
 
 // A tile of worn ivory enamel shared by the carriage and arm.
 // Bake grain and edge dirt into the paint once. The light probe still
@@ -76,6 +77,73 @@ export function doorPlate(
     );
   }
   return shape;
+}
+
+// The same six metals recur across both links and all three hubs. Keep
+// textured porcelain on its own pass. One byte per vertex selects the
+// remaining finishes, without flattening their colour or specular response.
+export function armFinish(palette: T.MeshStandardMaterial[]) {
+  const stock = new T.MeshStandardMaterial();
+  carriageFinish([stock]);
+  const shade = stock.onBeforeCompile;
+  stock.customProgramCacheKey = () => `archive-arm-${palette.length}`;
+  stock.onBeforeCompile = (shader, renderer) => {
+    shade.call(stock, shader, renderer);
+    shader.uniforms.armColour = { value: palette.map((m) => m.color) };
+    shader.uniforms.armSurface = {
+      value: palette.map((m) => new T.Vector2(m.roughness, m.metalness)),
+    };
+    shader.vertexShader =
+      `
+     attribute float alloyIndex;
+     uniform vec3 armColour[${palette.length}];
+     uniform vec2 armSurface[${palette.length}];
+     varying vec3 tint;
+     varying vec2 polish;
+   ` +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        `
+    #include <begin_vertex>
+    tint=armColour[int(alloyIndex)];
+    polish=armSurface[int(alloyIndex)];
+   `,
+      );
+    shader.fragmentShader =
+      "varying vec3 tint; varying vec2 polish;\n" +
+      shader.fragmentShader
+        .replace(
+          "#include <roughnessmap_fragment>",
+          "diffuseColor.rgb=tint; float roughnessFactor=polish.x;",
+        )
+        .replace(
+          "#include <metalnessmap_fragment>",
+          "float metalnessFactor=polish.y;",
+        );
+  };
+  return (root: T.Group) => {
+    // Tool geometry can be shared across several different paints. Write
+    // indices after the rigid merge, in the same traversal order as bake.
+    const indices: number[] = [];
+    root.traverse((o) => {
+      if (!(o instanceof T.Mesh)) return;
+      const index = palette.indexOf(o.material);
+      if (index < 0) return;
+      indices.push(index);
+      o.material = stock;
+    });
+    bake(root, "compact", (geo, sources, material) => {
+      if (material !== stock) return;
+      const ids = new Uint8Array(geo.attributes.position.count);
+      let start = 0;
+      sources.forEach((source, i) => {
+        const end = start + source.attributes.position.count;
+        ids.fill(indices[i], start, end);
+        start = end;
+      });
+      geo.setAttribute("alloyIndex", new T.BufferAttribute(ids, 1));
+    });
+  };
 }
 
 // The same local coordinates survive both instancing and rigid baking.

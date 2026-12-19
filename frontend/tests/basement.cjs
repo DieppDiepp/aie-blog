@@ -564,6 +564,96 @@ test("cold 30 Hz descent keeps the handoff bounded and shares tools across the v
   room.dispose();
 });
 
+test("arm batches keep their finishes and track the keyed bearings through camera cuts and rewinds", (t) => {
+  const { room, state, renderer } = setup(t);
+  room.skip();
+  room.render(0, 0, false);
+  const hall = state.hall,
+    machine = room.machine;
+  const batches = hall.children.filter(
+    (o) => o.isInstancedMesh && o.geometry.hasAttribute("alloyIndex"),
+  );
+  assert.equal(batches.length, 2);
+  const links = batches.find((o) => o.instanceMatrix.count === 2);
+  const hubs = batches.find((o) => o.instanceMatrix.count === 3);
+  assert.equal(links.material, hubs.material);
+  const sh = { ...T.ShaderLib.standard, uniforms: {} };
+  hubs.material.onBeforeCompile(sh);
+  const colors = sh.uniforms.armColour.value;
+  assert.equal(colors.length, 6);
+  // Even a shared drum tool can be painted twice. No triangle interpolates
+  // between different metals and the glazed shell keeps its own UVs.
+  const paint = new Set();
+  for (const o of batches) {
+    const g = o.geometry,
+      ids = g.attributes.alloyIndex;
+    for (let k = 0; k < g.index.count; k += 3) {
+      const id = ids.getX(g.index.getX(k));
+      assert.equal(id, ids.getX(g.index.getX(k + 1)));
+      assert.equal(id, ids.getX(g.index.getX(k + 2)));
+      paint.add(colors[id].getHexString());
+    }
+  }
+  assert.equal(paint.size, 6);
+  const shell = hall.children.filter(
+    (o) =>
+      o.isInstancedMesh &&
+      o.material.map &&
+      o.material.color.getHex() === 0xe0cdb4,
+  );
+  assert.equal(shell.length, 2);
+  assert.ok(shell.every((o) => o.geometry.hasAttribute("uv")));
+  const eye = new T.OrthographicCamera(-7, 7, 6, -6, 0.01, 40);
+  function aim(x, width) {
+    eye.position.set(x, 0, 16);
+    eye.left = -width;
+    eye.right = width;
+    eye.updateProjectionMatrix();
+    eye.updateMatrixWorld();
+    hall.onBeforeRender(renderer, hall, eye);
+  }
+  function at(o, i) {
+    const m = new T.Matrix4();
+    o.getMatrixAt(i, m);
+    return m;
+  }
+  const point = (m) => new T.Vector3().setFromMatrixPosition(m);
+  const axis = (m) => new T.Vector3(0, 0, 1).transformDirection(m);
+  machine.select(1, false);
+  for (const ms of [760, 1570, 1860, 2900, 1580, 760]) {
+    machine.cycle.seek(ms);
+    machine.render(ms, 16, false);
+    aim(3, 7);
+    assert.equal(links.count, 2);
+    assert.equal(hubs.count, 3);
+    for (let j = 0; j < 3; j++) {
+      const rod = at(links, Math.min(1, j));
+      assert.ok(axis(rod).distanceTo(axis(at(hubs, j))) < 1e-6);
+      const end = new T.Vector3(0, 0, (j === 2 ? 1 : -1) * 1.225).applyMatrix4(
+        rod,
+      );
+      assert.ok(end.distanceTo(point(at(hubs, j))) < 1e-6);
+    }
+    const wrist = at(hubs, 2);
+    aim(1.66, 0.16);
+    assert.equal(hubs.count, 1);
+    assert.ok(wrist.equals(at(hubs, 0)));
+    const version = hubs.instanceMatrix.version;
+    aim(1.66, 0.16);
+    assert.equal(hubs.instanceMatrix.version, version);
+    aim(-12, 1);
+    assert.ok([...batches, ...shell].every((o) => !o.visible));
+    aim(3, 7);
+    assert.ok(wrist.equals(at(hubs, 2)));
+    assert.ok(
+      [...batches, ...shell].every(
+        (o) => o.visible && o.count === o.instanceMatrix.count,
+      ),
+    );
+  }
+  room.dispose();
+});
+
 test("portrait descent finishes before the lip and matches every geometry buffer of the direct archive", (t) => {
   const { room, state, entries, sound, renderer } = setup(t, 0.47);
   for (let i = 0; i < 220; i++) {

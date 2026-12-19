@@ -3,12 +3,12 @@ import type { poseAt } from "./extraction";
 import { feedGrip } from "./feed-grip";
 import { assembleDrive } from "./index-drive";
 import { assembleLocks } from "./book-locks";
-import { carriageFinish, enamelMap } from "./finish";
+import { armFinish, carriageFinish, enamelMap } from "./finish";
 import { rigidCopies } from "./rig";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { bake, rigidTools, group, lit, metal, part, radial } from "./parts";
-import { armLength } from "./arm";
+import { armLength, armVisibility } from "./arm";
 import { engraving } from "./engraving";
 
 // Rigid parts share draws within each moving assembly.
@@ -244,7 +244,8 @@ export function* mechanism(scene: T.Scene) {
   yield;
   const locks = yield* assembleLocks(volume);
   yield;
-  const arms = rigidCopies(scene, 2, (g) => {
+  const finishArm = armFinish([gunmetal, brass, copper, plate, enamel, black]);
+  function link(g: T.Group) {
     const ridges = new T.CylinderGeometry(0.051, 0.051, 0.016, 8, 1, true);
     const ferrules = new T.CylinderGeometry(0.051, 0.051, 0.038, 8, 1, true);
     shell(g, black, 0, 0, 0, 0.346, 0.378, 2.45, 0.08);
@@ -310,7 +311,8 @@ export function* mechanism(scene: T.Scene) {
         drum(g, brass, side * 0.076, 0.318, z, 0.057, 0.125, 10).rotation.x =
           Math.PI / 2;
     }
-  });
+  }
+  const arms = rigidCopies(scene, 2, link, finishArm);
   molds.clear();
   for (const pivot of arms.pivots) pivot.scale.z = armLength / 2.45;
   // Narrow brass inlays on the hub use a four-facet radial section.
@@ -320,7 +322,7 @@ export function* mechanism(scene: T.Scene) {
       Math.PI / 2;
   }
   yield;
-  const bearings = rigidCopies(scene, 3, (g) => {
+  function bearing(g: T.Group) {
     drum(g, gunmetal, 0, 0, 0, 0.335, 0.5, 32).rotation.z = Math.PI / 2;
     for (const s of [-1, 1]) {
       for (const band of [0.066, 0.194]) {
@@ -348,10 +350,17 @@ export function* mechanism(scene: T.Scene) {
         box(o, plate, 0, -0.266, 0.338, 0.023, 0.084, 0.011),
       );
     }
-  });
+  }
+  const bearings = rigidCopies(scene, 3, bearing, finishArm);
+  const rods = armVisibility(arms),
+    hubs = armVisibility(bearings);
   function syncArm() {
-    arms.update();
-    bearings.update();
+    rods.pose();
+    hubs.pose();
+  }
+  function clipArm(frustum: T.Frustum) {
+    rods.clip(frustum);
+    hubs.clip(frustum);
   }
   return {
     carriage,
@@ -365,6 +374,7 @@ export function* mechanism(scene: T.Scene) {
     face,
     fan,
     syncArm,
+    clipArm,
     unfold,
   };
 }

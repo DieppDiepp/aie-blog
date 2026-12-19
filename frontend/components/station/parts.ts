@@ -246,7 +246,11 @@ function* joinRigid(
 export function bake(
   parent: T.Group,
   layout: Layout = "full",
-  merged?: (mesh: T.BufferGeometry, parts: T.BufferGeometry[]) => void,
+  merged?: (
+    mesh: T.BufferGeometry,
+    parts: T.BufferGeometry[],
+    material: Paint,
+  ) => void,
 ) {
   // Immediate builders drain the same pipeline without pausing.
   const work = bakeSteps(parent, layout, merged, Infinity);
@@ -260,7 +264,11 @@ export function bake(
 export function* bakeSteps(
   parent: T.Group,
   layout: Layout,
-  merged?: (mesh: T.BufferGeometry, parts: T.BufferGeometry[]) => void,
+  merged?: (
+    mesh: T.BufferGeometry,
+    parts: T.BufferGeometry[],
+    material: Paint,
+  ) => void,
   slice = 960,
 ) {
   parent.updateWorldMatrix(true, true);
@@ -282,7 +290,7 @@ export function* bakeSteps(
       mat,
       slice,
     );
-    merged?.(out, sources);
+    merged?.(out, sources, mat);
     part(parent, out, mat, 0, 0, 0);
     for (const g of sources) g.dispose();
   }
