@@ -17,17 +17,22 @@ export function crewShadow(
   deck?: T.Texture | null,
 ) {
   const geometry = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const points = Array.from({ length: 7 }, (_, i) => {
-    const a = new T.InstancedBufferAttribute(new Float32Array(count * 4), 4);
-    a.setUsage(T.DynamicDrawUsage);
-    geometry.setAttribute("joint" + i, a);
-    return a;
-  });
+  // The seven joint pairs and their fitted bounds change together.
+  // Keep a complete pedestrian in each row so the renderer can send the
+  // visible prefix once, independently of camera-only opacity changes.
+  const stride = 8 * 4;
+  const poses = new T.InstancedInterleavedBuffer(
+    new Float32Array(count * stride),
+    stride,
+  ).setUsage(T.DynamicDrawUsage);
+  function channel(name: string, slot: number) {
+    const view = new T.InterleavedBufferAttribute(poses, 4, slot * 4);
+    geometry.setAttribute(name, view);
+    return view;
+  }
+  const points = Array.from({ length: 7 }, (_, i) => channel("joint" + i, i));
+  const bounds = channel("shadowBounds", 7);
   const footprint = new ShadowFootprint(slope.x, slope.y);
-  const bounds = new T.InstancedBufferAttribute(new Float32Array(count * 4), 4);
-  bounds.setUsage(T.DynamicDrawUsage);
-  geometry.setAttribute("shadowBounds", bounds);
-  const dynamic = [...points, bounds];
   const material = new T.ShaderMaterial({
     uniforms: {
       paving: { value: deck },
@@ -40,17 +45,37 @@ export function crewShadow(
     attribute vec4 shadowBounds;
     attribute vec4 joint0,joint1,joint2,joint3,joint4,joint5,joint6;
     varying vec2 ground;
+    varying vec3 reach;
     varying vec4 spine,leftArm,rightArm,leftLeg,rightLeg,wrists,sole;
+    vec2 along(vec4 segment){
+      return vec2(dot(segment.xy,shadowAxis),dot(segment.zw,shadowAxis));
+    }
+    float first(vec2 p){return min(p.x,p.y);}
     void main(){
       spine=joint0;leftArm=joint1;rightArm=joint2;
       leftLeg=joint3;rightLeg=joint4;wrists=joint5;sole=joint6;
       ground=fitShadow(shadowBounds,instanceMatrix[3].xz);
+      // Every capsule lies between its endpoints plus the outer blur.
+      // Compute three signed distances on the four corners of the patch.
+      // Interpolation preserves each cut even through a tilted lens.
+      vec2 body=along(spine),a=along(leftArm),b=along(rightArm);
+      vec2 l=along(leftLeg),r=along(rightLeg);
+      float upper=min(
+        min(first(body),.5*(a.x+b.x))-.319,
+        min(min(first(a),first(b)),first(along(wrists)))-.179
+      );
+      float ankle=max(l.y,r.y);
+      float legs=max(max(l.x,r.x),max(body.x,ankle))+.173;
+      float feet=ankle+max(0.,dot(sole.xy,shadowAxis))+.173;
+      float u=dot(ground,shadowAxis);
+      reach=vec3(u-upper,legs-u,feet-u);
       vec3 p=vec3(instanceMatrix[3].x+ground.x,-.064,instanceMatrix[3].z+ground.y);
       gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
     }`,
     fragmentShader: `
     ${receiver(deck)}
     varying vec2 ground;
+    varying vec3 reach;
     varying vec4 spine,leftArm,rightArm,leftLeg,rightLeg,wrists,sole;
     float castSegment(vec2 a,vec2 b,float radius,float penumbra){
       vec2 u=b-a;
@@ -59,19 +84,26 @@ export function crewShadow(
       return 1.-smoothstep(radius-penumbra,radius+penumbra,d);
     }
     void main(){
-      vec2 shoulder=(leftArm.xy+rightArm.xy)*.5;
-      float shade=castSegment(spine.xy,shoulder,.225,.092);
-      shade=max(shade,castSegment(shoulder,spine.zw,.164,.116));
-      shade=max(shade,castSegment(leftArm.xy,leftArm.zw,.095,.082));
-      shade=max(shade,castSegment(rightArm.xy,rightArm.zw,.095,.082));
-      shade=max(shade,castSegment(leftArm.zw,wrists.xy,.078,.068));
-      shade=max(shade,castSegment(rightArm.zw,wrists.zw,.078,.068));
-      shade=max(shade,castSegment(spine.xy,leftLeg.xy,.106,.065));
-      shade=max(shade,castSegment(spine.xy,rightLeg.xy,.106,.065));
-      shade=max(shade,castSegment(leftLeg.xy,leftLeg.zw,.091,.052));
-      shade=max(shade,castSegment(rightLeg.xy,rightLeg.zw,.091,.052));
-      float a=castSegment(leftLeg.zw,leftLeg.zw+sole.xy,.109,.062);
-      float b=castSegment(rightLeg.zw,rightLeg.zw+sole.xy,.109,.062);
+      float shade=0.,a=0.,b=0.;
+      if(reach.x>=0.){
+        vec2 shoulder=(leftArm.xy+rightArm.xy)*.5;
+        shade=castSegment(spine.xy,shoulder,.225,.092);
+        shade=max(shade,castSegment(shoulder,spine.zw,.164,.116));
+        shade=max(shade,castSegment(leftArm.xy,leftArm.zw,.095,.082));
+        shade=max(shade,castSegment(rightArm.xy,rightArm.zw,.095,.082));
+        shade=max(shade,castSegment(leftArm.zw,wrists.xy,.078,.068));
+        shade=max(shade,castSegment(rightArm.zw,wrists.zw,.078,.068));
+      }
+      if(reach.y>=0.){
+        shade=max(shade,castSegment(spine.xy,leftLeg.xy,.106,.065));
+        shade=max(shade,castSegment(spine.xy,rightLeg.xy,.106,.065));
+        shade=max(shade,castSegment(leftLeg.xy,leftLeg.zw,.091,.052));
+        shade=max(shade,castSegment(rightLeg.xy,rightLeg.zw,.091,.052));
+      }
+      if(reach.z>=0.){
+        a=castSegment(leftLeg.zw,leftLeg.zw+sole.xy,.109,.062);
+        b=castSegment(rightLeg.zw,rightLeg.zw+sole.xy,.109,.062);
+      }
       float contact=max(a*sole.z,b*sole.w);
       float alpha=max(shade*.4,max(a,b)*.41);
       alpha+=.51*contact*(1.-alpha);
@@ -133,11 +165,9 @@ export function crewShadow(
   }
   function upload(visible: number) {
     if (!visible) return;
-    for (const a of dynamic) {
-      a.clearUpdateRanges();
-      a.addUpdateRange(0, 4 * visible);
-      a.needsUpdate = true;
-    }
+    poses.clearUpdateRanges();
+    poses.addUpdateRange(0, stride * visible);
+    poses.needsUpdate = true;
   }
   return { geometry, material, place, upload };
 }

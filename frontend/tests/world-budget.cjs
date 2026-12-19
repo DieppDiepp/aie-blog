@@ -180,11 +180,14 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
         ...Object.values(g.morphAttributes).flat(),
         o.instanceMatrix,
         o.instanceColor,
-      ])
-        if (a && !seen.has(a)) {
-          seen.add(a);
-          bytes += a.array.byteLength;
+      ]) {
+        // Several shadow attributes are views of one GPU allocation.
+        const buffer = a?.isInterleavedBufferAttribute ? a.data : a;
+        if (buffer && !seen.has(buffer)) {
+          seen.add(buffer);
+          bytes += buffer.array.byteLength;
         }
+      }
     });
     return { draws, tris, bytes };
   }

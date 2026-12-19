@@ -62,7 +62,10 @@ test("planted guides keep ankle and shadow poses across breathing, turns and cro
       assert.equal(o.count, baseline.count);
       assert.deepEqual(o.instanceMatrix.array, baseline.instanceMatrix.array);
       for (const [name, a] of Object.entries(o.geometry.attributes)) {
-        if (a.isInstancedBufferAttribute)
+        if (
+          a.isInstancedBufferAttribute ||
+          a.data?.isInstancedInterleavedBuffer
+        )
           assert.deepEqual(a.array, baseline.geometry.attributes[name].array);
       }
     });
@@ -190,7 +193,7 @@ test("camera-only fades avoid joint and shadow uploads but every pose input inva
       .filter(([name]) => /^(joint|shadowBounds)/.test(name))
       .map(([, a]) => a),
   ]);
-  const versions = () => attrs.map((a) => a.version);
+  const versions = () => attrs.map((a) => (a.data ?? a).version);
   const params = [0, 2, 3, 0.1, 0.8, 0.5, 0.6, 4];
   function pose(alpha) {
     crew.pose(...params, alpha);
@@ -318,7 +321,7 @@ test("figure and shadow repack independently when a moving lens keeps only one i
       m.instanceMatrix,
       m.instanceColor,
       ...Object.values(m.geometry.attributes),
-    ].map((a) => a.version);
+    ].map((a) => (a.data ?? a).version);
   }
   present([figure | shadow, figure, shadow]);
   const body = snapshot(heads);
@@ -345,6 +348,60 @@ test("figure and shadow repack independently when a moving lens keeps only one i
   assert.equal(patch.instanceMatrix.array[12], 0);
 });
 
+test("the eight shadow channels upload one visible range per pose and none on a fade", async () => {
+  // Exercise Three's attribute cache without a canvas or GPU context.
+  const { WebGLAttributes } = await import(
+    "three/src/renderers/webgl/WebGLAttributes.js"
+  );
+  const scene = new T.Scene(),
+    crew = crewModel(scene, 7);
+  const g = scene.children.find(
+    (o) => o.geometry.attributes.shadowBounds,
+  ).geometry;
+  const channels = Array.from(
+    { length: 8 },
+    (_, i) => g.attributes[i === 7 ? "shadowBounds" : "joint" + i],
+  );
+  const rows = channels[0].data;
+  assert.ok(rows.isInstancedInterleavedBuffer);
+  assert.equal(rows.meshPerAttribute, 1);
+  assert.equal(rows.stride, 32);
+  assert.equal(rows.usage, T.DynamicDrawUsage);
+  channels.forEach((a, i) => {
+    assert.equal(a.data, rows);
+    assert.equal(a.offset, 4 * i);
+    assert.equal(a.itemSize, 4);
+  });
+  const calls = [];
+  const gpu = WebGLAttributes({
+    createBuffer: () => ({}),
+    bindBuffer() {},
+    bufferData(_, arr) {
+      calls.push(["create", arr.length]);
+    },
+    bufferSubData(_, offset, arr, start, count) {
+      assert.equal(arr, rows.array);
+      calls.push(["update", offset, start, count]);
+    },
+    deleteBuffer() {
+      calls.push(["delete"]);
+    },
+  });
+  function submit(time, alpha = 1) {
+    for (const i of [1, 5]) crew.pose(i, i, 0, 0, time, 1, 0, time, alpha);
+    crew.commit();
+    for (const a of channels) gpu.update(a, 34962);
+    return calls.splice(0);
+  }
+  assert.deepEqual(submit(0), [["create", 7 * 32]]);
+  assert.deepEqual(submit(1), [["update", 0, 0, 2 * 32]]);
+  assert.deepEqual(submit(1, 0.4), []);
+  assert.deepEqual(submit(2, 0.4), [["update", 0, 0, 2 * 32]]);
+  for (const a of channels) gpu.remove(a);
+  assert.deepEqual(calls, [["delete"]]);
+  require("./.compiled/parts").disposeScene(scene);
+});
+
 test("a passerby's shadow follows the feet, stays on the sun axis and repacks with its owner", () => {
   const scene = new T.Scene(),
     crew = crewModel(scene, 7);
@@ -358,7 +415,7 @@ test("a passerby's shadow follows the feet, stays on the sun axis and repacks wi
   crew.commit();
   assert.equal(shadow.count, 2);
   const ref = Array.from({ length: 7 }, (_, j) =>
-    Array.from(attrs["joint" + j].array.slice(4, 8)),
+    new T.Vector4().fromBufferAttribute(attrs["joint" + j], 1).toArray(),
   );
   assert.ok(ref[0][2] > ref[0][0] && ref[0][3] > ref[0][1]);
   assert.ok(Math.abs(ref[6][2] - ref[6][3]) > 0.9);
@@ -369,8 +426,8 @@ test("a passerby's shadow follows the feet, stays on the sun axis and repacks wi
   for (let j = 0; j < 7; j++) {
     const a = attrs["joint" + j];
     for (let k = 0; k < 4; k++)
-      assert.ok(Math.abs(a.array[k] - ref[j][k]) < 1e-5);
-    assert.deepEqual(a.updateRanges, [{ start: 0, count: 4 }]);
+      assert.ok(Math.abs(a.getComponent(0, k) - ref[j][k]) < 1e-5);
+    assert.deepEqual(a.data.updateRanges, [{ start: 0, count: 32 }]);
   }
   pose(1, Math.PI * 1.5);
   crew.commit();
@@ -391,14 +448,13 @@ test("moving crew stay inside the sunlight strip after a turn or a change of ins
       else crew.pose(j, 2 * j, 1, 0.23 * i + j, 0.19 * i + j, 1, 0, 0.1 * i);
     }
     crew.commit();
-    assert.deepEqual(g.shadowBounds.updateRanges, [
-      { start: 0, count: 4 * shadow.count },
+    assert.deepEqual(g.shadowBounds.data.updateRanges, [
+      { start: 0, count: 32 * shadow.count },
     ]);
     for (let j = 0; j < shadow.count; j++) {
-      const [lo, bot, hi, top] = g.shadowBounds.array.subarray(
-        j * 4,
-        j * 4 + 4,
-      );
+      const [lo, bot, hi, top] = new T.Vector4()
+        .fromBufferAttribute(g.shadowBounds, j)
+        .toArray();
       function inside(x, z, r) {
         const u = axis.x * x + axis.y * z,
           v = axis.x * z - axis.y * x;
