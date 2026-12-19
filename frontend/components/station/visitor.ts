@@ -1,6 +1,5 @@
 import { terrainHeight } from "./terrain";
 import * as T from "three";
-import { waterSeat } from "./water-seat";
 import { swordPose } from "./sword-pose";
 import { swordTrail } from "./sword-trail";
 import { Reactions } from "./visitor-expression";
@@ -27,7 +26,6 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
   const idle = new RestPose();
   const reaction = new Reactions(rig.mood);
   const wield = swordPose(rig);
-  let bead: ReturnType<typeof waterSeat> | undefined;
   const legs = limbs.map((limb) => ({ ...limb, foot: new Footstep(limb.s) }));
   let previousTwist = 0,
     rotation = 0,
@@ -109,8 +107,8 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
         ) *
         sword.strength
       : 0;
-    // Turn on the water seat for the fourth figure. Only commit
-    // to a full turn from rest. A dash can interrupt at any angle.
+    // Pivot on the sword-side foot only from rest. A dash can
+    // interrupt the turn without changing the walker's heading.
     const priorRotation = rotation;
     if (sword.move !== 4 || reduce) pivoting = false;
     else if (lastMove !== 4)
@@ -127,8 +125,8 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
     const turnStep = rotation - priorRotation;
     const pivot = pivoting
       ? planted *
-        T.MathUtils.smoothstep(beat, 0, 0.23) *
-        (1 - T.MathUtils.smoothstep(beat, 0.55, 0.74))
+        T.MathUtils.smoothstep(beat, 0, 0.2) *
+        (1 - T.MathUtils.smoothstep(beat, 0.59, 0.74))
       : 0;
     // Transfer weight over planted feet. The hips move in the dancer's
     // frame, not the walker's. Only the leading foot steps into the thrust.
@@ -141,11 +139,11 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       drive * (point ? 0.132 : sword.move === 5 ? 0.081 : 0.047) * (1 - pivot);
     const shift =
       0.043 * idle.hip - 0.045 * drive - 0.037 * pivot - 0.027 * bow;
-    const transfer = lunge - 0.047 * bow + 0.102 * pivot;
-    // The outside knee leads onto the bead, then the trailing toe
-    // unfolds before landing. Keep both feet in front of the water.
+    const transfer = lunge - 0.047 * bow - 0.04 * pivot;
+    // Straighten over the ball of the foot as the blade sweeps
+    // through, then lower the heel before the finishing diagonal.
     const rise =
-      pivot * Math.sin(Math.PI * T.MathUtils.smoothstep(beat, 0.27, 0.68));
+      pivot * Math.sin(Math.PI * T.MathUtils.smoothstep(beat, 0.16, 0.66));
     const step = point
       ? planted *
         T.MathUtils.smoothstep(beat, 0.08, 0.36) *
@@ -159,20 +157,13 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       0.132 * dash -
       0.156 * settle -
       0.039 * planted +
-      0.068 * rise -
-      0.14 * pivot -
+      0.026 * pivot +
+      0.028 * rise -
       lunge * 0.41 -
       0.054 * bow -
       0.009 * idle.amount +
       0.0045 * idle.breath +
       0.004 * idle.hip ** 2;
-    if (pivot > 0.001) {
-      bead ??= waterSeat(body);
-      bead.visible = true;
-      const radius = 0.414 * pivot;
-      bead.scale.set(radius, radius * (1 - 0.1 * pivot + 0.11 * rise), radius);
-      bead.position.set(shift, height - bead.scale.y - 0.035, -0.124);
-    } else if (bead) bead.visible = false;
     body.position.set(x, ground + liftOff - 0.069, z);
     body.rotation.set(0, heading + rotation, 0);
     torso.position.set(0.015 * swing + shift, height, transfer);
@@ -230,7 +221,9 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
           dash * (s * 0.439 - 0.18) -
           s * 0.128 * planted -
           transfer +
-          (s < 0 ? 0.14 * step + 0.47 * pivot : 0.63 * pivot - 0.09 * bow),
+          // Bring the supporting toe under the turn axis and let the
+          // other boot follow the sweep behind the body.
+          (s < 0 ? 0.14 * step - 0.281 * pivot : -0.235 * pivot - 0.09 * bow),
         s > 0 ? 0.21 : -0.39,
         airborne,
       );
@@ -238,15 +231,15 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
         foot.lift * (1 - dash) +
           dash * (s > 0 ? 0.012 : 0.18) +
           (s > 0
-            ? 0.29 * pivot + 0.19 * rise
-            : 0.17 * pivot + 0.047 * 4 * step * (1 - step)),
+            ? 0.135 * pivot + 0.071 * rise
+            : 0.047 * 4 * step * (1 - step) - 0.014 * pivot),
         s > 0 ? 0.27 : 0.14,
         airborne,
       );
       const pitch = T.MathUtils.lerp(
         foot.pitch * (1 - dash) +
           (s < 0 ? 1.24 : 0.08) * dash +
-          pivot * (s > 0 ? 0.91 : 0.63) +
+          pivot * (s > 0 ? 0.81 : 0.31) +
           (s > 0 ? 0.31 * step + 0.22 * bow : 0),
         s > 0 ? 0.27 : 1.03,
         airborne,
@@ -276,7 +269,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       thigh.rotation.z =
         s *
         T.MathUtils.lerp(0.042 - 0.034 * run + 0.036 * planted, -0.033, gather);
-      thigh.rotation.z += pivot * (s > 0 ? -0.128 : 0.057);
+      thigh.rotation.z += pivot * (s > 0 ? 0.085 : 0.178);
       // The two 45 cm links project onto the thigh's lateral axis.
       // Cancel the hip translation at the ankle instead of moving the feet.
       const tilt = shift ? shift / (0.9 * Math.max(0.25, reach * reach)) : 0;

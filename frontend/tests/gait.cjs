@@ -864,7 +864,7 @@ test("the dancer draws from her back, grips five distinct cuts and resheathes", 
   assert.ok(home.distanceTo(rig.blade.position) < 0.05);
 });
 
-test("the fourth figure rides one water bead and a fifth-cut bow can link straight into the next phrase", () => {
+test("the fourth cut stays grounded without a prop and the bow links into the next phrase", () => {
   for (const reduce of [false, true]) {
     const rig = explorer(new T.Scene()),
       animate = animateVisitor(rig);
@@ -879,20 +879,18 @@ test("the fourth figure rides one water bead and a fifth-cut bow can link straig
       saluted = false;
     for (let i = 0; i < 480; i++) {
       sample(1 / 120);
-      const bead = rig.body.getObjectByName("Sword water seat");
-      if (bead?.visible) {
-        assert.equal(s.move, 4);
-        assert.ok(bead.position.y >= bead.scale.y - 0.015);
-        if (bead.scale.x > 0.38) {
-          spun++;
-          for (const limb of rig.limbs) assert.ok(sole(limb.boot) > 0.1);
-        }
+      assert.equal(rig.body.getObjectByName("Sword water seat"), undefined);
+      if (s.move === 4 && s.phase > 0.2 && s.phase < 0.59 && !reduce) {
+        spun++;
+        const support = rig.limbs[0].boot;
+        assert.ok(Math.abs(sole(support)) < 0.012);
+        const toe = support.localToWorld(new T.Vector3(0, -0.105, 0.213));
+        assert.ok(Math.hypot(toe.x - w.pose.x, toe.z - w.pose.z) < 0.015);
       }
       if (s.bow > 0.998) {
         saluted = true;
         if (reduce) {
           assert.ok(Math.abs(rig.torso.rotation.x) < 0.09);
-          assert.ok(!bead);
         } else {
           assert.ok(rig.torso.rotation.x > 0.4 && rig.gaze.z > 0.98);
           assert.equal(s.holdingPose, false);
