@@ -1,7 +1,9 @@
 import * as T from "three";
 import type { islandStory } from "./island-stories";
 import { preparation, schedule, type Schedule } from "./idle";
-import { packPosition, partition } from "./plaza-batches";
+import { packPosition } from "./plaza-batches";
+import { clipMeadow } from "./meadow-layout";
+import { meadowReach } from "./branch-light";
 import { fixLocal } from "./parts";
 
 // Keep the hill silhouettes permanently. Build the thousands of blades
@@ -16,7 +18,7 @@ export function meadowStream(
   const job = preparation(defer);
   let current = -1;
   let grass: T.Mesh | undefined;
-  let clip: ReturnType<typeof partition> = null;
+  let clip: ReturnType<typeof clipMeadow> | null = null;
   function release() {
     job.clear();
     current = -1;
@@ -32,15 +34,17 @@ export function meadowStream(
     if (index < 0) return;
     current = index;
     const story = stories[index];
-    job.build(story.meadow(), ({ geometry }) => {
+    job.build(story.meadow(), ({ geometry, beds }) => {
       const mesh = new T.Mesh(geometry, story.mesh.material);
       mesh.name = "Wildflowers " + story.mesh.name;
       mesh.renderOrder = story.mesh.renderOrder;
-      clip = partition(geometry);
+      clip = clipMeadow(geometry, beds);
       packPosition(mesh);
+      if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+      geometry.boundingSphere!.radius += meadowReach / mesh.scale.x;
       fixLocal(mesh);
       grass = mesh;
-      if (clip) grass.material = [mesh.material];
+      grass.material = [mesh.material];
       land.add(grass);
       wake();
     });

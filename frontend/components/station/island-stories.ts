@@ -1,9 +1,17 @@
 import * as T from "three";
 import type { bridges } from "./archipelago";
+import { meadowLayout } from "./meadow-layout";
+import { reedBeds } from "./reed-beds";
 import { assembly } from "./assembly";
 import { deckY } from "./deck-bounds";
 import { scatter } from "./scatter";
-import { terrainHeight, clearings } from "./terrain";
+import {
+  terrainHeight,
+  clearings,
+  tarn,
+  shoreRadius,
+  waterline,
+} from "./terrain";
 
 type Point = [number, number, number];
 type Stop = [height: number, radius: number, color: number];
@@ -89,16 +97,24 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
     oz = z;
     oy = deckY + terrainHeight(x, z);
   }
-  const followSlope = meadowSeed !== undefined;
+  const meadow =
+    meadowSeed !== undefined ? meadowLayout(bridge, positions, far) : undefined;
+  let flexible = false;
+  // Root a blade or flower once. Sampling terrain at every petal bent
+  // flowers into the hillside and produced detached tips on a bank.
+  function root(p: Point) {
+    oy =
+      deckY +
+      terrainHeight(
+        ox + p[0] * outZ + p[2] * outX,
+        oz - p[0] * outX + p[2] * outZ,
+      );
+  }
   function vertex(p: Point, color: number, k = 1) {
     const j = positions.length / 3;
     const x = ox + p[0] * outZ + p[2] * outX,
       z = oz - p[0] * outX + p[2] * outZ;
-    positions.push(
-      x,
-      (followSlope ? deckY + terrainHeight(x, z) : oy) + p[1],
-      z,
-    );
+    positions.push(x, oy + p[1], z);
     let c = palette.get(color);
     if (!c) {
       c = new T.Color(color);
@@ -108,6 +124,7 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
       Math.min(255, Math.round(c.r * 255 * k)),
       Math.min(255, Math.round(c.g * 255 * k)),
       Math.min(255, Math.round(c.b * 255 * k)),
+      flexible ? 255 - Math.min(255, Math.round(320 * Math.max(0, p[1]))) : 255,
     );
     return j;
   }
@@ -858,7 +875,7 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
     lab: [0xad5934, 0xe9a852, 0x5bada0, 0xf29b3c],
     sky: [0x374567, 0x78afc6, 0x7ee8ef, 0xf6f8ff],
   }[id];
-  if (!followSlope)
+  if (!meadow)
     anchors.forEach(({ x, z, radius }, i) => {
       const vertexStart = positions.length,
         first = far.length,
@@ -942,7 +959,8 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
     });
   // Wind-combed ground cover. Plant every tuft against the same triangle
   // used by the walker. The centre promenade and door apron stay clear.
-  if (followSlope)
+  if (meadow) {
+    const pool = tarn(bridge);
     for (let i = 0; i < 168; i++) {
       if (i > 0 && i % 12 === 0) yield;
       const a = tau * i * 0.381966,
@@ -954,54 +972,165 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
         z = bridge.site.z - dx * outX + dz * outZ;
       if (anchors.some((p) => Math.hypot(x - p.x, z - p.z) < p.radius + 0.51))
         continue;
-      base(x, z);
+      // Keep the original random sequence and triangle budget. Gather
+      // tufts that used to poke through the spring along its outer bank,
+      // with a clear aisle on the bridge side of the pool.
+      const u = (dx - pool.x) / pool.rx,
+        v = (dz - pool.z) / pool.rz;
+      const reed = u * u + v * v < 1.34 ** 2;
+      if (reed) {
+        const angle = Math.atan2(v, u);
+        const r = shoreRadius(angle) * waterline + 0.154;
+        let bankX = pool.x + Math.cos(angle) * pool.rx * r;
+        if (Math.abs(bankX) < 4.28) bankX = 2 * pool.x - bankX;
+        const bankZ = pool.z + Math.sin(angle) * pool.rz * r;
+        ox = bridge.site.x + bankX * outZ + bankZ * outX;
+        oz = bridge.site.z - bankX * outX + bankZ * outZ;
+      } else {
+        ox = x;
+        oz = z;
+      }
+      flexible = i % 6 !== 0;
       const tint = theme[2 + (i % 2)];
-      if (i % 6 === 0) {
+      if (!flexible) {
+        oy = deckY + terrainHeight(ox, oz);
         stoneBud([0, 0.04, 0], 0.29, 0.25, theme[0], theme[1], 5);
+        meadow.record(ox, oz);
         continue;
       }
-      const length = 0.17 + 0.17 * rand();
+      const length = (0.17 + 0.17 * rand()) * (reed ? 1.78 : 1);
       for (let j = 0; j < 10; j++) {
         const k = a + j * 2.4;
-        const q = radial(k, 0.16 + rand() * 0.34, -0.16);
-        const w = radial(k + 1.57, 0.066 + rand() * 0.06, 0);
-        const tip = add(
-          q,
-          radial(k, 0.12 + rand() * 0.18, length * (0.9 + rand() * 0.62)),
+        const q = radial(k, (0.16 + rand() * 0.34) * (reed ? 0.52 : 1), -0.049);
+        root(q);
+        const w = radial(
+          k + 1.57,
+          (0.066 + rand() * 0.06) * (reed ? 0.32 : 0.61),
+          0,
         );
-        tip[0] += 0.17;
+        // Short blades stand more upright on steep slopes, so a
+        // gust cannot fold their tips back under the ground.
+        const reach = (0.12 + rand() * 0.18) * (reed ? 0.43 : 1),
+          height = length * (0.9 + rand() * 0.62),
+          drift = reed ? 0.046 : 0.106;
+        const lean = Math.min(1, (height + q[1]) / (reach + drift));
+        const tip = add(q, radial(k, reach * lean, height));
+        tip[0] += drift * lean;
         indices.push(
           vertex(add(q, w, -1), theme[0]),
           vertex(add(q, w), theme[1]),
-          vertex(tip, j % 3 ? theme[1] : tint),
+          vertex(
+            tip,
+            reed ? (j % 4 ? 0x84ad61 : light) : j % 3 ? theme[1] : tint,
+          ),
         );
       }
       if (i % 4 === 1) {
         for (let j = 0; j < 3; j++) {
-          const p = radial(2.4 * j, 0.19, 0.13 + 0.08 * rand());
-          beam([p[0], -0.08, p[2]], p, 0.014, 0.012, jade, 3);
+          const p = radial(
+            2.4 * j,
+            0.19,
+            (0.19 + 0.08 * rand()) * (reed ? 2.36 : 1),
+          );
+          root(p);
+          // Taper the stalk to a single tip under the petals. Three
+          // faces per stem leave room in the same budget for the reeds.
+          const baseIndex = positions.length / 3;
+          for (let k = 0; k < 3; k++)
+            vertex(
+              add([p[0], -0.08, p[2]], radial((k * tau) / 3, 0.021, 0)),
+              jade,
+              0.71,
+            );
+          cap(baseIndex, 3, vertex(p, jade));
+          const center = vertex(p, light);
           for (let k = 0; k < 4; k++) {
             const a = (tau * k) / 4;
             indices.push(
-              vertex(p, light),
-              vertex(add(p, radial(a, 0.13, 0.065)), tint),
-              vertex(add(p, radial(a + 0.95, 0.13, 0.065)), tint),
+              center,
+              vertex(
+                add(p, radial(a, reed ? 0.038 : 0.105, reed ? 0.127 : 0.048)),
+                reed ? gold : tint,
+              ),
+              vertex(
+                add(
+                  p,
+                  radial(a + 0.95, reed ? 0.038 : 0.105, reed ? 0.127 : 0.048),
+                ),
+                reed ? gold : tint,
+              ),
             );
           }
         }
       }
+      meadow.record(ox, oz);
     }
-  if (followSlope) yield;
+    yield;
+    // Soft banks. Leave the stems fixed at deck height and separate
+    // each blade into a dark, broad fold and a lighter edge.
+    const ripple = scatter(77 + id.charCodeAt(0) * 113);
+    for (const { u, v, size, heading, rock } of reedBeds(bridge)) {
+      base(
+        bridge.site.x + u * outZ + v * outX,
+        bridge.site.z - u * outX + v * outZ,
+      );
+      flexible = !rock;
+      if (rock) {
+        const start = positions.length / 3;
+        for (const top of [false, true]) {
+          for (let j = 0; j < 5; j++) {
+            const a = (-tau * j) / 5 + (top ? 0.15 : 0);
+            const r = size * (top ? 0.59 : 0.98) * (0.87 + 0.24 * ripple());
+            const tangent = r * Math.cos(a),
+              across = 0.64 * r * Math.sin(a);
+            vertex(
+              [
+                tangent * Math.cos(heading) - across * Math.sin(heading),
+                top ? size * (0.31 + 0.24 * ripple()) : -0.12,
+                tangent * Math.sin(heading) + across * Math.cos(heading),
+              ],
+              top ? (id === "lab" ? 0xcc9574 : 0xa2a29a) : theme[0],
+              0.76 + 0.24 * ripple(),
+            );
+          }
+        }
+        join(start, start + 5, 5);
+        for (let j = 1; j < 4; j++)
+          indices.push(start + 5, start + 5 + j, start + 6 + j);
+        meadow.record(ox, oz);
+        continue;
+      }
+      const baseIndex = vertex([0, -0.038, 0], 0x233d34);
+      for (let j = 0; j < 6; j++) {
+        const a = heading + j * 2.4;
+        const h = size * (0.54 + 0.46 * ripple()),
+          lean = 0.09 + 0.29 * ripple();
+        const middle = radial(a, lean * 0.26, h * 0.71);
+        const edge = radial(a + 1.57, 0.021 + 0.022 * ripple(), 0);
+        const l = vertex(add(middle, edge, -1), jade, 0.82);
+        const r = vertex(add(middle, edge), theme[1]);
+        const tip = vertex(radial(a, lean, h), j % 3 ? 0xb6ca72 : theme[2]);
+        indices.push(baseIndex, l, r, l, tip, r);
+      }
+      meadow.record(ox, oz);
+    }
+    yield;
+  }
   const geometry = new T.BufferGeometry();
   geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("color", new T.Uint8BufferAttribute(colors, 3, true));
-  geometry.setIndex(far.concat(near));
+  geometry.setAttribute("color", new T.Uint8BufferAttribute(colors, 4, true));
+  if (meadow) {
+    geometry.setIndex(meadow.sortedIndex());
+    yield;
+  } else geometry.setIndex(far.concat(near));
   geometry.userData.farCount = far.length;
   geometry.computeVertexNormals();
   const normals = geometry.getAttribute("normal");
-  const packed = new T.Int16BufferAttribute(normals.count * 3, 3, true);
+  // At roughness .75 the half-degree precision of signed bytes is
+  // sufficient. Even with stiffness this saves two bytes per vertex.
+  const packed = new T.Int8BufferAttribute(normals.count * 3, 3, true);
   for (let i = 0; i < normals.count; i++)
     packed.setXYZ(i, normals.getX(i), normals.getY(i), normals.getZ(i));
   geometry.setAttribute("normal", packed);
-  return { geometry, seed: rand.snapshot(), hills };
+  return { geometry, seed: rand.snapshot(), hills, beds: meadow?.beds ?? [] };
 }

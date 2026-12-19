@@ -4,6 +4,7 @@ import type { Scenery } from "./scenery";
 import { plazaBatches, packPosition } from "./plaza-batches";
 import { bridges } from "./archipelago";
 import { meadowStream } from "./meadow-stream";
+import { meadowWind } from "./branch-light";
 import { islandStory } from "./island-stories";
 import { forest } from "./forest";
 import { gardenSight } from "./island-gardens";
@@ -328,7 +329,12 @@ export function plaza(
     land.add(mesh);
     return Object.assign(story, { sight });
   });
-  const meadows = meadowStream(land, stories, wake);
+  let clipped = -1;
+  const meadows = meadowStream(land, stories, () => {
+    // An idle build can finish without the camera moving.
+    clipped = -1;
+    wake();
+  });
   // The station's origin stays fixed. Rebuilding its matrix would force
   // all 25 baked island batches to recalculate their world transforms.
   fixLocal(scene);
@@ -337,18 +343,22 @@ export function plaza(
   scene.onBeforeRender = (_renderer, _scene, view) => {
     gardenView(view, target);
     const frustum = woodland.view(view, target);
-    hull(frustum);
-    for (const story of stories) {
-      story.sight(view, target);
-      story.clip(view.position, frustum);
+    for (const story of stories) story.sight(view, target);
+    // Stems, clouds and drive lights animate entirely inside fixed bounds.
+    // Reuse the forest's lens test while the moving animals still update.
+    if (clipped !== woodland.revision) {
+      clipped = woodland.revision;
+      hull(frustum);
+      for (const story of stories) story.clip(view.position, frustum);
+      meadows.view(frustum);
+      cull(view);
     }
-    meadows.view(frustum);
-    cull(view);
     lamp.view(view);
   };
 
   const leaf = foliage[0].map!;
   const woodland = forest(scene, wake, undefined, { leaf, bark: bark.map! });
+  for (const { mesh } of stories) meadowWind(mesh.material, woodland.wind);
   const sunlight = plazaSun(renderer, land, floor, sun.position, coarse, {
     leaf,
     cast: woodland.cast,

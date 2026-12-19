@@ -186,6 +186,25 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     return { draws, tris, bytes };
   }
 
+  await t.test(
+    "an unchanged walking lens reuses hull and island clipping until the next turn",
+    (t) => {
+      const boxes = t.mock.method(T.Frustum.prototype, "intersectsBox");
+      const view = cam.clone();
+      view.updateMatrixWorld();
+      const draw = () => scene.onBeforeRender(null, scene, view);
+      draw();
+      const first = boxes.mock.callCount();
+      assert.ok(first > 0);
+      for (let j = 0; j < 60; j++) draw();
+      assert.equal(boxes.mock.callCount(), first);
+      view.rotateY(0.37);
+      view.updateMatrixWorld();
+      draw();
+      assert.ok(boxes.mock.callCount() > first);
+    },
+  );
+
   const shadows = scene
     .getObjectsByProperty("isMesh", true)
     .filter((o) => o.material?.uniforms?.shadowAxis);

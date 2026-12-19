@@ -136,6 +136,16 @@ export function partition(
   geo.setIndex(new T.BufferAttribute(dst, 1));
   geo.clearGroups();
   record?.(patches);
+  return clipRanges(geo, cells);
+}
+
+// A mesh already generated in spatial order can share the clipper
+// without running through the plaza's triangle sort a second time.
+export function clipRanges(
+  geo: T.BufferGeometry,
+  cells: readonly Patch[],
+  gapTriangles = 400,
+) {
   // Keep only the two corners and index range per occupied box on the
   // hot path. Doubles preserve the exact padded bounds, including wind.
   const stride = 9;
@@ -163,7 +173,7 @@ export function partition(
   const spans = [newSpan(), newSpan(), newSpan()];
   // Splitting small gaps costs an extra draw. Reserve the two cuts
   // for runs large enough to matter while turning on a bridge.
-  const gapFloor = 3 * 400;
+  const gapFloor = 3 * gapTriangles;
   return (frustum: T.Frustum, hidden = -Infinity) => {
     let first = -1,
       last = -1;

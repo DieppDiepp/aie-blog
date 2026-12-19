@@ -1,5 +1,38 @@
 import * as T from "three";
 
+// The streamed meadow and permanent landmarks share one vertex layout and
+// one program. Alpha stores stiffness, keeping stones and roots stationary.
+// Both use uniform, axis-aligned position packing, so decode wind in metres.
+export const meadowReach = 0.065;
+export function meadowWind(
+  paint: T.MeshStandardMaterial,
+  wind: T.Uniform<number>,
+) {
+  const sight = paint.onBeforeCompile;
+  paint.onBeforeCompile = function (shader, renderer) {
+    sight.call(this, shader, renderer);
+    shader.uniforms.groveWind = wind;
+    shader.vertexShader =
+      "uniform float groveWind;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        `
+      #include <begin_vertex>
+      #ifdef USE_COLOR_ALPHA
+        if(vColor.a<1.){
+          vec3 world=(modelMatrix*vec4(position,1.)).xyz;
+          float swell=sin(dot(world.xz,vec2(.27,.19))+.91*groveWind);
+          float ripple=sin(dot(world.xz,vec2(1.21,.76))+1.85*groveWind);
+          float gust=${meadowReach}*(1.-vColor.a)*(.72*swell+.28*ripple);
+          transformed+=vec3(.86,-.07,.48)*(gust/modelMatrix[0].x);
+          vColor.a=1.;
+        }
+      #endif
+      `,
+      );
+  };
+}
+
 export type GroveMaps = { bark: T.Texture; leaf: T.Texture };
 
 // The detailed prototypes use the plaza's existing foliage and bark atlases.

@@ -5,6 +5,7 @@ import {
   shoreRadius,
   waterline,
 } from "./terrain";
+import { reedBeds } from "./reed-beds";
 import type { Brush } from "./paint-paper";
 import type { bridges } from "./archipelago";
 import { scatter } from "./scatter";
@@ -193,6 +194,26 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
     }
   }
   c.restore();
+  // Seat the rocks in damp sand. The low-frequency stains also keep
+  // the edge readable before the nearby meadow finishes streaming.
+  const grit = scatter(312 + id.charCodeAt(0));
+  for (const { u, v, rock, size, heading } of reedBeds(bridge)) {
+    const r = rock ? size : 0.24;
+    oval(u + 0.05, v + 0.04, 1.18 * r, 0.82 * r, heading, "#19263863");
+    oval(u, v, r, 0.63 * r, heading, "#1526338c");
+    for (let j = 0; j < 8; j++) {
+      const a = grit() * tau,
+        d = r * (1.1 + 0.8 * grit());
+      oval(
+        u + d * Math.cos(a),
+        v + d * Math.sin(a),
+        0.046 + 0.061 * grit(),
+        0.035 + 0.03 * grit(),
+        a,
+        j % 3 ? "#56453988" : "#fff3bf96",
+      );
+    }
+  }
   for (const spot of marks) {
     wash(spot.x, spot.z, spot.radius * 1.57, moss);
     wash(spot.x + 1.18, spot.z + 0.59, spot.radius * 1.34, "#2a293a");

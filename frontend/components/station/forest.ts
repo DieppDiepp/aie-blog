@@ -155,6 +155,7 @@ export function forest(
     return { bounds, stands };
   });
   const lastMatrix = new T.Matrix4();
+  let revision = 0;
   let lastX = NaN,
     lastZ = NaN,
     lastRegion = -1;
@@ -216,6 +217,10 @@ export function forest(
   }
   return {
     dispose: release,
+    wind,
+    get revision() {
+      return revision;
+    },
     cast(material: T.ShaderMaterial) {
       return groups.flatMap(({ stands }) =>
         stands.map((stand) => stand.caster(material)),
@@ -242,6 +247,7 @@ export function forest(
         inhabitants?.view(frustum);
         return frustum;
       }
+      revision++;
       lastMatrix.copy(matrix);
       lastX = at.x;
       lastZ = at.z;

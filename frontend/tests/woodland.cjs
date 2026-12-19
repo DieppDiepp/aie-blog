@@ -400,7 +400,7 @@ test("the four silhouette buffers stay light and returning reproduces every flow
     disposeScene(story.mesh);
   }
   assert.ok(bytes <= 305000, "opening bytes " + bytes);
-  assert.equal(total, 28572 * 3);
+  assert.equal(total, 28446 * 3);
 });
 
 test("turns trim the landmark draw without dropping any packed triangle in the view", () => {
@@ -473,6 +473,108 @@ test("turns trim the landmark draw without dropping any packed triangle in the v
     assert.equal(g.index.version, 0);
     disposeScene(mesh);
   }
+});
+
+test("stems stay rooted above the terrain, the reed beds leave the springs clear and gusts fit the same draw ranges", () => {
+  const { islandStory } = lib("island-stories"),
+    { assembly } = lib("assembly"),
+    { packPosition } = lib("plaza-batches"),
+    { clipMeadow } = lib("meadow-layout"),
+    { meadowWind, meadowReach } = lib("branch-light"),
+    { terrainHeight } = lib("terrain"),
+    { deckY } = lib("deck-bounds"),
+    { inSpring } = lib("spring-water");
+  const eye = new T.PerspectiveCamera(53, 1, 0.04, 260),
+    lens = new T.Frustum(),
+    vp = new T.Matrix4(),
+    at = new T.Vector3();
+  const totals = [0, 0],
+    draws = [0, 0];
+  let bytes = 0;
+  for (const { bridge } of woods) {
+    const { site } = bridge;
+    const story = islandStory(bridge);
+    const { geometry: g, beds } = assembly(story.meadow()).finish();
+    const mat = story.mesh.material;
+    lib("island-gardens").gardenSight(mat);
+    const wind = new T.Uniform(0.5);
+    meadowWind(mat, wind);
+    const shader = { ...T.ShaderLib.standard, uniforms: {} };
+    mat.onBeforeCompile(shader);
+    assert.ok(shader.uniforms.gardenFocus);
+    assert.equal(shader.uniforms.groveWind, wind);
+    assert.match(shader.vertexShader, /vColor\.a=1\./);
+    const stiff = story.mesh.geometry.attributes.color;
+    for (let i = 0; i < stiff.count; i++) assert.equal(stiff.getW(i), 1);
+    const m = new T.Mesh(g, mat);
+    packPosition(m);
+    m.updateMatrixWorld();
+    const normal = g.attributes.normal,
+      p = g.attributes.position;
+    assert.ok(normal.normalized && normal.array instanceof Int8Array);
+    for (const attr of [g.index, ...Object.values(g.attributes)])
+      bytes += attr.array.byteLength;
+    let moving = 0,
+      end = 0;
+    for (const bed of beds) {
+      assert.equal(bed.start, end);
+      end = bed.end;
+      assert.ok(end > bed.start && end % 3 === 0);
+      for (let i = bed.start; i < end; i++) {
+        const v = g.index.getX(i);
+        at.fromBufferAttribute(p, v).applyMatrix4(m.matrixWorld);
+        const lift = at.y - deckY - terrainHeight(at.x, at.z);
+        if (lift > 0.001) assert.ok(!inSpring(at.x, at.z));
+        if (g.attributes.color.getW(v) < 0.999) {
+          moving++;
+          assert.ok(lift > 0, "buried tip");
+        }
+        assert.ok(bed.box.containsPoint(at.addScalar(-meadowReach)));
+        assert.ok(bed.box.containsPoint(at.addScalar(2 * meadowReach)));
+      }
+    }
+    assert.ok(moving > 2000);
+    assert.equal(end, g.index.count);
+    const clip = clipMeadow(g, beds);
+    for (const [mode, aspect] of [16 / 9, 390 / 844].entries()) {
+      eye.aspect = aspect;
+      eye.updateProjectionMatrix();
+      for (let j = 0; j < 8; j++)
+        for (let i = 0; i < 16; i++) {
+          const a = (j * Math.PI) / 4,
+            b = (i * Math.PI) / 8;
+          const x = site.x + 19 * Math.cos(a),
+            z = site.z + 19 * Math.sin(a);
+          eye.position.set(x, 2.9 + terrainHeight(x, z), z);
+          eye.lookAt(
+            x + 6 * Math.cos(b),
+            eye.position.y - 1.4,
+            z + 6 * Math.sin(b),
+          );
+          eye.updateMatrixWorld();
+          lens.setFromProjectionMatrix(
+            vp.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse),
+          );
+          clip(lens);
+          for (const bed of beds)
+            if (lens.intersectsBox(bed.box))
+              assert.ok(
+                g.groups.some(
+                  (span) =>
+                    span.start <= bed.start &&
+                    span.start + span.count >= bed.end,
+                ),
+              );
+          draws[mode] += g.groups.length;
+          for (const span of g.groups) totals[mode] += span.count / 3;
+        }
+    }
+    g.dispose();
+    disposeScene(story.mesh);
+  }
+  assert.ok(bytes < 380000);
+  assert.ok(totals[0] < 1100 * 512 && totals[1] < 560 * 512, totals.join(","));
+  assert.ok(draws.every((v) => v < 1.15 * 512));
 });
 
 test("only one hillside meadow is built in idle slices, clipped, reused and retired safely", () => {
