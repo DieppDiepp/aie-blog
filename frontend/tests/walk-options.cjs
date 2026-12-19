@@ -415,6 +415,46 @@ test("static interiors park until the next input without consuming the wait or a
     }
   }
 });
+test("an indoor remark uses ambient frames and yields immediately to movement", () => {
+  for (const [mode, limited, rate] of [
+    ["auto", false, 24],
+    ["sharp", false, 24],
+    ["light", false, 12],
+    ["auto", true, 12],
+  ]) {
+    for (const hz of [60, 90, 144]) {
+      const c = new Cadence(),
+        refresh = 1000 / hz;
+      const tick = (time, moving = false, dirty = false) =>
+        c.tick(
+          time,
+          refresh,
+          moving,
+          false,
+          mode,
+          true,
+          limited,
+          dirty,
+          false,
+          false,
+          true,
+        );
+      c.tick(0, 0, true, false, mode);
+      c.park();
+      let frames = 0;
+      for (let i = 0; i < hz * 2; i++) {
+        const dt = tick(5000 + i * refresh, false, !i);
+        if (dt >= 0) frames++;
+        assert.equal(c.motionInterval, 0);
+      }
+      assert.equal(frames, rate * 2, mode + " at " + hz);
+      assert.ok(tick(7000, true, true) > 0);
+      assert.equal(c.wait, 0);
+      assert.equal(c.motionInterval, 0);
+    }
+  }
+});
+
 test("deep idle halves ambient draws, stops outside the focused window and wakes without a long first step", () => {
   for (const hz of [60, 90, 120, 144]) {
     const c = new Cadence(),

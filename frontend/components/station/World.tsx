@@ -449,6 +449,8 @@ function MountedWorld({
     if (walking)
       sound.captionChange = (text) => {
         if (subtitle.current) subtitle.current.textContent = text;
+        // A clip can finish decoding after an instant entry has parked.
+        if (!reduce && room && frames.sleeping && !exhibit) wake();
       };
     const city = walking
       ? plaza(
@@ -884,7 +886,12 @@ function MountedWorld({
         preserve();
         standby?.dispose();
         city.notice(id);
-        room = city.visitRoom(id, journalPage.current, () => rack.current);
+        room = city.visitRoom(
+          id,
+          journalPage.current,
+          () => rack.current,
+          sound,
+        );
         if (zoomReadout.current) zoomReadout.current.hidden = true;
         setIndoor(id);
         selectedAction.current = 0;
@@ -1196,6 +1203,7 @@ function MountedWorld({
         dirty,
         !room && city?.recovering,
         !room && city?.holdingSword,
+        room?.expressive,
       );
       if (dt < 0) {
         scheduleWalk();
@@ -1421,7 +1429,10 @@ function MountedWorld({
         }
         // The loader, Esc and resize all wake a parked entrance. Don't
         // measure a network delay as GPU pressure or camera travel.
-        if (still || (room.path.waiting && !city.daylight.moving))
+        if (
+          !room.expressive &&
+          (still || (room.path.waiting && !city.daylight.moving))
+        )
           cadence.park();
         if (room.path.finished) {
           if (room.failed)
@@ -1440,6 +1451,9 @@ function MountedWorld({
                 : "WASD để đi · Di chuột để nhìn · + / − để thu phóng",
             );
             sound.play("ready");
+            // A quick F can beat the outdoor proximity remark. Both paths
+            // use the same per-line cooldown, including repeat visits.
+            say(room.path.site.id);
           }
           const exit = room.path.nearDoor && !room.path.facingDesk;
           if (door !== exit) {

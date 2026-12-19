@@ -197,6 +197,7 @@ export class Cadence {
     redraw = false,
     recovering = false,
     holdingPose = false,
+    expressive = false,
   ) {
     // When Auto already identified a slow device, pay for the sharper
     // resting image with fewer ambient frames, not fewer movement frames.
@@ -227,12 +228,19 @@ export class Cadence {
       !recovering &&
       mode !== "sharp" &&
       now >= this.activeUntil - holdMs + 180;
-    if (!holding || easing || coast) {
+    // A short spoken remark or the end of a blink can outlive the last
+    // indoor movement. Keep the sharp frame and pace only the expression.
+    const face = expressive && !moving && !reduced && focused;
+    if (face || !holding || easing || coast) {
       this.motion.park();
       const delay =
         mode === "light" || conserve ? 0 : mode === "auto" ? 900 : 1900;
       const stop = !holding && (reduced || !focused);
-      const deep = stop || (!holding && now >= this.activeUntil + delay);
+      const deep =
+        stop ||
+        (face
+          ? mode === "light" || conserve
+          : !holding && now >= this.activeUntil + delay);
       const period = 1000 / (deep ? 12 : 24);
       if (!refresh && this.settled && stop) {
         this.wait = Infinity;

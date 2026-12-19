@@ -532,6 +532,72 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     },
   );
 
+  await t.test(
+    "a doorway keeps lip sync through the last syllable and never parks on closed eyelids",
+    () => {
+      const site = lib("zones").zones.find((z) => z.id === "desk");
+      city.arrive(lib("atlas").landing(site));
+      city.render(0, 0, true);
+      city.notice(null);
+      const speech = { phrase: undefined, subtitle: "" };
+      const visit = city.visitRoom("desk", undefined, () => [], speech);
+      const rig = city.actor;
+      let time = 0;
+      const frame = (dt = 1 / 24, reduce = false) =>
+        visit.render((time += dt * 1000), dt, reduce);
+      try {
+        city.reaction.voice = { line: "desk", progress: 0.2, mouth: 0.95 };
+        visit.path.skip();
+        frame();
+        assert.ok(visit.path.inside && !visit.moving);
+        assert.equal(
+          city.reaction.voice,
+          undefined,
+          "discard the outdoor sample",
+        );
+        assert.equal(visit.expressive, false);
+        const camera = visit.path.view.clone();
+        // The caption arrives asynchronously, before the audio start time.
+        speech.subtitle = "Cốc trà vẫn còn ấm.";
+        frame(0);
+        assert.ok(visit.expressive && !visit.moving);
+        speech.phrase = { line: "desk", progress: 0.1, mouth: 1 };
+        frame();
+        assert.ok(rig.mood.w > 0.8);
+        speech.phrase.mouth = 0;
+        frame();
+        assert.ok(rig.mood.w < 0.1);
+        // Release during a vowel, as on mute. No indefinite idle animation.
+        speech.phrase.mouth = 1;
+        frame();
+        speech.subtitle = "";
+        speech.phrase = undefined;
+        let frames = 0;
+        while (visit.expressive && frames++ < 12) frame();
+        assert.ok(frames > 0 && frames <= 10 && !visit.expressive);
+        assert.ok(rig.mood.w < 0.01);
+        // End a camera move mid-blink. Only the eyelids need to finish.
+        for (let i = 0; i < 90 && !rig.gaze.z; i++) frame();
+        assert.ok(rig.gaze.z && visit.expressive && !visit.moving);
+        for (let i = 0; i < 7 && visit.expressive; i++) frame();
+        assert.equal(rig.gaze.z, 0);
+        assert.ok(!visit.expressive && !visit.moving);
+        assert.deepEqual(visit.path.view.matrixWorld, camera.matrixWorld);
+        speech.subtitle = "Giọng nói";
+        speech.phrase = { line: "desk", progress: 0.6, mouth: 1 };
+        frame(1 / 60, true);
+        assert.ok(!visit.expressive && !visit.moving);
+        assert.equal(rig.mood.w, 0);
+        visit.path.exit();
+        frame(0, true);
+      } finally {
+        visit.dispose();
+        city.reset();
+        city.render(0, 0, true);
+      }
+    },
+  );
+
   // Indoor rendering can sleep once the traveller, doors, camera and
   // daylight blend have settled.
   for (const [id, aspect] of [

@@ -1,3 +1,4 @@
+import type { StationSound } from "./sound";
 import type { WalkOptions } from "./walk-options";
 import { terraces } from "./plaza-vines";
 import type { Scenery } from "./scenery";
@@ -536,6 +537,7 @@ export function plaza(
     id: Pavilion,
     first: Leaf | undefined,
     entries: () => Entry[],
+    speech?: Pick<StationSound, "phrase" | "subtitle">,
   ) {
     const site = zones.find((z) => z.id === id)!;
     rooms.prepare(id, true);
@@ -618,7 +620,8 @@ export function plaza(
       };
     }
     let mounted: ReturnType<typeof mount> | undefined;
-    let settle = 0;
+    let settle = 0,
+      release = 0;
     let firstFrame = true,
       failed = false;
     function closeUp() {
@@ -664,8 +667,15 @@ export function plaza(
       get library() {
         return mounted?.library;
       },
+      // A stationary view can still be partway through a word or blink.
+      // Keep these frames separate from the camera's movement budget.
+      get expressive() {
+        return !closeUp() && (release > 0 || update.gaze.z > 0);
+      },
       get moving() {
         if (daylight.moving) return true;
+        if (path.waiting && path.approaching && !rooms.loaded && !rooms.failed)
+          return false;
         return closeUp()?.moving ?? (path.moving || settle > 0);
       },
       render(now: number, dt: number, reduce: boolean) {
@@ -683,6 +693,14 @@ export function plaza(
           failed = true;
           path.exit();
         }
+        // Speech can begin outside and finish after crossing the threshold.
+        // The caption also covers the short lead-in before the audio starts.
+        update.reaction.voice = reduce ? undefined : speech?.phrase;
+        release = reduce
+          ? 0
+          : speech?.subtitle
+            ? 0.32
+            : Math.max(0, release - dt);
         const view = path.tick(dt, reduce, rooms.loaded);
         const goal = walker.waypoints.at(-1);
         marker.visible = path.inside && !!goal;
@@ -719,6 +737,7 @@ export function plaza(
       dispose() {
         gates.seek(id, 0);
         mounted?.dispose();
+        update.reaction.voice = undefined;
         path.dispose();
         marker.visible = false;
         directions.add(marker);

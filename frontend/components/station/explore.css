@@ -54,6 +54,20 @@
   bottom: 8%;
   transform: none;
 }
+/* Keep the doorway hint and spoken line clear of both action rows. */
+.st-world[data-inside] .station-aside {
+  bottom: calc(max(8%, env(safe-area-inset-bottom)) + 104px);
+  max-width: min(86%, 540px);
+}
+.st-world[data-inside] .st-options-note {
+  inset: max(82px, 12%) 4% auto auto;
+  transform: none;
+  width: max-content;
+  max-width: calc(90% - 118px);
+  font-size: 13px;
+  padding: 7px 12px;
+  text-wrap: balance;
+}
 .room-actions .st-choice {
   width: 16px;
   height: 16px;
