@@ -230,6 +230,9 @@ export function plazaSun(
                 : "cameraPosition + v.xyz*mat3(viewMatrix)") +
               ");\ngl_Position=",
           );
+      // The guide shares the traveller's draw. Its LED screen and
+      // exhaust emit their own light (flat finishes 4 and 5 in coat.ts).
+      const receiver = kind === "coat" ? "if(surface.w<3.5)" : "";
       const target = direct ? "gl_FragColor.rgb" : "outgoingLight";
       const anchor = direct
         ? "#include <tonemapping_fragment>"
@@ -261,8 +264,10 @@ export function plazaSun(
         shader.fragmentShader.replace(
           anchor,
           `
-      float blocked=plazaLight()*sunStrength*${opacity.toFixed(2)};
-      ${target}*=1.-vec3(.70,.61,.44)*blocked;
+      ${receiver}{
+        float blocked=plazaLight()*sunStrength*${opacity.toFixed(2)};
+        ${target}*=1.-vec3(.70,.61,.44)*blocked;
+      }
       ${anchor}
     `,
         );

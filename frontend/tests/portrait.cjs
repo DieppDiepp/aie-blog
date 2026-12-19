@@ -88,6 +88,38 @@ test("a glance cues the guide without moving the walker or stepping the hem, and
   assert.ok(rig.fabric.uniforms.guideLids.value === 0);
 });
 
+test("deck shadows stay on the guide housing and leave both emissive finishes lit", () => {
+  const { plazaSun } = require("./.compiled/sun-pass");
+  const { fabric } = require("./.compiled/coat").coatMaterial();
+  const floor = new T.MeshBasicMaterial();
+  const sun = plazaSun(
+    {},
+    new T.Group(),
+    floor,
+    new T.Vector3(-16, 24, -9),
+    false,
+  );
+  sun.receive(fabric, "coat");
+  const shader = {
+    vertexShader: fabric.vertexShader,
+    fragmentShader: fabric.fragmentShader,
+    uniforms: {},
+  };
+  fabric.onBeforeCompile(shader, {});
+  const { fragmentShader } = shader;
+  assert.match(
+    fragmentShader,
+    /if\(surface\.w<3\.5\)\s*\{\s*float blocked=plazaLight\(\)/,
+  );
+  assert.ok(
+    fragmentShader.includes("surface.w==4.") &&
+      fragmentShader.includes("surface.w==5."),
+  );
+  assert.equal(shader.uniforms.plazaDepth.value.isDepthTexture, true);
+  fabric.dispose();
+  floor.dispose();
+});
+
 test("the guide answers the last bow on the solo clock and releases on a dash", () => {
   const { CompanionMoments } = require("./.compiled/companion-moments");
   const scene = new T.Scene(),
