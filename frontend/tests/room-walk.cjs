@@ -397,6 +397,79 @@ test("the indoor orbit keeps the traveller clear of the telescope and tall displ
   }
 });
 
+test("leaving from the door keeps moving outward and unfolds the camera through the opening", () => {
+  for (const site of zones.slice(1))
+    for (const hz of [30, 144])
+      for (const [x, z, angle, tilt] of [
+        [0, 3.95, 0, 0],
+        [0, 3.95, Math.PI, 0.24],
+        [1.24, 3.72, Math.PI, -0.3],
+        [-1.95, 3.32, -1.8, 0.31],
+        [2.72, 2.3, 0.7, 0],
+      ]) {
+        const { path, walker, space } = approach(
+          site,
+          site.radius + 1.16,
+          0,
+          0,
+          hz === 30,
+        );
+        const start = { ...walker.pose };
+        path.skip();
+        path.tick(0, false);
+        space.place(walker.pose, x, z);
+        path.rotate(-angle, tilt);
+        const last = path.tick(0, true).clone();
+        let previous = z;
+        path.exit();
+        for (let i = 0; i < 6 * hz && !path.finished; i++) {
+          const view = path.tick(1 / hz, false);
+          const q = space.local(walker.pose);
+          const lens = space.local(view.position);
+          const label = JSON.stringify({
+            id: site.id,
+            hz,
+            x,
+            z,
+            angle,
+            i,
+            q,
+            lens,
+          });
+          assert.ok(q.z >= previous - 1e-6, "backtracking " + label);
+          previous = q.z;
+          assert.ok(
+            last.position.distanceTo(view.position) * hz < 18.01,
+            "pan " + label,
+          );
+          assert.ok(
+            last.quaternion.angleTo(view.quaternion) * hz < 7.5,
+            "turn " + label,
+          );
+          last.copy(view);
+          if (lens.z > 2.44 * pavilionScale && lens.z < 3.5 * pavilionScale) {
+            assert.ok(Math.abs(lens.x) < 0.61, "jamb " + label);
+            assert.ok(view.position.y < 3.63, "lintel " + label);
+          }
+          if (q.z < 3.5 * pavilionScale) {
+            const face = new T.Vector3(
+              walker.pose.x,
+              path.floor + 1.66,
+              walker.pose.z,
+            ).project(view);
+            assert.ok(
+              Math.max(Math.abs(face.x), Math.abs(face.y), Math.abs(face.z)) <
+                1,
+              "framing " + label,
+            );
+          }
+        }
+        assert.ok(path.finished);
+        assert.deepEqual(walker.pose, start);
+        path.dispose();
+      }
+});
+
 test("walk around each workstation and leave from the rear aisle without crossing furniture", () => {
   for (const site of zones.slice(1))
     for (const hz of [30, 120]) {

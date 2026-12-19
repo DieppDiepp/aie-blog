@@ -74,7 +74,10 @@ export function roomSpace(site: Landmark) {
       if (origin.z <= back + 1e-6) points.push({ x: side, z: back });
       points.push({ x: side, z: front });
     }
-    points.push({ x: 0, z: landingZ });
+    // Join the doorway track at our current depth if we already passed
+    // the landing. Returning to the desk first would reverse the walk.
+    const joinZ = Math.max(landingZ, origin.z);
+    points.push({ x: 0, z: joinZ });
     let distance = 0;
     const lengths = points.map((q, i) => {
       if (i)
@@ -90,7 +93,7 @@ export function roomSpace(site: Landmark) {
       const k = (along - lengths[j - 1]) / (lengths[j] - lengths[j - 1] || 1);
       place(out, lerp(a.x, b.x, k), lerp(a.z, b.z, k));
     }
-    return { distance, sample };
+    return { distance, sample, joinZ };
   }
   return { yaw, place, local, confine, aisle };
 }
@@ -271,29 +274,40 @@ export function indoorWalk(
   // as the player backs towards a bookcase, keeping the head in frame.
   const cos = Math.cos(yaw),
     sin = Math.sin(yaw);
+  const armLength = 2.63;
+  function shoulderOffset() {
+    return 0.6 * Math.min(1, view.aspect);
+  }
+  function wallLimit(dx: number, dz: number, vx: number, vz: number) {
+    const n = vx * vx + vz * vz;
+    const base = dx * vx + dz * vz;
+    const limit = 2.22 * pavilionScale;
+    const reach =
+      (Math.sqrt(
+        Math.max(0, base * base + n * (limit ** 2 - dx * dx - dz * dz)),
+      ) -
+        base) /
+      n;
+    // Blend into the wall limit before the arm hits a tangent. At the
+    // centre and on the landing the full shoulder view stays unchanged.
+    const margin = 0.4 * smoothstep(dx * dx + dz * dz, 1.6 ** 2, 3.8 ** 2);
+    if (reach >= 1 + margin) return 1;
+    if (reach <= 1 - margin) return Math.max(0, reach);
+    return 1 - (1 + margin - reach) ** 2 / (4 * margin);
+  }
+  function cameraHeight(reach: number) {
+    return roomFloor + 2.38 + 0.65 * (1 - smoothstep(reach, 0.24, 1));
+  }
   function follow(p: Pose, tilt: number) {
     const s = Math.sin(p.yaw),
       c = Math.cos(p.yaw);
     const dx = p.x - site.x,
       dz = p.z - site.z;
-    const arm = 2.63,
-      shoulder = 0.6 * Math.min(1, view.aspect);
-    const vx = s * arm + c * shoulder,
-      vz = c * arm - s * shoulder;
-    const n = vx * vx + vz * vz;
-    const base = dx * vx + dz * vz;
-    const limit = 2.22 * pavilionScale;
-    const wall = clamp(
-      (Math.sqrt(
-        Math.max(0, base * base + n * (limit ** 2 - dx * dx - dz * dz)),
-      ) -
-        base) /
-        n,
-      0,
-      1,
-    );
+    const shoulder = shoulderOffset();
+    const vx = s * armLength + c * shoulder,
+      vz = c * armLength - s * shoulder;
     const reach = Math.min(
-      wall,
+      wallLimit(dx, dz, vx, vz),
       displayLimit(
         site,
         cos * dx - sin * dz,
@@ -302,11 +316,11 @@ export function indoorWalk(
         sin * vx + cos * vz,
       ),
     );
-    const lift = 1 - smoothstep(reach, 0.24, 1);
-    const height = 2.38 + 0.65 * lift + 0.46 * Math.max(0, tilt);
-    view.position.set(p.x + reach * vx, roomFloor + height, p.z + reach * vz);
+    const height = cameraHeight(reach) + 0.46 * Math.max(0, tilt);
+    view.position.set(p.x + reach * vx, height, p.z + reach * vz);
     view.rotation.set(
-      -Math.atan2(height - 1.24, reach * arm) - tilt * lerp(0.09, 0.48, reach),
+      -Math.atan2(height - roomFloor - 1.24, reach * armLength) -
+        tilt * lerp(0.09, 0.48, reach),
       p.yaw,
       0,
       "YXZ",
@@ -382,17 +396,24 @@ export function indoorWalk(
         // Both actor and camera cross the actual open gate. Settle onto
         // the shoulder only after the camera clears the door jambs.
         const u = smoothstep(time, 0, crossing);
-        const z = lerp(staging, landingZ, u);
+        const joinZ = retreat?.joinZ ?? landingZ;
+        const z = lerp(staging, joinZ, u);
         place(p, 0, z);
         p.yaw = yaw;
+        // Start with the same wall-limited boom as the last indoor
+        // frame. Let it extend through the open gate as we walk out.
+        const offset = shoulderOffset();
+        const reach =
+          joinZ > landingZ ? wallLimit(0, joinZ, offset, armLength) : 1;
+        const clearance = 2.45 * pavilionScale - followDistance - landingZ;
         const shoulder = smoothstep(
           z,
-          landingZ,
-          2.45 * pavilionScale - followDistance,
+          joinZ,
+          joinZ + clearance + 2 * (1 - reach),
         );
-        const arm = lerp(2.63, followDistance, shoulder);
-        const height = lerp(roomFloor + 2.38, insideEye, shoulder);
-        const side = 0.6 * Math.min(1, view.aspect) * (1 - shoulder);
+        const arm = lerp(armLength * reach, followDistance, shoulder);
+        const height = lerp(cameraHeight(reach), insideEye, shoulder);
+        const side = offset * reach * (1 - shoulder);
         place(view.position, side, z + arm);
         view.position.y = height;
         view.rotation.set(
