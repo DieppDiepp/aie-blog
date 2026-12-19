@@ -342,6 +342,61 @@ test("the traveller stays in frame from the open door to the workbench and back"
     }
 });
 
+test("the indoor orbit keeps the traveller clear of the telescope and tall displays", () => {
+  const { roomInterior } = require("./.compiled/room-interior");
+  const { disposeScene } = require("./.compiled/parts");
+  const ray = new T.Raycaster();
+  const target = new T.Vector3();
+  for (const site of zones.slice(1)) {
+    const room = roomInterior(site.id, new T.Texture());
+    for (const phone of [false, true]) {
+      const { path, walker, space } = approach(
+        site,
+        site.radius + 1.16,
+        0,
+        0,
+        phone,
+      );
+      path.skip();
+      path.tick(0, true);
+      room.position.set(site.x, path.floor, site.z);
+      room.rotation.y = space.yaw;
+      room.updateMatrixWorld(true);
+      // Start at the landing, where no furniture should shorten the boom.
+      const view = path.tick(0, true);
+      assert.ok(Math.abs(space.local(view.position).z - 4.17) < 1e-6);
+      for (const [x, z] of [
+        [0, -3.9],
+        [0, -2.07],
+        [-1.92, -3.41],
+        [0.48, -2.43],
+        [0, -0.35],
+        [1.82, -1.28],
+      ]) {
+        space.place(walker.pose, x, z);
+        space.confine(walker.pose);
+        for (let i = 0; i < 32; i++) {
+          path.rotate(-Math.PI / 16, 0);
+          path.tick(0, true);
+          for (const y of [1.24, 1.66]) {
+            target.set(walker.pose.x, path.floor + y, walker.pose.z);
+            ray.far = target.distanceTo(view.position) - 0.1;
+            ray.set(view.position, target.sub(view.position).normalize());
+            const hits = ray.intersectObject(room);
+            assert.equal(
+              hits.length,
+              0,
+              JSON.stringify({ id: site.id, phone, x, z, i, y }),
+            );
+          }
+        }
+      }
+      path.dispose();
+    }
+    disposeScene(room);
+  }
+});
+
 test("walk around each workstation and leave from the rear aisle without crossing furniture", () => {
   for (const site of zones.slice(1))
     for (const hz of [30, 120]) {

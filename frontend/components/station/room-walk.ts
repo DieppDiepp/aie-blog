@@ -200,6 +200,41 @@ function approachCurve(
   return { duration, staging, sample };
 }
 
+// The taller displays sit inside the desk collider. Limit the boom
+// against their silhouettes even when walking behind the worktop.
+// Each profile is [center x, center z, half width, half depth, slope].
+// Lower equipment allows a longer boom along the lifted sight line.
+const displays = {
+  lab: [0, -1.59, 0.83, 0.16, 0.95],
+  plaza: [0, -1.42, 0.65, 0.19, 1.22],
+  desk: [0.47, -1.35, 0.8, 0.13, 2.38],
+  sky: [-1.65, -1.36, 0.81, 0.37, 1.4],
+} as const;
+
+function displayLimit(
+  site: Landmark,
+  x: number,
+  z: number,
+  dx: number,
+  dz: number,
+) {
+  if (site.id === "core") return 1;
+  const [cx, cz, width, depth, slope] = displays[site.id];
+  let range = 1;
+  // Probe along the uncompressed boom. A soft border wider than the
+  // spacing between probes avoids a snap at the edge of a thin screen.
+  for (let i = 1; i <= 8; i++) {
+    const t = i / 8;
+    if (t * slope >= range) break;
+    const u = Math.max(0, Math.abs(x + dx * t - cx) - width);
+    const v = Math.max(0, Math.abs(z + dz * t - cz) - depth);
+    const clear = smoothstep(Math.sqrt(u * u + v * v), 0.13, 0.72);
+    range = Math.min(range, lerp(t * slope, 1, clear));
+  }
+  // Keep half a metre of horizontal separation even at the back rail.
+  return Math.max(0.19, range);
+}
+
 export function indoorWalk(
   site: Landmark,
   walker: Walker,
@@ -234,6 +269,8 @@ export function indoorWalk(
   const blend = T.MathUtils.damp;
   // The camera rides above the worktop. Pull it in and tilt down
   // as the player backs towards a bookcase, keeping the head in frame.
+  const cos = Math.cos(yaw),
+    sin = Math.sin(yaw);
   function follow(p: Pose, tilt: number) {
     const s = Math.sin(p.yaw),
       c = Math.cos(p.yaw);
@@ -246,7 +283,7 @@ export function indoorWalk(
     const n = vx * vx + vz * vz;
     const base = dx * vx + dz * vz;
     const limit = 2.22 * pavilionScale;
-    const reach = clamp(
+    const wall = clamp(
       (Math.sqrt(
         Math.max(0, base * base + n * (limit ** 2 - dx * dx - dz * dz)),
       ) -
@@ -254,6 +291,16 @@ export function indoorWalk(
         n,
       0,
       1,
+    );
+    const reach = Math.min(
+      wall,
+      displayLimit(
+        site,
+        cos * dx - sin * dz,
+        sin * dx + cos * dz,
+        cos * vx - sin * vz,
+        sin * vx + cos * vz,
+      ),
     );
     const lift = 1 - smoothstep(reach, 0.24, 1);
     const height = 2.38 + 0.65 * lift + 0.46 * Math.max(0, tilt);
