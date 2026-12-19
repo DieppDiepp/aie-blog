@@ -1435,6 +1435,34 @@ test("one press per figure preserves the complete solo at different refresh rate
   }
 });
 
+test("a follow-up during braking, a hold or a release keeps the pose and its velocity", () => {
+  const dt = 1 / 10000;
+  for (const gap of [-0.09, 0.12, 0.41, 0.66]) {
+    const d = new Walker({ ...spawn }).dance;
+    d.press();
+    d.advance(1.36 + gap - dt);
+    const t0 = d.time,
+      w0 = d.weight;
+    d.advance(dt);
+    const time = d.time,
+      weight = d.weight;
+    assert.ok(d.press());
+    assert.equal(d.time, time);
+    assert.equal(d.weight, weight);
+    d.advance(dt);
+    assert.ok(Math.abs(d.time - 2 * time + t0) / dt < 0.01);
+    assert.ok(Math.abs(d.weight - 2 * weight + w0) / dt < 0.01);
+    if (gap < 0) {
+      // A queued click must not skip ahead to recover the original speed.
+      d.advance(-gap - 2 * dt);
+      assert.ok(Math.abs(d.time - 1.36) < dt * 0.01);
+      d.advance(2 * dt);
+      assert.equal(d.move, 2);
+      assert.ok(Math.abs(d.time - 1.36) < dt * 0.01);
+    }
+  }
+});
+
 test("separate presses remember the next figure, including a late press during release", () => {
   const w = new Walker({ ...spawn }),
     d = w.dance;

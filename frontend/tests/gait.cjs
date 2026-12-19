@@ -874,6 +874,61 @@ test("the turning foot steps off the deck before the spin and the pointed bow cl
   require("./.compiled/parts").disposeScene(scene);
 });
 
+test("the second figure waits on both feet and resumes without snapping the toes or hands", () => {
+  const scene = new T.Scene(),
+    rig = explorer(scene);
+  const pose = animateVisitor(rig);
+  const [right, left] = rig.limbs;
+  const joints = [
+    [right.boot, 0.078, -0.106, 0.209],
+    [left.boot, -0.078, -0.106, 0.209],
+    [right.forearm, 0, -0.38, 0.02],
+    [left.forearm, 0, -0.38, 0.02],
+  ];
+  for (const hz of [30, 120]) {
+    for (const pause of [0.13, 0.42]) {
+      const w = new Walker({ ...spawn, heading: 0, x: 0, z: 10 });
+      pose(w, 0, 0, false);
+      w.danceStep();
+      w.danceStep();
+      let wait = 0,
+        resumed = false;
+      const last = [],
+        velocity = [];
+      for (let frame = 1; frame <= 3.5 * hz; frame++) {
+        w.step(1 / hz);
+        pose(w, (frame * 1000) / hz, 1 / hz, false);
+        if (frame < 1.9 * hz) continue;
+        for (const [j, [joint, x, y, z]] of joints.entries()) {
+          const current = joint.localToWorld(new T.Vector3(x, y, z));
+          if (last[j]) {
+            const v = current.clone().sub(last[j]).multiplyScalar(hz);
+            if (velocity[j]) {
+              const acceleration = v.distanceTo(velocity[j]) * hz;
+              assert.ok(
+                acceleration < (j < 2 ? 90 : 60),
+                "joint " + j + " acceleration " + acceleration,
+              );
+            }
+            velocity[j] = v;
+          }
+          last[j] = current;
+        }
+        if (w.dance.holdingPose) {
+          for (const { boot } of rig.limbs)
+            assert.ok(Math.abs(sole(boot)) < 0.012);
+        }
+        if (!resumed && (w.dance.holdingPose || wait)) {
+          wait += 1 / hz;
+          if (wait >= pause) resumed = w.danceStep();
+        }
+      }
+      assert.ok(resumed && w.dance.move === 3);
+    }
+  }
+  require("./.compiled/parts").disposeScene(scene);
+});
+
 test("five queued clicks follow the preview's hands, rotation and footwork without a weapon", () => {
   const { CompanionMoments } = require("./.compiled/companion-moments");
   const scene = new T.Scene(),
