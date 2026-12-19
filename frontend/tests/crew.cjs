@@ -199,6 +199,79 @@ test("the wide lens shares distant outlines until a zoom, photograph or conversa
     assert.equal(g.index.version, 0);
   }
 });
+test("the cast of an off-camera guide stays on the floor as her shadow crosses the edge of the frame", () => {
+  const scene = new T.Scene(),
+    people = promenade(scene);
+  const camera = new T.OrthographicCamera(-0.16, 0.16, 0.16, -0.16, 0.05, 30);
+  const host = hosts[0];
+  const patch = scene.children.find((o) => o.geometry.attributes.shadowBounds);
+  const faces = scene.children.find((o) => o.geometry.attributes.haircut);
+  people.advance(spawn, 0, true);
+  function look(x, z) {
+    camera.position.set(host.x + x, 5, host.z + z);
+    camera.rotation.set(-Math.PI / 2, 0, 0);
+    camera.updateMatrixWorld();
+    people.show(camera, host);
+  }
+  look(0, 0);
+  assert.equal(faces.count, 1);
+  assert.equal(patch.count, 1);
+  const spine = patch.geometry.attributes.joint0;
+  // Use the real projected head, well beyond the standing silhouette.
+  const x = spine.getZ(0),
+    z = spine.getW(0);
+  assert.ok(Math.hypot(x, z) > 1.24);
+  look(x, z);
+  assert.equal(faces.count, 0);
+  assert.equal(patch.count, 1);
+  assert.equal(patch.visible, true);
+  assert.equal(spine.getZ(0), x);
+  assert.equal(spine.getW(0), z);
+  look(-x, -z);
+  assert.equal(patch.count, 0);
+  look(0, 0);
+  assert.equal(faces.count, 1);
+  assert.equal(patch.count, 1);
+  camera.position.set(host.x, 1.6, host.z + 3);
+  camera.rotation.set(0, 0, 0);
+  camera.updateMatrixWorld();
+  people.show(camera, host);
+  assert.equal(faces.count, 1);
+  assert.equal(patch.count, 0);
+});
+
+test("four full promenade turns keep the moving crowd within the landscape and portrait budgets", () => {
+  const samples = 1440;
+  const player = new T.Vector3(0, 0, 11);
+  for (const [aspect, limit] of [
+    [16 / 9, 8100],
+    [390 / 844, 2100],
+  ]) {
+    const scene = new T.Scene(),
+      people = promenade(scene);
+    const camera = new T.PerspectiveCamera(53, aspect, 0.1, 200);
+    let triangles = 0,
+      draws = 0;
+    for (let t = 0; t < samples; t++) {
+      const a = (t * Math.PI) / 180;
+      camera.position.set(6.5 * Math.sin(a), 1.74, 11 + 6.5 * Math.cos(a));
+      camera.lookAt(0, 1.5, 11);
+      camera.updateMatrixWorld();
+      people.advance(player, 1 / 60, false);
+      people.show(camera, undefined, false, player);
+      for (const o of scene.children) {
+        if (!o.visible) continue;
+        draws++;
+        const g = o.geometry;
+        triangles += (o.count * Math.min(g.index.count, g.drawRange.count)) / 3;
+      }
+    }
+    const average = triangles / samples;
+    assert.ok(average > limit * 0.75 && average < limit, average);
+    assert.ok(draws <= samples * (aspect > 1 ? 5 : 4));
+  }
+});
+
 test("the phone portrait, overview and a view turned away submit different visible batches", () => {
   const scene = new T.Scene();
   const people = promenade(scene);

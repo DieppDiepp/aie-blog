@@ -1,6 +1,6 @@
 import type { Position } from "./movement";
 import { hosts, type Host } from "./crew";
-import { crewVisibility } from "./crew-view";
+import { crewVisibility, crewLens, figure } from "./crew-view";
 import { crewModel } from "./crew-model";
 import * as T from "three";
 
@@ -20,7 +20,7 @@ export function commuter(i: number, seconds: number, out: Position) {
 
 export function promenade(
   scene: T.Scene,
-  slope?: T.Vector2,
+  slope = new T.Vector2(16 / 24, 9 / 24),
   deck?: T.Texture | null,
 ) {
   const count = hosts.length + offsets.length;
@@ -75,9 +75,7 @@ export function promenade(
       } else actor.yaw = facing;
     }
   }
-  const frustum = new T.Frustum();
-  const projection = new T.Matrix4();
-  const body = new T.Sphere(new T.Vector3(), 1.21);
+  const lens = crewLens(slope);
   let distant = false;
   function show(
     camera: T.Camera,
@@ -88,21 +86,13 @@ export function promenade(
   ) {
     let nearest = Infinity;
     const m = camera.matrixWorldInverse.elements;
-    frustum.setFromProjectionMatrix(
-      projection.multiplyMatrices(
-        camera.projectionMatrix,
-        camera.matrixWorldInverse,
-      ),
-    );
+    lens.update(camera);
     for (let i = 0; i < count; i++) {
       const actor = actors[i],
         host = hosts[i];
-      body.center.set(actor.x, 0.9, actor.z);
-      if (
-        hideCrowd ||
-        (speaker && speaker !== host) ||
-        !frustum.intersectsSphere(body)
-      ) {
+      const mask =
+        hideCrowd || (speaker && speaker !== host) ? 0 : lens.layers(actor);
+      if (!mask) {
         model.hide(i);
         continue;
       }
@@ -115,7 +105,7 @@ export function promenade(
       }
       // Use projected size, including zoom, not the distance to the player.
       const depth = -(m[2] * actor.x + m[6] * 0.9 + m[10] * actor.z + m[14]);
-      nearest = Math.min(depth, nearest);
+      if (mask & figure) nearest = Math.min(depth, nearest);
       model.pose(
         i,
         actor.x,
@@ -126,6 +116,7 @@ export function promenade(
         speaker ? 1 : actor.attention,
         time + i,
         coverage,
+        mask,
       );
     }
     // Keep every visible uniform at full detail if even one person is

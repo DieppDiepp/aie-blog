@@ -4,7 +4,7 @@ import { fixLocal } from "./parts";
 import { uploadPanels } from "./crew-sheet";
 import { crewCloth } from "./crew-cloth";
 import { crewShadow } from "./crew-shadow";
-import { fadeCrew } from "./crew-view";
+import { fadeCrew, figure, shadow as shadowLayer } from "./crew-view";
 import { crewProfiles } from "./crew-profiles";
 import { crewHeads } from "./crew-head";
 
@@ -121,6 +121,7 @@ export function crewModel(
     const head = joint(chest, 0, 0.625, 0.01);
     const parts: {
       shape: number;
+      slot: number;
       parent: T.Object3D;
       local: T.Matrix4;
       aligned: boolean;
@@ -150,6 +151,7 @@ export function crewModel(
         totals[shape]++;
         parts.push({
           shape,
+          slot: 0,
           parent,
           local: mount.matrix.clone(),
           aligned: roll === 0 && pitch === 0,
@@ -505,7 +507,7 @@ export function crewModel(
       walk: 0,
       attention: 0,
       coverage: 255,
-      visible: false,
+      layers: 0,
     };
   }
 
@@ -544,14 +546,14 @@ export function crewModel(
   });
   // Pack visible figures in a stable order. Submitting a zero scale
   // matrix for an invisible body still runs every vertex shader.
-  let paletteDirty = true;
+  const layersByShape = shapes.map((g) => (g === patch ? shadowLayer : figure));
+  let repack = figure | shadowLayer;
   const paint = new T.Color();
-  let posed = false,
-    faded = false;
+  let posed = 0,
+    faded = 0;
   function hide(index: number) {
-    if (!people[index].visible) return;
-    people[index].visible = false;
-    paletteDirty = true;
+    repack |= people[index].layers;
+    people[index].layers = 0;
   }
   function pose(
     index: number,
@@ -563,17 +565,16 @@ export function crewModel(
     attention: number,
     time: number,
     opacity = 1,
+    layers = figure | shadowLayer,
   ) {
     const person = people[index];
     const { root, hips, chest, head, limbs, size } = person;
-    if (!person.visible) {
-      person.visible = true;
-      paletteDirty = true;
-    }
+    repack |= person.layers ^ layers;
+    person.layers = layers;
     const coverage = Math.round(255 * opacity);
     if (coverage !== person.coverage) {
       person.coverage = coverage;
-      faded = true;
+      faded |= layers;
     }
     const sameBase =
       root.position.x === x && root.position.z === z && root.rotation.y === yaw;
@@ -593,7 +594,7 @@ export function crewModel(
     person.stride = stride;
     person.walk = walk;
     person.attention = attention;
-    posed = true;
+    posed |= layers;
     const breath = Math.sin(time * 2.12 + index * 4);
     const swing = Math.cos(stride) * walk;
     if (!planted) {
@@ -648,44 +649,67 @@ export function crewModel(
     else root.updateMatrixWorld(true);
   }
 
-  function commit() {
-    const writePose = posed || paletteDirty;
-    if (!writePose && !faded) return;
-    for (let i = 0; i < batches.length; i++) batches[i].count = 0;
+  // Only a membership change reassigns slots. A floor patch entering
+  // view never invalidates the portrait atlas or any jacket colours.
+  function layout(dirty: number) {
+    for (let i = 0; i < batches.length; i++)
+      if (layersByShape[i] & repack) batches[i].count = 0;
     for (let i = 0; i < people.length; i++) {
-      if (!people[i].visible) continue;
-      const parts = people[i].parts;
-      for (let j = 0; j < parts.length; j++) {
-        const { shape, parent, local, color } = parts[j];
-        const batch = batches[shape];
-        const slot = batch.count++;
+      const { parts, layers, coverage } = people[i];
+      const active = layers & dirty;
+      if (!active) continue;
+      // The first part of each rig is its independent floor patch.
+      const end = active & figure ? parts.length : 1;
+      for (let j = active & shadowLayer ? 0 : 1; j < end; j++) {
+        const part = parts[j],
+          shape = part.shape;
+        if (layersByShape[shape] & repack) {
+          const batch = batches[shape];
+          part.slot = batch.count++;
+          batch.setColorAt(part.slot, paint.setHex(part.color));
+          if (batch.geometry === heads.geometry) heads.select(part.slot, i);
+          if (batch.geometry === tailored) cloth.select(part.slot, part.tile);
+        }
         const channel = fades[shape];
-        if (channel.array[slot] !== people[i].coverage) {
-          channel.array[slot] = people[i].coverage;
+        if (channel.array[part.slot] !== coverage) {
+          channel.array[part.slot] = coverage;
           changed[shape] = true;
         }
-        if (!writePose) continue;
+      }
+    }
+  }
+
+  function commit() {
+    const writes = posed | repack;
+    const dirty = faded | repack;
+    if (!writes && !dirty) return;
+    if (dirty) layout(dirty);
+    for (let i = 0; i < people.length; i++) {
+      const person = people[i],
+        parts = person.parts;
+      const active = person.layers & writes;
+      if (!active) continue;
+      if (active & shadowLayer) shade.place(parts[0].slot, person);
+      const end = active & figure ? parts.length : 1;
+      for (let j = active & shadowLayer ? 0 : 1; j < end; j++) {
+        const part = parts[j];
         placePart(
-          batch.instanceMatrix.array as Float32Array,
-          slot,
-          parent.matrixWorld,
-          local,
-          parts[j].aligned,
+          batches[part.shape].instanceMatrix.array as Float32Array,
+          part.slot,
+          part.parent.matrixWorld,
+          part.local,
+          part.aligned,
         );
-        if (batch.geometry === patch) shade.place(slot, people[i]);
-        if (paletteDirty) {
-          batch.setColorAt(slot, paint.setHex(color));
-          if (batch.geometry === heads.geometry) heads.select(slot, i);
-          if (batch.geometry === tailored) cloth.select(slot, parts[j].tile);
-        }
       }
     }
     for (let i = 0; i < batches.length; i++) {
       const batch = batches[i];
+      const layer = layersByShape[i];
+      const writePose = writes & layer;
       batch.visible = batch.count > 0;
       if (!batch.visible) continue;
       if (writePose && batch.geometry === patch) shade.upload(batch.count);
-      if (paletteDirty && batch.instanceColor) {
+      if (repack & layer && batch.instanceColor) {
         batch.instanceColor.needsUpdate = true;
         if (batch.geometry === heads.geometry || batch.geometry === tailored)
           uploadPanels(batch.geometry, batch.count);
@@ -703,7 +727,7 @@ export function crewModel(
       matrices.addUpdateRange(0, batch.count * 16);
       matrices.needsUpdate = true;
     }
-    paletteDirty = posed = faded = false;
+    repack = posed = faded = 0;
   }
   return {
     pose,

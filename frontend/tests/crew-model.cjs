@@ -300,6 +300,51 @@ test("portraits and jacket panels follow the speaker when visibility compacts th
   );
 });
 
+test("figure and shadow repack independently when a moving lens keeps only one in view", () => {
+  const { figure, shadow } = require("./.compiled/crew-view");
+  const scene = new T.Scene(),
+    crew = crewModel(scene, 3);
+  const heads = scene.children.find((o) => o.geometry.attributes.haircut);
+  const patch = scene.children.find((o) => o.geometry.attributes.shadowBounds);
+  function present(masks) {
+    masks.forEach((mask, i) => {
+      if (mask) crew.pose(i, 2 * i, 1, 0.3, 0, 0, 0, 0, 0.25 * (1 + i), mask);
+      else crew.hide(i);
+    });
+    crew.commit();
+  }
+  function snapshot(m) {
+    return [
+      m.instanceMatrix,
+      m.instanceColor,
+      ...Object.values(m.geometry.attributes),
+    ].map((a) => a.version);
+  }
+  present([figure | shadow, figure, shadow]);
+  const body = snapshot(heads);
+  const alpha = (m) =>
+    Array.from(m.geometry.attributes.crewAlpha.array.slice(0, m.count));
+  assert.deepEqual(alpha(heads), [64, 128]);
+  assert.deepEqual(alpha(patch), [64, 191]);
+  present([figure, figure | shadow, shadow]);
+  assert.deepEqual(snapshot(heads), body);
+  assert.deepEqual(alpha(patch), [128, 191]);
+  assert.equal(patch.instanceMatrix.array[12], 2);
+  assert.equal(patch.instanceMatrix.array[28], 4);
+  const floor = snapshot(patch);
+  present([0, shadow, figure | shadow]);
+  assert.deepEqual(snapshot(patch), floor);
+  assert.deepEqual(alpha(heads), [191]);
+  assert.equal(heads.geometry.attributes.panel.getX(0), 0.5);
+  assert.deepEqual(alpha(patch), [128, 191]);
+  // The pose cache stays valid across repeated changes with no time step.
+  present([shadow, figure, 0]);
+  assert.deepEqual(alpha(heads), [128]);
+  assert.deepEqual(alpha(patch), [64]);
+  assert.equal(heads.geometry.attributes.panel.getX(0), 0.25);
+  assert.equal(patch.instanceMatrix.array[12], 0);
+});
+
 test("a passerby's shadow follows the feet, stays on the sun axis and repacks with its owner", () => {
   const scene = new T.Scene(),
     crew = crewModel(scene, 7);
