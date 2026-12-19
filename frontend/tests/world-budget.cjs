@@ -549,11 +549,14 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       city.walker.stop();
       assert.ok(visit.path.inside);
       settle();
-      let visible = false;
-      scene.traverseVisible((o) => {
-        if (o === hero) visible = true;
-      });
-      assert.ok(visible, id + " must keep the traveller visible indoors");
+      function heroVisible() {
+        for (let node = hero; node; node = node.parent) {
+          if (!node.visible) return false;
+          if (node === scene) return true;
+        }
+        return false;
+      }
+      assert.ok(heroVisible(), id + " must keep the traveller visible indoors");
       city.rotate(23, -4);
       assert.ok(visit.moving);
       assert.ok(settle() > 0);
@@ -568,6 +571,52 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       city.daylight.choose("day");
       settle();
       assert.equal(estimate(visit.path.view).draws > 0, true);
+      const panel = visit.detail.laptop ?? print.userData.panels[0];
+      if (id !== "sky") {
+        await t.test(
+          id +
+            " restores the traveller on the last close-up frame, before idle",
+          () => {
+            const origin = visit.path.view.clone();
+            const surface = visit.library ?? visit.detail;
+            for (const mode of ["complete", "interrupt", "reduced"]) {
+              const reduced = mode === "reduced";
+              if (visit.library) assert.ok(visit.library.open());
+              else surface.open(panel);
+              assert.ok(visit.moving);
+              visit.render(100, 1 / 60, reduced);
+              if (mode === "complete") settle();
+              assert.ok(surface.active && !heroVisible(), "close-up " + mode);
+              if (id === "lab" && mode === "complete") {
+                // The bench returns to the panel first. Only closing the
+                // panel takes us back to third-person movement.
+                const bench = city.enter(
+                  id,
+                  { entry, number: 1, direction: 1 },
+                  6,
+                );
+                try {
+                  bench.render(1, 0, true);
+                  bench.render(0, 0, true);
+                  assert.ok(!heroVisible() && surface.active);
+                } finally {
+                  bench.dispose();
+                }
+              }
+              surface.close();
+              let view;
+              for (let i = 0; i < 120 && surface.active; i++) {
+                view = visit.render(100, 1 / 60, reduced);
+                if (reduced) assert.ok(!surface.active);
+              }
+              assert.ok(!surface.active && !visit.moving);
+              assert.ok(heroVisible(), "missing before sleep " + mode);
+              assert.ok(view.position.distanceTo(origin.position) < 1e-6);
+              assert.ok(view.quaternion.angleTo(origin.quaternion) < 1e-6);
+            }
+          },
+        );
+      }
       await t.test(
         id +
           " approaches the moving device from behind without a camera flip or crossing the display",
@@ -599,9 +648,9 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
                 if (step === 61) books?.close();
                 const progress = 1 - Math.abs(step / 60 - 1);
                 const view = books
-                  ? books.render(
+                  ? visit.render(
+                      step * 16,
                       step === 0 ? 0 : (step <= 60 ? 1.04 : 0.72) / 60,
-                      aspect,
                       false,
                     )
                   : device.render(progress, 0, true);
@@ -622,6 +671,9 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
                 }
                 previous.copy(view.position);
                 rotation.copy(view.quaternion);
+                if (step === 60) assert.ok(!heroVisible());
+                if (step === 120 && device)
+                  assert.ok(heroVisible(), "return to walking view");
                 if (step === 0 || step === 120) {
                   assert.ok(previous.distanceTo(origin.position) < 1e-6);
                   assert.ok(rotation.angleTo(origin.quaternion) < 1e-6);

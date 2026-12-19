@@ -603,12 +603,13 @@ export function plaza(
     let settle = 0;
     let firstFrame = true,
       failed = false;
+    function closeUp() {
+      if (mounted?.library?.active) return mounted.library;
+      if (mounted?.detail.active) return mounted.detail;
+    }
     directions.visible = false;
     return {
       path,
-      hideTraveller() {
-        subject.visible = false;
-      },
       get failed() {
         return failed;
       },
@@ -620,15 +621,17 @@ export function plaza(
       },
       get moving() {
         if (daylight.moving) return true;
-        if (mounted?.detail.active) return mounted.detail.moving;
-        return path.moving || settle > 0;
+        return closeUp()?.moving ?? (path.moving || settle > 0);
       },
       render(now: number, dt: number, reduce: boolean) {
-        const detail = mounted?.detail;
-        if (detail?.active) {
-          subject.visible = false;
+        const surface = closeUp();
+        if (surface) {
           daylight.advance(dt, reduce);
-          return detail.render(dt, camera.aspect, reduce);
+          const view = surface.render(dt, camera.aspect, reduce);
+          // The return shot can be the last frame before the room sleeps.
+          // Read the state after stepping the lens, including instant exits.
+          subject.visible = !surface.active;
+          return view;
         }
         if (rooms.failed && path.approaching) {
           failed = true;
@@ -1035,10 +1038,11 @@ export function plaza(
         article =
           article ||
           (id === "desk" && typeof sample === "object" && "read" in sample);
-        subject.visible =
-          !seat &&
-          progress < 0.37 &&
-          view.position.distanceToSquared(update.body.position) > 5.9;
+        // The bench can return to a magnified panel instead of the aisle.
+        subject.visible = seat
+          ? !detail && progress === 0
+          : progress < 0.37 &&
+            view.position.distanceToSquared(update.body.position) > 5.9;
         gates.update(id, dt, still || progress >= 0.41);
         if (progress < 1) {
           glow.advance(dt, still);

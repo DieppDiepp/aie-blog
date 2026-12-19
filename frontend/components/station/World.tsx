@@ -1224,9 +1224,7 @@ function MountedWorld({
         last = now;
         if (ms < 0) return;
         const dt = Math.min(0.075, ms * 0.001);
-        city.daylight.advance(dt, reduce);
-        room.hideTraveller();
-        const view = shelf.render(dt, camera.aspect, reduce);
+        const view = room.render(now, dt, reduce);
         actionPaint(ms, shelf.moving || city.daylight.moving);
         renderer.render(scene, view);
         wheel.current?.afterFrame();
