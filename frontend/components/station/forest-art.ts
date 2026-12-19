@@ -54,7 +54,7 @@ export function forestTree(
     twig.push(
       Math.round(255 * u),
       Math.round(255 * v),
-      close ? kind : kind === 1 ? 0 : 2,
+      close || kind >= 3 ? kind : kind === 1 ? 0 : 2,
     );
     // Constrain only the outer tips, leaving room for wind on small trees.
     if (kind === 3) p[1] = Math.max(-0.4, p[1]);
@@ -86,6 +86,7 @@ export function forestTree(
     }
   }
   const seams: number[][] = [];
+  let stemRing: number[] = [];
   function trunk(nodes: Point[], radii: number[], n: number) {
     let last: number[] = [],
       length = 0;
@@ -126,6 +127,7 @@ export function forestTree(
               row[j + 1],
             );
       }
+      if (!close && k === 1) stemRing = row;
       last = row;
     });
   }
@@ -141,7 +143,11 @@ export function forestTree(
     hang = false,
     exposure = 1,
   ) {
-    const corner = (u: number, t: number) => {
+    const corner = (edge: number, tip: number) => {
+      // Crop transparent atlas margins on the far cards. Keep the UV
+      // scale and leaf size through the cut to the detailed branches.
+      const u = close ? edge : 0.083 + 0.834 * edge;
+      const t = close ? tip : 0.083 + 0.834 * tip;
       const anchor = offset(
         p,
         a,
@@ -155,8 +161,8 @@ export function forestTree(
           (u - 0.5) * w * (hang ? 1.16 - 0.51 * t : 1),
           h * 0.44 * (u - 0.5) * Math.sin(a * 3),
         ),
-        palette[t ? 2 : 1],
-        exposure * (t ? 1.09 : 0.79),
+        palette[tip ? 2 : 1],
+        exposure * (tip ? 1.09 : 0.79),
         3,
         u,
         t,
@@ -297,10 +303,17 @@ export function forestTree(
     }
   } else if (palm)
     trunk([foot, [-0.21, 5.35, 0.08], head], [0.46, 0.31, 0.22], 3);
-  else trunk([foot, head], [0.42, 0.21], 3);
+  else if (pine || cypress) trunk([foot, head], [0.42, 0.21], 3);
+  else trunk([foot, bend, head], [0.42, 0.31, 0.21], 3);
 
   if (palm) {
     // Two whorls of long, folded fronds with a high arch and drooping ends.
+    // The distant upper whorl stays dense while the lower nine fronds
+    // carry the same split leaflets as the approaching palm. Share a
+    // single anchor per whorl so all tips can move independently.
+    const roots = close
+      ? []
+      : [vertex(head, leaf[0], 1, 4, 0, 0.5), vertex(head, leaf[0])];
     for (let i = 0; i < 15; i++) {
       const upper = i >= 9;
       const angle =
@@ -323,7 +336,10 @@ export function forestTree(
           angle + Math.PI / 2,
           w,
         );
-      let row = [vertex(head, leaf[0], 1, 4, 0, 0.5)];
+      const frond = close || !upper ? 4 : 2;
+      let row = [
+        close ? vertex(head, leaf[0], 1, 4, 0, 0.5) : roots[upper ? 1 : 0],
+      ];
       for (const t of aerial
         ? [0.34, 0.69]
         : close
@@ -338,7 +354,10 @@ export function forestTree(
               vertex(point(t, 0, 0), leaf[2], 1.15 - t * 0.5, 4, t, 0.5),
               vertex(point(t, w, -0.29), leaf[1], 0.8, 4, t, 1),
             ]
-          : [vertex(point(t, -w, 0), leaf[2]), vertex(point(t, w, 0), leaf[1])];
+          : [
+              vertex(point(t, -w, 0), leaf[2], 1, frond, t, 0),
+              vertex(point(t, w, 0), leaf[1], 1, frond, t, 1),
+            ];
         for (let j = 1; j < next.length; j++) {
           indices.push(row[j - 1] ?? row[0], next[j - 1], next[j]);
           if (row.length > 1) indices.push(row[j - 1], next[j], row[j]);
@@ -349,7 +368,7 @@ export function forestTree(
         point(1, 0, upper ? 0.33 : -0.6),
         leaf[0],
         1,
-        4,
+        frond,
         1,
         0.5,
       );
@@ -376,19 +395,34 @@ export function forestTree(
         : (2.94 - v * 0.25) * (1 - 0.169 * k);
       const top = offset([0, y, 0], a, 0.26, 2.47);
       if (!close) {
-        const hem = ring(8, (i) =>
+        // Turn a long spray around a dark central whorl. Stagger its
+        // overhangs so the gaps never stack from tier to tier.
+        const hem = ring(4, (i) =>
           vertex(
             offset(
               [0, y, 0],
-              a + (tau * i) / 8,
-              r * (i % 2 ? 0.78 : 1),
+              a + (tau * i) / 4,
+              r * (i % 2 ? 0.63 : 0.73),
               i % 2 ? 0.28 : -0.22 + 0.18 * Math.sin(i + k + v),
             ),
             pine ? 0x7897af : leaf[i % 2 ? 0 : 1],
             0.96 + k * 0.05,
           ),
         );
-        fan(hem, vertex(top, pine ? snowcap : leaf[2]));
+        // Only the last tip reaches the sky. Lower tiers end behind
+        // the next row of boughs instead of drawing five full cones.
+        const apex = k === 4 ? top : offset(top, 0, 0, -0.72);
+        fan(hem, vertex(apex, pine ? snowcap : leaf[2]));
+        leafSpray(
+          offset([0, y, 0], a, 0.12 * r, 0.74),
+          a + 0.3,
+          r * 2.53 + 0.18,
+          2.23,
+          0.62 * r,
+          tips,
+          false,
+          0.91,
+        );
         continue;
       }
       // Drooping, staggered whorls with a separate layer of fresh snow.
@@ -458,7 +492,7 @@ export function forestTree(
     const width = acacia ? 2.03 : flower ? 1.95 : 1.68;
     const depth = acacia ? 1.09 : flower ? 1.75 : 2.24;
     const crown = offset(head, v, 0.26, acacia ? 0.06 : 0.16);
-    cluster(crown, width * 1.14, depth, leaf, close ? 5 : 6);
+    cluster(crown, width * (close ? 1.14 : 0.97), depth, leaf, 5);
     for (let i = 0; i < 4; i++) {
       const angle = (i * tau) / 4 + v * 0.73;
       const branch = offset(
@@ -467,15 +501,36 @@ export function forestTree(
         width * 0.82,
         (acacia ? -0.82 : -1.12) + Math.sin(i * 5 + v) * (acacia ? 0.27 : 0.68),
       );
-      cluster(
-        branch,
-        width * (close ? 0.84 : 0.93),
-        depth * (close ? 0.91 : 1),
-        leaf,
-        close ? 6 : 4,
-        0.95,
-      );
-      if (!close) continue;
+      if (!close) {
+        // Keep one shaded core, but replace the four angular outer
+        // masses with crossing sprays. Taper a limb from the fork under
+        // each cluster so the arch still reads from below the bridge.
+        const tip = vertex(branch, bark[1], 0.82, 1);
+        const side = Math.floor((angle * 3) / tau) % 3;
+        indices.push(stemRing[side], stemRing[(side + 1) % 3], tip);
+        leafSpray(
+          branch,
+          angle + 0.13,
+          width * 2.15,
+          depth * 2.08,
+          width * 0.8,
+          leaf,
+          false,
+          0.83,
+        );
+        leafSpray(
+          branch,
+          angle + 1.47,
+          width * 2.14,
+          depth * 1.5,
+          -width * 1.55,
+          leaf,
+          flower,
+          0.98,
+        );
+        continue;
+      }
+      cluster(branch, width * 0.84, depth * 0.91, leaf, 6, 0.95);
       const elbow = offset(
         bend,
         angle + 0.33 * Math.sin(v + i),
@@ -562,7 +617,11 @@ export function forestTree(
     }
   }
   const geo = new T.BufferGeometry();
-  geo.setIndex(indices);
+  // WebGL supports byte indices for the small walking silhouettes.
+  // Reserve 255 for primitive restart.
+  if (positions.length / 3 <= 255)
+    geo.setIndex(new T.Uint8BufferAttribute(indices, 1));
+  else geo.setIndex(indices);
   geo.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
   geo.setAttribute("color", new T.Uint8BufferAttribute(colors, 3, true));
   surfaceNormals(geo);

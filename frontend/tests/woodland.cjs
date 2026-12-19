@@ -1137,6 +1137,48 @@ test("walk, aerial and distant tree resolutions fit their walking cull even in a
   assert.ok(bytes <= 18798);
 });
 
+test("walking silhouettes keep a solid core and articulated tips within the distant forest budget", () => {
+  const { forestTree } = lib("forest-art");
+  let triangles = 0,
+    bytes = 0;
+  for (const { bridge, trees } of woods) {
+    const id = bridge.site.id;
+    for (const v of [0, 1, 2]) {
+      const palm = id === "lab" && v !== 2;
+      const conifer = id === "sky" || (id === "plaza" && v === 2);
+      const g = forestTree(id, v, false);
+      const { position, twig } = g.attributes;
+      const index = g.index;
+      assert.ok(Math.max(...index.array) < Math.min(255, position.count));
+      const u = [],
+        vCoord = [];
+      let core = 0,
+        edges = 0;
+      for (let j = 0; j < index.count; j += 3) {
+        const kind = twig.getZ(index.getX(j));
+        if (kind === 2) core++;
+        if (kind !== (palm ? 4 : 3)) continue;
+        edges++;
+        for (let k = j; k < j + 3; k++) {
+          u.push(twig.getX(index.getX(k)));
+          vCoord.push(twig.getY(index.getX(k)));
+        }
+      }
+      assert.ok(core > 0 && edges >= (conifer ? 10 : 16));
+      // Both wind weight and cutout UVs have to span the blade or spray.
+      for (const axis of [u, vCoord])
+        assert.ok(Math.min(...axis) < 26 && Math.max(...axis) > 229);
+      triangles +=
+        (index.count / 3) * trees.filter((t) => t.variant === v).length;
+      for (const attr of [...Object.values(g.attributes), index])
+        bytes += attr.array.byteLength;
+      g.dispose();
+    }
+  }
+  assert.ok(triangles > 0 && triangles <= 12500);
+  assert.ok(bytes <= 16600);
+});
+
 test("island culling matches testing all 312 crowns on fast turns and distant views", () => {
   const { terrainHeight } = lib("terrain");
   const { deckY } = lib("deck-bounds");
