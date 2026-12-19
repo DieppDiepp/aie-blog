@@ -93,14 +93,22 @@ export function animateVisitor(
       !walker.dashing &&
       !walker.dance.busy;
     idle.step(dt, atRest && !steps.striding && !settle, reduce);
+    const dance = moments.waltz;
+    // Use resolved displacement, including any slide along a wall.
+    // The navigation heading itself is still catching up to that path.
+    const lead =
+      dance.spin && steps.speed > 0.04 && dt > 0
+        ? Math.atan2(x - body.position.x, z - body.position.z) - heading
+        : 0;
     moments.step(
       walker,
       dt,
       atRest && !steps.striding && !settle && !reaction.voice,
       reduce,
+      turn,
+      lead,
     );
     const crouch = moments.pet;
-    const dance = moments.waltz;
     // Transfer weight in two beats. Step back onto the turning toe
     // before lifting the free leg, then reverse the order on landing.
     const plant = T.MathUtils.smoothstep(dance.pivot, 0, 0.5),
@@ -346,13 +354,13 @@ export function animateVisitor(
     // Drive the cloth from the dancer's waist, independently of camera yaw.
     const twist = torso.rotation.y * dance.weight;
     const sweep = spin + 0.56 * twist;
-    const delta = sweep - previousTwist;
+    const delta = turn + sweep - previousTwist;
     previousTwist = sweep;
     drape.step(
       dt,
       reduce,
       liftOff,
-      turn + Math.atan2(Math.sin(delta), Math.cos(delta)),
+      Math.atan2(Math.sin(delta), Math.cos(delta)),
       run,
       dash,
       settle,

@@ -72,21 +72,35 @@ export class Waltz {
           0;
       return;
     }
-    if (t < 0 || t >= 8.45) {
-      if (!this.weight) return;
-      // Blend out the shortest remaining arc without a full reverse
-      // pirouette if a walk or dash interrupts the turn.
-      const before = this.weight;
-      this.weight = Math.max(0, before - dt / 0.18);
-      this.spin =
-        Math.atan2(Math.sin(this.spin), Math.cos(this.spin)) *
-          (this.weight / before) || 0;
-    } else {
-      this.time = t;
-      this.weight = strength * windowed(t, 0, 0.78, 7.54, 8.45);
-      const rotation = smooth(t, 2.5, 4.04);
-      this.spin = still || rotation === 1 ? 0 : 2 * Math.PI * rotation;
+    if (t < 0 || t >= 8.45) return this.release(dt);
+    this.time = t;
+    this.weight = strength * windowed(t, 0, 0.78, 7.54, 8.45);
+    const rotation = smooth(t, 2.5, 4.04);
+    this.spin = still || rotation === 1 ? 0 : 2 * Math.PI * rotation;
+    this.footwork();
+  }
+  release(dt: number, turn = 0, lead = 0) {
+    if (!this.weight || !dt) return;
+    const before = this.weight;
+    this.weight = Math.max(0, before - dt / 0.18);
+    if (this.spin) {
+      // Steering has already advanced by "turn". Follow one arc from
+      // the old visual bearing to the actual path. Let the navigation
+      // heading catch up as the foot descends.
+      const target =
+        Math.atan2(Math.sin(lead), Math.cos(lead)) *
+        MathUtils.smoothstep(this.weight, 0, 0.46);
+      const delta = this.spin - turn - target;
+      const arc = Math.atan2(Math.sin(delta), Math.cos(delta));
+      // Ratios of remaining distances yield the same ease at any cadence.
+      const remaining =
+        MathUtils.smoothstep(this.weight, 0, 1) /
+        MathUtils.smoothstep(before, 0, 1);
+      this.spin = this.weight ? target + arc * remaining : 0;
     }
+    this.footwork();
+  }
+  private footwork() {
     const at = this.time,
       w = this.weight;
     this.pivot = w * windowed(at, 1.84, 2.64, 3.79, 4.58);

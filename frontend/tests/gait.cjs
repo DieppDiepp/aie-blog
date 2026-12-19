@@ -769,6 +769,75 @@ test("a plaza dance yields to movement, petting, manual dances and reduced motio
   }
   require("./.compiled/parts").disposeScene(rig.body.parent);
 });
+test("stepping or dashing out of a pirouette takes one short arc indoors and outside", () => {
+  const rig = explorer(new T.Scene());
+  const m = new (require("./.compiled/companion-moments").CompanionMoments)();
+  const pose = animateVisitor(rig, m);
+  const arc = (d) => Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+  for (const hz of [24, 60, 120])
+    for (const outside of [true, false])
+      for (const burst of [true, false]) {
+        m.enabled = outside;
+        const dt = 1 / hz;
+        // The return arc flips sides at the midpoint of the full revolution.
+        for (const cut of [3.1, 3.26, 3.27, 3.28, 3.54])
+          for (const aim of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+            const w = new Walker({ ...spawn, x: 0, z: 10, heading: 0, yaw: 0 });
+            pose(w, 0, 0, false);
+            for (let i = 0; i < 5; i++) w.danceStep();
+            w.dance.advance(cut);
+            pose(w, cut * 1000, dt, false);
+            const start = rig.body.rotation.y;
+            w.stick.x = Math.sin(aim);
+            w.stick.z = Math.cos(aim);
+            if (burst) w.dash();
+            let last = start,
+              distance = 0;
+            for (let i = 1; i <= Math.ceil(0.3 * hz); i++) {
+              w.step(dt);
+              const before = { ...w.pose };
+              pose(w, (cut + i * dt) * 1000, dt, false);
+              assert.deepEqual(w.pose, before);
+              assert.ok(w.speed > 0 && !w.dance.busy);
+              const yaw = rig.body.rotation.y;
+              const step = arc(yaw - last);
+              assert.ok(step < 27 * dt, "abrupt turn " + step / dt);
+              distance += step;
+              last = yaw;
+            }
+            assert.ok(
+              distance - arc(last - start) < 0.13,
+              "extra rotation " + distance,
+            );
+            assert.equal(m.waltz.spin, 0);
+            assert.equal(last, w.pose.heading);
+          }
+      }
+  require("./.compiled/parts").disposeScene(rig.body.parent);
+});
+
+test("an interrupted indoor turn freezes at zero time and never follows a teleport", () => {
+  const rig = explorer(new T.Scene());
+  const m = new (require("./.compiled/companion-moments").CompanionMoments)();
+  const pose = animateVisitor(rig, m);
+  const w = new Walker({ ...spawn });
+  pose(w, 0, 0, false);
+  for (let i = 0; i < 3; i++) w.danceStep();
+  w.dance.advance(3.27);
+  pose(w, 3270, 0.02, false);
+  w.jump();
+  pose(w, 3290, 0.02, false);
+  const yaw = rig.body.rotation.y;
+  assert.ok(m.waltz.pivot > 0.8 && m.waltz.pivot < 1);
+  pose(w, 3290, 0, false);
+  assert.equal(rig.body.rotation.y, yaw);
+  w.pose = { ...spawn, heading: 1.5 };
+  pose(w, 3300, 0.01, false);
+  assert.equal(rig.body.rotation.y, 1.5);
+  assert.equal(m.waltz.weight, 0);
+  require("./.compiled/parts").disposeScene(rig.body.parent);
+});
+
 test("waltz preview frames the hands and toes through a turn and freezes when paused", () => {
   const { ModelStand } = require("./.compiled/model-stand");
   const mode = {

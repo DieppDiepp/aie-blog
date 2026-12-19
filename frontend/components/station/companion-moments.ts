@@ -29,15 +29,29 @@ export class CompanionMoments {
   article?: () => Entry | undefined;
   enabled = false;
   welcome = 0;
-  step(w: Walker, dt: number, eligible: boolean, reduce: boolean) {
+  step(
+    w: Walker,
+    dt: number,
+    eligible: boolean,
+    reduce: boolean,
+    turn = 0,
+    lead = 0,
+  ) {
     const manual = w.dance.busy;
-    const reset =
-      this.last !== w.pose || (!manual && (reduce || !this.enabled));
-    this.last = w.pose;
     const delta = T.MathUtils.clamp(dt, 0, 0.1);
-    if (reset) {
-      this.manual = this.yielding = false;
-      this.waltz.step(-1, 0, true);
+    const moved = this.last !== w.pose;
+    this.last = w.pose;
+    if (moved || (!manual && (reduce || !this.enabled))) {
+      // No spontaneous gestures indoors, but a manually triggered
+      // turn still gets to land. Never carry it across a teleport.
+      this.yielding =
+        !moved &&
+        !reduce &&
+        (this.manual || this.yielding) &&
+        this.waltz.weight > 0;
+      this.manual = false;
+      if (this.yielding) this.waltz.release(delta, turn, lead);
+      else this.waltz.step(-1, 0, true);
       this.clock =
         this.age =
         this.reading =
@@ -70,12 +84,10 @@ export class CompanionMoments {
       this.yielding = this.waltz.weight > 0;
     } else if (manual) {
       this.waltz.step(w.dance.time, delta, false, w.dance.weight, reduce);
+    } else if (active && !edge && !pet) {
+      this.waltz.step((this.age % 62) - 22, delta, false);
     } else {
-      this.waltz.step(
-        active && !edge && !pet ? (this.age % 62) - 22 : -1,
-        delta,
-        false,
-      );
+      this.waltz.release(delta, turn, lead);
     }
     const release = delta / 0.2;
     const page = smooth(t, 13, 14.3) * (1 - smooth(t, 20, 21.25));
