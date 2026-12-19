@@ -654,6 +654,138 @@ test("arm batches keep their finishes and track the keyed bearings through camer
   room.dispose();
 });
 
+test("a stationary archive lens reuses the hall bounds while the extraction arm keeps moving", (t) => {
+  const { room, state, renderer } = setup(t);
+  room.skip();
+  room.render(0, 0, false);
+  t.after(() => room.dispose());
+  const lens = new T.PerspectiveCamera(62, 16 / 9, 0.1, 200);
+  lens.position.set(0, 0, 15);
+  const hall = state.hall;
+  const probes = t.mock.method(T.Frustum.prototype, "intersectsBox");
+  function draw(ms) {
+    const before = probes.mock.callCount();
+    room.machine.render(ms, 0, false, room.machine.view.snapshot(ms));
+    lens.updateMatrixWorld();
+    hall.onBeforeRender(renderer, hall, lens);
+    return probes.mock.callCount() - before;
+  }
+  const full = draw(0);
+  assert.ok(full > 80);
+  const links = hall.children.find(
+    (m) =>
+      m.isInstancedMesh &&
+      m.geometry.hasAttribute("alloyIndex") &&
+      m.instanceMatrix.count === 2,
+  );
+  const start = links.instanceMatrix.version;
+  assert.equal(draw(1800), 5);
+  assert.ok(links.instanceMatrix.version > start);
+  lens.setViewOffset(1440, 900, 200, 0, 480, 900);
+  assert.equal(draw(1800), full);
+  assert.equal(draw(1810), 5);
+  lens.rotation.y = Math.PI;
+  assert.equal(draw(1810), full);
+  assert.equal(links.count, 0);
+});
+
+test("the final archive lens keeps every visible arch, skylight and balcony triangle on desktop and mobile", (t) => {
+  const { room, entries, sound, renderer } = setup(t);
+  const scene = new T.Scene();
+  t.after(() => {
+    room.dispose();
+    disposeScene(scene);
+  });
+  const camera = new T.PerspectiveCamera(39, 1, 0.1, 200);
+  const machine = archive(
+    scene,
+    camera,
+    sound,
+    (i) => entries[i],
+    () => {},
+  );
+  const walls = scene
+    .getObjectByName("Archive shell")
+    .children.filter((m) => Array.isArray(m.material));
+  assert.equal(walls.length, 3);
+  const point = new T.Vector3(),
+    box = new T.Box3(),
+    lens = new T.Frustum(),
+    matrix = new T.Matrix4();
+  let skipped = 0;
+  function inspect(view, verify) {
+    view.updateMatrixWorld();
+    scene.updateMatrixWorld();
+    scene.onBeforeRender(renderer, scene, view);
+    lens.setFromProjectionMatrix(
+      matrix.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse),
+    );
+    let triangles = 0,
+      calls = 0;
+    for (const mesh of walls) {
+      const { index, groups, attributes } = mesh.geometry;
+      assert.equal(index.version, 0);
+      assert.ok(groups.length <= 3);
+      calls += groups.length;
+      for (const group of groups) triangles += group.count / 3;
+      if (!verify) continue;
+      let start = 0;
+      for (let i = 0; i <= groups.length; i++) {
+        const end = groups[i]?.start ?? index.count;
+        for (let j = start; j < end; j += 3) {
+          box.makeEmpty();
+          for (let k = j; k < j + 3; k++) {
+            point
+              .fromBufferAttribute(attributes.position, index.getX(k))
+              .applyMatrix4(mesh.matrixWorld);
+            box.expandByPoint(point);
+          }
+          skipped++;
+          if (lens.intersectsBox(box))
+            assert.fail("missing visible gallery face " + box.min.toArray());
+        }
+        if (i < groups.length) start = end + groups[i].count;
+      }
+    }
+    return { triangles, calls };
+  }
+  for (const aspect of [16 / 9, 390 / 844]) {
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+    let total = 0,
+      draws = 0,
+      frames = 0;
+    for (const zoom of [1, 1.65]) {
+      for (let ms = 0; ms <= duration; ms += 120) {
+        for (const side of [0, 1, -1]) {
+          const shot = machine.view.snapshot(ms);
+          shot.orbit = side;
+          shot.elevation = side * 0.7;
+          shot.lens.value = shot.lens.zoom = zoom;
+          machine.render(ms, 0, false, shot);
+          const { triangles, calls } = inspect(camera, ms % 600 === 0);
+          frames++;
+          total += triangles;
+          draws += calls;
+        }
+      }
+    }
+    assert.ok(
+      total > 0 && total / frames < (aspect > 1 ? 12000 : 7000),
+      "gallery triangles " + total / frames,
+    );
+    assert.ok(draws / frames < 3.7, "gallery submissions " + draws / frames);
+  }
+  // The descent and reader replace the machine camera after posing.
+  const shaft = new T.PerspectiveCamera(56, 1, 0.1, 200);
+  shaft.position.set(0, 19, 1);
+  shaft.lookAt(0, 0, 0);
+  inspect(shaft, true);
+  shaft.setViewOffset(1440, 900, 960, 0, 480, 900);
+  inspect(shaft, true);
+  assert.ok(skipped > 1000000);
+});
+
 test("portrait descent finishes before the lip and matches every geometry buffer of the direct archive", (t) => {
   const { room, state, entries, sound, renderer } = setup(t, 0.47);
   for (let i = 0; i < 220; i++) {

@@ -83,7 +83,12 @@ const newSpan = (): Span => ({ start: 0, count: 0, materialIndex: 0 });
 // Classify the baked faces before the draw buffers are quantized. Most
 // inputs have contiguous float positions. Preserve component decoding for
 // the interleaved or normalized geometries used by individual props.
-function sectors(geo: T.BufferGeometry, tags: Uint16Array) {
+function sectors(
+  geo: T.BufferGeometry,
+  tags: Uint16Array,
+  classify: typeof band,
+  ceilings: readonly number[],
+) {
   const pos = geo.getAttribute("position"),
     src = geo.index?.array;
   const xyz = floatXYZ(pos);
@@ -104,10 +109,10 @@ function sectors(geo: T.BufferGeometry, tags: Uint16Array) {
       b.fromBufferAttribute(pos, ib);
       c.fromBufferAttribute(pos, ic);
     }
-    const key = tags[face] || 2 * band(a, b, c);
+    const key = tags[face] || 2 * classify(a, b, c);
     tags[face] = key;
     const patch = (patches[key] ??= {
-      ceiling: levels[key >> 1] ?? Infinity,
+      ceiling: ceilings[key >> 1] ?? Infinity,
       box: new T.Box3(),
       start: 0,
       end: 0,
@@ -152,7 +157,31 @@ export function partition(
     tags,
     (x, z) => 2 * (levels.length + cell(x, z)) + 1,
   );
-  const patches = sectors(geo, tags);
+  return partitionBy(geo, band, { tags, margin, ceilings: levels, record });
+}
+
+// Classify each rigid triangle once. Both the rotating camera in the
+// archive and the outdoor lens then select immutable index spans.
+export function partitionBy(
+  geo: T.BufferGeometry,
+  classify: typeof band,
+  {
+    tags = new Uint16Array(
+      (geo.index?.count ?? geo.attributes.position.count) / 3,
+    ),
+    ceilings = [],
+    margin = 0.004,
+    gapTriangles = 400,
+    record,
+  }: {
+    tags?: Uint16Array;
+    ceilings?: readonly number[];
+    margin?: number;
+    gapTriangles?: number;
+    record?: (patches: Patch[]) => void;
+  } = {},
+) {
+  const patches = sectors(geo, tags, classify, ceilings);
   const cells = patches.filter(Boolean);
   if (cells.length < 3) return null;
   let offset = 0;
@@ -165,7 +194,7 @@ export function partition(
   sortFaces(geo, tags, patches);
   geo.clearGroups();
   record?.(patches);
-  return clipRanges(geo, cells);
+  return clipRanges(geo, cells, gapTriangles);
 }
 
 // A mesh already generated in spatial order can share the clipper

@@ -1,4 +1,5 @@
 import { galleryVisibility, repeatAround } from "./bays";
+import { partitionBy } from "./plaza-batches";
 import {
   clerestory,
   windowSky,
@@ -73,6 +74,20 @@ function arch(
   }
 }
 
+// Keep the two arch ribs, skylight and distant balconies separate.
+// The lens often sees a wall through the arch without seeing the arch
+// itself. Put the polar seam behind the usual extraction shot (+Z).
+function vaultSector(a: T.Vector3, b: T.Vector3, c: T.Vector3) {
+  const x = (a.x + b.x + c.x) / 3;
+  const y = (a.y + b.y + c.y) / 3;
+  const z = (a.z + b.z + c.z) / 3;
+  const wall = x * x + z * z > 23 * 23;
+  if (!wall && y < 11) return Math.floor((x + 24) * 3) * 2 + Number(y >= 0);
+  const sector = Math.floor(40 * (1 + Math.atan2(x, -z) / Math.PI));
+  if (!wall) return 300 + sector;
+  return 400 + 10 * sector + Math.floor((y + 20) / 4.6);
+}
+
 export function* vault(
   scene: T.Scene,
   wake: () => void,
@@ -80,6 +95,7 @@ export function* vault(
 ) {
   const { box, ring } = rigidTools();
   const gallery = group(scene);
+  gallery.name = "Archive shell";
   const steel = metal(0x242932, 0.7, 0.39),
     sill = metal(0x605755, 0.57, 0.35),
     copper = metal(0xbc743d, 0.7, 0.34),
@@ -155,7 +171,6 @@ export function* vault(
       }
     }
   }
-  yield;
   const stack = new T.Group();
   wall(stack, false);
   const clip = galleryVisibility(
@@ -187,7 +202,6 @@ export function* vault(
     rail(gallery, steel, 25.31, i * 4.6 - 1.64, 0.34);
     rail(gallery, copper, 25.04, i * 4.6 - 1.57, 0.09);
   }
-  yield;
   clerestory(
     gallery,
     steel,
@@ -198,6 +212,26 @@ export function* vault(
   );
   yield;
   bake(gallery, "compact");
+  yield;
+  // Stage the largest sort separately. Reserve extra draw calls for
+  // large gaps between the visible parts of the gallery.
+  const ranges: ((view: T.Frustum) => void)[] = [];
+  for (const mesh of gallery.children) {
+    if (
+      !(mesh instanceof T.Mesh) ||
+      mesh.material.transparent ||
+      (mesh.geometry.index?.count ?? 0) < 1800 * 3
+    )
+      continue;
+    const update = partitionBy(mesh.geometry, vaultSector, {
+      gapTriangles: 4096,
+    });
+    if (update) {
+      mesh.material = [mesh.material];
+      ranges.push(update);
+    }
+    if (mesh.geometry.index.count > 10000 * 3) yield;
+  }
   // Transparency is depth tested against the mechanism. Noise-free falloff
   // avoids texture downloads and full-screen blur on mobile.
   const rays = group(scene);
@@ -229,5 +263,8 @@ export function* vault(
     ray.rotation.z = -0.34;
   }
   bake(rays, "compact");
-  return clip;
+  return (view: T.Frustum) => {
+    clip(view);
+    for (const update of ranges) update(view);
+  };
 }

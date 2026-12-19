@@ -60,19 +60,20 @@ export function* assembleArchive(
   yield;
   const frustum = new T.Frustum();
   const projection = new T.Matrix4();
+  const previous = new T.Matrix4().multiplyScalar(0);
   const clipSuspension = yield* assembleSuspension(scene);
   // The shaft flight and the reader can both replace the framing chosen
   // by the extraction clock. Cull only after the final lens is known.
   scene.onBeforeRender = (_renderer, _scene, lens) => {
-    frustum.setFromProjectionMatrix(
-      projection.multiplyMatrices(
-        lens.projectionMatrix,
-        lens.matrixWorldInverse,
-      ),
-    );
-    clipSuspension(frustum);
-    clipShaft(frustum);
-    clipGallery(frustum);
+    projection.multiplyMatrices(lens.projectionMatrix, lens.matrixWorldInverse);
+    if (!projection.equals(previous)) {
+      previous.copy(projection);
+      frustum.setFromProjectionMatrix(projection);
+      clipSuspension(frustum);
+      clipShaft(frustum);
+      clipGallery(frustum);
+    }
+    // The arm can move between frames even when the lens is locked.
     clipArm(frustum);
   };
   yield;
