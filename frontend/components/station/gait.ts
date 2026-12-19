@@ -1,3 +1,13 @@
+// Stride zero plants the positive-side boot. Keep floor sounds and
+// water contact on that same boot even if the rig changes limb order.
+export function plantedLeg<L extends { s: number }>(
+  limbs: readonly L[],
+  step: number,
+) {
+  const side = step % 2 ? -1 : 1;
+  return limbs[0].s === side ? limbs[0] : limbs[1];
+}
+
 // Distance in metres per complete left/right cycle. Scale the cycle down
 // for light stick input and the last few steps of a route. Cap cadence
 // at 17 rad/s when sprinting by extending the aerial part of the stride.

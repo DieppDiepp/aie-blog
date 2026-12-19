@@ -852,10 +852,12 @@ test("spring waves follow planted boots, fade and reset on dry land, warp and re
   const tick = (dt = 0.03, reduce = false) =>
     water.advance(dt, reduce, walker, limbs);
   tick();
+  assert.equal(water.wet, true);
   assert.ok(Math.abs(wave.x - pose.x - 0.32) < 1e-6);
   assert.ok(Math.abs(wave.y - pose.z - 0.2) < 1e-6);
   assert.ok(wave.w > 0 && wave.w < 1);
   tick();
+  assert.equal(water.wet, false);
   assert.equal(old.w, 0);
   assert.equal(wave.z, 0.03);
   walker.stride += Math.PI;
@@ -866,11 +868,13 @@ test("spring waves follow planted boots, fade and reset on dry land, warp and re
     walker[key] = true;
     walker.stride += Math.PI;
     tick();
+    assert.equal(water.wet, false);
     assert.ok(wave.z > 0);
     walker[key] = false;
   }
   walker.landed = true;
   tick();
+  assert.equal(water.wet, true);
   assert.equal(wave.w, 1);
   assert.equal(wave.x, pose.x);
   walker.landed = false;
@@ -879,16 +883,20 @@ test("spring waves follow planted boots, fade and reset on dry land, warp and re
   walker.stride += Math.PI;
   tick();
   assert.ok(wave.w > 0);
+  walker.stride += Math.PI;
   tick(0.03, true);
+  assert.equal(water.wet, true);
   assert.equal(wave.w + old.w, 0);
   tick();
   assert.equal(wave.w, 0);
   walker.stride += Math.PI;
   tick();
   water.reset(walker.stride);
+  assert.equal(water.wet, false);
   body.position.set(0, 0, 0);
   walker.stride += Math.PI;
   tick();
+  assert.equal(water.wet, false);
   assert.equal(wave.w + old.w, 0);
 });
 

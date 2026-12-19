@@ -469,6 +469,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
               for (let i = 0; i < hz / 2; i++) tick();
               visit.path.exit();
             }
+            const surfaces = [];
             let lead = 0,
               changes = 0,
               gathered = 0,
@@ -477,7 +478,13 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
               leaving ? visit.path.finished : visit.path.inside;
             for (let i = 0; i < 5 * hz && !done(); i++) {
               const { x, z, heading } = w.pose;
+              const last = Math.floor(w.stride / Math.PI);
               tick();
+              const step = Math.floor(w.stride / Math.PI);
+              if (last !== step && w.speed > 0.4) {
+                const ground = visit.footing(step);
+                if (ground !== surfaces.at(-1)) surfaces.push(ground);
+              }
               const turn = w.pose.heading - heading;
               assert.ok(
                 Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) * hz < 12,
@@ -504,6 +511,11 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
               lead = Math.sign(ahead);
             }
             const label = site.id + (leaving ? " exit" : " entry");
+            assert.deepEqual(
+              surfaces,
+              leaving ? [site.id, "deck"] : ["deck", site.id],
+              label + " footfalls",
+            );
             assert.ok(done() && frames > hz * 0.45, label);
             assert.ok(changes >= 3, label + " lead changes " + changes);
             assert.ok(

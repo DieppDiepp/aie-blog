@@ -1451,7 +1451,7 @@ function MountedWorld({
         }
         const step = Math.floor(city.walker.stride / Math.PI);
         if (step !== lastStep && city.walker.speed > 0.4 && room)
-          sound.play("step");
+          sound.step(room.footing(step), step, city.walker.speed);
         lastStep = step;
         scheduleWalk();
         return;
@@ -1566,14 +1566,16 @@ function MountedWorld({
           jumpKey.current.disabled !== city.walker.airborne
         )
           jumpKey.current.disabled = city.walker.airborne;
-        if (city.walker.landed) sound.play("land");
-        else if (
+        if (city.walker.landed) {
+          if (city.wetStep) sound.step("water", foot, 8);
+          else sound.play("land");
+        } else if (
           !city.walker.airborne &&
           foot !== lastStep &&
           !city.walker.dashing &&
           city.walker.speed > 0.8
         )
-          sound.play("step");
+          sound.step(city.wetStep ? "water" : "deck", foot, city.walker.speed);
         lastStep = foot;
         const { sword, bursts, dashCharges } = city.walker;
         if (lastBurst !== bursts) {

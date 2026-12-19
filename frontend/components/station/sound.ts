@@ -1,12 +1,12 @@
 import { Aside, type Line } from "./aside";
 import { StationScore } from "./score";
+import { footfall, type Footing } from "./step-sample";
 import { defaults } from "./walk-options";
 export type Cue =
   | "whale"
   | "leaf"
   | "boarding"
   | "station"
-  | "step"
   | "sheathe"
   | "swing"
   | "dash"
@@ -34,7 +34,7 @@ export class StationSound {
   private master?: GainNode;
   private noise?: AudioBuffer;
   private live = new Map<AudioScheduledSourceNode, () => void>();
-  private left = false;
+  private steps = new Map<Footing, AudioBuffer>();
   private score?: StationScore;
   captionChange?: (text: string) => void;
   private bed?: GainNode;
@@ -189,6 +189,7 @@ export class StationSound {
     this.score = undefined;
     this.silence();
     void this.ctx?.close().catch(() => {});
+    this.steps.clear();
     this.ctx = this.master = this.noise = undefined;
     this.performance?.output.disconnect();
     this.scoreOutput?.disconnect();
@@ -230,6 +231,15 @@ export class StationSound {
       oscillator.connect(envelope);
       source = oscillator;
     }
+    this.schedule(source, envelope, t, length, color);
+  }
+  private schedule(
+    source: AudioScheduledSourceNode,
+    envelope: GainNode,
+    t: number,
+    length: number,
+    color?: BiquadFilterNode,
+  ) {
     const release = () => {
       source.onended = null;
       source.disconnect();
@@ -242,18 +252,47 @@ export class StationSound {
     source.start(t);
     source.stop(t + length + 0.01);
   }
-  play(cue: Cue, form = 1) {
+  private audible() {
     if (
       this.muted ||
-      !this.ctx ||
+      this.ctx?.state !== "running" ||
       document.hidden ||
-      !document.hasFocus() ||
-      this.ctx.state !== "running"
+      !document.hasFocus()
     )
       return;
+    return this.ctx;
+  }
+  step(surface: Footing, foot: number, speed: number) {
+    const ctx = this.audible();
+    if (
+      !ctx ||
+      !this.master ||
+      this.performance ||
+      this.live.size >= 24 ||
+      !(speed > 0)
+    )
+      return;
+    let sample = this.steps.get(surface);
+    if (!sample) {
+      sample = footfall(ctx, surface);
+      this.steps.set(surface, sample);
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = sample;
+    // Use the actual stride index so a mute, dash or jump cannot swap feet.
+    const drive = Math.min(1, speed / 8);
+    const rate =
+      0.92 + 0.1 * drive + (foot % 2 ? 0.054 : 0) + (foot % 5) * 0.009;
+    source.playbackRate.value = rate;
+    const volume = ctx.createGain();
+    volume.gain.value = 0.52 + 0.48 * Math.sqrt(drive);
+    source.connect(volume).connect(this.master);
+    this.schedule(source, volume, ctx.currentTime, sample.duration / rate);
+  }
+  play(cue: Cue, form = 1) {
+    if (!this.audible()) return;
     switch (cue) {
       case "whale":
-        if (!document.hasFocus()) return;
         this.voice(680, 218, 1.6, 0.14, "air", 0, 0.23);
         this.voice(102, 72, 2.32, 0.067, "sine", 0.18, 0.54);
         this.voice(211, 137, 2.64, 0.031, "sine", 0.23, 0.58);
@@ -267,11 +306,6 @@ export class StationSound {
       case "station":
         this.voice(830, 830, 0.38, 0.068);
         this.voice(659, 659, 0.55, 0.078, "sine", 0.125);
-        break;
-      case "step":
-        this.left = !this.left;
-        this.voice(this.left ? 152 : 136, 62, 0.115, 0.18);
-        this.voice(this.left ? 1830 : 1550, 420, 0.095, 0.24, "air");
         break;
       case "jump":
         this.voice(112, 240, 0.15, 0.13, "triangle");

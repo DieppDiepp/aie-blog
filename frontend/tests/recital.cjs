@@ -90,32 +90,8 @@ function stage(t, bank) {
   };
 }
 
-test("the concert follows the audio clock without panel polling and mute clears both tracks even mid-crossfade", (t) => {
-  const T = require("three"),
-    lib = (n) => require("./.compiled/" + n);
-  const scene = new T.Scene(),
-    actor = lib("visitorModel").explorer(scene);
-  const walker = new (lib("movement").Walker)(
-    lib("atlas").landing(lib("piano-place").pianoSeat),
-  );
-  const sound = new (lib("sound").StationSound)();
-  const concert = lib("concert").concert(
-    scene,
-    {
-      actor,
-      walker,
-      reaction: {},
-      render(dt, now, reduce, staging) {
-        staging?.pose();
-      },
-    },
-    new T.PerspectiveCamera(),
-    sound,
-    () => {},
-  );
-  const { ctx, nodes, advance, sources, timers } = stage(t);
+function installAudio(t, ctx) {
   const noop = () => {};
-  const active = () => sources.filter((s) => s.onended);
   ctx.sampleRate = 8000;
   ctx.createPeriodicWave = noop;
   ctx.close = async () => {};
@@ -153,6 +129,93 @@ test("the concert follows the audio clock without panel polling and mute clears 
         : delete globalThis[name],
     );
   }
+
+  return doc;
+}
+
+test("each floor replays one short boot sample per strike and falls silent on mute or blur", (t) => {
+  const { ctx, nodes, sources, buffers, advance } = stage(t);
+  const doc = installAudio(t, ctx);
+  const sound = new (require("./.compiled/sound").StationSound)();
+  sound.step("desk", 1, 2);
+  assert.equal(buffers.length, 0);
+  sound.unlock();
+  const base = nodes.size,
+    initial = buffers.length,
+    surfaces = ["deck", "desk", "lab", "plaza", "sky", "water"];
+  for (const floor of surfaces) {
+    sound.step(floor, 2, 2);
+    const first = sources.at(-1);
+    assert.equal(nodes.size, base + 2);
+    assert.ok(first.buffer.duration <= 0.221);
+    const data = first.buffer.getChannelData(0);
+    assert.equal(data[0], 0);
+    assert.equal(Math.abs(data.at(-1)), 0);
+    const level = Math.sqrt(
+      data.reduce((sum, x) => sum + x * x, 0) / data.length,
+    );
+    assert.ok(level > 0.02 && level < 0.055, floor + " RMS " + level);
+    advance(0.3);
+    assert.equal(nodes.size, base);
+    sound.step(floor, 3, 2);
+    const next = sources.at(-1);
+    assert.equal(first.buffer, next.buffer);
+    assert.notEqual(first.playbackRate.value, next.playbackRate.value);
+    advance(0.3);
+  }
+  const bank = buffers.slice(initial);
+  assert.equal(bank.length, surfaces.length);
+  assert.ok(bank.reduce((s, data) => s + data.byteLength, 0) < 100000);
+  assert.equal(new Set(bank.map((data) => data[200])).size, surfaces.length);
+  sound.step("lab", 4, 8);
+  assert.ok(
+    sources.at(-1).output.gain.value > sources.at(-2).output.gain.value,
+  );
+  sound.muted = true;
+  assert.equal(nodes.size, base);
+  const count = sources.length;
+  sound.step("deck", 5, 5);
+  sound.muted = false;
+  doc.hidden = true;
+  sound.step("deck", 6, 5);
+  doc.hidden = false;
+  sound.concert(() => {});
+  sound.step("deck", 7, 5);
+  sound.leaveConcert();
+  assert.equal(sources.length, count);
+  sound.step("water", 8, 3);
+  assert.equal(sources.length, count + 1);
+  sound.background(false);
+  assert.equal(nodes.size, base);
+  sound.dispose();
+});
+
+test("the concert follows the audio clock without panel polling and mute clears both tracks even mid-crossfade", (t) => {
+  const T = require("three"),
+    lib = (n) => require("./.compiled/" + n);
+  const scene = new T.Scene(),
+    actor = lib("visitorModel").explorer(scene);
+  const walker = new (lib("movement").Walker)(
+    lib("atlas").landing(lib("piano-place").pianoSeat),
+  );
+  const sound = new (lib("sound").StationSound)();
+  const concert = lib("concert").concert(
+    scene,
+    {
+      actor,
+      walker,
+      reaction: {},
+      render(dt, now, reduce, staging) {
+        staging?.pose();
+      },
+    },
+    new T.PerspectiveCamera(),
+    sound,
+    () => {},
+  );
+  const { ctx, nodes, advance, sources, timers } = stage(t);
+  const active = () => sources.filter((s) => s.onended);
+  const doc = installAudio(t, ctx);
   sound.musicVolume = 40;
   sound.music(true);
   assert.equal(nodes.size, 0, "no Web Audio before interaction");

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { plantedLeg } from "./gait";
 import { bridges } from "./archipelago";
 import { tarn, shoreRadius, waterline } from "./terrain";
 import { sampleSky, type skyLighting } from "./glazing";
@@ -39,11 +40,13 @@ export function springWater(
     strike: { value: strike },
     previous: { value: previous },
   };
-  let last = 0;
+  let last = 0,
+    wet = false;
   function reset(stride: number) {
     strike.set(0, 0, 0, 0);
     previous.copy(strike);
     last = Math.floor(stride / Math.PI);
+    wet = false;
   }
   function advance(
     dt: number,
@@ -54,10 +57,8 @@ export function springWater(
     const step = Math.floor(walker.stride / Math.PI),
       contact = step !== last;
     last = step;
-    if (reduce) {
-      if (strike.w || previous.w) reset(walker.stride);
-      return;
-    }
+    wet = false;
+    if (reduce && (strike.w || previous.w)) reset(walker.stride);
     if (!(dt > 0)) return;
     if (strike.w && (strike.z += dt) >= 1.2) strike.w = 0;
     if (previous.w && (previous.z += dt) >= 1.2) previous.w = 0;
@@ -69,17 +70,26 @@ export function springWater(
     let { x, z } = walker.pose;
     if (!walker.landed) {
       // Read the planted boot after posing so turns and slopes also line up.
-      const side = step % 2 ? -1 : 1;
-      const leg = limbs[0].s === side ? limbs[0] : limbs[1];
-      leg.boot.getWorldPosition(foot);
+      plantedLeg(limbs, step).boot.getWorldPosition(foot);
       x = foot.x;
       z = foot.z;
     }
     if (!inSpring(x, z)) return;
+    // Sound and ripples use the same heel and shoreline. Reducing visual
+    // motion suppresses the shader impulse without changing the sound.
+    wet = true;
+    if (reduce) return;
     previous.copy(strike);
     strike.set(x, z, 0, walker.landed ? 1 : 0.58);
   }
-  return { uniforms, advance, reset };
+  return {
+    uniforms,
+    advance,
+    reset,
+    get wet() {
+      return wet;
+    },
+  };
 }
 
 // Read the wetness painted in the deck's existing alpha channel. Only the

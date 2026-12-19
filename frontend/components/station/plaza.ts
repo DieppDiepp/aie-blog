@@ -24,6 +24,8 @@ import { pavilionStream, type PavilionReading } from "./pavilion-stream";
 import { roomShells } from "./room-shell";
 import type { roomDetail } from "./room-detail";
 import type { roomSource } from "./room-loader";
+import { plantedLeg } from "./gait";
+import { floorRadius } from "./room-layout";
 import { roomFloor, scaleShell } from "./pavilion-size";
 import { islandGardens } from "./island-gardens";
 import { indoorWalk } from "./room-walk";
@@ -626,8 +628,17 @@ export function plaza(
     directions.visible = marker.visible = false;
     // Reuse the deck ring under the same floor transform as the boots.
     subject.add(marker);
+    const heel = new T.Vector3();
     return {
       path,
+      footing(step: number): Pavilion | "deck" {
+        if (path.inside) return id;
+        plantedLeg(update.rig.limbs, step).boot.getWorldPosition(heel);
+        return (heel.x - site.x) ** 2 + (heel.z - site.z) ** 2 <=
+          (floorRadius * pavilionScale) ** 2
+          ? id
+          : "deck";
+      },
       pick(point: T.Vector2, tap: boolean) {
         if (!path.inside || closeUp()) return;
         const hit = mounted?.detail.pick(
@@ -1199,6 +1210,9 @@ export function plaza(
     },
     get recovering() {
       return recovering;
+    },
+    get wetStep() {
+      return springs.wet;
     },
     get nearPavilion() {
       return rooms.local;
