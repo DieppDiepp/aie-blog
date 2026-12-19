@@ -1,4 +1,6 @@
 import * as T from "three";
+import { ankleHeight } from "./gait";
+import { heelZ, toePitch } from "./sustain";
 import { preparation, type RecitalCue } from "./recital";
 import type { explorer } from "./visitorModel";
 import { deck, keyX, seatZ, sharp } from "./grand-piano";
@@ -227,11 +229,8 @@ export function pianist(rig: Rig, x: number, z: number) {
     torso.updateMatrix();
     inverse.copy(torso.matrix).invert();
     for (let i = 0; i < limbs.length; i++) {
-      const { s, thigh, calf, boot } = limbs[i];
+      const { s, thigh } = limbs[i];
       thigh.position.set(0.085 * s, 0.639, 0);
-      thigh.rotation.set(-1.42, 0, 0);
-      calf.rotation.set(1.42, 0, 0);
-      boot.rotation.set(0, s * 0.055, 0);
       const hand = hands[i];
       const note = s > 0 ? bass : treble;
       const active = Number.isFinite(note);
@@ -305,6 +304,42 @@ export function pianist(rig: Rig, x: number, z: number) {
       rig.gaze.x = T.MathUtils.lerp(gaze.x, rig.gaze.x, blend);
       rig.gaze.y = T.MathUtils.lerp(gaze.y, rig.gaze.y, blend);
       rig.mood.lerp(mood, 1 - blend);
+    }
+    // Raise the right toe before it reaches the lyre. Keep the left boot
+    // on the plinth, behind the soft pedal. Both knees solve after the hip
+    // blend so the soles follow the deck on the way down and back up.
+    const pedal = reduced ? 0 : (lead?.pedal ?? 0);
+    const pitch = toePitch(pedal, body.scale.y);
+    const advance = T.MathUtils.smootherstep(blend, 0.28, 1);
+    const gather = T.MathUtils.smoothstep(blend, 0, 0.28);
+    for (const { s, thigh, calf, boot } of limbs) {
+      const right = s < 0;
+      const tilt = right
+        ? pitch * T.MathUtils.smoothstep(blend, 0.05, 0.53) +
+          0.072 * Math.sin(advance * Math.PI)
+        : 0;
+      const targetZ = right
+        ? heelZ + 0.099 * Math.cos(tilt) - 0.105 * Math.sin(tilt)
+        : -0.825;
+      const forward =
+        T.MathUtils.lerp(current.z, z + targetZ, advance) - body.position.z;
+      const drop =
+        thigh.position.y -
+        ankleHeight(-tilt) -
+        (deck + 0.009 - body.position.y) / body.scale.y;
+      const knee = 2 * Math.acos(Math.min(1, Math.hypot(drop, forward) / 0.9));
+      const hip = -Math.atan2(forward, drop) - knee / 2;
+      thigh.rotation.set(
+        T.MathUtils.lerp(thigh.rotation.x, hip, gather),
+        0,
+        thigh.rotation.z * (1 - gather),
+      );
+      calf.rotation.set(T.MathUtils.lerp(calf.rotation.x, knee, gather), 0, 0);
+      boot.rotation.set(
+        T.MathUtils.lerp(boot.rotation.x, -tilt - hip - knee, gather),
+        T.MathUtils.lerp(boot.rotation.y, right ? 0 : 0.055, gather),
+        boot.rotation.z * (1 - gather),
+      );
     }
   }
   function leave() {

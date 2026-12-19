@@ -14,6 +14,7 @@ type Piece = {
   duration: number;
   bar: number;
   notes: Strike[];
+  pedals: { down: number; up: number }[];
 };
 
 // A finger can leave its key well before the pedal damps the strings.
@@ -21,6 +22,7 @@ type Piece = {
 function score(title: string, composer: string, bpm: number, beatsPerBar = 4) {
   const beat = 60 / bpm;
   const notes: Strike[] = [];
+  const pedals: Piece["pedals"] = [];
   function play(
     key: number,
     at: number,
@@ -28,6 +30,11 @@ function score(title: string, composer: string, bpm: number, beatsPerBar = 4) {
     velocity: number,
     pedal = 0,
   ) {
+    // Multiple notes under the same damper lift share one foot gesture.
+    if (pedal > at && pedals.at(-1)?.up !== pedal * beat)
+      // Catch just after the attack. Even the quickest change has a
+      // clean release between strokes on a 24 Hz display.
+      pedals.push({ down: at * beat + 0.022, up: pedal * beat });
     notes.push({
       key,
       anchor: key,
@@ -58,6 +65,7 @@ function score(title: string, composer: string, bpm: number, beatsPerBar = 4) {
       composer,
       duration: end + 0.84,
       bar: beat * beatsPerBar,
+      pedals,
       notes,
     };
   }
@@ -428,6 +436,8 @@ export type RecitalCue = {
   bar: number;
   accent: number;
   ending: number;
+  pedal: number;
+  ringing: number;
 };
 
 type Voice = {
@@ -442,6 +452,8 @@ export class Recital {
     bar: -1,
     accent: 0,
     ending: 0,
+    pedal: 0,
+    ringing: 0,
     left: { key: 0, delay: Infinity, held: 0 },
     right: { key: 0, delay: Infinity, held: 0 },
   };
@@ -453,6 +465,7 @@ export class Recital {
   private audibleAt = 0;
   private index = 0;
   private ahead = 0;
+  private pedalIndex = 0;
   private timer?: ReturnType<typeof setInterval>;
   private disposed = false;
   constructor(
@@ -480,12 +493,22 @@ export class Recital {
     left.held = right.held = 0;
     const cue = this.lead;
     const piece = this.piece;
-    cue.accent = cue.ending = 0;
+    cue.ringing = cue.pedal = cue.accent = cue.ending = 0;
     cue.bar = -1;
     if (!piece || t >= piece.duration) return this.held;
     // Follow the score clock even when the visual clock drops a frame.
     // The last rolled chord has a different length in every piece.
     cue.bar = Math.max(0, t / piece.bar);
+    // Follow the audible sustain, including silent gaps between finger
+    // lifts. A late frame skips completed changes without replaying them.
+    const pedals = piece.pedals;
+    while (this.pedalIndex < pedals.length && t >= pedals[this.pedalIndex].up)
+      this.pedalIndex++;
+    const stroke = pedals[this.pedalIndex];
+    if (stroke && t > stroke.down) {
+      const u = Math.min(1, (t - stroke.down) / 0.105, (stroke.up - t) / 0.085);
+      cue.pedal = u * u * (3 - 2 * u);
+    }
     const last = piece.notes[piece.notes.length - 1].at;
     cue.ending = Math.max(0, (t - last) / (piece.duration - last));
     let bassUntil = 0,
@@ -505,6 +528,10 @@ export class Recital {
           hand.delay = delay;
         }
       }
+      // A sustained pitch can linger on the lid after the physical key
+      // rises. Never keep the hand down for the damper tail.
+      if (cue.pedal > 0 && t >= note.lift && t < note.damp)
+        cue.ringing |= 1 << note.key % 12;
       if (t >= note.at && t < note.lift) {
         const hand = note.key < 60 ? left : right;
         hand.held ||= note.anchor;
@@ -544,6 +571,7 @@ export class Recital {
     this.piece = undefined;
     this.lead.left.delay = this.lead.right.delay = Infinity;
     this.lead.left.held = this.lead.right.held = 0;
+    this.pedalIndex = this.lead.pedal = this.lead.ringing = 0;
     this.lead.accent = this.lead.ending = 0;
     this.lead.bar = -1;
     this.held.length = 0;

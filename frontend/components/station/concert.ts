@@ -325,7 +325,7 @@ function* buildConcert(
     if (elapsed === duration && index >= 0 && !music?.playing) index = -1;
     publish();
     nowKeys = music?.keys ?? silent;
-    grand.play(nowKeys, dt, reduced);
+    grand.play(nowKeys, dt, reduced, music?.lead);
     if (elapsed < travel) player?.leave();
     walk.step(elapsed, dt, closing, reduced);
     if (closing && elapsed === 0) {

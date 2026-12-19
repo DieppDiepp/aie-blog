@@ -518,6 +518,58 @@ test("rolled octaves keep their leading hand through the upper note and reset on
   player.dispose();
 });
 
+test("pedal changes follow the speakers across all scores and the lid distinguishes sustain from a held key", (t) => {
+  const { player, advance, ctx } = stage(t);
+  const T = require("three"),
+    scene = new T.Scene(),
+    board = require("./.compiled/grand-piano").grandPiano(scene, 0, 0);
+  const colors = board.root.children.find((o) => o.material.isMeshBasicMaterial)
+    .geometry.attributes.color;
+  ctx.outputLatency = 0.21;
+  const counts = [];
+  for (let n = 0; n < pieces.length; n++) {
+    player.start(n);
+    let changes = 0,
+      down = false,
+      sustained = 0;
+    for (let k = 1; k < (pieces[n].duration + 0.6) * 30; k++) {
+      advance(1 / 30, k % 3 === 0);
+      const keys = player.keys,
+        cue = player.lead;
+      board.play(keys, 1 / 30, false, cue);
+      if (k / 30 < preparation + 0.21) assert.equal(cue.pedal, 0);
+      if (cue.pedal > 0 && !down) changes++;
+      down = cue.pedal > 0;
+      assert.ok(cue.pedal >= 0 && cue.pedal <= 1);
+      if (!down) assert.equal(cue.ringing, 0);
+      if (!cue.ringing) continue;
+      const start = colors.updateRanges[0].start / 3;
+      for (let i = 0; i < 12; i++) {
+        const pitch = (7 * i) % 12;
+        if (!(cue.ringing & (1 << pitch))) continue;
+        const green = colors.getY(start + i * 8);
+        if (keys.some((key) => key % 12 === pitch)) assert.ok(green > 0.9);
+        else {
+          assert.ok(green > 0.25 && green < 0.5);
+          sustained++;
+        }
+      }
+    }
+    assert.ok(sustained > 0);
+    counts.push(changes);
+  }
+  assert.deepEqual(counts, [14, 26, 16, 19]);
+  player.start(1);
+  advance(0.6);
+  void player.keys;
+  assert.equal(player.lead.pedal, 1);
+  player.stop(true);
+  assert.equal(player.lead.pedal, 0);
+  assert.equal(player.lead.ringing, 0);
+  player.dispose();
+  require("./.compiled/parts").disposeScene(scene);
+});
+
 test("phrasing follows the audio clock, lifts at each cadence and rests in reduced motion", (t) => {
   const T = require("three"),
     scene = new T.Scene();

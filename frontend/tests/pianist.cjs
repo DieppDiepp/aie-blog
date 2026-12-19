@@ -141,6 +141,62 @@ test("both faces of the lid illuminate the same pitch classes without re-uploadi
   disposeScene(scene);
 });
 
+test("the right heel stays planted as the toe follows the moving damper pedal without another draw", () => {
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    sit = pianist(rig, 0, 0);
+  const { root, play } = grandPiano(scene, 0, 0);
+  const panel = root.children.find(
+    (o) => o.material.isMeshStandardMaterial && !o.isInstancedMesh,
+  );
+  const { position, normal } = panel.geometry.attributes;
+  const before = position.array.slice(),
+    original = normal.array.slice();
+  const ray = new T.Raycaster(),
+    point = new T.Vector3(),
+    up = new T.Vector3(0, 1, 0);
+  const right = rig.limbs[0].boot,
+    left = rig.limbs[1].boot;
+  for (let i = 0; i <= 40; i++) {
+    const pedal = i / 40;
+    play([], 1 / 60, false, { pedal, ringing: 0 });
+    sit.step([], 1 / 60, false, 1, { pedal, bar: -1, left: {}, right: {} });
+    scene.updateMatrixWorld(true);
+    assert.ok(new T.Box3().setFromObject(left, true).max.z < -0.59);
+    assert.ok(
+      Math.abs(new T.Box3().setFromObject(right, true).min.y - deck - 0.009) <
+        0.0005,
+    );
+    // Probe the actual moving pad and the underside of the boot, independent
+    // of the knee solver. The rear edge of the pad bears the load.
+    const start = position.updateRanges[0]?.start / 3;
+    if (!i) continue;
+    assert.equal(position.updateRanges[0].count, 216);
+    assert.equal(normal.updateRanges[0].count, 144);
+    let rear = 0;
+    for (let j = start + 24; j < start + 48; j++)
+      rear = Math.min(rear, position.getZ(j));
+    let gap = Infinity;
+    for (let k = 0; k < 6; k++) {
+      const x = -0.08 + k * 0.006;
+      ray.set(point.set(x, deck + 0.25, rear + 0.00001), up.clone().negate());
+      const pad = ray.intersectObject(panel)[0];
+      ray.set(point.set(x, deck - 0.01, rear + 0.00001), up);
+      const sole = ray.intersectObject(right)[0];
+      if (pad && sole) gap = Math.min(gap, sole.point.y - pad.point.y);
+    }
+    assert.ok(Math.abs(gap) < 0.0005, "toe gap " + gap);
+  }
+  const version = position.version;
+  play([], 1 / 60, false, { pedal: 1, ringing: 0 });
+  assert.equal(position.version, version);
+  play([], 1 / 60, true, { pedal: 1, ringing: 0 });
+  assert.deepEqual(position.array, before);
+  assert.deepEqual(normal.array, original);
+  sit.leave();
+  disposeScene(scene);
+});
+
 test("the sit and stand transitions keep the current eyelid frame", () => {
   const scene = new T.Scene(),
     rig = explorer(scene),

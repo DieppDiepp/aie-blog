@@ -1,4 +1,6 @@
 import * as T from "three";
+import type { RecitalCue } from "./recital";
+import { sustainAction, pedalPad } from "./sustain";
 import { harmonicDial } from "./harmonic-dial";
 import { bakeSteps, group, part } from "./parts";
 import { assembly } from "./assembly";
@@ -382,10 +384,19 @@ export function* buildGrand(x: number, z: number) {
     );
   }
   box(ink, 0, 0.128, -0.349, 0.242, 0.082, 0.083);
+  const shank = new T.BoxGeometry(0.036, 0.018, 0.168);
+  const pedal = sustainAction(shank);
   for (const i of [-1, 0, 1]) {
-    box(brass, i * 0.061, 0.102, -0.436, 0.036, 0.018, 0.168).rotation.x =
-      -0.11;
-    box(light, i * 0.061, 0.09, -0.518, 0.042, 0.021, 0.063);
+    add(shank, brass, i * 0.061, 0.102, -0.436).rotation.x = -0.11;
+    box(
+      light,
+      i * 0.061,
+      pedalPad.y,
+      pedalPad.z,
+      0.042,
+      pedalPad.height,
+      pedalPad.length,
+    );
     box(brass, i * 0.061, 0.387, -0.349, 0.008, 0.485, 0.009);
   }
   // Padded bench, rolled perimeter and a central tuning button.
@@ -447,13 +458,22 @@ export function* buildGrand(x: number, z: number) {
     }
   }
   yield;
-  yield* bakeSteps(root, "painted", dial.bind);
+  yield* bakeSteps(root, "painted", (out, sources) => {
+    dial.bind(out, sources);
+    pedal.bind(out, sources);
+  });
   yield;
   const press = keyboard(root);
   let pulse = 0;
-  function play(keys: readonly number[], dt: number, reduce: boolean) {
+  function play(
+    keys: readonly number[],
+    dt: number,
+    reduce: boolean,
+    cue?: Pick<RecitalCue, "pedal" | "ringing">,
+  ) {
+    pedal.press(reduce ? 0 : (cue?.pedal ?? 0));
     press(keys, dt, reduce);
-    dial.play(keys, reduce);
+    dial.play(keys, reduce, cue?.ringing);
     // Light the etched orbit with each chord using the existing enamel batch.
     const strength = Math.min(1, keys.length * 0.29);
     pulse = reduce

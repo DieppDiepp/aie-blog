@@ -10,6 +10,7 @@ export function harmonicDial() {
     fine = new T.Color(0x9a6c45),
     ivory = new T.Color(0xffe7a5);
   const dark = new T.Color(0x287883),
+    echo = new T.Color(0x679bfa),
     lit = new T.Color(0x9efaff);
   const tau = 2 * Math.PI;
   let inset = 0;
@@ -146,15 +147,20 @@ export function harmonicDial() {
     channel = out.attributes.color as T.BufferAttribute;
     channel.setUsage(T.DynamicDrawUsage);
   }
-  function play(keys: readonly number[], reduced: boolean) {
-    let bits = 0;
-    if (!reduced) for (const n of keys) bits |= 1 << (7 * n) % 12;
-    const changed = previous ^ bits;
+  function play(keys: readonly number[], reduced: boolean, ringing = 0) {
+    // Pitch-class masks are in chromatic order. The gem itself sits
+    // seven semitones further round the dial at each successive step.
+    let held = 0;
+    if (!reduced) for (const n of keys) held |= 1 << n % 12;
+    const tail = reduced ? 0 : ringing & ~held;
+    const state = held | (tail << 12);
+    const changed = previous ^ state;
     if (!changed) return;
-    previous = bits;
+    previous = state;
     for (let i = 0; i < 12; i++) {
-      if (!(changed & (1 << i))) continue;
-      const tint = bits & (1 << i) ? lit : dark;
+      const bit = 1 << (7 * i) % 12;
+      if (!(changed & (bit | (bit << 12)))) continue;
+      const tint = held & bit ? lit : tail & bit ? echo : dark;
       for (let j = 0; j < 8; j++)
         channel.setXYZ(offset + 8 * i + j, tint.r, tint.g, tint.b);
     }
