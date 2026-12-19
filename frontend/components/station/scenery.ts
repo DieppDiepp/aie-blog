@@ -1,4 +1,5 @@
 import * as T from "three";
+import { closeSheet, type LaunchScenery } from "./scenery-start";
 import type { SceneryPacket } from "./scenery.worker";
 import type { Surface } from "./occlusion";
 import { barkPixels, barkSize } from "./bark-paint";
@@ -36,10 +37,16 @@ export function take(image: ImageBitmap, mutable = false) {
   return canvas;
 }
 
-export function prepareScenery(launch: () => Worker, wake: () => void) {
+export function prepareScenery(launch: LaunchScenery, wake: () => void) {
   let worker: Worker;
+  let held: SceneryPacket[] = [];
   try {
-    worker = launch();
+    const source = launch();
+    if (!source) return;
+    if ("packets" in source) {
+      worker = source.worker;
+      held = source.packets;
+    } else worker = source;
   } catch {
     return;
   }
@@ -81,10 +88,9 @@ export function prepareScenery(launch: () => Worker, wake: () => void) {
     stone.needsUpdate = true;
     wake();
   }
-  worker.onmessage = ({ data }: MessageEvent<SceneryPacket>) => {
+  function deliver(data: SceneryPacket) {
     if (!pending) {
-      if (data && typeof data === "object" && "image" in data)
-        data.image?.close?.();
+      closeSheet(data);
       return;
     }
     if (data?.id === "bark") {
@@ -122,7 +128,16 @@ export function prepareScenery(launch: () => Worker, wake: () => void) {
     } finally {
       image?.close?.();
     }
-  };
+  }
+  // Let the synchronous build register all requested maps and its shadow
+  // receiver first. Replay before the next worker event, including a
+  // possible occlusion result. A discarded mount still closes each bitmap.
+  if (held.length)
+    queueMicrotask(() => {
+      held.forEach(deliver);
+      held.length = 0;
+    });
+  worker.onmessage = ({ data }: MessageEvent<SceneryPacket>) => deliver(data);
   worker.onerror = (e) => {
     e.preventDefault();
     finish();

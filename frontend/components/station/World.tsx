@@ -92,6 +92,7 @@ import type { PhotoSession } from "./viewfinder";
 import { PhotoControls } from "./PhotoControls";
 import type { Period } from "./daylight";
 import { plaza } from "./plaza";
+import type { LaunchScenery } from "./scenery-start";
 import { prepareScenery } from "./scenery";
 import { rooms, siteName, zones, type Room, type Entry } from "./zones";
 
@@ -102,6 +103,7 @@ type Conversation = {
   extract: (article: Entry) => void;
 };
 type Props = {
+  launchScenery: LaunchScenery;
   sound: StationSound;
   toggleSound: () => void;
   period: Period;
@@ -144,6 +146,7 @@ export default function World(props: Props) {
   return <MountedWorld {...props} />;
 }
 function MountedWorld({
+  launchScenery,
   sound,
   toggleSound,
   period,
@@ -432,16 +435,7 @@ function MountedWorld({
     // Paint the high resolution sky and foliage in parallel with the
     // reflection probe and mesh bake. No worker is started on the home
     // page or for the separate machine view.
-    const scenery =
-      walking &&
-      typeof OffscreenCanvas !== "undefined" &&
-      typeof Worker !== "undefined" &&
-      typeof ImageBitmap !== "undefined"
-        ? prepareScenery(
-            () => new Worker(new URL("./scenery.worker.ts", import.meta.url)),
-            wake,
-          )
-        : undefined;
+    const scenery = walking ? prepareScenery(launchScenery, wake) : undefined;
     const gen = new T.PMREMGenerator(renderer);
     const env = walking ? plazaProbe() : foundryProbe();
     const light = gen.fromEquirectangular(env);
@@ -2681,6 +2675,7 @@ function MountedWorld({
     };
   }, [
     walking,
+    launchScenery,
     direct,
     vaultMenu,
     onVisit,

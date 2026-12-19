@@ -131,6 +131,154 @@ function paths(t) {
     },
   );
 }
+test("a direct walk shares its early painter with the arriving plaza and waits for the actual light bake", async (t) => {
+  install(t, "document", { createElement: () => new Paper() });
+  const { sceneryStart } = require("./.compiled/scenery-start");
+  let launches = 0,
+    stops = 0,
+    requests = 0,
+    wakes = 0;
+  const worker = {
+    terminate() {
+      stops++;
+    },
+    postMessage() {
+      requests++;
+    },
+  };
+  const stage = sceneryStart(() => {
+    launches++;
+    return worker;
+  });
+  // No download initiated by creating the overview.
+  assert.equal(launches, 0);
+  stage.start();
+  stage.start();
+  const deck = new Paper(...sizes.deck).transferToImageBitmap();
+  const sky = new Paper(...sizes.sky).transferToImageBitmap();
+  const pixels = new Uint8Array(256 * 256 * 4);
+  for (const data of [
+    { id: "deck", image: deck },
+    { id: "sky", image: sky },
+    { id: "bark", pixels },
+    { id: "stone", pixels },
+  ]) {
+    worker.onmessage({ data });
+  }
+  const job = prepareScenery(stage.take, () => wakes++);
+  const ground = job.load("deck"),
+    air = job.load("sky");
+  let shaded;
+  try {
+    assert.ok(job.shade([], (colors) => (shaded = colors)));
+    assert.equal(requests, 1);
+    assert.equal(launches, 1);
+    stage.cancel();
+    assert.equal(stops, 0);
+    await Promise.resolve();
+    assert.equal(wakes, 0);
+    assert.ok(job.wait());
+    assert.ok(sky.closed && deck.closed);
+    assert.equal(ground.image.copied, deck);
+    assert.equal(air.image.copied, sky);
+    const colors = [new Uint8Array([28, 49, 153])];
+    worker.onmessage({ data: { id: "occlusion", colors } });
+    assert.equal(shaded, colors);
+    assert.equal(job.stone.image.data, pixels);
+    assert.equal(job.bark.image.data, pixels);
+    assert.equal(stops, 1);
+    assert.equal(wakes, 1);
+    assert.equal(job.wait(), false);
+  } finally {
+    job.dispose();
+    job.stone.dispose();
+    job.bark.dispose();
+    air.dispose();
+    ground.dispose();
+  }
+});
+
+test("leaving during the import or before delivery closes queued bitmaps exactly once and does not claim the next visit", async () => {
+  const { sceneryStart } = require("./.compiled/scenery-start");
+  for (const reason of [
+    "navigation",
+    "error",
+    "bad message",
+    "disposed after take",
+  ]) {
+    const workers = [];
+    let closes = 0;
+    const stage = sceneryStart(() => {
+      const worker = {
+        stops: 0,
+        terminate() {
+          this.stops++;
+        },
+      };
+      workers.push(worker);
+      return worker;
+    });
+    stage.start();
+    const [first] = workers;
+    const stale = first.onmessage;
+    const packet = () => ({
+      data: {
+        id: "sky",
+        image: {
+          close() {
+            closes++;
+          },
+        },
+      },
+    });
+    stale(packet());
+    if (reason === "navigation") stage.cancel();
+    else if (reason === "disposed after take") {
+      const job = prepareScenery(stage.take, () =>
+        assert.fail("wake after disposal"),
+      );
+      job.dispose();
+      job.stone.dispose();
+      job.bark.dispose();
+    } else {
+      if (reason === "error") first.onerror({ preventDefault() {} });
+      else first.onmessageerror();
+      assert.equal(
+        prepareScenery(stage.take, () => assert.fail()),
+        undefined,
+      );
+    }
+    stage.cancel();
+    stage.start();
+    stale(packet());
+    await Promise.resolve();
+    assert.equal(workers.length, 2);
+    assert.equal(closes, 2);
+    assert.equal(first.stops, 1);
+    assert.equal(workers[1].stops, 0);
+    stage.cancel();
+    assert.equal(workers[1].stops, 1);
+  }
+});
+
+test("unsupported and blocked early painters use local drawing without retrying on mount", () => {
+  const { sceneryStart } = require("./.compiled/scenery-start");
+  for (const fail of [true, false]) {
+    let attempts = 0;
+    const stage = sceneryStart(() => {
+      attempts++;
+      if (fail) throw Error("blocked");
+    });
+    stage.start();
+    assert.equal(
+      prepareScenery(stage.take, () => assert.fail()),
+      undefined,
+    );
+    assert.equal(attempts, 1);
+    stage.cancel();
+  }
+});
+
 test("the scenery worker sends full-resolution sheets before raw stone channels and wakes only once", (t) => {
   paths(t);
   install(t, "document", undefined);

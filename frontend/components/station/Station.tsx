@@ -11,7 +11,15 @@ import type { Project } from "@/lib/project-types";
 import type { Leaf } from "./journal";
 import type { OpenInstrument } from "./passage";
 import { articlePath } from "./catalog";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { sceneryStart } from "./scenery-start";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import dynamic from "next/dynamic";
 import { rooms, destinations, type Room, type Entry } from "./zones";
 import { StationSound } from "./sound";
@@ -606,6 +614,22 @@ export default function Station({
   const unavailable = useCallback(() => {
     setFailed(true);
   }, []);
+  const [painter] = useState(() =>
+    sceneryStart(() => {
+      if (
+        typeof OffscreenCanvas !== "undefined" &&
+        typeof Worker !== "undefined" &&
+        typeof ImageBitmap !== "undefined"
+      )
+        return new Worker(new URL("./scenery.worker.ts", import.meta.url));
+    }),
+  );
+  const needsPlaza = !failed && (view === "walk" || !!pavilion);
+  useLayoutEffect(() => {
+    if (!needsPlaza) return;
+    painter.start();
+    return painter.cancel;
+  }, [needsPlaza, painter]);
   // Fetch the direct link's machinery in parallel with World. The normal
   // walk starts with neither the archive code nor a hidden second scene.
   const [direct, setDirect] = useState(() => archiveSource.current);
@@ -805,6 +829,7 @@ export default function Station({
         <World
           key={view === "machine" ? "machine" : "walk"}
           mode={view === "machine" ? "machine" : "walk"}
+          launchScenery={painter.take}
           direct={needsArchive ? direct : undefined}
           loadingRoom={loadingRoom}
           pavilion={pavilion}
