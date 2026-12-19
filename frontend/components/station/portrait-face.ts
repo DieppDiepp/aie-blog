@@ -26,19 +26,19 @@ const profile = [
 const portraitRows = [
   // Actual jaw height in head space. A small round chin opens gradually
   // into the cheeks. Sample the lip, philtrum and nose tip separately.
-  [0.03, 0.003, 0.104, 0.097, 0],
-  [0.031, 0.01, 0.109, 0.079, 0],
-  [0.034, 0.018, 0.113, 0.051, 0],
-  [0.04, 0.029, 0.116, 0.025, 0],
-  [0.05, 0.045, 0.118, -0.005, 0],
-  [0.062, 0.062, 0.119, -0.028, 0],
-  [0.073, 0.076, 0.123, -0.043, 0.001],
-  [0.081, 0.085, 0.125, -0.053, 0.001],
-  [0.092, 0.096, 0.125, -0.065, 0.001],
-  [0.102, 0.104, 0.126, -0.074, 0.008],
-  [0.108, 0.108, 0.127, -0.079, 0.015],
-  [0.117, 0.113, 0.128, -0.087, 0.011],
-  [0.134, 0.119, 0.129, -0.099, 0.006],
+  [0.032, 0.003, 0.09, 0.086, 0],
+  [0.033, 0.01, 0.094, 0.08, 0],
+  [0.036, 0.019, 0.099, 0.066, 0],
+  [0.05, 0.045, 0.11, 0.014, 0],
+  [0.06, 0.063, 0.115, -0.016, 0],
+  [0.075, 0.085, 0.122, -0.047, 0.002],
+  [0.083, 0.094, 0.123, -0.058, 0.001],
+  [0.093, 0.101, 0.123, -0.069, 0.002],
+  [0.099, 0.105, 0.124, -0.074, 0.012],
+  [0.103, 0.108, 0.125, -0.078, 0.016],
+  [0.112, 0.113, 0.126, -0.085, 0.011],
+  [0.125, 0.118, 0.127, -0.094, 0.006],
+  [0.136, 0.121, 0.128, -0.1, 0.004],
   ...profile.slice(9),
 ];
 export function faceSurface(
@@ -49,8 +49,8 @@ export function faceSurface(
     uv: number[] = [],
     indices: number[] = [],
     tone: number[] = [];
-  const count = crowd === "distant" ? 8 : crowd ? 16 : 32;
   const heroine = avatar === "female" && !crowd;
+  const count = crowd === "distant" ? 8 : crowd ? 16 : 32;
   const rows = crowd
     ? [0, 2, 4, 6, 8, 9, 10, 11, 13].map((i) => profile[i])
     : heroine
@@ -61,8 +61,26 @@ export function faceSurface(
       !heroine && avatar === "female" && y < 0.12
         ? w * (1 - (0.063 * (0.12 - y)) / 0.1)
         : w;
+    // Open the planes below the fringe. Keep the iris and outer lash
+    // on the same plane in three-quarter view, blending into the temples.
+    const cheeks = heroine
+      ? T.MathUtils.smoothstep(y, 0.048, 0.111) *
+        (1 - T.MathUtils.smoothstep(y, 0.152, 0.218))
+      : 0;
+    // Shift the facial landmarks together without moving any atlas tile.
+    const lift = heroine
+      ? T.MathUtils.smoothstep(y, 0.032, 0.069) *
+        (1 - T.MathUtils.smoothstep(y, 0.153, 0.218))
+      : 0;
     for (let k = 0; k < count; k++) {
-      const angle = ((k - count / 2) * 2 * Math.PI) / count;
+      // Spend 24 of the 32 arcs on the exposed half of the head.
+      // The other eight only connect the jaw to the nape under the hair.
+      const step = k - count / 2;
+      const angle = heroine
+        ? Math.PI *
+          (step / 24 +
+            (Math.sign(step) * Math.max(0, Math.abs(step) - 12)) / 12)
+        : (step * 2 * Math.PI) / count;
       const x = Math.sin(angle);
       const c = Math.cos(angle);
       const depth = (front - back) * 0.5;
@@ -70,20 +88,19 @@ export function faceSurface(
         back +
         depth * (1 + c) +
         (heroine ? 0.68 : 1) * nose * Math.max(0, c) ** 146;
-      // A shallow socket above the cheekbone keeps the eye on
-      // the face in profile. Fade before the ear and centreline.
+      const plane = c > 0 ? cheeks * 0.051 * x * x * c * c : 0;
       const relief =
         heroine && c > 0
-          ? (0.003 * Math.exp(-(((y - 0.11) / 0.022) ** 2)) -
-              0.002 * Math.exp(-(((y - 0.144) / 0.016) ** 2))) *
-            Math.exp(-(((Math.abs(x) - 0.49) / 0.24) ** 2)) *
+          ? (0.0024 * Math.exp(-(((y - 0.105) / 0.023) ** 2)) -
+              0.0009 * Math.exp(-(((y - 0.134) / 0.014) ** 2))) *
+            Math.exp(-(((Math.abs(x) - 0.56) / 0.27) ** 2)) *
             c
           : 0;
-      position.push(x * width, y, z + relief);
+      position.push(x * width, y, z + plane + relief);
       // The rear half is under the hair. Clamp to the skin at the temples.
       uv.push(
-        T.MathUtils.clamp(0.5 + angle / Math.PI, 0, 1),
-        (y - 0.024) / 0.256,
+        T.MathUtils.clamp(0.5 + (angle / Math.PI) * (1 - 0.077 * cheeks), 0, 1),
+        (y - 0.024 + 0.006 * lift) / 0.256,
       );
       const shade = 1 - Math.pow(Math.abs(x), 5) * 0.22;
       tone.push(65535 * shade, 65535 * shade ** 1.6, 65535 * shade ** 1.85);
@@ -152,12 +169,12 @@ export function paintFace(
     ctx.translate(107, 335);
     ctx.scale(1, 0.52);
     const flush = ctx.createRadialGradient(0, 0, 1, 0, 0, 80);
-    flush.addColorStop(0, "#ee78873a");
+    flush.addColorStop(0, "#ec698230");
     flush.addColorStop(1, "#fb817400");
     oval(flush, 0, 0, 81);
     ctx.restore();
     fill(
-      "#db777444",
+      "#d5777552",
       "M77 335L83 340L80 340ZM88 334L94 340L91 339ZM99 333L105 338L102 338Z",
     );
     fill(
@@ -166,8 +183,10 @@ export function paintFace(
         ? "M35 209 Q74 182 126 206 Q82 190 40 212Z"
         : "M31 192 C56 197 98 186 128 213 C97 193 54 201 34 196 Q31 195 31 192Z",
     );
+    oval("#fff9f4c9", 110, 326, 3.6, 1.7);
+    oval("#fff9f4ab", 101, 328, 1.6, 1.2);
     ctx.translate(73, 281);
-    ctx.scale(1.02, 0.98);
+    ctx.scale(0.97, 0.91);
     if (closed) {
       fill("#cc786652", "M-46 7 Q-5 -30 44 -4 L36 10 Q-5 -8 -46 13");
       fill(
@@ -180,10 +199,10 @@ export function paintFace(
     // The top lash sweeps down over the iris, while the lower lid
     // travels only a few pixels. Preserve the open eye's lower contour.
     const x = 44 - lid * 3,
-      corner = -20 + 28 * lid;
-    const y = -3 + 10 * lid,
-      a = -36 + 64 * lid,
-      b = -33 + 60 * lid;
+      corner = -17 + 25 * lid;
+    const y = 7 * lid,
+      a = -34 + 62 * lid,
+      b = -35 + 62 * lid;
     const upper = `M-49 ${y} C-32 ${a} 10 ${b} ${x} ${corner}`;
     if (lid < 1) {
       const opening =
@@ -197,8 +216,8 @@ export function paintFace(
       ctx.save();
       ctx.clip(new Path2D(opening));
       ctx.fillStyle = fade(-34 + lid * 44, 15 + lid * 14, [
-        "#a69db8",
-        "#e7e4f1",
+        "#9085ae",
+        "#e5e0f0",
         "#fffefe",
         "#fffefe",
       ]);
@@ -210,8 +229,8 @@ export function paintFace(
       ctx.fillRect(-58, -52, 119, 110);
       ctx.restore();
       fill(
-        "#876879",
-        `M2 ${33 - lid * 7} Q29 ${30 - lid * 6} 42 ${8 + lid * 5} Q34 ${30 - lid * 6} 2 ${33 - lid * 7}Z`,
+        "#77536c",
+        `M-7 ${33 - lid * 7} Q29 ${32 - lid * 6} 42 ${8 + lid * 5} Q34 ${34 - lid * 6} -7 ${33 - lid * 7}Z`,
       );
       fill(
         "#fff9f3",
@@ -220,13 +239,24 @@ export function paintFace(
     }
     ctx.save();
     ctx.translate(0, lid * 16);
-    fill("#ba7778", "M-42 -25Q-25 -45 17 -40 Q-24 -41 -42 -25Z");
+    fill("#bc777b", "M-45 -20Q-25 -46 17 -40 Q-24 -42 -45 -20Z");
     ctx.restore();
     fill(
       lash,
       upper +
         ` Q${x + 6} ${corner - 1} 59 ${corner - 12} Q${x + 10} ${corner + 3} ${x - 1} ${corner + 2} C10 ${b - 17} -32 ${a - 10} -52 ${y + 1}Z`,
     );
+    if (lid < 0.55) {
+      // A thin plum edge catches the light along the outer wing.
+      fill(
+        "#684361",
+        `M6 ${corner - 11} Q25 ${corner - 9} ${x + 4} ${corner - 3} Q30 ${corner - 6} 6 ${corner - 11}Z`,
+      );
+      fill(
+        "#995969",
+        "M24 27Q29 28 31 34Q29 30 24 27 M30 23Q36 24 39 29Q36 26 30 23 M36 17Q42 18 45 22Q40 20 36 17",
+      );
+    }
     ctx.translate(x, corner);
     ctx.rotate(-0.65 * lid);
     fill(
@@ -243,8 +273,8 @@ export function paintFace(
     // its artwork to keep the glints on the same side in both eyes.
     if (discs) {
       ctx.save();
-      ctx.translate(-3, -5);
-      ctx.scale(side * 0.98, 1.12);
+      ctx.translate(-3, -4);
+      ctx.scale(side * 0.9, 0.99);
       oval("#211942", 0, 0, 31.5, 33);
       ctx.clip();
       const tile = discs.naturalWidth / 2;
@@ -268,7 +298,7 @@ export function paintFace(
       ctx.restore();
       return;
     }
-    ctx.scale(1.02, 1.09);
+    ctx.scale(0.92, 0.97);
     oval(fade(-25, 30, ["#29214b", "#324480", "#5383ba"]), -3, -6, 30, 34);
     oval(
       fade(-27, 28, [
@@ -454,8 +484,12 @@ export function paintFace(
     ctx.restore();
   }
   if (heroine) {
-    fill("#c47a6e", "M-4 345 Q-4 349 3 351 Q-5 352 -4 345Z");
-    fill("#fff6e6", "M-1 337 Q-3 331 0 329 Q5 339 -1 337Z");
+    const tint = ctx.createRadialGradient(0, 344, 1, 0, 344, 25);
+    tint.addColorStop(0, "#ee98962d");
+    tint.addColorStop(1, "#ffa1a000");
+    oval(tint, 0, 344, 25);
+    fill("#c27c7f", "M-4 342 Q-5 347 3 352 Q-8 351 -4 342Z");
+    fill("#fffdf7", "M-2 339 Q-4 332 0 326 Q5 338 -2 339Z");
   } else {
     fill("#d07960", "M-7 347L0 338L-3 351L4 355Z");
     oval("#fff3d7", 2, 339, 3.3, 5);
@@ -466,11 +500,11 @@ export function paintFace(
     fill("#fff4e5", "M-39 390Q0 394 39 390L34 397Q6 401 -33 397Z");
   } else if (heroine) {
     ctx.translate(0, -12);
-    ctx.scale(1.12, 1.04);
-    fill("#d35d6747", "M-23 398 Q-3 402 23 396 Q4 409 -23 398");
+    ctx.scale(1.29, 1.04);
+    fill("#d35d6757", "M-23 398 Q-3 402 23 396 Q4 409 -23 398");
     fill("#fff7e5", "M-10 405 Q-4 403 3 405 Q-4 408 -10 405");
     fill(
-      "#a05968",
+      "#87465c",
       expression === "wink"
         ? "M-32 390 Q-5 401 34 387 Q7 404 -32 390Z"
         : "M-27 393 Q-18 397 -6 397 L-3 399 Q-17 400 -27 393Z M0 397 Q16 398 26 392 Q18 400 1 400Z",

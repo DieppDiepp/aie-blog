@@ -408,6 +408,33 @@ test("the sweeping fringe leaves both pupil centres visible from the front and s
   }
   require("./.compiled/parts").disposeScene(rig.body.parent);
 });
+test("the fringe clears the nose and the far iris stays readable in both three-quarter views", () => {
+  const rig = explorer(new T.Group());
+  const { head, face } = rig;
+  head.updateWorldMatrix(true, true);
+  function visible(x, y, z, offset) {
+    const target = new T.Vector3(x, y, z);
+    const start = head.localToWorld(
+      target.clone().add(new T.Vector3(offset, 0, 1)),
+    );
+    const dir = head.localToWorld(target).sub(start).normalize();
+    const hit = new T.Raycaster(start, dir).intersectObject(head)[0];
+    assert.equal(hit?.object === face, true, JSON.stringify({ x, y, offset }));
+    return hit.uv;
+  }
+  for (const offset of [-0.72, -0.38, 0, 0.38, 0.72]) {
+    const nose = visible(0, 0.103, 0.136, offset);
+    assert.ok(Math.abs(nose.x - 0.5) < 0.01);
+    for (const side of [-1, 1]) {
+      const pupil = visible(side * 0.055, 0.135, 0.124, offset);
+      // Centre of the painted iris, within the pupil at neutral gaze.
+      assert.ok(Math.abs(Math.abs(pupil.x - 0.5) * 512 - 70) < 7);
+      assert.ok(Math.abs((1 - pupil.y) * 512 - 277) < 4);
+    }
+  }
+  require("./.compiled/parts").disposeScene(rig.body.parent);
+});
+
 test("the closer walk lens keeps the whole standing figure visible through wall compression", () => {
   const {
     Lens,
