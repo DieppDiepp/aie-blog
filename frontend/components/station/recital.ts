@@ -1,3 +1,4 @@
+import { speakerDelay } from "./audio-clock";
 import { type WaveRequest, rate, synthesize } from "./piano-wave";
 type Strike = {
   key: number;
@@ -552,15 +553,7 @@ export class Recital {
     this.piece = repertoire[index];
     this.ahead = 0;
     this.startTime = this.ctx.currentTime + preparation;
-    // Keep scheduling on the render clock. Hands, keys and progress follow
-    // the estimated speaker clock, including buffered wireless output.
-    // Sample once per piece to avoid a visible jump on device changes.
-    const { baseLatency, outputLatency } = this.ctx;
-    const latency = (seconds: number) =>
-      Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
-    this.audibleAt =
-      this.startTime +
-      Math.min(0.4, latency(baseLatency) + latency(outputLatency));
+    this.audibleAt = this.startTime + speakerDelay(this.ctx);
     this.index = 0;
     this.timer = setInterval(this.schedule, 100);
     this.schedule();

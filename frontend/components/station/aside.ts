@@ -1,3 +1,4 @@
+import { speakerDelay } from "./audio-clock";
 import type { Walker } from "./movement";
 
 export const lines = {
@@ -40,6 +41,8 @@ export class Aside {
   private source?: AudioBufferSourceNode;
   private request?: AbortController;
   private levels?: Float32Array;
+  private showTimer?: ReturnType<typeof setTimeout>;
+  private endTimer?: ReturnType<typeof setTimeout>;
   private start = 0;
   private until = 0;
   private readyAt = 0;
@@ -54,7 +57,7 @@ export class Aside {
   get phrase(): Readonly<Phrase> | undefined {
     const frame = this.playing,
       levels = this.levels;
-    if (!frame || !levels || !this.source) return;
+    if (!frame || !levels) return;
     const at = (this.ctx.currentTime - this.start) * 30;
     if (at < 0 || at >= levels.length) return;
     const i = Math.floor(at);
@@ -68,17 +71,23 @@ export class Aside {
     private duck: GainNode,
     private captionChange: (s: string) => void,
   ) {}
+  private releaseAudio(interrupted: boolean) {
+    const source = this.source;
+    if (!source) return;
+    this.source = undefined;
+    source.onended = null;
+    if (interrupted) source.stop();
+    source.disconnect();
+    this.duck.gain.setTargetAtTime(1, this.ctx.currentTime, 0.28);
+  }
   stop() {
     this.generation++;
+    if (this.showTimer !== undefined) clearTimeout(this.showTimer);
+    if (this.endTimer !== undefined) clearTimeout(this.endTimer);
+    this.showTimer = this.endTimer = undefined;
     this.request?.abort();
     this.request = undefined;
-    if (this.source) {
-      this.source.onended = null;
-      this.source.stop();
-      this.source.disconnect();
-      this.source = undefined;
-      this.duck.gain.setTargetAtTime(1, this.ctx.currentTime, 0.28);
-    }
+    this.releaseAudio(true);
     if (this.text) this.captionChange("");
     this.text = "";
     this.levels = undefined;
@@ -131,16 +140,42 @@ export class Aside {
       this.playing = { line, progress: 0, mouth: 0 };
       source.buffer = buffer;
       this.source = source;
-      this.start = now + 0.035;
-      this.text = lines[line];
-      this.captionChange(this.text);
+      const scheduled = now + 0.035;
+      const delay = speakerDelay(this.ctx);
+      this.start = scheduled + delay;
+      const end = this.start + buffer.duration;
       this.duck.gain.setTargetAtTime(0.36, now, 0.055);
       this.output.gain.value = volume * 0.006;
       source.connect(this.output);
       source.onended = () => {
-        if (id === this.generation) this.stop();
+        if (id !== this.generation) return;
+        // Release audio resources and restore the bed on the audio clock.
+        // The speakers may still be playing the last word.
+        this.releaseAudio(false);
+        const tail = end - this.ctx.currentTime;
+        if (tail > 0) {
+          this.endTimer = setTimeout(() => {
+            if (id === this.generation) this.stop();
+          }, tail * 1000);
+        } else this.stop();
       };
-      source.start(this.start);
+      source.start(scheduled);
+      // Retain the short subtitle lead-in even in a parked room. No
+      // animation loop is needed to show or clear a reduced-motion caption.
+      const show = () => {
+        if (id !== this.generation) return;
+        this.showTimer = undefined;
+        if (
+          document.hidden ||
+          !document.hasFocus() ||
+          this.ctx.currentTime >= end
+        )
+          return;
+        this.text = lines[line];
+        this.captionChange(this.text);
+      };
+      if (delay) this.showTimer = setTimeout(show, delay * 1000);
+      else show();
     } catch {
       if (id === this.generation) this.stop();
     } finally {

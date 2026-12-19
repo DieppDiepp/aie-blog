@@ -491,6 +491,133 @@ test("self-talk loads one local clip, follows speech energy and cancels even dur
     assert.ok(fs.statSync(path).size < 26000 && fs.statSync(path).size > 5000);
   }
 });
+test("speech follows the same speaker delay as the piano, including the buffered last syllable", async (t) => {
+  const original = Object.getOwnPropertyDescriptor(global, "document");
+  global.document = { hidden: false, hasFocus: () => true };
+  t.after(() =>
+    original
+      ? Object.defineProperty(global, "document", original)
+      : delete global.document,
+  );
+  t.mock.method(global, "fetch", async () => ({
+    ok: true,
+    arrayBuffer: async () => new ArrayBuffer(1),
+  }));
+  const pending = new Map(),
+    captions = [],
+    gains = [];
+  t.mock.method(global, "setTimeout", (fn, ms) => {
+    pending.set(fn, ctx.currentTime + ms / 1000);
+    return fn;
+  });
+  t.mock.method(global, "clearTimeout", (fn) => pending.delete(fn));
+  function at(now) {
+    ctx.currentTime = now;
+    for (const [fn, due] of pending)
+      if (due <= now + 1e-8) {
+        pending.delete(fn);
+        fn();
+      }
+  }
+  let source;
+  const ctx = {
+    currentTime: 1,
+    state: "running",
+    baseLatency: 0.012,
+    outputLatency: 0.16,
+    decodeAudioData: async () => ({
+      duration: 1,
+      sampleRate: 300,
+      getChannelData: () =>
+        new Float32Array(300).fill(0.4, 0, 10).fill(0.4, 280),
+    }),
+    createBufferSource: () =>
+      (source = {
+        start(time) {
+          this.at = time;
+        },
+        stop() {
+          this.stopped = true;
+        },
+        connect() {},
+        disconnect() {
+          this.detached = true;
+        },
+      }),
+  };
+  const aside = new Aside(
+    ctx,
+    { gain: {} },
+    { gain: { setTargetAtTime: (v) => gains.push(v) } },
+    (text) => captions.push(text),
+  );
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  assert.ok(aside.speak("dance", 75));
+  await tick();
+  assert.equal(source.at, 1.035);
+  const start = source.at + 0.172;
+  ctx.outputLatency = 0; // Changing devices must not shift a phrase mid-word.
+  at(start - 0.1);
+  assert.equal(aside.phrase, undefined);
+  assert.equal(aside.caption, "");
+  at(start);
+  assert.equal(aside.caption, lines.dance);
+  assert.ok(aside.phrase.mouth > 0.99);
+  at(start + 0.5);
+  assert.equal(aside.phrase.mouth, 0);
+  assert.ok(Math.abs(aside.phrase.progress - 0.5) < 1e-6);
+  at(source.at + 1);
+  source.onended();
+  assert.ok(source.detached);
+  assert.deepEqual(gains, [0.36, 1]);
+  at(start + 0.95);
+  assert.ok(aside.phrase.mouth > 0.99);
+  assert.equal(aside.caption, lines.dance);
+  at(start + 1.001);
+  assert.equal(aside.phrase, undefined);
+  assert.equal(aside.caption, "");
+  assert.deepEqual(captions, [lines.dance, ""]);
+  assert.equal(pending.size, 0);
+
+  // Cancelling before the first word or during the buffered tail clears
+  // both callbacks, even when the queued callback has already been read.
+  at(21);
+  ctx.outputLatency = 0.16;
+  assert.ok(aside.speak("sky", 75));
+  await tick();
+  const show = [...pending.keys()][0];
+  aside.stop();
+  assert.ok(source.stopped && source.detached);
+  assert.equal(pending.size, 0);
+  at(42);
+  assert.ok(aside.speak("lab", 75));
+  await tick();
+  show();
+  assert.equal(aside.caption, "");
+  at(43.035);
+  source.onended();
+  assert.equal(aside.caption, lines.lab);
+  assert.equal(pending.size, 1);
+  aside.stop();
+  assert.equal(aside.phrase, undefined);
+  assert.equal(pending.size, 0);
+  assert.deepEqual(captions, [lines.dance, "", lines.lab, ""]);
+  assert.deepEqual(gains, [0.36, 1, 0.36, 1, 0.36, 1]);
+
+  // A busy main thread may deliver onended after the last audible word.
+  // Cap implausible device reports and never add the delay twice.
+  at(65);
+  ctx.outputLatency = 7;
+  assert.ok(aside.speak("desk", 75));
+  await tick();
+  at(source.at + 0.401);
+  assert.ok(aside.phrase.mouth > 0.9);
+  at(source.at + 1.6);
+  source.onended();
+  assert.equal(aside.caption, "");
+  assert.equal(pending.size, 0);
+});
+
 test("a remark follows its subject, with independent lips and no transfer into a dance pose", () => {
   const { Reactions } = lib("visitor-expression");
   const walker = new Walker({ ...spawn });
