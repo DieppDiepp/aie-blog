@@ -76,6 +76,87 @@ test("each walkable interior uses four rigid draws and one disposable atlas", ()
   }
 });
 
+test("floor contact shadows land on the fitted cabinets and piers within the paint budget", () => {
+  const { paintRoom } = require("./.compiled/room-paint");
+  const { wallBays } = require("./.compiled/room-layout");
+  for (const id of rooms) {
+    const stack = [],
+      centers = [];
+    let transform = new T.Matrix4(),
+      paints = 0,
+      finished = false;
+    const stamp = () => {
+      if (!finished) paints++;
+    };
+    const gradient = () => ({ addColorStop() {} });
+    // Track the canvas transform for the first (floor) tile only.
+    const brush = new Proxy(
+      {
+        save() {
+          stack.push(transform.clone());
+        },
+        restore() {
+          transform = stack.pop();
+          if (!stack.length) finished = true;
+        },
+        translate(x, y) {
+          transform.multiply(new T.Matrix4().makeTranslation(x, y, 0));
+        },
+        scale(x, y) {
+          transform.multiply(new T.Matrix4().makeScale(x, y, 1));
+        },
+        rotate(a) {
+          transform.multiply(new T.Matrix4().makeRotationZ(a));
+        },
+        createRadialGradient(x, y, r, X, Y, R) {
+          if (!finished && R === 1)
+            centers.push(new T.Vector3(X, Y, 0).applyMatrix4(transform));
+          return gradient();
+        },
+        createLinearGradient: gradient,
+        fill: stamp,
+        fillRect: stamp,
+        stroke: stamp,
+      },
+      { get: (o, k) => o[k] ?? (() => {}) },
+    );
+    paintRoom(brush, id);
+    assert.ok(paints > 0 && paints < 1650, id + " floor paints " + paints);
+    const room = roomInterior(id, new T.Texture());
+    room.updateMatrixWorld(true);
+    const print = room.getObjectByName("print");
+    const feet =
+      id === "sky"
+        ? [
+            [0, -1.301],
+            [-1.648, -1.364],
+          ]
+        : [
+            [-0.971, -1.217],
+            [0.971, -1.217],
+          ];
+    for (const a of wallBays[id])
+      feet.push([
+        -Math.sin(a) * 2.59 * pavilionScale,
+        -Math.cos(a) * 2.59 * pavilionScale,
+      ]);
+    for (const [x, z] of feet) {
+      const ray = new T.Raycaster(
+        new T.Vector3(x, 0.025, z),
+        new T.Vector3(0, -1, 0),
+      );
+      const hit = ray.intersectObject(print)[0];
+      assert.ok(hit, id + " floor at " + [x, z]);
+      const pixel = new T.Vector3(hit.uv.x * 1024, (1 - hit.uv.y) * 1024, 0);
+      assert.ok(
+        centers.some((p) => p.distanceTo(pixel) < 0.01),
+        id + " missing contact at " + pixel.toArray(),
+      );
+    }
+    disposeScene(room);
+  }
+});
+
 test("indoor batches trim each turn without dropping visible triangles or uploading new indices", () => {
   const view = new T.PerspectiveCamera(53, 1, 0.08, 200);
   const clip = new T.Matrix4(),

@@ -1,8 +1,9 @@
+import { paintFloor } from "./room-floor";
 import { labChart, labComparison } from "./lab-chart";
 import { paintAttention, surfaces, type Surface } from "./attention-desk";
 import type { Brush } from "./paint-paper";
-import type { Room } from "./zones";
-export type Interior = Exclude<Room, "home" | "core">;
+import type { Interior } from "./room-layout";
+export type { Interior };
 
 // A single mipmapped sheet for this visit. All dimensions are pixels,
 // with a gutter around each insert to protect lettering at the doorway.
@@ -83,50 +84,13 @@ export function paintRoom(c: Brush, id: Interior, detail?: Surface, row = 0) {
     orange = "#f39032",
     dark = "#243746",
     ink = lab || sky ? labInk : dark;
-  print("floor", desk ? "#685044" : sky ? "#223044" : "#464c50", () => {
-    for (let j = 0; j < 512; j += desk ? 16 : 48) {
-      for (
-        let k = -Math.floor(rand() * 3) * (desk ? 35 : 0);
-        k < 512;
-        k += desk ? 122 : 48
-      ) {
-        const w = desk ? 122 : 48,
-          h = desk ? 16 : 48;
-        c.fillStyle = rand() > 0.5 ? "#ffffff08" : "#100f1814";
-        c.fillRect(k, j, w, h);
-        path([k, j + h, k, j, k + w, j], "#090e1d83", 1);
-        path([k, j + h - 1, k + w - 1, j + h - 1], "#e2d3b620", 1);
-      }
-    }
-    for (let j = 0; j < 1600; j++) {
-      c.fillStyle = rand() > 0.4 ? "#391e1722" : "#e5c0840e";
-      c.fillRect(rand() * 512, rand() * 512, rand() * 36, 0.7);
-    }
-    // Inlaid brass and the broad contact shadows under the bench and cabinets.
-    for (const r of [183, 186, 221, 223]) {
-      c.strokeStyle = "#c09c66";
-      c.lineWidth = r === 183 ? 1.5 : 0.7;
-      c.beginPath();
-      c.arc(256, 256, r, 0, Math.PI * 2);
-      c.stroke();
-    }
-    for (let j = 0; j < 16; j++) {
-      c.save();
-      c.translate(256, 256);
-      c.rotate((Math.PI * j) / 8);
-      c.fillStyle = "#d5b676";
-      c.fillRect(-1, 184, 2, 9);
-      c.restore();
-    }
-    spill(256, 144, 188, 83, "#100d17dd");
-    for (const x of [170, 342]) spill(x, 151, 44, 56, "#0c0e1ac9");
-    spill(245, 273, 210, 132, "#ffda9d2b");
-    const edge = c.createRadialGradient(256, 256, 166, 256, 256, 258);
-    edge.addColorStop(0, "#0d121700");
-    edge.addColorStop(1, "#11151ae2");
-    c.fillStyle = edge;
-    c.fillRect(0, 0, 512, 512);
-  });
+  print(
+    "floor",
+    desk ? "#78513e" : sky ? "#192e4a" : lab ? "#394e5c" : "#294942",
+    () => {
+      paintFloor(c, id, tiles.floor[2], rand, path, spill);
+    },
+  );
   print("wood", lab ? "#868c92" : "#ae7044", () => {
     for (let i = 0; i < 4700; i++) {
       const x = rand() * 1080 - 100,

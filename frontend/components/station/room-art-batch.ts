@@ -3,6 +3,7 @@ import { closedCylinder } from "./closed-cylinder";
 import type { Panel } from "./room-detail";
 import { roomSectors } from "./room-sectors";
 import { part } from "./parts";
+import { tileInset } from "./room-layout";
 import { tiles } from "./room-art-sheets";
 
 // Furniture is stationary. Transform a few reusable indexed tools straight
@@ -80,9 +81,11 @@ function* stamp(data: ReturnType<typeof stock>, finish: Finish, slide?: Slide) {
         colors[j + 2] = b;
       } else if (uv && tile) {
         const [left, top, width, height] = tiles[tile];
-        uv[vertex * 2] = (left + 3 + u.getX(i) * (width - 6)) / 1024;
+        uv[vertex * 2] =
+          (left + tileInset + u.getX(i) * (width - 2 * tileInset)) / 1024;
         uv[vertex * 2 + 1] =
-          1 - (top + 3 + (1 - u.getY(i)) * (height - 6)) / 1024;
+          1 -
+          (top + tileInset + (1 - u.getY(i)) * (height - 2 * tileInset)) / 1024;
       }
     }
     const idx = tool.index;

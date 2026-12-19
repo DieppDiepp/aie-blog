@@ -1,4 +1,13 @@
 import * as T from "three";
+import {
+  benchZ,
+  cabinetX,
+  floorRadius,
+  pots,
+  telescope,
+  wallBays,
+} from "./room-layout";
+import { dialZ } from "./astronomy/orbits";
 import { pavilionScale } from "./zones";
 import { screenTravel } from "./instrument-frame";
 import { assembly } from "./assembly";
@@ -237,7 +246,7 @@ export function* assembleRoom(id: Interior, atlas: T.Texture) {
   yield;
   // The wall-mounted fittings follow the shell. Keep the workstation at human scale.
   setScale(pavilionScale);
-  floor(3.155);
+  floor(floorRadius);
   for (let j = -6; j <= 6; j++) {
     frame(0, 0, 0, (j * Math.PI) / 8, () => {
       const x = 0.554;
@@ -333,22 +342,10 @@ export function* assembleRoom(id: Interior, atlas: T.Texture) {
       });
     }
     yield;
-    if (library) {
-      for (const a of [-0.67, -1.33, 1.48, 2.08, -2.03]) libraryBay(a);
-    } else {
-      server(lab ? -1.416 : 1.416);
-      libraryBay(lab ? 1.32 : -1.32);
-      if (desk) libraryBay(-1.985);
-    }
-    for (const s of [-1, 1]) {
-      const x = s * 2.348;
-      if ((desk && s < 0) || library) continue;
-      plant(x, 0, 1.05, 0.32);
-    }
-  } else {
-    libraryBay(-1.27);
-    plant(2.28, 0, 0.91, 0.28);
+    if (!library) server(lab ? -1.416 : 1.416);
   }
+  for (const angle of wallBays[id]) libraryBay(angle);
+  for (const [x, z, size] of pots[id]) plant(x, 0, z, size);
 
   setScale(1);
 
@@ -356,20 +353,20 @@ export function* assembleRoom(id: Interior, atlas: T.Texture) {
     const top = lab ? ivory : oak;
     box(ink, 0, 0.735, -1.225, 2.421, 0.085, 0.779);
     for (const s of [-1, 1]) {
-      box(ink, s * 0.971, 0.37, -1.217, 0.452, 0.74, 0.685);
+      box(ink, s * cabinetX, 0.37, benchZ, 0.452, 0.74, 0.685);
       for (let j = 0; j < 3; j++) {
         const y = 0.175 + j * 0.208;
-        box(ivory, s * 0.971, y, -0.866, 0.425, 0.192, 0.044);
-        metal(ink, s * 0.971, y + 0.03, -0.834, 0.164, 0.043, 0.022);
-        box(clay, s * 0.971, y + 0.027, -0.816, 0.096, 0.022, 0.013);
+        box(ivory, s * cabinetX, y, -0.866, 0.425, 0.192, 0.044);
+        metal(ink, s * cabinetX, y + 0.03, -0.834, 0.164, 0.043, 0.022);
+        box(clay, s * cabinetX, y + 0.027, -0.816, 0.096, 0.022, 0.013);
       }
       metal(brass, s * 1.204, 0.423, -1.207, 0.019, 0.614, 0.63);
-      glow(accent, s * 0.971, 0.07, -0.85, 0.373, 0.012, 0.017);
+      glow(accent, s * cabinetX, 0.07, -0.85, 0.373, 0.012, 0.017);
     }
     glow(accent, 0, 0.735, -0.825, 1.439, 0.018, 0.026);
-    box(top, 0, 0.807, -1.217, 2.514, 0.093, 0.822);
+    box(top, 0, 0.807, benchZ, 2.514, 0.093, 0.822);
     metal(brass, 0, 0.794, -0.801, 2.455, 0.014, 0.014);
-    panel("wood", 0, 0.855, -1.217, 2.511, 0.819, -half);
+    panel("wood", 0, 0.855, benchZ, 2.511, 0.819, -half);
     box(brass, 0.837, 0.906, -0.823, 0.333, 0.104, 0.019, -0.26);
     panel("name", 0.837, 0.909, -0.81, 0.32, 0.089, -0.26);
   }
@@ -532,7 +529,7 @@ export function* assembleRoom(id: Interior, atlas: T.Texture) {
   }
   function orrery() {
     // The glass dome and the sky remain part of the surrounding plaza.
-    const z = -1.301;
+    const z = dialZ;
     drum(ink, 0, 0.31, z, 0.43, 0.614);
     drum(brass, 0, 0.532, z, 0.543, 0.054);
     drum(ink, 0, 0.699, z, 0.845, 0.187);
@@ -543,7 +540,7 @@ export function* assembleRoom(id: Interior, atlas: T.Texture) {
     }
     // The geared dial docks here and remains live throughout the visit.
     // Inclined telescope carried by the left-hand plinth.
-    frame(-1.648, 0, -1.364, 0.42, () => {
+    frame(telescope.x, 0, telescope.z, 0.42, () => {
       drum(ink, 0, 0.326, 0, 0.322, 0.652);
       drum(brass, 0, 0.762, 0, 0.24, 0.22);
       drum(ink, 0, 1.081, 0, 0.118, 0.486);
