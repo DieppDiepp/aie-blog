@@ -1,3 +1,4 @@
+import { deckY } from "./deck-bounds";
 import { mayTouchHills, terrainHeight } from "./terrain";
 import * as T from "three";
 import { ShadowFootprint, shadowVertex, receiver } from "./shadow-footprint";
@@ -12,31 +13,48 @@ export function visitorShadow(
   deck?: T.Texture | null,
 ) {
   const joints = Array.from({ length: 16 }, () => new T.Vector2());
-  const contact = new T.Vector2();
+  const contact = new T.Vector4();
+  const pads = [new T.Vector4(), new T.Vector4()];
+  const padRadius = 0.192;
+  const deckOffset = 0.063;
   const footprint = new ShadowFootprint(-sun.x, -sun.z);
   // Largest radius + blur touching each joint, in the order used below.
-  const side = [0.172, 0.172, 0.14, 0.185, 0.32, 0.32];
+  const side = [0.172, 0.172, 0.14, 0.185, 0.138, 0.137];
   const radii = [0.368, 0.368, 0.335, ...side, ...side, 0.35];
   // Skip groups of capsule tests outside their penumbra. The guide
   // can stretch the patch well beyond the visitor's arms and feet.
   const regions = [new T.Vector4(), new T.Vector4(), new T.Vector4()];
   // Bounds are in the fragment's deck coordinates, independent of
-  // the light-aligned patch. Include both endpoints and the widest
-  // blur in each group, with the same upload margin as the footprint.
-  function fit(box: T.Vector4, ids: number[], reach: number) {
-    const p = joints[ids[0]];
-    let left = p.x,
-      right = p.x,
-      near = p.y,
-      far = p.y;
-    for (let i = 1; i < ids.length; i++) {
-      const q = joints[ids[i]];
-      left = Math.min(left, q.x);
-      right = Math.max(right, q.x);
-      near = Math.min(near, q.y);
-      far = Math.max(far, q.y);
+  // the light-aligned patch. Include the blur at each endpoint.
+  function fit(box: T.Vector4, ids: number[], reaches: number[]) {
+    let left = Infinity,
+      right = -Infinity,
+      near = Infinity,
+      far = -Infinity;
+    for (let i = 0; i < ids.length; i++) {
+      const q = joints[ids[i]],
+        r = reaches[i];
+      left = Math.min(left, q.x - r);
+      right = Math.max(right, q.x + r);
+      near = Math.min(near, q.y - r);
+      far = Math.max(far, q.y + r);
     }
-    const margin = reach + 0.002;
+    // Only grounded pads need deck coverage. The two projected foot capsules
+    // still cast a directional shadow in midair.
+    if (ids === soles) {
+      for (let j = 0; j < 4; j++) {
+        if (contact.getComponent(j) === 0) continue;
+        const pad = pads[j % 2],
+          k = j < 2 ? 0 : 2;
+        const x = pad.getComponent(k),
+          z = pad.getComponent(k + 1);
+        left = Math.min(left, x - padRadius);
+        right = Math.max(right, x + padRadius);
+        near = Math.min(near, z - padRadius);
+        far = Math.max(far, z + padRadius);
+      }
+    }
+    const margin = 0.002;
     box.set(
       (left + right) * 0.5,
       (near + far) * 0.5,
@@ -47,6 +65,9 @@ export function visitorShadow(
   const upper = [0, 1, 2, 3, 4, 5, 9, 10, 11],
     legs = [0, 6, 7, 12, 13],
     soles = [7, 8, 13, 14];
+  const upperReach = upper.map((i) => radii[i]),
+    legReach = [0.185, 0.185, 0.138, 0.185, 0.138],
+    soleReach = soles.map((i) => radii[i]);
   const material = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -55,6 +76,7 @@ export function visitorShadow(
       joints: { value: joints },
       regions: { value: regions },
       contact: { value: contact },
+      pads: { value: pads },
       shadowAxis: { value: footprint.axis },
       shadowBounds: { value: footprint.bounds },
     },
@@ -70,7 +92,7 @@ export function visitorShadow(
       ${receiver(deck)}
       varying vec2 deck;
       uniform vec2 joints[16];
-      uniform vec2 contact;
+      uniform vec4 contact, pads[2];
       uniform vec4 regions[3];
       bool insideRegion(vec4 box){
         return all(lessThanEqual(abs(deck-box.xy),box.zw));
@@ -101,10 +123,12 @@ export function visitorShadow(
         }
         if(insideRegion(regions[2])){
           for(int i=7;i<=13;i+=6){
-            float d=distanceToSegment(joints[i],joints[i+1]);
-            feet=max(feet,1.-smoothstep(.097-.04,.097+.04,d));
-            float grounded=i==7?contact.x:contact.y;
-            ambient=max(ambient,grounded*(1.-smoothstep(.14-.18,.14+.18,d)));
+            feet=max(feet,capsule(joints[i],joints[i+1],.097,.04));
+            vec2 pressure=i==7?contact.xz:contact.yw;
+            vec4 delta=deck.xyxy-pads[(i-7)/6];
+            vec2 d2=vec2(dot(delta.xy,delta.xy),dot(delta.zw,delta.zw));
+            vec2 shade=pressure*(1.-smoothstep(.0025,${(padRadius * padRadius).toFixed(6)},d2));
+            ambient=max(ambient,max(shade.x,shade.y));
           }
         }
         float drone=1.0-smoothstep(0.05,0.35,length(deck-joints[15]));
@@ -116,7 +140,6 @@ export function visitorShadow(
   });
   const geometry = new T.PlaneGeometry(1, 1, 4, 4).rotateX(-Math.PI / 2);
   const heights = geometry.attributes.position;
-  const deckOffset = 0.063;
   let raised = false;
   function conform() {
     const { axis, bounds } = footprint;
@@ -165,6 +188,29 @@ export function visitorShadow(
     );
     footprint.include(joints[index].x, joints[index].y, radii[index]);
   }
+  // Direct light projects along the sun. Contact darkening stays directly
+  // below the tread, including when the heel rolls onto the toe or the
+  // pianist raises the forefoot over the damper. XY are the two heels,
+  // ZW the two forefeet. The pads share a 192 mm soft outer radius.
+  function pad(boot: T.Group, i: number, toe: boolean) {
+    const at = toe ? 2 : 0;
+    // Use the same heel rim as the pedal pivot and the flat of the ball.
+    sample
+      .set(0, toe ? -0.112 : -0.105, toe ? 0.17 : -0.099)
+      .applyMatrix4(boot.matrixWorld);
+    const height =
+      sample.y -
+      scene.matrixWorld.elements[13] -
+      patch.position.y -
+      (deckOffset + deckY);
+    const pressure = 1 - T.MathUtils.smoothstep(height, 0.019, 0.133);
+    contact.setComponent(i + at, pressure);
+    const x = sample.x - patch.position.x,
+      z = sample.z - patch.position.z;
+    pads[i].setComponent(at, x);
+    pads[i].setComponent(at + 1, z);
+    if (pressure) footprint.include(x, z, padRadius);
+  }
   const { body, torso, head, limbs, bot } = rig;
   // Parents precede their children, so each joint needs one matrix update.
   const nodes = [
@@ -193,23 +239,14 @@ export function visitorShadow(
       joint(k + 2, forearm, -0.39);
       joint(k + 3, calf);
       joint(k + 4, boot, -0.064, -0.046);
-      const heel = sample.y;
       joint(k + 5, boot, -0.075, 0.16);
-      // A boot lifted during a stride loses its contact shadow independently.
-      contact.setComponent(
-        i,
-        1 -
-          T.MathUtils.smoothstep(
-            Math.min(heel, sample.y) - patch.position.y,
-            0.035,
-            0.235,
-          ),
-      );
+      pad(boot, i, false);
+      pad(boot, i, true);
     }
     joint(15, bot);
-    fit(regions[0], upper, 0.368);
-    fit(regions[1], legs, 0.185);
-    fit(regions[2], soles, 0.32);
+    fit(regions[0], upper, upperReach);
+    fit(regions[1], legs, legReach);
+    fit(regions[2], soles, soleReach);
     footprint.sphere(sphere);
     conform();
   };

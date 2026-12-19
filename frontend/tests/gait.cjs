@@ -1267,9 +1267,13 @@ test("shadow regions cover the moving penumbra while skipping distant limbs thro
   const { joints, regions, shadowBounds, shadowAxis } =
     scene.children.at(-1).material.uniforms;
   const groups = [
-    [[0, 1, 2, 3, 4, 5, 9, 10, 11], 0.368, 6],
-    [[0, 6, 7, 12, 13], 0.185, 4],
-    [[7, 8, 13, 14], 0.32, 2],
+    [
+      [0, 1, 2, 3, 4, 5, 9, 10, 11],
+      [0.368, 0.368, 0.335, 0.172, 0.172, 0.14, 0.172, 0.172, 0.14],
+      6,
+    ],
+    [[0, 6, 7, 12, 13], [0.185, 0.185, 0.138, 0.185, 0.138], 4],
+    [[7, 8, 13, 14], [0.137, 0.137, 0.137, 0.137], 2],
   ];
   let work = 0,
     full = 0;
@@ -1286,10 +1290,11 @@ test("shadow regions cover the moving penumbra while skipping distant limbs thro
       axis = shadowAxis.value;
     for (const [i, [ids, radius, segments]] of groups.entries()) {
       const [cx, cy, hx, hy] = regions.value[i].toArray().map(Math.fround);
-      for (const id of ids) {
-        const p = joints.value[id];
-        assert.ok(Math.abs(Math.fround(p.x) - cx) + radius <= hx);
-        assert.ok(Math.abs(Math.fround(p.y) - cy) + radius <= hy);
+      for (const [index, id] of ids.entries()) {
+        const p = joints.value[id],
+          reach = radius[index];
+        assert.ok(Math.abs(Math.fround(p.x) - cx) + reach <= hx);
+        assert.ok(Math.abs(Math.fround(p.y) - cy) + reach <= hy);
       }
       // Estimate segment distances per fragment on the actual rotated patch.
       for (let y = 0; y < 12; y++)
@@ -1333,6 +1338,31 @@ test("the dancer casts a compact shadow during sprint, jump and dash transitions
     const contact = patch.material.uniforms.contact.value;
     if (i === 0 || i === 259) assert.ok(contact.x > 0.95 && contact.y > 0.95);
     if (w.altitude > 0.6) assert.equal(contact.lengthSq(), 0);
+    const { pads, regions } = patch.material.uniforms;
+    const boxFeet = regions.value[2];
+    for (let j = 0; j < 4; j++) {
+      const strength = contact.getComponent(j);
+      if (!strength) continue;
+      const pad = pads.value[j % 2],
+        k = j < 2 ? 0 : 2;
+      const x = pad.getComponent(k),
+        z = pad.getComponent(k + 1);
+      const { shadowAxis, shadowBounds } = patch.material.uniforms;
+      const { x: a, y: b } = shadowAxis.value,
+        B = shadowBounds.value;
+      const u = a * x + b * z,
+        v = a * z - b * x;
+      assert.ok(
+        Math.abs(x - boxFeet.x) + 0.192 <= boxFeet.z &&
+          Math.abs(z - boxFeet.y) + 0.192 <= boxFeet.w,
+      );
+      assert.ok(
+        B.x <= u - 0.192 &&
+          B.z >= u + 0.192 &&
+          B.y <= v - 0.192 &&
+          B.w >= v + 0.192,
+      );
+    }
     const joints = patch.material.uniforms.joints.value;
     const { shadowAxis, shadowBounds } = patch.material.uniforms;
     const axis = shadowAxis.value,
@@ -1340,8 +1370,8 @@ test("the dancer casts a compact shadow during sprint, jump and dash transitions
     const sphere = patch.geometry.boundingSphere;
     assert.ok(Math.abs(axis.length() - 1) < 1e-7);
     const radii = [
-      0.368, 0.368, 0.335, 0.172, 0.172, 0.14, 0.185, 0.32, 0.32, 0.172, 0.172,
-      0.14, 0.185, 0.32, 0.32, 0.35,
+      0.368, 0.368, 0.335, 0.172, 0.172, 0.14, 0.185, 0.138, 0.137, 0.172,
+      0.172, 0.14, 0.185, 0.138, 0.137, 0.35,
     ];
     for (const [j, p] of joints.entries()) {
       const u = axis.dot(p),

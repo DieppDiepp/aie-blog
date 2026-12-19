@@ -141,6 +141,41 @@ test("both faces of the lid illuminate the same pitch classes without re-uploadi
   disposeScene(scene);
 });
 
+test("pedal contact shades the planted heel independently of the moving toe and sun", () => {
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    sit = pianist(rig, 0, 0);
+  const cast = require("./.compiled/visitor-shadow").visitorShadow(
+    scene,
+    rig,
+    new T.Vector3(-16, 24, -9),
+  );
+  const patch = scene.children.at(-1),
+    { contact, pads } = patch.material.uniforms;
+  let previous = 0;
+  for (let i = 0; i <= 20; i++) {
+    sit.step([], 1 / 60, false, 1, {
+      pedal: i / 20,
+      bar: -1,
+      left: {},
+      right: {},
+    });
+    cast();
+    const { x, y, z, w } = contact.value;
+    assert.ok(x > 0.99 && y > 0.99 && w > 0.99);
+    assert.ok(z > previous && z < 0.5);
+    previous = z;
+    const heel = rig.limbs[0].boot.localToWorld(
+      new T.Vector3(0, -0.105, -0.099),
+    );
+    assert.ok(Math.abs(pads.value[0].x + patch.position.x - heel.x) < 1e-6);
+    assert.ok(Math.abs(pads.value[0].y + patch.position.z - heel.z) < 1e-6);
+    assert.ok(Math.abs(heel.z + 0.792) < 0.0005);
+  }
+  sit.leave();
+  disposeScene(scene);
+});
+
 test("the right heel stays planted as the toe follows the moving damper pedal without another draw", () => {
   const scene = new T.Scene(),
     rig = explorer(scene),
