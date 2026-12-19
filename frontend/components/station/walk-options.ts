@@ -1,7 +1,9 @@
 import type { PerspectiveCamera } from "three";
+import type { MusicTheme } from "./score";
 export type Avatar = "male" | "female";
 export type WalkOptions = {
   voice: number;
+  musicTheme: MusicTheme;
   musicVolume: number;
   pianoVolume: number;
   sensitivity: number;
@@ -14,6 +16,7 @@ export type WalkOptions = {
 };
 export const defaults: WalkOptions = {
   voice: 75,
+  musicTheme: "interstellar",
   musicVolume: 80,
   pianoVolume: 80,
   sensitivity: 100,
@@ -36,6 +39,7 @@ export function walkOptions(value: unknown): WalkOptions {
   ) as Partial<WalkOptions>;
   return {
     voice: volume(v.voice, defaults.voice),
+    musicTheme: v.musicTheme === "nocturne" ? "nocturne" : defaults.musicTheme,
     musicVolume: volume(v.musicVolume, defaults.musicVolume, 5),
     pianoVolume: volume(v.pianoVolume, defaults.pianoVolume),
     sensitivity:

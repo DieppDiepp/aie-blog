@@ -390,6 +390,7 @@ function MountedWorld({
       navigator as Navigator & { connection?: { saveData?: boolean } }
     ).connection?.saveData;
     const prefs = loadOptions();
+    sound.musicTheme = prefs.musicTheme;
     sound.musicVolume = prefs.musicVolume;
     sound.pianoVolume = prefs.pianoVolume;
     let limits = displayLimit(prefs.quality, low);
@@ -2486,6 +2487,8 @@ function MountedWorld({
           value.tap !== prefs.tap ||
           value.framing !== prefs.framing;
         if (value.quality !== prefs.quality) budget.reset();
+        if (value.musicTheme !== prefs.musicTheme)
+          sound.musicTheme = value.musicTheme;
         if (value.musicVolume !== prefs.musicVolume)
           sound.musicVolume = value.musicVolume;
         if (value.pianoVolume !== prefs.pianoVolume)
@@ -2646,6 +2649,7 @@ function MountedWorld({
     return () => {
       if (tuning) {
         const saved = loadOptions();
+        sound.musicTheme = saved.musicTheme;
         sound.musicVolume = saved.musicVolume;
         sound.pianoVolume = saved.pianoVolume;
       }

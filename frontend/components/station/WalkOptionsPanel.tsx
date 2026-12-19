@@ -26,6 +26,7 @@ function Toggle({
   );
 }
 const frameNames = { left: "Trái", center: "Giữa", right: "Phải" } as const;
+const themes = { interstellar: "Interstellar", nocturne: "Dạ khúc" } as const;
 const modes = { light: "Nhẹ", auto: "Tự động", sharp: "Sắc nét" } as const;
 const hints = {
   light: "Giảm số khung hình và độ phân giải để máy đỡ nóng.",
@@ -133,6 +134,26 @@ export function WalkOptionsPanel({ session }: { session: AdjustSession }) {
             onChange={(e) => update({ sensitivity: e.target.valueAsNumber })}
           />
         </label>
+        <fieldset>
+          <legend>Nhạc nền</legend>
+          <div className="wo-set wo-themes">
+            {(Object.keys(themes) as Array<keyof typeof themes>).map((id) => (
+              <button
+                type="button"
+                key={id}
+                aria-pressed={prefs.musicTheme === id}
+                onClick={() => update({ musicTheme: id })}
+              >
+                {themes[id]}
+              </button>
+            ))}
+          </div>
+          <p>
+            {prefs.musicTheme === "interstellar"
+              ? "Day One · Hans Zimmer · Bản phối organ và dây"
+              : "Dạ khúc của trạm · Bản nhạc gốc"}
+          </p>
+        </fieldset>
         <label className="wo-gain">
           <span>Âm lượng nhạc nền</span>
           <output>{prefs.musicVolume}%</output>

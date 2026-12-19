@@ -190,6 +190,63 @@ test("each floor replays one short boot sample per strike and falls silent on mu
   sound.dispose();
 });
 
+test("Day One starts once, swaps with the nocturne and stays silent behind the piano or a hidden tab", (t) => {
+  const { ctx, sources, nodes, timers, advance } = stage(t);
+  const doc = installAudio(t, ctx);
+  const ramps = [];
+  const gain = ctx.createGain;
+  ctx.createGain = () => {
+    const node = gain();
+    node.gain.linearRampToValueAtTime = (value, time) =>
+      ramps.push({ node, value, time });
+    return node;
+  };
+  const sound = new (require("./.compiled/sound").StationSound)();
+  sound.music(true);
+  sound.unlock();
+  const first = sources[0],
+    bus = first.output.output.output;
+  assert.ok(ramps.some((r) => r.node === bus && r.value === 3.4));
+  assert.equal(sources[4].frequency.value, 440);
+  assert.ok(Math.abs(sources[5].frequency.value - 659.255) < 0.01);
+  const count = sources.length;
+  sound.unlock();
+  sound.musicTheme = "interstellar";
+  assert.equal(sources.length, count);
+  const start = first.at;
+  for (let i = 0; i < 76; i++) advance(1);
+  const roots = sources.filter((s) => s.output.output.pan.value === 0);
+  assert.ok(roots.length >= 33);
+  for (const [i, root] of roots.entries())
+    assert.ok(Math.abs(root.at - start - (i * 120) / 52) < 1e-7);
+  assert.ok(nodes.size < 90, "release expired notes");
+  sound.musicTheme = "nocturne";
+  const next = sources.length;
+  assert.equal(timers.size, 1);
+  sound.musicTheme = "interstellar";
+  assert.ok(sources.length > next);
+  assert.equal(timers.size, 1);
+  advance(0.25);
+  assert.ok(sources.slice(0, next).every((s) => !s.onended));
+  doc.hidden = true;
+  sound.background(false);
+  sound.musicTheme = "nocturne";
+  assert.ok(sources.every((s) => !s.onended));
+  assert.equal(timers.size, 0);
+  doc.hidden = false;
+  sound.background(true);
+  assert.equal(timers.size, 1);
+  sound.concert(() => {});
+  sound.musicTheme = "interstellar";
+  assert.equal(timers.size, 0);
+  sound.leaveConcert();
+  assert.equal(timers.size, 1);
+  sound.muted = true;
+  assert.equal(timers.size, 0);
+  assert.ok(sources.every((s) => !s.onended));
+  sound.dispose();
+});
+
 test("the concert follows the audio clock without panel polling and mute clears both tracks even mid-crossfade", (t) => {
   const T = require("three"),
     lib = (n) => require("./.compiled/" + n);

@@ -130,6 +130,9 @@
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
 }
+.wo-set.wo-themes {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .wo-set button {
   border: 1px solid #cfc7b7;
   background: #fffcf5;

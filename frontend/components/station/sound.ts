@@ -1,5 +1,5 @@
 import { Aside, type Line } from "./aside";
-import { StationScore } from "./score";
+import { StationScore, type MusicTheme } from "./score";
 import { footfall, type Footing } from "./step-sample";
 import { defaults } from "./walk-options";
 export type Cue =
@@ -41,6 +41,7 @@ export class StationSound {
   private speech?: Aside;
   private performance?: { stop: () => void; output: GainNode };
   private scoreOutput?: GainNode;
+  private theme = defaults.musicTheme;
   private musicLevel = defaults.musicVolume;
   private pianoLevel = defaults.pianoVolume;
   // Keep the original mix at the default setting. User gain sits outside
@@ -49,6 +50,11 @@ export class StationSound {
     if (!output || !this.ctx) return;
     const now = this.ctx.currentTime;
     output.gain.setTargetAtTime(fraction, now, 0.018);
+  }
+  set musicTheme(theme: MusicTheme) {
+    if (this.theme === theme) return;
+    this.theme = theme;
+    this.syncMusic();
   }
   set musicVolume(value: number) {
     this.musicLevel = value;
@@ -140,7 +146,7 @@ export class StationSound {
         this.scoreOutput.connect(this.bed);
       }
       this.score ??= new StationScore(this.ctx, this.scoreOutput);
-      this.score.start();
+      this.score.start(this.theme);
     }
   }
   background(active: boolean) {
