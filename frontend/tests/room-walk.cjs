@@ -397,6 +397,36 @@ test("the indoor orbit keeps the traveller clear of the telescope and tall displ
   }
 });
 
+test("an indoor orbit reuses its last floor contact until steering, relocation or a change of room", (t) => {
+  const site = zones[2];
+  const { path, walker, space } = approach(site, site.radius + 1, 0, 0);
+  path.tick(0, true);
+  const contacts = t.mock.method(walker.indoorBounds, "confine");
+  const tick = () => path.tick(1 / 60, false);
+  tick();
+  const first = contacts.mock.callCount();
+  assert.ok(first > 0);
+  for (let i = 0; i < 60; i++) {
+    path.rotate(0.01, 0);
+    tick();
+  }
+  assert.equal(contacts.mock.callCount(), first);
+  walker.keys.add("d", 0);
+  walker.keys.delete("d", 4);
+  tick();
+  assert.ok(contacts.mock.callCount() > first);
+  assert.ok(walker.speed > 0);
+  walker.stop();
+  space.place(walker.pose, 0, -1);
+  tick();
+  assert.ok(space.local(walker.pose).z > -0.37);
+  const next = t.mock.method(space, "confine");
+  walker.indoorBounds = space;
+  tick();
+  assert.ok(next.mock.callCount() > 0);
+  path.dispose();
+});
+
 test("floor taps use the short clear aisle and yield to manual input and exit", () => {
   for (const site of zones.slice(1))
     for (const hz of [30, 120]) {

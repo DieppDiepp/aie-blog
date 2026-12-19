@@ -544,6 +544,21 @@ export function plaza(
       target.y,
       distance,
     ));
+    // During the doorway shot the path advances stride directly, while
+    // manual controls and route goals are suspended. Reuse the same
+    // footwork input as the walk to the piano bench.
+    const crossing: Footwork = {
+      pose: walker.pose,
+      get stride() {
+        return walker.stride;
+      },
+      get speed() {
+        return walker.speed;
+      },
+      get striding() {
+        return walker.speed > 0.04;
+      },
+    };
     function mount() {
       const {
         common: { roomSheet, roomDetail },
@@ -677,7 +692,14 @@ export function plaza(
         // The outdoor rig is calibrated to the deck at -78 mm.
         subject.position.y = path.floor * (1 - deckY / roomFloor);
         traveller.updateWorldMatrix(true, false);
-        update(walker, now, dt, reduce);
+        update(
+          walker,
+          now,
+          dt,
+          reduce,
+          undefined,
+          path.inside ? walker : crossing,
+        );
         settle = walker.speed > 0.04 ? 0.42 : Math.max(0, settle - dt);
         people.show(view, undefined, path.inside || path.floor > 0);
         daylight.advance(dt, reduce);

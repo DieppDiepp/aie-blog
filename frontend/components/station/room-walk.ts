@@ -380,6 +380,8 @@ export function indoorWalk(
       "YXZ",
     );
   }
+  const turnRate = 11;
+  let faceDoor = false;
   let retreat: ReturnType<typeof space.aisle> | undefined;
   let retrace = 0,
     departure = 0,
@@ -390,7 +392,13 @@ export function indoorWalk(
       pitch = appliedPitch;
       retreat = space.aisle(walker.pose);
       departureYaw = wrap(walker.pose.yaw - yaw);
+      // From the landing there may be no lateral walk or camera turn.
+      // Give the body time to pivot before accelerating through the gate.
+      faceDoor = retreat.distance < 0.18;
       departure = Math.max(
+        faceDoor
+          ? (Math.abs(wrap(walker.pose.heading - yaw)) - 0.5) / turnRate
+          : 0,
         retreat.distance / 4.5,
         Math.abs(departureYaw) / 2.45,
         Math.abs(pitch) * 0.5,
@@ -496,9 +504,19 @@ export function indoorWalk(
           outside.heading +
           wrap(closingHeading - outside.heading) *
             smoothstep(remaining, 0, closingTime);
-      } else if (walker.speed > 0.05) {
-        p.heading +=
-          wrap(Math.atan2(dx, dz) - p.heading) * (1 - Math.exp(-16 * dt));
+      } else {
+        const liningUp =
+          direction > 0 && time > -0.35 && time < 0 && walker.speed < 1.15;
+        const bearing =
+          returning && faceDoor
+            ? yaw
+            : liningUp
+              ? target.heading
+              : walker.speed > 0.05
+                ? Math.atan2(dx, dz)
+                : p.heading;
+        const turn = wrap(bearing - p.heading) * (1 - Math.exp(-16 * dt));
+        p.heading += clamp(turn, -turnRate * dt, turnRate * dt);
       }
 
       view.fov = lerp(exterior.fov, 68, smoothstep(time, -0.26, crossing));

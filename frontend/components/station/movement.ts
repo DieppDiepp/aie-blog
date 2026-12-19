@@ -293,6 +293,7 @@ export class Walker {
   private right = 0;
   private back = 0;
   private blockedYaw?: number;
+  private checkedBounds?: Walker["indoorBounds"];
   private checkedX = NaN;
   private checkedZ = NaN;
 
@@ -335,13 +336,13 @@ export class Walker {
     // Split exactly at dash end, including at non-integer frame rates.
     let left = Math.min(0.1, dt);
     this.sword.advance(left);
-    // A stationary outdoor pose has already been projected onto the
-    // island. Camera pans and sword poses alone need no collision steps.
+    // A camera pan needs no collision step at a resolved position.
+    // A different room or the outdoor deck always needs a fresh contact.
     // Recheck a held push on any steering change, including camera yaw.
     if (
       this.pose.x === this.checkedX &&
       this.pose.z === this.checkedZ &&
-      !this.indoorBounds &&
+      this.indoorBounds === this.checkedBounds &&
       !this.flight &&
       !this.settling &&
       !this.cooldown &&
@@ -361,7 +362,8 @@ export class Walker {
       if (this.keys.consume(h)) this.readAxes();
       left -= h;
     }
-    this.checkedX = this.indoorBounds ? NaN : this.pose.x;
+    this.checkedBounds = this.indoorBounds;
+    this.checkedX = this.pose.x;
     this.checkedZ = this.pose.z;
     this.active = withinReach(this.pose, this.active);
   }

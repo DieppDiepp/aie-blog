@@ -449,6 +449,77 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   assert.ok(!scene.getObjectByName("Meridian pinions"));
   checkOpening();
 
+  await t.test(
+    "the boots alternate across each gate from rest and on return, without a held direction",
+    () => {
+      const w = city.walker;
+      const [left, right] = city.actor.limbs.map(() => new T.Vector3());
+      for (const site of lib("zones").zones.slice(1)) {
+        city.arrive(lib("atlas").landing(site));
+        city.render(0, 0, true);
+        w.stop();
+        const visit = city.visitRoom(site.id, undefined, () => []);
+        try {
+          let now = 0;
+          const hz = site.id === "sky" || site.id === "desk" ? 30 : 120;
+          const tick = () => visit.render((now += 1000 / hz), 1 / hz, false);
+          for (const leaving of [false, true]) {
+            if (leaving) {
+              w.stop();
+              for (let i = 0; i < hz / 2; i++) tick();
+              visit.path.exit();
+            }
+            let lead = 0,
+              changes = 0,
+              gathered = 0,
+              frames = 0;
+            const done = () =>
+              leaving ? visit.path.finished : visit.path.inside;
+            for (let i = 0; i < 5 * hz && !done(); i++) {
+              const { x, z, heading } = w.pose;
+              tick();
+              const turn = w.pose.heading - heading;
+              assert.ok(
+                Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) * hz < 12,
+                "doorway spin",
+              );
+              if (w.speed < 4) continue;
+              const forward =
+                (w.pose.x - x) * Math.sin(w.pose.heading) +
+                (w.pose.z - z) * Math.cos(w.pose.heading);
+              assert.ok(
+                forward * hz > 0.95 * w.speed,
+                "facing the direction of travel",
+              );
+              frames++;
+              city.actor.limbs[0].boot.getWorldPosition(left);
+              city.actor.limbs[1].boot.getWorldPosition(right);
+              const ahead =
+                (left.x - right.x) * Math.sin(w.pose.heading) +
+                (left.z - right.z) * Math.cos(w.pose.heading);
+              if (Math.abs(ahead) < 0.05 && Math.abs(left.y - right.y) < 0.035)
+                gathered++;
+              if (Math.abs(ahead) < 0.18) continue;
+              if (lead && lead !== Math.sign(ahead)) changes++;
+              lead = Math.sign(ahead);
+            }
+            const label = site.id + (leaving ? " exit" : " entry");
+            assert.ok(done() && frames > hz * 0.45, label);
+            assert.ok(changes >= 3, label + " lead changes " + changes);
+            assert.ok(
+              gathered < frames * 0.08,
+              label + " feet together " + gathered + "/" + frames,
+            );
+          }
+        } finally {
+          visit.dispose();
+        }
+      }
+      city.reset();
+      city.render(0, 0, true);
+    },
+  );
+
   // Indoor rendering can sleep once the traveller, doors, camera and
   // daylight blend have settled.
   for (const [id, aspect] of [
