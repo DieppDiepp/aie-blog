@@ -491,7 +491,7 @@ test("self-talk loads one local clip, follows speech energy and cancels even dur
     assert.ok(fs.statSync(path).size < 26000 && fs.statSync(path).size > 5000);
   }
 });
-test("a remark follows its subject, with independent lips and no transfer into a sword pose", () => {
+test("a remark follows its subject, with independent lips and no transfer into a dance pose", () => {
   const { Reactions } = lib("visitor-expression");
   const walker = new Walker({ ...spawn });
   const pose = { ...walker.pose };
@@ -554,7 +554,7 @@ test("a remark follows its subject, with independent lips and no transfer into a
   }
   const voice = actor();
   for (let i = 0; i < 18; i++) voice("sky", 0.68, 1, 1 / 60);
-  walker.sword.press();
+  walker.danceStep();
   let action;
   for (let i = 0; i < 18; i++) {
     walker.step(1 / 60);

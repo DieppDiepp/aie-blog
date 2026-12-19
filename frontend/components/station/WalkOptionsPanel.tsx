@@ -97,6 +97,10 @@ export function WalkOptionsPanel({ session }: { session: AdjustSession }) {
       </header>
       <div className="wo-body">
         <CharacterPreview host={session.exhibit} />
+        <p className="wo-dance">
+          Khi đứng yên ngoài trời, bấm chuột trái để múa từng nhịp. Bấm tiếp để
+          nối động tác.
+        </p>
         <fieldset>
           <legend>Vị trí nhân vật</legend>
           <div className="wo-set">

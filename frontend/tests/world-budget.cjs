@@ -1121,10 +1121,10 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   );
 
   await t.test(
-    "the sword pause coasts only when stationary and always finishes the return",
+    "the dance pause coasts only when stationary and always finishes the return",
     () => {
       const { Cadence } = lib("cadence");
-      const { sword } = city.walker;
+      const { dance } = city.walker;
       for (const [hz, mode, reduced] of [
         [60, "auto", false],
         [144, "auto", true],
@@ -1136,13 +1136,13 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
           frame = 1000 / hz;
         city.reset();
         city.render(0, 0, true);
-        sword.press();
+        dance.press();
         let held = 0,
-          stow,
+          release,
           done;
         for (let i = 0; i < hz * 3; i++) {
           const now = i * frame;
-          const coasting = city.holdingSword && mode !== "sharp";
+          const coasting = city.holdingDance && mode !== "sharp";
           const dt = clock.tick(
             now,
             i ? frame : 0,
@@ -1153,7 +1153,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
             true,
             false,
             city.recovering,
-            city.holdingSword,
+            city.holdingDance,
           );
           assert.ok(!clock.resting && clock.wait !== Infinity);
           if (coasting) {
@@ -1161,28 +1161,25 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
             assert.ok(clock.wait > 0);
           } else assert.equal(clock.wait, 0);
           if (dt < 0) continue;
-          if (city.holdingSword) held++;
+          if (city.holdingDance) held++;
           city.render(dt, now, reduced);
-          if (sword.carry === "stowing") stow ??= now;
-          if (!sword.busy) {
+          if (dance.time >= 1.36 && !dance.holdingPose) release ??= now;
+          if (!dance.busy) {
             done = now;
             break;
           }
         }
-        assert.ok(
-          held >= (mode === "sharp" ? 104 : 16) &&
-            held <= (mode === "sharp" ? 116 : 21),
-        );
-        assert.ok(stow >= 1715 - 1e-6 && stow < 1750);
-        assert.ok(done >= 2195 - 1e-6 && done < 2240);
-        assert.equal(sword.carry, "back");
+        assert.ok(held > 0 && held <= Math.ceil(0.26 * hz));
+        assert.ok(release >= 1599 && release < 1670, String(release));
+        assert.ok(done >= 2059 && done < 2100, String(done));
+        assert.equal(dance.move, 0);
       }
       city.reset();
     },
   );
 
   await t.test(
-    "camera, movement, jump and the next cut interrupt a held pose on the first refresh",
+    "camera, movement, jump and the next dance figure interrupt a held pose on the first refresh",
     () => {
       const { Cadence } = lib("cadence");
       const w = city.walker;
@@ -1191,13 +1188,13 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
         () => city.lens.change(1.1),
         () => w.keys.add("w", 1000),
         () => w.jump(),
-        () => w.sword.press(),
+        () => w.dance.press(),
       ]) {
         city.reset();
         city.render(0, 0, true);
-        w.sword.press();
-        w.sword.advance(1);
-        assert.ok(city.holdingSword && city.moving());
+        w.dance.press();
+        w.dance.advance(1.4);
+        assert.ok(city.holdingDance && city.moving());
         const clock = new Cadence();
         const tick = (now, ms) =>
           clock.tick(
@@ -1210,12 +1207,12 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
             false,
             false,
             city.recovering,
-            city.holdingSword,
+            city.holdingDance,
           );
         tick(1000, 0);
         assert.ok(clock.wait > 35);
         start();
-        assert.ok(!city.holdingSword && city.moving());
+        assert.ok(!city.holdingDance && city.moving());
         assert.equal(tick(1005, 5), 0.005);
         assert.equal(clock.wait, 0);
       }

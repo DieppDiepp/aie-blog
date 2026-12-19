@@ -7,8 +7,7 @@ export type Cue =
   | "leaf"
   | "boarding"
   | "station"
-  | "sheathe"
-  | "swing"
+  | "dance"
   | "dash"
   | "jump"
   | "land"
@@ -322,32 +321,19 @@ export class StationSound {
         this.voice(1440, 210, 0.21, 0.38, "air");
         this.voice(890, 340, 0.12, 0.19, "air", 0.048);
         break;
-      case "sheathe":
-        this.voice(1460, 390, 0.29, 0.16, "air", 0, 0.08);
-        this.voice(760, 473, 0.12, 0.051, "triangle", 0.21);
-        break;
-      case "swing": {
-        // A short air sweep with a pitched tail. No impact cue.
-        const note = [523, 659, 784, 880, 1046][form - 1] ?? 523;
-        const long = form === 5;
+      case "dance": {
+        // A soft five-note phrase follows the steps, even on a queued turn.
+        const tone = [392, 493.88, 587.33, 659.26, 392][form - 1] ?? 392;
         this.voice(
-          note * 4.3,
-          note * 0.61,
-          long ? 0.41 : 0.25,
-          long ? 0.56 : 0.39,
-          "air",
-          0,
-          0.042,
-        );
-        this.voice(
-          note * 1.04,
-          note,
-          long ? 0.56 : 0.27,
-          0.061,
+          tone,
+          tone,
+          form === 5 ? 1.25 : 0.81,
+          0.052,
           "sine",
-          0.036,
-          0.015,
+          0,
+          0.045,
         );
+        this.voice(tone * 2, tone * 2, 0.48, 0.016, "sine", 0.052, 0.025);
         break;
       }
       case "dash":

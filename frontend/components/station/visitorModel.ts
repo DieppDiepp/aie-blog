@@ -1,5 +1,4 @@
 import * as T from "three";
-import { sword } from "./sword";
 import { coatMaterial } from "./coat";
 import { hairstyle } from "./hairstyle";
 import { portraitFace } from "./portrait-face";
@@ -373,7 +372,7 @@ export function explorer(
   bake(skirt, "painted");
   for (const s of [-1, 1]) {
     // Let the painted trains carry the silhouette. Narrow ties lie
-    // flat against the back instead of crossing the sword.
+    // flat against the back.
     const silk = group(tails, s * 0.102, 0, -0.016);
     silk.rotation.set(0.25, -0.21 * s, 0.098 * s);
     cut(
@@ -793,7 +792,6 @@ export function explorer(
   }
   return {
     body,
-    blade: sword(body),
     torso,
     head,
     pony,

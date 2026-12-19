@@ -15,6 +15,8 @@ export class CompanionMoments {
   readonly waltz = new Waltz();
   solo = false;
   private age = 0;
+  private manual = false;
+  private yielding = false;
   private clock = 0;
   private last?: Walker["pose"];
   private book?: ReturnType<typeof journal>;
@@ -28,10 +30,13 @@ export class CompanionMoments {
   enabled = false;
   welcome = 0;
   step(w: Walker, dt: number, eligible: boolean, reduce: boolean) {
-    const reset = reduce || !this.enabled || this.last !== w.pose;
+    const manual = w.dance.busy;
+    const reset =
+      this.last !== w.pose || (!manual && (reduce || !this.enabled));
     this.last = w.pose;
     const delta = T.MathUtils.clamp(dt, 0, 0.1);
     if (reset) {
+      this.manual = this.yielding = false;
       this.waltz.step(-1, 0, true);
       this.clock =
         this.age =
@@ -41,9 +46,9 @@ export class CompanionMoments {
         this.stroke =
           0;
       if (this.book) this.book.visible = false;
-      return;
+      if (!manual) return;
     }
-    const active = eligible && !w.goal && !w.stick.x && !w.stick.z;
+    const active = !manual && eligible && !w.goal && !w.stick.x && !w.stick.z;
     this.clock += delta;
     const pet = active ? this.welcome : 0;
     this.age = active && !pet ? this.age + delta : 0;
@@ -57,11 +62,21 @@ export class CompanionMoments {
     }
     // One phrase after the journal, on alternate cycles. Leave room
     // for the first spoken line and keep clear of the lookout ledge.
-    this.waltz.step(
-      active && !edge && !pet ? (this.age % 62) - 22 : -1,
-      delta,
-      false,
-    );
+    // Let an automatic spin unwind before the first requested gesture.
+    if (manual && !this.manual) this.yielding = this.waltz.weight > 0;
+    this.manual = manual;
+    if (manual && this.yielding) {
+      this.waltz.step(-1, delta, reduce);
+      this.yielding = this.waltz.weight > 0;
+    } else if (manual) {
+      this.waltz.step(w.dance.time, delta, false, w.dance.weight, reduce);
+    } else {
+      this.waltz.step(
+        active && !edge && !pet ? (this.age % 62) - 22 : -1,
+        delta,
+        false,
+      );
+    }
     const release = delta / 0.2;
     const page = smooth(t, 13, 14.3) * (1 - smooth(t, 20, 21.25));
     const sky = smooth(t, 4.8, 6.4) * (1 - smooth(t, 10, 11.6));

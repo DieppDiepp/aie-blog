@@ -25,7 +25,7 @@ export function bindInput(
     ride: () => void;
     scenic: () => void;
     photo: () => void;
-    swing: () => void;
+    dance: () => void;
     dash: () => void;
     jump: () => void;
     cycle: () => void;
@@ -266,7 +266,7 @@ export function bindInput(
     if (e.button === 2) {
       city.walker.keys.add("rmb");
       actions.dash();
-    } else actions.swing();
+    } else actions.dance();
   }
   function buttonUp(e: MouseEvent) {
     if (e.button === 2) city?.walker.keys.delete("rmb");

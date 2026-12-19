@@ -240,6 +240,11 @@
   top: 8px;
   left: 8px;
 }
+@media (pointer: coarse) {
+  .wo-dance {
+    display: none;
+  }
+}
 .wo-body p {
   font-size: 13px;
   line-height: 1.45;

@@ -319,18 +319,18 @@ test("short collision searches match the whole coastline on both sides of the su
   assert.ok(samples > 1000);
 });
 
-test("stationary pans, sword forms and wall contact reuse a resolved position until the next real step", (t) => {
+test("stationary pans, dance figures and wall contact reuse a resolved position until the next real step", (t) => {
   const calls = t.mock.method(lib("archipelago"), "dock");
   const w = new Walker(spawn);
   w.step(1 / 60);
   const initial = calls.mock.callCount();
-  w.sword.press();
+  w.danceStep();
   for (let i = 0; i < 33; i++) {
     w.pose.yaw += 0.01;
     w.step(1 / 12);
-    if (i === 4) assert.equal(w.sword.move, 1);
+    if (i === 4) assert.equal(w.dance.move, 1);
   }
-  assert.equal(w.sword.carry, "back");
+  assert.equal(w.dance.busy, false);
   assert.equal(calls.mock.callCount(), initial);
   w.pose.x = 0;
   w.pose.z = 0;

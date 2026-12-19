@@ -169,7 +169,7 @@ export function hairstyle(tail = false) {
   const forward: Point = [0, 0.4, 1];
   if (tail) {
     // The two cascades start at the nape. Open the centre at the
-    // shoulders so the diagonal sword and the waist clasp read in motion.
+    // shoulders to keep the waist clasp visible in motion.
     for (const s of [-1, 1]) {
       const back: Point = [s * 0.27, 0.06, -1];
       // Two interleaved ribbons turn back in towards the calves.

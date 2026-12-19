@@ -9,7 +9,6 @@ const modes = {
   run: "Chạy",
   jump: "Nhảy",
   dash: "Lướt",
-  dance: "Kiếm vũ",
   waltz: "Vũ khúc",
 };
 const faces = { calm: "Tự nhiên", wink: "Nháy mắt", smile: "Cười tươi" };
@@ -201,7 +200,7 @@ export function FittingRoom({
       </header>
       <aside>
         <h2 id="ft-title">
-          Vũ điệu <em>lưỡi kiếm</em>
+          Vũ điệu <em>tầng mây</em>
         </h2>
       </aside>
       {busy && (

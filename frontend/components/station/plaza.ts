@@ -772,9 +772,9 @@ export function plaza(
     );
   }
   function moving() {
-    return walker.sword.busy || movingWithoutSword();
+    return walker.dance.busy || movingWithoutDance();
   }
-  function movingWithoutSword() {
+  function movingWithoutDance() {
     return !!(
       daylight.moving ||
       lens.moving ||
@@ -828,7 +828,7 @@ export function plaza(
       !reduce &&
       !walker.striding &&
       !walker.airborne &&
-      !walker.sword.busy &&
+      !walker.dance.busy &&
       !walker.dashing &&
       !walker.goal &&
       walker.speed < 0.05;
@@ -1248,8 +1248,8 @@ export function plaza(
       meadows.dispose();
       rooms.dispose();
     },
-    get holdingSword() {
-      return walker.sword.holdingPose && !movingWithoutSword();
+    get holdingDance() {
+      return walker.dance.holdingPose && !movingWithoutDance();
     },
     get recovering() {
       return recovering;

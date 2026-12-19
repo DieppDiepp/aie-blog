@@ -1,14 +1,13 @@
 import * as T from "three";
 import { Walker } from "./movement";
 import { explorer } from "./visitorModel";
-import { swordTrail } from "./sword-trail";
 import { CompanionMoments } from "./companion-moments";
 import { animateVisitor } from "./visitor";
 import { batchOutfit } from "./outfit";
 import { disposeScene } from "./parts";
 import type { Expression } from "./portrait-face";
 
-export type Action = "idle" | "run" | "jump" | "dash" | "dance" | "waltz";
+export type Action = "idle" | "run" | "jump" | "dash" | "waltz";
 export type StageView = {
   action: Action;
   paused: boolean;
@@ -25,7 +24,6 @@ const sampleTime = {
   run: 0.31,
   jump: 0.295,
   dash: 0.153,
-  dance: 0.52,
   waltz: 3.98,
 };
 
@@ -38,11 +36,9 @@ export class ModelStand {
   private actor = new T.Group();
   private walker!: Walker;
   private rig: ReturnType<typeof explorer>;
-  private trail: ReturnType<typeof swordTrail>;
   private pose: ReturnType<typeof animateVisitor>;
   private readonly moments = new CompanionMoments();
   private time = 0;
-  private nextDance = 0;
   private angle = -0.29;
   private mode: StageView;
   private focus = new T.Vector3();
@@ -56,7 +52,6 @@ export class ModelStand {
     batchOutfit(this.actor, this.rig.body, this.rig.fabric, "stand");
     this.moments.solo = true;
     this.pose = animateVisitor(this.rig, this.moments);
-    this.trail = swordTrail(this.actor, this.rig.blade);
     this.restart();
   }
   apply(next: StageView) {
@@ -86,14 +81,9 @@ export class ModelStand {
     if (action === "run") w.stick.z = -1;
     if (action === "jump") w.jump();
     if (action === "dash") w.dash();
-    if (action === "dance") this.beginDance();
     // Reduced motion opens on a readable mid-action still. Only an
     // explicit press of Play starts a loop in that mode.
     if (paused) this.advance(sampleTime[action]);
-  }
-  private beginDance() {
-    this.nextDance = this.time + 4.35;
-    for (let i = 0; i < 5; i++) this.walker.sword.press();
   }
   private step(dt: number) {
     const w = this.walker;
@@ -102,7 +92,6 @@ export class ModelStand {
     this.time += dt;
     w.step(dt);
     this.pose(w, this.time * 1000, dt, false, -this.angle);
-    this.trail(w, dt, false);
     if (this.mode.expression !== "calm") {
       this.rig.gaze.set(0, 0, 0);
       this.rig.mood.set(0, 0, 0, 0);
@@ -125,18 +114,13 @@ export class ModelStand {
   ) {
     const { near, action, paused } = this.mode;
     const live = !paused;
-    const dance = action === "dance";
     if (live) {
       this.advance(Math.min(dt, 0.1));
-      // Queue the next phrase on the same rig. Restarting the actor
-      // here would reset breathing, eye movement and the cloth springs.
-      if (dance && this.time >= this.nextDance && !this.walker.sword.busy)
-        this.beginDance();
       if (this.time > 1.55 && (action === "jump" || action === "dash"))
         this.restart();
     }
     const jump = action === "jump";
-    const focusHeight = dance ? 1.26 : jump ? 1.48 : 0.97;
+    const focusHeight = jump ? 1.48 : 0.97;
     const centre = this.focus;
     // Interpolate in visible metres so a pinch can travel from the
     // plinth to the face without a cut, even on a jumping pose.
@@ -148,14 +132,13 @@ export class ModelStand {
       centre.multiplyScalar(framing);
       centre.y += focusHeight * (1 - framing);
     } else centre.set(0, focusHeight, 0);
-    const distance = mix(dance ? 7.8 : 5.8, 3.1);
-    // Include the tip throughout the turn, even side-on on a phone.
-    const span = mix(dance ? 3.36 : jump ? 3.39 : 2.34, 0.754);
+    const distance = mix(5.8, 3.1);
+    // Include the fingertips throughout the turn, even side-on on a phone.
+    const span = mix(jump ? 3.39 : 2.34, 0.754);
     const visible =
       (Math.max(
         span / Math.max(1, area.height),
-        mix(dance ? 3.8 : action === "waltz" ? 2.26 : 1.48, 0.57) /
-          Math.max(1, area.width),
+        mix(action === "waltz" ? 2.26 : 1.48, 0.57) / Math.max(1, area.width),
       ) *
         height) /
       Math.max(1, zoom / 3);

@@ -61,7 +61,7 @@ export default function SkyTour({ session }: { session: TourSession }) {
 }
 
 // Keep one native modal above the live world. Dismiss on click (not
-// pointerdown) so a tap cannot reach the floor or start a sword swing.
+// pointerdown) so a tap cannot reach the floor or start a dance.
 function ScenicView({ session }: { session: TourSession }) {
   const tap = useRef(false);
   const gesture = useMemo(

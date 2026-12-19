@@ -450,22 +450,19 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
         viewport: { width: 1230, height: 760 },
       });
       t.after(() => p.close());
-      const blade = p.locator(".st-world canvas[data-blade]");
+      const dancer = p.locator(".st-world canvas").first();
       await p.mouse.click(608, 475);
       await lock(p, true);
-      // Sample every animation frame. Selector retries can skip the entire
-      // short return to the shoulder between two polls on a fast machine.
       const phase = (selector) =>
         p.waitForFunction(
           (s) => !!document.querySelector(s),
           ".st-world canvas" + selector,
         );
-      await phase('[data-form="1"]');
-      await phase('[data-blade="stowing"]');
-      await phase('[data-blade="back"]');
+      await phase('[data-dance="1"]');
+      await phase(":not([data-dance])");
       await p.mouse.down();
       await p.mouse.up();
-      await phase('[data-form="2"]');
+      await phase('[data-dance="2"]');
       assert.equal(await p.locator(".st-dash").isDisabled(), false);
       await p.mouse.click(608, 475, { button: "right" });
       await lock(p, true);
@@ -482,11 +479,11 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
       );
       await p.keyboard.down("Alt");
       await lock(p, false);
-      await p.waitForSelector('.st-world canvas[data-blade="back"]');
+      await phase(":not([data-dance])");
       await p.mouse.click(520, 500);
       await p.locator(".st-sound").click();
       await p.waitForSelector('[aria-label="Bật âm thanh"]');
-      assert.equal(await blade.getAttribute("data-blade"), "back");
+      assert.equal(await dancer.getAttribute("data-dance"), null);
       await p.keyboard.up("Alt");
       await lock(p, true);
       await p.waitForTimeout(220);

@@ -94,7 +94,7 @@ function previewRange(pieces: T.Mesh[]) {
 
 // The traveller's pieces are rigid between pivots. Keep their authored local
 // coordinates (the hem, braid and embroidery use them) and gather only the
-// matrices at draw time. The face, sword, eyes and trail are independent.
+// matrices at draw time. The painted face stays independent.
 export function batchOutfit(
   root: T.Object3D,
   body: T.Group,

@@ -12,7 +12,7 @@ export const lines = {
   whale: "Nhìn kìa! Nó đang bơi giữa những đám mây.",
   wind: "Gió đổi chiều rồi. Tóc mình lại rối mất thôi.",
   orbit: "Ngôi sao nhỏ kia… hôm qua đâu có ở đó.",
-  blade: "Đẹp thật. Cứ như vẽ lên trời vậy.",
+  dance: "Đẹp thật. Cứ như vẽ lên trời vậy.",
   piano: "Một cây đàn giữa biển mây. Thử một khúc nhé?",
 } as const;
 export type Line = keyof typeof lines;
@@ -156,7 +156,7 @@ export class Thoughts {
   private age = 0;
   private next = 8;
   private turn = 0;
-  private lastBlade = false;
+  private lastBow = false;
   whale = false;
   step(
     w: Walker,
@@ -170,12 +170,12 @@ export class Thoughts {
       this.here = 0;
     }
     const quiet =
-      !w.airborne && !w.dashing && !w.sword.busy && w.speed < 0.15 && !w.goal;
+      !w.airborne && !w.dashing && !w.dance.busy && w.speed < 0.15 && !w.goal;
     this.idle = quiet ? this.idle + dt : 0;
     if (!quiet) this.here = 0;
-    const flourish = w.sword.carry === "ready" && w.sword.figure === 5;
-    if (flourish && !this.lastBlade) say("blade");
-    this.lastBlade = flourish;
+    const flourish = w.dance.move === 5 && w.dance.time > 7.55;
+    if (flourish && !this.lastBow) say("dance");
+    this.lastBow = flourish;
     if (this.whale) {
       this.whale = false;
       if (quiet) say("whale");

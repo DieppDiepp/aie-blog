@@ -50,7 +50,7 @@ test("eyes lead the head, give up fixation behind the player and reset on reduce
   assert.equal(g.yaw, 0);
 });
 
-test("a glance cues the guide without moving the walker or stepping the hem, and attacking cancels it", () => {
+test("a glance cues the guide without moving the walker or stepping the hem, and dancing cancels it", () => {
   const rig = explorer(new T.Scene()),
     animate = animateVisitor(rig),
     walker = new Walker({ ...spawn });
@@ -74,7 +74,7 @@ test("a glance cues the guide without moving the walker or stepping the hem, and
   assert.deepEqual(walker.pose, saved);
   assert.equal(walker.speed, 0);
   assert.equal(walker.stride, 0);
-  walker.sword.press();
+  walker.danceStep();
   sample(24);
   assert.ok(Math.abs(rig.gaze.x) < 0.02 && rig.gaze.z === 0);
   assert.ok(rig.lights.every((m) => m.scale.y === 1));
@@ -88,7 +88,7 @@ test("a glance cues the guide without moving the walker or stepping the hem, and
   assert.ok(rig.lights.every((m) => m.scale.y === 1));
 });
 
-test("recognition, curiosity and concentration blend on the painted face without moving the player", () => {
+test("recognition, curiosity and a dancer’s smile blend on the painted face without moving the player", () => {
   const rig = explorer(new T.Scene()),
     animate = animateVisitor(rig),
     w = new Walker({ ...spawn, x: 0, z: -7, heading: 0, yaw: 0 });
@@ -111,9 +111,9 @@ test("recognition, curiosity and concentration blend on the painted face without
   animate.notice("core");
   sample(24);
   assert.ok(rig.mood.z > 0.85 && rig.gaze.y > 0.25);
-  w.sword.press();
+  w.danceStep();
   sample(26);
-  assert.ok(rig.mood.y > 0.62 && rig.mood.z < 0.03);
+  assert.ok(rig.mood.y < 0.05 && rig.mood.z < 0.03);
   sample(33);
   assert.ok(rig.mood.x > 0.17);
   assert.deepEqual(w.pose, original);
@@ -134,7 +134,7 @@ test("turning away from the chessboard releases the downward gaze", () => {
   assert.ok(Math.abs(rig.gaze.y) < 0.02 && rig.mood.z < 0.01);
 });
 
-test("hands flex independently, close on the hilt and keep the piano contact pad steady", () => {
+test("hands flex independently, open into the dance and keep the piano contact pad steady", () => {
   const r = explorer(new T.Scene()),
     w = new Walker({ ...spawn }),
     step = animateVisitor(r);
@@ -153,12 +153,12 @@ test("hands flex independently, close on the hilt and keep the piano contact pad
       }
     assert.deepEqual([...digits].sort(), [-1, 0, 1, 2, 3, 4]);
   }
-  w.sword.press();
+  w.danceStep();
   for (let i = 0; i < 16; i++) {
     w.step(1 / 60);
     step(w, 0, 1 / 60, false);
   }
-  assert.ok(r.fingers[0].w > 0.7 && r.hands[0].y === 0 && r.hands[0].w === 0);
+  assert.ok(r.fingers[0].x > r.fingers[0].w && r.hands.every((p) => p.z > 0));
   const saved = r.fingers.map((v) => v.clone());
   const sit = require("./.compiled/pianist").pianist(r, 0, 0);
   for (let i = 0; i < 8; i++) sit.step([45], 1 / 60, false);
@@ -246,7 +246,7 @@ test("the pocket edition prints the selected blog entry only once per change", (
   require("./.compiled/parts").disposeScene(book);
 });
 
-test("quiet moments are local to free walking, release on attack, and sleep on reduced motion", () => {
+test("quiet moments are local to free walking, release on dance input, and sleep on reduced motion", () => {
   const scene = new T.Scene(),
     rig = explorer(scene);
   const m = new (require("./.compiled/companion-moments").CompanionMoments)();
@@ -274,7 +274,7 @@ test("quiet moments are local to free walking, release on attack, and sleep on r
     assert.ok(book.getWorldPosition(new T.Vector3()).distanceTo(palm) < 0.155);
   }
   assert.deepEqual(w.pose, saved);
-  w.sword.press();
+  w.danceStep();
   tick(5);
   assert.equal(book.visible, false);
   assert.equal(m.reading, 0);

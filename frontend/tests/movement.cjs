@@ -1404,62 +1404,83 @@ test("suspending controls discards buffered actions and stops drift", () => {
   const w = new Walker({ ...spawn });
   w.dash();
   w.dash();
-  w.sword.press();
-  w.sword.press();
+  assert.equal(w.danceStep(), false);
   w.step(0.08);
   w.suspendControls();
   const at = { ...w.pose };
   for (let i = 0; i < 60; i++) w.step(1 / 60);
   assert.deepEqual(w.pose, at);
   assert.equal(w.bursts, 1);
-  assert.equal(w.sword.carry, "back");
-  w.sword.press();
-  w.sword.advance(0.3);
-  assert.equal(w.sword.move, 1);
+  assert.equal(w.dance.busy, false);
   assert.equal(w.dashCharges, 2);
 });
 
-test("each click adds one cosmetic cut, wrapping after five before automatic stow", () => {
+test("one press per figure preserves the complete solo at different refresh rates and wraps after the bow", () => {
   for (const hz of [20, 30, 60, 144]) {
-    const w = new Walker({ ...spawn });
-    const s = w.sword;
-    assert.equal(s.carry, "back");
-    for (let i = 0; i < 6; i++) assert.equal(s.press(), true);
-    const history = [],
-      moves = [];
-    for (let i = 0; i < 5 * hz; i++) {
+    const w = new Walker({ ...spawn }),
+      d = w.dance;
+    for (let j = 0; j < 6; j++) assert.ok(w.danceStep());
+    assert.equal(w.danceStep(), false);
+    const figures = [];
+    for (let i = 0; i < 11 * hz; i++) {
+      if (d.move && figures.at(-1) !== d.move) figures.push(d.move);
       w.step(1 / hz);
-      if (history.at(-1) !== s.carry) history.push(s.carry);
-      if (s.move && moves.at(-1) !== s.move) moves.push(s.move);
+      if ((i + 1) / hz < 8.4499)
+        assert.ok(Math.abs(d.time - (i + 1) / hz) < 1e-7);
       assert.deepEqual(w.pose, spawn);
       assert.ok(!w.goal);
     }
-    assert.deepEqual(moves, [1, 2, 3, 4, 5, 1]);
-    assert.deepEqual(history, ["drawing", "swing", "ready", "stowing", "back"]);
-    assert.equal(s.busy, false);
+    assert.deepEqual(figures, [1, 2, 3, 4, 5, 1]);
+    assert.equal(d.busy, false);
   }
 });
 
-test("one click never repeats and a click during stowing reverses the reach", () => {
+test("separate presses remember the next figure, including a late press during release", () => {
   const w = new Walker({ ...spawn }),
-    s = w.sword;
-  s.press();
-  s.advance(0.7);
-  assert.equal(s.carry, "ready");
-  s.advance(1.23);
-  assert.equal(s.carry, "stowing");
-  const start = s.drawn;
-  assert.ok(start > 0 && start < 1);
-  s.press();
-  assert.equal(s.drawn, start);
-  s.advance(0.02);
-  assert.ok(s.drawn > start);
-  s.advance(0.22);
-  assert.equal(s.move, 2);
-  w.dash();
-  assert.equal(s.carry, "stowing");
+    d = w.dance;
+  for (let n = 0; n < 8; n++) {
+    assert.ok(w.danceStep());
+    assert.equal(d.move, (n % 5) + 1);
+    if (d.move !== 1) assert.equal(d.weight, 0);
+    d.advance(4);
+    assert.ok(!d.busy);
+  }
   w.stop();
-  assert.equal(s.carry, "back");
+  w.danceStep();
+  d.advance(1.8);
+  const strength = d.weight;
+  assert.ok(strength > 0 && strength < 1);
+  w.danceStep();
+  assert.equal(d.move, 2);
+  assert.equal(d.weight, strength);
+  assert.equal(d.time, 1.36);
+  d.advance(0.2);
+  assert.ok(d.weight > strength);
+});
+
+test("dash, jump, walking and overlays drop queued figures without delaying input", () => {
+  for (const stop of ["dash", "jump", "walk", "stick", "overlay"]) {
+    const w = new Walker({ ...spawn });
+    for (let i = 0; i < 5; i++) w.danceStep();
+    w.dance.advance(3.1);
+    assert.equal(w.dance.move, 3);
+    if (stop === "dash") w.dash();
+    if (stop === "jump") w.jump();
+    if (stop === "walk") w.keys.add("d");
+    if (stop === "stick") w.stick.x = 1;
+    if (stop === "overlay") w.suspendControls();
+    w.step(1 / 60);
+    assert.ok(!w.dance.busy);
+    if (stop !== "overlay") assert.equal(w.danceStep(), false);
+    if (stop === "walk" || stop === "stick" || stop === "dash")
+      assert.ok(w.speed > 0);
+    if (stop === "jump") assert.ok(w.airborne);
+    w.stop();
+    assert.ok(w.danceStep());
+    assert.equal(w.dance.move, 1);
+    w.dance.advance(3);
+    assert.ok(!w.dance.busy);
+  }
 });
 
 test("overhead walking and photo cameras clear hanging flowers without changing heading or moving the player", () => {

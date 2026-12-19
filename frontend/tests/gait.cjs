@@ -54,7 +54,7 @@ test("walking outfit sends one set of rigid transforms for the actual lens and r
   });
   assert.equal(visible.length, 1);
   assert.equal(visible[0], batch);
-  assert.ok(rig.blade.parent && rig.face.parent);
+  assert.ok(!("blade" in rig) && rig.face.parent);
   let first = 0,
     cursor = 0;
   for (const [j, { g: source }] of pieces.entries()) {
@@ -96,7 +96,7 @@ test("walking outfit sends one set of rigid transforms for the actual lens and r
     if (i === 46) w.dash();
     if (i === 70) {
       w.keys.clear();
-      w.sword.press();
+      w.danceStep();
     }
     w.step(1 / 60);
     animate(w, (i * 1000) / 60, 1 / 60, false);
@@ -222,7 +222,7 @@ test("idle weight transfers keep both feet gathered on the deck at ambient and a
   }
 });
 
-test("a held idle gesture freezes with the preview and releases before the first cut", () => {
+test("a held idle gesture freezes with the preview and releases before the first dance figure", () => {
   const { RestPose } = require("./.compiled/visitor-rest");
   for (const hz of [12, 24, 60, 144]) {
     const idle = new RestPose();
@@ -517,7 +517,7 @@ test("paused motion studies frame the actual rig at phone, landscape and desktop
 test("fitting mode keeps the full outfit in one draw and omits the hidden guide", () => {
   const { ModelStand } = require("./.compiled/model-stand.js");
   const stand = new ModelStand({
-    action: "dance",
+    action: "waltz",
     paused: false,
     near: false,
     expression: "calm",
@@ -538,8 +538,8 @@ test("fitting mode keeps the full outfit in one draw and omits the hidden guide"
     for (const a of [g.index, ...Object.values(g.attributes)])
       if (a) bytes += a.array.byteLength;
   });
-  assert.equal(draws, 4);
-  assert.ok(triangles >= 18748);
+  assert.equal(draws, 2);
+  assert.ok(triangles >= 17000 && triangles < 19000, triangles);
   assert.ok(bytes < 390000);
   assert.equal(fabric.uniforms.outfitView.value.length, 16);
   stand.dispose();
@@ -548,7 +548,7 @@ test("fitting mode keeps the full outfit in one draw and omits the hidden guide"
 test("zoom trims only offscreen rigid joints and restores the entire dance on zoom out", () => {
   const { ModelStand } = require("./.compiled/model-stand");
   const mode = {
-    action: "dance",
+    action: "waltz",
     paused: false,
     near: false,
     expression: "calm",
@@ -730,34 +730,41 @@ test("the solo pivots on one toe, spots the turn, opens the wrists and bows with
     assert.ok(support > hz && Math.abs(turns - 2 * Math.PI) < 0.001);
     assert.ok(fold < 0.18 && opening > 1.66);
     assert.deepEqual(w.pose, start);
-    assert.equal(w.sword.carry, "back");
+    assert.equal(w.dance.busy, false);
   }
   require("./.compiled/parts").disposeScene(scene);
 });
-test("a plaza dance yields to movement, petting, attacks and reduced motion", () => {
+test("a plaza dance yields to movement, petting, manual dances and reduced motion", () => {
   const rig = explorer(new T.Scene());
   const m = new (require("./.compiled/companion-moments").CompanionMoments)();
   const pose = animateVisitor(rig, m);
   m.enabled = true;
-  for (const stop of ["walk", "attack", "reduce", "pet", "teleport"]) {
+  for (const stop of ["walk", "manual", "reduce", "pet", "teleport"]) {
     const w = new Walker({ ...spawn, heading: 0, x: 0, z: 10 });
     m.welcome = 0;
     for (let i = 0; i <= 505; i++) pose(w, i * 50, 0.05, false);
     assert.ok(m.waltz.pivot > 0.98 && m.reading === 0 && m.clouds === 0);
     if (stop === "walk") w.stick.z = -1;
-    if (stop === "attack") w.sword.press();
+    if (stop === "manual") w.danceStep();
+    const initialSpin = m.waltz.spin;
     if (stop === "teleport") w.pose = { ...w.pose, x: 2 };
     if (stop === "pet") m.welcome = 1;
     for (let i = 1; i <= 12; i++) {
       w.step(1 / 60);
       pose(w, 25250 + (i * 1000) / 60, 1 / 60, stop === "reduce");
+      if (stop === "manual" && i === 1) {
+        const delta = m.waltz.spin - initialSpin;
+        assert.ok(Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta))) < 0.4);
+      }
       if (stop === "reduce" || stop === "teleport")
         assert.equal(m.waltz.weight, 0);
     }
     assert.equal(m.waltz.spin, 0);
-    assert.equal(m.waltz.weight, 0);
+    if (stop === "manual")
+      assert.ok(m.waltz.weight > 0 && m.waltz.weight < 0.13);
+    else assert.equal(m.waltz.weight, 0);
     if (stop === "walk") assert.ok(w.speed > 0);
-    if (stop === "attack") assert.ok(w.sword.busy);
+    if (stop === "manual") assert.ok(w.dance.busy);
     if (stop === "pet") assert.ok(m.pet > 0.99);
   }
   require("./.compiled/parts").disposeScene(rig.body.parent);
@@ -810,303 +817,81 @@ test("waltz preview frames the hands and toes through a turn and freezes when pa
   const time = stand.time;
   stand.place(camera, { x: 0, y: 0, width: 390, height: 660 }, 390, 660, 0.1);
   assert.equal(stand.time, time);
-  assert.equal(stand.walker.sword.carry, "back");
+  assert.equal(stand.walker.dance.busy, false);
   stand.dispose();
 });
 
-test("the sword dance stays in the preview at every heading, parks on pause and plays all five figures", () => {
-  const { ModelStand } = require("./.compiled/model-stand");
-  const { tip } = require("./.compiled/sword");
-  const mode = {
-    action: "dance",
-    near: false,
-    paused: false,
-    expression: "calm",
-  };
-  const stand = new ModelStand(mode),
-    camera = new T.PerspectiveCamera(),
-    point = new T.Vector3();
-  const moves = [];
-  for (let i = 0; i < 285; i++) {
-    for (const [width, height, x, y, w, h] of [
-      [1360, 820, 435, 65, 667, 607],
-      [390, 844, 20, 84, 350, 570],
-      [568, 320, 170, 6, 301, 243],
-    ]) {
-      for (let j = 0; j < 12; j++) {
-        stand.turn(Math.PI / 6);
-        stand.place(
-          camera,
-          { x, y, width: w, height: h },
-          width,
-          height,
-          !j && width === 1360 ? 1 / 60 : 0,
-        );
-        const m = stand.walker.sword.move;
-        if (m && moves.at(-1) !== m) moves.push(m);
-        stand.rig.blade.localToWorld(point.set(0, 0, tip)).project(camera);
-        const px = ((1 + point.x) * width) / 2,
-          py = ((1 - point.y) * height) / 2;
-        assert.ok(
-          px > x && px < x + w && py > y && py < y + h,
-          JSON.stringify({ i, j, width, px, py }),
-        );
-      }
-    }
-  }
-  assert.deepEqual(moves, [1, 2, 3, 4, 5, 1]);
-  assert.ok(stand.time > 4.6, "looping must not rewind the breathing clock");
-  const value = stand.walker.sword.phase;
-  stand.apply({ ...mode, paused: true });
-  stand.place(camera, { x: 0, y: 0, width: 390, height: 600 }, 390, 600, 0.1);
-  assert.equal(stand.walker.sword.phase, value);
-  stand.apply({ ...mode, action: "idle" });
-  assert.equal(stand.walker.sword.carry, "back");
-  stand.dispose();
-});
-
-test("a cut decelerates into guard, including a late link and the fifth-to-first return", () => {
-  const { tip } = require("./.compiled/sword");
-  const rig = explorer(new T.Scene()),
-    animate = animateVisitor(rig);
-  for (const hz of [30, 60, 120, 144]) {
-    for (const presses of [1, 6]) {
-      const w = new Walker({ ...spawn }),
-        s = w.sword;
-      for (let i = 0; i < presses; i++) s.press();
-      let cut = 0,
-        catchSpeed = 0,
-        loop = 0,
-        last;
-      for (let i = 0; i < 3.4 * hz; i++) {
-        w.step(1 / hz);
-        animate(w, (i * 1000) / hz, 1 / hz, false);
-        const point = rig.blade.localToWorld(new T.Vector3(0, 0, tip));
-        if (last && s.figure === 1) {
-          const speed = last.distanceTo(point) * hz;
-          if (!s.move || s.phase > 0.75)
-            catchSpeed = Math.max(speed, catchSpeed);
-          else if (s.phase < 0.24 && s.previous === 5)
-            loop = Math.max(loop, speed);
-          else cut = Math.max(cut, speed);
-        }
-        if (
-          presses === 1 &&
-          s.carry === "ready" &&
-          s.figure &&
-          s.strength < 0.38
-        ) {
-          s.press();
-          animate(w, (i * 1000) / hz, 0, false);
-          assert.ok(
-            rig.blade.localToWorld(new T.Vector3(0, 0, tip)).distanceTo(point) <
-              1e-5,
-          );
-        }
-        last = point;
-      }
-      assert.ok(
-        catchSpeed > 0 && catchSpeed < cut * 0.8,
-        JSON.stringify({ hz, presses, cut, catchSpeed }),
-      );
-      if (presses === 6) assert.ok(loop > 0 && loop < cut * 0.9);
-    }
-  }
-});
-
-test("the fourth linked cut pivots once from rest, never rotates navigation, and can be interrupted", () => {
-  for (const hz of [12, 30, 60, 144])
-    for (const mode of ["rest", "dash", "reduced", "run"]) {
-      const rig = explorer(new T.Scene()),
-        animate = animateVisitor(rig);
-      const w = new Walker({ ...spawn, z: 12, x: 0, heading: 0, yaw: 0 });
-      if (mode === "run") w.stick.z = 0.5;
-      for (let j = 0; j < 5; j++) w.sword.press();
-      let rotation = 0,
-        previous = 0,
-        peak = 0,
-        lift = 0,
-        flare = 0,
-        cancel = false;
-      for (let i = 0; i < 4.5 * hz; i++) {
-        w.step(1 / hz);
-        const pose = { ...w.pose };
-        animate(w, (i * 1000) / hz, 1 / hz, mode === "reduced");
-        assert.deepEqual(w.pose, pose);
-        const angle = rig.body.rotation.y - w.pose.heading;
-        const delta = angle - previous;
-        previous = angle;
-        rotation += Math.atan2(Math.sin(delta), Math.cos(delta));
-        peak = Math.max(rotation, peak);
-        if (w.sword.move === 4) {
-          lift = Math.max(lift, sole(rig.limbs[1].boot));
-          flare = Math.max(flare, rig.flow.y);
-          if (mode === "dash" && w.sword.phase > 0.35) {
-            cancel = w.dash();
-          }
-        }
-      }
-      if (mode === "rest")
-        assert.ok(
-          Math.abs(rotation - 2 * Math.PI) < 1e-6 && lift > 0.12 && flare > 0.3,
-          JSON.stringify({ hz, rotation, lift, flare }),
-        );
-      if (mode === "dash") assert.ok(cancel && peak > 1);
-      if (mode === "run" || mode === "reduced") assert.equal(peak, 0);
-      assert.equal(w.sword.carry, "back");
-      assert.ok(Math.abs(rig.body.rotation.y - w.pose.heading) < 0.0001);
-    }
-});
-
-test("a moving fourth cut crosses the running line without a root turn or a snap on stopping", () => {
-  const { tip } = require("./.compiled/sword.js");
-  for (const hz of [30, 60, 144]) {
-    for (const mode of ["run", "stop", "reduced"]) {
-      const rig = explorer(new T.Scene()),
-        animate = animateVisitor(rig);
-      const w = new Walker({ ...spawn, x: 53, z: 44, heading: 0, yaw: 0 });
-      if (mode !== "reduced") w.stick.z = 0.63;
-      for (let j = 0; j < 5; j++) w.sword.press();
-      let farSide = -Infinity,
-        previous,
-        stopped = false;
-      const axis = new T.Vector3(0, 1, 0);
-      for (let i = 0; i < 2 * hz; i++) {
-        w.step(1 / hz);
-        animate(w, (i * 1000) / hz, 1 / hz, mode === "reduced");
-        if (w.sword.move !== 4) continue;
-        if (mode === "stop" && w.sword.phase > 0.26) {
-          stopped = true;
-          w.stick.z = 0;
-        }
-        assert.equal(rig.body.rotation.y, w.pose.heading);
-        const p = rig.blade
-          .localToWorld(new T.Vector3(0, 0, tip))
-          .sub(rig.body.position)
-          .applyAxisAngle(axis, -w.pose.heading);
-        if (previous)
-          assert.ok(
-            previous.distanceTo(p) * hz < 26,
-            "blade jumped during recovery",
-          );
-        if (p.z > 1.2) farSide = Math.max(farSide, p.x);
-        previous = p;
-      }
-      assert.equal(stopped, mode === "stop");
-      assert.ok(farSide > 0.35, JSON.stringify({ hz, mode, farSide }));
-    }
-  }
-});
-
-test("the dancer draws from her back, grips five distinct cuts and resheathes", () => {
-  const { tip } = require("./.compiled/sword.js");
-  const rig = explorer(new T.Scene()),
-    animate = animateVisitor(rig);
+test("five queued clicks follow the preview's hands, rotation and footwork without a weapon", () => {
+  const { CompanionMoments } = require("./.compiled/companion-moments");
+  const scene = new T.Scene(),
+    a = explorer(scene),
+    b = explorer(scene);
+  const manual = new CompanionMoments(),
+    solo = new CompanionMoments();
+  manual.enabled = solo.enabled = solo.solo = true;
+  const one = animateVisitor(a, manual),
+    two = animateVisitor(b, solo);
   const w = new Walker({ ...spawn }),
-    s = w.sword;
-  animate(w, 0, 0, false);
-  const home = rig.blade.position.clone();
-  assert.ok(home.z < -0.18 && home.y > 1.2);
-  const path = new Map();
-  for (let i = 0; i < 5; i++) s.press();
-  for (let i = 1; i <= 480; i++) {
-    w.step(1 / 120);
-    animate(w, i / 120, 1 / 120, false);
-    if (s.drawn > 0.4) {
-      const hand = rig.limbs[0].forearm.localToWorld(
-        new T.Vector3(0, -0.375, 0.003),
-      );
-      assert.ok(
-        hand.distanceTo(rig.blade.getWorldPosition(new T.Vector3())) < 1e-5,
-      );
-      const end = rig.blade.localToWorld(new T.Vector3(0, 0, tip));
-      assert.ok(end.y > -0.078, [i, s.move, end.y]);
-      if (s.move && s.phase > 0.47 && !path.has(s.move)) path.set(s.move, end);
+    reference = new Walker({ ...spawn });
+  one(w, 0, 0, false);
+  two(reference, 0, 0, false);
+  assert.ok(!("blade" in a));
+  for (let j = 0; j < 5; j++) w.danceStep();
+  for (let i = 1; i <= 520; i++) {
+    const t = i / 60;
+    w.step(1 / 60);
+    one(w, t * 1000, 1 / 60, false);
+    two(reference, t * 1000, 1 / 60, false);
+    assert.ok(a.body.quaternion.angleTo(b.body.quaternion) < 1e-6);
+    assert.ok(Math.abs(manual.waltz.pivot - solo.waltz.pivot) < 1e-7);
+    if (t > 0.8 && t < 7.5) {
+      for (let k = 0; k < 2; k++) {
+        const r = a.limbs[k],
+          s = b.limbs[k];
+        assert.ok(r.arm.quaternion.angleTo(s.arm.quaternion) < 1e-6);
+        assert.ok(r.forearm.quaternion.angleTo(s.forearm.quaternion) < 1e-6);
+        assert.ok(a.hands[k].clone().sub(b.hands[k]).length() < 1e-6);
+        assert.ok(a.fingers[k].clone().sub(b.fingers[k]).length() < 1e-6);
+      }
     }
+    if (t > 7.35 && t < 7.53)
+      assert.ok(a.gaze.z === 4 && a.torso.rotation.x > 0.13);
   }
-  assert.equal(path.size, 5);
-  for (const [a, x] of path)
-    for (const [b, y] of path)
-      if (a !== b) assert.ok(x.distanceTo(y) > 0.07, [a, b, x.distanceTo(y)]);
-  assert.equal(s.carry, "back");
-  assert.ok(home.distanceTo(rig.blade.position) < 0.05);
+  assert.equal(w.dance.busy, false);
+  assert.deepEqual(w.pose, spawn);
+  require("./.compiled/parts").disposeScene(scene);
 });
 
-test("the fourth cut stays grounded without a prop and the bow links into the next phrase", () => {
+test("an isolated pirouette lands without reversing or moving the lens, and reduced motion skips the turn", () => {
   for (const reduce of [false, true]) {
     const rig = explorer(new T.Scene()),
-      animate = animateVisitor(rig);
-    const w = new Walker({ ...spawn, heading: 0 }),
-      s = w.sword;
-    for (let j = 0; j < 5; j++) s.press();
-    const sample = (dt) => {
-      w.step(dt);
-      animate(w, 0, dt, reduce);
-    };
-    let spun = 0,
-      saluted = false;
-    for (let i = 0; i < 480; i++) {
-      sample(1 / 120);
-      assert.equal(rig.body.getObjectByName("Sword water seat"), undefined);
-      if (s.move === 4 && s.phase > 0.2 && s.phase < 0.59 && !reduce) {
-        spun++;
-        const support = rig.limbs[0].boot;
-        assert.ok(Math.abs(sole(support)) < 0.012);
-        const toe = support.localToWorld(new T.Vector3(0, -0.105, 0.213));
-        assert.ok(Math.hypot(toe.x - w.pose.x, toe.z - w.pose.z) < 0.015);
+      w = new Walker({ ...spawn });
+    const m = new (require("./.compiled/companion-moments").CompanionMoments)();
+    m.enabled = true;
+    const pose = animateVisitor(rig, m);
+    pose(w, 0, 0, reduce);
+    let last = rig.body.rotation.y,
+      turn = 0;
+    for (let step = 1; step <= 5; step++) {
+      assert.ok(w.danceStep());
+      assert.equal(w.dance.move, step);
+      for (let j = 0; j < 190; j++) {
+        w.step(1 / 60);
+        pose(w, ((step * 190 + j) * 1000) / 60, 1 / 60, reduce);
+        const delta = rig.body.rotation.y - last;
+        const angle = Math.atan2(Math.sin(delta), Math.cos(delta));
+        assert.ok(angle >= -1e-5 && angle < 0.13);
+        last = rig.body.rotation.y;
+        turn += angle;
+        assert.deepEqual(w.pose, spawn);
       }
-      if (s.bow > 0.998) {
-        saluted = true;
-        if (reduce) {
-          assert.ok(Math.abs(rig.torso.rotation.x) < 0.09);
-        } else {
-          assert.ok(rig.torso.rotation.x > 0.4 && rig.gaze.z > 0.98);
-          assert.equal(s.holdingPose, false);
-        }
-        const wrist = rig.blade.getWorldPosition(new T.Vector3());
-        const head = rig.head.getWorldPosition(new T.Vector3());
-        s.press();
-        sample(0);
-        assert.ok(
-          rig.blade.getWorldPosition(new T.Vector3()).distanceTo(wrist) < 1e-5,
-        );
-        assert.ok(
-          rig.head.getWorldPosition(new T.Vector3()).distanceTo(head) < 1e-5,
-        );
-        for (let j = 0; j < 22; j++) sample(1 / 120);
-        assert.equal(s.move, 1);
-        assert.equal(s.bow, 0);
-        s.press();
-        for (let j = 0; j < 26; j++) {
-          sample(1 / 120);
-          assert.equal(s.bow, 0);
-        }
-        assert.equal(s.move, 2);
-        break;
-      }
+      assert.ok(!w.dance.busy && !m.waltz.weight);
+      assert.ok(
+        Math.abs(turn - (step >= 3 && !reduce ? Math.PI * 2 : 0)) < 1e-6,
+      );
     }
-    assert.equal(saluted, true);
-    assert.equal(spun > 12, !reduce);
+    require("./.compiled/parts").disposeScene(rig.body.parent);
   }
-});
-
-test("the support ankle stays in place as the hips drive forward into the third stroke", () => {
-  const rig = explorer(new T.Scene()),
-    animate = animateVisitor(rig);
-  const w = new Walker({ ...spawn, heading: 0 });
-  for (let i = 0; i < 3; i++) w.sword.press();
-  const toe = [],
-    hips = [];
-  for (let i = 0; i < 180; i++) {
-    w.step(1 / 120);
-    animate(w, (i * 1000) / 120, 1 / 120, false);
-    if (w.sword.move === 3 && w.sword.phase < 0.72) {
-      toe.push(rig.limbs[1].boot.getWorldPosition(new T.Vector3()).z);
-      hips.push(rig.torso.position.z);
-    }
-  }
-  assert.ok(Math.max(...hips) - Math.min(...hips) > 0.115);
-  assert.ok(Math.max(...toe) - Math.min(...toe) < 0.018);
 });
 
 test("projected shadows skip flat spans and clear the old slope on returning to a pavilion", (t) => {
@@ -1165,10 +950,8 @@ test("projected shadows skip flat spans and clear the old slope on returning to 
   }
 });
 
-test("the sword casts from its own hilt and the light trail clears during sprint, jump and dash transitions", () => {
+test("the dancer casts a compact shadow during sprint, jump and dash transitions", () => {
   const { visitorShadow } = require("./.compiled/visitor-shadow.js");
-  const { swordTrail } = require("./.compiled/sword-trail.js");
-  const { tip } = require("./.compiled/sword.js");
   const sun = new T.Vector3(0.46, 1, 0.3);
   const scene = new T.Scene(),
     rig = explorer(scene);
@@ -1176,26 +959,18 @@ test("the sword casts from its own hilt and the light trail clears during sprint
     w = new Walker({ ...spawn });
   const shadow = visitorShadow(scene, rig, sun),
     patch = scene.children.at(-1);
-  const trail = swordTrail(scene, rig.blade),
-    ribbon = scene.children.at(-1);
-  const buffers = ribbon.geometry.attributes;
-  const vertices = buffers.position.array;
-  let lit = 0;
   for (let i = 0; i < 260; i++) {
     if (i === 1) {
       w.keys.add("d");
       w.keys.add("rmb");
-      w.sword.press();
-      w.sword.press();
     }
     if (i === 19) w.jump();
     if (i === 31) w.keys.clear();
     if (i === 40) w.dash();
-    if (i === 110) w.sword.press();
+    if (i === 110) w.danceStep();
     w.step(1 / 60);
     animate(w, (i * 1000) / 60, 1 / 60, i >= 100);
     shadow();
-    trail(w, 1 / 60, i >= 100);
     const contact = patch.material.uniforms.contact.value;
     if (i === 0 || i === 259) assert.ok(contact.x > 0.95 && contact.y > 0.95);
     if (w.altitude > 0.6) assert.equal(contact.lengthSq(), 0);
@@ -1207,7 +982,7 @@ test("the sword casts from its own hilt and the light trail clears during sprint
     assert.ok(Math.abs(axis.length() - 1) < 1e-7);
     const radii = [
       0.368, 0.368, 0.335, 0.172, 0.172, 0.14, 0.185, 0.32, 0.32, 0.172, 0.172,
-      0.14, 0.185, 0.32, 0.32, 0.35, 0.081, 0.081,
+      0.14, 0.185, 0.32, 0.32, 0.35,
     ];
     for (const [j, p] of joints.entries()) {
       const u = axis.dot(p),
@@ -1222,22 +997,7 @@ test("the sword casts from its own hilt and the light trail clears during sprint
       );
     }
     if (i === 0 || i === 259) assert.ok((box.z - box.x) * (box.w - box.y) < 5);
-    for (const [j, d] of [
-      [16, -0.16],
-      [17, tip],
-    ]) {
-      const point = rig.blade
-        .localToWorld(new T.Vector3(0, 0, d))
-        .sub(patch.position);
-      point.addScaledVector(sun, -point.y / sun.y);
-      assert.ok(joints[j].distanceTo(new T.Vector2(point.x, point.z)) < 1e-5);
-      if (d > 0)
-        assert.ok(rig.blade.localToWorld(new T.Vector3(0, 0, d)).y > -0.078);
-    }
-    assert.equal(vertices, buffers.position.array);
-    if (ribbon.visible) lit++;
-    if (i >= 40) assert.equal(ribbon.visible, false);
+    assert.equal(joints.length, 16);
   }
-  assert.ok(lit > 1);
-  assert.equal(w.sword.carry, "back");
+  assert.equal(w.dance.busy, false);
 });

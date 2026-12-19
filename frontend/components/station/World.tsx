@@ -413,18 +413,13 @@ function MountedWorld({
       el.parentElement!.dataset.tap = prefs.tap ? "on" : "off";
       el.parentElement!.dataset.labels = prefs.labels ? "on" : "off";
     }
-    if (walking) {
-      showLabels();
-      el.dataset.blade = "back";
-    }
+    if (walking) showLabels();
     let width = 1,
       height = 1,
       lastCooldown = 0,
       lastReserve = 2,
       lastBurst = 0,
-      lastSwing = 0,
-      lastCarry = "back",
-      audible = 0,
+      lastDance = 0,
       boosted = false;
     const budget = new RenderBudget();
     const cadence = new Cadence();
@@ -618,8 +613,8 @@ function MountedWorld({
         document.hidden
       );
     }
-    function swing() {
-      if (city && !room && canAct() && city.walker.sword.press()) wake();
+    function dance() {
+      if (city && !room && canAct() && city.walker.danceStep()) wake();
     }
     dash.current = () => {
       if (city && !room && canAct() && city.walker.dash()) {
@@ -1249,7 +1244,7 @@ function MountedWorld({
             budget.limited,
             dirty,
             !room && city?.recovering,
-            !room && city?.holdingSword,
+            !room && city?.holdingDance,
             room?.expressive,
           );
       if (dt < 0) {
@@ -1684,25 +1679,17 @@ function MountedWorld({
         )
           sound.step(city.wetStep ? "water" : "deck", foot, city.walker.speed);
         lastStep = foot;
-        const { sword, bursts, dashCharges } = city.walker;
+        const { dance, bursts, dashCharges } = city.walker;
         if (lastBurst !== bursts) {
           lastBurst = bursts;
           sound.play("dash");
         }
-        if (sword.carry !== lastCarry) {
-          lastCarry = sword.carry;
-          el.dataset.blade = lastCarry;
-          if (lastCarry === "stowing") sound.play("sheathe");
-        }
-        if (sword.move !== lastSwing) {
-          lastSwing = sword.move;
-          if (lastSwing) el.dataset.form = String(lastSwing);
-          else delete el.dataset.form;
-          audible = 0;
-        }
-        if (sword.move && !audible && sword.phase >= 0.24) {
-          sound.play("swing", sword.move);
-          audible = sword.move;
+        if (dance.move !== lastDance) {
+          lastDance = dance.move;
+          if (lastDance) {
+            el.dataset.dance = String(lastDance);
+            sound.play("dance", lastDance);
+          } else delete el.dataset.dance;
         }
         if (dashKey.current && lastReserve !== dashCharges) {
           dashKey.current.dataset.charges = String(dashCharges);
@@ -1917,7 +1904,7 @@ function MountedWorld({
             if (current) interact(current, selectedAction.current);
           },
           look: setLook,
-          swing,
+          dance,
           dash: () => dash.current(),
           jump: () => jump.current(),
           cycle: () => {
@@ -2982,7 +2969,7 @@ function MountedWorld({
                 siteName(indoor) +
                   " · Di chuyển bằng WASD hoặc cần điều khiển. Đến gần và nhấn F để tương tác, Q để đổi lựa chọn. Chạm vật thể để xem gần, dùng phím cộng trừ hoặc hai ngón để thu phóng."
             : walking && depth === "deck"
-              ? "Điều khiển nhân vật trong quảng trường"
+              ? "Điều khiển nhân vật trong quảng trường. Đứng yên và bấm chuột trái để múa từng nhịp."
               : "Tay máy mở bài viết đã chọn"
         }
       />

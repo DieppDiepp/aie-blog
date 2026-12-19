@@ -15,5 +15,5 @@ Lời thoại tiếng Anh viết riêng cho nhân vật, tổng hợp ngoại tu
 | whale.mp3 | Look! It's swimming through the clouds! |
 | wind.mp3 | The wind just turned! There goes my hair again. |
 | orbit.mp3 | That little star... It wasn't there yesterday. |
-| blade.mp3 | Pretty! Like painting the sky! |
+| dance.mp3 | Pretty! Like painting the sky! |
 | piano.mp3 | A piano in the clouds! Shall we play? |

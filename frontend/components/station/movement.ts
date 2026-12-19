@@ -1,5 +1,5 @@
 import { dock, onLand } from "./archipelago";
-import { SwordSequence } from "./sword-sequence";
+import { DanceSequence } from "./dance-sequence";
 import { nearbyObstacles } from "./island-paths";
 import { landing } from "./atlas";
 import { DriveKeys } from "./drive-keys";
@@ -186,12 +186,26 @@ export class Walker {
   }
   jump() {
     if (this.airborne) return false;
+    this.dance.cancel();
     this.settling = 0;
     this.flight = FLIGHT_TIME;
     return true;
   }
-  // Only a pose track. No attack geometry participates in navigation.
-  readonly sword = new SwordSequence();
+  readonly dance = new DanceSequence();
+  private get canDance() {
+    return !(
+      this.airborne ||
+      this.dashing ||
+      this.goal ||
+      this.keys.right ||
+      this.keys.back ||
+      this.stick.x ||
+      this.stick.z
+    );
+  }
+  danceStep() {
+    return this.canDance && this.dance.press();
+  }
   private burst = 0;
   private reserve = 2;
   private queuedDash = false;
@@ -214,7 +228,7 @@ export class Walker {
     this.burst = DASH_SECONDS;
     this.cooldown = COOLDOWN;
     this.bursts++;
-    this.sword.cancel();
+    this.dance.cancel();
   }
   private dashX = 0;
   private dashZ = 0;
@@ -277,7 +291,7 @@ export class Walker {
     this.keys.clear();
     this.stick.x = this.stick.z = 0;
     this.endBurst();
-    this.sword.cancel();
+    this.dance.cancel();
     if (!this.goal) this.speed = this.velocity.x = this.velocity.z = 0;
   }
   stop() {
@@ -285,7 +299,7 @@ export class Walker {
     this.suspendControls();
     this.cooldown = 0;
     this.reserve = 2;
-    this.sword.reset();
+    this.dance.reset();
     this.flight = this.settling = 0;
     this.landed = false;
   }
@@ -336,7 +350,10 @@ export class Walker {
     // Bound work after a stalled frame, but consume the entire normal frame.
     // Split exactly at dash end, including at non-integer frame rates.
     let left = Math.min(0.1, dt);
-    this.sword.advance(left);
+    if (this.dance.busy) {
+      if (this.canDance) this.dance.advance(left);
+      else this.dance.cancel();
+    }
     // A camera pan needs no collision step at a resolved position.
     // A different room or the outdoor deck always needs a fresh contact.
     // Recheck a held push on any steering change, including camera yaw.

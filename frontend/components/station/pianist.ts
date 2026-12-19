@@ -74,12 +74,11 @@ function reach({ arm, forearm, s }: Rig["limbs"][number]) {
 const sleeve = new T.Vector3(0.676, 1, 0.694);
 
 export function pianist(rig: Rig, x: number, z: number) {
-  const { body, torso, blade, bot, head, limbs, skirt, pony, tails } = rig;
+  const { body, torso, bot, head, limbs, skirt, pony, tails } = rig;
   const joints = [
     body,
     torso,
     head,
-    blade,
     bot,
     pony,
     skirt,
@@ -227,9 +226,6 @@ export function pianist(rig: Rig, x: number, z: number) {
     skirt.rotation.set(-0.38, 0, 0);
     tails.rotation.set(0.25, 0, 0);
     pony.rotation.set(-0.12 + 0.024 * beat, 0, -0.036 * beat);
-    // Park the blade across the back of the bench, out of the silk.
-    blade.position.set(-0.355, 0.367, -0.235);
-    blade.rotation.set(0, Math.PI / 2, Math.PI / 2);
     bot.position.set(x - 0.82, deck + 1.49 + 0.039 * beat, z + 1.12);
     bot.rotation.set(0, -2.19, 0.12 * beat);
     torso.updateMatrix();

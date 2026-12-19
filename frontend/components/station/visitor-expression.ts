@@ -34,7 +34,7 @@ const readings: Record<Line, Delivery> = {
   whale:  { turn: 0.29, from: 0.88, to: 0.47, tilt: -0.069, brow: 0.93, smile: 0.78 },
   wind:   { turn: 0.46, from: 0.24, to: -0.33, tilt: 0.114, brow: 0.47, smile: 0.49 },
   orbit:  { turn: 0.44, from: 0.78, to: 0.49, tilt: 0.092, brow: 0.59, smile: 0.2 },
-  blade:  { turn: 0.35, from: -0.18, to: 0.52, tilt: -0.053, brow: 0.43, smile: 0.72 },
+  dance:  { turn: 0.35, from: -0.18, to: 0.52, tilt: -0.053, brow: 0.43, smile: 0.72 },
   piano:  { turn: 0.61, from: -0.51, to: 0.16, tilt: -0.096, brow: 0.37, smile: 0.73 },
 };
 
@@ -105,11 +105,10 @@ export class Reactions {
       this.clear();
       return;
     }
-    const m = this.mood,
-      s = w.sword;
+    const m = this.mood;
     const ease = (rate: number) => 1 - Math.exp(-rate * Math.min(0.1, dt));
     const { x, z, heading } = w.pose;
-    const canLook = !s.busy && !w.airborne && !w.dashing;
+    const canLook = !w.dance.busy && !w.airborne && !w.dashing;
     let amount = 0;
     if (this.target && canLook) {
       const angle = Math.atan2(this.target.x - x, this.target.z - z) - heading;
@@ -140,15 +139,7 @@ export class Reactions {
     head.z += 0.071 * cue - 0.052 * reply;
     eyes.x = lerp(eyes.x, clamp(1.62 * (this.bearing - this.turn), -1, 1), cue);
     eyes.y = lerp(eyes.y, this.tilt, cue);
-    // Smile on recognition, raise the brows in discovery, then soften
-    // again. A cut starts with concentration and ends with a quiet smile.
-    const attack = s.move
-      ? 0.64 + 0.36 * Math.sin(Math.PI * s.phase)
-      : s.drawn * 0.37;
-    const focus = Math.max(
-      attack,
-      w.dashing ? 0.88 : Math.min(0.35, w.speed * 0.046),
-    );
+    const focus = w.dashing ? 0.88 : Math.min(0.35, w.speed * 0.046);
     // Smile just after catching the viewer's eye. On the second breath
     // soften the eyelids and look up before the wrist begins to rise.
     this.rest = canLook && w.speed < 0.1 ? this.rest + Math.min(0.1, dt) : 0;
@@ -198,7 +189,7 @@ export class Reactions {
         greeting,
         0.76 * reply,
         0.31 * wonder,
-        s.holdingPose ? 0.71 : s.bow * 0.85,
+        w.dance.weight * 0.55,
       );
     const surprise = Math.max(
       wonder * (1 - smoothstep(this.age, 0.48, 1.44)),

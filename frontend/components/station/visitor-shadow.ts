@@ -1,7 +1,6 @@
 import { mayTouchHills, terrainHeight } from "./terrain";
 import * as T from "three";
 import { ShadowFootprint, shadowVertex, receiver } from "./shadow-footprint";
-import { tip } from "./sword";
 import type { explorer } from "./visitorModel";
 
 // A single ground patch avoids re-rendering the whole plaza into a shadow map.
@@ -12,12 +11,12 @@ export function visitorShadow(
   sun: T.Vector3,
   deck?: T.Texture | null,
 ) {
-  const joints = Array.from({ length: 18 }, () => new T.Vector2());
+  const joints = Array.from({ length: 16 }, () => new T.Vector2());
   const contact = new T.Vector2();
   const footprint = new ShadowFootprint(-sun.x, -sun.z);
   // Largest radius + blur touching each joint, in the order used below.
   const side = [0.172, 0.172, 0.14, 0.185, 0.32, 0.32];
-  const radii = [0.368, 0.368, 0.335, ...side, ...side, 0.35, 0.081, 0.081];
+  const radii = [0.368, 0.368, 0.335, ...side, ...side, 0.35];
   const material = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -39,7 +38,7 @@ export function visitorShadow(
     fragmentShader: `
       ${receiver(deck)}
       varying vec2 deck;
-      uniform vec2 joints[18];
+      uniform vec2 joints[16];
       uniform vec2 contact;
       float capsule(vec2 a,vec2 b,float r,float blur) {
         vec2 d=b-a, q=deck-a;
@@ -59,7 +58,6 @@ export function visitorShadow(
           float grounded=i==3?contact.x:contact.y;
           ambient=max(ambient,grounded*capsule(joints[i+4],joints[i+5],.14,.18));
         }
-        body=max(body,capsule(joints[16],joints[17],0.034,0.047));
         float drone=1.0-smoothstep(0.05,0.35,length(deck-joints[15]));
         float alpha=max(.42*body,max(.47*feet,.22*drone));
         alpha+=.52*ambient*(1.-alpha);
@@ -125,7 +123,6 @@ export function visitorShadow(
     torso,
     head,
     bot,
-    rig.blade,
     ...limbs.flatMap((l) => [l.arm, l.forearm, l.thigh, l.calf, l.boot]),
   ];
   return () => {
@@ -161,9 +158,6 @@ export function visitorShadow(
       );
     }
     joint(15, bot);
-    // The hilt is attached to the pack while resting, not the wrist.
-    joint(16, rig.blade, 0, -0.16);
-    joint(17, rig.blade, 0, tip);
     footprint.sphere(sphere);
     conform();
   };
