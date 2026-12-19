@@ -195,6 +195,63 @@ test("sort cells conservatively across the angle seam, wide floor triangles and 
     }
   }
 });
+test("short tails keep the rightmost visible patch, ties and gaps across block boundaries", () => {
+  const { clipRanges } = require("./.compiled/plaza-batches");
+  const g = new T.BufferGeometry();
+  const f = new T.Frustum().setFromProjectionMatrix(new T.Matrix4());
+  const check = (visible, threshold, hidden, expected) => {
+    // Each patch has one triangle. The last group is only partly filled.
+    const cells = Array.from({ length: 47 }, (_, i) => {
+      const x = visible.includes(i) ? 0 : 3;
+      return {
+        start: 3 * i,
+        end: 3 * i + 3,
+        ceiling: i,
+        box: new T.Box3(
+          new T.Vector3(x, -0.1, -0.1),
+          new T.Vector3(x + 0.2, 0.1, 0.1),
+        ),
+      };
+    });
+    const clip = clipRanges(g, cells, threshold);
+    clip(f, hidden);
+    assert.deepEqual(
+      g.groups.map(({ start, count }) => [start / 3, (start + count) / 3]),
+      expected,
+    );
+  };
+  // The last visible patch may be the only hit, or precede a hidden tail.
+  check([1, 2, 17, 22, 42, 44], 20, 2, [[2, 45]]);
+  check([2, 26, 43], 20, 0, [
+    [2, 3],
+    [26, 44],
+  ]);
+  check([2, 26, 43], 20, 44, []);
+  // Keep the earlier cuts on equal gaps. One extra hidden triangle on
+  // the right instead displaces the second one, even in a partial group.
+  check([0, 14, 28, 42], 1, 0, [
+    [0, 1],
+    [14, 15],
+    [28, 43],
+  ]);
+  check([0, 14, 28, 43], 1, 0, [
+    [0, 1],
+    [14, 29],
+    [43, 44],
+  ]);
+  check([0, 19, 40, 46], 0, 0, [
+    [0, 1],
+    [19, 20],
+    [40, 47],
+  ]);
+  check([0, 19, 40, 46], 5, 40, [[40, 47]]);
+  check([0, 19, 40, 46], 4, 40, [
+    [40, 41],
+    [46, 47],
+  ]);
+  g.dispose();
+});
+
 test("coarse island bounds emit the same index runs as checking every sector, including a partial final block", () => {
   const positions = [],
     indices = [],

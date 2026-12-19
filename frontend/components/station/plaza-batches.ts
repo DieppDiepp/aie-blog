@@ -216,9 +216,9 @@ export function clipRanges(
     bounds[k + 7] = end;
     bounds[k + 8] = ceiling;
   });
-  // Ten neighbouring boxes balance early exits against overlap at
-  // bridge turns. The last block may contain just one sector.
-  const blockSize = 10;
+  // The two-ended scan below lets a wider block straddle the lens
+  // without checking every small patch between its visible ends.
+  const blockSize = 20;
   const hulls = new Float64Array(6 * Math.ceil(cells.length / blockSize));
   const hull = new T.Box3();
   for (let i = 0, k = 0; i < cells.length; i += blockSize, k += 6) {
@@ -277,8 +277,8 @@ export function clipRanges(
       }
       const end = Math.min(base + stride * blockSize, bounds.length);
       // Gallery cells precede the deck and are sorted by ceiling.
-      const step = !mask && bounds[base + 8] >= hidden ? end - base : stride;
-      next: for (let k = base; k < end; k += step) {
+      let step = !mask && bounds[base + 8] >= hidden ? end - base : stride;
+      next: for (let k = base, stop = end; k !== stop; k += step) {
         if (bounds[k + 8] < hidden) continue;
         // Visit just the set bits, lowest plane number first.
         for (let bits = mask; bits; bits &= bits - 1) {
@@ -292,6 +292,11 @@ export function clipRanges(
             0
           )
             continue next;
+        }
+        if (step < 0) {
+          // The first hit from the right is the last visible patch.
+          last = bounds[k + 7];
+          break;
         }
         const start = bounds[k + 6];
         if (first < 0) first = start;
@@ -311,6 +316,18 @@ export function clipRanges(
           }
         }
         last = bounds[k + step - 2];
+        // Even a gap extending to the start of the final patch cannot
+        // displace either chosen cut. Ties keep the earlier gap. Scan
+        // backwards for the right edge, stopping before this known hit.
+        if (
+          step === stride &&
+          end - k > 2 * stride &&
+          bounds[end - stride + 6] - last <= other
+        ) {
+          stop = k;
+          k = end;
+          step = -stride;
+        }
       }
     }
     const groups = geo.groups;
