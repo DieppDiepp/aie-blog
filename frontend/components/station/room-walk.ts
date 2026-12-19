@@ -3,6 +3,7 @@ import { roomFloor } from "./pavilion-size";
 import { pavilionScale } from "./zones";
 import { entranceYaw, type Landmark } from "./atlas";
 import { boomLimit } from "./boom";
+import { Lens } from "./lens";
 import { cycleLength } from "./gait";
 import {
   resolve,
@@ -18,6 +19,8 @@ const insideEye = roomFloor + 1.655;
 const shoulderHeight = 1.66;
 const followDistance = 2.28;
 const landingZ = 1.54;
+const indoorFov = 68;
+const halfSpan = Math.tan(T.MathUtils.degToRad(indoorFov / 2));
 
 // Local +Z always points out of the door. Neither the outdoor collision
 // circles nor a saved deck pose should ever see interior coordinates.
@@ -303,6 +306,9 @@ export function indoorWalk(
   const { yaw, place, local } = space;
   const outside = { ...walker.pose };
   const view = exterior.clone();
+  // A separate optical zoom leaves the boom contact, the door shot and
+  // the saved plaza framing alone, even when pressed against a bookcase.
+  const lens = new Lens();
   const curve = approachCurve(space, outside, exterior, focus, boom);
   const { duration: alignTime, staging } = curve;
   const crossing = Math.max(1.28, (1.5 * (staging - landingZ)) / 8.4);
@@ -352,7 +358,7 @@ export function indoorWalk(
   function cameraHeight(reach: number) {
     return roomFloor + 2.38 + 0.65 * (1 - smoothstep(reach, 0.24, 1));
   }
-  function follow(p: Pose, tilt: number) {
+  function follow(p: Pose, tilt: number, zoom: number) {
     const s = Math.sin(p.yaw),
       c = Math.cos(p.yaw);
     const dx = p.x - site.x,
@@ -372,13 +378,23 @@ export function indoorWalk(
     );
     const height = cameraHeight(reach) + 0.46 * Math.max(0, tilt);
     view.position.set(p.x + reach * vx, height, p.z + reach * vz);
-    view.rotation.set(
-      -Math.atan2(height - roomFloor - 1.24, reach * armLength) -
-        tilt * lerp(0.09, 0.48, reach),
-      p.yaw,
-      0,
-      "YXZ",
-    );
+    const depth = reach * armLength;
+    const aim = Math.atan2(height - roomFloor - 1.24, depth);
+    let offset = tilt * lerp(0.09, 0.48, reach);
+    if (offset > 0) {
+      // Keep the crown below the top edge when looking down at the floor.
+      // Ease the last part of the pitch range instead of hitting a hard stop.
+      const crown = Math.atan2(height - roomFloor - 1.9, depth);
+      const limit = Math.atan((0.9 * halfSpan) / zoom) + crown - aim;
+      const ease = limit * 0.3;
+      const excess = offset - (limit - ease);
+      if (excess > 0) offset = limit - (ease * ease) / (ease + excess);
+    }
+    view.rotation.set(-aim - offset, p.yaw, 0, "YXZ");
+    view.fov =
+      zoom === 1
+        ? indoorFov
+        : T.MathUtils.radToDeg(2 * Math.atan(halfSpan / zoom));
   }
   const turnRate = 11;
   let faceDoor = false;
@@ -402,6 +418,7 @@ export function indoorWalk(
         retreat.distance / 4.5,
         Math.abs(departureYaw) / 2.45,
         Math.abs(pitch) * 0.5,
+        Math.abs(lens.value - 1) * 1.1,
       );
       retrace = departure;
     }
@@ -446,6 +463,11 @@ export function indoorWalk(
         time = next;
         skipNext = false;
       }
+      view.fov = lerp(
+        exterior.fov,
+        indoorFov,
+        smoothstep(time, -0.26, crossing),
+      );
       let align = 1;
       if (time < 0) {
         align = curve.sample(time, p, view);
@@ -453,7 +475,7 @@ export function indoorWalk(
         const t = smoothstep(1 - retrace / departure, 0, 1);
         retreat!.sample(t, p);
         p.yaw = yaw + departureYaw * (1 - t);
-        follow(p, pitch * (1 - t));
+        follow(p, pitch * (1 - t), lerp(lens.value, 1, t));
       } else {
         // Both actor and camera cross the actual open gate. Settle onto
         // the shoulder only after the camera clears the door jambs.
@@ -519,7 +541,6 @@ export function indoorWalk(
         p.heading += clamp(turn, -turnRate * dt, turnRate * dt);
       }
 
-      view.fov = lerp(exterior.fov, 68, smoothstep(time, -0.26, crossing));
       const frame = exterior.view;
       if (frame?.enabled && align < 1) {
         view.setViewOffset(
@@ -542,9 +563,9 @@ export function indoorWalk(
     } else {
       p.yaw = reduce ? desired : blend(p.yaw, desired, 38, dt);
       walker.step(dt);
-      follow(p, pitch);
+      lens.step(dt, reduce);
+      follow(p, pitch, lens.value);
       appliedPitch = pitch;
-      view.fov = 68;
     }
     view.updateProjectionMatrix();
     view.updateMatrixWorld();
@@ -554,6 +575,7 @@ export function indoorWalk(
     site,
     outside,
     view,
+    lens,
     rotate,
     exit,
     tick,
@@ -570,6 +592,7 @@ export function indoorWalk(
       return Boolean(
         time !== crossing ||
           direction < 0 ||
+          lens.moving ||
           walker.locomotionActive ||
           Math.abs(desired - walker.pose.yaw) > 0.0001 ||
           appliedPitch !== pitch,

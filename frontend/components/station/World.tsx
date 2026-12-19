@@ -828,6 +828,7 @@ function MountedWorld({
       wheel.current = null;
       setVolume(null);
       room.dispose();
+      if (zoomReadout.current) zoomReadout.current.hidden = true;
       el.removeAttribute("data-detail");
       setDetailTile(null);
       room = null;
@@ -884,6 +885,7 @@ function MountedWorld({
         standby?.dispose();
         city.notice(id);
         room = city.visitRoom(id, journalPage.current, () => rack.current);
+        if (zoomReadout.current) zoomReadout.current.hidden = true;
         setIndoor(id);
         selectedAction.current = 0;
         setChoice(0);
@@ -1433,9 +1435,9 @@ function MountedWorld({
             showNotice(
               window.matchMedia("(pointer: coarse)").matches
                 ? prefs.tap
-                  ? "Chạm sàn để đi · Kéo để nhìn quanh"
-                  : "Dùng cần điều khiển để đi lại · Kéo để nhìn quanh"
-                : "WASD để đi lại · Di chuột để nhìn quanh",
+                  ? "Chạm sàn để đi · Kéo để nhìn · Chụm hai ngón để thu phóng"
+                  : "Dùng cần để đi · Kéo để nhìn · Chụm hai ngón để thu phóng"
+                : "WASD để đi · Di chuột để nhìn · + / − để thu phóng",
             );
             sound.play("ready");
           }
@@ -1739,7 +1741,16 @@ function MountedWorld({
     redraw.current = wake;
     let hideZoom = 0;
     function zoom(factor: number) {
-      if (room || atlasOpen || paused || excursion || specimen) return;
+      if (atlasOpen || paused || excursion || specimen) return;
+      if (
+        room &&
+        (!room.path.inside ||
+          exhibit ||
+          room.detail?.active ||
+          room.library?.active ||
+          !canAct())
+      )
+        return;
       if (machine) {
         machine.view.lens.change(factor);
         if (percentage.current)
@@ -1749,10 +1760,11 @@ function MountedWorld({
         return;
       }
       if (!city) return;
-      city.lens.change(factor);
+      const lens = room?.path.lens ?? city.lens;
+      lens.change(factor);
       const readout = zoomReadout.current;
       if (readout) {
-        readout.value = Math.round(city.lens.zoom * 100) + "%";
+        readout.value = Math.round(lens.zoom * 100) + "%";
         readout.hidden = false;
         window.clearTimeout(hideZoom);
         hideZoom = window.setTimeout(() => {
@@ -2816,7 +2828,7 @@ function MountedWorld({
               ? "Kệ sách · Dùng mũi tên để xoay, F để đọc"
               : detailLabel ||
                 siteName(indoor) +
-                  " · Di chuyển bằng WASD hoặc cần điều khiển, chạm vào vật thể để xem gần"
+                  " · Di chuyển bằng WASD hoặc cần điều khiển, dùng phím cộng trừ hoặc hai ngón để thu phóng, chạm vào vật thể để xem gần"
             : walking && depth === "deck"
               ? "Điều khiển nhân vật trong quảng trường"
               : "Tay máy mở bài viết đã chọn"

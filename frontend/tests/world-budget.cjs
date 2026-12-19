@@ -690,7 +690,10 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
           id +
             " restores the traveller on the last close-up frame, before idle",
           () => {
+            visit.path.lens.change(1.32);
+            settle();
             const origin = visit.path.view.clone();
+            assert.ok(origin.fov < 60);
             const surface = visit.library ?? visit.detail;
             for (const mode of ["complete", "interrupt", "reduced"]) {
               const reduced = mode === "reduced";
@@ -726,7 +729,10 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
               assert.ok(heroVisible(), "missing before sleep " + mode);
               assert.ok(view.position.distanceTo(origin.position) < 1e-6);
               assert.ok(view.quaternion.angleTo(origin.quaternion) < 1e-6);
+              assert.ok(Math.abs(view.fov - origin.fov) < 1e-6);
             }
+            visit.path.lens.change(1 / visit.path.lens.zoom);
+            settle();
           },
         );
       }

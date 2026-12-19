@@ -397,6 +397,76 @@ test("the indoor orbit keeps the traveller clear of the telescope and tall displ
   }
 });
 
+test("indoor zoom preserves the shoulder, frames the head at full pitch and eases out at the gate", () => {
+  const projected = new T.Vector3();
+  for (const site of zones.slice(1))
+    for (const phone of [true, false]) {
+      const {
+        path,
+        space,
+        walker,
+        lens: deck,
+      } = approach(site, site.radius + 1, 0, 0, phone);
+      const view = path.tick(0, true);
+      const parked = view.clone();
+      path.lens.change(4);
+      assert.ok(path.moving);
+      path.tick(1 / 60, false);
+      assert.ok(view.fov < parked.fov && path.moving);
+      for (let i = 0; i < 60 && path.moving; i++) path.tick(1 / 60, false);
+      assert.equal(path.moving, false);
+      assert.ok(view.position.distanceTo(parked.position) < 1e-6);
+      assert.ok(
+        Math.abs(
+          view.projectionMatrix.elements[5] /
+            parked.projectionMatrix.elements[5] -
+            1.46,
+        ) < 1e-6,
+      );
+      for (const [x, z] of [
+        [0, 1.54],
+        [0, -3.9],
+        [1.82, -1.28],
+      ]) {
+        space.place(walker.pose, x, z);
+        space.confine(walker.pose);
+        for (const scale of [0.74, 1, 1.46]) {
+          path.lens.change(scale / path.lens.zoom);
+          for (const dy of [-2, 2]) {
+            path.rotate(0, dy);
+            for (let i = 0; i < 16; i++) {
+              path.rotate(Math.PI / 8, 0);
+              path.tick(0, true);
+              assert.equal(path.moving, false);
+              for (const y of [1.24, 1.9]) {
+                const { x, z } = walker.pose;
+                projected.set(x, path.floor + y, z).project(view);
+                assert.ok(
+                  Math.abs(projected.x) < 0.95 &&
+                    Math.abs(projected.y) < 0.95 &&
+                    Math.abs(projected.z) < 1,
+                  site.id + " at " + scale + " " + projected.toArray(),
+                );
+              }
+            }
+          }
+        }
+      }
+      path.exit();
+      for (let i = 0; i < 480 && !path.finished; i++) {
+        const last = view.fov;
+        path.tick(1 / 60, false);
+        assert.ok(
+          Math.abs(view.fov - last) < 1.6,
+          site.id + " zoom jumped on exit",
+        );
+      }
+      assert.ok(path.finished);
+      assert.deepEqual(view.projectionMatrix, deck.projectionMatrix);
+      path.dispose();
+    }
+});
+
 test("an indoor orbit reuses its last floor contact until steering, relocation or a change of room", (t) => {
   const site = zones[2];
   const { path, walker, space } = approach(site, site.radius + 1, 0, 0);

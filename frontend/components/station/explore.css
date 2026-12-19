@@ -38,15 +38,9 @@
   margin-left: 16px;
 }
 .st-world[data-inside]
-  :is(
-    .st-radar,
-    .st-marker,
-    .st-people,
-    .st-walking,
-    .st-guidance,
-    .wc-tour,
-    .wc-lens
-  ),
+  :is(.st-radar, .st-marker, .st-people, .st-walking, .st-guidance, .wc-tour),
+.st-world[data-entered="false"] .wc-lens,
+.st-world[data-detail] .wc-lens,
 .station:has(.st-world[data-inside])
   .st-tools
   :is(.st-tune-key, .st-camera, .ph-key) {
