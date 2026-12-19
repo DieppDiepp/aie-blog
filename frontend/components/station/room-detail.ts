@@ -292,22 +292,19 @@ export function roomDetail(
     view.aspect = aspect;
     view.fov = T.MathUtils.lerp(from.fov, stop.fov, t);
     if (!close && travel > 0) {
-      // Pull back while passing over the laptop and its keyboard. Frame
-      // the distance between the two focal points on the narrower axis.
-      const arc = Math.sin(t * Math.PI) ** 2 * travel;
+      // A quadratic arc starts pulling back before crossing the laptop.
+      // The eased phase already gives both ends a stationary frame.
+      const arc = 4 * t * (1 - t) * travel;
       range =
-        T.MathUtils.lerp(startRange, center.distanceTo(end), t) + arc * 0.46;
+        T.MathUtils.lerp(startRange, center.distanceTo(end), t) + arc * 0.32;
       back.set(0, 0, 1).applyQuaternion(view.quaternion);
       view.position
         .lerpVectors(originTarget, center, t)
         .addScaledVector(back, range);
+      // Open the lens from the interpolated angle so the short notebook
+      // distance doesn't produce a sudden zoom as the wall comes into view.
       const half =
-        T.MathUtils.lerp(
-          startRange * tangent(from.fov),
-          center.distanceTo(end) * tangent(stop.fov),
-          t,
-        ) +
-        (0.56 * arc) / Math.min(1, aspect);
+        range * tangent(view.fov) + (0.16 * arc) / Math.min(1, aspect);
       view.fov = T.MathUtils.radToDeg(2 * Math.atan(half / range));
     } else approach(t, returning);
     view.clearViewOffset();

@@ -758,6 +758,49 @@ test("a query changes the code, weights and notebook together without replacing 
   }
 });
 
+test("pans between the enlarged wall board and the desk keep a steady lens and clear the laptop", () => {
+  const room = roomInterior("desk", new T.Texture());
+  room.updateMatrixWorld(true);
+  const ray = new T.Raycaster(),
+    position = new T.Vector3(),
+    delta = new T.Vector3();
+  for (const aspect of [320 / 844, 390 / 844, 1, 16 / 9]) {
+    for (const hz of [30, 60, 144]) {
+      const eye = new T.PerspectiveCamera(68, aspect, 0.08, 100);
+      eye.position.set(0, 2.38, 4.17);
+      eye.lookAt(0, 1.24, 1.54);
+      eye.updateMatrixWorld();
+      const detail = roomDetail(room, "desk", eye);
+      detail.open(detail.laptop);
+      const camera = detail.render(0, aspect, true);
+      for (const direction of [1, 1, 1, 1, -1, -1, -1, -1]) {
+        const target = detail.step(direction);
+        const label = target.tile + " at " + hz + " Hz on " + aspect;
+        for (let i = 0; detail.moving && i < hz; i++) {
+          position.copy(camera.position);
+          const fov = camera.fov;
+          detail.render(1 / hz, aspect, false);
+          delta.subVectors(camera.position, position);
+          const length = delta.length();
+          assert.ok(length * hz < 12, "camera rush to " + label);
+          assert.ok(
+            Math.abs(camera.fov - fov) * hz < 190,
+            "zoom surge to " + label,
+          );
+          if (hz === 60 && length > 1e-6) {
+            ray.far = length;
+            ray.set(position, delta.normalize());
+            assert.equal(ray.intersectObject(room, true).length, 0, label);
+          }
+        }
+        assert.equal(detail.panelView?.tile, target.tile, label);
+      }
+      detail.dispose();
+    }
+  }
+  disposeScene(room);
+});
+
 test("both desk views share the frame through handoff and interrupted pans return to the exact walking view", () => {
   const room = roomInterior("desk", new T.Texture());
   room.updateMatrixWorld(true);
