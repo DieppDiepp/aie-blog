@@ -99,6 +99,17 @@ export function thresholds(scene: THREE.Scene) {
   const positions: number[] = [];
   const uv: number[] = [];
   const indices: number[] = [];
+  // Keep the full index available for raycasts, including map jumps
+  // outside the last camera. Only skip a completely unseen batch.
+  const boxes: THREE.Box3[] = [];
+  let start = 0;
+  const point = new THREE.Vector3();
+  function finish() {
+    const box = new THREE.Box3();
+    for (; start < positions.length; start += 3)
+      box.expandByPoint(point.fromArray(positions, start));
+    boxes.push(box.expandByScalar(0.002));
+  }
   const segments = 64;
   pads.forEach((zone, i) => {
     c.save();
@@ -129,8 +140,9 @@ export function thresholds(scene: THREE.Scene) {
       vertex(Math.cos(a), -Math.sin(a));
       indices.push(center, center + 1 + j, center + 1 + ((j + 1) % segments));
     }
+    finish();
   });
-  bridgePlates(c, canvas.width, canvas.height, positions, uv, indices);
+  bridgePlates(c, canvas.width, canvas.height, positions, uv, indices, finish);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute(
     "position",
@@ -149,5 +161,8 @@ export function thresholds(scene: THREE.Scene) {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = "Landing inlays";
   scene.add(mesh);
-  return material;
+  function clip(lens: THREE.Frustum) {
+    mesh.visible = boxes.some(lens.intersectsBox, lens);
+  }
+  return { material, clip };
 }

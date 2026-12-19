@@ -1837,6 +1837,35 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     },
   );
   await t.test(
+    "narrow views recover every entrance and strip of bridge plating after looking away",
+    () => {
+      const doors = scene.getObjectByName("Pavilion doors");
+      const inlays = scene.getObjectByName("Landing inlays");
+      const lens = new T.PerspectiveCamera(8, 390 / 844, 0.04, 180);
+      const point = new T.Vector3(),
+        transform = new T.Matrix4();
+      const inspect = (x, y, z, mesh) => {
+        lens.position.set(x, y + 4, z);
+        lens.lookAt(x, y, z);
+        lens.updateMatrixWorld();
+        scene.onBeforeRender(null, scene, lens);
+        assert.ok(mesh.visible, mesh.name + " " + x + " " + z);
+      };
+      for (let i = 0; i < doors.count; i++) {
+        doors.getMatrixAt(i, transform);
+        point.setFromMatrixPosition(transform);
+        inspect(point.x, point.y, point.z, doors);
+      }
+      for (const { x, z, start, length } of lib("archipelago").bridges)
+        for (let i = 0; i <= 6; i++) {
+          const d = start + (length * i) / 6;
+          inspect(x * d, 0, z * d, inlays);
+        }
+      scene.onBeforeRender(null, scene, cam);
+    },
+  );
+
+  await t.test(
     "the overhead piano camera culls the crowd independently and returns to the live walking lens",
     () => {
       const { pianoSeat } = lib("piano-place");
@@ -1863,10 +1892,17 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
         stage.controls.angle();
         const overhead = stage.render(0.016, 10, true);
         assert.notEqual(overhead, cam);
+        estimate(overhead);
+        const hidden = ["Landing inlays", "Pavilion doors", "Plaza petals"];
+        for (const name of hidden)
+          assert.equal(scene.getObjectByName(name).visible, false, name);
         assert.equal(heads.count, 0);
         const version = heads.instanceMatrix.version;
         for (let i = 1; i <= 12; i++)
           stage.render(1 / 60, 10 + (1000 * i) / 60, false);
+        estimate(overhead);
+        for (const name of hidden)
+          assert.equal(scene.getObjectByName(name).visible, false, name);
         assert.equal(heads.instanceMatrix.version, version);
         stage.controls.close();
         assert.equal(stage.render(0.016, 250, true), cam);

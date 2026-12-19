@@ -80,6 +80,7 @@ export function bridgePlates(
   positions: number[],
   uv: number[],
   indices: number[],
+  finishStrip: () => void,
 ) {
   const offset = width - stripWidth + 16;
   c.save();
@@ -112,6 +113,9 @@ export function bridgePlates(
         }
       indices.push(j, j + 2, j + 1, j + 1, j + 2, j + 3);
     }
+    // Bound the emblem separately and keep diagonal strips under four
+    // metres. One box over the whole span would also cover the piano.
+    finishStrip();
     for (let i = 0; i < count; i++) {
       const base = positions.length / 3;
       for (const end of [0, 1]) {
@@ -130,6 +134,7 @@ export function bridgePlates(
       }
       for (const j of [base, base + 1])
         indices.push(j, j + 3, j + 1, j + 1, j + 3, j + 4);
+      if ((i + 1) % 8 === 0 || i + 1 === count) finishStrip();
     }
   }
 }

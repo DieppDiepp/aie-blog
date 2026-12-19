@@ -228,7 +228,14 @@ export function portals(scene: T.Scene, trim: Trim) {
   scene.add(slides);
   const frames: { id: Entrance; base: T.Matrix4; travel: number }[] = [];
   const transform = new T.Matrix4();
-  function position(i: number) {
+  // The aggregate instance sphere spans three distant islands. Each leaf
+  // slides linearly between its two stops, even during a reversal.
+  // A cached instance sphere may only enclose the closed position.
+  slides.frustumCulled = false;
+  const tracks: T.Box3[] = [];
+  slides.geometry.computeBoundingBox();
+  const leaf = new T.Box3();
+  function position(i: number, track?: T.Box3) {
     const { base, travel } = frames[i];
     const t = travel * travel * (3 - 2 * travel);
     for (let blade = 0; blade < 4; blade++) {
@@ -239,13 +246,22 @@ export function portals(scene: T.Scene, trim: Trim) {
         .makeTranslation(x * side, 1.66, inner ? 3.145 : 3.115)
         .premultiply(base);
       slides.setMatrixAt(4 * i + blade, transform);
+      track?.union(
+        leaf.copy(slides.geometry.boundingBox!).applyMatrix4(transform),
+      );
     }
   }
   function mount(p: T.Group, id: Entrance) {
     const x = entrances.indexOf(id) * 280 + 4;
     p.updateWorldMatrix(true, false);
-    frames.push({ id, base: p.matrixWorld.clone(), travel: 0 });
-    position(frames.length - 1);
+    const index = frames.length;
+    const frame = { id, base: p.matrixWorld.clone(), travel: 1 };
+    frames.push(frame);
+    const track = new T.Box3();
+    position(index, track);
+    frame.travel = 0;
+    position(index, track);
+    tracks.push(track.expandByScalar(0.002));
 
     // Shadowed reveal and side pockets. The lit sill is below the moving panels.
     for (const side of [-1, 1]) {
@@ -291,5 +307,8 @@ export function portals(scene: T.Scene, trim: Trim) {
       slides.instanceMatrix.needsUpdate = true;
     }
   }
-  return { mount, update, seek };
+  function clip(lens: T.Frustum) {
+    slides.visible = tracks.some(lens.intersectsBox, lens);
+  }
+  return { mount, update, seek, clip };
 }

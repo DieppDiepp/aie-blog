@@ -141,7 +141,7 @@ export function plaza(
   const springs = springWater(sky.uniforms, sea.journey);
   const floor = deck(land, stone, springs, load);
   floor.addEventListener("dispose", () => stone.dispose());
-  const inlay = thresholds(scene);
+  const { material: inlay, clip: clipLandings } = thresholds(scene);
   const { tree, crown, foliage, lampGlass, bark, breeze, undergrowth } = garden(
     land,
     ivory,
@@ -398,6 +398,9 @@ export function plaza(
       hull(frustum);
       towers(frustum);
       falls(frustum);
+      gates.clip(frustum);
+      clipLandings(frustum);
+      petals.clip(frustum);
       for (const story of stories) story.clip(view.position, frustum);
       meadows.view(frustum);
       cull(view);

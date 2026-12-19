@@ -492,6 +492,67 @@ test("plaza animation stays light, advances by elapsed time, and freezes on redu
   for (const p of poses) assert.ok(poses[0].distanceTo(p) < 1e-6);
 });
 
+test("turning between the elder and outer gardens keeps the full flight of every visible leaf in one draw", () => {
+  const scene = new T.Scene(),
+    advance = fallenPetals(scene);
+  const mesh = scene.getObjectByName("Plaza petals"),
+    g = mesh.geometry;
+  const { position, flight } = g.attributes;
+  const focus = new T.Vector3(),
+    eye = new T.PerspectiveCamera(12, 390 / 844, 0.04, 200);
+  const lens = new T.Frustum(),
+    matrix = new T.Matrix4();
+  function aim() {
+    eye.position.copy(focus).y += 3;
+    eye.lookAt(focus);
+    eye.updateMatrixWorld();
+    lens.setFromProjectionMatrix(
+      matrix.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse),
+    );
+    advance.clip(lens);
+  }
+  aim();
+  advance(0.1, false);
+  assert.equal(mesh.visible, false);
+  const clock = mesh.material.uniforms.cycle;
+  assert.ok(clock.value > 0);
+  let peak = 0;
+  for (let i = 0; i < position.count; i += 7) {
+    const x = position.getX(i),
+      z = position.getZ(i),
+      radius = Math.hypot(x, z);
+    for (const age of [0.03, 0.5, 0.97]) {
+      const phase = flight.getW(i) + age * 16;
+      const radial = 1 - (flight.getZ(i) * age * (0.65 + 0.35 * age)) / radius;
+      const across = (0.56 * Math.sin(phase) + age * 1.25) / radius;
+      focus.set(
+        x * radial + z * across,
+        0.045 +
+          (1 - age) * position.getY(i) +
+          Math.sin(age * Math.PI) * 0.14 * Math.cos(phase),
+        z * radial - x * across,
+      );
+      aim();
+      assert.ok(mesh.visible);
+      const start = (i / 7) * 18,
+        range = g.drawRange;
+      assert.ok(
+        range.start <= start && range.start + range.count >= start + 18,
+      );
+      peak = Math.max(peak, range.count);
+    }
+  }
+  assert.ok(peak < g.index.count);
+  const before = clock.value;
+  advance(0.1, true);
+  aim();
+  assert.equal(mesh.visible, false);
+  assert.equal(clock.value, before);
+  advance(0.1, false);
+  assert.ok(mesh.visible);
+  require("./.compiled/parts").disposeScene(scene);
+});
+
 test("the outer garden shares its repeated fixtures and keeps one worker bark map through the static bake", () => {
   const { garden } = require("./.compiled/plaza-garden.js");
   const { bake, metal, disposeScene } = require("./.compiled/parts.js");

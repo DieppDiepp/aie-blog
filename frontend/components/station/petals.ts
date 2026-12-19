@@ -16,7 +16,14 @@ export function fallenPetals(scene: T.Scene) {
     return state / 4294967296;
   }
 
+  const trees: { box: T.Box3; first: number; end: number }[] = [];
+  // Allow for 1.81 m of sideways sway, 14 cm of lift and a folded
+  // tip reaching less than 20 cm in any direction.
+  const tip = new T.Vector3(),
+    margin = new T.Vector3(2.02, 0.35, 2.02);
   for (let tree = 0; tree < 24; tree++) {
+    const first = indices.length,
+      box = new T.Box3();
     const flowers = tree % 3 === 1;
     const angle = (tree * Math.PI) / 12;
     const dx = Math.sin(angle),
@@ -33,6 +40,10 @@ export function fallenPetals(scene: T.Scene) {
       const offset = start + (j + random() * 0.52) / count;
       const loops = 13 + Math.floor(random() * 9);
       const drift = 3 + random() * 6.5 + (tree === 0 || tree === 1 ? 4 : 0);
+      // Radial drift grows monotonically between these endpoints.
+      const fall = drift / Math.hypot(x, z);
+      box.expandByPoint(tip.set(x, height, z));
+      box.expandByPoint(tip.set(x * (1 - fall), 0, z * (1 - fall)));
       const spin = random() * Math.PI * 2;
       const length = elder ? 0.14 + random() * 0.12 : 0.062 + random() * 0.064;
       const width = length * (flowers ? 0.34 : 0.21);
@@ -60,6 +71,8 @@ export function fallenPetals(scene: T.Scene) {
       for (let k = 1; k <= 6; k++)
         indices.push(base, base + k, base + (k % 6) + 1);
     }
+    box.expandByVector(margin);
+    trees.push({ box, first, end: indices.length });
   }
 
   const geometry = new T.BufferGeometry();
@@ -117,8 +130,25 @@ export function fallenPetals(scene: T.Scene) {
   const mesh = new T.Mesh(geometry, material);
   mesh.name = "Plaza petals";
   scene.add(mesh);
-  return (dt: number, reduce: boolean) => {
-    mesh.visible = !reduce;
-    if (!reduce) clock.value = (clock.value + dt / 120) % 1;
-  };
+  let enabled = true,
+    inView = true;
+  function advance(dt: number, reduce: boolean) {
+    enabled = !reduce;
+    mesh.visible = enabled && inView;
+    if (enabled) clock.value = (clock.value + dt / 120) % 1;
+  }
+  function clip(lens: T.Frustum) {
+    // Retain one contiguous draw, even when the lens crosses the seam.
+    let first = -1,
+      end = 0;
+    for (const tree of trees) {
+      if (!lens.intersectsBox(tree.box)) continue;
+      if (first < 0) first = tree.first;
+      end = tree.end;
+    }
+    inView = first >= 0;
+    mesh.visible = enabled && inView;
+    if (inView) geometry.setDrawRange(first, end - first);
+  }
+  return Object.assign(advance, { clip });
 }
