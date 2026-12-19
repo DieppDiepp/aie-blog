@@ -38,8 +38,8 @@ export function arc(
   const rail = new T.TorusGeometry(
     r,
     t,
-    6,
-    Math.ceil(12 * (end - start)),
+    4,
+    Math.ceil(9 * (end - start)),
     end - start,
   );
   rail.rotateZ(Math.PI / 2 - end).rotateX(Math.PI / 2);
@@ -56,7 +56,7 @@ export function mullion(
 ) {
   const a = Math.asin((low - roomFloor) / r),
     b = Math.asin((high - roomFloor) / r);
-  const rib = new T.TorusGeometry(r, t, 6, 14, b - a);
+  const rib = new T.TorusGeometry(r, t, 4, 10, b - a);
   rib.rotateZ(a).rotateY(angle - Math.PI / 2);
   return part(parent, rib, m, 0, roomFloor, 0);
 }
@@ -64,7 +64,19 @@ export function mullion(
 // A continuous annulus from the horizontal header to the tilted oculus.
 // The glass ends at the brass bearing, never across the optical path.
 function roof(root: T.Group, m: DomePaint, pane: T.Material) {
-  const { box, drum, ring } = rigidTools();
+  const { box, drum } = rigidTools();
+  // Narrow brass bands sit against the barrel and the aperture seal.
+  // Keep their outer lip, leave out the faces buried in the cylinder.
+  function ring(
+    parent: T.Group,
+    paint: T.Material,
+    r: number,
+    y: number,
+    t: number,
+  ) {
+    const band = new T.CylinderGeometry(r + t, r + t, 2 * t, 32, 1, true);
+    part(parent, band, paint, 0, y, 0);
+  }
   const h = barrelOrigin - roomFloor;
   const vertical = h * Math.cos(barrelAngle);
   const distance = Math.sqrt(radius ** 2 - h ** 2 + vertical ** 2) - vertical;
@@ -112,7 +124,7 @@ function roof(root: T.Group, m: DomePaint, pane: T.Material) {
     );
     part(
       crown,
-      new T.TubeGeometry(path, 8, i % 6 ? 0.017 : 0.032, 5),
+      new T.TubeGeometry(path, 8, i % 6 ? 0.017 : 0.032, 4),
       i % 6 ? m.ink : m.brass,
       0,
       0,

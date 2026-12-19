@@ -31,7 +31,7 @@ export type Entry = {
   author?: string;
 };
 export const interactionDistance = 2.55;
-export const pavilionScale = 1.15;
+export const pavilionScale = 2.05;
 const radius = 3.8 * pavilionScale;
 export const zones = [
   { id: "core", x: 0, z: 0, radius: 5.2 },

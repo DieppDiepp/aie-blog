@@ -15,7 +15,7 @@ import { shadeStructure } from "./plaza-shade";
 import { relic } from "./relic";
 import { elder } from "./elder";
 import { terrainHeight } from "./terrain";
-import { elderRadius } from "./deck-bounds";
+import { deckY, elderRadius } from "./deck-bounds";
 import { islandEdges, pavilionSlabs } from "./island-deck";
 import { promenadeEdge } from "./balcony";
 import { domeShell } from "./astronomy/shell";
@@ -200,8 +200,17 @@ export function plaza(
     opening,
     sweep,
   );
-  const rail = new T.TorusGeometry(3.219, 0.037, 5, 48, sweep);
-  rail.rotateZ(Math.PI / 2 + opening).rotateX(Math.PI / 2);
+  // Flat metal window bands sit flush against the dark glass.
+  const rail = new T.CylinderGeometry(
+    3.231,
+    3.231,
+    0.074,
+    42,
+    1,
+    true,
+    opening,
+    sweep,
+  );
   for (const zone of zones) {
     const { id, x, z, radius } = zone;
     const p = group(land, x, 0, z);
@@ -213,7 +222,15 @@ export function plaza(
     scaleShell(p);
     drum(p, ink, 0, 0.07, 0, radius / pavilionScale - 0.22, 0.34);
     slabs.base(p, ivory);
-    ring(p, copper, 3.56, 0.21, 0.052);
+    // The lower half of the copper toe rail is buried below the deck.
+    part(
+      p,
+      new T.CylinderGeometry(3.565, 3.615, 0.075, 56, 1, true),
+      copper,
+      0,
+      0.222,
+      0,
+    );
     if (id === "sky") {
       domeShell(p, palette, pane, sky.uniforms);
       // Keep pivots separate from the immutable, world-space plaza bake.
@@ -264,9 +281,16 @@ export function plaza(
         0,
         0,
       );
-      const rib = new T.TorusGeometry(3.009, 0.034, 4, 24, Math.PI);
+      const rib = new T.TorusGeometry(3.009, 0.034, 4, 20, Math.PI);
       radial(roof, 7, (g) => part(g, rib, brass, 0, 0, 0));
-      ring(roof, grey, 2.35, 1.78, 0.039);
+      part(
+        roof,
+        new T.CylinderGeometry(2.37, 2.42, 0.08, 48, 1, true),
+        grey,
+        0,
+        1.78,
+        0,
+      );
       radial(roof, 14, (a, i) =>
         crown(a, 0, 0.34, 2.63, 0.96, i % 4 === 0 ? 1 : 0),
       );
@@ -384,7 +408,8 @@ export function plaza(
   const dashTrail = dashEffects(subject);
   const showPath = guide(directions);
   const showBeacon = beacon(directions);
-  const update = visitor(group(subject), sun.position, floor.map, wake);
+  const traveller = group(subject);
+  const update = visitor(traveller, sun.position, floor.map, wake);
   sunlight.receive(update.fabric, "coat");
   sunlight.receive(update.portrait, "person");
   const people = promenade(scene, sunlight.slope, floor.map);
@@ -566,11 +591,15 @@ export function plaza(
       };
     }
     let mounted: ReturnType<typeof mount> | undefined;
+    let settle = 0;
     let firstFrame = true,
       failed = false;
     directions.visible = false;
     return {
       path,
+      hideTraveller() {
+        subject.visible = false;
+      },
       get failed() {
         return failed;
       },
@@ -583,11 +612,12 @@ export function plaza(
       get moving() {
         if (daylight.moving) return true;
         if (mounted?.detail.active) return mounted.detail.moving;
-        return path.moving;
+        return path.moving || settle > 0;
       },
       render(now: number, dt: number, reduce: boolean) {
         const detail = mounted?.detail;
         if (detail?.active) {
+          subject.visible = false;
           daylight.advance(dt, reduce);
           return detail.render(dt, camera.aspect, reduce);
         }
@@ -608,10 +638,13 @@ export function plaza(
           shutters(path.aperture);
           lamp.fade(T.MathUtils.smoothstep(path.aperture, 0.16, 1));
         }
-        subject.visible = path.visible;
-        subject.position.y = path.floor;
-        if (path.visible) update(walker, now, dt, reduce);
-        people.show(view, undefined, !path.visible);
+        subject.visible = true;
+        // The outdoor rig is calibrated to the deck at -78 mm.
+        subject.position.y = path.floor * (1 - deckY / roomFloor);
+        traveller.updateWorldMatrix(true, false);
+        update(walker, now, dt, reduce);
+        settle = walker.speed > 0.04 ? 0.42 : Math.max(0, settle - dt);
+        people.show(view, undefined, path.inside || path.floor > 0);
         daylight.advance(dt, reduce);
         return view;
       },
@@ -620,6 +653,7 @@ export function plaza(
         mounted?.dispose();
         path.dispose();
         subject.position.y = 0;
+        traveller.updateWorldMatrix(true, false);
         indoors = undefined;
         laboratory = undefined;
         observatory = undefined;

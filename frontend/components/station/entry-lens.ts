@@ -82,7 +82,7 @@ export function entryLens(origin: T.PerspectiveCamera, site: Landmark) {
     const endRadius = Math.hypot(dx, dz);
     const turn = Math.atan2(dx, dz) - yaw;
     const arc = Math.atan2(Math.sin(turn), Math.cos(turn));
-    const dock = smooth(t, 0, 0.79);
+    const dock = smooth(t, 0, 0.98);
     const angle = startAngle + delta * dock + arc * move;
     const radius = T.MathUtils.lerp(startRadius, endRadius, move);
     lens.position.set(

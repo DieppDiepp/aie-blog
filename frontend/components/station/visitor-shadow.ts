@@ -110,6 +110,7 @@ export function visitorShadow(
   const sample = new T.Vector3();
   function joint(index: number, node: T.Group, y = 0, z = 0) {
     sample.set(0, y, z).applyMatrix4(node.matrixWorld);
+    sample.y -= scene.matrixWorld.elements[13];
     const t = (sample.y - patch.position.y) / sun.y;
     joints[index].set(
       sample.x - patch.position.x - sun.x * t,

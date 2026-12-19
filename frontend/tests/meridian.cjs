@@ -137,10 +137,10 @@ test("the real shell, doors and suspended telescope leave the visitor corridor c
   const { root, gate, pose } = build();
   const hit = (x, y) =>
     new T.Raycaster(
-      new T.Vector3(x, y, 4.71),
+      new T.Vector3(x, y, 4.1 * pavilionScale),
       new T.Vector3(0, 0, -1),
       0,
-      3.7,
+      3.4 * pavilionScale,
     ).intersectObjects(root.children, true).length;
   for (const x of [-0.3, 0.3]) assert.ok(hit(x, 1.54) > 0);
   pose(1);
@@ -179,7 +179,7 @@ test("a camera crosses only the open aperture, including interrupted walks and s
           const { x, z } = space.local(view.position);
           if (z < 3.7 * pavilionScale) {
             assert.equal(path.aperture, 1);
-            assert.ok(Math.abs(x) < 0.1);
+            if (z > 2.45 * pavilionScale) assert.ok(Math.abs(x) < 0.1);
             assert.ok(view.position.y < 2.86);
           }
         };

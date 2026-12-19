@@ -35,20 +35,64 @@ export function roomSpace(site: Landmark) {
       z = p.z - site.z;
     return { x: c * x - s * z, z: s * x + c * z };
   }
+  // Keep the aisle behind the instruments open. Only the wall fittings
+  // grow with the shell. The human-height desks have a fixed footprint.
+  const radius = 1.94 * pavilionScale;
+  const desk =
+    site.id === "sky"
+      ? { left: -2.78, right: 1.3, back: -2.58, front: -0.02 }
+      : { left: -1.69, right: 1.69, back: -2.07, front: -0.36 };
   function confine(p: Position) {
     const a = local(p);
-    const z = clamp(
-      a.z,
-      site.id === "sky" ? -0.08 : -0.39,
-      2.22 * pavilionScale,
-    );
-    const w = Math.min(
-      1.68 * pavilionScale,
-      Math.sqrt(Math.max(0.36, (2.12 * pavilionScale) ** 2 - z * z)),
-    );
-    place(p, clamp(a.x, -w, w), z);
+    const d = Math.hypot(a.x, a.z);
+    if (d > radius) {
+      a.x *= radius / d;
+      a.z *= radius / d;
+    }
+    const { left, right, front, back } = desk;
+    if (a.x > left && a.x < right && a.z > back && a.z < front) {
+      const nearest = Math.min(
+        a.x - left,
+        right - a.x,
+        front - a.z,
+        a.z - back,
+      );
+      if (nearest === front - a.z) a.z = front;
+      else if (nearest === a.z - back) a.z = back;
+      else a.x = nearest === a.x - left ? left : right;
+    }
+    place(p, a.x, a.z);
   }
-  return { yaw, place, local, confine };
+  // Esc can be pressed from the far side of the worktop. Retrace the
+  // clear side aisle before joining the straight doorway shot.
+  function aisle(p: Position) {
+    const origin = local(p);
+    const points = [origin];
+    const { left, right, front, back } = desk;
+    if (origin.z < front - 1e-6) {
+      const side = origin.x < (left + right) / 2 ? left : right;
+      if (origin.z <= back + 1e-6) points.push({ x: side, z: back });
+      points.push({ x: side, z: front });
+    }
+    points.push({ x: 0, z: landingZ });
+    let distance = 0;
+    const lengths = points.map((q, i) => {
+      if (i)
+        distance += Math.hypot(q.x - points[i - 1].x, q.z - points[i - 1].z);
+      return distance;
+    });
+    function sample(t: number, out: Position) {
+      const along = distance * t;
+      let j = 1;
+      while (j < points.length - 1 && lengths[j] < along) j++;
+      const a = points[j - 1],
+        b = points[j];
+      const k = (along - lengths[j - 1]) / (lengths[j] - lengths[j - 1] || 1);
+      place(out, lerp(a.x, b.x, k), lerp(a.z, b.z, k));
+    }
+    return { distance, sample };
+  }
+  return { yaw, place, local, confine, aisle };
 }
 
 // Sample the outdoor part once, with the same clearance rules as walking.
@@ -169,42 +213,84 @@ export function indoorWalk(
   const view = exterior.clone();
   const curve = approachCurve(space, outside, exterior, focus, boom);
   const { duration: alignTime, staging } = curve;
-  const crossing = 1.28;
+  const crossing = Math.max(1.28, (1.5 * (staging - landingZ)) / 8.4);
   const target: Pose = place(
     { x: 0, z: 0, yaw, heading: yaw + Math.PI },
     0,
     landingZ,
   );
-  let pitch = 0.14,
+  let pitch = 0,
     desired = yaw;
   let time = -alignTime,
-    direction = 1,
-    returnRate = 1;
+    direction = 1;
   let closingHeading: number | undefined;
   let closingTime = 0;
   let skipNext = false,
     waiting = false;
-  const doorStart = -0.46;
+  const doorStart = -0.56;
   // Reserve several frames to assemble the first room after a slow
   // download. The shortest approach still begins moving immediately.
   const holdAt = doorStart - 0.16;
   const blend = T.MathUtils.damp;
+  // The camera rides above the worktop. Pull it in and tilt down
+  // as the player backs towards a bookcase, keeping the head in frame.
+  function follow(p: Pose, tilt: number) {
+    const s = Math.sin(p.yaw),
+      c = Math.cos(p.yaw);
+    const dx = p.x - site.x,
+      dz = p.z - site.z;
+    const arm = 2.63,
+      shoulder = 0.6 * Math.min(1, view.aspect);
+    const vx = s * arm + c * shoulder,
+      vz = c * arm - s * shoulder;
+    const n = vx * vx + vz * vz;
+    const base = dx * vx + dz * vz;
+    const limit = 2.22 * pavilionScale;
+    const reach = clamp(
+      (Math.sqrt(
+        Math.max(0, base * base + n * (limit ** 2 - dx * dx - dz * dz)),
+      ) -
+        base) /
+        n,
+      0,
+      1,
+    );
+    const lift = 1 - smoothstep(reach, 0.24, 1);
+    const height = 2.38 + 0.65 * lift + 0.46 * Math.max(0, tilt);
+    view.position.set(p.x + reach * vx, roomFloor + height, p.z + reach * vz);
+    view.rotation.set(
+      -Math.atan2(height - 1.24, reach * arm) - tilt * lerp(0.09, 0.48, reach),
+      p.yaw,
+      0,
+      "YXZ",
+    );
+  }
+  let retreat: ReturnType<typeof space.aisle> | undefined;
+  let retrace = 0,
+    departure = 0,
+    departureYaw = 0;
   function exit() {
     if (direction < 0) return;
     if (time === crossing) {
-      Object.assign(target, walker.pose);
-      pitch = -view.rotation.x;
-      // Allow the lens to turn back to the doorway before it emerges.
-      returnRate = lerp(1.32, 1.08, Math.abs(wrap(target.yaw - yaw)) / Math.PI);
+      pitch = appliedPitch;
+      retreat = space.aisle(walker.pose);
+      departureYaw = wrap(walker.pose.yaw - yaw);
+      departure = Math.max(
+        retreat.distance / 4.5,
+        Math.abs(departureYaw) / 2.45,
+        Math.abs(pitch) * 0.5,
+      );
+      retrace = departure;
     }
     closingTime = Math.min(0.4, time + alignTime);
     direction = -1;
     walker.stop();
   }
+  let appliedPitch = 0;
   function rotate(dx: number, dy: number) {
     if (time !== crossing || direction < 0) return;
     desired -= dx;
-    pitch = clamp(pitch + dy, -0.84, 1.08);
+    pitch = clamp(pitch + dy, -0.74, 0.84);
   }
   function tick(dt: number, reduce: boolean, loaded = true) {
     const p = walker.pose;
@@ -213,14 +299,17 @@ export function indoorWalk(
       beforeZ = p.z;
     view.aspect = exterior.aspect;
     if (moving) {
-      const rate = time <= 0 ? 1 : returnRate;
+      const returning = retrace > 0;
+      if (returning)
+        retrace = reduce || skipNext ? 0 : Math.max(0, retrace - dt);
+      const rate = time <= 0 ? 1 : 1.14;
       const next =
         reduce || skipNext
           ? direction > 0
             ? crossing
             : -alignTime
           : clamp(
-              time + dt * (direction > 0 ? 1 : -rate),
+              time + (returning ? 0 : dt) * (direction > 0 ? 1 : -rate),
               -alignTime,
               crossing,
             );
@@ -237,33 +326,34 @@ export function indoorWalk(
       let align = 1;
       if (time < 0) {
         align = curve.sample(time, p, view);
+      } else if (retrace > 0) {
+        const t = smoothstep(1 - retrace / departure, 0, 1);
+        retreat!.sample(t, p);
+        p.yaw = yaw + departureYaw * (1 - t);
+        follow(p, pitch * (1 - t));
       } else {
-        // Rise over the traveller and pass her before lowering the eye
-        // under the lintel. The guide and sword leave the frustum together.
-        const u = time / crossing;
-        const pass = 1 - (1 - u) ** 3 * (1 + 3 * u);
-        const walk = smoothstep(u, 0.34, 0.92);
-        const lift = smoothstep(u, 0, 0.28) * (1 - smoothstep(u, 0.34, 0.73));
-        const settle = smoothstep(u, 0.6, 1);
-        const dest = local(target);
-        const dz = (dest.z - landingZ) * settle;
-        place(p, dest.x * settle, lerp(staging, landingZ, walk) + dz);
-        place(
-          view.position,
-          dest.x * settle,
-          lerp(staging + followDistance, landingZ, pass) + dz,
+        // Both actor and camera cross the actual open gate. Settle onto
+        // the shoulder only after the camera clears the door jambs.
+        const u = smoothstep(time, 0, crossing);
+        const z = lerp(staging, landingZ, u);
+        place(p, 0, z);
+        p.yaw = yaw;
+        const shoulder = smoothstep(
+          z,
+          landingZ,
+          2.45 * pavilionScale - followDistance,
         );
-        view.position.y = insideEye + 0.65 * lift;
-        const turn = smoothstep(u, 0.42, 1);
-        p.yaw = yaw + wrap(target.yaw - yaw) * turn;
+        const arm = lerp(2.63, followDistance, shoulder);
+        const height = lerp(roomFloor + 2.38, insideEye, shoulder);
+        const side = 0.6 * Math.min(1, view.aspect) * (1 - shoulder);
+        place(view.position, side, z + arm);
+        view.position.y = height;
         view.rotation.set(
-          lerp(
-            -Math.atan2(insideEye - shoulderHeight, followDistance) -
-              0.06 * lift,
-            -pitch,
-            turn,
+          -Math.atan2(
+            height - lerp(roomFloor + 1.24, shoulderHeight, shoulder),
+            arm,
           ),
-          p.yaw,
+          yaw,
           0,
           "YXZ",
         );
@@ -272,7 +362,9 @@ export function indoorWalk(
         dz = p.z - beforeZ;
       const travel = Math.hypot(dx, dz);
       walker.speed =
-        dt > 0 && time > -alignTime && time < crossing ? travel / dt : 0;
+        dt > 0 && time > -alignTime && (time < crossing || retrace > 0)
+          ? travel / dt
+          : 0;
       if (walker.speed > 0.04)
         walker.stride += (travel * 2 * Math.PI) / cycleLength(walker.speed);
       const remaining = time + alignTime;
@@ -303,22 +395,15 @@ export function indoorWalk(
         view.copy(exterior, false);
         Object.assign(p, outside);
       }
-      if (time === crossing) {
+      if (time === crossing && direction > 0) {
         Object.assign(p, target);
         walker.indoorBounds = confine;
       }
     } else {
       p.yaw = reduce ? desired : blend(p.yaw, desired, 38, dt);
       walker.step(dt);
-      view.position.set(
-        p.x,
-        insideEye +
-          (reduce
-            ? 0
-            : Math.sin(walker.stride * 2) * 0.009 * Math.min(1, walker.speed)),
-        p.z,
-      );
-      view.rotation.set(-pitch, p.yaw, 0, "YXZ");
+      follow(p, pitch);
+      appliedPitch = pitch;
       view.fov = 68;
     }
     view.updateProjectionMatrix();
@@ -347,16 +432,13 @@ export function indoorWalk(
           direction < 0 ||
           walker.locomotionActive ||
           Math.abs(desired - walker.pose.yaw) > 0.0001 ||
-          Math.abs(view.rotation.x + pitch) > 0.0001,
+          appliedPitch !== pitch,
       );
     },
     // The centre of the walk is the threshold. Drive both directions
     // from the same clock, including an interrupted approach or a skip.
     get aperture() {
-      return clamp((time - doorStart) / 0.9, 0, 1);
-    },
-    get visible() {
-      return time < crossing * 0.48;
+      return clamp((time - doorStart) / -doorStart, 0, 1);
     },
     get floor() {
       return time < 0
@@ -373,7 +455,7 @@ export function indoorWalk(
       return time === -alignTime && direction < 0;
     },
     get nearDoor() {
-      return local(walker.pose).z > 1.86 * pavilionScale;
+      return local(walker.pose).z > 1.57 * pavilionScale;
     },
     get facingDesk() {
       return Math.cos(walker.pose.yaw - yaw) > 0.3;

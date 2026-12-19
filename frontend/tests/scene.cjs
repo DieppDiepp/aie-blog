@@ -946,9 +946,9 @@ test("a rear or oblique approach never crosses the building or the instrument", 
       const a = entranceYaw(site) + offset;
       const camera = new T.PerspectiveCamera(53, 1.4, 0.1, 200);
       camera.position.set(
-        site.x + 6 * Math.sin(a),
+        site.x + (site.radius + 1.16) * Math.sin(a),
         2.9,
-        site.z + 6 * Math.cos(a),
+        site.z + (site.radius + 1.16) * Math.cos(a),
       );
       camera.lookAt(site.x, 1.6, site.z);
       const shot = entryLens(camera, site);

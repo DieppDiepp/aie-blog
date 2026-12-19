@@ -399,8 +399,8 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   assert.ok(!scene.getObjectByName("Meridian pinions"));
   checkOpening();
 
-  // First-person rooms have no ambient simulation. The final paint must
-  // still wait for opening doors, look damping and the daylight blend.
+  // Indoor rendering can sleep once the traveller, doors, camera and
+  // daylight blend have settled.
   for (const [id, aspect] of [
     ["desk", 16 / 9],
     ["lab", 9 / 16],
@@ -500,6 +500,11 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       city.walker.stop();
       assert.ok(visit.path.inside);
       settle();
+      let visible = false;
+      scene.traverseVisible((o) => {
+        if (o === hero) visible = true;
+      });
+      assert.ok(visible, id + " must keep the traveller visible indoors");
       city.rotate(23, -4);
       assert.ok(visit.moving);
       assert.ok(settle() > 0);

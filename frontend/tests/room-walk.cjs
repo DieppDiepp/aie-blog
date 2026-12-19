@@ -132,7 +132,7 @@ for (const site of zones.filter((z) => z.id !== "core")) {
           for (let i = 0; i < rate * 2; i++) path.tick(1 / rate, reduced);
           assert.ok(path.nearDoor && !path.facingDesk);
           path.exit();
-          for (let i = 0; i < rate * 2 && !path.finished; i++)
+          for (let i = 0; i < rate * 4 && !path.finished; i++)
             path.tick(1 / rate, reduced);
           assert.ok(path.finished);
           path.dispose();
@@ -150,8 +150,8 @@ function approach(site, radius, bearing, turn, phone = false, pitch = 0.28) {
   const walker = new Walker(
     space.place(
       { yaw, heading: yaw + Math.PI },
-      radius * Math.sin(angle),
-      radius * Math.cos(angle),
+      Math.max(radius, site.radius) * Math.sin(angle),
+      Math.max(radius, site.radius) * Math.cos(angle),
     ),
   );
   const lens = new T.PerspectiveCamera(53, 1, 0.05, 200);
@@ -204,7 +204,7 @@ test("the approach keeps the camera and runner together around the rear seam and
             path.rotate(0, 1.2);
             path.exit();
           }
-          for (let i = 0; i < hz * 6; i++) {
+          for (let i = 0; i < hz * 8; i++) {
             const stride = walker.stride;
             const view = path.tick(1 / hz, false);
             assert.ok(
@@ -221,7 +221,7 @@ test("the approach keeps the camera and runner together around the rear seam and
                 1.3,
             );
             assert.ok((walker.stride - stride) * hz <= 17.001);
-            if (path.visible) {
+            if (!path.finished) {
               assert.ok(walker.speed <= SPRINT + 0.001);
               assert.ok(
                 Math.hypot(walker.pose.x, walker.pose.z) <= edge + 1e-6,
@@ -308,48 +308,90 @@ test("reversing the approach retraces the shot and a skipped exit follows the re
   assert.deepEqual(end.projectionMatrix, lens.projectionMatrix);
 });
 
-test("the camera clears the swordswoman, sword and guide before switching to first person in both directions", () => {
-  const { explorer } = require("./.compiled/visitorModel.js");
-  const { animateVisitor } = require("./.compiled/visitor.js");
-  const root = new T.Group(),
-    rig = explorer(root),
-    animate = animateVisitor(rig);
-  const point = new T.Vector3(),
-    matrix = new T.Matrix4();
-  for (const radius of [zones[2].radius, 5.26]) {
-    const { path, walker } = approach(zones[2], radius, 0, 0);
-    let shown = true,
-      switches = 0;
-    for (let i = 0; i < 360 && !path.finished; i++) {
-      if (path.inside) path.exit();
-      const view = path.tick(1 / 60, false);
-      root.position.y = path.floor;
-      animate(walker, (i * 1000) / 60, 1 / 60, false);
-      if (path.visible === shown) continue;
-      shown = path.visible;
-      switches++;
-      const clip = view.projectionMatrix
-        .clone()
-        .multiply(view.matrixWorldInverse);
-      root.updateMatrixWorld(true);
-      let count = 0;
-      root.traverseVisible((node) => {
-        if (!node.isMesh) return;
-        matrix.multiplyMatrices(clip, node.matrixWorld);
-        const pos = node.geometry.getAttribute("position");
-        for (let j = 0; j < pos.count; j++) {
-          point.fromBufferAttribute(pos, j).applyMatrix4(matrix);
+test("the traveller stays in frame from the open door to the workbench and back", () => {
+  for (const site of zones.slice(1))
+    for (const phone of [false, true]) {
+      const { path, walker, space } = approach(
+        site,
+        site.radius + 1.16,
+        0,
+        0,
+        phone,
+      );
+      let entered = false;
+      for (let i = 0; i < 480 && !path.finished; i++) {
+        if (path.inside) {
+          entered = true;
+          path.exit();
+        }
+        const view = path.tick(1 / 60, false);
+        if (space.local(walker.pose).z > 3.5 * pavilionScale) continue;
+        for (const y of [0.08, 1.85]) {
+          const p = new T.Vector3(
+            walker.pose.x,
+            path.floor + y,
+            walker.pose.z,
+          ).project(view);
           assert.ok(
-            Math.max(Math.abs(point.x), Math.abs(point.y), Math.abs(point.z)) >
-              1,
+            Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)) < 1,
+            JSON.stringify({ id: site.id, phone, i, y, p }),
           );
         }
-        count += pos.count;
-      });
-      assert.ok(count > 1000);
+      }
+      assert.ok(entered && path.finished);
     }
-    assert.equal(switches, 2);
-  }
+});
+
+test("walk around each workstation and leave from the rear aisle without crossing furniture", () => {
+  for (const site of zones.slice(1))
+    for (const hz of [30, 120]) {
+      const { path, walker, space } = approach(
+        site,
+        site.radius + 1.16,
+        0,
+        0,
+        hz === 30,
+      );
+      const start = { ...walker.pose };
+      path.skip();
+      path.tick(0, false);
+      function verify(view) {
+        const p = walker.pose;
+        const q = space.local(p);
+        if (path.inside) {
+          const a = space.local(view.position);
+          assert.ok(Math.hypot(a.x, a.z) < 2.23 * pavilionScale, site.id);
+        }
+        if (q.z < 1.55) {
+          const safe = { ...p };
+          space.confine(safe);
+          assert.ok(
+            Math.hypot(safe.x - p.x, safe.z - p.z) < 1e-6,
+            site.id + JSON.stringify(q),
+          );
+        }
+      }
+      function walk(x, z, seconds) {
+        walker.stick.x = x;
+        walker.stick.z = z;
+        for (let i = 0; i < Math.round(seconds * hz); i++)
+          verify(path.tick(1 / hz, false));
+      }
+      walk(1, 0, 1.07);
+      walk(0, -1, 2.2);
+      walk(-1, 0, 1.04);
+      walk(0, 0, 0.3);
+      const q = space.local(walker.pose);
+      assert.ok(Math.abs(q.x) < 0.4 && q.z < -2.8, site.id + JSON.stringify(q));
+      path.rotate(-Math.PI, 0.2);
+      verify(path.tick(0, true));
+      path.exit();
+      for (let i = 0; i < 8 * hz && !path.finished; i++)
+        verify(path.tick(1 / hz, false));
+      assert.ok(path.finished);
+      assert.deepEqual(walker.pose, start);
+      path.dispose();
+    }
 });
 
 test("disjoint facade pieces share a single upload after sorting and still use their real bounds", () => {

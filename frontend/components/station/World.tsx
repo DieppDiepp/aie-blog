@@ -1225,6 +1225,7 @@ function MountedWorld({
         if (ms < 0) return;
         const dt = Math.min(0.075, ms * 0.001);
         city.daylight.advance(dt, reduce);
+        room.hideTraveller();
         const view = shelf.render(dt, camera.aspect, reduce);
         actionPaint(ms, shelf.moving || city.daylight.moving);
         renderer.render(scene, view);
@@ -1409,8 +1410,7 @@ function MountedWorld({
             setVolume,
             (cue) => sound.play(cue),
           );
-        // Unlike the outdoor plaza, a stationary room has no idle
-        // animation. Resolve the last frame at reading detail before sleep.
+        // Resolve the last indoor frame at reading detail before sleep.
         const still = (room.detail?.active || room.path.inside) && !room.moving;
         if (still && prefs.quality !== "light" && budget.settle(true))
           resizeBuffer();
@@ -1432,6 +1432,11 @@ function MountedWorld({
             city.walker.stop();
             entered = true;
             setInRoom(true);
+            showNotice(
+              window.matchMedia("(pointer: coarse)").matches
+                ? "Dùng cần điều khiển để đi lại · Kéo để nhìn quanh"
+                : "WASD để đi lại · Di chuột để nhìn quanh",
+            );
             sound.play("ready");
           }
           const exit = room.path.nearDoor && !room.path.facingDesk;
@@ -1443,11 +1448,7 @@ function MountedWorld({
           }
         }
         const step = Math.floor(city.walker.stride / Math.PI);
-        if (
-          step !== lastStep &&
-          city.walker.speed > 0.4 &&
-          (room?.path.visible || room?.path.inside)
-        )
+        if (step !== lastStep && city.walker.speed > 0.4 && room)
           sound.play("step");
         lastStep = step;
         scheduleWalk();
@@ -2819,7 +2820,8 @@ function MountedWorld({
             ? volume !== null
               ? "Kệ sách · Dùng mũi tên để xoay, F để đọc"
               : detailLabel ||
-                siteName(indoor) + " · Chạm vào vật thể để xem gần"
+                siteName(indoor) +
+                  " · Di chuyển bằng WASD hoặc cần điều khiển, chạm vào vật thể để xem gần"
             : walking && depth === "deck"
               ? "Điều khiển nhân vật trong quảng trường"
               : "Tay máy mở bài viết đã chọn"

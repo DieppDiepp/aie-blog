@@ -58,8 +58,10 @@ function cell(x: number, z: number) {
   // Interleaving them with the islands at the same bearing forced
   // entire off-screen pavilions into the three available draw ranges.
   // Start this sweep on the east seam, away from the opening sight line.
-  const bearing = Math.min(255, Math.floor((angle + 0.5) * 256));
-  if (r2 < 30 ** 2) return 96 + (bearing >> 1);
+  // The wider glass fronts span many bearings at the edge of a wide lens.
+  // Double angular detail on the islands without splitting the bridge cells.
+  const bearing = Math.min(511, Math.floor((angle + 0.5) * 512));
+  if (r2 < 30 ** 2) return 96 + (bearing >> 2);
   // Only the two strips containing building facades benefit from
   // half-width sectors. Keep broader cells over the hills and railway.
   const half = bearing & 1;
