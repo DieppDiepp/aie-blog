@@ -159,6 +159,57 @@ export class MotionClock {
   }
 }
 
+// Camera input arrives faster than many screens can present. Accumulate
+// the pose outside this clock and keep the last update pending across a
+// skipped refresh. The preview clock still owns the actual time between
+// paints, including the transition back to the slow aerial orbit.
+export class TourClock {
+  private readonly motion = new MotionClock();
+  private readonly preview = new PreviewClock();
+  private pending = false;
+  private continuous = false;
+  wait = 0;
+  interval = 0;
+
+  get moving() {
+    return this.preview.moving;
+  }
+  reset() {
+    this.motion.park();
+    this.preview.reset();
+    this.pending = this.continuous = false;
+    this.wait = this.interval = 0;
+  }
+  adjust() {
+    this.pending = true;
+  }
+  tick(
+    now: number,
+    elapsed: number,
+    quality: "auto" | "light" | "sharp",
+    dirty: boolean,
+    continuous: boolean,
+    rate: ReturnType<typeof previewRate>,
+  ) {
+    this.interval = 0;
+    if (continuous || this.pending) {
+      if (this.motion.tick(elapsed, quality, dirty) < 0) {
+        this.wait = 0;
+        return -1;
+      }
+      // Sparse drag events and the first frame after a low-rate orbit
+      // must never be charged to the walking resolution budget.
+      if (continuous && this.continuous) this.interval = this.motion.interval;
+    } else this.motion.park();
+    this.continuous = continuous;
+    if (this.pending) this.preview.rotate();
+    this.pending = false;
+    const dt = this.preview.tick(now, dirty, continuous, rate);
+    this.wait = this.preview.wait;
+    return dt;
+  }
+}
+
 // Read controls every refresh during motion, but avoid submitting two
 // near-identical worlds per 60 Hz frame on fast displays. Accumulate only
 // skipped *motion* time. An idle interval never becomes a long first step.

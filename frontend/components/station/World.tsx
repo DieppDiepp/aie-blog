@@ -84,6 +84,7 @@ import {
   FrameQueue,
   MotionClock,
   PreviewClock,
+  TourClock,
   previewRate,
   RenderBudget,
 } from "./cadence";
@@ -683,7 +684,7 @@ function MountedWorld({
     let held = "";
     let photo: PhotoSession | null = null;
     let excursion: Tour | null = null;
-    const scenicClock = new PreviewClock();
+    const tourClock = new TourClock();
     const inactivity = new ScenicIdle();
     const interruptions = [
       "keydown",
@@ -1539,32 +1540,36 @@ function MountedWorld({
         if (specimen.moving) frames.request();
         return;
       }
-      if (excursion?.scenic && city) {
-        const rate = scenicRate(
-          excursion.snapshot().playing,
-          document.hasFocus(),
-          low || prefs.quality === "light" || budget.limited,
+      if (excursion && city) {
+        const focused = document.hasFocus();
+        const playing = excursion.snapshot().playing;
+        const rate = excursion.scenic
+          ? scenicRate(
+              playing,
+              focused,
+              low || prefs.quality === "light" || budget.limited,
+            )
+          : 0;
+        const continuous =
+          focused &&
+          ((!excursion.scenic && playing) ||
+            excursion.lens.moving ||
+            city.daylight.moving);
+        const dt = tourClock.tick(
+          now,
+          elapsed,
+          prefs.quality,
+          dirty,
+          continuous,
+          rate,
         );
-        const dt = scenicClock.tick(now, dirty, false, rate);
         if (dt >= 0) {
           dirty = false;
-          excursion.advance(dt);
-          // The deliberate time between shots is not rendering pressure.
-          beforePaint(0, false);
+          if (excursion.advance(dt) && !excursion.scenic) sound.play("station");
+          beforePaint(tourClock.interval, tourClock.moving);
           renderer.render(scene, city.ride(excursion, dt, reduce));
         }
-        frames.defer(now, scenicClock.wait);
-        return;
-      }
-      if (excursion && city) {
-        const dt = Math.min(0.1, Math.max(0, elapsed * 0.001));
-        if (excursion.advance(dt)) sound.play("station");
-        const active = excursion.snapshot().playing;
-        const view = city.ride(excursion, dt, reduce);
-        const motion = active || excursion.lens.moving || city.daylight.moving;
-        beforePaint(elapsed, motion);
-        renderer.render(scene, view);
-        if (motion) frames.request();
+        frames.defer(now, tourClock.wait);
         return;
       }
       if (talking && city) {
@@ -2443,7 +2448,7 @@ function MountedWorld({
       sound.silence();
       if (!scenic) sound.play("boarding");
       inactivity.reset();
-      scenicClock.reset();
+      tourClock.reset();
       const ride = new Tour(site, reduce, scenic);
       excursion = ride;
       last = 0;
@@ -2461,6 +2466,10 @@ function MountedWorld({
         if (restoreMouse && document.hasFocus()) input.restore();
         wake();
       }
+      function adjustCamera() {
+        tourClock.adjust();
+        frames.request();
+      }
       setTourSession({
         scenic,
         subscribe: ride.subscribe,
@@ -2470,11 +2479,11 @@ function MountedWorld({
         light: () => lightKey.current(),
         pan: (x, y) => {
           ride.pan(x, y);
-          wake();
+          adjustCamera();
         },
         zoom: (factor) => {
           ride.lens.change(factor);
-          wake();
+          adjustCamera();
         },
         center: () => {
           ride.center();
@@ -2725,7 +2734,7 @@ function MountedWorld({
     function visibility() {
       machine?.cycle.suspend();
       preview.reset();
-      scenicClock.reset();
+      tourClock.reset();
       if (document.hidden) {
         if (showing) release();
         cancelRestore();

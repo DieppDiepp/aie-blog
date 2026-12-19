@@ -14,6 +14,99 @@ const { withinReach } = require("./.compiled/movement.js");
 const { skyway } = require("./.compiled/skyway.js");
 const { lit, group, disposeScene } = require("./.compiled/parts.js");
 
+test("rapid pans and train motion share the walking frame limit without slowing the route or dropping the last drag", () => {
+  const { TourClock } = require("./.compiled/cadence");
+  for (const hz of [60, 90, 120, 144, 240]) {
+    for (const quality of ["auto", "light", "sharp"]) {
+      for (const train of [false, true]) {
+        const clock = new TourClock(),
+          camera = new Tour("desk", false, !train);
+        const duration = 10,
+          step = 1000 / hz;
+        const reference = new Tour("desk", false, !train);
+        for (let i = 0; i < hz * duration; i++) reference.advance(1 / hz);
+        const count = hz * duration;
+        let paints = 0,
+          seconds = 0;
+        for (let i = 0; i <= count; i++) {
+          if (!train) {
+            camera.pan(5, 0);
+            clock.adjust();
+          }
+          const dt = clock.tick(
+            i * step,
+            i ? step : 0,
+            quality,
+            !i,
+            train,
+            train ? 0 : 24,
+          );
+          if (!train) assert.equal(clock.interval, 0);
+          if (dt < 0) {
+            assert.equal(clock.wait, 0);
+            continue;
+          }
+          camera.advance(dt);
+          paints++;
+          seconds += dt;
+        }
+        if (quality === "sharp") assert.equal(paints, count + 1);
+        if (quality === "auto") {
+          const rate = hz <= 90 ? hz : hz === 240 ? 80 : hz / 2;
+          assert.equal(paints, duration * rate + 1);
+        }
+        if (quality === "light") assert.ok(paints <= duration * 53 + 1);
+        assert.ok(Math.abs(seconds - duration) < 0.04);
+        assert.ok(Math.abs(camera.angle - reference.angle) < 0.01);
+        if (!train)
+          assert.ok(Math.abs(camera.yaw - (count + 1) * 5 * 0.0031) < 1e-8);
+      }
+    }
+  }
+});
+test("the last camera change survives a skipped frame and returns to a sharp, quiet view", () => {
+  const { TourClock } = require("./.compiled/cadence");
+  const clock = new TourClock();
+  for (const rate of [0, 12, 24]) {
+    clock.reset();
+    assert.equal(clock.tick(0, 0, "auto", true, false, rate), 0);
+    clock.adjust();
+    assert.ok(clock.tick(1000, 1000, "auto", false, false, rate) >= 0);
+    assert.equal(clock.interval, 0);
+    clock.adjust();
+    assert.equal(clock.tick(1006, 6, "auto", false, false, rate), -1);
+    assert.equal(clock.wait, 0);
+    // No further input comes in. Repaint at the next eligible refresh.
+    assert.equal(
+      clock.tick(1012, 6, "auto", false, false, rate),
+      rate ? 0.012 : 0,
+    );
+    assert.equal(clock.moving, true);
+    assert.ok(clock.wait > 0 && clock.wait <= 151);
+    assert.ok(clock.tick(1170, 158, "auto", false, false, rate) >= 0);
+    assert.equal(clock.moving, false);
+    assert.equal(clock.interval, 0);
+    if (!rate) assert.equal(clock.wait, Infinity);
+    else assert.ok(clock.wait > 0 && clock.wait <= 1000 / rate + 1e-8);
+  }
+});
+test("a resize bypasses the tour limit, and a blurred train or zoom parks until focus", () => {
+  const { TourClock } = require("./.compiled/cadence");
+  const clock = new TourClock();
+  assert.equal(clock.tick(0, 0, "auto", true, true, 0), 0);
+  assert.equal(clock.tick(4, 4, "auto", false, true, 0), -1);
+  assert.equal(clock.tick(8, 4, "auto", true, true, 0), 0.008);
+  assert.equal(clock.tick(24, 16, "auto", false, true, 0), 0.016);
+  assert.equal(clock.interval, 16);
+  assert.equal(clock.tick(40, 16, "auto", false, false, 0), 0);
+  assert.equal(clock.wait, Infinity);
+  assert.equal(clock.tick(8000, 7960, "auto", true, true, 0), 0);
+  assert.equal(clock.interval, 0);
+  assert.equal(clock.wait, 0);
+  clock.reset();
+  assert.equal(clock.tick(24000, 16000, "auto", true, false, 24), 0);
+  assert.equal(clock.interval, 0);
+});
 test("the scenic flight loops above all five landmarks, independent of frame budget, without ticket updates", () => {
   for (const fps of [12, 24, 60]) {
     const flight = new Tour("core", false, true);
