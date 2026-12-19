@@ -497,6 +497,86 @@ test("an indoor orbit reuses its last floor contact until steering, relocation o
   path.dispose();
 });
 
+test("indoor wall and desk contacts settle despite slight aim drift, then release on the next step", () => {
+  for (const site of zones.slice(1))
+    for (const hz of [30, 60, 144, 240])
+      for (const sign of [-1, 1]) {
+        const { walker, path, space } = approach(
+          site,
+          site.radius + 1,
+          0,
+          0,
+          hz === 30,
+        );
+        path.tick(0, true);
+        // A little under one degree off normal used to keep the room awake.
+        path.rotate(sign * 0.012, 0);
+        walker.keys.add("w");
+        for (let i = 0; i < 2 * hz && path.moving; i++)
+          path.tick(1 / hz, false);
+        const desk = space.local(walker.pose);
+        assert.ok(
+          Math.abs(desk.z - (site.id === "sky" ? -0.02 : -0.36)) < 1e-6,
+        );
+        assert.ok(
+          !path.moving && walker.speed === 0,
+          site.id + " desk at " + hz,
+        );
+        const stopped = { ...walker.pose };
+        path.tick(1 / hz, false);
+        assert.equal(walker.pose.x, stopped.x);
+        assert.equal(walker.pose.z, stopped.z);
+        path.rotate(sign * 0.035, 0);
+        path.tick(1 / hz, true);
+        assert.ok(
+          sign * (space.local(walker.pose).x - desk.x) > 0,
+          "camera turn releases slide",
+        );
+        walker.stop();
+        walker.pose.yaw = space.yaw;
+        space.place(walker.pose, 2, 1.5);
+        walker.stick.z = 1;
+        let lastStep = 0,
+          frames = 0;
+        for (; frames < 10 * hz && walker.locomotionActive; frames++) {
+          walker.step(1 / hz);
+          if (walker.speed > 0.04) lastStep = frames;
+        }
+        const wall = space.local(walker.pose);
+        assert.ok(
+          !walker.locomotionActive && frames - lastStep < 0.35 * hz,
+          site.id + " wall at " + hz,
+        );
+        assert.ok(
+          wall.x > 0 && wall.x < 0.09,
+          "follow the curved wall before settling",
+        );
+        assert.ok(
+          Math.abs(Math.hypot(wall.x, wall.z) - 1.94 * pavilionScale) < 1e-6,
+        );
+        walker.stick.z = -1;
+        walker.step(1 / hz);
+        assert.ok(
+          space.local(walker.pose).z < wall.z,
+          "reverse releases contact",
+        );
+        path.dispose();
+      }
+});
+
+test("slow deliberate sideways input still moves along indoor furniture", () => {
+  for (const site of zones.slice(1)) {
+    const { walker, path, space } = approach(site, site.radius + 1, 0, 0);
+    path.tick(0, true);
+    space.place(walker.pose, 0, site.id === "sky" ? -0.02 : -0.36);
+    walker.stick.x = 0.01;
+    walker.stick.z = -0.16;
+    for (let i = 0; i < 60; i++) walker.step(1 / 60);
+    assert.ok(walker.locomotionActive && space.local(walker.pose).x > 0.019);
+    path.dispose();
+  }
+});
+
 test("floor taps use the short clear aisle and yield to manual input and exit", () => {
   for (const site of zones.slice(1))
     for (const hz of [30, 120]) {

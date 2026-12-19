@@ -16,6 +16,7 @@ export const RUN = 7.4;
 export const SPRINT = 10.6;
 export const DASH_SECONDS = 0.22;
 const COOLDOWN = 0.65;
+const indoorHoldSine = Math.sin(Math.PI / 180);
 // Ground drag increases with speed, so a short tap is still perceptible
 // while a sprint stops within 19 cm. Integrate dv/dt = -a*v - b*v²
 // exactly to keep the stopping point independent of the display rate.
@@ -447,33 +448,55 @@ export class Walker {
       // rest of its 220 ms. Keep the projected velocity and cooldown, but
       // let even a one-frame reverse or side step take over immediately.
       if (bursting) this.burst = 0;
-      // Assist shallow steering along facades, without picking a side
-      // for a straight-on push, an automatic route or a dash.
       const input = Math.hypot(this.axisX, this.axisZ);
-      if (input && !bursting && wall && this.axisX * rx + this.axisZ * rz < 0) {
+      if (
+        input &&
+        !bursting &&
+        (this.indoorBounds || wall) &&
+        this.axisX * rx + this.axisZ * rz < 0
+      ) {
         const r = Math.sqrt(r2);
         const turn = (rz * this.axisX - rx * this.axisZ) / (r * input);
-        // A tiny change of camera yaw used to switch instantly from
-        // almost stationary to 35% speed. Ramp up over the first 2°.
-        const side = Math.abs(turn);
-        const centre = 0.008;
-        const gain = Math.min(1, Math.max(0, (side - centre) / 0.027));
-        const assist = 0.35 * gain * gain * (3 - 2 * gain) - side;
-        if (
-          side <= centre &&
-          v.x * v.x + v.z * v.z < 0.12 ** 2 &&
-          Math.hypot(oldX - wall.x, oldZ - wall.z) <= wall.radius + 1e-7
-        ) {
-          // A pixel of mouse jitter should not steer a resting player
-          // around a curved wall. Keep an existing slide free to coast.
-          p.x = oldX;
-          p.z = oldZ;
-          v.x = v.z = 0;
-        } else if (assist > 0) {
-          const slide =
-            (Math.sign(turn) * assist * Math.min(1, input) * pace * blend) / r;
-          v.x += rz * slide;
-          v.z -= rx * slide;
+        if (!wall) {
+          // A near-normal push can slide along a desk forever, or creep
+          // around the circular wall long after the last visible step.
+          // Only park once we're on the surface and within one degree
+          // of its normal. A slow, deliberate sidestep still gets through.
+          const separation = (p.x - oldX) * rx + (p.z - oldZ) * rz;
+          if (
+            Math.abs(turn) <= indoorHoldSine &&
+            v.x * v.x + v.z * v.z < 0.04 ** 2 &&
+            Math.abs(separation) <= 1e-7 * r
+          ) {
+            p.x = oldX;
+            p.z = oldZ;
+            v.x = v.z = 0;
+          }
+        } else {
+          // Assist shallow steering along outdoor facades.
+          // A tiny change of camera yaw used to switch instantly from
+          // almost stationary to 35% speed. Ramp up over the first 2°.
+          const side = Math.abs(turn);
+          const centre = 0.008;
+          const gain = Math.min(1, Math.max(0, (side - centre) / 0.027));
+          const assist = 0.35 * gain * gain * (3 - 2 * gain) - side;
+          if (
+            side <= centre &&
+            v.x * v.x + v.z * v.z < 0.12 ** 2 &&
+            Math.hypot(oldX - wall.x, oldZ - wall.z) <= wall.radius + 1e-7
+          ) {
+            // A pixel of mouse jitter should not steer a resting player
+            // around a curved wall. Keep an existing slide free to coast.
+            p.x = oldX;
+            p.z = oldZ;
+            v.x = v.z = 0;
+          } else if (assist > 0) {
+            const slide =
+              (Math.sign(turn) * assist * Math.min(1, input) * pace * blend) /
+              r;
+            v.x += rz * slide;
+            v.z -= rx * slide;
+          }
         }
       }
     }
