@@ -55,6 +55,7 @@ import {
 } from "./entry-lens";
 import { thresholds } from "./threshold";
 import { portals } from "./portals";
+import { skyline } from "./skyline";
 import { flightHull } from "./flight-hull";
 import { spillways } from "./spillways";
 import { cloudSea } from "./cloud-sea";
@@ -301,6 +302,7 @@ export function plaza(
   undergrowth(roots);
   elder(group(land, 0, 0, 23.4 - elderRadius), crown, palette, bark);
   const gardenView = islandGardens(land);
+  const towers = skyline(scene, hull.paint, land, crown);
   bake(land, "compact", shells.merged);
   const whenShaded = shadeStructure(
     land,
@@ -356,6 +358,7 @@ export function plaza(
     if (clipped !== woodland.revision) {
       clipped = woodland.revision;
       hull(frustum);
+      towers(frustum);
       falls(frustum);
       for (const story of stories) story.clip(view.position, frustum);
       meadows.view(frustum);

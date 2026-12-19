@@ -1,6 +1,7 @@
 import type { PerspectiveCamera, Vector3 } from "three";
 import { cameraEdge, elderRadius } from "./deck-bounds";
 import { walkObstacles as zones } from "./island-paths";
+import { planters, superstructure } from "./ship-layout";
 import { terrainHeight } from "./terrain";
 import type { Pose, Position, Walker } from "./movement";
 
@@ -8,7 +9,12 @@ import type { Pose, Position, Walker } from "./movement";
 // a - sqrt(a² - g²), where a is the axial projection, g² = d² - r².
 // Right at a tangent the derivative is infinite. Join the curve a little
 // earlier, then smoothly unfold the arm over a finite angular interval.
-const cameraWalls = [...zones, { x: 0, z: -elderRadius, radius: 2.45 }];
+const cameraWalls = [
+  ...zones,
+  { x: 0, z: -elderRadius, radius: 2.45 },
+  ...Object.values(superstructure),
+  ...planters,
+];
 const join = 1.1;
 const root = Math.sqrt(join * join - 1);
 const slope = join / root - 1;

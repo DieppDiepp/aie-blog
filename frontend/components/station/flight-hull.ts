@@ -25,6 +25,9 @@ const plating = [
   [28.68, -8.58, 0],
   [23.8, -12, 0],
 ] as const;
+// The narrow spars need one warm reveal rather than the three belts on
+// the full ship. Preserve the six longitudinal stations and outline.
+const sparProfile = [0, 1, 2, 3, 5, 6, 8, 10, 12, 15].map((i) => plating[i]);
 const tau = 2 * Math.PI;
 // Each sector has independent vertices at the creases but shares them
 // along the arc. A secondary sweep forms both fairings of each bridge.
@@ -33,13 +36,14 @@ function section(bridge = false) {
     texture: number[] = [],
     indices: number[] = [];
   const steps = 6;
-  for (let j = 0; j < plating.length - 1; j++) {
+  const profile = bridge ? sparProfile : plating;
+  for (let j = 0; j < profile.length - 1; j++) {
     for (let i = 0; i <= steps; i++) {
       const u = i / steps;
       const a = (u * tau) / 8;
       const start = points.length / 3;
       for (let k = 0; k < 2; k++) {
-        const [r, y] = plating[j + k];
+        const [r, y] = profile[j + k];
         if (bridge) {
           const curve = Math.sin(Math.PI * u);
           const half = 1.5 + 0.16 * (r - 32) + 2.7 * (1 - curve) ** 2;
@@ -50,7 +54,7 @@ function section(bridge = false) {
           );
         } else points.push(r * Math.sin(a), y, r * Math.cos(a));
         // Exact sixths of a panel and a strip code fit in two bytes.
-        texture.push(i * (bridge ? 5 : 6), plating[j][2] * 2 + k);
+        texture.push(i * (bridge ? 5 : 6), profile[j][2] * 2 + k);
       }
       if (i)
         indices.push(start - 2, start - 1, start, start, start - 1, start + 1);
@@ -216,7 +220,27 @@ export function flightHull(
     float pulse=pow(.5+.5*cos(world.z*.81-journey*6.2831853),4.);
     float fin=strip(fract(5.*v)-.5,.28,5.*aa.y);
     glow=gold*vent*frame*(.1+1.16*pulse)*(.13+.87*fin);
-  }
+  }else if(kind==7.){
+    // Flow lines on the tall vanes. u runs from the foot to the tip.
+    float margin=min(v,1.-v);
+    float flange=1.-smoothstep(.034,.063,margin);
+    float lap=strip(fract(u*9.+.5)-.5,.007,9.*aa.x);
+    shell=mix(vec3(.96,.908,.79),vec3(.31,.173,.082),flange);
+    shell*=.97-.25*lap-.24*(1.-smoothstep(.04,.22,u))+.03*cos(18.*v);
+    float mark=v+.91*u;
+    float stripe=strip(fract(6.*mark)-.5,.26,6.*(aa.x+aa.y));
+    float logo=step(.5,mark)*step(mark,1.)*step(.19,u)*step(u,.285);
+    shell=mix(shell,vec3(1.,.127,.008),logo*stripe);
+    glow=gold*strip(margin-.09,.009,aa.y)*(.17+skyWeights.z);
+  }else if(kind==8.){
+    vec2 coord=vec2(atan(ray.z,-ray.x+.00001)*.15915494,.5+.95492966*asin(clamp(ray.y,-1.,1.)));
+    vec3 reflection=skyColor(coord);
+    float ribs=max(strip(dx,.025,aa.x),strip(fract(6.*v+.5)-.5,.025,6.*aa.y));
+    float garden=smoothstep(.26,.71,texture2D(strata,world.xy*.087+world.z*.14).r);
+    shell=mix(vec3(.026,.088,.075)+garden*vec3(.11,.17,.012),vec3(.085,.046,.025),ribs);
+    glow=(reflection*vec3(.17,.32,.41)+gold*(.064+.14*garden))*(1.-ribs);
+    glint*=.18;
+  }else if(kind==9.)shell=vec3(.93,.143,.024);
   float ambient=.44+.21*n.y;
   vec3 c=(shell*(ambient+.66*sun)+.46*glint)*light+glow;
   c*=(1.-.66*groove)*(.71+.29*frame);
@@ -251,8 +275,11 @@ export function flightHull(
   wrap(0, 0, 0.235, 0.65, -6);
   const decks = shipSections(scene, section(), paint, rings, "Skyship hull");
   const beams = shipSections(scene, section(true), paint, arms, "Bridge spars");
-  return (lens: T.Frustum) => {
-    decks(lens);
-    beams(lens);
-  };
+  return Object.assign(
+    (lens: T.Frustum) => {
+      decks(lens);
+      beams(lens);
+    },
+    { paint },
+  );
 }

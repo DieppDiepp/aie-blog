@@ -31,12 +31,9 @@
 }
 .at-stage {
   overflow: hidden;
-  background: radial-gradient(
-    ellipse at 50% 60%,
-    #78bdbe,
-    #38758a 65%,
-    #28576a
-  );
+  background:
+    linear-gradient(170deg, #16304c77, #51618040 48%, #0e213ccd),
+    url("/station/cloud-deck.webp") center 44% / cover no-repeat #365679;
 }
 .at-stage::after {
   content: "";

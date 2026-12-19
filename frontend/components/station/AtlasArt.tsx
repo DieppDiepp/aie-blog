@@ -1,5 +1,12 @@
+import { planters, sailHeights, superstructure } from "./ship-layout";
 import { woods } from "./woodland";
-import { trailheads, traceTrails, tarn } from "./terrain";
+import {
+  shoreRadius,
+  waterline,
+  trailheads,
+  traceTrails,
+  tarn,
+} from "./terrain";
 import { islandPath, bridges } from "./archipelago";
 import { atlasScale } from "./atlas";
 import { elderRadius } from "./deck-bounds";
@@ -13,7 +20,7 @@ const polar = (angle: number, radius: number) =>
 // The original engraving of the central promenades used 17 units per metre.
 const hubScale = atlasScale / 17;
 const pigments = {
-  sky: ["#a1e4e2", "#579da9", "#38758a"],
+  sky: ["#ffe4b7", "#72a2ba", "#243751"],
   stone: ["#fffde9", "#f4e3c4", "#ccae88"],
   marble: ["#f1f6ed", "#c0dee1", "#87afb6"],
   bronze: ["#ffe4a0", "#e88d46", "#8a4130"],
@@ -32,6 +39,88 @@ function Paint() {
   return (
     <defs>
       <path id="a-shore" d={islandPath} />
+      <linearGradient id="a-fairing" x2=".87" y2=".44">
+        <stop stopColor="#fffaed" />
+        <stop offset=".33" stopColor="#eed9ae" />
+        <stop offset=".74" stopColor="#b68463" />
+        <stop offset="1" stopColor="#715444" />
+      </linearGradient>
+      <linearGradient id="a-forest" x2=".54" y2="1">
+        <stop stopColor="#daec79" />
+        <stop offset=".3" stopColor="#85ac43" />
+        <stop offset="1" stopColor="#173f3a" />
+      </linearGradient>
+      <pattern
+        id="a-crowns"
+        width="21"
+        height="19"
+        patternUnits="userSpaceOnUse"
+      >
+        <path fill="#234c3b" d="M0 0H21V19H0Z" />
+        <circle cx="12" cy="11" r="8.4" fill="url(#a-forest)" />
+        <circle cx="5" cy="5" r="7.5" fill="url(#a-green)" />
+        <circle cx="3" cy="16" r="5" fill="url(#a-pine)" />
+        <path
+          fill="#ffe194"
+          opacity=".61"
+          d="M2 4l2-3 3 1zm8 5 3-3 1 1zm3 3 4-2 1 2z"
+        />
+      </pattern>
+      <g id="a-promenade">
+        <circle r="126" cy="19" cx="4" fill="#122337" opacity=".41" />
+        <circle
+          r="124"
+          cy="15"
+          fill="#122637"
+          stroke="#865b38"
+          strokeWidth="3"
+        />
+        <circle
+          r="125"
+          cy="13"
+          fill="none"
+          stroke="#ff9937"
+          strokeWidth="2"
+          strokeDasharray="15 3 2 3"
+        />
+        <circle
+          r="130"
+          cy="6"
+          fill="url(#a-fairing)"
+          stroke="#995733"
+          strokeWidth="1.4"
+        />
+        <circle
+          r="131"
+          cy="3"
+          fill="#1b3542"
+          stroke="#5e473c"
+          strokeWidth="1.1"
+        />
+        <circle
+          r="130"
+          cy="1"
+          fill="none"
+          stroke="#ffca70"
+          strokeWidth="1.8"
+          strokeDasharray="3 4"
+        />
+        <circle
+          r="130"
+          cy="-2"
+          fill="url(#a-fairing)"
+          stroke="#fff9db"
+          strokeWidth="2"
+        />
+        <circle
+          r="125"
+          cy="-1"
+          fill="none"
+          stroke="#9c622c"
+          strokeWidth="1.7"
+          strokeDasharray="23 1.5"
+        />
+      </g>
       {Object.entries(pigments).map(([name, colors]) => (
         <radialGradient key={name} id={`a-${name}`} cx="32%" cy="22%" r="81%">
           <stop stopColor={colors[0]} />
@@ -252,7 +341,14 @@ function Paint() {
 function Sky() {
   return (
     <>
-      <rect width="1000" height="1000" x="-500" y="-500" fill="url(#a-sky)" />
+      <rect
+        width="1000"
+        height="1000"
+        x="-500"
+        y="-500"
+        fill="url(#a-sky)"
+        opacity=".29"
+      />
       <g fill="none" stroke="#fffbdc" strokeOpacity=".21" strokeWidth="1.2">
         <circle r="451" />
         <circle r="463" strokeDasharray="1 8" />
@@ -287,8 +383,8 @@ function Sky() {
 
 const gardens = {
   desk: { ground: "#a4be7d", tree: "tree", accent: "tree", color: "cherry" },
-  plaza: { ground: "#f4cb83", tree: "cypress", accent: "tree", color: "amber" },
-  lab: { ground: "#e39f69", tree: "agave", accent: "lamp", color: "bronze" },
+  plaza: { ground: "#adc181", tree: "cypress", accent: "tree", color: "amber" },
+  lab: { ground: "#e0b688", tree: "agave", accent: "lamp", color: "bronze" },
   sky: { ground: "#8abccc", tree: "fir", accent: "crystal", color: "glass" },
 };
 
@@ -318,6 +414,16 @@ function IslandGardens() {
     const start = (Math.atan2(-z, -x) * 180) / Math.PI;
     const edge = radius * atlasScale;
     const bed = edge - 12;
+    const shore = steps(36)
+      .map((i) => {
+        const angle = (i * Math.PI) / 18,
+          r = shoreRadius(angle) * waterline;
+        return [
+          (pool.x + pool.rx * r * Math.cos(angle)).toFixed(2),
+          (pool.z + pool.rz * r * Math.sin(angle)).toFixed(2),
+        ].join(",");
+      })
+      .join(" ");
     // Batch the footprints into one engraved layer per island.
     const canopy = woods
       .find((w) => w.bridge === bridge)!
@@ -346,22 +452,31 @@ function IslandGardens() {
           />
           <path d={trail} fill="none" stroke="#ffedbd" strokeWidth="1.65" />
           <path d={`M0 0V${radius}`} stroke="#fcdfa1" strokeWidth="2.8" />
-          <ellipse
-            cx={pool.x}
-            cy={pool.z}
-            rx={pool.rx}
-            ry={pool.rz}
+          <polygon
+            points={shore}
             fill="url(#a-water)"
-            stroke="#fff1cb"
-            strokeWidth=".6"
+            stroke="#ffefd1"
+            strokeWidth=".68"
+          />
+          <polygon
+            points={shore}
+            fill="none"
+            stroke="#33b3b9"
+            strokeWidth=".27"
           />
           {marks.map((p, j) => (
             <g key={j} transform={`translate(${p.x} ${p.z})`}>
               <circle
                 r={p.radius + 1.6}
-                fill={`url(#a-${color})`}
+                fill="url(#a-stone)"
                 stroke="#fbe3b4"
                 strokeWidth=".47"
+              />
+              <circle
+                r={p.radius * 0.85}
+                fill={`url(#a-${color})`}
+                stroke="#654235"
+                strokeWidth=".32"
               />
               <circle
                 r={p.radius + 3}
@@ -373,24 +488,189 @@ function IslandGardens() {
             </g>
           ))}
         </g>
-        <path
-          d={canopy}
-          fill={`url(#a-${color})`}
-          stroke="#244743"
-          strokeWidth=".68"
-          opacity=".58"
+        <defs>
+          <path id={`a-crowns-${site.id}`} d={canopy} />
+        </defs>
+        <use
+          href={`#a-crowns-${site.id}`}
+          transform="translate(2 4)"
+          fill="#143328"
+          opacity=".34"
+        />
+        <use
+          href={`#a-crowns-${site.id}`}
+          fill="url(#a-crowns)"
+          stroke="#304536"
+          strokeWidth=".42"
         />
         {steps(15).map((i) => (
           <use
             key={i}
             href={`#a-${i % 3 === 1 ? accent : tree}`}
-            transform={`${polar(start + 27 + i * (306 / 14), bed + (i % 3 === 1 ? -5 : 8))} scale(${i % 3 === 1 ? 0.56 : 0.83})`}
+            transform={`${polar(start + 27 + i * (306 / 14), bed + (i % 3 === 1 ? -5 : 5))} scale(${i % 3 === 1 ? 0.45 : 0.57})`}
             fill={`url(#a-${color})`}
           />
         ))}
       </g>
     );
   });
+}
+
+// Below the mapped shoreline so the same four routes remain legible.
+// The decks use real world metres. The fin tips are shown in elevation.
+function ShipWorks() {
+  const { sails, conservatory, dock } = superstructure;
+  return (
+    <g transform={`scale(${atlasScale})`} strokeLinejoin="round">
+      {planters.map((p) => (
+        <g key={p.x} transform={`translate(${p.x} ${p.z})`}>
+          <ellipse
+            rx="2.62"
+            ry="3.91"
+            fill="url(#a-green)"
+            stroke="#fff6da"
+            strokeWidth=".6"
+          />
+          <use href="#a-tree" fill="url(#a-flame)" transform="scale(.115)" />
+        </g>
+      ))}
+      <g id="a-service-spans" fill="none">
+        {[-1, 1].map((side) => (
+          <g key={side} transform={`scale(${side} 1)`}>
+            <path
+              d="M7 -42 Q14 -44 22 -39 M36 -13 Q27 -8 24 0 Q27 8 36 13"
+              stroke="#142537"
+              strokeWidth="3.3"
+            />
+            <path
+              d="M7 -42 Q14 -44 22 -39 M36 -13 Q27 -8 24 0 Q27 8 36 13"
+              stroke="#fff3d4"
+              strokeWidth="2.1"
+            />
+            <path
+              d="M7 -42 Q14 -44 22 -39 M36 -13 Q27 -8 24 0 Q27 8 36 13"
+              stroke="#dc8242"
+              strokeWidth=".43"
+              strokeDasharray="2 .5"
+            />
+          </g>
+        ))}
+      </g>
+      {[conservatory, sails, dock].map(({ x, z, radius }) => (
+        <g
+          key={x}
+          transform={`translate(${x} ${z}) scale(1 ${x === 0 ? 0.73 : 1})`}
+        >
+          <circle r={radius} cx="1.1" cy="2.6" fill="#142f4d" opacity=".42" />
+          <circle
+            r={radius * 0.94}
+            cy="1.21"
+            fill="#122836"
+            stroke="#5e4939"
+            strokeWidth=".5"
+          />
+          <circle
+            r={radius * 0.92}
+            cy=".94"
+            fill="none"
+            stroke="#ffac49"
+            strokeWidth=".48"
+            strokeDasharray="2 .65"
+          />
+          <circle
+            r={radius * 0.91}
+            fill="url(#a-stone)"
+            stroke="#fff7df"
+            strokeWidth=".45"
+          />
+          <circle
+            r={radius * 0.77}
+            fill="url(#a-green)"
+            stroke="#628339"
+            strokeWidth="1.2"
+            strokeDasharray="1.1 .41"
+          />
+          <circle
+            r={radius * 0.64}
+            fill="url(#a-glass)"
+            stroke="#fff0d2"
+            strokeWidth=".63"
+          />
+        </g>
+      ))}
+      <g transform={`translate(${sails.x} ${sails.z + 2})`}>
+        {sailHeights.map((h, i) => (
+          <g
+            key={h}
+            transform={`translate(${(i - 1) * 5.4} 0) scale(1 ${h / 31})`}
+          >
+            <path
+              d="M-2.6 3 C-1.9 -5 -2 -14 4 -21 Q2 -14 2.6 3Z"
+              fill="#243341"
+              stroke="#623d26"
+              strokeWidth=".5"
+            />
+            <path
+              d="M-1.9 3 Q-1 -15 4 -21 Q2.4 -16 2.5 3Z"
+              fill="url(#a-stone)"
+              stroke="#ffe7b4"
+              strokeWidth=".38"
+            />
+            <path
+              d="M-.9 0l.68-2 M.1 0l.68-2 M1.1 0l.68-2"
+              stroke="#d65814"
+              strokeWidth=".61"
+            />
+          </g>
+        ))}
+      </g>
+      <g transform={`translate(${conservatory.x} ${conservatory.z})`}>
+        {[-3, 0, 3].map((z, i) => (
+          <g key={i} transform={`translate(${i - 1} ${z})`}>
+            <rect
+              x="-4.64"
+              y="-1.7"
+              width="9.28"
+              height="3.35"
+              rx="1.26"
+              fill="url(#a-glass)"
+              stroke="#fff5de"
+              strokeWidth=".38"
+            />
+            <path
+              d="M-3 -1.5v3 M-1 -1.5v3 M1 -1.5v3 M3 -1.5v3"
+              stroke="#fbe7be"
+              strokeWidth=".31"
+            />
+          </g>
+        ))}
+      </g>
+      <g transform={`translate(${dock.x} ${dock.z}) rotate(-18)`}>
+        <rect
+          x="-5.5"
+          y="-4.2"
+          width="11"
+          height="8.4"
+          rx="2"
+          fill="url(#a-stone)"
+          stroke="#d27833"
+          strokeWidth=".55"
+        />
+        <path d="M-4 -3H4L3.4 0H-3.4Z" fill="#234253" />
+        {[-2.5, 2.5].map((x) => (
+          <circle
+            key={x}
+            cx={x}
+            cy={1.5}
+            r="1.55"
+            fill="#203341"
+            stroke="#ee762a"
+            strokeWidth=".7"
+          />
+        ))}
+      </g>
+    </g>
+  );
 }
 
 function Gardens() {
@@ -454,6 +734,14 @@ function Gardens() {
           <circle r="338" fill="none" stroke="#9d6839" strokeWidth="2" />
         </g>
       </g>
+      {bridges.map(({ site }) => (
+        <use
+          href="#a-promenade"
+          key={site.id}
+          transform={`translate(${site.x * atlasScale} ${site.z * atlasScale})`}
+        />
+      ))}
+      <ShipWorks />
       <circle r="390" fill="none" stroke="#ffe09a" strokeWidth="2" />
       <g transform={`scale(${atlasScale})`} strokeLinejoin="round">
         <use

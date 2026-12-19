@@ -20,6 +20,76 @@ const stops = [
   ...hosts.map(meeting),
 ];
 
+test("the ship's terraces, vaults and sails stay outside the playable surface and share a single hull finish", () => {
+  const scene = new T.Scene(),
+    paint = new T.ShaderMaterial();
+  const { superstructure, planters, sailHeights } = lib("ship-layout");
+  const walls = [...Object.values(superstructure), ...planters];
+  const plants = [];
+  const clip = lib("skyline").skyline(
+    scene,
+    paint,
+    new T.Group(),
+    (_, x, y, z) => plants.push([x, y, z]),
+  );
+  assert.equal(scene.children.length, 1);
+  const mesh = scene.children[0],
+    g = mesh.geometry;
+  assert.equal(mesh.material[0], paint);
+  const { position: p, normal: n, uv } = g.attributes;
+  const a = new T.Vector3(),
+    b = new T.Vector3(),
+    c = new T.Vector3();
+  assert.ok(plants.length >= 65);
+  for (const [x, , z] of plants) assert.ok(!onLand(x, z));
+  for (let i = 0; i < p.count; i++) {
+    a.fromBufferAttribute(p, i);
+    assert.ok(Math.abs(b.fromBufferAttribute(n, i).length() - 1) < 0.008);
+    if (a.y > 0.1) {
+      assert.ok(!onLand(a.x, a.z));
+      assert.ok(walls.some((w) => Math.hypot(w.x - a.x, w.z - a.z) < w.radius));
+    }
+  }
+  const peaks = new Set();
+  for (let i = 0; i < g.index.count; i += 3) {
+    a.fromBufferAttribute(p, g.index.getX(i));
+    b.fromBufferAttribute(p, g.index.getX(i + 1));
+    c.fromBufferAttribute(p, g.index.getX(i + 2));
+    if (Math.floor(uv.getY(g.index.getX(i)) / 2) === 7)
+      for (const v of [a, b, c])
+        if (v.y > 18) peaks.add(Math.round(v.y - 4.16));
+    assert.ok(
+      b.sub(a).cross(c.sub(a)).lengthSq() > 1e-10,
+      "degenerate panel " + i,
+    );
+  }
+  for (const h of sailHeights) assert.ok(peaks.has(h));
+  const cam = new T.PerspectiveCamera(24, 1, 0.1, 100);
+  const focus = (x, z) => {
+    cam.position.set(0, 3, 0);
+    cam.lookAt(x, 3, z);
+    cam.updateMatrixWorld();
+    clip(
+      new T.Frustum().setFromProjectionMatrix(
+        new T.Matrix4().multiplyMatrices(
+          cam.projectionMatrix,
+          cam.matrixWorldInverse,
+        ),
+      ),
+    );
+    return g.groups.reduce((sum, grp) => sum + grp.count, 0);
+  };
+  for (const o of Object.values(superstructure)) {
+    const count = focus(o.x, o.z);
+    assert.ok(count > 0 && count < g.index.count);
+  }
+  assert.equal(focus(0, 50), 0);
+  assert.equal(g.index.version, 0);
+  mesh.dispose();
+  g.dispose();
+  paint.dispose();
+});
+
 test("the four planted terraces have room for a full circuit and unobstructed approaches", () => {
   const land = new T.Group();
   lib("island-gardens").islandGardens(land);
