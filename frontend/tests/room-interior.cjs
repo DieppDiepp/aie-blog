@@ -76,6 +76,71 @@ test("each walkable interior uses four rigid draws and one disposable atlas", ()
   }
 });
 
+test("adjacent books reuse local corners and normals without bleeding across stamps", (t) => {
+  const { furnishing } = require("./.compiled/room-art-batch");
+  const { assembly } = require("./.compiled/assembly");
+  const book = new T.BoxGeometry();
+  const stock = furnishing(new T.Texture());
+  const colors = [0x194c58, 0x903128, 0x194c58];
+  const size = new T.Vector3(0.052, 0.26, 0.18);
+  const rotation = new T.Euler(0.21, -0.39, 0.06, "YXZ");
+  const transforms = colors.map((hex, i) => {
+    const center = new T.Vector3(0.18 * i, 0.25, -1.32);
+    stock.box(
+      hex,
+      center.x,
+      center.y,
+      center.z,
+      size.x,
+      size.y,
+      size.z,
+      rotation.x,
+      rotation.y,
+      rotation.z,
+    );
+    return new T.Matrix4().compose(
+      center,
+      new T.Quaternion().setFromEuler(rotation),
+      size,
+    );
+  });
+  const points = t.mock.method(T.Vector3.prototype, "applyMatrix4");
+  const directions = t.mock.method(T.Vector3.prototype, "applyNormalMatrix");
+  const room = assembly(stock.build("Books")).finish();
+  assert.ok(points.mock.callCount() <= 8 * colors.length);
+  assert.ok(directions.mock.callCount() <= 6 * colors.length);
+  points.mock.restore();
+  directions.mock.restore();
+  const { position, normal, color } =
+    room.getObjectByName("paint").geometry.attributes;
+  const source = book.attributes;
+  const v = new T.Vector3();
+  for (const [i, transform] of transforms.entries()) {
+    const nm = new T.Matrix3().getNormalMatrix(transform);
+    const tint = new T.Color(colors[i]);
+    for (let j = 0; j < source.position.count; j++) {
+      const index = i * source.position.count + j;
+      v.fromBufferAttribute(source.position, j).applyMatrix4(transform);
+      assert.ok(
+        v.distanceTo(new T.Vector3().fromBufferAttribute(position, index)) <
+          1e-6,
+      );
+      v.fromBufferAttribute(source.normal, j).applyNormalMatrix(nm);
+      assert.ok(
+        v.distanceTo(new T.Vector3().fromBufferAttribute(normal, index)) <
+          0.00003,
+      );
+      assert.ok(
+        new T.Vector3(tint.r, tint.g, tint.b).distanceTo(
+          new T.Vector3().fromBufferAttribute(color, index),
+        ) < 0.00002,
+      );
+    }
+  }
+  book.dispose();
+  disposeScene(room);
+});
+
 test("floor contact shadows land on the fitted cabinets and piers within the paint budget", () => {
   const { paintRoom } = require("./.compiled/room-paint");
   const { wallBays } = require("./.compiled/room-layout");

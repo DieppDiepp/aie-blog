@@ -14,6 +14,50 @@ type Finish = "paint" | "metal" | "light" | "print";
 
 type Slide = { start: number; count: number; rise: number };
 type Stamp = { tool: Tool; transform: T.Matrix4; hex: number; tile?: Tile };
+
+// A book has 24 vertices for its hard edges, but only eight different
+// corners and six normals. Map each channel to its first identical sample.
+// These small moulds live only on the CPU and never belong to a visit.
+function firstSamples(a: T.BufferAttribute | T.InterleavedBufferAttribute) {
+  const samples = new Uint16Array(a.count);
+  for (let i = 0; i < a.count; i++) {
+    let j = 0;
+    while (
+      j < i &&
+      (a.getX(j) !== a.getX(i) ||
+        a.getY(j) !== a.getY(i) ||
+        a.getZ(j) !== a.getZ(i))
+    )
+      j++;
+    samples[i] = j;
+  }
+  return samples;
+}
+
+function makeTools() {
+  const cube = new T.BoxGeometry(),
+    tube = closedCylinder(1, 1, 1, 12),
+    cone = closedCylinder(0.31, 1, 1, 16),
+    globe = new T.SphereGeometry(1, 14, 9),
+    bead = new T.IcosahedronGeometry(1),
+    leaf = new T.OctahedronGeometry(),
+    plane = new T.PlaneGeometry(),
+    hoop = new T.TorusGeometry(1, 0.014, 4, 40),
+    disc = new T.CircleGeometry(1, 64);
+  const repeats = new Map<Tool, { point: Uint16Array; normal: Uint16Array }>();
+  for (const tool of [cube, leaf, plane, tube, bead]) {
+    repeats.set(tool, {
+      point: firstSamples(tool.attributes.position),
+      normal: firstSamples(tool.attributes.normal),
+    });
+  }
+  return { cube, tube, cone, globe, bead, leaf, plane, hoop, disc, repeats };
+}
+let moulds: ReturnType<typeof makeTools> | undefined;
+function tools() {
+  return (moulds ??= makeTools());
+}
+
 function stock() {
   return { vertices: 0, indices: 0, stamps: [] as Stamp[] };
 }
@@ -41,8 +85,9 @@ function* stamp(data: ReturnType<typeof stock>, finish: Finish, slide?: Slide) {
   const colors = uv ? undefined : new Uint16Array(vertices * 3);
   const index =
     vertices > 65535 ? new Uint32Array(indices) : new Uint16Array(indices);
+  const { repeats } = tools();
+  const palette = new Map<number, T.Color>();
   const nm = new T.Matrix3(),
-    color = new T.Color(),
     v = new T.Vector3();
   let vertex = 0,
     face = 0,
@@ -53,27 +98,46 @@ function* stamp(data: ReturnType<typeof stock>, finish: Finish, slide?: Slide) {
     if (span) face = span.end;
     const { position: p, normal: n, uv: u } = tool.attributes;
     if (normal) nm.getNormalMatrix(transform);
-    color.setHex(hex);
+    let color = palette.get(hex);
+    if (!color) {
+      color = new T.Color(hex);
+      palette.set(hex, color);
+    }
     const r = Math.round(color.r * 65535),
       g = Math.round(color.g * 65535),
       b = Math.round(color.b * 65535);
     const start = vertex;
+    const reuse = repeats.get(tool);
     for (let i = 0; i < p.count; i++, vertex++) {
       const j = vertex * 3;
-      v.fromBufferAttribute(p, i).applyMatrix4(transform);
-      if (span) {
-        span.box.expandByPoint(v);
-        if (slide && j >= slide.start && j < slide.start + slide.count)
-          span.box.max.y = Math.max(span.box.max.y, v.y + slide.rise);
+      if (reuse && reuse.point[i] !== i) {
+        const source = (start + reuse.point[i]) * 3;
+        pos[j] = pos[source];
+        pos[j + 1] = pos[source + 1];
+        pos[j + 2] = pos[source + 2];
+      } else {
+        v.fromBufferAttribute(p, i).applyMatrix4(transform);
+        if (span) {
+          span.box.expandByPoint(v);
+          if (slide && j >= slide.start && j < slide.start + slide.count)
+            span.box.max.y = Math.max(span.box.max.y, v.y + slide.rise);
+        }
+        pos[j] = v.x;
+        pos[j + 1] = v.y;
+        pos[j + 2] = v.z;
       }
-      pos[j] = v.x;
-      pos[j + 1] = v.y;
-      pos[j + 2] = v.z;
       if (normal) {
-        v.fromBufferAttribute(n, i).applyNormalMatrix(nm);
-        normal[j] = Math.round(v.x * 32767);
-        normal[j + 1] = Math.round(v.y * 32767);
-        normal[j + 2] = Math.round(v.z * 32767);
+        if (reuse && reuse.normal[i] !== i) {
+          const source = (start + reuse.normal[i]) * 3;
+          normal[j] = normal[source];
+          normal[j + 1] = normal[source + 1];
+          normal[j + 2] = normal[source + 2];
+        } else {
+          v.fromBufferAttribute(n, i).applyNormalMatrix(nm);
+          normal[j] = Math.round(v.x * 32767);
+          normal[j + 1] = Math.round(v.y * 32767);
+          normal[j + 2] = Math.round(v.z * 32767);
+        }
       }
       if (colors) {
         colors[j] = r;
@@ -116,15 +180,7 @@ export function furnishing(atlas: T.Texture) {
     light: stock(),
     print: stock(),
   };
-  const cube = new T.BoxGeometry(),
-    tube = closedCylinder(1, 1, 1, 12),
-    cone = closedCylinder(0.31, 1, 1, 16),
-    globe = new T.SphereGeometry(1, 14, 9),
-    bead = new T.IcosahedronGeometry(1),
-    leaf = new T.OctahedronGeometry(),
-    plane = new T.PlaneGeometry(),
-    hoop = new T.TorusGeometry(1, 0.014, 4, 40),
-    disc = new T.CircleGeometry(1, 64);
+  const { cube, tube, cone, globe, bead, leaf, plane, hoop, disc } = tools();
   const position = new T.Vector3(),
     scale = new T.Vector3(),
     rot = new T.Euler(),
