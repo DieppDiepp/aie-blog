@@ -2,6 +2,7 @@ import * as T from "three";
 import { preparation, schedule, type Schedule } from "./idle";
 import { deckY } from "./deck-bounds";
 import { woods } from "./woodland";
+import { branchLight, type GroveMaps } from "./branch-light";
 import { forestTree } from "./forest-art";
 import { gardenSight } from "./island-gardens";
 import { terrainHeight } from "./terrain";
@@ -15,7 +16,7 @@ function canopy(
   scene: T.Scene,
   { bridge, trees }: Habitat,
   variant: number,
-  paint: T.MeshStandardMaterial,
+  paint: T.MeshLambertMaterial,
   island: T.Sphere,
 ) {
   const stand = trees
@@ -33,6 +34,11 @@ function canopy(
       return {
         x,
         z,
+        // Reject the empty wings of the tall sphere when walking alongside a row.
+        box: new T.Box3(
+          new T.Vector3(x - 4.6 * scale, y - 0.65 * scale, z - 4.6 * scale),
+          new T.Vector3(x + 4.6 * scale, y + 12.1 * scale, z + 4.6 * scale),
+        ),
         matrix: new T.Matrix4()
           .makeRotationY(angle)
           .scale(new T.Vector3(scale, scale, scale))
@@ -88,7 +94,11 @@ function canopy(
             (close & bit ? 22 : 17) ** 2
         )
           within |= bit;
-        if (!frustum.intersectsSphere(tree.bounds)) continue;
+        if (
+          !frustum.intersectsSphere(tree.bounds) ||
+          !frustum.intersectsBox(tree.box)
+        )
+          continue;
         if (ready && (within & bit) !== 0) hi |= bit;
         else lo |= bit;
       }
@@ -99,6 +109,15 @@ function canopy(
   }
   return {
     view,
+    // The walking lens owns far.count and its visible prefix. Shadows
+    // borrow only the geometry and always use the full stationary stand.
+    caster(material: T.ShaderMaterial) {
+      const proxy = new T.InstancedMesh(far.geometry, material, stand.length);
+      for (let i = 0; i < stand.length; i++)
+        proxy.setMatrixAt(i, stand[i].matrix);
+      proxy.frustumCulled = false;
+      return proxy;
+    },
     prepare() {
       near = batch(true);
     },
@@ -117,14 +136,16 @@ export function forest(
   scene: T.Scene,
   wake: () => void,
   defer: Schedule = schedule,
+  maps?: GroveMaps,
 ) {
   const job = preparation(defer);
-  const paint = new T.MeshStandardMaterial({
+  const paint = new T.MeshLambertMaterial({
     vertexColors: true,
     side: T.DoubleSide,
-    roughness: 1,
   });
-  const sight = gardenSight(paint);
+  const sight = gardenSight(paint),
+    wind = new T.Uniform(0);
+  if (maps) branchLight(paint, maps, wind);
   const groups = woods.map((h) => {
     const { x, z } = h.bridge.site;
     // Anchor each broad test at canopy height. Every tree contributes
@@ -195,6 +216,11 @@ export function forest(
   }
   return {
     dispose: release,
+    cast(material: T.ShaderMaterial) {
+      return groups.flatMap(({ stands }) =>
+        stands.map((stand) => stand.caster(material)),
+      );
+    },
     get local() {
       return current;
     },
@@ -251,6 +277,7 @@ export function forest(
           });
       }
       if (index === -1) return;
+      if (!reduce) wind.value += dt;
       if (!kit) {
         if (!pending && Date.now() >= retryAfter) {
           pending = true;

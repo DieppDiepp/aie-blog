@@ -21,7 +21,16 @@ vec3 projectPlaza(vec3 point){
 // Render every static batch once, before the walking camera clips the
 // draw ranges. A single material ignores Three's groups and reuses the
 // packed vertex and index buffers. No copies of geometry, no readback.
-export function sunPass(land: T.Group, floor: T.Material, slope: T.Vector2) {
+type ForestShade = {
+  leaf: T.Texture;
+  cast: (material: T.ShaderMaterial) => T.InstancedMesh[];
+};
+export function sunPass(
+  land: T.Group,
+  floor: T.Material,
+  slope: T.Vector2,
+  trees?: ForestShade,
+) {
   const scene = new T.Scene();
   const passes = new Map<T.Texture | null, T.ShaderMaterial>();
   for (const mesh of land.children) {
@@ -68,9 +77,40 @@ export function sunPass(land: T.Group, floor: T.Material, slope: T.Vector2) {
     proxy.frustumCulled = false;
     scene.add(proxy);
   }
+  // The same once-per-station pass also projects the 312 island trees.
+  // Sample in sun space so overlapping layers keep the same broken edge.
+  const canopy =
+    trees &&
+    new T.ShaderMaterial({
+      uniforms: { shadowSlope: { value: slope }, leaf: { value: trees.leaf } },
+      side: T.DoubleSide,
+      colorWrite: false,
+      vertexShader:
+        project +
+        `
+      varying vec3 sprig;
+      void main(){
+        vec3 p=(instanceMatrix*vec4(position,1.)).xyz;
+        vec3 at=projectPlaza(p);
+        sprig=vec3(at.xy*18.7,position.y);
+        gl_Position=vec4(2.*at-1.,1.);
+      }`,
+      fragmentShader: `
+      uniform sampler2D leaf;
+      varying vec3 sprig;
+      void main(){
+        vec2 uv=.17+.66*abs(fract(sprig.xy)*2.-1.);
+        if(texture2D(leaf,uv).a<.31 && sprig.z>2.85)discard;
+        gl_FragColor=vec4(0.);
+      }`,
+    });
+  const proxies = canopy ? trees!.cast(canopy) : [];
+  for (const item of proxies) scene.add(item);
   return {
     scene,
     release() {
+      for (const item of proxies) item.dispose();
+      canopy?.dispose();
       for (const m of passes.values()) m.dispose();
       scene.clear();
     },
@@ -84,6 +124,7 @@ export function plazaSun(
   floor: T.Material,
   light: T.Vector3,
   coarse: boolean,
+  trees?: ForestShade,
 ) {
   // Only reuse MSAA when the context actually granted it. The depth-only
   // shadow pass has its own cutout shader and stays single-sampled.
@@ -103,7 +144,7 @@ export function plazaSun(
   let ready = false;
   function prepare() {
     if (ready) return;
-    const pass = sunPass(land, floor, slope);
+    const pass = sunPass(land, floor, slope, trees);
     const previous = renderer.getRenderTarget();
     try {
       renderer.setRenderTarget(buffer);

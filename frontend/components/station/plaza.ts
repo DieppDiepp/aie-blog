@@ -345,7 +345,12 @@ export function plaza(
     lamp.view(view);
   };
 
-  const sunlight = plazaSun(renderer, land, floor, sun.position, coarse);
+  const leaf = foliage[0].map!;
+  const woodland = forest(scene, wake, undefined, { leaf, bark: bark.map! });
+  const sunlight = plazaSun(renderer, land, floor, sun.position, coarse, {
+    leaf,
+    cast: woodland.cast,
+  });
   sunlight.receive(inlay, "ground");
   sunlight.receive(pool.material, "pool");
   sunlight.receive(pool.fish, "pool");
@@ -361,7 +366,6 @@ export function plaza(
   sunlight.receive(update.portrait, "person");
   const people = promenade(scene, sunlight.slope, floor.map);
   for (const material of people.paints) sunlight.receive(material, "person");
-  const woodland = forest(scene, wake);
   const glow = lanterns(scene);
   const daylight = new Daylight(
     initialLight,

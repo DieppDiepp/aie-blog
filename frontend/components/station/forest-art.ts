@@ -42,8 +42,23 @@ export function forestTree(
     colors: number[] = [],
     indices: number[] = [];
   const color = new T.Color();
-  function vertex(p: Point, tint: number, light = 1) {
-    positions.push(...p);
+  // Packed (u,v,kind) for the local and distant prototypes. Kinds are constant
+  // per triangle so the shader can distinguish wood, crowns, sprays and palms.
+  const twig: number[] = [];
+  function vertex(p: Point, tint: number, light = 1, kind = 0, u = 0, v = 0) {
+    twig.push(
+      Math.round(255 * u),
+      Math.round(255 * v),
+      close ? kind : kind === 1 ? 0 : 2,
+    );
+    // Constrain only the outer tips, leaving room for wind on small trees.
+    if (kind === 3) p[1] = Math.max(-0.4, p[1]);
+    const y = p[1] - 5.1;
+    const r2 = p[0] * p[0] + y * y + p[2] * p[2];
+    if (kind === 3 && r2 > 6.73 ** 2) {
+      const s = 6.73 / Math.sqrt(r2);
+      positions.push(p[0] * s, 5.1 + y * s, p[2] * s);
+    } else positions.push(...p);
     color.setHex(tint);
     for (const c of color)
       colors.push(Math.round(Math.min(1, c * light) * 255));
@@ -65,21 +80,91 @@ export function forestTree(
       else indices.push(tip, a[i], a[j]);
     }
   }
+  const seams: number[][] = [];
   function trunk(nodes: Point[], radii: number[], n: number) {
-    let last: number[] = [];
+    let last: number[] = [],
+      length = 0;
     nodes.forEach((p, k) => {
+      if (k) {
+        const q = nodes[k - 1];
+        length += Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+      }
       const row = ring(n, (i) =>
         vertex(
           offset(p, (tau * i) / n, radii[k]),
           bark[k === 0 ? 0 : i === 2 ? 2 : 1],
           0.73 + random() * 0.42,
+          1,
+          i / n,
+          length / 11,
         ),
       );
-      if (k) band(last, row);
+      if (close) {
+        // Share a smooth normal but let the grain wrap at the seam.
+        const end = positions.length / 3;
+        positions.push(...positions.slice(row[0] * 3, row[0] * 3 + 3));
+        colors.push(...colors.slice(row[0] * 3, row[0] * 3 + 3));
+        twig.push(255, twig[row[0] * 3 + 1], 1);
+        seams.push([row[0], end]);
+        row.push(end);
+      }
+      if (k) {
+        if (!close) band(last, row);
+        else
+          for (let j = 0; j < n; j++)
+            indices.push(
+              last[j],
+              last[j + 1],
+              row[j],
+              row[j],
+              last[j + 1],
+              row[j + 1],
+            );
+      }
       last = row;
     });
   }
-  // Uneven skirts catch warm light at the rim with cooler shadows below.
+  // A tilted outer branch grows through the mass of the crown. Its tips
+  // have a different lean from the next one, including from straight above.
+  function leafSpray(
+    p: Point,
+    a: number,
+    w: number,
+    h: number,
+    lean: number,
+    palette: Palette,
+    hang = false,
+    exposure = 1,
+  ) {
+    const corner = (u: number, t: number) => {
+      const anchor = offset(
+        p,
+        a,
+        lean * (t - 0.5),
+        h * (t - 0.5) * (hang ? -1 : 1),
+      );
+      return vertex(
+        offset(
+          anchor,
+          a + Math.PI / 2,
+          (u - 0.5) * w * (hang ? 1.16 - 0.51 * t : 1),
+          h * 0.44 * (u - 0.5) * Math.sin(a * 3),
+        ),
+        palette[t ? 2 : 1],
+        exposure * (t ? 1.09 : 0.79),
+        3,
+        u,
+        t,
+      );
+    };
+    const first = corner(0, 0),
+      right = corner(1, 0),
+      left = corner(0, 1),
+      end = corner(1, 1);
+    indices.push(first, right, left, left, right, end);
+  }
+  // Inner limbs run through the heart of the crown. Shorter, pitched
+  // shoots catch the light above them and break up the silhouette.
   function cluster(
     p: Point,
     r: number,
@@ -89,6 +174,43 @@ export function forestTree(
     light = 1,
   ) {
     const phase = 0.65 * p[0] + p[2];
+    if (close && r > 0.32) {
+      const count = r > 1.18 ? 7 : r > 0.65 ? 5 : 3;
+      for (let i = 0; i < count; i++) {
+        const a = phase + i * 2.39996,
+          f = i / count;
+        const rise = (f - 0.44) * 1.17 + (random() - 0.5) * 0.29;
+        const stem = offset(
+          p,
+          a,
+          r * (0.45 + 0.23 * random()) * (1 - 0.47 * Math.abs(rise)),
+          h * rise,
+        );
+        const w = r * (1.52 + 0.55 * random());
+        leafSpray(
+          stem,
+          a + random() * 1.34 - 0.67,
+          w,
+          h * (1.15 + 0.72 * random()),
+          r * (1.53 * f - 0.81) + 0.22 * Math.sin(a * 4),
+          palette,
+          false,
+          light * (0.68 + 0.49 * f),
+        );
+      }
+      leafSpray(
+        p,
+        phase,
+        r * 2.23,
+        h * 0.43,
+        r * 2.29,
+        palette,
+        false,
+        light * 0.84,
+      );
+      return;
+    }
+    // The far silhouette and the cones and palm fruits use solid geometry.
     if (!close) r *= 1.04;
     const skirt = ring(n, (i) =>
       vertex(
@@ -96,29 +218,14 @@ export function forestTree(
           p,
           phase + (tau * i) / n,
           r * (0.93 + random() * 0.16),
-          h * (random() * 0.26 - (close ? 0.36 : 0.17)),
+          h * (random() * 0.26 - 0.17),
         ),
         palette[1],
         light * (0.82 + random() * 0.32),
       ),
     );
     fan(skirt, vertex(offset(p, 0, 0, -h * 0.85), palette[0], light), true);
-    const shoulder = close
-      ? ring(n, (i) =>
-          vertex(
-            offset(
-              p,
-              phase + (tau * (i + 0.28)) / n,
-              r * (0.72 + random() * 0.19),
-              h * (0.34 + random() * 0.25),
-            ),
-            palette[2],
-            light * (0.56 + random() * 0.34),
-          ),
-        )
-      : skirt;
-    if (close) band(skirt, shoulder);
-    fan(shoulder, vertex(offset(p, phase, r * 0.16, h), palette[2], light));
+    fan(skirt, vertex(offset(p, phase, r * 0.16, h), palette[2], light));
   }
 
   const palm = id === "lab" && v !== 2;
@@ -133,10 +240,23 @@ export function forestTree(
     ? [v ? -0.52 : 0.56, 7.65, 0.12]
     : [0, acacia ? 8.46 : 8.12, 0];
   if (close) {
+    const trunkPoints: Point[] = palm
+      ? [
+          foot,
+          [0, 0.32, 0],
+          [-0.12, 2.1, 0],
+          [-0.25, 3.67, 0],
+          [-0.21, 5.24, 0.04],
+          [(head[0] - 0.23) * 0.44, 6.38, 0.07],
+          head,
+        ]
+      : [foot, [0, 0.32, 0], bend, [-0.21, 5.35, 0.08], head];
     trunk(
-      [foot, [0, 0.32, 0], bend, [-0.21, 5.35, 0.08], head],
-      [0.49, 0.34, 0.27, 0.22, 0.17],
-      5,
+      trunkPoints,
+      palm
+        ? [0.44, 0.3, 0.26, 0.236, 0.207, 0.197, 0.185]
+        : [0.49, 0.34, 0.27, 0.22, 0.17],
+      palm ? 6 : 8,
     );
     for (let i = 0; i < 4; i++) {
       const a = (i * tau) / 4 + v;
@@ -159,8 +279,11 @@ export function forestTree(
         (upper ? ((i - 9 + 0.32) * tau) / 6 : (i * tau) / 9) +
         v +
         0.08 * Math.sin(i * 5);
-      const radius = upper ? 2.2 : 3.08;
-      const lift = upper ? 2.52 : 1.36 + Math.sin(i * 4) * 0.4;
+      const radius =
+        (upper ? 2.2 : 3.08) * (close ? 1 + 0.1 * Math.cos(i * 7.91) : 1);
+      const lift = upper
+        ? 2.52 + (close ? 0.37 * Math.sin(i * 5) : 0)
+        : 1.36 + Math.sin(i * 4) * 0.4;
       const point = (t: number, w: number, dy: number) =>
         offset(
           offset(
@@ -172,14 +295,18 @@ export function forestTree(
           angle + Math.PI / 2,
           w,
         );
-      let row = [vertex(head, leaf[0])];
-      for (const t of close ? [0.27, 0.57, 0.84] : [0.55]) {
+      let row = [vertex(head, leaf[0], 1, 4, 0, 0.5)];
+      for (const t of close
+        ? upper
+          ? [0.22, 0.43, 0.65, 0.84]
+          : [0.26, 0.53, 0.79]
+        : [0.55]) {
         const w = Math.sin(Math.PI * t) * 0.66;
         const next = close
           ? [
-              vertex(point(t, -w, -0.29), leaf[1]),
-              vertex(point(t, 0, 0), leaf[2], 1.15 - t * 0.5),
-              vertex(point(t, w, -0.29), leaf[1], 0.8),
+              vertex(point(t, -w, -0.29), leaf[1], 1, 4, t, 0),
+              vertex(point(t, 0, 0), leaf[2], 1.15 - t * 0.5, 4, t, 0.5),
+              vertex(point(t, w, -0.29), leaf[1], 0.8, 4, t, 1),
             ]
           : [vertex(point(t, -w, 0), leaf[2]), vertex(point(t, w, 0), leaf[1])];
         for (let j = 1; j < next.length; j++) {
@@ -188,21 +315,29 @@ export function forestTree(
         }
         row = next;
       }
-      const tip = vertex(point(1, 0, upper ? 0.33 : -0.6), leaf[0]);
+      const tip = vertex(
+        point(1, 0, upper ? 0.33 : -0.6),
+        leaf[0],
+        1,
+        4,
+        1,
+        0.5,
+      );
       for (let j = 1; j < row.length; j++)
         indices.push(row[j - 1], tip, row[j]);
     }
     if (close)
-      for (let i = 0; i < 4; i++)
+      for (let i = 0; i < 3; i++)
         cluster(
-          offset(head, (i * tau) / 4, 0.39, -0.37),
-          0.23,
-          0.46,
-          [0x673120, 0xbd5921, 0xffb532],
-          3,
+          offset(head, (i * tau) / 3, 0.39, -0.37),
+          0.2,
+          0.32,
+          [0x54361f, 0x977240, 0xd6b253],
+          5,
         );
   } else if (pine || cypress) {
     const snowcap = 0xfffaf2;
+    const tips: Palette = pine ? [leaf[0], snowTint[v], snowcap] : leaf;
     for (let k = 0; k < 5; k++) {
       const a = k * 1.7 + v;
       const y = 3.39 + k * 1.23 + Math.sin(v * 3 + k) * 0.15;
@@ -210,38 +345,84 @@ export function forestTree(
         ? 1.02 + 0.64 * Math.sin(k * 0.89)
         : (2.94 - v * 0.25) * (1 - 0.169 * k);
       const top = offset([0, y, 0], a, 0.26, 2.47);
-      const n = close ? 10 : 8;
-      const edge = (i: number) =>
-        offset(
-          [0, y, 0],
-          a + (tau * i) / n,
-          r * (i % 2 ? 0.78 : 1),
-          i % 2 ? 0.28 : -0.22 + 0.18 * Math.sin(i + k + v),
-        );
-      const hem = ring(n, (i) =>
-        vertex(
-          edge(i),
-          !close && pine ? 0x7897af : leaf[i % 2 ? 0 : 1],
-          0.96 + k * 0.05,
-        ),
-      );
-      if (close) {
-        // Clusters of cones tucked into the lower boughs.
-        if (k === 1 || k === 2)
-          for (const i of [0, 6]) {
-            const cone = offset(edge(i), a + (tau * i) / n, -0.13, -0.11);
-            cluster(cone, 0.13, 0.31, [0x49302a, 0xa15b32, 0xd59752], 3);
-          }
-        fan(hem, vertex([0, y - 0.29, 0], leaf[0]), true);
-        const rim = ring(n, (i) =>
+      if (!close) {
+        const hem = ring(8, (i) =>
           vertex(
-            offset(edge(i), a + (tau * i) / n, -0.12, 0.27 + random() * 0.38),
-            pine ? snowTint[v] : leaf[1],
+            offset(
+              [0, y, 0],
+              a + (tau * i) / 8,
+              r * (i % 2 ? 0.78 : 1),
+              i % 2 ? 0.28 : -0.22 + 0.18 * Math.sin(i + k + v),
+            ),
+            pine ? 0x7897af : leaf[i % 2 ? 0 : 1],
+            0.96 + k * 0.05,
           ),
         );
-        band(hem, rim);
-        fan(rim, vertex(top, pine ? snowcap : leaf[2]));
-      } else fan(hem, vertex(top, pine ? snowcap : leaf[2]));
+        fan(hem, vertex(top, pine ? snowcap : leaf[2]));
+        continue;
+      }
+      // Drooping, staggered whorls with a separate layer of fresh snow.
+      const count = 10 - k;
+      for (let j = 0; j < count; j++) {
+        const angle = a + (tau * j) / count + 0.15 * random();
+        const reach = r * (0.85 + 0.24 * random());
+        const joint = offset(
+          [0, y, 0],
+          angle,
+          0.5 * reach,
+          0.61 + random() * 0.41,
+        );
+        leafSpray(
+          joint,
+          angle,
+          reach * 0.85 + 0.54,
+          1.65,
+          reach * 1.38,
+          leaf,
+          true,
+          0.75,
+        );
+        const cap = offset(joint, angle, -0.13, 0.39 + 0.33 * random());
+        leafSpray(
+          cap,
+          angle + 0.15,
+          reach * 0.68 + 0.49,
+          1.9,
+          reach * 1.18,
+          tips,
+          true,
+          0.86,
+        );
+        if (j % 2 === 0) {
+          leafSpray(
+            offset(joint, angle, reach * 0.32, -0.41),
+            angle - 0.47,
+            reach * 0.55 + 0.35,
+            1.16,
+            reach * 0.58,
+            leaf,
+            true,
+          );
+          if ((k === 1 || k === 2) && j % 6 === 0)
+            cluster(
+              offset(joint, angle, reach * 0.32, -0.64),
+              0.13,
+              0.31,
+              [0x49302a, 0xa15b32, 0xd59752],
+              3,
+            );
+        }
+      }
+      if (k === 4)
+        for (let i = 0; i < 3; i++)
+          leafSpray(
+            offset(top, 0, 0, -0.93),
+            a + i * 1.05,
+            1.2,
+            2.64,
+            0.3,
+            tips,
+          );
     }
   } else {
     const width = acacia ? 2.03 : flower ? 1.95 : 1.68;
@@ -271,8 +452,15 @@ export function forestTree(
         0.86 + 0.4 * Math.sin(i * 5),
         1.32 + i * 0.22,
       );
-      trunk([bend, elbow, branch], [0.215, 0.14, 0.07], 3);
+      const branchStart = offset(bend, angle, 0.01, 0.18 * i);
+      const fork = offset(elbow, angle + 0.43, 0.3, 0.54);
+      trunk([branchStart, elbow, fork, branch], [0.19, 0.13, 0.095, 0.035], 3);
       const spray = offset(branch, angle + 0.95, 1, -0.74);
+      trunk(
+        [fork, offset(fork, angle + 0.81, 0.52, 0.3), spray],
+        [0.09, 0.057, 0.025],
+        3,
+      );
       cluster(spray, width * 0.52, depth * 0.61, leaf, 3, 0.83);
       if (!flower && i < 3)
         cluster(
@@ -287,12 +475,14 @@ export function forestTree(
         for (let j = 0; j < 3; j++) {
           const a = angle + j * 0.52;
           const p = offset(spray, a, 0.67, 0.02);
-          const bud = ring(3, (h) =>
-            vertex(offset(p, (h * tau) / 3, 0.28), leaf[1]),
-          );
-          fan(
-            bud,
-            vertex(offset(p, a, 0.23, -1.24 - random() * 0.93), leaf[2]),
+          const length = 0.97 + random() * 1.18;
+          leafSpray(
+            offset(p, a, 0, -length * 0.39),
+            a,
+            0.72 + 0.64 * random(),
+            length * 1.44,
+            0.21 + 0.55 * random(),
+            leaf,
             true,
           );
         }
@@ -310,7 +500,7 @@ export function forestTree(
         0.69 + 0.12 * Math.cos(i),
       );
       cluster(p, 0.55, 0.48, green, 4);
-      for (let j = 0; j < 5; j++) {
+      for (let j = 0; j < 3; j++) {
         const dir = a - 0.8 + j * 0.4;
         const edge = offset(p, dir, 0.54, 0.19 + random() * 0.44);
         const left = vertex(offset(edge, dir + Math.PI / 2, 0.14), green[1]);
@@ -329,5 +519,23 @@ export function forestTree(
   geo.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
   geo.setAttribute("color", new T.Uint8BufferAttribute(colors, 3, true));
   geo.computeVertexNormals();
+  if (close) {
+    const normal = geo.attributes.normal;
+    const left = new T.Vector3(),
+      right = new T.Vector3();
+    for (const [a, b] of seams) {
+      left
+        .fromBufferAttribute(normal, a)
+        .add(right.fromBufferAttribute(normal, b))
+        .normalize();
+      for (const i of [a, b]) normal.setXYZ(i, left.x, left.y, left.z);
+    }
+  }
+  geo.setAttribute("twig", new T.Uint8BufferAttribute(twig, 3));
+  const normal = geo.attributes.normal.array;
+  const packed = new Int16Array(normal.length);
+  for (let j = 0; j < packed.length; j++)
+    packed[j] = Math.round(normal[j] * 32767);
+  geo.setAttribute("normal", new T.BufferAttribute(packed, 3, true));
   return geo;
 }

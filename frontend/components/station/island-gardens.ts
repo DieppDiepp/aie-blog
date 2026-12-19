@@ -518,7 +518,9 @@ export function islandGardens(land: T.Group) {
   land.add(new T.Mesh(geo, material));
   return gardenSight(material);
 }
-export function gardenSight(material: T.MeshStandardMaterial) {
+export function gardenSight(
+  material: T.MeshStandardMaterial | T.MeshLambertMaterial,
+) {
   // Pull back just the foliage between the lens and the traveller.
   // A stippled edge keeps depth writes and all four islands in one batch.
   // Clipping the camera arm against every branch would change its pitch

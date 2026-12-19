@@ -621,6 +621,114 @@ test("turns and teleports never build trees in the view pass or lose a visible i
   disposeScene(scene);
 });
 
+test("the sun pass borrows all 312 trees even before the first view and leaves live instance buffers untouched", () => {
+  const scene = new T.Scene(),
+    idle = slots(),
+    leaf = new T.Texture(),
+    bark = new T.Texture();
+  const grove = lib("forest").forest(scene, () => {}, idle.defer, {
+    leaf,
+    bark,
+  });
+  const source = scene.children.slice();
+  const { sunPass } = lib("sun-pass");
+  const pass = sunPass(
+    new T.Group(),
+    new T.MeshBasicMaterial(),
+    new T.Vector2(2 / 3, 3 / 8),
+    { cast: grove.cast, leaf },
+  );
+  const proxies = pass.scene.children;
+  const xs = proxies.flatMap((m) =>
+    Array.from(
+      { length: m.count },
+      (_, i) => m.instanceMatrix.array[16 * i + 12],
+    ),
+  );
+  const expected = woods.flatMap((h) => h.trees.map((t) => Math.fround(t.x)));
+  assert.deepEqual(
+    xs.sort((a, b) => a - b),
+    expected.sort((a, b) => a - b),
+  );
+  let removed = 0,
+    released = 0;
+  assert.equal(proxies.length, 12);
+  for (const [index, m] of proxies.entries()) {
+    assert.ok(m.geometry === source[index].geometry);
+    assert.ok(m.instanceMatrix !== source[index].instanceMatrix);
+    assert.equal(source[index].instanceMatrix.version, 0);
+    assert.ok(!m.frustumCulled);
+    assert.ok(m.material.uniforms.leaf.value === leaf);
+    m.addEventListener("dispose", () => removed++);
+    m.geometry.addEventListener("dispose", () => released++);
+  }
+  pass.release();
+  assert.equal(removed, 12);
+  assert.equal(released, 0);
+  const paint = source[0].material;
+  const shader = { ...T.ShaderLib.lambert, uniforms: {} };
+  paint.onBeforeCompile(shader);
+  const { groveLeaf, groveBark, groveWind, gardenFocus } = shader.uniforms;
+  assert.ok(
+    groveLeaf.value === leaf && groveBark.value === bark && gardenFocus,
+  );
+  assert.match(shader.fragmentShader, /gardenFocus/);
+  assert.match(shader.vertexShader, /groveWind/);
+  const at = woods[0].trees[0];
+  grove.advance(at, 0.1, false);
+  const initial = groveWind.value;
+  assert.ok(initial > 0);
+  grove.advance(at, 0.1, true);
+  assert.equal(groveWind.value, initial);
+  grove.dispose();
+  disposeScene(scene);
+});
+test("both tree resolutions fit their walking cull even in a gust, with per-face wood and leaf tags", () => {
+  const { forestTree } = lib("forest-art");
+  const p = new T.Vector3(),
+    centre = new T.Vector3(0, 5.1, 0);
+  let bytes = 0;
+  for (const { bridge } of woods) {
+    for (const v of [0, 1, 2]) {
+      for (const close of [true, false]) {
+        const g = forestTree(bridge.site.id, v, close);
+        const { twig, normal, position } = g.attributes;
+        assert.equal(twig.count, position.count);
+        assert.equal(normal.count, position.count);
+        assert.ok(normal.normalized && normal.array instanceof Int16Array);
+        if (!close)
+          for (const a of [...Object.values(g.attributes), g.index])
+            bytes += a.array.byteLength;
+        assert.ok(g.index.count / 3 < 450);
+        const tags = new Set();
+        for (let j = 0; j < g.index.count; j += 3) {
+          const kind = twig.getZ(g.index.getX(j));
+          tags.add(kind);
+          for (let k = j; k < j + 3; k++)
+            assert.equal(twig.getZ(g.index.getX(k)), kind);
+        }
+        assert.ok(
+          close ? tags.has(1) && (tags.has(3) || tags.has(4)) : tags.has(2),
+        );
+        for (let i = 0; i < position.count; i++) {
+          p.fromBufferAttribute(position, i);
+          // Conservative allowance for the strongest breeze on the smallest tree.
+          const swing = 0.14 / 0.8;
+          assert.ok(
+            p.distanceTo(centre) + swing < 6.95,
+            bridge.site.id + " variant " + v,
+          );
+          assert.ok(
+            Math.hypot(p.x, p.z) + swing < 4.6 && p.y >= -0.64 && p.y < 11.95,
+          );
+        }
+        g.dispose();
+      }
+    }
+  }
+  assert.ok(bytes <= 18798);
+});
+
 test("island culling matches testing all 312 crowns on fast turns and distant views", () => {
   const { terrainHeight } = lib("terrain");
   const { deckY } = lib("deck-bounds");
@@ -629,6 +737,10 @@ test("island culling matches testing all 312 crowns on fast turns and distant vi
   const trees = woods.flatMap(({ trees }) =>
     trees.map(({ x, z, scale }) => ({
       x: Math.fround(x),
+      box: new T.Box3().setFromCenterAndSize(
+        new T.Vector3(x, deckY + terrainHeight(x, z) + 5.725 * scale, z),
+        new T.Vector3(9.2, 12.75, 9.2).multiplyScalar(scale),
+      ),
       bounds: new T.Sphere(
         new T.Vector3(x, deckY + terrainHeight(x, z) + 5.1 * scale, z),
         6.95 * scale,
@@ -652,7 +764,9 @@ test("island culling matches testing all 312 crowns on fast turns and distant vi
         camera.updateMatrixWorld();
         const lens = forest.view(camera, at);
         const expected = trees
-          .filter((t) => lens.intersectsSphere(t.bounds))
+          .filter(
+            (t) => lens.intersectsSphere(t.bounds) && lens.intersectsBox(t.box),
+          )
           .map((t) => t.x);
         const actual = [];
         for (const mesh of scene.children) {
