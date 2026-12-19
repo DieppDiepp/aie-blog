@@ -29,13 +29,13 @@ const plating = [
 // the full ship. Preserve the six longitudinal stations and outline.
 const sparProfile = [0, 1, 2, 3, 5, 6, 8, 10, 12, 15].map((i) => plating[i]);
 const tau = 2 * Math.PI;
+const steps = 6;
 // Each sector has independent vertices at the creases but shares them
 // along the arc. A secondary sweep forms both fairings of each bridge.
 function section(bridge = false) {
   const points: number[] = [],
     texture: number[] = [],
     indices: number[] = [];
-  const steps = 6;
   const profile = bridge ? sparProfile : plating;
   for (let j = 0; j < profile.length - 1; j++) {
     for (let i = 0; i <= steps; i++) {
@@ -69,6 +69,29 @@ function section(bridge = false) {
   return g;
 }
 
+// A rotated local box fills the space beside a diagonal bridge and
+// inside a curved hull. Fit two world boxes to the actual strips once.
+// Share the middle column so even triangles crossing the join are covered.
+type SectionBounds = [T.Box3, T.Box3?];
+function sectionBounds(
+  geometry: T.BufferGeometry,
+  pose: T.Matrix4,
+): SectionBounds {
+  const left = new T.Box3(),
+    right = new T.Box3();
+  const p = new T.Vector3();
+  const positions = geometry.attributes.position;
+  const middle = Math.floor(steps / 2);
+  for (let i = 0; i < positions.count; i++) {
+    p.fromBufferAttribute(positions, i).applyMatrix4(pose);
+    const column = (i >> 1) % (steps + 1);
+    if (column <= middle) left.expandByPoint(p);
+    if (column >= middle) right.expandByPoint(p);
+  }
+  // The GPU reads single-precision instance transforms.
+  return [left.expandByScalar(0.0001), right.expandByScalar(0.0001)];
+}
+
 // Rebuild only the visible prefix when a sector enters or leaves the
 // lens. The island transforms never move relative to the walking deck.
 export function shipSections(
@@ -77,7 +100,10 @@ export function shipSections(
   paint: T.ShaderMaterial,
   poses: T.Matrix4[],
   name: string,
-  downwind = 0,
+  bounds: (
+    geometry: T.BufferGeometry,
+    pose: T.Matrix4,
+  ) => SectionBounds = sectionBounds,
 ) {
   const hull = new T.InstancedMesh(geometry, paint, poses.length);
   hull.name = name;
@@ -86,11 +112,7 @@ export function shipSections(
   // underneath, then leave the sky (100) last. Falls blend over clouds.
   hull.renderOrder = paint.transparent ? -4 : 95;
   scene.add(hull);
-  const boxes = poses.map((m) => {
-    const box = geometry.boundingBox!.clone().applyMatrix4(m);
-    box.max.z += downwind;
-    return box;
-  });
+  const boxes = poses.map((m) => bounds(geometry, m));
   const visible = new Uint8Array(poses.length);
   hull.count = 0;
   hull.visible = false;
@@ -98,7 +120,9 @@ export function shipSections(
     let count = 0,
       changed = false;
     for (let i = 0; i < boxes.length; i++) {
-      if (!lens.intersectsBox(boxes[i])) continue;
+      const [left, right] = boxes[i];
+      if (!lens.intersectsBox(left) && (!right || !lens.intersectsBox(right)))
+        continue;
       if (count >= hull.count || visible[count] !== i) {
         hull.setMatrixAt(count, poses[i]);
         visible[count] = i;

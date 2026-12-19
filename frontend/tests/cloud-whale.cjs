@@ -163,6 +163,103 @@ test("clouds, hull and falls share one pausable journey and cull unchanged secto
   h.advance(95, false);
   assert.equal(journey.value, 0);
 });
+test("every cladding triangle stays in a single culling box when turning past the ends of a spar", (t) => {
+  const h = horizon();
+  const stone = new T.DataTexture();
+  t.after(() => {
+    stone.dispose();
+    disposeScene(h.scene);
+  });
+  const clip = require("./.compiled/flight-hull").flightHull(
+    h.scene,
+    h.sky,
+    h.clouds.material.uniforms.journey,
+    stone,
+  );
+  const lens = new T.Frustum();
+  const boxes = [];
+  // Decline both halves to collect every bound, then expose the whole ship.
+  lens.intersectsBox = (box) => {
+    boxes.push(box);
+    return false;
+  };
+  clip(lens);
+  lens.intersectsBox = () => true;
+  clip(lens);
+  const m = new T.Matrix4(),
+    v = new T.Vector3();
+  let first = 0;
+  for (const name of ["Skyship hull", "Bridge spars"]) {
+    const mesh = h.scene.getObjectByName(name);
+    const {
+      index,
+      attributes: { position },
+    } = mesh.geometry;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, m);
+      const a = boxes[first++],
+        b = boxes[first++];
+      const points = Array.from({ length: position.count }, (_, j) =>
+        v.fromBufferAttribute(position, j).applyMatrix4(m).clone(),
+      );
+      for (let k = 0; k < index.count; k += 3) {
+        const p = points[index.getX(k)],
+          q = points[index.getX(k + 1)],
+          r = points[index.getX(k + 2)];
+        const covers = (box) =>
+          box.containsPoint(p) && box.containsPoint(q) && box.containsPoint(r);
+        assert.ok(
+          covers(a) || covers(b),
+          name + " " + i + " triangle " + k / 3,
+        );
+      }
+    }
+  }
+  assert.equal(first, boxes.length);
+});
+
+test("narrow turning views avoid drawing the empty corners beside the diagonal bridges", (t) => {
+  const h = horizon(),
+    stone = new T.DataTexture();
+  t.after(() => {
+    stone.dispose();
+    disposeScene(h.scene);
+  });
+  const clip = require("./.compiled/flight-hull").flightHull(
+    h.scene,
+    h.sky,
+    h.clouds.material.uniforms.journey,
+    stone,
+  );
+  const camera = new T.PerspectiveCamera(53, 390 / 844, 0.1, 200);
+  const view = new T.Frustum(),
+    matrix = new T.Matrix4();
+  const spar = h.scene.getObjectByName("Bridge spars");
+  const hull = h.scene.getObjectByName("Skyship hull");
+  let drawn = 0;
+  for (const { x, z } of require("./.compiled/archipelago").bridges) {
+    camera.position.set(x * 22, 2.1, z * 22);
+    for (let i = 0; i < 36; i++) {
+      camera.rotation.set(-0.15, (Math.PI * 2 * i) / 36, 0, "YXZ");
+      camera.updateMatrixWorld();
+      view.setFromProjectionMatrix(
+        matrix.multiplyMatrices(
+          camera.projectionMatrix,
+          camera.matrixWorldInverse,
+        ),
+      );
+      clip(view);
+      drawn +=
+        (spar.count * spar.geometry.index.count) / 3 +
+        (hull.count * hull.geometry.index.count) / 3;
+    }
+  }
+  assert.ok(
+    drawn > 0 && drawn / 144 < 1650,
+    "ship triangles per portrait view " + drawn / 144,
+  );
+});
+
 test("hull panels decode whole end seams, constant finish codes per triangle and unit lighting normals", (t) => {
   const h = horizon();
   t.after(() => disposeScene(h.scene));

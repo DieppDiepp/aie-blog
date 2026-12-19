@@ -161,6 +161,10 @@ export function spillways(
     paint,
     poses,
     "Skyship falls",
-    downwind,
+    (geometry, pose) => {
+      const box = geometry.boundingBox!.clone().applyMatrix4(pose);
+      box.max.z += downwind;
+      return [box];
+    },
   );
 }
