@@ -33,7 +33,7 @@ export function bindInput(
     playback: (replay: boolean) => void;
     rotate: (dx: number, dy: number) => void;
     inspect: (ray: T.Raycaster, read: boolean) => boolean;
-    furniture?: (point: T.Vector2, select: boolean) => boolean;
+    furniture?: (point: T.Vector2, intent: "hover" | "click" | "tap") => boolean;
     reset: () => void;
     cancel: () => void;
     steer: (point: Waypoint) => void;
@@ -240,7 +240,7 @@ export function bindInput(
       !e.defaultPrevented &&
       el.parentElement?.dataset?.inside &&
       (!look?.captured || look.pointing) &&
-      actions.furniture?.(pointAt(e.clientX, e.clientY), true)
+      actions.furniture?.(pointAt(e.clientX, e.clientY), "click")
     ) {
       e.preventDefault();
       return;
@@ -282,12 +282,13 @@ export function bindInput(
     return ray;
   }
   const gesture = new OrbitGesture(rotate, actions.zoom, (px, py) => {
-    if (
-      city &&
-      el.parentElement?.dataset?.inside &&
-      actions.furniture?.(pointAt(px, py), true)
-    )
+    if (city && el.parentElement?.dataset?.inside) {
+      // The indoor lens and floor differ from the deck. Never cast a
+      // second ray through the building when a room tap misses.
+      if (stickPointer === null && !city.walker.keys.size)
+        actions.furniture?.(pointAt(px, py), "tap");
       return;
+    }
     aim(px, py);
     if (!city) {
       actions.inspect(ray, true);
@@ -388,7 +389,7 @@ export function bindInput(
       if (!look?.captured || look.pointing)
         el.toggleAttribute(
           "data-detail",
-          !!actions.furniture?.(pointAt(e.clientX, e.clientY), false),
+          !!actions.furniture?.(pointAt(e.clientX, e.clientY), "hover"),
         );
       return;
     }

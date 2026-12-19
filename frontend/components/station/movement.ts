@@ -118,7 +118,10 @@ function pivot(p: Position, velocity: Position, x: number, z: number) {
 }
 
 export class Walker {
-  indoorBounds?: (p: Position) => void;
+  indoorBounds?: {
+    confine(p: Position): void;
+    route(from: Position, to: Position): Position[];
+  };
   pose: Pose;
   velocity = { x: 0, z: 0 };
   keys = new DriveKeys();
@@ -149,6 +152,11 @@ export class Walker {
   walkTo(point: Position) {
     this.keys.cancelTaps();
     this.endBurst();
+    if (this.indoorBounds) {
+      this.cancelRoute();
+      this.path = this.indoorBounds.route(this.pose, point);
+      return;
+    }
     const end = { x: point.x, z: point.z };
     resolve(end);
     this.path = route(this.pose, end);
@@ -263,6 +271,7 @@ export class Walker {
   // Overlays may resume a planned trip, but must never replay a manual
   // dash, held key or coasting velocity when the user closes the panel.
   suspendControls() {
+    if (this.indoorBounds) this.cancelRoute();
     this.blockedYaw = undefined;
     this.keys.clear();
     this.stick.x = this.stick.z = 0;
@@ -364,13 +373,14 @@ export class Walker {
     if (x || z) this.path.length = 0;
     // Coast through intermediate points instead of braking at every
     // segment. The velocity response rounds off each bend.
-    while (this.path.length > 1 && dist(p, this.path[0]) < 0.34)
+    const turnRadius = this.indoorBounds ? 0.09 : 0.34;
+    while (this.path.length > 1 && dist(p, this.path[0]) < turnRadius)
       this.path.shift();
     if (this.goal) {
       x = this.goal.x - p.x;
       z = this.goal.z - p.z;
       const distance = Math.hypot(x, z);
-      if (distance < 0.12) {
+      if (distance < 0.12 && this.path.length === 1) {
         this.path.shift();
         x = z = 0;
       } else {
@@ -420,7 +430,7 @@ export class Walker {
     if (bursting && !this.indoorBounds)
       sweepDash(p, oldX, oldZ, this.dashX, this.dashZ);
     const wall = this.indoorBounds ? undefined : resolve(p);
-    this.indoorBounds?.(p);
+    this.indoorBounds?.confine(p);
     // Project out only the velocity blocked by a wall. Retain tangential
     // motion so reversing or peeling off works on the very next step.
     const rx = p.x - bx,

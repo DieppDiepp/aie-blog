@@ -411,6 +411,8 @@ for (const site of zones.filter((s) => s.id !== "core")) {
         eye.lookAt(world(0, 0, 1));
         eye.updateMatrixWorld();
         assert.equal(detail.pick(new T.Vector2()), undefined);
+        const tap = detail.pick(new T.Vector2(), world(1.2, 0, 1.1));
+        assert.ok(tap?.floor && tap.floor.distanceTo(world(0, 0, 1)) < 1e-6);
         for (const panel of panels) {
           const matrix = new T.Matrix4().multiplyMatrices(
             room.matrixWorld,
@@ -422,6 +424,10 @@ for (const site of zones.filter((s) => s.id !== "core")) {
           const before = eye.matrixWorld.clone();
           const hit = detail.pick(new T.Vector2());
           assert.equal(hit?.tile, panel.tile, "target " + panel.tile);
+          assert.equal(
+            detail.pick(new T.Vector2(), world(1.2, 0, 1.1))?.tile,
+            panel.tile,
+          );
           for (const reduce of [false, true]) {
             detail.open(hit);
             assert.equal(outstanding, 1);

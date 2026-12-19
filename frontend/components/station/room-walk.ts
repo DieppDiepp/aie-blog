@@ -63,6 +63,60 @@ export function roomSpace(site: Landmark) {
     }
     place(p, a.x, a.z);
   }
+  // The floor is convex apart from one rectangular workstation. A shortest
+  // detour needs at most two adjacent corners. Test only on a floor tap.
+  function route(from: Position, to: Position) {
+    const end = { x: to.x, z: to.z };
+    confine(end);
+    const a = local(from),
+      b = local(end);
+    const distance = (u: Position, v: Position) =>
+      Math.hypot(u.x - v.x, u.z - v.z);
+    if (distance(a, b) < 0.18) return [];
+    const { left, right, front, back } = desk;
+    function clear(u: Position, v: Position) {
+      const epsilon = 1e-6;
+      if (
+        Math.max(u.x, v.x) <= left + epsilon ||
+        Math.min(u.x, v.x) >= right - epsilon ||
+        Math.max(u.z, v.z) <= back + epsilon ||
+        Math.min(u.z, v.z) >= front - epsilon
+      )
+        return true;
+      // The line normal is the last separating axis after X and Z.
+      const nx = v.z - u.z,
+        nz = u.x - v.x;
+      const offset =
+        nx * (u.x - (left + right) / 2) + nz * (u.z - (back + front) / 2);
+      return (
+        2 * Math.abs(offset) >=
+        Math.abs(nx) * (right - left) + Math.abs(nz) * (front - back)
+      );
+    }
+    if (clear(a, b)) return [end];
+    // Allow space for steering through the bend, even beside the telescope.
+    const gap = 0.09;
+    const corners = [
+      { x: left - gap, z: front + gap },
+      { x: right + gap, z: front + gap },
+      { x: right + gap, z: back - gap },
+      { x: left - gap, z: back - gap },
+    ];
+    let best = Infinity,
+      via: Position[] = [];
+    for (const c of corners) {
+      if (!clear(a, c)) continue;
+      for (const d of corners) {
+        if ((c.x !== d.x && c.z !== d.z) || !clear(d, b)) continue;
+        const length = distance(a, c) + distance(c, d) + distance(d, b);
+        if (length < best) {
+          best = length;
+          via = c === d ? [c] : [c, d];
+        }
+      }
+    }
+    return [...via.map((p) => place(p, p.x, p.z)), end];
+  }
   // Esc can be pressed from the far side of the worktop. Retrace the
   // clear side aisle before joining the straight doorway shot.
   function aisle(p: Position) {
@@ -95,7 +149,7 @@ export function roomSpace(site: Landmark) {
     }
     return { distance, sample, joinZ };
   }
-  return { yaw, place, local, confine, aisle };
+  return { yaw, place, local, confine, route, aisle };
 }
 
 // Sample the outdoor part once, with the same clearance rules as walking.
@@ -246,7 +300,7 @@ export function indoorWalk(
   boom = Infinity,
 ) {
   const space = roomSpace(site);
-  const { yaw, place, local, confine } = space;
+  const { yaw, place, local } = space;
   const outside = { ...walker.pose };
   const view = exterior.clone();
   const curve = approachCurve(space, outside, exterior, focus, boom);
@@ -465,7 +519,7 @@ export function indoorWalk(
       }
       if (time === crossing && direction > 0) {
         Object.assign(p, target);
-        walker.indoorBounds = confine;
+        walker.indoorBounds = space;
       }
     } else {
       p.yaw = reduce ? desired : blend(p.yaw, desired, 38, dt);

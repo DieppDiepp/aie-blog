@@ -1,4 +1,5 @@
 import * as T from "three";
+import type { Position } from "./movement";
 import { visibleHit } from "./parts";
 import { writeStudy, tiles, type Interior } from "./room-art-sheets";
 import { surfaces, words, wordAt, type Surface } from "./attention-desk";
@@ -73,7 +74,7 @@ export function roomDetail(
   }
   let progress = 0,
     direction = 0;
-  function pick(point: T.Vector2) {
+  function pick(point: T.Vector2, traveller?: Position) {
     if (direction) return;
     pointer.setFromCamera(point, eye);
     hits.length = 0;
@@ -113,6 +114,16 @@ export function roomDetail(
       if (panel) return panel;
     }
     interior.worldToLocal(local.copy(hit.point));
+    // Only the floor disc uses the print material at sill height.
+    if (traveller && hit.object === print && Math.abs(local.y) < 0.001) {
+      // A tap on the traveller stops a route instead of targeting the
+      // patch of floor behind her. No raycast over the animated meshes.
+      const { x, z } = traveller;
+      const low = new T.Vector3(x, hit.point.y + 0.2, z);
+      const high = new T.Vector3(x, hit.point.y + 1.58, z);
+      if (pointer.ray.distanceSqToSegment(low, high) < 0.24 ** 2) return "stop";
+      return { floor: hit.point };
+    }
     if (
       id === "sky" &&
       local.z < -0.35 &&

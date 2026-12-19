@@ -397,6 +397,69 @@ test("the indoor orbit keeps the traveller clear of the telescope and tall displ
   }
 });
 
+test("floor taps use the short clear aisle and yield to manual input and exit", () => {
+  for (const site of zones.slice(1))
+    for (const hz of [30, 120]) {
+      const { path, space, walker } = approach(
+        site,
+        site.radius + 1,
+        0,
+        0,
+        hz === 30,
+      );
+      const start = { ...walker.pose };
+      path.skip();
+      path.tick(0, false);
+      const point = (x, z) => space.place({ x: 0, z: 0 }, x, z);
+      const step = () => path.tick(1 / hz, false);
+      const check = (x, z, legs) => {
+        const dest = point(x, z);
+        walker.walkTo(dest);
+        assert.equal(
+          walker.waypoints.length,
+          legs,
+          site.id + " " + x + "," + z,
+        );
+        assert.ok(path.moving);
+        for (let j = 0; j < 6 * hz && path.moving; j++) {
+          step();
+          const safe = { ...walker.pose };
+          space.confine(safe);
+          assert.ok(
+            Math.hypot(safe.x - walker.pose.x, safe.z - walker.pose.z) < 1e-6,
+          );
+        }
+        assert.ok(
+          !walker.goal && !path.moving,
+          "settles after reaching " + site.id,
+        );
+        assert.ok(
+          Math.hypot(walker.pose.x - dest.x, walker.pose.z - dest.z) < 0.14,
+        );
+      };
+      check(0, -3.45, 3);
+      check(0.5, -3.17, 1);
+      check(2.15, 0.7, 2);
+      check(0, 1.54, 1);
+      walker.walkTo(point(0, -3.3));
+      step();
+      walker.stick.x = 1;
+      step();
+      assert.equal(walker.goal, null);
+      walker.stick.x = 0;
+      walker.walkTo(point(0, -3.3));
+      walker.suspendControls();
+      assert.ok(!walker.goal && !path.moving);
+      walker.walkTo(point(0, -3.3));
+      step();
+      path.exit();
+      assert.equal(walker.goal, null);
+      path.tick(0, true);
+      path.dispose();
+      assert.deepEqual(walker.pose, start);
+    }
+});
+
 test("leaving from the door keeps moving outward and unfolds the camera through the opening", () => {
   for (const site of zones.slice(1))
     for (const hz of [30, 144])

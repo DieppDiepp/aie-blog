@@ -60,12 +60,13 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   });
   let painter;
   const source = lib("room-loader").roomLoader();
+  const preferences = { ...lib("walk-options").defaults };
   const city = lib("plaza").plaza(
     scene,
     cam,
     { ...lib("movement").spawn },
     "day",
-    lib("walk-options").defaults,
+    preferences,
     {},
     false,
     noop,
@@ -557,6 +558,47 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
         return false;
       }
       assert.ok(heroVisible(), id + " must keep the traveller visible indoors");
+      await t.test(
+        id +
+          " only routes deliberate floor taps, then hides the ring before resting",
+        () => {
+          const space = lib("room-walk").roomSpace(site);
+          const screen = (x, y, z) => {
+            const v = space
+              .place(new T.Vector3(0, visit.path.floor + y, 0), x, z)
+              .project(visit.path.view);
+            assert.ok(Math.abs(v.x) < 1 && Math.abs(v.y) < 1);
+            return new T.Vector2(v.x, v.y);
+          };
+          // Match the renderer's first paint of the mounted interior.
+          scene.updateMatrixWorld(true);
+          const goal = screen(1.1, 0, 1.04);
+          assert.equal(visit.pick(goal, false), undefined);
+          preferences.tap = false;
+          assert.equal(visit.pick(goal, true), undefined);
+          preferences.tap = true;
+          assert.equal(city.walker.goal, null);
+          assert.equal(visit.pick(goal, true), "walk");
+          tick();
+          const ring = scene.getObjectByName("Walk destination");
+          assert.ok(ring.visible);
+          const mark = ring.getWorldPosition(new T.Vector3());
+          assert.ok(Math.abs(mark.y - visit.path.floor) < 0.02);
+          assert.equal(mark.x, city.walker.goal.x);
+          assert.equal(mark.z, city.walker.goal.z);
+          const here = space.local(city.walker.pose);
+          visit.pick(screen(here.x, 0.34, here.z), true);
+          assert.equal(city.walker.goal, null);
+          assert.equal(visit.pick(goal, true), "walk");
+          settle();
+          assert.equal(city.walker.goal, null);
+          assert.equal(ring.visible, false);
+          const at = space.local(city.walker.pose);
+          assert.ok(Math.hypot(at.x - 1.1, at.z - 1.04) < 0.14);
+          space.place(city.walker.pose, 0, 1.54);
+          visit.render(0, 0, true);
+        },
+      );
       city.rotate(23, -4);
       assert.ok(visit.moving);
       assert.ok(settle() > 0);

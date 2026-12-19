@@ -1432,7 +1432,9 @@ function MountedWorld({
             setInRoom(true);
             showNotice(
               window.matchMedia("(pointer: coarse)").matches
-                ? "Dùng cần điều khiển để đi lại · Kéo để nhìn quanh"
+                ? prefs.tap
+                  ? "Chạm sàn để đi · Kéo để nhìn quanh"
+                  : "Dùng cần điều khiển để đi lại · Kéo để nhìn quanh"
                 : "WASD để đi lại · Di chuột để nhìn quanh",
             );
             sound.play("ready");
@@ -1813,20 +1815,15 @@ function MountedWorld({
               : restart
                 ? replay.current(true)
                 : toggle.current(),
-          furniture: (point, select) => {
-            if (
-              !room?.path.inside ||
-              !room.detail ||
-              !city ||
-              exhibit ||
-              room.detail.active ||
-              room.library?.active ||
-              !canAct()
-            )
-              return false;
-            const hit = room.detail.pick(point);
+          furniture: (point, intent) => {
+            if (!room || !city || exhibit || !canAct()) return false;
+            const hit = room.pick(point, intent === "tap");
             if (hit === undefined) return false;
-            if (!select) return true;
+            if (intent === "hover") return true;
+            if (hit === "walk") {
+              wake();
+              return true;
+            }
             el.removeAttribute("data-detail");
             if (typeof hit === "number") cross.current("sky", hit);
             else if (hit === "article" || hit === "author")

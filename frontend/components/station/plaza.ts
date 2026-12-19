@@ -482,6 +482,7 @@ export function plaza(
     -0.04,
     0,
   );
+  marker.name = "Walk destination";
   marker.rotation.x = -Math.PI / 2;
   let distance = Infinity;
   let recovering = false;
@@ -607,9 +608,27 @@ export function plaza(
       if (mounted?.library?.active) return mounted.library;
       if (mounted?.detail.active) return mounted.detail;
     }
-    directions.visible = false;
+    directions.visible = marker.visible = false;
+    // Reuse the deck ring under the same floor transform as the boots.
+    subject.add(marker);
     return {
       path,
+      pick(point: T.Vector2, tap: boolean) {
+        if (!path.inside || closeUp()) return;
+        const hit = mounted?.detail.pick(
+          point,
+          tap && prefs.tap ? walker.pose : undefined,
+        );
+        if (hit === "stop") {
+          walker.cancelRoute();
+          return "walk" as const;
+        }
+        if (hit && typeof hit === "object" && "floor" in hit && hit.floor) {
+          walker.walkTo(hit.floor);
+          return "walk" as const;
+        }
+        return hit;
+      },
       get failed() {
         return failed;
       },
@@ -626,6 +645,7 @@ export function plaza(
       render(now: number, dt: number, reduce: boolean) {
         const surface = closeUp();
         if (surface) {
+          marker.visible = false;
           daylight.advance(dt, reduce);
           const view = surface.render(dt, camera.aspect, reduce);
           // The return shot can be the last frame before the room sleeps.
@@ -638,6 +658,9 @@ export function plaza(
           path.exit();
         }
         const view = path.tick(dt, reduce, rooms.loaded);
+        const goal = walker.waypoints.at(-1);
+        marker.visible = path.inside && !!goal;
+        if (goal) marker.position.set(goal.x, deckY + 0.014, goal.z);
         // Keep the bridge worker alive while the eye aligns with the door.
         // A skip or reduced motion still shows the complete room immediately.
         if (!mounted && path.approaching) {
@@ -664,6 +687,8 @@ export function plaza(
         gates.seek(id, 0);
         mounted?.dispose();
         path.dispose();
+        marker.visible = false;
+        directions.add(marker);
         subject.position.y = 0;
         traveller.updateWorldMatrix(true, false);
         indoors = undefined;
@@ -996,6 +1021,7 @@ export function plaza(
         ? instrumentLayer(scene, device.model)
         : null;
     directions.visible = false;
+    if (seat) marker.visible = false;
     let seconds = 0;
     return {
       layer,
