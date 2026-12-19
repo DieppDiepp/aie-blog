@@ -163,6 +163,46 @@ test("clouds, hull and falls share one pausable journey and cull unchanged secto
   h.advance(95, false);
   assert.equal(journey.value, 0);
 });
+test("cladding preserves draw order and pending edits when a second lens reuses the hidden tail", (t) => {
+  const scene = new T.Scene();
+  t.after(() => disposeScene(scene));
+  const clip = require("./.compiled/flight-hull").shipSections(
+    scene,
+    new T.BoxGeometry(),
+    new T.ShaderMaterial({ transparent: true }),
+    [1, 2, 3, 4, 5, 6].map((x) => new T.Matrix4().makeTranslation(x, 0, 0)),
+    "panels",
+    (_, m) => [
+      new T.Box3().setFromCenterAndSize(
+        new T.Vector3().setFromMatrixPosition(m),
+        new T.Vector3(),
+      ),
+    ],
+  );
+  const [panels] = scene.children;
+  const attr = panels.instanceMatrix;
+  function show(...indices) {
+    clip({ intersectsBox: (box) => indices.includes(box.min.x) });
+    assert.equal(panels.visible, indices.length > 0);
+    assert.deepEqual(
+      Array.from({ length: panels.count }, (_, i) => attr.array[i * 16 + 12]),
+      indices,
+    );
+  }
+  show(1, 3, 5);
+  attr.clearUpdateRanges();
+  const version = attr.version;
+  show(1);
+  show();
+  show(1, 3, 5);
+  assert.equal(attr.version, version);
+  show(1, 3, 6);
+  assert.deepEqual(attr.updateRanges, [{ start: 32, count: 16 }]);
+  show();
+  show(2, 3, 6);
+  assert.deepEqual(attr.updateRanges, [{ start: 0, count: 48 }]);
+});
+
 test("every cladding triangle stays in a single culling box when turning past the ends of a spar", (t) => {
   const h = horizon();
   const stone = new T.DataTexture();

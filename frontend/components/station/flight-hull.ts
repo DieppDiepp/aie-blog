@@ -1,4 +1,5 @@
 import * as T from "three";
+import { instanceUpdates } from "./instance-updates";
 import { bridges } from "./archipelago";
 import { surfaceNormals } from "./float-xyz";
 import { sampleSky, type skyLighting } from "./glazing";
@@ -113,30 +114,32 @@ export function shipSections(
   hull.renderOrder = paint.transparent ? -4 : 95;
   scene.add(hull);
   const boxes = poses.map((m) => bounds(geometry, m));
-  const visible = new Uint8Array(poses.length);
+  const visible = new Int32Array(poses.length).fill(-1);
+  hull.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  const update = instanceUpdates(hull.instanceMatrix);
   hull.count = 0;
   hull.visible = false;
   return (lens: T.Frustum) => {
     let count = 0,
-      changed = false;
+      first = poses.length,
+      last = -1;
     for (let i = 0; i < boxes.length; i++) {
       const [left, right] = boxes[i];
       if (!lens.intersectsBox(left) && (!right || !lens.intersectsBox(right)))
         continue;
-      if (count >= hull.count || visible[count] !== i) {
+      // Retain the authored order for translucent waterfalls. Slots
+      // beyond a shortened draw still contain the previous transforms.
+      if (visible[count] !== i) {
         hull.setMatrixAt(count, poses[i]);
         visible[count] = i;
-        changed = true;
+        first = Math.min(first, count);
+        last = count;
       }
       count++;
     }
     hull.visible = count > 0;
     hull.count = count;
-    if (changed) {
-      hull.instanceMatrix.clearUpdateRanges();
-      hull.instanceMatrix.addUpdateRange(0, count * 16);
-      hull.instanceMatrix.needsUpdate = true;
-    }
+    update(first, last);
   };
 }
 

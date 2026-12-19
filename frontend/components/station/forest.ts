@@ -1,4 +1,5 @@
 import * as T from "three";
+import { instanceUpdates } from "./instance-updates";
 import { preparation, schedule, type Schedule } from "./idle";
 import { deckY } from "./deck-bounds";
 import { woods } from "./woodland";
@@ -59,24 +60,52 @@ function canopy(
     mesh.renderOrder = 10;
     mesh.matrixAutoUpdate = false;
     scene.add(mesh);
-    return mesh;
+    mesh.count = 0;
+    // A turn often changes only one of 26 trees. Keep survivors in
+    // their slots and fill holes with newcomers or the last survivor.
+    const slots = new Uint8Array(stand.length).fill(255);
+    const update = instanceUpdates(mesh.instanceMatrix);
+    let visible = 0;
+    function submit(bits: number) {
+      if (visible === bits) return;
+      let added = bits & ~visible;
+      visible = bits;
+      mesh.visible = !!bits;
+      if (!bits) {
+        mesh.count = 0;
+        return;
+      }
+      let first = stand.length,
+        last = -1;
+      for (let i = 0; i < mesh.count || added; i++) {
+        if (i < mesh.count && bits & (1 << slots[i])) continue;
+        let tree: number;
+        if (added) {
+          tree = 31 - Math.clz32(added & -added);
+          added &= added - 1;
+          if (i === mesh.count) mesh.count++;
+        } else {
+          do {
+            mesh.count--;
+          } while (mesh.count > i && !(bits & (1 << slots[mesh.count])));
+          if (mesh.count === i) break;
+          tree = slots[mesh.count];
+        }
+        if (slots[i] === tree) continue;
+        slots[i] = tree;
+        mesh.setMatrixAt(i, stand[tree].matrix);
+        first = Math.min(first, i);
+        last = i;
+      }
+      update(first, last);
+    }
+    return { mesh, submit };
   }
   const far = batch(false);
-  const silhouette = far.geometry;
+  const silhouette = far.mesh.geometry;
   let aerial: T.BufferGeometry | undefined;
-  let near: T.InstancedMesh | undefined;
-  let close = 0,
-    distant = 0,
-    detailed = 0;
-  // At most 26 trees share a prototype. Update the instance buffer only
-  // when membership changes, never simply because the camera is moving.
-  function submit(mesh: T.InstancedMesh, bits: number) {
-    mesh.visible = !!bits;
-    mesh.count = 0;
-    for (let i = 0; bits; i++, bits >>>= 1)
-      if (bits & 1) mesh.setMatrixAt(mesh.count++, stand[i].matrix);
-    if (mesh.count) mesh.instanceMatrix.needsUpdate = true;
-  }
+  let near: ReturnType<typeof batch> | undefined;
+  let close = 0;
   function view(
     frustum: T.Frustum | null,
     at: Position,
@@ -106,8 +135,8 @@ function canopy(
       }
     }
     close = within;
-    if (lo !== distant) submit(far, (distant = lo));
-    if (hi !== detailed && near) submit(near, (detailed = hi));
+    far.submit(lo);
+    near?.submit(hi);
   }
   return {
     view,
@@ -117,10 +146,10 @@ function canopy(
       aerial = forestTree(bridge.site.id, variant, "aerial");
     },
     fly() {
-      if (aerial) far.geometry = aerial;
+      if (aerial) far.mesh.geometry = aerial;
     },
     land() {
-      far.geometry = silhouette;
+      far.mesh.geometry = silhouette;
       aerial?.dispose();
       aerial = undefined;
     },
@@ -138,11 +167,10 @@ function canopy(
     },
     release() {
       if (!near) return;
-      near.removeFromParent();
-      near.geometry.dispose();
-      near.dispose();
+      near.mesh.removeFromParent();
+      near.mesh.geometry.dispose();
+      near.mesh.dispose();
       near = undefined;
-      detailed = 0;
     },
   };
 }

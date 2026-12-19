@@ -1193,6 +1193,66 @@ test("island culling matches testing all 312 crowns on fast turns and distant vi
   disposeScene(scene);
 });
 
+test("slow pans update only changed tree slots and skipped uploads survive fast turns", () => {
+  const scene = new T.Scene(),
+    idle = slots();
+  const grove = lib("forest").forest(scene, () => {}, idle.defer);
+  const { x, z } = woods[0].trees[7];
+  const at = new T.Vector3(x, 1, z);
+  grove.advance(at, 0, true);
+  idle.flush();
+  // Mirror only the ranges that would reach a buffer already on the GPU.
+  const batches = scene.children
+    .filter((m) => m.isInstancedMesh)
+    .map((mesh) => ({
+      mesh,
+      attr: mesh.instanceMatrix,
+      copy: mesh.instanceMatrix.array.slice(),
+      version: 0,
+    }));
+  assert.equal(batches.length, 15);
+  let copied = 0,
+    full = 0,
+    updates = 0;
+  for (const aspect of [16 / 9, 390 / 844]) {
+    const camera = new T.PerspectiveCamera(53, aspect, 0.1, 200);
+    for (let i = 0; i < 450; i++) {
+      const pan = i < 360;
+      const yaw = ((i * Math.PI) / 180) * (pan ? 1 : 137);
+      camera.position.set(x + 7 * Math.sin(yaw), 2.3, z + 7 * Math.cos(yaw));
+      camera.lookAt(at);
+      camera.updateMatrixWorld();
+      grove.view(camera, at);
+      if (!pan && i % 3 !== 2) continue;
+      for (const batch of batches) {
+        const { mesh, attr, copy } = batch;
+        if (!mesh.visible) continue;
+        if (attr.version !== batch.version) {
+          assert.equal(attr.updateRanges.length, 1);
+          const [{ start, count }] = attr.updateRanges;
+          assert.equal((start | count) % 16, 0);
+          copy.set(attr.array.subarray(start, start + count), start);
+          if (pan) {
+            copied += count;
+            full += attr.array.length;
+            updates++;
+          }
+          attr.clearUpdateRanges();
+          batch.version = attr.version;
+        }
+        const end = mesh.count * 16;
+        assert.deepEqual(copy.subarray(0, end), attr.array.subarray(0, end));
+      }
+    }
+  }
+  assert.ok(
+    updates > 100 && copied < full * 0.15,
+    "tree matrix fraction " + copied / full,
+  );
+  grove.dispose();
+  disposeScene(scene);
+});
+
 test("ambient frames skip tree tests until the lens, region or horizontal position changes", (t) => {
   const scene = new T.Scene(),
     forest = lib("forest").forest(scene, () => {});

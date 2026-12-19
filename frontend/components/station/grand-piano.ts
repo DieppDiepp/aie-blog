@@ -1,4 +1,5 @@
 import * as T from "three";
+import { instanceUpdates } from "./instance-updates";
 import type { RecitalCue } from "./recital";
 import { sustainAction, pedalPad } from "./sustain";
 import { harmonicDial } from "./harmonic-dial";
@@ -76,23 +77,8 @@ function keyboard(root: T.Group) {
   keys.instanceMatrix.setUsage(T.DynamicDrawUsage);
   keys.instanceColor!.setUsage(T.DynamicDrawUsage);
   keys.boundingSphere = new T.Sphere(new T.Vector3(0, 0.79, -0.58), 0.68);
-  // A culled keyboard can go several frames without an upload. Keep
-  // pending strikes in the range until Three consumes and clears it.
-  function update(
-    attribute: T.InstancedBufferAttribute,
-    first: number,
-    last: number,
-  ) {
-    const start = first * attribute.itemSize;
-    const end = (last + 1) * attribute.itemSize;
-    const pending = attribute.updateRanges[0];
-    if (pending) {
-      const hi = Math.max(end, pending.start + pending.count);
-      pending.start = Math.min(start, pending.start);
-      pending.count = hi - pending.start;
-    } else attribute.addUpdateRange(start, end - start);
-    attribute.needsUpdate = true;
-  }
+  const updateDepth = instanceUpdates(keys.instanceMatrix);
+  const updateTint = instanceUpdates(keys.instanceColor!);
   let resting = true;
   return (
     notes: readonly number[],
@@ -127,8 +113,8 @@ function keyboard(root: T.Group) {
       if (travel[i]) resting = false;
     }
     if (last >= first) {
-      update(keys.instanceMatrix, first, last);
-      update(keys.instanceColor!, first, last);
+      updateDepth(first, last);
+      updateTint(first, last);
     }
   };
 }
