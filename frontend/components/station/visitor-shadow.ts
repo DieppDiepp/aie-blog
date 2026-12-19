@@ -17,12 +17,43 @@ export function visitorShadow(
   // Largest radius + blur touching each joint, in the order used below.
   const side = [0.172, 0.172, 0.14, 0.185, 0.32, 0.32];
   const radii = [0.368, 0.368, 0.335, ...side, ...side, 0.35];
+  // Skip groups of capsule tests outside their penumbra. The guide
+  // can stretch the patch well beyond the visitor's arms and feet.
+  const regions = [new T.Vector4(), new T.Vector4(), new T.Vector4()];
+  // Bounds are in the fragment's deck coordinates, independent of
+  // the light-aligned patch. Include both endpoints and the widest
+  // blur in each group, with the same upload margin as the footprint.
+  function fit(box: T.Vector4, ids: number[], reach: number) {
+    const p = joints[ids[0]];
+    let left = p.x,
+      right = p.x,
+      near = p.y,
+      far = p.y;
+    for (let i = 1; i < ids.length; i++) {
+      const q = joints[ids[i]];
+      left = Math.min(left, q.x);
+      right = Math.max(right, q.x);
+      near = Math.min(near, q.y);
+      far = Math.max(far, q.y);
+    }
+    const margin = reach + 0.002;
+    box.set(
+      (left + right) * 0.5,
+      (near + far) * 0.5,
+      (right - left) * 0.5 + margin,
+      (far - near) * 0.5 + margin,
+    );
+  }
+  const upper = [0, 1, 2, 3, 4, 5, 9, 10, 11],
+    legs = [0, 6, 7, 12, 13],
+    soles = [7, 8, 13, 14];
   const material = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     uniforms: {
       paving: { value: deck },
       joints: { value: joints },
+      regions: { value: regions },
       contact: { value: contact },
       shadowAxis: { value: footprint.axis },
       shadowBounds: { value: footprint.bounds },
@@ -40,23 +71,41 @@ export function visitorShadow(
       varying vec2 deck;
       uniform vec2 joints[16];
       uniform vec2 contact;
-      float capsule(vec2 a,vec2 b,float r,float blur) {
+      uniform vec4 regions[3];
+      bool insideRegion(vec4 box){
+        return all(lessThanEqual(abs(deck-box.xy),box.zw));
+      }
+      float distanceToSegment(vec2 a,vec2 b) {
         vec2 d=b-a, q=deck-a;
         float k=clamp(dot(q,d)/max(0.00001,dot(d,d)),0.0,1.0);
-        return 1.0-smoothstep(r-blur,r+blur,length(q-d*k));
+        return length(q-d*k);
+      }
+      float capsule(vec2 a,vec2 b,float r,float blur) {
+        return 1.0-smoothstep(r-blur,r+blur,distanceToSegment(a,b));
       }
       void main(){
-        float body=capsule(joints[0],joints[1],0.25,0.118);
-        body=max(body,capsule(joints[1],joints[2],0.195,0.14));
-        float feet=0.0, ambient=0.0;
-        for(int i=3;i<=9;i+=6){
-          body=max(body,capsule(joints[i],joints[i+1],0.104,0.068));
-          body=max(body,capsule(joints[i+1],joints[i+2],0.082,0.058));
-          body=max(body,capsule(joints[0],joints[i+3],0.116,0.069));
-          body=max(body,capsule(joints[i+3],joints[i+4],0.092,0.046));
-          feet=max(feet,capsule(joints[i+4],joints[i+5],0.097,0.04));
-          float grounded=i==3?contact.x:contact.y;
-          ambient=max(ambient,grounded*capsule(joints[i+4],joints[i+5],.14,.18));
+        float body=0., feet=0., ambient=0.;
+        if(insideRegion(regions[0])){
+          body=capsule(joints[0],joints[1],0.25,0.118);
+          body=max(body,capsule(joints[1],joints[2],0.195,0.14));
+          for(int i=3;i<=9;i+=6){
+            body=max(body,capsule(joints[i],joints[i+1],0.104,0.068));
+            body=max(body,capsule(joints[i+1],joints[i+2],0.082,0.058));
+          }
+        }
+        if(insideRegion(regions[1])){
+          for(int i=6;i<=12;i+=6){
+            body=max(body,capsule(joints[0],joints[i],0.116,0.069));
+            body=max(body,capsule(joints[i],joints[i+1],0.092,0.046));
+          }
+        }
+        if(insideRegion(regions[2])){
+          for(int i=7;i<=13;i+=6){
+            float d=distanceToSegment(joints[i],joints[i+1]);
+            feet=max(feet,1.-smoothstep(.097-.04,.097+.04,d));
+            float grounded=i==7?contact.x:contact.y;
+            ambient=max(ambient,grounded*(1.-smoothstep(.14-.18,.14+.18,d)));
+          }
         }
         float drone=1.0-smoothstep(0.05,0.35,length(deck-joints[15]));
         float alpha=max(.42*body,max(.47*feet,.22*drone));
@@ -158,6 +207,9 @@ export function visitorShadow(
       );
     }
     joint(15, bot);
+    fit(regions[0], upper, 0.368);
+    fit(regions[1], legs, 0.185);
+    fit(regions[2], soles, 0.32);
     footprint.sphere(sphere);
     conform();
   };

@@ -1003,6 +1003,61 @@ test("projected shadows skip flat spans and clear the old slope on returning to 
   }
 });
 
+test("shadow regions cover the moving penumbra while skipping distant limbs through the full waltz", () => {
+  const scene = new T.Scene(),
+    rig = explorer(scene);
+  const pose = animateVisitor(rig),
+    w = new Walker({ ...spawn });
+  const cast = require("./.compiled/visitor-shadow").visitorShadow(
+    scene,
+    rig,
+    new T.Vector3(-16, 24, -9),
+  );
+  const { joints, regions, shadowBounds, shadowAxis } =
+    scene.children.at(-1).material.uniforms;
+  const groups = [
+    [[0, 1, 2, 3, 4, 5, 9, 10, 11], 0.368, 6],
+    [[0, 6, 7, 12, 13], 0.185, 4],
+    [[7, 8, 13, 14], 0.32, 2],
+  ];
+  let work = 0,
+    full = 0;
+  pose(w, 0, 0, false);
+  for (let j = 0; j < 5; j++) w.danceStep();
+  for (let step = 0; step < 550; step++) {
+    w.pose.yaw = step * 0.017;
+    w.step(1 / 60);
+    pose(w, (step * 1000) / 60, 1 / 60, false);
+    cast();
+    // Both ends plus the softest edge enclose each full segment.
+    // Check after Float32 upload, including a turning guide and open wrists.
+    const b = shadowBounds.value,
+      axis = shadowAxis.value;
+    for (const [i, [ids, radius, segments]] of groups.entries()) {
+      const [cx, cy, hx, hy] = regions.value[i].toArray().map(Math.fround);
+      for (const id of ids) {
+        const p = joints.value[id];
+        assert.ok(Math.abs(Math.fround(p.x) - cx) + radius <= hx);
+        assert.ok(Math.abs(Math.fround(p.y) - cy) + radius <= hy);
+      }
+      // Estimate segment distances per fragment on the actual rotated patch.
+      for (let y = 0; y < 12; y++)
+        for (let x = 0; x < 12; x++) {
+          const u = T.MathUtils.lerp(b.x, b.z, (x + 0.5) / 12),
+            v = T.MathUtils.lerp(b.y, b.w, (y + 0.5) / 12);
+          if (
+            Math.abs(axis.x * u - axis.y * v - cx) <= hx &&
+            Math.abs(axis.y * u + axis.x * v - cy) <= hy
+          )
+            work += segments;
+          full += segments;
+        }
+    }
+  }
+  assert.ok(work / full < 0.55, "shadow work " + work / full);
+  require("./.compiled/parts").disposeScene(scene);
+});
+
 test("the dancer casts a compact shadow during sprint, jump and dash transitions", () => {
   const { visitorShadow } = require("./.compiled/visitor-shadow.js");
   const sun = new T.Vector3(0.46, 1, 0.3);
