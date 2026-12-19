@@ -1,5 +1,6 @@
 import * as T from "three";
-import type { Position } from "./movement";
+import type { Pose, Position } from "./movement";
+import { nearbyPanel, type RoomFocus } from "./room-actions";
 import { visibleHit } from "./parts";
 import { writeStudy, tiles, type Interior } from "./room-art-sheets";
 import { surfaces, words, wordAt, type Surface } from "./attention-desk";
@@ -325,6 +326,9 @@ export function roomDetail(
       if (row && paper.map) writeStudy(paper.map, 0);
     },
     pick,
+    nearby(pose: Pose, previous?: RoomFocus) {
+      return nearbyPanel(pose, interior.matrixWorld, panels, previous);
+    },
     open,
     laptop,
     step,

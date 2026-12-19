@@ -18,6 +18,120 @@ const {
 } = require("./.compiled/entry-lens.js");
 const { flight, layout } = require("./.compiled/physics.js");
 
+test("approaching each print offers its real close-up on F without targeting it with the pointer", () => {
+  const { roomChoices } = require("./.compiled/room-actions");
+  const { roomSpace } = require("./.compiled/room-walk");
+  const spots = {
+    desk: [
+      ["notes", -0.825, -0.36, 0],
+      ["code", -0.24, -0.36, 0],
+      ["graph", 0.4, -0.36, 0],
+      ["board", -2.53, -2.56, 0.78],
+    ],
+    lab: [
+      ["board", 0, -0.36, 0],
+      ["graph", 2.53, -2.56, -0.78],
+    ],
+    plaza: [
+      ["notes", 0.476, -0.36, 0],
+      ["code", 0, -0.36, 0],
+      ["board", -2.53, -2.56, 0.78],
+    ],
+    sky: [],
+  };
+  for (const site of zones.slice(1)) {
+    const space = roomSpace(site);
+    const room = roomInterior(site.id, new T.Texture());
+    room.position.set(site.x, 0.42, site.z);
+    room.rotation.y = space.yaw;
+    room.updateMatrixWorld(true);
+    const panels = room.getObjectByName("print").userData.panels;
+    assert.equal(panels.length, spots[site.id].length);
+    for (const aspect of [390 / 844, 16 / 9]) {
+      const eye = new T.PerspectiveCamera(68, aspect, 0.05, 200);
+      const detail = roomDetail(room, site.id, eye);
+      const pose = (x, z, angle = 0) =>
+        space.place(
+          { yaw: space.yaw + angle, heading: space.yaw + angle + Math.PI },
+          x,
+          z,
+        );
+      assert.equal(detail.nearby(pose(0, 1.54)), undefined);
+      assert.equal(
+        detail.nearby(pose(0, -2.65, Math.PI)),
+        undefined,
+        "behind the desk",
+      );
+      assert.deepEqual(roomChoices(site.id, undefined), [
+        "main",
+        site.id === "desk" ? "study" : "exit",
+      ]);
+      assert.deepEqual(roomChoices(site.id, "exit"), ["exit", "main"]);
+      let last;
+      for (const [tile, x, z, yaw] of spots[site.id]) {
+        const p = pose(x, z, yaw);
+        space.confine(p);
+        const found = detail.nearby(p, last);
+        const label = site.id + " " + tile;
+        assert.equal(
+          found,
+          panels.find((item) => item.tile === tile),
+          label,
+        );
+        assert.equal(
+          detail.nearby(pose(x, z, yaw + Math.PI), found),
+          undefined,
+          label + " turn away",
+        );
+        const [primary, secondary] = roomChoices(site.id, found);
+        assert.equal(primary, found);
+        assert.equal(secondary, "main");
+        eye.position.set(
+          p.x + Math.sin(p.yaw) * 2,
+          2.8,
+          p.z + Math.cos(p.yaw) * 2,
+        );
+        eye.rotation.set(-0.35, p.yaw, 0, "YXZ");
+        eye.updateMatrixWorld(true);
+        const parked = eye.matrixWorld.clone();
+        detail.open(primary);
+        const shot = detail.render(0, aspect, true);
+        const target = new T.Vector3()
+          .setFromMatrixPosition(found.transform)
+          .applyMatrix4(room.matrixWorld)
+          .project(shot);
+        assert.ok(
+          Math.hypot(target.x, target.y) < 1e-6 && Math.abs(target.z) < 1,
+          label + " frame",
+        );
+        detail.close();
+        assert.deepEqual(detail.render(0, aspect, true).matrixWorld, parked);
+        last = found;
+      }
+      detail.dispose();
+    }
+    disposeScene(room);
+  }
+});
+
+test("adjacent laptop prompts resist small lateral motion and clear after stepping away", () => {
+  const room = roomInterior("desk", new T.Texture());
+  const detail = roomDetail(room, "desk", new T.PerspectiveCamera());
+  const at = (x, z) => ({ x, z, yaw: 0, heading: Math.PI });
+  const laptop = detail.nearby(at(-0.24, -0.36));
+  const graph = detail.nearby(at(0.4, -0.36));
+  assert.equal(laptop.tile, "code");
+  assert.equal(graph.tile, "graph");
+  for (const x of [0.05, 0.06, 0.07, 0.08]) {
+    assert.equal(detail.nearby(at(x, -0.36), laptop), laptop);
+    assert.equal(detail.nearby(at(x, -0.36), graph), graph);
+  }
+  assert.equal(detail.nearby(at(0.4, -0.36), laptop), graph);
+  assert.equal(detail.nearby(at(0.4, 1), graph), undefined);
+  detail.dispose();
+  disposeScene(room);
+});
+
 function mountLab() {
   const site = zones.find((z) => z.id === "lab");
   const room = roomInterior("lab", new T.Texture());

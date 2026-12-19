@@ -28,6 +28,7 @@ import type { ChessState } from "./chess-match";
 import DeskStudy from "./DeskStudy";
 import { panelNames, words, type Surface } from "./attention-desk";
 import type { Panel } from "./room-detail";
+import { roomChoices, type RoomFocus } from "./room-actions";
 import { ChessPanel } from "./ChessPanel";
 import { grove, inGrove, leafOrder, type LeafSession } from "./grove";
 import { readingSnapshot } from "./reading-log";
@@ -96,6 +97,24 @@ import type { LaunchScenery } from "./scenery-start";
 import { prepareScenery } from "./scenery";
 import { rooms, siteName, zones, type Room, type Entry } from "./zones";
 
+function panelTitle(room: Pavilion | null, tile: Surface) {
+  if (room === "plaza")
+    return {
+      board: "Cơ cấu kệ xoay",
+      notes: "Mục lục",
+      code: "Bảng thư viện",
+      graph: "Sơ đồ",
+    }[tile];
+  if (room === "lab")
+    return tile === "board" ? "Mẫu ném xiên" : "Góc ném và tầm xa";
+  return panelNames[tile];
+}
+
+const roomIcons = {
+  exit: "M20 12H4m7-7-7 7 7 7",
+  study: "M3 4h18v13H3zM1 20h22M9 8l-3 3 3 3m6-6 3 3-3 3",
+  panel: "M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5M12 8v8m-4-4h8",
+};
 type Conversation = {
   host: Host;
   picks: Entry[];
@@ -207,23 +226,9 @@ function MountedWorld({
   const [index, setIndex] = useState(initial);
   const [indoor, setIndoor] = useState<Pavilion | null>(null);
   const [inRoom, setInRoom] = useState(false);
-  const [atDoor, setAtDoor] = useState(false);
+  const [roomFocus, setRoomFocus] = useState<RoomFocus>();
   const [detailTile, setDetailTile] = useState<Surface | null>(null);
-  const detailLabel =
-    indoor === "plaza" && detailTile
-      ? {
-          board: "Cơ cấu kệ xoay",
-          notes: "Mục lục",
-          code: "Thư viện",
-          graph: "Sơ đồ",
-        }[detailTile]
-      : indoor === "lab" && detailTile
-        ? detailTile === "board"
-          ? "Mẫu ném xiên"
-          : "Góc ném và tầm xa"
-        : detailTile
-          ? panelNames[detailTile]
-          : "";
+  const detailLabel = detailTile ? panelTitle(indoor, detailTile) : "";
   const [studyRow, setStudyRow] = useState(0);
   const entryway = useRef({
     go: (_id: Pavilion) => {},
@@ -542,8 +547,8 @@ function MountedWorld({
       wake();
     };
     let room: ReturnType<NonNullable<typeof city>["visitRoom"]> | null = null;
-    let entered = false,
-      door = false;
+    let entered = false;
+    let suggested: RoomFocus;
     // The slider is live. Persist it once on exit, never while dragging.
     function rememberPiano() {
       if (!stage || prefs.pianoVolume === sound.pianoVolume) return;
@@ -837,8 +842,9 @@ function MountedWorld({
       setIndoor(null);
       setWaitingRoom(false);
       setInRoom(false);
-      setAtDoor(false);
-      entered = door = false;
+      suggested = undefined;
+      setRoomFocus(undefined);
+      entered = false;
       labelsDirty = true;
       selectedAction.current = 0;
       setChoice(0);
@@ -922,10 +928,13 @@ function MountedWorld({
           if (room.detail.panelView) cross.current(id);
           return;
         }
-        if (id === "desk" && i === 1 && !door) return inspectPanel();
-        if (Boolean(i) !== door) return entryway.current.leave();
+        if (id === "core") return;
+        const action = roomChoices(id, suggested)[i];
+        if (action === "exit") return entryway.current.leave();
+        if (action === "study") return inspectPanel();
+        if (typeof action === "object") return inspectPanel(action);
         if (room.library && rack.current.length) return openLibrary();
-        if (id !== "core") cross.current(id);
+        cross.current(id);
       },
     };
     function openLibrary(offset?: number) {
@@ -1448,17 +1457,20 @@ function MountedWorld({
                 ? prefs.tap
                   ? "Chạm sàn để đi · Kéo để nhìn · Chụm hai ngón để thu phóng"
                   : "Dùng cần để đi · Kéo để nhìn · Chụm hai ngón để thu phóng"
-                : "WASD để đi · Di chuột để nhìn · + / − để thu phóng",
+                : "WASD để đi · F tương tác · Q đổi lựa chọn · + / − thu phóng",
             );
             sound.play("ready");
             // A quick F can beat the outdoor proximity remark. Both paths
             // use the same per-line cooldown, including repeat visits.
             say(room.path.site.id);
           }
-          const exit = room.path.nearDoor && !room.path.facingDesk;
-          if (door !== exit) {
-            door = exit;
-            setAtDoor(door);
+          const next =
+            room.path.nearDoor && !room.path.facingDesk
+              ? "exit"
+              : room.detail?.nearby(city.walker.pose, suggested);
+          if (suggested !== next) {
+            suggested = next;
+            setRoomFocus(next);
             selectedAction.current = 0;
             setChoice(0);
           }
@@ -2844,7 +2856,7 @@ function MountedWorld({
               ? "Kệ sách · Dùng mũi tên để xoay, F để đọc"
               : detailLabel ||
                 siteName(indoor) +
-                  " · Di chuyển bằng WASD hoặc cần điều khiển, dùng phím cộng trừ hoặc hai ngón để thu phóng, chạm vào vật thể để xem gần"
+                  " · Di chuyển bằng WASD hoặc cần điều khiển. Đến gần và nhấn F để tương tác, Q để đổi lựa chọn. Chạm vật thể để xem gần, dùng phím cộng trừ hoặc hai ngón để thu phóng."
             : walking && depth === "deck"
               ? "Điều khiển nhân vật trong quảng trường"
               : "Tay máy mở bài viết đã chọn"
@@ -3067,34 +3079,38 @@ function MountedWorld({
             className="st-interact room-actions"
             aria-label={siteName(indoor)}
           >
-            {[0, 1].map((i) => (
+            {roomChoices(indoor, roomFocus).map((action, i) => (
               <button
                 key={i}
                 aria-pressed={i === choice}
+                aria-keyshortcuts={i === choice ? "F" : undefined}
                 onClick={() => entryway.current.use(i)}
               >
                 {i === choice && <kbd>F</kbd>}
                 <svg className="st-choice" viewBox="0 0 24 24">
                   <path
                     d={
-                      indoor === "desk" && i === 1 && !atDoor
-                        ? "M3 4h18v13H3zM1 20h22M9 8l-3 3 3 3m6-6 3 3-3 3"
-                        : Boolean(i) !== atDoor
-                          ? "M20 12H4m7-7-7 7 7 7"
-                          : symbols[indoor]
+                      action === "main"
+                        ? symbols[indoor]
+                        : roomIcons[
+                            typeof action === "object" ? "panel" : action
+                          ]
                     }
                   />
                 </svg>
-                {indoor === "desk" && i === 1 && !atDoor
-                  ? "Xem bàn làm việc"
-                  : Boolean(i) !== atDoor
-                    ? "Ra ngoài"
-                    : {
-                        desk: "Mở sổ tác giả",
-                        plaza: "Xoay kệ sách",
-                        lab: "Dùng bàn thí nghiệm",
-                        sky: "Xem hệ sao",
-                      }[indoor]}
+                {typeof action === "object"
+                  ? "Xem " +
+                    panelTitle(indoor, action.tile).toLocaleLowerCase("vi")
+                  : action === "study"
+                    ? "Xem bàn làm việc"
+                    : action === "exit"
+                      ? "Ra ngoài"
+                      : {
+                          desk: "Mở sổ tác giả",
+                          plaza: "Xoay kệ sách",
+                          lab: "Dùng bàn thí nghiệm",
+                          sky: "Xem hệ sao",
+                        }[indoor]}
               </button>
             ))}
           </section>
