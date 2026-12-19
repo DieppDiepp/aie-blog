@@ -187,7 +187,7 @@ const vertexShader = `
  attribute vec4 origin,sizeTile,flow;
  attribute vec4 hull01,hull23;
  uniform vec4 bankViewport;
- uniform float drift;
+ uniform float drift,journey;
  uniform vec4 breach;
  varying vec2 tex;
  varying float opacity,jet;
@@ -199,6 +199,20 @@ const vertexShader = `
  jet=0.;
  if(origin.w<0.){
     float seed=p.x*.17+p.z*.09;
+    // The deck heads towards -Z. Near banks stream past below the
+    // bridges. More distant banks slide along the outer sky shell,
+    // beyond the passenger railway. Fade at both ends before wrapping.
+    if(origin.y<=-13. && size.x==24.){
+      float lane=fract(.5+p.z/144.+journey/24.);
+      p.z=(lane-.5)*144.;
+      opacity*=smoothstep(.0,.14,min(lane,1.-lane));
+    }else if(abs(p.x)>122. && abs(p.z)<79.){
+      float r=length(p.xz);
+      float lane=fract(.5+p.z/192.+journey/48.);
+      p.z=(lane-.5)*192.;
+      p.x=sign(p.x)*sqrt(max(0.,r*r-p.z*p.z));
+      opacity*=smoothstep(.0,.08,min(lane,1.-lane));
+    }
     p.x+=sin(drift+seed)*2.35;
     p.z+=cos(.8*drift+seed)*1.61;
     p.y+=.26*sin(1.63*drift+seed);
@@ -258,10 +272,18 @@ export function cloudSea(
   const { geometry, banks, total } = cloudSprites();
   const bank = { value: null as T.Texture | null },
     drift = { value: 0 },
+    journey = { value: 0 },
     breach = { value: new T.Vector4() };
   const bankViewport = { value: new T.Vector4() };
   const material = new T.ShaderMaterial({
-    uniforms: { bank, drift, breach, bankViewport, skyWeights: sky.skyWeights },
+    uniforms: {
+      bank,
+      drift,
+      journey,
+      breach,
+      bankViewport,
+      skyWeights: sky.skyWeights,
+    },
     vertexShader,
     fragmentShader,
     transparent: true,
@@ -290,11 +312,13 @@ export function cloudSea(
     sea.visible = true;
     wake();
   });
-  return (dt: number, seconds: number, angle: number, offset = 0) => {
+  function advance(dt: number, seconds: number, angle: number, offset = 0) {
+    journey.value = (journey.value + dt * 0.5) % 48;
     drift.value += dt * 0.043;
     const sprays = seconds > 0 && seconds < duration;
     geometry.instanceCount = sprays ? total : banks;
     if (sprays)
       breach.value.set(seconds, Math.sin(angle), Math.cos(angle), offset);
-  };
+  }
+  return Object.assign(advance, { journey });
 }

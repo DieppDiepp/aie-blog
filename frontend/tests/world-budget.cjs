@@ -487,11 +487,12 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       visit.dispose();
     }
     if (id === "sky") continue;
-    // Running back through the door reuses one fully fitted island. No
-    // detached geometry is traversed or painted while the visitor is outside.
+    // The same room stays visible through the glass after exiting.
     for (const count of [0, 1]) {
       city.render(0, 250, true);
-      assert.equal(scene.getObjectByName("print"), undefined);
+      assert.ok(
+        scene.getObjectByName("print") === print && inside.parent === scene,
+      );
       assert.equal(freed, 0);
       const entries = count ? [{ ...entry, title: "Revised" }] : [];
       const page = count
@@ -532,6 +533,118 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     city.render(0, 500, true);
     assert.equal(freed, 1);
   }
+
+  await t.test(
+    "the glazed buildings show the same furnished room before F, throughout the walk and on leaving",
+    () => {
+      const queue = new Map();
+      let ticket = 0;
+      const idle = global.requestIdleCallback,
+        cancel = global.cancelIdleCallback;
+      global.requestIdleCallback = (run) => {
+        queue.set(++ticket, run);
+        return ticket;
+      };
+      global.cancelIdleCallback = (id) => queue.delete(id);
+      try {
+        for (const id of ["desk", "lab", "plaza"]) {
+          const site = lib("zones").zones.find((s) => s.id === id);
+          const landing = lib("atlas").landing(site);
+          const bridge =
+            id === "desk" &&
+            lib("archipelago").bridges.find((b) => b.site.id === id);
+          if (bridge) {
+            const d = bridge.start + bridge.length * 0.5;
+            city.arrive({ ...landing, x: d * bridge.x, z: d * bridge.z });
+          } else city.arrive(landing);
+          city.render(0, 0, false);
+          let steps = 0;
+          while (queue.size && steps++ < 2000) {
+            const [key, run] = queue.entries().next().value;
+            queue.delete(key);
+            run({ didTimeout: true, timeRemaining: () => 20 });
+          }
+          if (bridge) {
+            assert.ok(
+              !scene.getObjectByName("print"),
+              "the bridge prepares a detached room",
+            );
+            city.arrive(landing);
+            city.render(0, 0, false);
+          }
+          const print = scene.getObjectByName("print");
+          assert.ok(print, id + " is furnished before entry");
+          const inside = print.parent;
+          scene.updateMatrixWorld(true);
+          const origin = inside.localToWorld(new T.Vector3(0.28, 1.67, 7));
+          const inward = new T.Vector3(0, -0.085, -1).transformDirection(
+            inside.matrixWorld,
+          );
+          const ray = new T.Raycaster(origin, inward);
+          const hits = ray.intersectObject(inside, true);
+          assert.ok(
+            hits.length && hits[0].distance > 3.3,
+            id + " has a view into the room",
+          );
+          const walls = ray
+            .intersectObject(floor.parent, true)
+            .filter(({ object, distance }) => {
+              const material = Array.isArray(object.material)
+                ? object.material[0]
+                : object.material;
+              return (
+                distance < hits[0].distance &&
+                !material.transparent &&
+                !material.alphaTest
+              );
+            });
+          assert.equal(
+            walls.length,
+            0,
+            id + " sight line crosses no opaque facade",
+          );
+          const position = inside.matrixWorld.clone();
+          const doors =
+            scene.getObjectByName("Pavilion doors").instanceMatrix.array;
+          const shut = doors.slice();
+          const visit = city.visitRoom(id, undefined, () => []);
+          let motion = 0;
+          try {
+            function walk(done) {
+              for (let frame = 0; frame < 240 && !done(); frame++) {
+                visit.render((frame * 1000) / 60, 1 / 60, false);
+                assert.ok(scene.getObjectByName("print") === print);
+                inside.updateWorldMatrix(true, false);
+                assert.ok(inside.matrixWorld.equals(position));
+                if (visit.path.aperture > 0.1 && visit.path.aperture < 0.4) {
+                  assert.ok(doors.some((v, i) => v !== shut[i]));
+                  motion++;
+                }
+              }
+              assert.ok(done(), id + " walk completed");
+            }
+            walk(() => visit.path.inside);
+            assert.ok(motion > 0);
+            motion = 0;
+            visit.path.exit();
+            walk(() => visit.path.finished);
+            assert.ok(motion > 0);
+            assert.deepEqual(doors, shut);
+          } finally {
+            visit.dispose();
+          }
+          assert.ok(scene.getObjectByName("print") === print);
+          city.arrive(pose);
+          assert.ok(!scene.getObjectByName("print"));
+        }
+      } finally {
+        if (idle) global.requestIdleCallback = idle;
+        else delete global.requestIdleCallback;
+        if (cancel) global.cancelIdleCallback = cancel;
+        else delete global.cancelIdleCallback;
+      }
+    },
+  );
 
   await t.test(
     "a turn away from the well settles without slow camera jumps or delayed sharpness",

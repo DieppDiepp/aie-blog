@@ -54,6 +54,8 @@ import {
 } from "./entry-lens";
 import { thresholds } from "./threshold";
 import { portals } from "./portals";
+import { flightHull } from "./flight-hull";
+import { spillways } from "./spillways";
 import { cloudSea } from "./cloud-sea";
 import { cloudWhale } from "./cloud-whale";
 import { skyway } from "./skyway";
@@ -123,6 +125,8 @@ export function plaza(
   const load = scenery?.load;
   const sky = addSky(scene, load);
   const sea = cloudSea(scene, sky.uniforms, wake);
+  const hull = flightHull(scene, sky.uniforms, sea.journey);
+  spillways(scene, sky.uniforms, sea.journey);
   const surfaceWhale = cloudWhale(scene, sky.uniforms, sea, breath);
   const ambient = new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.94);
   scene.add(ambient);
@@ -331,6 +335,7 @@ export function plaza(
   scene.onBeforeRender = (_renderer, _scene, view) => {
     gardenView(view, target);
     const frustum = woodland.view(view, target);
+    hull(frustum);
     for (const story of stories) {
       story.sight(view, target);
       story.clip(view.position, frustum);
@@ -392,6 +397,19 @@ export function plaza(
     shutters,
     reading,
     interiors,
+    (id, room) => {
+      const site = zones.find((s) => s.id === id)!;
+      const restore = shells.open(id);
+      room.position.set(site.x, roomFloor, site.z);
+      room.rotation.y = entranceYaw(site);
+      scene.add(room);
+      lamp.enter(room);
+      return () => {
+        lamp.leave();
+        restore();
+        room.removeFromParent();
+      };
+    },
   );
   lamp.bind(scene);
   const target = new T.Vector3();
@@ -474,12 +492,7 @@ export function plaza(
       // Finish the lift in the same room coordinates as a bridge build.
       // World transforms would introduce rounding in its baked normals.
       const bench = local.bench?.finish();
-      const close = shells.open(id);
-      if (!dome) {
-        interior.position.set(site.x, roomFloor, site.z);
-        interior.rotation.y = entranceYaw(site);
-        scene.add(interior);
-      }
+      rooms.expose(id, local);
       const detail = roomDetail(interior, id, path.view, (tile, row) =>
         roomSheet(id, tile, row),
       );
@@ -515,9 +528,8 @@ export function plaza(
         dispose() {
           library?.dispose();
           detail.dispose();
-          lamp.leave();
-          close();
           if (dome) {
+            lamp.leave();
             shutters(0);
             dome.leave();
           } else {
@@ -544,8 +556,7 @@ export function plaza(
       get moving() {
         if (daylight.moving) return true;
         if (mounted?.detail.active) return mounted.detail.moving;
-        // Skipping an entrance can land ahead of the sliding leaves.
-        return path.moving || !gates.settled(id);
+        return path.moving;
       },
       render(now: number, dt: number, reduce: boolean) {
         const detail = mounted?.detail;
@@ -565,7 +576,7 @@ export function plaza(
           if (path.aperture || rooms.ready) mounted = mount();
         }
         firstFrame = false;
-        gates.update(id, dt, reduce);
+        gates.seek(id, path.aperture);
         if (mounted?.dome) {
           shutters(path.aperture);
           lamp.fade(T.MathUtils.smoothstep(path.aperture, 0.16, 1));
@@ -578,6 +589,7 @@ export function plaza(
         return view;
       },
       dispose() {
+        gates.seek(id, 0);
         mounted?.dispose();
         path.dispose();
         subject.position.y = 0;
@@ -666,7 +678,7 @@ export function plaza(
     petals(dt, reduce);
     breeze(dt, reduce);
     pool(dt, reduce, walker.landed ? walker.pose : undefined);
-    gates.update(walker.active, dt, reduce);
+    gates.update(undefined, dt, reduce);
     dashTrail(walker, dt, reduce);
     showPath(walker);
     showBeacon(walker, freePoint);

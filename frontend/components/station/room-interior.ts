@@ -647,9 +647,8 @@ export function* assembleRoom(id: Interior, atlas: T.Texture) {
   }
   yield;
   const room = yield* build("Interior · " + id);
-  // Only the observatory is visible through its walls from the promenade.
-  // Compress static finishes before mounting it, keeping moving parts
-  // and pickable prints in their original coordinates.
+  // Compact the dome's static finishes. Moving parts and pickable
+  // prints keep their original coordinates.
   if (sky)
     for (const mesh of room.children) {
       if (

@@ -12,7 +12,12 @@ export function roomShells() {
   >();
   const blocks = new Map<
     Pavilion,
-    Array<{ index: T.BufferAttribute; start: number; end: number }>
+    Array<{
+      index: T.BufferAttribute;
+      start: number;
+      end: number;
+      hidden?: Uint32Array;
+    }>
   >();
   function mark(node: T.Object3D, id: Pavilion) {
     node.traverse((o) => {
@@ -91,11 +96,23 @@ export function roomShells() {
       index.addUpdateRange(start, count);
     index.needsUpdate = true;
   }
+  // A quick arrival can expose a room before the shading worker finishes.
+  // Apply the same vertex map to corners temporarily outside the index.
+  function remap(
+    index: T.BufferAttribute,
+    vertices: Uint16Array | Uint32Array,
+  ) {
+    for (const spans of blocks.values())
+      for (const span of spans) {
+        if (span.index !== index || !span.hidden) continue;
+        const hidden = span.hidden;
+        for (let i = 0; i < hidden.length; i++) hidden[i] = vertices[hidden[i]];
+      }
+  }
   function open(id: Pavilion) {
-    const restore = (blocks.get(id) ?? []).map(({ index, start, end }) => {
-      // Lighting can compact vertices after the sort, so save the
-      // remapped corners only now, when opening the door.
-      const previous = new Uint32Array((end - start) / 3);
+    const restore = (blocks.get(id) ?? []).map((span) => {
+      const { index, start, end } = span;
+      const previous = (span.hidden = new Uint32Array((end - start) / 3));
       for (let i = start, j = 0; i < end; i += 3) {
         previous[j++] = index.getX(i + 1);
         index.setX(i + 1, index.getX(i));
@@ -104,10 +121,11 @@ export function roomShells() {
       return () => {
         for (let i = start, j = 0; i < end; i += 3)
           index.setX(i + 1, previous[j++]);
+        span.hidden = undefined;
         upload(index, start, end);
       };
     });
     return () => restore.forEach((reset) => reset());
   }
-  return { mark, merged, sectors, sorted, open };
+  return { mark, merged, sectors, sorted, open, remap };
 }

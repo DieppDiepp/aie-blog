@@ -393,6 +393,7 @@ export function sharePackedVertices(geo: T.BufferGeometry) {
       new T.BufferAttribute(a.array.subarray(0, count * 3), 3, a.normalized),
     );
   }
+  return remap;
 }
 
 // Glazing must keep the authored back-to-front index order. Trim whole
@@ -466,7 +467,12 @@ export function plazaBatches(
     )
       compact.push(geo);
   }
-  whenShaded(() => compact.forEach(sharePackedVertices));
+  whenShaded(() => {
+    for (const geometry of compact) {
+      const vertices = sharePackedVertices(geometry);
+      if (vertices) shells?.remap(geometry.index!, vertices);
+    }
+  });
   const frustum = new T.Frustum(),
     current = new T.Matrix4(),
     previous = new T.Matrix4().multiplyScalar(0);

@@ -91,6 +91,54 @@ function horizon() {
     },
   };
 }
+test("clouds, hull and falls share one pausable journey and cull unchanged sectors without another upload", (t) => {
+  const h = horizon();
+  t.after(() => disposeScene(h.scene));
+  const journey = h.clouds.material.uniforms.journey;
+  const clip = require("./.compiled/flight-hull").flightHull(
+    h.scene,
+    h.sky,
+    journey,
+  );
+  require("./.compiled/spillways").spillways(h.scene, h.sky, journey);
+  const hull = h.scene.getObjectByName("Skyship hull"),
+    spars = h.scene.getObjectByName("Bridge spars");
+  for (const mesh of [hull, spars, h.scene.getObjectByName("Skyship falls")]) {
+    assert.ok(mesh.material.uniforms.journey === journey);
+  }
+  const camera = new T.OrthographicCamera(-130, 130, 50, -50, 0.01, 300);
+  camera.position.z = 130;
+  function look() {
+    camera.updateMatrixWorld();
+    camera.updateProjectionMatrix();
+    clip(
+      new T.Frustum().setFromProjectionMatrix(
+        new T.Matrix4().multiplyMatrices(
+          camera.projectionMatrix,
+          camera.matrixWorldInverse,
+        ),
+      ),
+    );
+  }
+  look();
+  assert.equal(hull.count, 48);
+  assert.equal(spars.count, 8);
+  const version = hull.instanceMatrix.version;
+  look();
+  assert.equal(hull.instanceMatrix.version, version);
+  camera.zoom = 12;
+  look();
+  assert.ok(hull.count > 0 && hull.count < 48);
+  camera.zoom = 1;
+  look();
+  assert.equal(hull.count, 48);
+  h.advance(1, false);
+  assert.equal(journey.value, 0.5);
+  h.advance(10, true);
+  assert.equal(journey.value, 0.5);
+  h.advance(95, false);
+  assert.equal(journey.value, 0);
+});
 test("breaches stay in the open channels with the cloud wake centred on the animal", (t) => {
   const { bridges } = require("./.compiled/archipelago");
   const { gardenInner } = require("./.compiled/deck-bounds");

@@ -441,6 +441,32 @@ test("a small unpartitioned batch keeps its separate unindexed doorway ranges", 
   assert.deepEqual(g.index.array, before);
 });
 
+test("finishing outdoor lighting with an exposed room restores the compacted facade on departure", () => {
+  function setup() {
+    const shell = roomShells(),
+      site = new T.Group(),
+      paint = lit(0xffffff);
+    for (let i = 0; i < 30; i++) {
+      const frame = group(site);
+      box(frame, paint, i % 2, 0, 0, 0.5, 0.5, 0.5);
+      if (i === 28) shell.mark(frame, "desk");
+    }
+    bake(site, "compact", shell.merged);
+    let shade;
+    plazaBatches(site, shell, (done) => (shade = done));
+    return { shell, shade, geometry: site.children[0].geometry };
+  }
+  const early = setup(),
+    late = setup();
+  early.shade();
+  const close = late.shell.open("desk");
+  late.shade();
+  assert.ok(late.geometry.attributes.position.count < 30 * 24);
+  assert.notDeepEqual(late.geometry.index.array, early.geometry.index.array);
+  close();
+  assert.deepEqual(late.geometry.index.array, early.geometry.index.array);
+});
+
 test("opening one pavilion removes only its scenery from shared deck buffers and restores every index", () => {
   const shell = roomShells(),
     site = new T.Group(),

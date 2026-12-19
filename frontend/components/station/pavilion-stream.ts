@@ -71,6 +71,7 @@ export function pavilionStream(
   shutters?: ReturnType<typeof domeShutters>,
   reading?: PavilionReading,
   source = roomSource,
+  display?: (id: Pavilion, room: T.Group) => () => void,
 ) {
   const outline = observatoryOutline(scene, skySite, count);
   let kit: ReturnType<typeof source.current>;
@@ -86,8 +87,18 @@ export function pavilionStream(
   let glass: Uint8Array | undefined;
   let prepared: LocalRoom | undefined;
   let generation = 0;
+  let onIsland = false;
+  let conceal: (() => void) | undefined;
+  function expose(id: Pavilion, local: LocalRoom) {
+    if (local.dome || !display || conceal) return;
+    conceal = display(id, local.room);
+    wake();
+  }
   function release() {
     generation++;
+    onIsland = false;
+    conceal?.();
+    conceal = undefined;
     pending?.();
     pending = undefined;
     staged?.sheet?.dispose();
@@ -137,8 +148,8 @@ export function pavilionStream(
       bind(room);
       return { room, dome };
     }
-    // Keep the near room detached until the door opens. Its inexpensive
-    // window scenery is already part of the outdoor geometry batch.
+    // Keep tools in their local coordinate system until the final moving
+    // assembly has been baked. Only complete rooms reach the windows.
     if (warm && device.id === "desk")
       return {
         room,
@@ -173,6 +184,14 @@ export function pavilionStream(
       return;
     }
     prepare(next);
+    // Prepare on the bridge but spend the extra draws only once on the
+    // island. Keep the view intact when backing away from the door.
+    if (next && next !== "sky" && display && !conceal) {
+      const { site, radius } = bridges.find((b) => b.site.id === next)!;
+      onIsland =
+        (point.x - site.x) ** 2 + (point.z - site.z) ** 2 <= radius ** 2;
+      if (onIsland && prepared && !interior.busy) expose(next, prepared);
+    }
   }
   function prepare(next: Pavilion | undefined, visit = false) {
     // Don't retry a failed chunk on every frame. F can retry without
@@ -203,8 +222,13 @@ export function pavilionStream(
           assemble((until) => prepareGlobes(until) && dome.prepare());
           wake();
         } else {
-          const device = prepared.bench ?? prepared.library ?? prepared.lectern;
-          if (device) assemble(device.advance);
+          const local = prepared;
+          const device = local.bench ?? local.library ?? local.lectern;
+          assemble(() => {
+            if (device && !device.advance()) return false;
+            if (onIsland) expose(next, local);
+            return true;
+          });
         }
         return true;
       });
@@ -283,15 +307,15 @@ export function pavilionStream(
     }
     // A direct map arrival or an immediate F can beat either idle task.
     const local = prepared ?? build(id);
-    // The open glass dome stays furnished until we leave its region.
-    // Other rooms belong to the active visit until the door closes.
+    // An occupied room stays under the visit’s control. Its window
+    // display survives the return walk until we cross the bridge.
     prepared = local.dome ? local : undefined;
     return local;
   }
   // Re-entering from the landing should not repeat the paint, assembly or
   // GPU upload. The same region boundary evicts a parked or a warmed room.
   function park(id: Pavilion, local: LocalRoom) {
-    local.room.removeFromParent();
+    if (!conceal) local.room.removeFromParent();
     if (region === id && !prepared) prepared = local;
     else if (prepared !== local) disposeScene(local.room);
   }
@@ -310,6 +334,7 @@ export function pavilionStream(
       }
     },
     builders,
+    expose,
     get loaded() {
       return !!kit;
     },

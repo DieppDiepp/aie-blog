@@ -1,6 +1,5 @@
 import * as T from "three";
 import { scatter } from "./plaza-deck";
-import { paintAlcove } from "./alcoves";
 import { box, part } from "./parts";
 import { symbols } from "./landmarks";
 import type { Room } from "./zones";
@@ -12,8 +11,8 @@ type Trim = Record<
   T.Material
 >;
 
-// One atlas for the three backlit rooms, their enamel signs, and all twelve
-// sliding leaves. Keep a gutter at each edge for mipmaps at long distances.
+// Only the enamel signs and the sliding frames are painted. The clear
+// centre looks straight through to the room, including while closed.
 function prints() {
   const canvas = document.createElement("canvas");
   canvas.width = 1024;
@@ -22,15 +21,6 @@ function prints() {
   c.fillStyle = "#0e2430";
   c.fillRect(0, 0, 1024, 512);
   for (const [i, id] of entrances.entries()) {
-    c.save();
-    c.translate(i * 280 + 4, 4);
-    c.beginPath();
-    c.rect(0, 0, 272, 408);
-    c.clip();
-    c.scale(0.85, 0.85);
-    paintAlcove(c, id);
-    c.restore();
-
     // This inset tile is reused on each physical lintel.
     c.save();
     c.translate(i * 280 + 4, 420);
@@ -141,18 +131,15 @@ function prints() {
       }
     }
   }
-  inset(22, 31, 116, 268, 21, "#c9975e");
-  inset(24, 34, 112, 264, 19, "#0b151d");
-  inset(31, 45, 98, 245, 14, bronze);
-  inset(34, 48, 92, 239, 13, "#071419");
+  inset(11, 23, 138, 281, 17, "#c9975e");
+  inset(14, 26, 132, 275, 16, "#0b151d");
+  inset(18, 30, 124, 267, 12, bronze);
   c.save();
-  inset(39, 54, 82, 226, 10, "#182129");
+  inset(21, 34, 118, 259, 10, "#182129");
   c.clip();
-  c.clearRect(36, 50, 90, 236);
-  for (const y of [103, 247]) {
-    rect("#372821", 34, y, 90, 6);
-    rect("#ffd286", 37, y, 87, 1.5);
-  }
+  c.clearRect(18, 30, 126, 270);
+  rect("#372821", 18, 251, 126, 5);
+  rect("#ffd286", 18, 251, 126, 1.5);
   c.restore();
   inset(32, 313, 96, 92, 11, bronze);
   inset(35, 315, 90, 88, 10, "#17232a");
@@ -260,14 +247,6 @@ export function portals(scene: T.Scene, trim: Trim) {
     frames.push({ id, base: p.matrixWorld.clone(), travel: 0 });
     position(frames.length - 1);
 
-    part(
-      p,
-      tile(2.04, 2.56, x, 4, 272, 408),
-      art,
-      0,
-      1.67,
-      2.84,
-    ).geometry.userData.room = id;
     // Shadowed reveal and side pockets. The lit sill is below the moving panels.
     for (const side of [-1, 1]) {
       box(p, trim.ink, side * 1.02, 1.68, 2.96, 0.07, 2.6, 0.29);
@@ -300,10 +279,17 @@ export function portals(scene: T.Scene, trim: Trim) {
     }
     if (dirty) slides.instanceMatrix.needsUpdate = true;
   }
-  function settled(current: Room) {
-    for (const frame of frames)
-      if (frame.travel !== Number(current === frame.id)) return false;
-    return true;
+  // Match the walk clock in both directions. The panels must be in
+  // their pockets by the time the traveller crosses the threshold.
+  function seek(id: Room, aperture: number) {
+    for (let i = 0; i < frames.length; i++) {
+      const frame = frames[i];
+      const next = id === frame.id ? Math.min(1, aperture * 2) : 0;
+      if (frame.travel === next) continue;
+      frame.travel = next;
+      position(i);
+      slides.instanceMatrix.needsUpdate = true;
+    }
   }
-  return { mount, update, settled };
+  return { mount, update, seek };
 }
