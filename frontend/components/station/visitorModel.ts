@@ -21,7 +21,6 @@ const shell = 0xf6f7ff,
   seam = 0xafbfe9,
   lining = 0x33305d,
   ink = 0x20212b,
-  twill = 0x7e94bc,
   orange = 0xff6811,
   gold = 0xe6c798;
 
@@ -510,99 +509,98 @@ export function explorer(
     bake(thigh, "painted");
     const calf = group(thigh, 0, -0.45, 0);
     calf.scale.set(0.83, 1, 1);
+    // A continuous calf taper into the ankle, with a single enamel
+    // pendant on the free side of the turn.
     cut(
       calf,
-      0xe8edff,
+      skin,
       [
-        [-0.444, 0.077, 0.083, 0, 0, 0, 0xd8eaff],
-        [-0.384, 0.071, 0.077, 0, 0, 0, 0xd8eaff],
-        [-0.376, 0.074, 0.078, 0, 0, 0, gold],
-        [-0.364, 0.072, 0.077],
-        [-0.311, 0.063, 0.069],
-        [-0.242, 0.071, 0.08, -0.008],
-        [-0.147, 0.086, 0.095, -0.012],
-        [-0.096, 0.088, 0.095, -0.008],
-        [-0.076, 0.095, 0.098, -0.003, s * 0.02, 0, ink],
-        [-0.057, 0.095, 0.099, -0.002, s * 0.02, 0, 0xebbc79],
-        [-0.049, 0.092, 0.098, 0, s * 0.02, 0, 0xc2ceec],
-        [0.008, 0.082, 0.094, 0, 0, 0, 0xffede8],
-        [0.039, 0.061, 0.071, 0, 0, 0, 0xffede8],
+        [-0.466, 0.067, 0.047, 0, 0, 0, 0xf5cfc9],
+        [-0.419, 0.071, 0.048, 0],
+        [-0.365, 0.063, 0.046, -0.002],
+        [-0.278, 0.067, 0.052, -0.007],
+        [-0.177, 0.087, 0.07, -0.014],
+        [-0.105, 0.088, 0.069, -0.01],
+        [-0.063, 0.086, 0.065, -0.002, 0, 0, 0xf9d8d1],
+        [-0.021, 0.085, 0.064, 0.002],
+        [0.017, 0.073, 0.062, 0, 0, 0, 0xffede8],
+        [0.04, 0.062, 0.051, 0, 0, 0, 0xffede8],
       ],
       1,
       10,
     );
-    panel(
-      calf,
-      0xb58d57,
-      s * 0.079,
-      -0.225,
-      0,
-      0.009,
-      0.278,
-      0.012,
-    ).rotation.z = -s * 0.06;
-    panel(
-      calf,
-      gold,
-      s * 0.082,
-      -0.105,
-      0.015,
-      0.012,
-      0.032,
-      0.032,
-    ).rotation.x = 0.785;
-    // Taper the boot leather alone. Scaling the joint would also distort
-    // the sole when it pivots on the ankle during push-off.
-    for (const piece of calf.children) piece.scale.z *= 0.754;
+    if (s > 0) {
+      cut(
+        calf,
+        gold,
+        [
+          [-0.413, 0.078, 0.054, 0, 0, 0.018, 0x996743],
+          [-0.405, 0.084, 0.056, 0, 0, 0.014],
+          [-0.396, 0.078, 0.052, 0, 0, 0.012, 0xffedb3],
+        ],
+        1,
+        10,
+      );
+    }
     bake(calf, "painted");
     const boot = group(calf, 0, -0.45, 0);
     boot.scale.set(0.772, 1, 1);
-    cut(
-      boot,
-      0x8eacdc,
+    // Sweep along the foot instead of wrapping it in a vertical cylinder.
+    // The heel, ball and distal pads follow ankleHeight's support envelope.
+    const foot = group(boot);
+    foot.rotation.x = Math.PI / 2;
+    const sole = cut(
+      foot,
+      skin,
       [
-        [-0.105, 0.091, 0.156, 0.057],
-        [-0.076, 0.091, 0.164, 0.057],
-        [-0.065, 0.091, 0.155, 0.057],
+        [-0.099, 0.034, 0.022, 0.083, 0, 0, 0xedb4aa],
+        [-0.078, 0.069, 0.047, 0.065, 0, 0, 0xf5c3b9],
+        [-0.033, 0.081, 0.071, 0.041],
+        [0.012, 0.085, 0.08, 0.028],
+        [0.059, 0.089, 0.058, 0.044],
+        [0.108, 0.099, 0.037, 0.068],
+        [0.142, 0.104, 0.033, 0.079, 0, 0, 0xffdfda],
+        [0.17, 0.098, 0.027, 0.085, 0, 0, 0xf7c3ba],
       ],
-      0.86,
+      0.81,
+      12,
     );
-    cut(
-      boot,
-      0xcbeaff,
-      [
-        [-0.075, 0.093, 0.162, 0.057],
-        [-0.049, 0.09, 0.151, 0.057],
-        [-0.017, 0.087, 0.107, 0.026],
-        [0.031, 0.098, 0.087, 0.006],
-        [0.069, 0.104, 0.077, 0, 0, 0, 0xedf8ff],
-        [0.074, 0.104, 0.076, 0, 0, 0, gold],
-      ],
-      0.89,
-    );
-    const shoe = group(boot, 0, -0.012, 0.128);
-    shoe.rotation.x = -0.85;
-    for (const dir of [-1, 1]) {
-      const petal = group(shoe, 0, 0, 0);
-      petal.rotation.z = dir * 0.88;
+    // Flatten just the ball of the foot across the pedal contact.
+    // Width is in the tapered joint frame, before the ankle rotates.
+    const pad = sole.geometry.attributes.position;
+    for (let j = 0; j < pad.count; j++) {
+      if (
+        pad.getY(j) > 0.14 &&
+        Math.abs(pad.getX(j)) < 0.062 &&
+        pad.getZ(j) > 0.1
+      )
+        pad.setZ(j, 0.112);
+    }
+    sole.geometry.computeVertexNormals();
+    for (let i = 0; i < 5; i++) {
+      const toe = group(foot, s * (-0.078 + 0.041 * i), 0, 0.091);
+      const width = 0.026 - 0.0026 * i;
+      const tip = 0.221 - 0.003 * i * i;
       cut(
-        petal,
-        gold,
+        toe,
+        skin,
         [
-          [0, 0.004, 0.005],
-          [0.047, 0.014, 0.007],
-          [0.078, 0.001, 0.002],
+          [0.141, width, 0.018, 0, 0, 0, 0xffdfda],
+          [tip - 0.026, width, 0.018, 0, 0, 0, 0xfde4de],
+          [tip - 0.012, width * 0.94, 0.016, 0, 0, 0, 0xffdfd6],
+          [tip, width * 0.55, 0.008, -0.005, 0, 0, 0xf4b9ae],
         ],
-        0.83,
-        5,
+        0.8,
+        4,
       );
     }
-    panel(shoe, piping, 0, 0, 0.006, 0.032, 0.032, 0.012).rotation.z = 0.785;
-    // Segmented outsole stays within the ankle solver's contact plane.
-    for (const z of [-0.05, 0.018, 0.086, 0.154]) {
-      const width = z < 0 || z > 0.14 ? 0.143 : 0.169;
-      panel(boot, twill, 0, -0.103, z, width, 0.018, 0.036).rotation.y =
-        0.14 * s;
+    if (s > 0) {
+      panel(boot, gold, 0, -0.009, 0.067, 0.013, 0.021, 0.109).rotation.x =
+        0.63;
+      panel(boot, gold, 0, 0.016, 0.056, 0.049, 0.033, 0.013).rotation.z =
+        0.785;
+      panel(boot, 0x69aefa, 0, 0.017, 0.065, 0.028, 0.021, 0.012).rotation.z =
+        0.785;
     }
     bake(boot, "painted");
 
@@ -638,7 +636,7 @@ export function explorer(
     );
     bake(arm, "painted");
     const forearm = group(arm, 0, -0.337, 0);
-    cut(forearm, shell, [
+    const sleeve = cut(forearm, shell, [
       [-0.3, 0.055, 0.056, 0, 0, 0, 0x34386d],
       [-0.273, 0.052, 0.056, 0, 0, 0, 0x47497d],
       [-0.235, 0.054, 0.057, 0, 0, 0, 0x656fa0],
@@ -648,13 +646,18 @@ export function explorer(
       [0.014, 0.062, 0.063],
       [0.039, 0.045, 0.047],
     ]);
+    // Store sleeve coordinates alongside the existing hand weights.
+    const sleevePos = sleeve.geometry.attributes.position;
+    const trim = new T.BufferAttribute(new Int8Array(sleevePos.count * 4), 4);
+    for (let j = 0; j < sleevePos.count; j++) trim.setXYZW(j, 0, 0, 0, 100);
+    sleeve.geometry.setAttribute("tailoring", trim);
     cut(
       forearm,
-      gold,
+      0x344382,
       [
-        [-0.312, 0.064, 0.066],
-        [-0.299, 0.071, 0.071, 0, 0, 0, 0xfde2b2],
-        [-0.283, 0.072, 0.075],
+        [-0.327, 0.046, 0.055, 0.002, 0, 0.022, 0x405794],
+        [-0.299, 0.05, 0.056, 0, 0, 0.018, 0x364778],
+        [-0.287, 0.052, 0.058, 0, 0, 0, 0x41538e],
       ],
       1,
       10,

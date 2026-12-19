@@ -3,7 +3,7 @@ import * as T from "three";
 const surfaceVaryings = `
      varying vec3 pigment, n, eye, strand;
      // Constant across each triangle: view-space sun and surface kind
-     // (0 woven, 1 hair, 2 painted silk).
+     // (0 woven, 1 hair, 2 painted silk, 3 star sleeves).
      flat varying vec4 surface;
 `;
 
@@ -152,6 +152,18 @@ export function coatMaterial(wake?: () => void) {
          p.z+=rise*sign(front)*1.72*contact-weight*.085*stride.z;
          p.x+=weight*(.077*stride.z*sign(p.x)+.135*bend.w);
          normalLocal.y-=lift*contact*.36;
+         // During high recovery the knee projects past the resting hem.
+         // Carry the inner pleats across its crown before letting them
+         // fall in front. Adjacent folds share the higher knee near centre.
+         float leading=max(stride.x,stride.y);
+         float support=mix(leading,knee,smoothstep(.052,.16,abs(position.x)));
+         float overKnee=smoothstep(.46,.95,support)*smoothstep(.4,.82,front);
+         if(overKnee>0.){
+           float wrap=smoothstep(.0,.187,depth);
+           float along=panel?1.-smoothstep(.16,.4,depth):1.;
+           p.y=mix(p.y,-.29*depth+.034*wrap-.164*smoothstep(.172,.265,depth),overKnee*along);
+           p.z=mix(p.z,max(p.z,position.z+.384*wrap),overKnee*along);
+         }
          // Keep the long panels out of the stride, even above the knee.
          if(panel){
            float edge=abs(strand.x);
@@ -212,7 +224,10 @@ export function coatMaterial(wake?: () => void) {
        #endif
        // Only plain cloth uses local weave coordinates. Reuse the
        // strand interpolator for them, without a second vec3 per pixel.
-       if(surface.w==0.)strand=position;
+       if(surface.w==0.){
+         strand=position;
+         if(tailoring.z==0. && tailoring.w==100.)surface.w=3.;
+       }
        eye=-v.xyz;
        surface.xyz=mat3(viewMatrix)*normalize(vec3(-16.,24.,-9.));
        pigment=color;
@@ -255,7 +270,10 @@ export function coatMaterial(wake?: () => void) {
          float outline=smoothstep(.93-min(.2,texel.x),.985,abs(u));
          col=mix(col,vec3(.059,.078,.17),outline*detail*.88);
          col*=mix(vec3(.74,.8,.98),vec3(1.),ink);
-         col*=1.-detail*(.18*mid+.09*smoothstep(.3,.42,stroke));
+         col*=1.-detail*(.067*mid+.035*smoothstep(.3,.42,stroke));
+         // Cool cel shadows keep silver locks distinct in warm light.
+         col=mix(col,pigment*vec3(.46,.64,1.04),.57*(1.-band)*ink);
+         col+=vec3(.06,.16,.24)*smoothstep(.63,.96,t)*ink*max(0.,1.-pigment.r);
          // Broken, inked arcs follow the convex crest of each lock.
          float pens=wave*9.+phase*13.+t*.53;
          float filaments=smoothstep(.76,.98,cos(pens));
@@ -264,6 +282,18 @@ export function coatMaterial(wake?: () => void) {
          float edge=1.-smoothstep(.012,.034,abs(delta-.043));
          float thread=filaments*edge*(1.-smoothstep(.77,.96,abs(u)));
          col+=vec3(.65,.87,1.)*(.12+.48*pigment)*(silk+.33*thread)*detail*(.41+.59*band);
+       }else if(surface.w==3.){
+         // Stitches live in joint coordinates and disappear at walking
+         // distance. No additional meshes or blended layers.
+         float cuff=smoothstep(.07,.31,-strand.y);
+         col=mix(vec3(.68,.73,.98),vec3(.036,.069,.25),cuff)*light;
+         vec2 plane=vec2(strand.x+strand.z*.57,strand.y)*29.;
+         vec2 tile=floor(plane);
+         float code=fract(dot(tile,vec2(.317,.763)));
+         vec2 pt=abs(fract(plane)-vec2(.21+.55*code,.56+.21*sin(code*21.)));
+         float aa=clamp(width*21.,.028,.22);
+         float star=1.-smoothstep(.059-aa,.077+aa,pt.x+pt.y);
+         col+=vec3(.72,.88,1.)*star*cuff*(1.-smoothstep(.003,.015,width));
        }else if(surface.w==2.){
          vec2 uv=vec2(.5*strand.x,3.+strand.y);
          float seam=min(strand.x,1.-strand.x);

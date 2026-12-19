@@ -686,6 +686,134 @@ test("a crosswind changes sign with the walker, pauses cleanly and leaves mesh b
   assert.equal(rig.flow, rig.fabric.uniforms.flow.value);
 });
 
+test("the solo pivots on one toe, spots the turn, opens the wrists and bows without changing navigation", () => {
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    w = new Walker({ ...spawn, heading: 0, x: 0, z: 10, yaw: Math.PI });
+  const m = new (require("./.compiled/companion-moments").CompanionMoments)();
+  m.enabled = m.solo = true;
+  const pose = animateVisitor(rig, m),
+    start = { ...w.pose };
+  const toe = new T.Vector3(),
+    hands = [new T.Vector3(), new T.Vector3()];
+  for (const hz of [24, 60, 120]) {
+    w.pose = { ...start };
+    let turns = 0,
+      last = 0,
+      support = 0,
+      opening = 0,
+      fold = 1;
+    for (let i = 0; i <= hz * 9; i++) {
+      const time = i / hz;
+      pose(w, time * 1000, i ? 1 / hz : 0, false);
+      const yaw = rig.body.rotation.y;
+      turns += Math.atan2(Math.sin(yaw - last), Math.cos(yaw - last));
+      last = yaw;
+      if (m.waltz.pivot > 0.99) {
+        const foot = rig.limbs[0].boot;
+        foot.localToWorld(toe.set(0.078, -0.106, 0.209));
+        assert.ok(Math.hypot(toe.x, toe.z - 10) < 0.007, JSON.stringify(toe));
+        assert.ok(Math.abs(sole(foot)) < 0.01 && sole(rig.limbs[1].boot) > 0.1);
+        support++;
+      }
+      for (const [j, { forearm }] of rig.limbs.entries())
+        forearm.localToWorld(hands[j].set(0, -0.38, 0.02));
+      const gap = hands[0].distanceTo(hands[1]);
+      if (time > 4.35 && time < 5.2) fold = Math.min(fold, gap);
+      if (time > 6 && time < 6.8) opening = Math.max(opening, gap);
+      if (time > 7.35 && time < 7.56) {
+        assert.ok(rig.gaze.z === 4 && rig.torso.rotation.x > 0.13);
+        for (const { forearm } of rig.limbs)
+          assert.ok(Math.abs(forearm.rotation.y) > 2.35);
+      }
+    }
+    assert.ok(support > hz && Math.abs(turns - 2 * Math.PI) < 0.001);
+    assert.ok(fold < 0.18 && opening > 1.66);
+    assert.deepEqual(w.pose, start);
+    assert.equal(w.sword.carry, "back");
+  }
+  require("./.compiled/parts").disposeScene(scene);
+});
+test("a plaza dance yields to movement, petting, attacks and reduced motion", () => {
+  const rig = explorer(new T.Scene());
+  const m = new (require("./.compiled/companion-moments").CompanionMoments)();
+  const pose = animateVisitor(rig, m);
+  m.enabled = true;
+  for (const stop of ["walk", "attack", "reduce", "pet", "teleport"]) {
+    const w = new Walker({ ...spawn, heading: 0, x: 0, z: 10 });
+    m.welcome = 0;
+    for (let i = 0; i <= 505; i++) pose(w, i * 50, 0.05, false);
+    assert.ok(m.waltz.pivot > 0.98 && m.reading === 0 && m.clouds === 0);
+    if (stop === "walk") w.stick.z = -1;
+    if (stop === "attack") w.sword.press();
+    if (stop === "teleport") w.pose = { ...w.pose, x: 2 };
+    if (stop === "pet") m.welcome = 1;
+    for (let i = 1; i <= 12; i++) {
+      w.step(1 / 60);
+      pose(w, 25250 + (i * 1000) / 60, 1 / 60, stop === "reduce");
+      if (stop === "reduce" || stop === "teleport")
+        assert.equal(m.waltz.weight, 0);
+    }
+    assert.equal(m.waltz.spin, 0);
+    assert.equal(m.waltz.weight, 0);
+    if (stop === "walk") assert.ok(w.speed > 0);
+    if (stop === "attack") assert.ok(w.sword.busy);
+    if (stop === "pet") assert.ok(m.pet > 0.99);
+  }
+  require("./.compiled/parts").disposeScene(rig.body.parent);
+});
+test("waltz preview frames the hands and toes through a turn and freezes when paused", () => {
+  const { ModelStand } = require("./.compiled/model-stand");
+  const mode = {
+    action: "waltz",
+    near: false,
+    paused: false,
+    expression: "calm",
+  };
+  const stand = new ModelStand(mode),
+    camera = new T.PerspectiveCamera(),
+    point = new T.Vector3();
+  for (let i = 0; i < 181; i++) {
+    for (const [width, height, x, y, b, h] of [
+      [1360, 820, 435, 65, 667, 607],
+      [390, 844, 20, 84, 350, 570],
+      [568, 320, 170, 6, 301, 243],
+    ]) {
+      stand.place(
+        camera,
+        { x, y, width: b, height: h },
+        width,
+        height,
+        width === 1360 ? 0.05 : 0,
+      );
+      for (const { forearm, boot } of stand.rig.limbs) {
+        for (const part of [forearm, boot]) {
+          part
+            .localToWorld(
+              part === boot
+                ? point.set(0, -0.105, 0.213)
+                : point.set(0, -0.46, 0),
+            )
+            .project(camera);
+          const px = ((1 + point.x) * width) / 2,
+            py = ((1 - point.y) * height) / 2;
+          assert.ok(
+            px > x && px < x + b && py > y && py < y + h,
+            JSON.stringify({ i, width, px, py }),
+          );
+        }
+      }
+    }
+    if (i % 13 === 0) stand.turn(0.68);
+  }
+  stand.apply({ ...mode, paused: true });
+  const time = stand.time;
+  stand.place(camera, { x: 0, y: 0, width: 390, height: 660 }, 390, 660, 0.1);
+  assert.equal(stand.time, time);
+  assert.equal(stand.walker.sword.carry, "back");
+  stand.dispose();
+});
+
 test("the sword dance stays in the preview at every heading, parks on pause and plays all five figures", () => {
   const { ModelStand } = require("./.compiled/model-stand");
   const { tip } = require("./.compiled/sword");

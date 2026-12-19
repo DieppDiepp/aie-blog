@@ -2,12 +2,13 @@ import * as T from "three";
 import { Walker } from "./movement";
 import { explorer } from "./visitorModel";
 import { swordTrail } from "./sword-trail";
+import { CompanionMoments } from "./companion-moments";
 import { animateVisitor } from "./visitor";
 import { batchOutfit } from "./outfit";
 import { disposeScene } from "./parts";
 import type { Expression } from "./portrait-face";
 
-export type Action = "idle" | "run" | "jump" | "dash" | "dance";
+export type Action = "idle" | "run" | "jump" | "dash" | "dance" | "waltz";
 export type StageView = {
   action: Action;
   paused: boolean;
@@ -25,6 +26,7 @@ const sampleTime = {
   jump: 0.295,
   dash: 0.153,
   dance: 0.52,
+  waltz: 3.98,
 };
 
 // Run the same rig and ground solver on an isolated strip of open deck.
@@ -38,6 +40,7 @@ export class ModelStand {
   private rig: ReturnType<typeof explorer>;
   private trail: ReturnType<typeof swordTrail>;
   private pose: ReturnType<typeof animateVisitor>;
+  private readonly moments = new CompanionMoments();
   private time = 0;
   private nextDance = 0;
   private angle = -0.29;
@@ -51,7 +54,8 @@ export class ModelStand {
     // Use the walking shader here too. The camera can orbit the whole
     // platform, so bind the current joint matrices at render time.
     batchOutfit(this.actor, this.rig.body, this.rig.fabric, "stand");
-    this.pose = animateVisitor(this.rig);
+    this.moments.solo = true;
+    this.pose = animateVisitor(this.rig, this.moments);
     this.trail = swordTrail(this.actor, this.rig.blade);
     this.restart();
   }
@@ -77,6 +81,7 @@ export class ModelStand {
     const { action, expression, paused } = this.mode;
     this.root.rotation.y = this.angle;
     this.rig.express(expression);
+    this.moments.enabled = action === "waltz";
     this.step(0);
     if (action === "run") w.stick.z = -1;
     if (action === "jump") w.jump();
@@ -149,7 +154,8 @@ export class ModelStand {
     const visible =
       (Math.max(
         span / Math.max(1, area.height),
-        mix(dance ? 3.8 : 1.48, 0.57) / Math.max(1, area.width),
+        mix(dance ? 3.8 : action === "waltz" ? 2.26 : 1.48, 0.57) /
+          Math.max(1, area.width),
       ) *
         height) /
       Math.max(1, zoom / 3);

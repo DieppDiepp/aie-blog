@@ -176,8 +176,9 @@ Trang /studio dùng ảnh 05 của trạm, tải bản nhỏ từ 850 px trở x
 
 ## Nhân vật và ánh sáng ngoài trời
 
-- **Khám phá 3D** và `/#walk` đều đưa bạn vào vai nữ kiếm sĩ tóc vàng. Tùy chọn nhân vật cũ không còn ảnh hưởng đến mô hình, các thiết lập di chuyển và đồ họa vẫn giữ nguyên.
+- **Khám phá 3D** và `/#walk` đều đưa bạn vào vai nữ kiếm sĩ tóc bạc ánh xanh. Tùy chọn nhân vật cũ không còn ảnh hưởng đến mô hình, các thiết lập di chuyển và đồ họa vẫn giữ nguyên.
 - **Xem 3D** (hình khối trên điện thoại) mở phòng thử ở toàn cảnh hoặc trong bảng O. Kéo ngang hoặc nhấn ← và → để xoay. Thử đứng, chạy, nhảy hoặc lướt, đổi biểu cảm và chuyển giữa cận cảnh với toàn thân. Khi bật giảm chuyển động, từng tư thế dừng ở một khung hình mẫu cho đến khi nhấn phát.
+- **Vũ khúc** trong phòng thử dùng nhịp nhón chân, xoay một vòng và cúi chào. **Kiếm vũ** vẫn phát năm đòn kiếm riêng. Ngoài trời, sau 22 giây đứng yên liên tục, nhân vật có thể múa sau khi cất sách. Động tác này nghỉ khi có thú cưng tới gần, ở điểm ngắm cảnh, trong phòng và khi bật giảm chuyển động.
 - **Cận cảnh** khi đứng cho thấy mắt chuyển hướng trước khi đầu quay, sau đó tóc mới đuổi theo. Kéo ngang để đổi góc hoặc bấm tạm dừng để giữ tư thế. Trong quảng trường, xoay camera ra trước mặt khi nhân vật đứng yên để cô ấy nhìn về ống kính. Từ phía sau, thỉnh thoảng cô ấy sẽ liếc sang robot và robot gật đầu đáp lại. Giảm chuyển động tắt các cử chỉ tự động này.
 - `portrait-face.ts` vẽ mống mắt và bốn tư thế mí mắt trên cùng một ảnh 512 × 768. `portrait-eyes.ts` dùng độ trong của lòng trắng làm mặt nạ. Khi chớp mắt hay đổi hướng nhìn, chỉ ba giá trị được gửi sang shader. Biểu cảm do người dùng chọn luôn được ưu tiên. Ảnh chân dung dùng hướng ống kính trong hệ tọa độ của đầu và bỏ qua nhịp chớp mắt.
 - Esc trong phòng xem nhân vật đưa bạn về màn hình trước.

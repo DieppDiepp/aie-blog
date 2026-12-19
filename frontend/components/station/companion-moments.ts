@@ -1,4 +1,5 @@
 import * as T from "three";
+import { Waltz } from "./waltz";
 import { journal } from "./pocket-journal";
 import type { Entry } from "./zones";
 import type { explorer } from "./visitorModel";
@@ -8,9 +9,11 @@ import { centralReach, perimeter } from "./deck-bounds";
 const { smootherstep: smooth, lerp } = T.MathUtils;
 type Rig = ReturnType<typeof explorer>;
 
-// Only the free walk owns these actions. Never change the collision
-// capsule, navigation bearing or lens. No wall-clock timers while paused.
+// Free walking can trigger spontaneous moments. The fitting room may
+// also request the solo alone. Neither path steers the walker or lens.
 export class CompanionMoments {
+  readonly waltz = new Waltz();
+  solo = false;
   private age = 0;
   private clock = 0;
   private last?: Walker["pose"];
@@ -29,6 +32,7 @@ export class CompanionMoments {
     this.last = w.pose;
     const delta = T.MathUtils.clamp(dt, 0, 0.1);
     if (reset) {
+      this.waltz.step(-1, 0, true);
       this.clock =
         this.age =
         this.reading =
@@ -47,6 +51,17 @@ export class CompanionMoments {
     const radius = Math.hypot(w.pose.x, w.pose.z);
     const edge =
       radius > perimeter - 4 || Math.abs(radius - centralReach) < 3.2;
+    if (this.solo) {
+      this.waltz.step(this.age % 9, delta, false);
+      return;
+    }
+    // One phrase after the journal, on alternate cycles. Leave room
+    // for the first spoken line and keep clear of the lookout ledge.
+    this.waltz.step(
+      active && !edge && !pet ? (this.age % 62) - 22 : -1,
+      delta,
+      false,
+    );
     const release = delta / 0.2;
     const page = smooth(t, 13, 14.3) * (1 - smooth(t, 20, 21.25));
     const sky = smooth(t, 4.8, 6.4) * (1 - smooth(t, 10, 11.6));
@@ -56,6 +71,7 @@ export class CompanionMoments {
     this.stroke = this.pet * Math.sin(this.clock * 4.8);
   }
   pose(rig: Rig) {
+    this.waltz.pose(rig);
     const { head, torso, limbs, gaze, mood } = rig;
     const read = this.reading,
       pet = this.pet,

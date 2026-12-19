@@ -307,10 +307,6 @@ body:has(.ft-room[open][data-shared="true"]) .st-world:before {
   .ft-room[open] {
     --pad: 12px;
   }
-  .ft-room .ft-motion button {
-    font-size: 13px;
-    padding: 0 clamp(4px, calc(5vw - 12px), 8px);
-  }
 }
 @media (max-height: 500px) and (min-aspect-ratio: 10/11) {
   .ft-room[open] {
@@ -348,6 +344,23 @@ body:has(.ft-room[open][data-shared="true"]) .st-world:before {
   }
   .ft-room :is(.ft-space, .ft-status, .ft-turn) {
     inset: 2% 17% 22% 30%;
+  }
+}
+@media (max-width: 540px) {
+  .ft-room .ft-motion {
+    left: 50%;
+    max-width: calc(100% - 16px);
+    box-sizing: border-box;
+    width: max-content;
+    gap: 0;
+  }
+  .ft-room .ft-motion button {
+    font-size: clamp(12px, 3.25vw, 14px);
+    min-width: min(42px, 11vw);
+    padding: 0 clamp(2px, calc(5vw - 14px), 10px);
+  }
+  .ft-room .ft-motion button:last-child {
+    padding: 0 6px;
   }
 }
 @media (max-height: 554px) and (max-width: 500px) {

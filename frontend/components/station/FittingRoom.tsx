@@ -10,6 +10,7 @@ const modes = {
   jump: "Nhảy",
   dash: "Lướt",
   dance: "Kiếm vũ",
+  waltz: "Vũ khúc",
 };
 const faces = { calm: "Tự nhiên", wink: "Nháy mắt", smile: "Cười tươi" };
 const icons = {
