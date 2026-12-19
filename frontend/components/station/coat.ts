@@ -22,6 +22,7 @@ export function coatMaterial(wake?: () => void) {
   const fabric = new T.ShaderMaterial({
     vertexColors: true,
     uniforms: {
+      gather: { value: 0 },
       hands: { value: hands },
       fingers: { value: fingers },
       bend: { value: bend },
@@ -40,6 +41,7 @@ export function coatMaterial(wake?: () => void) {
        return mat2(c,s,-s,c);
      }
      uniform vec3 stride;
+     uniform float gather;
      attribute vec4 tailoring;
      #ifdef OUTFIT_PARTS
        attribute float stitch;
@@ -64,11 +66,18 @@ export function coatMaterial(wake?: () => void) {
          // Local joint angles travel with the sleeve even when its matrix
          // is driven by the keyboard IK. Preserve the original grip anchor.
          if(digit>0.){
-           float reach=max(0.,-p.y-.39);
            float curl=fingers[hand][int(digit)-1];
-           float tip=smoothstep(.022,.058,reach);
-           mat2 knuckle=hinge(-side*curl*(.63+.37*tip));
-           vec2 joint=vec2(0.,-.39);
+           // Bend each fingertip about its own middle joint before
+           // rotating the whole digit. Keep the knuckle in the palm.
+           float len=digit==1.?.77:digit==2.?.96:digit==3.?1.:.89;
+           vec2 crease=vec2(-side*.009*len,-.387-.033*len);
+           if(p.y<crease.y){
+             mat2 tip=hinge(-side*curl*.79);
+             p.xy=crease+tip*(p.xy-crease);
+             normalLocal.xy=tip*normalLocal.xy;
+           }
+           mat2 knuckle=hinge(-side*curl*.73);
+           vec2 joint=vec2(0.,-.387);
            p.xy=joint+knuckle*(p.xy-joint);
            normalLocal.xy=knuckle*normalLocal.xy;
            mat2 fan=hinge((2.5-digit)*pose.z);
@@ -76,8 +85,11 @@ export function coatMaterial(wake?: () => void) {
            p.yz=base+fan*(p.yz-base);
            normalLocal.yz=fan*normalLocal.yz;
          } else if(digit<0.){
-           mat2 thumb=hinge(side*(.65*pose.x-.7*pose.z));
-           vec2 base=vec2(-side*.033,.055);
+           mat2 thumb=hinge(side*(.9*pose.x-1.15*pose.z));
+           vec2 base=vec2(-side*.028,.05);
+           mat2 oppose=hinge(.55*pose.x-.72*pose.z);
+           p.yz=vec2(-.358,.05)+oppose*(p.yz-vec2(-.358,.05));
+           normalLocal.yz=oppose*normalLocal.yz;
            p.xz=base+thumb*(p.xz-base);
            normalLocal.xz=thumb*normalLocal.xz;
          }
@@ -160,6 +172,34 @@ export function coatMaterial(wake?: () => void) {
            surface.w=2.;
            // Retain the painted panel's original UV rounding at the seam.
            strand=vec3((abs(strand.x)-.01)/.99,-2.-t,sign(strand.x));
+         }
+         // Both knees fold together under the short front pleats. Fit
+         // a resting fold from the waistband across the lap and down
+         // past the kneecaps instead of applying two running strides.
+         if(gather>0.){
+           float f=max(front,0.);
+           float exposed=smoothstep(-.24,.64,front);
+           vec3 lap=position;
+           if(!panel){
+             float row=-position.y/(.224+.047*(1.-front)+.062*max(0.,1.-abs(strand.x)*2.5));
+             float drop=row*(.542+.03*f+.018*(1.-abs(strand.x)));
+             float over=smoothstep(.01,.81,row);
+             lap.y=-drop;
+             lap.z+=exposed*(.285*over-.04*smoothstep(.78,1.,row));
+             lap.x*=1.+.25*over;
+           }else{
+             float fall=smoothstep(.03,.6,t);
+             lap.z+=exposed*(.273*fall-.082*smoothstep(.7,1.,t));
+             lap.x*=1.+.2*fall;
+             lap.y*=.91;
+           }
+           vec2 palm=(lap.xy-vec2(-.123,-.34))*vec2(14.,9.);
+           float press=exp(-dot(palm,palm))*f;
+           lap.z-=.018*press;
+           lap.y-=.023*press;
+           float tuck=smoothstep(.0,.85,gather);
+           p=mix(p,lap,tuck);
+           normalLocal=mix(normalLocal,normal,tuck);
          }
        }
        #ifdef OUTFIT_PARTS

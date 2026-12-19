@@ -421,6 +421,14 @@ test("the island cat approaches a stationary player, stays under the stroking ha
     const cat = at();
     assert.ok(dist(previous, cat) < 0.076);
     if (m.pet > 0.995) {
+      const brace = r.limbs[0].forearm
+        .localToWorld(new T.Vector3(0, -0.38, 0))
+        .sub(r.body.position);
+      assert.ok(
+        brace.distanceTo(new T.Vector3(-0.085, 0.556, 0.307)) < 0.055,
+        JSON.stringify(brace),
+      );
+      assert.ok(r.fabric.uniforms.gather.value > 0.99);
       const pad = r.limbs[1].forearm.localToWorld(
         new T.Vector3(0, -0.405, 0.02),
       );
@@ -432,6 +440,8 @@ test("the island cat approaches a stationary player, stays under the stroking ha
   }
   assert.ok(strokes > 60);
   assert.equal(pets.welcome, 0);
+  assert.equal(r.fabric.uniforms.gather.value, 0);
+  assert.equal(r.skirt.scale.y, 1.237);
   assert.deepEqual(w.pose, original);
   assert.ok(dist(at(), p) > 0.15);
   disposeScene(scene);

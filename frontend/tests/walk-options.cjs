@@ -18,6 +18,35 @@ const {
   PreviewClock,
   previewRate,
 } = require("./.compiled/cadence.js");
+test("the live plaza keeps the same cadence through a ten-second camera stop, then parks on blur", () => {
+  for (const hz of [60, 90, 120, 144, 240])
+    for (const mode of ["auto", "light", "sharp"]) {
+      const c = new Cadence(),
+        step = 1000 / hz;
+      const samples = [0, 0, 0];
+      for (let i = 0; i < hz * 14; i++) {
+        const phase = i < hz * 2 ? 0 : i < hz * 12 ? 1 : 2;
+        const dt = c.tickWorld(i * step, i ? step : 0, phase !== 1, mode);
+        if (dt < 0) continue;
+        assert.ok(dt <= 0.034);
+        samples[phase]++;
+        if (i > hz * 3) assert.equal(c.resting, phase === 1);
+      }
+      const [pan, rest, resume] = samples;
+      assert.ok(
+        pan >= 60 &&
+          Math.abs(pan * 5 - rest) <= 5 &&
+          Math.abs(pan - resume) <= 1,
+      );
+      c.tick(15000, 1000, false, false, mode, false);
+      c.tick(16000, 1000, false, false, mode, false);
+      assert.equal(c.wait, Infinity);
+      const dt = c.tickWorld(20000, 4000, false, mode);
+      assert.ok(dt >= 0 && dt <= 1 / 60);
+      assert.equal(c.motionInterval, 0);
+    }
+});
+
 test("a single frame wins over ambient waits, re-entrant requests and disposal, even with a zero handle", () => {
   let clock = 0,
     serial = 0,

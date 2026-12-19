@@ -1,60 +1,12 @@
 import * as T from "three";
+import { journal } from "./pocket-journal";
+import type { Entry } from "./zones";
 import type { explorer } from "./visitorModel";
 import type { Walker } from "./movement";
 import { centralReach, perimeter } from "./deck-bounds";
 
 const { smootherstep: smooth, lerp } = T.MathUtils;
 type Rig = ReturnType<typeof explorer>;
-
-// A two-page spread in one small, unlit draw. The dark binding, gold
-// corners, cream folios and lines of ink are visible even at walking zoom.
-function journal() {
-  const pos: number[] = [],
-    rgb: number[] = [];
-  const ink = new T.Color();
-  function panel(
-    s: number,
-    x: number,
-    z: number,
-    w: number,
-    h: number,
-    y: number,
-    color: number,
-  ) {
-    ink.setHex(color);
-    for (const k of [0, 1, 2, 2, 1, 3]) {
-      const u = x + (k % 2) * w;
-      pos.push(s * u, y + 0.27 * u, z + (k >> 1) * h);
-      rgb.push(ink.r, ink.g, ink.b);
-    }
-  }
-  for (const side of [-1, 1]) {
-    panel(side, 0, -0.116, 0.156, 0.232, 0, 0x203254);
-    panel(side, 0, -0.113, 0.152, 0.226, 0.002, 0xe5b86c);
-    panel(side, 0, -0.109, 0.146, 0.218, 0.005, 0xffefcb);
-    panel(side, 0.024, 0.069, 0.069, 0.013, 0.006, 0x986747);
-    for (let i = 0; i < 9; i++)
-      panel(
-        side,
-        0.024,
-        0.047 - 0.015 * i,
-        0.103 - 0.011 * ((i * i + 2) % 5),
-        0.004,
-        0.006,
-        0x756169,
-      );
-    panel(side, 0.007, -0.14, 0.012, 0.069, 0.007, 0xb44532);
-  }
-  const g = new T.BufferGeometry();
-  g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
-  g.setAttribute("color", new T.Float32BufferAttribute(rgb, 3));
-  const book = new T.Mesh(
-    g,
-    new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }),
-  );
-  book.name = "Pocket journal";
-  return book;
-}
 
 // Only the free walk owns these actions. Never change the collision
 // capsule, navigation bearing or lens. No wall-clock timers while paused.
@@ -69,6 +21,7 @@ export class CompanionMoments {
   clouds = 0;
   pet = 0;
   stroke = 0;
+  article?: () => Entry | undefined;
   enabled = false;
   welcome = 0;
   step(w: Walker, dt: number, eligible: boolean, reduce: boolean) {
@@ -107,34 +60,72 @@ export class CompanionMoments {
     const read = this.reading,
       pet = this.pet,
       sky = this.clouds;
-    if (this.book) this.book.visible = false;
+    if (this.book && read <= 0.06) this.book.visible = false;
     if (!read && !pet && !sky) return;
     const amount = Math.max(read, sky, pet);
     // Brace over planted feet. A shifting shoulder would move the palm
     // away from the cat with each idle weight transfer.
     torso.rotation.y *= 1 - pet;
     torso.rotation.z *= 1 - pet;
-    head.rotation.x = lerp(head.rotation.x, 0.44, read);
+    head.rotation.x = lerp(
+      head.rotation.x,
+      0.14 + 0.015 * Math.sin(this.age * 1.48),
+      read,
+    );
     head.rotation.x = lerp(head.rotation.x, -0.31, sky);
     head.rotation.x = lerp(head.rotation.x, 0.26, pet);
     head.rotation.y = lerp(head.rotation.y, 0.22, pet);
-    gaze.y = lerp(gaze.y, sky * 0.66 - read * 0.76 - pet * 0.51, amount);
+    gaze.y = lerp(gaze.y, sky * 0.66 - read * 0.94 - pet * 0.51, amount);
     gaze.x = lerp(
       gaze.x,
       read * 0.38 * Math.sin(this.age * 3.6) + 0.34 * pet,
       amount,
     );
     mood.x = lerp(mood.x, 0.52 + 0.19 * pet, amount);
+    // The shoulders carry the book together, then the fingers change
+    // grip one hand at a time as the gaze returns to the page.
+    const breath = this.age * 1.64;
+    const t = this.age % 31;
+    const shift = smooth(t, 15.45, 16.2) * (1 - smooth(t, 16.55, 17.42));
+    const trail = Math.cos(this.clock * 4.8);
     for (let i = 0; i < 2; i++) {
       const { arm, forearm, s } = limbs[i];
-      arm.rotation.x = lerp(arm.rotation.x, -0.43, read);
-      arm.rotation.z = lerp(arm.rotation.z, -s * 0.065, read);
-      forearm.rotation.x = lerp(forearm.rotation.x, -1.51, read);
-      forearm.rotation.y = lerp(forearm.rotation.y, 0.94 * s, read);
-      forearm.rotation.z = lerp(forearm.rotation.z, -s * 0.23, read);
-      arm.rotation.z = lerp(arm.rotation.z, s * 0.94, sky);
-      arm.rotation.x = lerp(arm.rotation.x, -0.26, sky);
-      forearm.rotation.x = lerp(forearm.rotation.x, -0.37, sky);
+      const turn = Math.sin(breath - 0.85 * s);
+      const adjust =
+        s > 0 ? shift : smooth(t, 16.4, 17.2) * (1 - smooth(t, 17.6, 18.45));
+      arm.rotation.x = lerp(
+        arm.rotation.x,
+        -0.64 + 0.04 * Math.sin(breath) + 0.04 * adjust,
+        read,
+      );
+      arm.rotation.z = lerp(arm.rotation.z, -s * (0.065 + 0.018 * turn), read);
+      forearm.rotation.x = lerp(
+        forearm.rotation.x,
+        -1.69 - 0.048 * Math.sin(breath - 0.78) - 0.077 * adjust,
+        read,
+      );
+      forearm.rotation.y = lerp(
+        forearm.rotation.y,
+        s * (0.94 + 0.11 * turn + 0.21 * adjust),
+        read,
+      );
+      forearm.rotation.z = lerp(
+        forearm.rotation.z,
+        -s * (0.23 - 0.035 * turn),
+        read,
+      );
+      arm.rotation.z = lerp(arm.rotation.z, s * (0.94 + 0.09 * turn), sky);
+      arm.rotation.x = lerp(arm.rotation.x, -0.26 + 0.12 * turn, sky);
+      forearm.rotation.x = lerp(
+        forearm.rotation.x,
+        -0.37 - 0.15 * Math.sin(breath - 0.85 * s - 0.8),
+        sky,
+      );
+      forearm.rotation.y = lerp(
+        forearm.rotation.y,
+        s * (0.37 + 0.31 * turn),
+        sky,
+      );
       if (s > 0) {
         arm.rotation.x = lerp(arm.rotation.x, -1.1 + 0.097 * this.stroke, pet);
         arm.rotation.z = lerp(arm.rotation.z, 0.2, pet);
@@ -143,26 +134,83 @@ export class CompanionMoments {
           -0.7 - 0.136 * this.stroke,
           pet,
         );
-        forearm.rotation.y = lerp(forearm.rotation.y, -0.34, pet);
+        forearm.rotation.y = lerp(
+          forearm.rotation.y,
+          -0.34 + 0.15 * trail,
+          pet,
+        );
+      } else {
+        // Meet the near pleat before lowering the hand down the lap.
+        const brace = smooth(pet, 0, 0.82);
+        arm.rotation.x = lerp(
+          arm.rotation.x,
+          -0.46 - 0.2 * pet + 0.026 * trail,
+          brace,
+        );
+        arm.rotation.z = lerp(arm.rotation.z, 0.19, brace);
+        forearm.rotation.x = lerp(
+          forearm.rotation.x,
+          -1.47 + 0.47 * pet - 0.04 * trail,
+          brace,
+        );
+        forearm.rotation.y = lerp(
+          forearm.rotation.y,
+          -1.16 + 0.1 * this.stroke,
+          brace,
+        );
       }
       const hand = rig.hands[i],
         digits = rig.fingers[i];
-      const open = Math.max(sky, read, s > 0 ? pet : 0);
-      hand.z = lerp(hand.z, 0.102 - 0.058 * read, open);
-      hand.y = lerp(hand.y, 0.12 * sky - 0.048 * this.stroke, open);
-      hand.w *= 1 - open;
-      hand.x = lerp(hand.x, -0.1, open);
-      digits.multiplyScalar(1 - 0.91 * open);
-      digits.x += 0.18 * read;
-      digits.y += 0.13 * read;
-      digits.z += 0.08 * read;
+      const stroke = s > 0 ? this.stroke : -0.42 * this.stroke;
+      const float = sky * Math.sin(breath - 1.2 - s * 0.85);
+      const thumb = read * adjust;
+      hand.z =
+        lerp(hand.z, 0.102 - 0.058 * read, amount) +
+        0.063 * thumb +
+        0.02 * float +
+        0.018 * stroke;
+      hand.y =
+        lerp(hand.y, 0.12 * sky, amount) -
+        0.056 * stroke +
+        0.094 * float -
+        0.08 * thumb;
+      hand.w =
+        hand.w * (1 - amount) +
+        0.075 * stroke +
+        0.11 * float +
+        0.067 * read * turn;
+      hand.x =
+        lerp(hand.x, -0.1, amount) +
+        0.105 * stroke +
+        0.1 * float -
+        0.12 * thumb;
+      digits.multiplyScalar(1 - 0.91 * amount);
+      digits.x +=
+        0.18 * read + 0.18 * sky + 0.17 * pet + 0.13 * stroke + 0.13 * float;
+      digits.y +=
+        0.13 * read +
+        0.11 * sky +
+        0.1 * pet +
+        0.1 * stroke +
+        0.1 * float -
+        0.04 * thumb;
+      digits.z +=
+        0.08 * read +
+        0.045 * pet +
+        0.068 * stroke +
+        0.07 * float -
+        0.13 * thumb;
+      digits.w +=
+        0.045 * read - 0.062 * sky - 0.072 * pet + 0.04 * stroke - 0.2 * thumb;
     }
     if (read > 0.06) {
       if (!this.book) {
         this.book = journal();
+        this.book.visible = false;
         rig.body.add(this.book);
       }
       const book = this.book;
+      if (!book.visible) book.open(this.article?.());
       book.visible = true;
       // Follow both wrists in the traveller's frame. Do not inherit
       // the nonuniform sleeve scale or the bob of the walking camera.
@@ -178,13 +226,16 @@ export class CompanionMoments {
           .applyMatrix4(torso.matrix);
       }
       book.position.lerpVectors(this.palm, this.other, 0.5);
-      book.position.y += 0.012;
+      // Seat the lower outer corners in the palms and keep the printed
+      // side above the fingertips as one wrist rolls ahead of the other.
       book.rotation.set(
-        -0.55,
-        torso.rotation.y,
-        0.032 * Math.sin(this.age * 2),
+        -0.79,
+        Math.atan2(this.other.z - this.palm.z, this.palm.x - this.other.x),
+        Math.atan2(this.palm.y - this.other.y, this.palm.x - this.other.x),
         "YXZ",
       );
+      book.translateY(0.025);
+      book.translateZ(0.05);
       const size = smooth(read, 0.06, 0.88);
       book.scale.set(size * size, size, size);
     }

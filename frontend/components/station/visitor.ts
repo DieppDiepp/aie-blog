@@ -25,6 +25,7 @@ export function animateVisitor(
   moments?: CompanionMoments,
 ) {
   const { body, torso, head, sash, limbs, bot } = rig;
+  const standingLength = rig.skirt.scale.y;
   const drape = new Drape();
   const look = new Glance();
   const idle = new RestPose();
@@ -226,7 +227,7 @@ export function animateVisitor(
     reaction.step(walker, dt, reduce, rig.gaze, head.rotation, look.reply);
     if (sword.busy || walker.dashing) rig.gaze.z = 0;
     for (const light of rig.lights) light.scale.y = 1 - 0.86 * look.pulse;
-    const gesture = Math.max(idle.lift, 0.48 * look.reply * idle.amount);
+    const gesture = Math.max(idle.lift, 0.3 * look.reply * idle.amount);
     for (const { s, thigh, calf, boot, arm, forearm, foot } of legs) {
       const t = (phase + (s === 1 ? 0 : 0.5)) % 1;
       foot.step(t, pace, steps.striding, travel, dt);
@@ -330,10 +331,17 @@ export function animateVisitor(
         0.049 * idle.shoulder;
       arm.rotation.x += 0.047 * s * idle.wrist - 0.045 * idle.breath;
       forearm.rotation.x += 0.104 * idle.amount + 0.101 * s * idle.wrist;
+      // Start at the shoulder. The elbow follows by a fraction of a
+      // breath, with a longer, softer arc on the free side.
+      const cycle = idle.phase * 1.64 + (s > 0 ? 0.8 : 3.45);
+      const drift = idle.amount * (1 - planted) * (1 - gesture * 0.45);
+      arm.rotation.x += drift * 0.094 * Math.sin(cycle);
+      arm.rotation.z += s * drift * 0.065 * Math.sin(0.67 * cycle);
+      forearm.rotation.x -= drift * (0.067 + 0.14 * Math.sin(cycle - 0.86));
       if (s > 0) {
-        arm.rotation.z += 0.31 * gesture;
-        arm.rotation.x -= 0.15 * gesture;
-        forearm.rotation.x -= 0.78 * gesture;
+        arm.rotation.z += 0.12 * gesture;
+        arm.rotation.x -= 0.29 * gesture;
+        forearm.rotation.x -= 1.08 * gesture;
       }
     }
 
@@ -355,24 +363,52 @@ export function animateVisitor(
       const curl =
         0.92 * grip +
         free * (0.18 + 0.22 * run + 0.1 * dash + 0.052 * wave - 0.32 * open);
+      // Unfurl from the index to the little finger. The wrist lags the
+      // elbow, then rolls back as the small fingers fold into the palm.
+      const phase = idle.phase * 1.64 + (side > 0 ? 0.8 : 3.45);
+      const float = free * idle.amount * (1 - planted);
+      const ripple = float * Math.sin(phase - 1.4);
+      const flex = free * run * Math.sin(steps.stride + side * 0.87);
+      limbs[i].forearm.rotation.y +=
+        side * (0.39 * ripple + 0.13 * flex + 0.25 * float);
+      // Turn the inner wrist toward the face as the elbow lifts.
+      // At rest let each forearm fall back towards the hip.
+      limbs[i].forearm.rotation.z -=
+        side *
+        (0.045 * float + 0.035 * ripple + (i === 1 ? 0.21 * gesture : 0));
       rig.hands[i].set(
-        curl,
-        free * (0.085 * wave - 0.19 * open + 0.13 * side * swing),
-        free * (0.038 + 0.112 * open + 0.055 * airborne - 0.021 * run),
-        free * (0.045 * wave + 0.16 * open - 0.09 * side * swing),
+        curl + 0.17 * ripple + 0.09 * flex,
+        free * (0.085 * wave - 0.19 * open + 0.13 * side * swing) +
+          0.165 * ripple,
+        free * (0.056 + 0.112 * open + 0.055 * airborne - 0.021 * run) +
+          0.035 * ripple,
+        free * (0.045 * wave + 0.16 * open - 0.09 * side * swing) +
+          0.125 * float * Math.sin(phase - 1.9),
       );
       rig.fingers[i].set(
-        curl + 0.15 * free,
-        curl + 0.07 * free,
-        curl - 0.02 * free,
-        curl - 0.1 * free,
+        curl +
+          0.19 * free +
+          0.19 * float * Math.sin(phase - 2.48) +
+          0.08 * flex,
+        curl +
+          0.085 * free +
+          0.17 * float * Math.sin(phase - 2.16) +
+          0.05 * flex,
+        curl -
+          0.026 * free +
+          0.15 * float * Math.sin(phase - 1.84) -
+          0.015 * flex,
+        curl -
+          0.13 * free +
+          0.13 * float * Math.sin(phase - 1.52) -
+          0.04 * flex,
       );
     }
     if (bow) {
       rig.gaze.z = T.MathUtils.smoothstep(bow, 0.68, 1);
       rig.gaze.y -= 0.22 * bow;
     }
-    limbs[1].forearm.rotation.y += 0.38 * gesture + 0.127 * idle.wrist;
+    limbs[1].forearm.rotation.y += 1.14 * gesture + 0.127 * idle.wrist;
     // Spot the turn like a dancer: the eyes stay on the audience,
     // then find it again before the shoulders complete the pirouette.
     if (pivot) {
@@ -405,7 +441,7 @@ export function animateVisitor(
     // under gravity while reading and leaning down to the cat.
     const hanging =
       0.74 * crouch +
-      0.36 * (moments?.reading ?? 0) -
+      0.13 * (moments?.reading ?? 0) -
       0.18 * (moments?.clouds ?? 0);
     rig.pony.rotation.set(
       drape.pitch - hanging,
@@ -419,7 +455,10 @@ export function animateVisitor(
       0.04 * swing - 0.25 * drape.twist,
       -0.052 * swing + 0.039 * idle.hip,
     );
-    if (moments) rig.skirt.scale.y = 1 - 0.24 * crouch;
+    if (moments) {
+      rig.skirt.scale.y = T.MathUtils.lerp(standingLength, 1, crouch);
+      rig.fabric.uniforms.gather.value = crouch;
+    }
     if (!bot.visible) return;
     const hover = reduce ? 0 : Math.sin(now * 0.003);
     const side = 0.756 + 0.064 * hover;

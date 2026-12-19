@@ -272,7 +272,7 @@ export function pianist(rig: Rig, x: number, z: number) {
       const height =
         // Contact at the underside of the curved finger pad. The
         // black key tops sit 15 mm above the near row of naturals.
-        0.818 +
+        0.815 +
         0.016 * hand.black -
         0.002 * T.MathUtils.smoothstep(Math.abs(hand.x), 0.35, 0.6) +
         0.042 * (1 - hand.press) +

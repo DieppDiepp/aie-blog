@@ -9,12 +9,15 @@ export default async function Home() {
   const posts = await getAllPosts();
   const graph = buildGraph(posts);
   const projects = await getAllProjects();
-  const articles = posts.reverse().map(({ title, slug, body, created_at }) => ({
-    updated: Date.parse(created_at),
-    title,
-    slug,
-    minutes: readingTimeMinutes(body),
-  }));
+  const articles = posts
+    .reverse()
+    .map(({ title, slug, body, created_at, summary }) => ({
+      updated: Date.parse(created_at),
+      title,
+      summary,
+      slug,
+      minutes: readingTimeMinutes(body),
+    }));
   return (
     <Station
       articles={articles}

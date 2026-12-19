@@ -155,6 +155,7 @@ export class WalkMeter {
 
 export type AdjustSession = {
   motion?: ReturnType<WalkMeter["snapshot"]>;
+  stationary?: ReturnType<WalkMeter["snapshot"]>;
   exhibit: import("./model-stand").StageHost;
   current: WalkOptions;
   preview: (value: WalkOptions) => void;

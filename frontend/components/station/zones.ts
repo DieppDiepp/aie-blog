@@ -25,6 +25,7 @@ export const destinations: Exclude<Room, "home">[] = [
 export type Entry = {
   slug: string;
   title: string;
+  summary?: string;
   minutes: number | null;
   updated?: number;
   storyId?: number;

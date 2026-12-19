@@ -169,6 +169,83 @@ test("hands flex independently, close on the hilt and keep the piano contact pad
   require("./.compiled/parts").disposeScene(r.body.parent);
 });
 
+test("both arms float at rest with independent wrist and finger motion", () => {
+  const rig = explorer(new T.Scene()),
+    w = new Walker({ ...spawn }),
+    step = animateVisitor(rig);
+  const samples = [[], []];
+  for (let i = 0; i < 360; i++) {
+    step(w, (i * 1000) / 60, 1 / 60, false);
+    if (i < 60) continue;
+    rig.limbs.forEach(({ arm, forearm }, j) => {
+      const f = rig.fingers[j];
+      samples[j].push([
+        arm.rotation.x,
+        forearm.rotation.x,
+        forearm.rotation.y,
+        rig.hands[j].w,
+        f.x - f.y,
+        f.y - f.z,
+        f.z - f.w,
+      ]);
+    });
+  }
+  for (const frames of samples)
+    for (const [k, threshold] of [
+      0.1, 0.14, 0.42, 0.12, 0.05, 0.05, 0.05,
+    ].entries()) {
+      const v = frames.map((frame) => frame[k]);
+      assert.ok(Math.max(...v) - Math.min(...v) > threshold, "joint " + k);
+      for (let i = 1; i < v.length; i++)
+        assert.ok(Math.abs(v[i] - v[i - 1]) < 0.04);
+    }
+  require("./.compiled/parts").disposeScene(rig.body.parent);
+});
+
+test("the pocket edition prints the selected blog entry only once per change", (t) => {
+  const text = [];
+  const canvas = { getContext: () => ctx };
+  const ctx = new Proxy(
+    {
+      canvas,
+      measureText: (s) => ({ width: s.length * 10 }),
+      fillText: (s) => text.push(s),
+    },
+    { get: (obj, key) => obj[key] ?? (() => {}) },
+  );
+  const original = global.document;
+  t.after(() => {
+    if (original === undefined) delete global.document;
+    else global.document = original;
+  });
+  global.document = { createElement: () => canvas };
+  const book = require("./.compiled/pocket-journal").journal();
+  const entry = {
+    slug: "one",
+    title: "Chuyện trên mây",
+    summary: "Đọc về Docker",
+    minutes: 5,
+  };
+  book.open(entry);
+  const first = book.material.map.version;
+  assert.ok(
+    ["AI ENGINEER BLOG", entry.title, entry.summary, "5 phút đọc"].every((s) =>
+      text.includes(s),
+    ),
+  );
+  book.open(entry);
+  assert.equal(book.material.map.version, first);
+  book.open({ ...entry, title: "Bài mới" });
+  assert.ok(
+    text.includes("Bài mới") && book.material.map.version === first + 1,
+  );
+  assert.equal(
+    book.geometry.attributes.uv.count,
+    book.geometry.attributes.position.count,
+  );
+  require("./.compiled/parts").disposeScene(book);
+});
+
 test("quiet moments are local to free walking, release on attack, and sleep on reduced motion", () => {
   const scene = new T.Scene(),
     rig = explorer(scene);
@@ -186,6 +263,12 @@ test("quiet moments are local to free walking, release on attack, and sleep on r
   tick(180);
   const book = scene.getObjectByName("Pocket journal");
   assert.ok(book.visible && m.reading > 0.99);
+  assert.ok(
+    rig.head.rotation.x < 0.2 && rig.gaze.y < -0.8 && book.position.y > 1.36,
+  );
+  const grips = rig.hands.map((h) => h.clone());
+  tick(29);
+  assert.ok(rig.hands.every((h, i) => !h.equals(grips[i])));
   for (const limb of rig.limbs) {
     const palm = limb.forearm.localToWorld(new T.Vector3(0, -0.394, 0));
     assert.ok(book.getWorldPosition(new T.Vector3()).distanceTo(palm) < 0.155);

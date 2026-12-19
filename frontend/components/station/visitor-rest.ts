@@ -26,6 +26,9 @@ export class RestPose {
   lift = 0;
   breath = 0;
 
+  get phase() {
+    return this.age;
+  }
   reset() {
     this.age = this.blend = this.amount = 0;
     this.hip = this.shoulder = this.wrist = 0;

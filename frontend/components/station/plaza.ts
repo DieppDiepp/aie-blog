@@ -424,6 +424,9 @@ export function plaza(
   const showBeacon = beacon(directions);
   const traveller = group(subject);
   const update = visitor(traveller, sun.position, floor.map, wake);
+  if (reading)
+    update.moments.article = () =>
+      reading.journal()?.entry ?? reading.entries()[0];
   sunlight.receive(update.fabric, "coat");
   sunlight.receive(update.portrait, "person");
   const people = promenade(scene, sunlight.slope, floor.map);

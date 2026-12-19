@@ -214,6 +214,7 @@ export class TourClock {
 // near-identical worlds per 60 Hz frame on fast displays. Accumulate only
 // skipped *motion* time. An idle interval never becomes a long first step.
 export class Cadence {
+  private live = false;
   private activeUntil = 0;
   private painted = 0;
   private next = 0;
@@ -227,15 +228,40 @@ export class Cadence {
   // stationary. Leave the final frame on screen until input invalidates
   // it. Discard any fractional time from a previous high-refresh frame.
   park() {
+    this.live = false;
     this.motion.park();
     this.next = 0;
     this.settled = true;
     this.wait = Infinity;
   }
   get resting() {
-    // A brief pause can coast at ambient speed without reallocating the
-    // canvas between closely spaced turns. Restore detail on a longer stop.
-    return this.next !== 0 && this.painted >= this.activeUntil;
+    // The archive can prefetch once the camera settles, even though
+    // cloth, wildlife, water and the sky are still animating.
+    return (this.live || this.next !== 0) && this.painted >= this.activeUntil;
+  }
+  // The whole plaza shares one canvas. A still camera is not a still
+  // scene. Keep the same refresh grouping and adaptive pixel budget
+  // across the last pan, idle gestures and the first step of a new run.
+  tickWorld(
+    now: number,
+    elapsed: number,
+    moving: boolean,
+    mode: "auto" | "light" | "sharp",
+    redraw = false,
+  ) {
+    if (!this.live || elapsed <= 0) {
+      this.motion.park();
+      this.activeUntil = now;
+    }
+    this.live = true;
+    this.next = this.wait = 0;
+    this.settled = false;
+    if (moving) this.activeUntil = now + 600;
+    const ms = this.motion.tick(elapsed, mode, redraw && !moving);
+    this.motionInterval = this.motion.interval;
+    if (ms < 0) return -1;
+    this.painted = now;
+    return Math.min(0.1, ms / 1000);
   }
   tick(
     now: number,
@@ -250,6 +276,7 @@ export class Cadence {
     holdingPose = false,
     expressive = false,
   ) {
+    this.live = false;
     // When Auto already identified a slow device, pay for the sharper
     // resting image with fewer ambient frames, not fewer movement frames.
     const conserve = mode === "auto" && limited;

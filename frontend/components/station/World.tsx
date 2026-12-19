@@ -430,6 +430,8 @@ function MountedWorld({
     const cadence = new Cadence();
     const actionClock = new MotionClock();
     const meter = walking ? new WalkMeter() : null;
+    const stationary = walking ? new WalkMeter() : null;
+    let stillFrame: number | undefined;
     let movingFrame: number | undefined;
     const frames = new FrameQueue(draw, window);
     let last = 0;
@@ -1234,33 +1236,39 @@ function MountedWorld({
       active: boolean,
       focused = document.hasFocus(),
     ) {
-      const dt = cadence.tick(
-        now,
-        elapsed,
-        active,
-        reduce,
-        prefs.quality,
-        focused,
-        budget.limited,
-        dirty,
-        !room && city?.recovering,
-        !room && city?.holdingSword,
-        room?.expressive,
-      );
+      const live = focused && !reduce && !room;
+      const dt = live
+        ? cadence.tickWorld(now, elapsed, active, prefs.quality, dirty)
+        : cadence.tick(
+            now,
+            elapsed,
+            active,
+            reduce,
+            prefs.quality,
+            focused,
+            budget.limited,
+            dirty,
+            !room && city?.recovering,
+            !room && city?.holdingSword,
+            room?.expressive,
+          );
       if (dt < 0) {
         scheduleWalk();
         return dt;
       }
-      // A label or focus change can invalidate a perfectly still view.
-      // Stay at reading resolution until the camera or the player moves.
+      // Keep adaptive resolution active while the open world is live.
+      // A parked room can still redraw a label at reading resolution.
       const still = cadence.resting || (!!room?.detail?.active && !active);
-      if (active || still) beforePaint(cadence.motionInterval, active);
+      if (live || active || still)
+        beforePaint(cadence.motionInterval, live || active);
       else budget.sample(elapsed, false);
       return dt;
     }
     function draw(now: number) {
-      // Only measure consecutive moving views of the plaza. A skipped
+      // Only compare consecutive frames of the same kind. A skipped
       // refresh is part of the interval, a menu or another camera is not.
+      const previousStill = last ? stillFrame : undefined;
+      stillFrame = undefined;
       const previousMotion = last ? movingFrame : undefined;
       movingFrame = undefined;
       if (document.hidden || atlasOpen || scenery?.wait()) return;
@@ -1625,6 +1633,7 @@ function MountedWorld({
       const dt = city ? walkDelta(now, elapsed, active, focused) : 0;
       if (dt < 0) {
         movingFrame = previousMotion;
+        stillFrame = previousStill;
         return;
       }
       if (city) {
@@ -1800,6 +1809,15 @@ function MountedWorld({
               prefs.quality,
             );
           movingFrame = now;
+        } else if (!moved && !active && stationary && focused && !reduce) {
+          if (previousStill !== undefined)
+            stationary.record(
+              now - previousStill,
+              el.width,
+              el.height,
+              prefs.quality,
+            );
+          stillFrame = now;
         }
         if (labelsDirty || lastLift !== city.walker.altitude || moved) {
           lastLift = city.walker.altitude;
@@ -2600,6 +2618,7 @@ function MountedWorld({
       setAdjust({
         current,
         motion: meter?.snapshot(),
+        stationary: stationary?.snapshot(),
         preview: apply,
         exhibit(paint) {
           if (!tuning) return;
@@ -2722,6 +2741,7 @@ function MountedWorld({
     resize();
     replay.current();
     function cancelRestore() {
+      stillFrame = undefined;
       movingFrame = undefined;
       queuedPhoto = false;
       restoreMouse = false;

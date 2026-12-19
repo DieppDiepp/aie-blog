@@ -31,13 +31,13 @@ const themes = { interstellar: "Interstellar", nocturne: "Dạ khúc" } as const
 const modes = { light: "Nhẹ", auto: "Tự động", sharp: "Sắc nét" } as const;
 const hints = {
   light: "Giảm số khung hình và độ phân giải để máy đỡ nóng.",
-  auto: "Ưu tiên di chuyển mượt, tăng lại độ nét khi đứng yên.",
+  auto: "Giữ chuyển động mượt cả khi đứng yên, tự điều chỉnh độ nét theo tải máy.",
   sharp: "Tăng giới hạn độ phân giải và dùng nhịp quét của màn hình.",
 };
 export function WalkOptionsPanel({ session }: { session: AdjustSession }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [prefs, set] = useState(session.current);
-  const { close, preview, motion } = session;
+  const { close, preview } = session;
   useLayoutEffect(() => {
     const node = ref.current!;
     node.showModal();
@@ -246,33 +246,40 @@ export function WalkOptionsPanel({ session }: { session: AdjustSession }) {
             ))}
           </div>
           <p>{hints[prefs.quality]}</p>
-          {motion && (
-            <details className="wo-meter">
-              <summary>
-                Tốc độ dựng hình <strong>{motion.rate} khung/s</strong>
-              </summary>
-              <dl>
-                <div>
-                  <dt>Chế độ đã đo</dt>
-                  <dd>{modes[motion.quality]}</dd>
-                </div>
-                <div>
-                  <dt>Độ phân giải cuối</dt>
-                  <dd>
-                    {motion.width} × {motion.height} px
-                  </dd>
-                </div>
-                <div>
-                  <dt>Khoảng ngắt dài nhất</dt>
-                  <dd>{motion.longest} ms</dd>
-                </div>
-              </dl>
-              <p>
-                Tính theo số khung hình gửi tới trình duyệt trong{" "}
-                {motion.seconds.toFixed(1).replace(".", ",")} giây gần nhất khi
-                đi hoặc xoay camera ngoài trời.
-              </p>
-            </details>
+          {[session.motion, session.stationary].map(
+            (motion, index) =>
+              motion && (
+                <details key={index} className="wo-meter">
+                  <summary>
+                    {index ? "Đứng yên" : "Đi hoặc xoay camera"}{" "}
+                    <strong>{motion.rate} khung/s</strong>
+                  </summary>
+                  <dl>
+                    <div>
+                      <dt>Chế độ đã đo</dt>
+                      <dd>{modes[motion.quality]}</dd>
+                    </div>
+                    <div>
+                      <dt>Độ phân giải cuối</dt>
+                      <dd>
+                        {motion.width} × {motion.height} px
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Khoảng ngắt dài nhất</dt>
+                      <dd>{motion.longest} ms</dd>
+                    </div>
+                  </dl>
+                  <p>
+                    Tính theo số khung hình gửi tới trình duyệt trong{" "}
+                    {motion.seconds.toFixed(1).replace(".", ",")} giây gần nhất
+                    khi
+                    {index
+                      ? "đứng yên ngoài trời."
+                      : "đi hoặc xoay camera ngoài trời."}
+                  </p>
+                </details>
+              ),
           )}
         </fieldset>
       </div>
