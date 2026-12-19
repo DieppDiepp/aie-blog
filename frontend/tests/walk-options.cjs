@@ -682,6 +682,8 @@ test("walk preferences recover from damaged data and denied storage", (t) => {
     "interstellar",
   );
   assert.equal(walkOptions({ musicVolume: 55 }).musicTheme, "interstellar");
+  assert.equal(defaults.autoScenic, false);
+  assert.equal(walkOptions({ autoScenic: "true" }).autoScenic, false);
   assert.equal(walkOptions({ pianoVolume: 0 }).pianoVolume, 0);
   assert.equal(walkOptions({ pianoVolume: 150 }).pianoVolume, 100);
   assert.equal(walkOptions({ musicVolume: -1 }).musicVolume, 5);
@@ -697,6 +699,7 @@ test("walk preferences recover from damaged data and denied storage", (t) => {
     labels: false,
     tap: false,
     steady: true,
+    autoScenic: true,
     quality: "light",
     framing: "left",
   };

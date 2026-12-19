@@ -11,6 +11,7 @@ export type WalkOptions = {
   tap: boolean;
   labels: boolean;
   steady: boolean;
+  autoScenic: boolean;
   framing: "left" | "center" | "right";
   quality: "light" | "auto" | "sharp";
 };
@@ -24,6 +25,7 @@ export const defaults: WalkOptions = {
   tap: true,
   labels: true,
   steady: false,
+  autoScenic: false,
   framing: "center",
   quality: "auto",
 };
@@ -50,6 +52,7 @@ export function walkOptions(value: unknown): WalkOptions {
     tap: v.tap !== false,
     labels: v.labels !== false,
     steady: v.steady === true,
+    autoScenic: v.autoScenic === true,
     framing:
       v.framing === "left" || v.framing === "right" ? v.framing : "center",
     quality:
@@ -155,5 +158,5 @@ export type AdjustSession = {
   exhibit: import("./model-stand").StageHost;
   current: WalkOptions;
   preview: (value: WalkOptions) => void;
-  close: (changes?: WalkOptions) => void;
+  close: (changes?: WalkOptions, scenic?: boolean) => void;
 };

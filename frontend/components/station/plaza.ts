@@ -64,7 +64,7 @@ import { spillways } from "./spillways";
 import { cloudSea } from "./cloud-sea";
 import { cloudWhale } from "./cloud-whale";
 import { skyway } from "./skyway";
-import { railRadius, railHeight, type Tour } from "./tour";
+import type { Tour } from "./tour";
 import { springWater } from "./spring-water";
 import { reflectingPool } from "./well";
 import { fallenPetals } from "./petals";
@@ -932,8 +932,8 @@ export function plaza(
   function ride(tour: Tour, dt: number, reduce: boolean) {
     subject.visible = directions.visible = false;
     springs.reset(walker.stride);
-    const angle = tour.angle;
-    transit(0, reduce, angle);
+    if (tour.scenic) transit(dt, reduce);
+    else transit(0, reduce, tour.angle);
     daylight.advance(dt, reduce);
     const playing = tour.snapshot().playing;
     if (playing) {
@@ -961,14 +961,7 @@ export function plaza(
       windowView.zoom = tour.lens.value;
       windowView.updateProjectionMatrix();
     }
-    // Sit just inside the inner window line, with a level horizon even on
-    // a steep grade. The hidden car reappears on this exact span on exit.
-    const r = railRadius - 1.14;
-    windowView.position.set(
-      Math.sin(angle) * r,
-      railHeight(angle) + 1.57,
-      Math.cos(angle) * r,
-    );
+    tour.eye(windowView.position);
     tour.aim(sight);
     windowView.lookAt(sight);
     windowView.rotation.y += tour.yaw;

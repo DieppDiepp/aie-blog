@@ -53,7 +53,52 @@ export type TourState = Readonly<{
   playing: boolean;
   progress: number;
 }>;
+export function scenicStart(at: { x: number; z: number }) {
+  let closest: Site = "core",
+    distance = Infinity;
+  for (const { id, zone } of stops) {
+    const d = Math.hypot(at.x - zone.x, at.z - zone.z);
+    if (d < distance) {
+      closest = id;
+      distance = d;
+    }
+  }
+  return closest;
+}
+
+// Count only uninterrupted, visible walking frames. Waiting on a menu,
+// a background tab or a sleeping laptop must never trigger a departure.
+export const scenicDelay = 90;
+export class ScenicIdle {
+  private since?: number;
+  private previous?: number;
+
+  reset = () => {
+    this.since = this.previous = undefined;
+  };
+
+  ready(now: number, eligible: boolean) {
+    if (!eligible || !Number.isFinite(now)) {
+      this.reset();
+      return false;
+    }
+    if (
+      this.previous === undefined ||
+      now < this.previous ||
+      now - this.previous > 1000
+    )
+      this.since = now;
+    this.previous = now;
+    return now - (this.since ?? now) >= scenicDelay * 1000;
+  }
+}
+
+export function scenicRate(playing: boolean, focused: boolean, light: boolean) {
+  return playing && focused ? (light ? 12 : 24) : 0;
+}
+
 export type TourSession = {
+  scenic: boolean;
   snapshot: () => TourState;
   subscribe: (change: () => void) => () => void;
   toggle: () => void;
@@ -92,7 +137,11 @@ export class Tour {
   private playing: boolean;
   private state: TourState;
   private listeners = new Set<() => void>();
-  constructor(site: Site, reduced: boolean) {
+  constructor(
+    site: Site,
+    reduced: boolean,
+    readonly scenic = false,
+  ) {
     this.segment = Math.max(
       0,
       stops.findIndex((s) => s.id === site),
@@ -136,7 +185,7 @@ export class Tour {
     if (!this.playing || !Number.isFinite(seconds) || seconds <= 0)
       return false;
     // Integrate over a bounded step so a restored tab never skips a stop.
-    const step = Math.min(0.1, seconds) * rate;
+    const step = Math.min(0.1, seconds) * (this.scenic ? turn / 180 : rate);
     const angle = span(this.segment);
     const traveled = this.phase * angle + step;
     const arrived = traveled >= angle;
@@ -144,7 +193,8 @@ export class Tour {
       this.segment = next(this.segment);
       this.phase = (traveled - angle) / span(this.segment);
     } else this.phase = traveled / angle;
-    this.publish();
+    // The scenic lens has no ticket, progress ring or station bell.
+    if (!this.scenic) this.publish();
     return arrived;
   }
   // Slight slow-down in front of each landmark. Avoid sudden pans through
@@ -155,6 +205,18 @@ export class Tour {
       stops[this.segment].angle +
       span(this.segment) * (t - (0.52 * Math.sin(turn * t)) / turn)
     );
+  }
+  // A continuous three-minute aerial shot. Rise to reveal the bridges,
+  // then move closer to the dome and gardens above the train.
+  eye(position: { set: (x: number, y: number, z: number) => unknown }) {
+    const a = this.angle;
+    const r = this.scenic
+      ? railRadius + 5 - 13 * Math.sin(3 * a + 0.8)
+      : railRadius - 1.14;
+    const y = this.scenic
+      ? 37 + 8 * Math.cos(2 * a - 0.45) + 3 * Math.sin(5 * a)
+      : railHeight(a) + 1.57;
+    position.set(Math.sin(a) * r, y, Math.cos(a) * r);
   }
   aim(target: { set: (x: number, y: number, z: number) => unknown }) {
     const a = stops[this.segment],

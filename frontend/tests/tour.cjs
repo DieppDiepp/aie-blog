@@ -14,6 +14,101 @@ const { withinReach } = require("./.compiled/movement.js");
 const { skyway } = require("./.compiled/skyway.js");
 const { lit, group, disposeScene } = require("./.compiled/parts.js");
 
+test("the scenic flight loops above all five landmarks, independent of frame budget, without ticket updates", () => {
+  for (const fps of [12, 24, 60]) {
+    const flight = new Tour("core", false, true);
+    const eye = new T.Vector3(),
+      aim = new T.Vector3(),
+      dir = new T.Vector3();
+    flight.eye(eye);
+    const start = eye.clone(),
+      previous = eye.clone();
+    const last = new T.Vector3();
+    flight.aim(last);
+    last.sub(eye);
+    const unsubscribe = flight.subscribe(() =>
+      assert.fail("AFK should not animate the HUD"),
+    );
+    let arrivals = 0;
+    for (let i = 1; i <= 180 * fps; i++) {
+      if (flight.advance(1 / fps)) arrivals++;
+      flight.eye(eye);
+      flight.aim(aim);
+      dir.subVectors(aim, eye);
+      assert.ok(eye.y >= 26 && eye.y <= 48);
+      assert.ok(eye.y > railHeight(flight.angle) + 6);
+      assert.ok(dir.length() > 35 && dir.length() < 150);
+      assert.ok(previous.distanceTo(eye) * fps < 8, "camera speed");
+      assert.ok(last.angleTo(dir) * fps < 0.09, "camera pan");
+      previous.copy(eye);
+      last.copy(dir);
+    }
+    unsubscribe();
+    assert.ok(eye.distanceTo(start) < 1e-7);
+    assert.ok(aim.distanceTo(new T.Vector3(0, stops[0].height, 0)) < 1e-7);
+    assert.ok(arrivals === 4 || arrivals === 5, "last frame can round down");
+    for (const [i, stop] of stops.entries()) {
+      flight.select(i);
+      flight.eye(eye);
+      flight.aim(aim);
+      assert.deepEqual(aim.toArray(), [stop.zone.x, stop.height, stop.zone.z]);
+      assert.ok(Math.hypot(eye.x, eye.z) > railRadius - 9);
+    }
+  }
+});
+
+test("the aerial view opens over the traveller's island, even away from its entrance", () => {
+  const { scenicStart } = require("./.compiled/tour");
+  for (const { id, zone } of stops) {
+    assert.equal(scenicStart({ x: zone.x + 11, z: zone.z - 17 }), id);
+  }
+});
+test("scenic idle starts only after a continuous quiet minute and a half", () => {
+  const { ScenicIdle } = require("./.compiled/tour");
+  const clock = new ScenicIdle();
+  let now = 0;
+  function almost() {
+    for (let i = 0; i < 180; i++) {
+      assert.equal(clock.ready(now, true), false);
+      now += 500;
+    }
+  }
+  almost();
+  clock.reset(); // input
+  almost();
+  assert.equal(clock.ready(now, false), false); // held key, active walk or overlay
+  almost();
+  now += 300000; // sleep
+  almost();
+  assert.equal(clock.ready(now, true), true);
+  assert.equal(clock.ready(now, false), false);
+  assert.equal(clock.ready(now + 100, true), false);
+});
+
+test("scenic frames park without focus or with motion reduction, then resume without a jump", () => {
+  const { scenicRate } = require("./.compiled/tour");
+  const { PreviewClock } = require("./.compiled/cadence");
+  const clock = new PreviewClock();
+  const still = new Tour("sky", true, true);
+  const angle = still.angle;
+  still.advance(180);
+  assert.equal(angle, still.angle);
+  assert.equal(scenicRate(still.snapshot().playing, true, false), 0);
+  assert.equal(scenicRate(true, false, false), 0);
+  for (const light of [false, true]) {
+    clock.reset();
+    const rate = scenicRate(true, true, light);
+    assert.equal(rate, light ? 12 : 24);
+    let painted = 0;
+    for (let i = 0; i < 1440; i++)
+      if (clock.tick((i * 1000) / 144, false, false, rate) >= 0) painted++;
+    assert.equal(painted, rate * 10);
+    assert.equal(clock.tick(10001, false, false, 0), -1);
+    assert.equal(clock.wait, Infinity);
+    assert.equal(clock.tick(50000, true, false, rate), 0);
+  }
+});
+
 test("every scenic stop frames the correct pavilion and lands in F range", () => {
   const t = new Tour("lab", true);
   assert.equal(t.snapshot().playing, false);

@@ -53,6 +53,85 @@ const short = {
 };
 
 export default function SkyTour({ session }: { session: TourSession }) {
+  return session.scenic ? (
+    <ScenicView session={session} />
+  ) : (
+    <PassengerView session={session} />
+  );
+}
+
+// Keep one native modal above the live world. Dismiss on click (not
+// pointerdown) so a tap cannot reach the floor or start a sword swing.
+function ScenicView({ session }: { session: TourSession }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return (
+    <dialog
+      className="st-tour st-scenic"
+      ref={dialog}
+      aria-label="Ngắm cảnh AFK"
+      onCancel={(e) => {
+        e.preventDefault();
+        session.close();
+      }}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.altKey || e.metaKey || e.ctrlKey || e.nativeEvent.isComposing)
+          return;
+        if (e.code === "KeyT") {
+          e.preventDefault();
+          if (!e.repeat) session.light();
+        } else if (
+          [
+            "Escape",
+            "KeyH",
+            "KeyW",
+            "KeyA",
+            "KeyS",
+            "KeyD",
+            "ArrowUp",
+            "ArrowDown",
+            "ArrowLeft",
+            "ArrowRight",
+            "Space",
+            "Enter",
+          ].includes(e.code)
+        ) {
+          e.preventDefault();
+          if (!e.repeat) session.close();
+        }
+      }}
+    >
+      <button
+        className="scenic-return"
+        aria-label="Trở về vị trí cũ"
+        aria-keyshortcuts="Escape H"
+        onClick={session.close}
+      >
+        <span aria-hidden="true">
+          <svg
+            viewBox="0 0 64 24"
+            width="64"
+            height="24"
+            fill="none"
+            stroke="currentColor"
+          >
+            <path d="M0 14h23l9 7 9-7h23M12 9h13l7-6 7 6h13" />
+            <circle cx="32" cy="12" r="2" fill="currentColor" />
+          </svg>
+          <strong>Ngắm cảnh</strong>
+          Chạm hoặc nhấn Esc để trở về
+        </span>
+      </button>
+    </dialog>
+  );
+}
+
+function PassengerView({ session }: { session: TourSession }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const lens = useMemo(
     () => new OrbitGesture(session.pan, session.zoom, session.center),

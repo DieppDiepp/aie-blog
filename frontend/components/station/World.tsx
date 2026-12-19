@@ -35,7 +35,14 @@ import { readingSnapshot } from "./reading-log";
 import Proximity, { actions, routeLabel, type Target } from "./Proximity";
 import CrewTalk from "./CrewTalk";
 import SkyTour from "./SkyTour";
-import { stops, Tour, type TourSession } from "./tour";
+import {
+  scenicRate,
+  scenicStart,
+  ScenicIdle,
+  stops,
+  Tour,
+  type TourSession,
+} from "./tour";
 import { hosts, meeting, suggestions, hostInReach, type Host } from "./crew";
 import "./encounters.css";
 import RadarPlate from "./RadarPlate";
@@ -675,6 +682,29 @@ function MountedWorld({
     let held = "";
     let photo: PhotoSession | null = null;
     let excursion: Tour | null = null;
+    const scenicClock = new PreviewClock();
+    const inactivity = new ScenicIdle();
+    const interruptions = [
+      "keydown",
+      "pointerdown",
+      "pointermove",
+      "wheel",
+      "blur",
+      "visibilitychange",
+    ] as const;
+    function watchIdle(enabled: boolean) {
+      inactivity.reset();
+      if (!city || reduce) return;
+      for (const event of interruptions) {
+        if (enabled)
+          window.addEventListener(event, inactivity.reset, {
+            capture: true,
+            passive: true,
+          });
+        else window.removeEventListener(event, inactivity.reset, true);
+      }
+    }
+    watchIdle(prefs.autoScenic);
     let onBench = false;
     let study: CutawayModel | null = null;
     let specimen: ReturnType<ReturnType<typeof plaza>["inspectLeaf"]> | null =
@@ -1508,6 +1538,23 @@ function MountedWorld({
         if (specimen.moving) frames.request();
         return;
       }
+      if (excursion?.scenic && city) {
+        const rate = scenicRate(
+          excursion.snapshot().playing,
+          document.hasFocus(),
+          low || prefs.quality === "light" || budget.limited,
+        );
+        const dt = scenicClock.tick(now, dirty, false, rate);
+        if (dt >= 0) {
+          dirty = false;
+          excursion.advance(dt);
+          // The deliberate time between shots is not rendering pressure.
+          beforePaint(0, false);
+          renderer.render(scene, city.ride(excursion, dt, reduce));
+        }
+        frames.defer(now, scenicClock.wait);
+        return;
+      }
       if (excursion && city) {
         const dt = Math.min(0.1, Math.max(0, elapsed * 0.001));
         if (excursion.advance(dt)) sound.play("station");
@@ -1551,6 +1598,24 @@ function MountedWorld({
       }
       const active = city ? city.moving() : !!machine?.cycle.playing;
       const focused = !!city && document.hasFocus();
+      if (
+        city &&
+        prefs.autoScenic &&
+        !reduce &&
+        inactivity.ready(
+          now,
+          focused &&
+            !active &&
+            !city.walker.keys.size &&
+            !city.walker.stick.x &&
+            !city.walker.stick.z &&
+            !city.walker.goal &&
+            !queuedPhoto,
+        ) &&
+        startScenic()
+      ) {
+        return;
+      }
       const dt = city ? walkDelta(now, elapsed, active, focused) : 0;
       if (dt < 0) {
         movingFrame = previousMotion;
@@ -1819,17 +1884,8 @@ function MountedWorld({
           tune: () => !room && tuneKey.current(),
           zoom,
           atlas: () => !room && showMap.current(),
-          ride: () =>
-            !room &&
-            board(
-              typeof current === "string" &&
-                current !== "home" &&
-                current !== "piano" &&
-                current !== "chess" &&
-                current !== "grove"
-                ? current
-                : "core",
-            ),
+          ride: () => !room && board(nearbyStop()),
+          scenic: () => startScenic(),
           photo: () => !room && !lower && cameraKey.current(),
           hasChoices: () => !lower && (room ? !room.detail?.active : !!current),
           visit: () => {
@@ -2348,19 +2404,45 @@ function MountedWorld({
           : undefined,
       });
     };
-    function board(site: Site) {
+    function nearbyStop(): Site {
+      return stops.find((stop) => stop.id === current)?.id ?? "core";
+    }
+    function startScenic(fromSettings = false) {
+      if (
+        !city ||
+        room ||
+        lower ||
+        exhibit ||
+        machine ||
+        !canAct() ||
+        root.querySelector("dialog[open]:not(.st-tune)")
+      )
+        return false;
+      board(
+        scenicStart(city.walker.pose),
+        fromSettings ? "settings" : "scenic",
+      );
+      return true;
+    }
+    function board(
+      site: Site,
+      mode: "train" | "scenic" | "settings" = "train",
+    ) {
+      const scenic = mode !== "train";
       if (!city || paused || photo || talking || excursion || specimen) return;
-      // From Atlas we inherit the capture decision from the first suspend.
+      // Atlas and settings already suspended input before opening.
       // Suspending twice would lose the user's requested pointer mode.
-      if (!atlasOpen) restoreMouse = input.suspend();
-      else {
+      if (!atlasOpen && mode !== "settings") restoreMouse = input.suspend();
+      else if (atlasOpen) {
         atlasOpen = false;
         setMap(null);
       }
       queuedPhoto = false;
       sound.silence();
-      sound.play("boarding");
-      const ride = new Tour(site, reduce);
+      if (!scenic) sound.play("boarding");
+      inactivity.reset();
+      scenicClock.reset();
+      const ride = new Tour(site, reduce, scenic);
       excursion = ride;
       last = 0;
       function finish(disembark: boolean) {
@@ -2378,6 +2460,7 @@ function MountedWorld({
         wake();
       }
       setTourSession({
+        scenic,
         subscribe: ride.subscribe,
         snapshot: ride.snapshot,
         close: () => finish(false),
@@ -2513,7 +2596,7 @@ function MountedWorld({
           fitting = paint;
           wake();
         },
-        close(value) {
+        close(value, scenic) {
           if (!tuning) return;
           apply(value ?? current);
           if (value) {
@@ -2531,6 +2614,9 @@ function MountedWorld({
           fitting = null;
           labelsDirty = true;
           last = 0;
+          if (prefs.autoScenic !== current.autoScenic)
+            watchIdle(prefs.autoScenic);
+          if (scenic && startScenic(true)) return;
           if (restoreMouse && document.hasFocus()) input.restore();
           wake();
         },
@@ -2637,6 +2723,7 @@ function MountedWorld({
     function visibility() {
       machine?.cycle.suspend();
       preview.reset();
+      scenicClock.reset();
       if (document.hidden) {
         if (showing) release();
         cancelRestore();
@@ -2664,6 +2751,7 @@ function MountedWorld({
       preserve();
       window.removeEventListener("pagehide", preserve);
       window.removeEventListener("focus", resumeWalk);
+      watchIdle(false);
       frames.dispose();
       window.removeEventListener("blur", cancelRestore);
       panels.disconnect();

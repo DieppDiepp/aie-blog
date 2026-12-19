@@ -356,3 +356,55 @@
 .tour-window:active {
   cursor: grabbing;
 }
+
+/* The landscape stays full bleed after the boarding hint fades. */
+.st-tour.st-scenic[open] {
+  padding: 0;
+  overflow: hidden;
+}
+.st-tour.st-scenic::before {
+  content: none;
+}
+.st-tour .scenic-return {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  align-items: flex-end;
+  background: transparent;
+  border: 0;
+  color: #fff9ed;
+  cursor: none;
+}
+.st-tour .scenic-return:focus-visible {
+  outline: none;
+}
+.scenic-return span {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  width: 100%;
+  padding: 48px 12px max(6vh, env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, #081826b8);
+  font-size: 14px;
+  text-shadow: 0 2px 6px #091827;
+  animation: scenic-farewell 950ms ease 4s forwards;
+}
+.scenic-return svg {
+  color: var(--tour-gold);
+}
+.scenic-return strong {
+  font:
+    italic 500 clamp(26px, 4.4vmin, 42px) / 1.2 Georgia,
+    serif;
+}
+@keyframes scenic-farewell {
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scenic-return span {
+    animation-timing-function: step-end;
+  }
+}

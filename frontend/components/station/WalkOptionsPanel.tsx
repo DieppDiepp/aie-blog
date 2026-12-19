@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { defaults, type AdjustSession, type WalkOptions } from "./walk-options";
+import { scenicDelay } from "./tour";
 import { CharacterPreview } from "./AvatarPicker";
 import "./walk-options.css";
 
@@ -66,6 +67,10 @@ export function WalkOptionsPanel({ session }: { session: AdjustSession }) {
           e.repeat
         )
           return;
+        if (e.code === "KeyH") {
+          e.preventDefault();
+          close(prefs, true);
+        }
         if (e.code === "KeyO") {
           e.preventDefault();
           close();
@@ -134,6 +139,30 @@ export function WalkOptionsPanel({ session }: { session: AdjustSession }) {
             onChange={(e) => update({ sensitivity: e.target.valueAsNumber })}
           />
         </label>
+        <fieldset>
+          <legend>Ngắm cảnh AFK</legend>
+          <button
+            type="button"
+            className="wo-scenic"
+            aria-keyshortcuts="H"
+            onClick={() => close(prefs, true)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M2 18l7-10 5 7 3-4 5 7H2Z" />
+              <circle cx="16" cy="6" r="2.5" />
+            </svg>
+            Áp dụng và ngắm cảnh <kbd>H</kbd>
+          </button>
+          <Toggle
+            label={"Tự bật sau " + scenicDelay + " giây đứng yên"}
+            on={prefs.autoScenic}
+            flip={() => update({ autoScenic: !prefs.autoScenic })}
+          />
+          <p>
+            Bay chậm quanh trạm khi ở ngoài trời. Chạm hoặc nhấn Esc để trở về.
+            Khi bật giảm chuyển động, góc nhìn đứng yên và chỉ mở thủ công.
+          </p>
+        </fieldset>
         <fieldset>
           <legend>Nhạc nền</legend>
           <div className="wo-set wo-themes">

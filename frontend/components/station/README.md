@@ -255,6 +255,12 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 - `glazing.ts` lấy màu của bầu trời đang hiển thị theo hướng phản xạ của mái vòm, kính chắn và thấu kính. Phần phản chiếu không bao gồm nhân vật hoặc tòa nhà đối diện. Chỉ `plaza-sky.ts` quản lý vòng đời của ảnh bầu trời.
 - Sau khi chia vùng hiển thị và tính bóng, `plaza-batches.ts` tìm lại đỉnh trùng nhau trên đáy trụ, đường nối và các chi tiết tĩnh. Trạm chỉ dùng chung đỉnh khi tọa độ, pháp tuyến và màu đã đóng gói đều khớp, bỏ qua lưới có UV hoặc thuộc tính riêng. Tam giác giữ nguyên thứ tự để mở đúng cửa và loại các vùng ngoài khung hình. Bài kiểm tra so từng thuộc tính trước và sau khi gộp.
 
+## Ngắm cảnh AFK
+
+- Khi ở ngoài trời, nhấn H hoặc mở Điều khiển (O) và chọn **Áp dụng và ngắm cảnh**. Camera bay một vòng trong ba phút, bắt đầu ở đảo gần nhất. Nhấn T đổi ánh sáng, B bật tắt nhạc, N bật tắt âm thanh. Chạm, nhấn Esc, H hoặc phím hướng để quay lại. Phím thoát chỉ đóng chế độ ngắm cảnh.
+- Có thể bật **Tự bật sau 90 giây đứng yên** trong Điều khiển. Mặc định tắt. Khi bật giảm chuyển động, chỉ mở thủ công với góc nhìn tĩnh.
+- Camera dùng chung cảnh, vòng lặp và giới hạn độ phân giải với quảng trường. Tốc độ mục tiêu là 24 khung/giây, hoặc 12 trên màn hình cảm ứng chính, chế độ Nhẹ hay thiết bị đã chạm ngưỡng tải. Khi cửa sổ mất tiêu điểm, camera dừng và không tua bù thời gian.
+
 ## Dưới tán cây và trên tàu
 
 - `wood.ts` dùng chung một bản đồ màu và độ nổi của vỏ cây. Vân chạy dọc thân, rễ và các nhánh. `foliage.ts` ghép lá và hoa thành ba lớp trên từng cành. Gió dùng chung đồng hồ của cảnh, dừng khi bật giảm chuyển động. Khi thay dáng cây cần chừa khoảng trống cho camera và cả biên độ gió.

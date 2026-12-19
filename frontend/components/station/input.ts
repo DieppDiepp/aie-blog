@@ -23,6 +23,7 @@ export function bindInput(
     hasChoices: () => boolean;
     atlas: () => void;
     ride: () => void;
+    scenic: () => void;
     photo: () => void;
     swing: () => void;
     dash: () => void;
@@ -123,6 +124,11 @@ export function bindInput(
       if (key === "+" || key === "=" || key === "-") {
         e.preventDefault();
         actions.zoom(key === "-" ? 1 / 1.15 : 1.15);
+      }
+      if (key === "h") {
+        e.preventDefault();
+        actions.scenic();
+        return;
       }
       if (key === "v") {
         e.preventDefault();
