@@ -350,6 +350,76 @@ test("Day One starts once, swaps with the nocturne and stays silent behind the p
   sound.dispose();
 });
 
+test("cinematic concert follows the audible measure, yields to manual framing and returns to wide on stop", (t) => {
+  const T = require("three"),
+    lib = (n) => require("./.compiled/" + n);
+  const { concert, concertShot } = lib("concert");
+  const { ctx, advance } = stage(t);
+  const sound = new (lib("sound").StationSound)();
+  const scene = new T.Scene(),
+    actor = lib("visitorModel").explorer(scene),
+    walker = new (lib("movement").Walker)(
+      lib("atlas").landing(lib("piano-place").pianoSeat),
+    );
+  const cam = new T.PerspectiveCamera(53, 16 / 9, 0.1, 300);
+  const session = concert(
+    scene,
+    {
+      actor,
+      walker,
+      reaction: {},
+      render(dt, now, reduce, staging) {
+        staging?.pose();
+      },
+    },
+    cam,
+    sound,
+    () => {},
+  );
+  installAudio(t, ctx);
+  const ctl = session.controls;
+  session.enter();
+  ctl.play(0);
+  let time = 0;
+  function tick(n, reduced = false) {
+    let view;
+    for (let i = 0; i < n; i++) {
+      advance(0.05, true);
+      time += 50;
+      view = session.render(0.05, time, reduced);
+    }
+    return view.position.clone();
+  }
+  const wide = tick(1, true);
+  assert.ok(ctl.status().cinematic);
+  assert.ok(tick(70).distanceTo(wide) < 0.15);
+  const keys = tick(100);
+  assert.ok(keys.y > wide.y + 0.5);
+  ctl.angle();
+  assert.equal(ctl.status().cinematic, false);
+  const locked = tick(65);
+  assert.ok(tick(145).distanceTo(locked) < 0.18);
+  ctl.direct();
+  assert.ok(ctl.status().cinematic);
+  assert.ok(tick(115).distanceTo(locked) > 4);
+  ctl.play(0);
+  assert.ok(tick(56).distanceTo(wide) < 0.2);
+  for (let i = 0; i < 4; i++) {
+    assert.equal(concertShot(i, -1, 0), 0);
+    assert.equal(concertShot(i, 5, 0.9), 0);
+    assert.deepEqual(
+      [
+        ...new Set(
+          Array.from({ length: 16 }, (_, bar) => concertShot(i, bar, 0)),
+        ),
+      ].sort(),
+      [0, 1, 2, 3],
+    );
+  }
+  session.leave();
+  lib("parts").disposeScene(scene);
+});
+
 test("the concert follows the audio clock without panel polling and mute clears both tracks even mid-crossfade", (t) => {
   const T = require("three"),
     lib = (n) => require("./.compiled/" + n);

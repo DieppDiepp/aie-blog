@@ -819,7 +819,23 @@ export function plaza(
       walker.pose.yaw = desiredYaw;
     if (Math.abs(desiredPitch - pitch) < 1e-6) pitch = desiredPitch;
     walker.step(dt);
-    woodland.advance(walker.pose, dt, reduce);
+    update.moments.enabled = !staging && !indoors;
+    const greet =
+      update.moments.enabled &&
+      !reduce &&
+      !walker.striding &&
+      !walker.airborne &&
+      !walker.sword.busy &&
+      !walker.dashing &&
+      !walker.goal &&
+      walker.speed < 0.05;
+    woodland.advance(
+      walker.pose,
+      dt,
+      reduce,
+      greet ? walker.pose.heading : undefined,
+    );
+    update.moments.welcome = woodland.welcome;
     meadows.approach(woodland.local);
     const endpoint = walker.waypoints.at(-1);
     rooms.approach(walker.pose, endpoint);
@@ -857,6 +873,7 @@ export function plaza(
       camera.updateProjectionMatrix();
     }
     update(walker, now, dt, reduce, staging?.pose, staging?.steps);
+    update.moments.enabled = false;
     springs.advance(dt, reduce, walker, update.rig.limbs);
     marker.visible = !!walker.goal;
     if (endpoint)

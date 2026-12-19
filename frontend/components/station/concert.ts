@@ -9,12 +9,32 @@ import { Recital, pieces, Soundboard } from "./recital";
 import type { plaza } from "./plaza";
 import type { StationSound } from "./sound";
 
-type Playback = { index: number; seconds: number; message: string };
+type Playback = {
+  index: number;
+  seconds: number;
+  message: string;
+  cinematic: boolean;
+};
+// Each cell spans two measures. The audio clock chooses the shot, including
+// after a late frame. Only the lens interpolation runs on the render clock.
+// 0 audience, 1 portrait, 2 hands, 3 the floating terrace.
+const sequences = [
+  [0, 2, 1, 0, 3, 2, 1, 0],
+  [0, 1, 2, 0, 2, 3, 1, 0],
+  [0, 2, 0, 1, 3, 0, 2, 1],
+  [0, 3, 1, 2, 0, 2, 3, 1],
+];
+export function concertShot(index: number, bar: number, ending: number) {
+  const plan = sequences[index];
+  if (!plan || bar < 0 || ending > 0.01) return 0;
+  return plan[Math.floor(bar / 2) % plan.length];
+}
 export type Program = {
   pieces: typeof pieces;
   play: (id: number) => void;
   close: () => void;
   angle: () => void;
+  direct: () => void;
   showList: (visible: boolean) => void;
   status: () => Playback;
   subscribe: (notify: () => void) => () => void;
@@ -25,10 +45,10 @@ const silent: readonly number[] = [];
 // Overlapping steps keep position, speed and acceleration continuous on
 // another tap. Portrait and overhead never have to pass through wide.
 function concertLens() {
-  const shot = new T.Vector3(),
-    goal = new T.Vector3(),
-    requested = new T.Vector3();
-  const changes: { delta: T.Vector3; age: number; duration: number }[] = [];
+  const shot = new T.Vector4(0, 0, 0, 0),
+    goal = shot.clone(),
+    requested = shot.clone();
+  const changes: { delta: T.Vector4; age: number; duration: number }[] = [];
   function settle() {
     shot.copy(goal);
     requested.copy(goal);
@@ -38,27 +58,41 @@ function concertLens() {
     shot,
     goal,
     reset() {
-      goal.set(0, 0, 1);
+      goal.set(0, 0, 1, 0);
       settle();
     },
     get moving() {
       return changes.length > 0 || !requested.equals(goal);
     },
-    step(dt: number, reduced: boolean) {
+    step(dt: number, reduced: boolean, automated: boolean) {
       if (!this.moving) return;
       if (reduced) return settle();
       if (!requested.equals(goal)) {
         // A menu toggle can land on the same frame as an angle change.
         // Keep one duration per channel so a reversal cannot overshoot.
-        if (goal.x !== requested.x || goal.y !== requested.y)
+        // Use a longer glide for the director. A manual interruption
+        // inherits the current glide so its deltas still cancel exactly.
+        const duration =
+          changes.find((change) => !change.delta.z)?.duration ??
+          (automated ? 2.28 : 1.18);
+        if (
+          goal.x !== requested.x ||
+          goal.y !== requested.y ||
+          goal.w !== requested.w
+        )
           changes.push({
-            delta: new T.Vector3(goal.x - requested.x, goal.y - requested.y, 0),
+            delta: new T.Vector4(
+              goal.x - requested.x,
+              goal.y - requested.y,
+              0,
+              goal.w - requested.w,
+            ),
             age: 0,
-            duration: 1.18,
+            duration,
           });
         if (goal.z !== requested.z)
           changes.push({
-            delta: new T.Vector3(0, 0, goal.z - requested.z),
+            delta: new T.Vector4(0, 0, goal.z - requested.z, 0),
             age: 0,
             duration: 0.68,
           });
@@ -166,7 +200,19 @@ function* buildConcert(
     elapsed = 0,
     nowKeys = silent;
   let message = "";
-  let snapshot: Playback = { index, seconds: 0, message };
+  let cinematic = true;
+  let snapshot: Playback = {
+    index,
+    seconds: 0,
+    message,
+    cinematic,
+  };
+  function chooseShot(id: number) {
+    angle = id;
+    lens.goal.x = Number(id === 1);
+    lens.goal.y = Number(id === 2);
+    lens.goal.w = Number(id === 3);
+  }
   let notify: (() => void) | undefined;
   // Use the active concert frame and audio clock. The panel does not
   // need its own interval while seated, paused or in a background tab.
@@ -175,10 +221,11 @@ function* buildConcert(
     if (
       snapshot.index === index &&
       snapshot.seconds === seconds &&
-      snapshot.message === message
+      snapshot.message === message &&
+      snapshot.cinematic === cinematic
     )
       return;
-    snapshot = { index, seconds, message };
+    snapshot = { index, seconds, message, cinematic };
     notify?.();
   }
   let idleTime = 0;
@@ -262,9 +309,15 @@ function* buildConcert(
     play,
     angle() {
       if (closing) return;
-      angle = (angle + 1) % 3;
-      lens.goal.x = Number(angle === 1);
-      lens.goal.y = Number(angle === 2);
+      cinematic = false;
+      chooseShot(angle === 3 ? 0 : (angle + 1) % 3);
+      publish();
+      wake();
+    },
+    direct() {
+      if (closing || reduced) return;
+      cinematic = !cinematic;
+      publish();
       wake();
     },
     showList(visible) {
@@ -325,6 +378,10 @@ function* buildConcert(
     if (elapsed === duration && index >= 0 && !music?.playing) index = -1;
     publish();
     nowKeys = music?.keys ?? silent;
+    if (cinematic && !closing) {
+      const cue = music?.lead;
+      chooseShot(!reduced && cue ? concertShot(index, cue.bar, cue.ending) : 0);
+    }
     grand.play(nowKeys, dt, reduced, music?.lead);
     if (elapsed < travel) player?.leave();
     walk.step(elapsed, dt, closing, reduced);
@@ -338,10 +395,10 @@ function* buildConcert(
   }
   function frame() {
     blend = smooth(elapsed / (travel + 0.52), 0, 1);
-    lens.step(dt, reduced);
+    lens.step(dt, reduced, cinematic);
     idleTime += reduced ? 0 : dt;
-    const { x: portrait, y: keys, z: list } = lens.shot;
-    const a = bearing() + 0.024 * Math.sin(idleTime * 0.25);
+    const { x: portrait, y: keys, z: list, w: terrace } = lens.shot;
+    const a = bearing() + 0.024 * Math.sin(idleTime * 0.25) + terrace * 0.36;
     const aspect = camera.aspect;
     const narrow = aspect <= 1;
     const side = 1 - portrait - keys;
@@ -355,10 +412,12 @@ function* buildConcert(
       : lerp(Math.max(1.57, 2.2 / aspect), Math.max(1.57, 3.4 / aspect), list);
     const portraitRange = lerp(1.62, 2.26, list);
     const radius =
-      (3.62 * side + portraitRange * portrait) * reach + 0.08 * distance * keys;
+      (3.62 * side + portraitRange * portrait + 5.6 * terrace) * reach +
+      0.08 * distance * keys;
     const focusZ = z - 0.27 - 0.67 * portrait - 0.46 * keys;
     const focusY = 0.91 + 0.21 * portrait - 0.11 * keys;
-    const rise = 0.83 * side + 0.5 * portrait + 0.9968 * distance * keys;
+    const rise =
+      0.83 * side + 4.75 * terrace + 0.5 * portrait + 0.9968 * distance * keys;
     if (blend === 1) {
       focus.set(x, focusY, focusZ);
       destination.set(

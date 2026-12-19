@@ -134,6 +134,75 @@ test("turning away from the chessboard releases the downward gaze", () => {
   assert.ok(Math.abs(rig.gaze.y) < 0.02 && rig.mood.z < 0.01);
 });
 
+test("hands flex independently, close on the hilt and keep the piano contact pad steady", () => {
+  const r = explorer(new T.Scene()),
+    w = new Walker({ ...spawn }),
+    step = animateVisitor(r);
+  const poses = r.hands.map((p) => p.clone());
+  for (let i = 0; i < 600; i++) step(w, (i * 1000) / 60, 1 / 60, false);
+  assert.ok(!r.hands[1].equals(poses[1]));
+  assert.ok(r.fingers[0].x > r.fingers[0].w && r.hands[1].z > r.hands[0].z);
+  assert.equal(r.fabric.uniforms.fingers.value, r.fingers);
+  for (const { forearm, s } of r.limbs) {
+    const tags = forearm.children[0].geometry.attributes.tailoring;
+    const digits = new Set();
+    for (let i = 0; i < tags.count; i++)
+      if (tags.getZ(i) === 5) {
+        assert.equal(tags.getX(i), s);
+        digits.add(tags.getY(i));
+      }
+    assert.deepEqual([...digits].sort(), [-1, 0, 1, 2, 3, 4]);
+  }
+  w.sword.press();
+  for (let i = 0; i < 16; i++) {
+    w.step(1 / 60);
+    step(w, 0, 1 / 60, false);
+  }
+  assert.ok(r.fingers[0].w > 0.7 && r.hands[0].y === 0 && r.hands[0].w === 0);
+  const saved = r.fingers.map((v) => v.clone());
+  const sit = require("./.compiled/pianist").pianist(r, 0, 0);
+  for (let i = 0; i < 8; i++) sit.step([45], 1 / 60, false);
+  assert.ok(r.fingers[1].x < r.fingers[0].x);
+  assert.equal(r.fingers[1].z, 0);
+  sit.leave();
+  assert.deepEqual(r.fingers, saved);
+  require("./.compiled/parts").disposeScene(r.body.parent);
+});
+
+test("quiet moments are local to free walking, release on attack, and sleep on reduced motion", () => {
+  const scene = new T.Scene(),
+    rig = explorer(scene);
+  const m = new (require("./.compiled/companion-moments").CompanionMoments)();
+  const w = new Walker({ ...spawn, x: 0, z: 21, heading: 0 }),
+    saved = { ...w.pose },
+    step = animateVisitor(rig, m);
+  const tick = (n, reduced = false) => {
+    for (let i = 0; i < n; i++) step(w, i * 50, 0.05, reduced);
+  };
+  m.enabled = true;
+  tick(141);
+  assert.ok(m.clouds > 0.99 && rig.head.rotation.x < -0.24);
+  assert.equal(scene.getObjectByName("Pocket journal"), undefined);
+  tick(180);
+  const book = scene.getObjectByName("Pocket journal");
+  assert.ok(book.visible && m.reading > 0.99);
+  for (const limb of rig.limbs) {
+    const palm = limb.forearm.localToWorld(new T.Vector3(0, -0.394, 0));
+    assert.ok(book.getWorldPosition(new T.Vector3()).distanceTo(palm) < 0.155);
+  }
+  assert.deepEqual(w.pose, saved);
+  w.sword.press();
+  tick(5);
+  assert.equal(book.visible, false);
+  assert.equal(m.reading, 0);
+  w.pose = { ...spawn };
+  m.welcome = 1;
+  tick(2, true);
+  assert.equal(m.pet, 0);
+  assert.ok(!book.visible);
+  require("./.compiled/parts").disposeScene(scene);
+});
+
 test("the portrait tapers gradually from the cheekbones to the chin at the fitted head scale", () => {
   const rig = explorer(new T.Group());
   const face = rig.face;

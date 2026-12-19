@@ -365,7 +365,7 @@ export function paintFace(
     // Soft cast shadow below the fringe, following the parting.
     if (heroine) {
       fill(
-        fade(130, 245, ["#7f567c38", "#a55c762b", "#e1778812"]),
+        fade(130, 245, ["#7f567c22", "#a55c7617", "#e1778808"]),
         "M0 0H512V263Q141 247 214 132Q226 205 348 249Q285 201 271 155Q368 229 512 249V0Z",
       );
     } else if (tied)
@@ -555,8 +555,9 @@ export function portraitFace(avatar: Avatar, wake?: () => void) {
     map: texture,
     toneMapped: false,
   });
+  const faceLight =
+    avatar === "female" ? installEyes(material, gaze, mood) : new T.Vector2();
   if (avatar === "female") {
-    installEyes(material, gaze, mood);
     if (texture && typeof Image !== "undefined") {
       const sheet = new Image();
       sheet.decoding = "async";
@@ -580,5 +581,11 @@ export function portraitFace(avatar: Avatar, wake?: () => void) {
       sheet.src = "/station/atelier-eye.webp";
     }
   }
-  return { face: new T.Mesh(surface, material), express, gaze, mood };
+  return {
+    face: new T.Mesh(surface, material),
+    express,
+    gaze,
+    mood,
+    faceLight,
+  };
 }

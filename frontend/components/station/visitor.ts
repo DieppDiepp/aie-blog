@@ -11,6 +11,7 @@ import { RUN, SPRINT, type Walker } from "./movement";
 import { batchOutfit } from "./outfit";
 import { explorer } from "./visitorModel";
 import { Footstep, ankleHeight } from "./gait";
+import { CompanionMoments } from "./companion-moments";
 import { clearShoulder } from "./companion";
 
 // A staged walk can drive the existing gait without changing the player's
@@ -19,7 +20,10 @@ export type Footwork = Pick<Walker, "pose" | "speed" | "stride" | "striding">;
 
 // The rig also runs without a renderer so its contact poses can be
 // evaluated against the same geometry and deck as the live character.
-export function animateVisitor(rig: ReturnType<typeof explorer>) {
+export function animateVisitor(
+  rig: ReturnType<typeof explorer>,
+  moments?: CompanionMoments,
+) {
   const { body, torso, head, sash, limbs, bot } = rig;
   const drape = new Drape();
   const look = new Glance();
@@ -95,6 +99,13 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
     const atRest =
       steps.speed < 0.05 && !walker.airborne && !walker.dashing && !sword.busy;
     idle.step(dt, atRest && !steps.striding && !settle, reduce);
+    moments?.step(
+      walker,
+      dt,
+      atRest && !steps.striding && !settle && !reaction.voice,
+      reduce,
+    );
+    const crouch = moments?.pet ?? 0;
     const beat = sword.move ? sword.phase : 1;
     const grounded = (1 - run) * (1 - dash) * (1 - airborne) * (1 - settle);
     const bow = reduce ? 0 : sword.bow * grounded;
@@ -138,8 +149,11 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
     const lunge =
       drive * (point ? 0.132 : sword.move === 5 ? 0.081 : 0.047) * (1 - pivot);
     const shift =
-      0.043 * idle.hip - 0.045 * drive - 0.037 * pivot - 0.027 * bow;
-    const transfer = lunge - 0.047 * bow - 0.04 * pivot;
+      0.043 * idle.hip * (1 - crouch) -
+      0.045 * drive -
+      0.037 * pivot -
+      0.027 * bow;
+    const transfer = lunge - 0.047 * bow - 0.04 * pivot - 0.126 * crouch;
     // Straighten over the ball of the foot as the blade sweeps
     // through, then lower the heel before the finishing diagonal.
     const rise =
@@ -152,6 +166,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
     // Hips settle on the support foot and rise through flight.
     const height =
       1.004 -
+      0.25 * crouch -
       0.107 * run -
       (reduce ? 0.02 : 0.05) * loading * run -
       0.132 * dash -
@@ -169,6 +184,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
     torso.position.set(0.015 * swing + shift, height, transfer);
     torso.rotation.set(
       0.035 +
+        0.77 * crouch +
         0.175 * run +
         0.095 * sprint +
         0.39 * dash +
@@ -327,6 +343,31 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       Math.min(1, run * 0.68 + dash * 0.62 + 0.75 * airborne),
     );
     wield(walker.sword, run, dash, airborne, bow, pivoting);
+    // The little finger settles first. Let the index stay extended through
+    // the gesture, then oppose the thumb as the sword reaches the palm.
+    for (let i = 0; i < 2; i++) {
+      const side = limbs[i].s;
+      const grip =
+        i === 0 ? T.MathUtils.smootherstep(sword.drawn, 0.22, 0.52) : 0;
+      const free = 1 - grip;
+      const open = i === 1 ? Math.max(gesture, bow, planted * 0.66) : 0;
+      const wave = side * idle.wrist + 0.46 * idle.breath;
+      const curl =
+        0.92 * grip +
+        free * (0.18 + 0.22 * run + 0.1 * dash + 0.052 * wave - 0.32 * open);
+      rig.hands[i].set(
+        curl,
+        free * (0.085 * wave - 0.19 * open + 0.13 * side * swing),
+        free * (0.038 + 0.112 * open + 0.055 * airborne - 0.021 * run),
+        free * (0.045 * wave + 0.16 * open - 0.09 * side * swing),
+      );
+      rig.fingers[i].set(
+        curl + 0.15 * free,
+        curl + 0.07 * free,
+        curl - 0.02 * free,
+        curl - 0.1 * free,
+      );
+    }
     if (bow) {
       rig.gaze.z = T.MathUtils.smoothstep(bow, 0.68, 1);
       rig.gaze.y -= 0.22 * bow;
@@ -339,6 +380,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       head.rotation.y -= 0.59 * spot;
       rig.gaze.x -= 0.52 * spot;
     }
+    moments?.pose(rig);
     // Read the resolved pose, including the sword's waist turn. Neither
     // orbiting the camera nor turning the head alone pulls the hem.
     const twist = sword.figure || bow ? torso.rotation.y : 0;
@@ -359,13 +401,25 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
     );
     rig.bend.set(drape.curl, drape.sway, drape.lift, drape.twist);
     rig.flow.copy(drape.flow);
-    rig.pony.rotation.set(drape.pitch, -drape.sway * 0.21, drape.roll * 0.76);
+    // Cancel part of the torso and head pitch so the long locks hang
+    // under gravity while reading and leaning down to the cat.
+    const hanging =
+      0.74 * crouch +
+      0.36 * (moments?.reading ?? 0) -
+      0.18 * (moments?.clouds ?? 0);
+    rig.pony.rotation.set(
+      drape.pitch - hanging,
+      -drape.sway * 0.21,
+      drape.roll * 0.76,
+    );
+    rig.tails.rotation.x -= 0.56 * crouch;
     sash.rotation.z = 0.064 * swing + 0.24 * drape.twist;
     rig.skirt.rotation.set(
-      -0.61 * torso.rotation.x,
+      -0.61 * torso.rotation.x - 0.46 * crouch,
       0.04 * swing - 0.25 * drape.twist,
       -0.052 * swing + 0.039 * idle.hip,
     );
+    if (moments) rig.skirt.scale.y = 1 - 0.24 * crouch;
     if (!bot.visible) return;
     const hover = reduce ? 0 : Math.sin(now * 0.003);
     const side = 0.756 + 0.064 * hover;
@@ -400,7 +454,8 @@ export function visitor(
 ) {
   const rig = explorer(scene, wake);
   const outfit = batchOutfit(scene, rig.body, rig.fabric);
-  const pose = animateVisitor(rig);
+  const moments = new CompanionMoments();
+  const pose = animateVisitor(rig, moments);
   const trail = swordTrail(scene, rig.blade);
   const shadow = visitorShadow(scene, rig, sun, deck);
   function advance(
@@ -419,6 +474,7 @@ export function visitor(
   // Slightly warmer bounce on the visitor keeps dark fabrics readable
   // against the cool deck without adding lights to every plaza material.
   function illuminate(d: number, n: number) {
+    rig.faceLight.set(d, n);
     rig.face.material.color.setRGB(
       1 - 0.19 * n,
       1 - 0.17 * d - 0.17 * n,
@@ -429,6 +485,7 @@ export function visitor(
   return Object.assign(advance, {
     illuminate,
     rig,
+    moments,
     reaction: pose.reaction,
     notice: pose.notice,
     fabric: rig.fabric,

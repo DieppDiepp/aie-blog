@@ -10,6 +10,9 @@ const surfaceVaryings = `
 // Two broad tones, a soft penumbra and a thin edge light. Normals and the
 // light vector are both in view space. Keep the sun fixed as the lens turns.
 export function coatMaterial(wake?: () => void) {
+  // One pair per arm, in the same order as the two sleeve pivots.
+  const hands = [new T.Vector4(0, 0, 0, 0), new T.Vector4(0, 0, 0, 0)];
+  const fingers = [new T.Vector4(0, 0, 0, 0), new T.Vector4(0, 0, 0, 0)];
   const bend = new T.Vector4();
   const stride = new T.Vector3();
   const flow = new T.Vector4(0, 0, 0, 0);
@@ -19,6 +22,8 @@ export function coatMaterial(wake?: () => void) {
   const fabric = new T.ShaderMaterial({
     vertexColors: true,
     uniforms: {
+      hands: { value: hands },
+      fingers: { value: fingers },
       bend: { value: bend },
       flow: { value: flow },
       silkMap: { value: null },
@@ -29,7 +34,11 @@ export function coatMaterial(wake?: () => void) {
       edgeTone: { value: rim },
     },
     vertexShader: `
-     uniform vec4 bend,flow;
+     uniform vec4 bend,flow,hands[2],fingers[2];
+     mat2 hinge(float a){
+       float c=cos(a),s=sin(a);
+       return mat2(c,s,-s,c);
+     }
      uniform vec3 stride;
      attribute vec4 tailoring;
      #ifdef OUTFIT_PARTS
@@ -48,6 +57,37 @@ export function coatMaterial(wake?: () => void) {
        vec3 p=position, normalLocal=normal;
        strand=vec3(tailoring.xy,tailoring.w)*.01;
        surface.w=(tailoring.z==1.||tailoring.z==2.)?1.:0.;
+       if(tailoring.z==5.){
+         float side=tailoring.x, digit=tailoring.y;
+         int hand=side<0.?0:1;
+         vec4 pose=hands[hand];
+         // Local joint angles travel with the sleeve even when its matrix
+         // is driven by the keyboard IK. Preserve the original grip anchor.
+         if(digit>0.){
+           float reach=max(0.,-p.y-.39);
+           float curl=fingers[hand][int(digit)-1];
+           float tip=smoothstep(.022,.058,reach);
+           mat2 knuckle=hinge(-side*curl*(.63+.37*tip));
+           vec2 joint=vec2(0.,-.39);
+           p.xy=joint+knuckle*(p.xy-joint);
+           normalLocal.xy=knuckle*normalLocal.xy;
+           mat2 fan=hinge((2.5-digit)*pose.z);
+           vec2 base=vec2(-.39,.03*(digit-1.)-.034);
+           p.yz=base+fan*(p.yz-base);
+           normalLocal.yz=fan*normalLocal.yz;
+         } else if(digit<0.){
+           mat2 thumb=hinge(side*(.65*pose.x-.7*pose.z));
+           vec2 base=vec2(-side*.033,.055);
+           p.xz=base+thumb*(p.xz-base);
+           normalLocal.xz=thumb*normalLocal.xz;
+         }
+         mat2 wrist=hinge(pose.y*strand.z);
+         p.yz=vec2(-.31,0.)+wrist*(p.yz+vec2(.31,0.));
+         normalLocal.yz=wrist*normalLocal.yz;
+         mat2 roll=hinge(side*pose.w*strand.z);
+         p.xy=vec2(0.,-.31)+roll*(p.xy+vec2(0.,.31));
+         normalLocal.xy=roll*normalLocal.xy;
+       }
        if(tailoring.z==1. && p.y<.15 && strand.y!=0.){
          // Only loose tips below the cheek can swing. The hairline,
          // comb and roots stay pinned to the moving skull.
@@ -246,5 +286,5 @@ export function coatMaterial(wake?: () => void) {
   }
   Object.assign(fabric.defaultAttributeValues, { tailoring: [0, 0, 0, 0] });
   illuminate(0, 0);
-  return { fabric, illuminate, bend, stride, flow };
+  return { fabric, illuminate, bend, stride, flow, hands, fingers };
 }

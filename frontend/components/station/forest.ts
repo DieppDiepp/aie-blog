@@ -316,7 +316,10 @@ export function forest(
       }
       return frustum;
     },
-    advance(at: Position, dt: number, reduce: boolean) {
+    get welcome() {
+      return inhabitants?.welcome ?? 0;
+    },
+    advance(at: Position, dt: number, reduce: boolean, greet?: number) {
       const index = woods.findIndex(
         ({ bridge: { site, radius } }, i) =>
           (site.x - at.x) ** 2 + (site.z - at.z) ** 2 <
@@ -354,7 +357,7 @@ export function forest(
         }
         return;
       }
-      inhabitants?.advance(at, dt, reduce);
+      inhabitants?.advance(at, dt, reduce, greet);
     },
   };
 }

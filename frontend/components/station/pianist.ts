@@ -101,6 +101,8 @@ export function pianist(rig: Rig, x: number, z: number) {
   }));
   const mood = rig.mood.clone(),
     gaze = rig.gaze.clone();
+  const palms = rig.hands.map((h) => h.clone()),
+    digits = rig.fingers.map((f) => f.clone());
   let entered = false;
   const hands = limbs.map((l) => ({
     s: l.s,
@@ -130,6 +132,10 @@ export function pianist(rig: Rig, x: number, z: number) {
     const blend = T.MathUtils.clamp(seated, 0, 1);
     if (!entered) {
       entered = true;
+      palms.forEach((p, i) => {
+        p.copy(rig.hands[i]);
+        digits[i].copy(rig.fingers[i]);
+      });
       mood.copy(rig.mood);
       gaze.copy(rig.gaze);
       for (const { node, position, quaternion, scale } of saved) {
@@ -279,6 +285,21 @@ export function pianist(rig: Rig, x: number, z: number) {
         )
         .applyMatrix4(inverse);
       hand.place(target, blend);
+      // The middle pad is the IK contact. Lift its neighbours as the
+      // hammer falls, releasing the index ahead of a travelling wrist.
+      const arch = reduced ? 0 : hand.press;
+      const float = reduced ? 0 : Math.sin(progress * Math.PI);
+      rig.hands[i]
+        .set(0.055 + 0.09 * arch, -0.08 * float, 0.04 - 0.022 * arch, 0)
+        .lerp(palms[i], 1 - blend);
+      rig.fingers[i]
+        .set(
+          -0.13 - 0.27 * arch,
+          -0.085 - 0.19 * arch,
+          0,
+          -0.07 - 0.15 * arch - 0.18 * float,
+        )
+        .lerp(digits[i], 1 - blend);
     }
     if (blend < 1) {
       body.position.lerp(current, 1 - blend);
@@ -350,6 +371,10 @@ export function pianist(rig: Rig, x: number, z: number) {
       hand.press = hand.black = 0;
       hand.x = hand.s * 0.124;
     }
+    palms.forEach((p, i) => {
+      rig.hands[i].copy(p);
+      rig.fingers[i].copy(digits[i]);
+    });
     rig.mood.copy(mood);
     rig.gaze.copy(gaze);
     for (const { node, position, quaternion, scale, auto } of saved) {

@@ -7,20 +7,29 @@ export function installEyes(
   gaze: T.Vector3,
   mood: T.Vector4,
 ) {
+  // In head space the same sun also works in the fitting room and on
+  // the cloned portrait. No camera-dependent uniforms or shadow texture.
+  const light = new T.Vector2();
   material.customProgramCacheKey = () => "Sapphire portrait";
   material.onBeforeCompile = (shader) => {
     shader.uniforms.eyes = { value: gaze };
     shader.uniforms.mood = { value: mood };
-    const normal = "varying vec3 faceNormal;\n";
+    shader.uniforms.faceLight = { value: light };
+    const normal = "varying vec3 faceNormal; flat varying vec3 headSun;\n";
     shader.vertexShader =
       normal +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nfaceNormal = normalMatrix * normal;",
+        `#include <begin_vertex>
+          faceNormal = normalMatrix * normal;
+          vec3 ray = mat3(viewMatrix)*normalize(vec3(-16.,24.,-9.));
+          headSun = vec3(dot(normalize(normalMatrix[0]),ray),
+                         dot(normalize(normalMatrix[1]),ray),
+                         dot(normalize(normalMatrix[2]),ray));`,
       );
     shader.fragmentShader =
       normal +
-      "uniform vec3 eyes;uniform vec4 mood;\n" +
+      "uniform vec2 faceLight;uniform vec3 eyes;uniform vec4 mood;\n" +
       shader.fragmentShader.replace(
         "#include <map_fragment>",
         `
@@ -72,14 +81,42 @@ export function installEyes(
     vec3 rose=mix(vec3(.24,.055,.095),vec3(.87,.29,.32),smoothstep(.39,.72,curved/max(1.,gap)));
     skin.rgb=mix(skin.rgb,rose,mask);
   }
+  // Shadow shapes stay on the skin as the painted lids and lips move.
+  // Offset the parting and the bridge in the direction away from the sun.
+  vec2 sheet=vec2(512.*vMapUv.x-256.,512.*(1.-vMapUv.y));
+  float dusk=faceLight.x,night=faceLight.y;
+  float sideLight=headSun.x*(1.+.42*dusk);
+  float back=1.-smoothstep(-.6,.35,headSun.z);
+  float widthPx=clamp(footprint,.8,14.);
+  float fine=1.-smoothstep(6.,22.,footprint);
+  float parting=sheet.x+26.*sideLight;
+  float fringe=220.+clamp(.38*abs(parting+46.),0.,44.)
+                +16.*back-18.*headSun.y;
+  float shade=1.-smoothstep(fringe-6.-widthPx,fringe+4.+widthPx,sheet.y);
+  float arch=sheet.x+14.*sideLight-.35*(sheet.y-248.)+28.;
+  float lockShadow=1.-smoothstep(12.,24.+widthPx,abs(arch));
+  shade=max(shade,lockShadow*(1.-smoothstep(244.,291.,sheet.y)));
+  vec2 nose=sheet-vec2(-8.*sideLight,346.);
+  float bridge=(1.-smoothstep(3.,6.+widthPx,abs(nose.x-.34*sideLight*nose.y)))*
+               (1.-smoothstep(3.,10.+widthPx,abs(nose.y)));
+  float cheek=1.-smoothstep(-.43,-.12,sideLight*sheet.x*.0046+.26*headSun.z);
+  float band=max(.62*cheek,.29*back);
+  band=max(band,max(.9*shade,.86*bridge*abs(sideLight))*fine);
+  vec3 shadowTone=mix(vec3(.95,.755,.79),vec3(.91,.61,.63),dusk);
+  shadowTone=mix(shadowTone,vec3(.69,.71,.93),night);
+  skin.rgb*=mix(vec3(1.),shadowTone,band);
   // A narrow cel-shaded contour at the jaw, feathered at small sizes.
   float facing=max(0.,normalize(faceNormal).z);
   float line=(1.-smoothstep(.07,.35,facing))*(1.-smoothstep(3.,18.,footprint));
   float halfTone=(1.-smoothstep(.3,.59,facing));
   skin.rgb*=mix(vec3(1.),vec3(.94,.80,.83),halfTone);
+  float rim=smoothstep(.15,.61,sideLight*sheet.x*.005+.22*back)
+            *(1.-smoothstep(.36,.62,facing))*fine;
+  skin.rgb+=mix(vec3(.26,.177,.11),vec3(.11,.21,.39),night)*rim;
   diffuseColor.rgb*=mix(skin.rgb,vec3(.23,.083,.112),line*.82);
 #endif
 `,
       );
   };
+  return light;
 }

@@ -121,7 +121,8 @@ function contacts() {
 
 export type Household = {
   root: T.Group;
-  advance: (at: Position, dt: number, reduce: boolean) => void;
+  readonly welcome: number;
+  advance: (at: Position, dt: number, reduce: boolean, greet?: number) => void;
   view: (frustum: T.Frustum) => void;
 };
 export function* assemblePets(
@@ -164,7 +165,11 @@ export function* assemblePets(
   const heading = Math.atan2(-bridge.x, -bridge.z);
   let time = index * 7.3,
     placed = false;
-  function advance(at: Position, dt: number, reduce: boolean) {
+  let visit = 0,
+    stay = 0,
+    returning = false,
+    cooldown = 0;
+  function advance(at: Position, dt: number, reduce: boolean, greet?: number) {
     if (placed && (reduce || !dt)) return;
     const delta = reduce ? 0 : Math.min(dt, 0.12);
     time += delta;
@@ -191,8 +196,8 @@ export function* assemblePets(
       const u = side * ((cat ? 1.3 : dog ? 0.45 : -2.12) + rx * sin);
       const v = (cat ? 26.3 : dog ? 10.15 : 18.2) + rz * cos;
       const direction = Math.atan2(side * rx * cos, -rz * sin);
-      const yaw = heading + direction;
-      const c = Math.cos(yaw),
+      let yaw = heading + direction;
+      let c = Math.cos(yaw),
         s = Math.sin(yaw);
       const p = onIsland(bridge, u, v);
       const dx = p.x - at.x,
@@ -201,8 +206,57 @@ export function* assemblePets(
       const offset =
         (dx * c - dz * s >= 0 ? 1 : -1) * Math.max(0, 1 - gap / 1.6) * 0.85;
       animal.swerve += (offset - animal.swerve) * ease;
-      const x = p.x + animal.swerve * c,
+      let x = p.x + animal.swerve * c,
         z = p.z - animal.swerve * s;
+      // The cat leaves its patrol only for a still visitor looking its
+      // way. Ease back to the *current* trail point, never teleport.
+      if (cat && placed) {
+        cooldown = Math.max(0, cooldown - delta);
+        let tx = x,
+          tz = z;
+        let near = false;
+        if (greet !== undefined && !cooldown) {
+          const u = Math.cos(greet),
+            v = Math.sin(greet);
+          const px = at.x + 0.24 * u + 0.71 * v,
+            pz = at.z - 0.24 * v + 0.71 * u;
+          near =
+            (visit > 0 ||
+              Math.hypot(body.position.x - px, body.position.z - pz) < 1.45) &&
+            Math.abs(terrainHeight(px, pz) - terrainHeight(at.x, at.z)) <
+              0.038 &&
+            Math.hypot(px - centre.x, pz - centre.z) < 11.9;
+          if (near) {
+            visit += delta;
+            tx = px;
+            tz = pz;
+            yaw = greet + Math.PI;
+            returning = true;
+          }
+        }
+        if (returning) {
+          const length = Math.hypot(tx - body.position.x, tz - body.position.z);
+          const weight = Math.min(
+            1,
+            ((near ? 1.02 : 1.38) * delta) / (length || 1e-6),
+          );
+          x = T.MathUtils.lerp(body.position.x, tx, weight);
+          z = T.MathUtils.lerp(body.position.z, tz, weight);
+          const angle = yaw - body.rotation.y;
+          yaw =
+            body.rotation.y +
+            Math.atan2(Math.sin(angle), Math.cos(angle)) * ease;
+          c = Math.cos(yaw);
+          s = Math.sin(yaw);
+          if (!near && length < 0.025) returning = false;
+          if (near && length < 0.05) stay += delta;
+          if (stay >= 5.2) {
+            cooldown = 11;
+            near = false;
+          }
+        }
+        if (!near) visit = stay = 0;
+      }
       const ground = terrainHeight(x, z) + deckY;
       const speed =
         placed && delta
@@ -215,7 +269,8 @@ export function* assemblePets(
       body.position.set(x, ground, z);
       body.rotation.y = yaw;
       animal.pace = pace;
-      animal.rest = T.MathUtils.smoothstep(stop, 0.74, 0.995);
+      animal.rest =
+        cat && visit ? 0 : T.MathUtils.smoothstep(stop, 0.74, 0.995);
       animal.dirty = true;
       animal.bounds.center.set(x, ground + (small ? 0.16 : 0.34), z);
       const size = cat ? 0.41 : dog ? 0.55 : small ? 0.165 : 0.34;
@@ -272,5 +327,15 @@ export function* assemblePets(
       animal.dirty = false;
     }
   }
-  return { root, advance, view };
+  return {
+    root,
+    advance,
+    view,
+    get welcome() {
+      return (
+        T.MathUtils.smootherstep(stay, 0, 1.08) *
+        (1 - T.MathUtils.smootherstep(stay, 4.1, 5.15))
+      );
+    },
+  };
 }

@@ -414,7 +414,7 @@ test("strand and hem weights survive rigid batching, leaving the face and plain 
     assert.equal(a.count, o.geometry.getAttribute("position").count);
     for (let i = 0; i < a.count; i++) flags.add(a.getZ(i));
   });
-  assert.deepEqual([...flags].sort(), [0, 1, 2, 3, 4]);
+  assert.deepEqual([...flags].sort(), [0, 1, 2, 3, 4, 5]);
   assert.equal(rig.face.geometry.getAttribute("tailoring"), undefined);
   assert.equal(rig.fabric.uniforms.bend.value, rig.bend);
 });

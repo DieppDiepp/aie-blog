@@ -388,6 +388,56 @@ test("the walking lens keeps every visible pet and flower, including the first f
   }
 });
 
+test("the island cat approaches a stationary player, stays under the stroking hand, then resumes patrol", () => {
+  const { bridge } = woods[0],
+    pets = lib("assembly")
+      .assembly(lib("wildlife").assemblePets(bridge, 0))
+      .finish();
+  const scene = new T.Scene(),
+    r = lib("visitorModel").explorer(scene);
+  const m = new (lib("companion-moments").CompanionMoments)();
+  m.enabled = true;
+  const step = lib("visitor").animateVisitor(r, m);
+  pets.advance(bridge.site, 0, false);
+  const mat = new T.Matrix4();
+  const at = () => {
+    pets.root.children[1].getMatrixAt(0, mat);
+    return new T.Vector3().setFromMatrixPosition(mat);
+  };
+  const p = at();
+  const w = new Walker({
+    ...lib("movement").spawn,
+    x: p.x - 0.24,
+    z: p.z - 1.17,
+    heading: 0,
+  });
+  const original = { ...w.pose };
+  let strokes = 0,
+    previous = p;
+  for (let i = 0; i < 230; i++) {
+    pets.advance(w.pose, 0.04, false, 0);
+    m.welcome = pets.welcome;
+    step(w, i * 40, 0.04, false);
+    const cat = at();
+    assert.ok(dist(previous, cat) < 0.076);
+    if (m.pet > 0.995) {
+      const pad = r.limbs[1].forearm.localToWorld(
+        new T.Vector3(0, -0.405, 0.02),
+      );
+      const top = cat.clone().add(new T.Vector3(0, 0.58, -0.205));
+      assert.ok(pad.distanceTo(top) < 0.09, JSON.stringify({ pad, top }));
+      strokes++;
+    }
+    previous = cat;
+  }
+  assert.ok(strokes > 60);
+  assert.equal(pets.welcome, 0);
+  assert.deepEqual(w.pose, original);
+  assert.ok(dist(at(), p) > 0.15);
+  disposeScene(scene);
+  disposeScene(pets.root);
+});
+
 test("pets share one lit batch, the chicks follow the hen and reduced motion freezes all joints", () => {
   for (const [index, { bridge }] of woods.entries()) {
     const pets = lib("assembly")

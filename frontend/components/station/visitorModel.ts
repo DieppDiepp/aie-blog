@@ -35,7 +35,8 @@ export function explorer(
   const mantle = 0x202853,
     piping = 0x82caff;
   // Keep the colour breaks across seams without adding a draw call per trim.
-  const { fabric, illuminate, bend, stride, flow } = coatMaterial(wake);
+  const { fabric, illuminate, bend, stride, flow, hands, fingers } =
+    coatMaterial(wake);
 
   // Pack four bytes only on batches that mix locks with jewellery or
   // animate the coat hem. Plain batches use the shader's zero default.
@@ -455,7 +456,7 @@ export function explorer(
     );
   }
   finishTrim(head);
-  const { face, express, gaze, mood } = portraitFace("female", wake);
+  const { face, express, gaze, mood, faceLight } = portraitFace("female", wake);
   head.add(face);
 
   const pony = group(head, 0, 0.184, -0.114);
@@ -658,48 +659,68 @@ export function explorer(
       1,
       10,
     );
-    // Bare hands with the indigo sleeves tapering at each wrist.
-    cut(
-      forearm,
-      skin,
-      [
-        [-0.398, 0.042, 0.057, 0.012],
-        [-0.37, 0.049, 0.063, 0.009],
-        [-0.337, 0.048, 0.059, 0.007],
-        [-0.302, 0.044, 0.048],
-      ],
-      0.8,
+    // Carry the digit index through the existing signed byte stream.
+    // Zero is the palm, -1 the thumb. Weight fades to zero at the cuff.
+    function markHand(mesh: T.Mesh, digit: number) {
+      const pos = mesh.geometry.attributes.position;
+      const flags = new T.BufferAttribute(new Int8Array(pos.count * 4), 4);
+      for (let j = 0; j < pos.count; j++) {
+        const weight =
+          digit === 0 ? T.MathUtils.smoothstep(-pos.getY(j), 0.308, 0.347) : 1;
+        flags.setXYZW(j, s, digit, 5, Math.round(100 * weight));
+      }
+      mesh.geometry.setAttribute("tailoring", flags);
+    }
+    markHand(
+      cut(
+        forearm,
+        skin,
+        [
+          [-0.398, 0.042, 0.057, 0.012],
+          [-0.37, 0.049, 0.063, 0.009],
+          [-0.337, 0.048, 0.059, 0.007],
+          [-0.302, 0.044, 0.048],
+        ],
+        0.8,
+      ),
+      0,
     );
     const thumb = group(forearm, -s * 0.033, -0.358, 0.055);
     thumb.rotation.x = -0.53;
-    cut(
-      thumb,
-      skin,
-      [
-        [-0.057, 0.012, 0.014],
-        [-0.039, 0.024, 0.024],
-        [0.025, 0.025, 0.025],
-      ],
-      1,
-      7,
+    markHand(
+      cut(
+        thumb,
+        skin,
+        [
+          [-0.057, 0.012, 0.014],
+          [-0.039, 0.024, 0.024],
+          [0.025, 0.025, 0.025],
+        ],
+        1,
+        7,
+      ),
+      -1,
     );
     for (let i = 0; i < 4; i++) {
       const finger = group(forearm, 0, -0.387, 0.03 * i - 0.034);
       finger.rotation.z = -s * 0.27;
       finger.scale.y = [0.77, 0.96, 1, 0.89][i];
-      cut(
-        finger,
-        skin,
-        [
-          [-0.071, 0.018, 0.011],
-          [-0.049, 0.03, 0.014, 0, 0, 0, 0xf3c9c3],
-          [0.005, 0.036, 0.016],
-        ],
-        0.75,
-        6,
+      markHand(
+        cut(
+          finger,
+          skin,
+          [
+            [-0.071, 0.018, 0.011],
+            [-0.049, 0.03, 0.014, 0, 0, 0, 0xf3c9c3],
+            [0.005, 0.036, 0.016],
+          ],
+          0.75,
+          6,
+        ),
+        i + 1,
       );
     }
-    bake(forearm, "painted");
+    finishTrim(forearm);
     return { s, thigh, calf, boot, arm, forearm };
   });
 
@@ -776,8 +797,11 @@ export function explorer(
     lights,
     fabric,
     face,
+    faceLight,
     gaze,
     mood,
+    hands,
+    fingers,
     bend,
     flow,
     stride,

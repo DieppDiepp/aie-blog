@@ -37,6 +37,8 @@
 }
 .st-concert nav {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   position: relative;
   z-index: 1;
@@ -52,6 +54,33 @@
   padding: 10px 16px;
   font-size: 13px;
   font-weight: 600;
+}
+.st-concert nav .concert-director {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.st-concert nav .concert-director[aria-pressed="true"] {
+  color: #ffdf9b;
+  border-color: #f2bf6f;
+  background: linear-gradient(120deg, #493621ed, #161e30f5);
+}
+.st-concert .concert-director kbd {
+  color: inherit;
+  margin: 0;
+}
+@media (max-width: 520px) {
+  .st-concert nav .concert-director span {
+    display: none;
+  }
+  .st-concert nav button {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-concert nav .concert-director {
+    display: none;
+  }
 }
 .st-concert nav button:hover,
 .st-concert nav button:focus-visible {

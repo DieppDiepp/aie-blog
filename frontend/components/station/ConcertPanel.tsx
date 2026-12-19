@@ -16,7 +16,7 @@ export function ConcertPanel({
   toggleSound: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const { index, seconds, message } = useSyncExternalStore(
+  const { index, seconds, message, cinematic } = useSyncExternalStore(
     program.subscribe,
     program.status,
     program.status,
@@ -42,17 +42,37 @@ export function ConcertPanel({
         program.close();
       }}
       onKeyDown={(e) => {
-        if (
-          !e.repeat &&
-          !e.ctrlKey &&
-          !e.metaKey &&
-          !e.altKey &&
-          /^[1-4]$/.test(e.key)
-        )
-          pick(Number(e.key) - 1);
+        if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          if (/^[1-4]$/.test(e.key)) pick(Number(e.key) - 1);
+          if (e.code === "KeyC") program.direct();
+        }
       }}
     >
       <nav>
+        <button
+          type="button"
+          className="concert-director"
+          onClick={program.direct}
+          aria-pressed={cinematic}
+          aria-label="Cinematic Concert"
+          aria-keyshortcuts="C"
+          title="Camera theo nhạc (C)"
+        >
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            aria-hidden="true"
+          >
+            <rect x="1" y="5" width="12" height="10" rx="2" />
+            <path d="M13 8l5-3v10l-5-3" />
+          </svg>
+          <span>Cinematic</span>
+          <kbd>C</kbd>
+        </button>
         <button onClick={program.angle}>Đổi góc</button>
         <button
           aria-expanded={!hidden}
