@@ -143,28 +143,30 @@ export function coatMaterial(wake?: () => void) {
          float side=smoothstep(-.07,.07,p.x);
          float knee=mix(stride.x,stride.y,side);
          float front=strand.z;
-         // The lining must follow a lifted thigh from the hip. A
-         // displacement at the tips alone lets knees pierce the cloth.
+         // Spread the leading thigh's motion across the centre pleats.
+         // Ease the lining out from the waistband, then let the bottom
+         // rows turn down. The long split panels glide beside the knee.
          float depth=max(0.,-p.y-.027);
-         float lift=max(0.,knee*sign(front))*smoothstep(.01,.62,abs(front));
-         float rise=min(.22,depth)*lift;
-         float contact=panel?1.-smoothstep(.23,.58,depth):1.;
-         p.y+=rise*lift*.79*contact+weight*(.126*stride.z+.055*abs(bend.w));
-         p.z+=rise*sign(front)*1.72*contact-weight*.085*stride.z;
-         p.x+=weight*(.077*stride.z*sign(p.x)+.135*bend.w);
-         normalLocal.y-=lift*contact*.36;
-         // During high recovery the knee projects past the resting hem.
-         // Carry the inner pleats across its crown before letting them
-         // fall in front. Adjacent folds share the higher knee near centre.
          float leading=max(stride.x,stride.y);
-         float support=mix(leading,knee,smoothstep(.052,.16,abs(position.x)));
-         float overKnee=smoothstep(.46,.95,support)*smoothstep(.4,.82,front);
-         if(overKnee>0.){
-           float wrap=smoothstep(.0,.187,depth);
-           float along=panel?1.-smoothstep(.16,.4,depth):1.;
-           p.y=mix(p.y,-.29*depth+.034*wrap-.164*smoothstep(.172,.265,depth),overKnee*along);
-           p.z=mix(p.z,max(p.z,position.z+.384*wrap),overKnee*along);
+         float support=mix(leading,knee,smoothstep(.065,.205,abs(position.x)));
+         float overKnee=max(0.,support)*smoothstep(.13,.79,front);
+         float rear=max(0.,-knee)*smoothstep(.0,.72,-front);
+         float wrap=min(1.,depth/.24);
+         float arc=wrap*(2.-wrap);
+         float contact=panel?1.-smoothstep(.065,.31,depth):1.;
+         float lift=overKnee*overKnee;
+         p.z+=contact*(arc*(.18*overKnee+.24*lift)-.24*wrap*rear);
+         p.y+=contact*(.158*lift*arc+.064*rear*rear*wrap);
+         if(!panel){
+           // Let the last folds hang below the contact arc on the thigh.
+           p.y-=.056*stride.z*wrap*wrap;
+           p.z+=.034*stride.z*wrap*overKnee;
+           p.z-=.085*stride.z*wrap*smoothstep(.27,.91,-front);
          }
+         p.y+=weight*(.126*stride.z+.055*abs(bend.w));
+         p.z-=weight*.085*stride.z;
+         p.x+=weight*(.077*stride.z*sign(p.x)+.135*bend.w);
+         normalLocal.y-=(overKnee+rear)*contact*(1.-wrap)*.52;
          // Keep the long panels out of the stride, even above the knee.
          if(panel){
            float edge=abs(strand.x);
@@ -178,6 +180,11 @@ export function coatMaterial(wake?: () => void) {
            p.x+=skirtSide*(max(skirtSide*sail,-.018-.085*loose)
                   +.136*flare+.024*weight*wave);
            p.z+=weight*(.061*wave-.073*abs(flow.y));
+           // Stream the train back and part the centre slit around the
+           // returning heels, even when a gust blows the folds inward.
+           p.z-=stride.z*t*(.19+.125*t);
+           float slit=smoothstep(.19,.52,t)*smoothstep(.51,.98,-front);
+           p.x+=skirtSide*slit*max(0.,min(.32,.46*stride.z)-max(0.,skirtSide*p.x));
            p.y+=.038*weight*wave+.117*flare+.14*abs(sail);
            normalLocal.y+=.23*weight*wave;
            normalLocal.x-=.19*wave*t;

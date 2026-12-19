@@ -242,6 +242,44 @@ test("a held idle gesture freezes with the preview and releases before the first
   }
 });
 
+test("the side profile keeps a rounded kneecap through the full running stride", () => {
+  const rig = explorer(new T.Scene()),
+    animate = animateVisitor(rig);
+  // Sample the silhouette from the front of the thigh to the bottom
+  // of its cap. A flat end projects a corner when the shin folds back.
+  for (const { thigh, calf } of rig.limbs) {
+    const pos = thigh.children[0].geometry.attributes.position;
+    for (let i = 0; i <= 12; i++) {
+      const angle = (i * Math.PI) / 24;
+      let radius = 0;
+      for (let j = 0; j < pos.count; j++) {
+        const y = pos.getY(j) - calf.position.y;
+        if (y > 0.025) continue;
+        radius = Math.max(
+          radius,
+          pos.getZ(j) * Math.cos(angle) - y * Math.sin(angle),
+        );
+      }
+      assert.ok(radius > 0.059 && radius < 0.073, "knee radius " + radius);
+    }
+  }
+  for (const speed of [RUN, SPRINT]) {
+    const w = steady(animate, speed, false);
+    const dt = cycleLength(speed) / speed / 96;
+    const peak = [0, 0];
+    for (let i = 0; i < 96; i++) {
+      w.step(dt);
+      animate(w, i * dt * 1000, dt, false);
+      rig.limbs.forEach(({ thigh }, j) => {
+        peak[j] = Math.max(peak[j], -thigh.rotation.x);
+      });
+    }
+    // The recovery knee still leads the stride, well below a horizontal thigh.
+    for (const angle of peak)
+      assert.ok(angle > 0.92 && angle < 1.13, "thigh angle " + angle);
+  }
+});
+
 test("the support ankle stays planted and the boot rolls clear of the deck at walking, running and sprint speeds", () => {
   const rig = explorer(new T.Scene()),
     animate = animateVisitor(rig),
