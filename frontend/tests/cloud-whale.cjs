@@ -62,6 +62,28 @@ test("the spine follows the tangent through the crest and the paired jets leave 
   assert.ok(passage(0).y < -16 && passage(1).y < -16);
 });
 
+function fallsFixture(h) {
+  const land = new T.Group();
+  h.scene.add(land);
+  const stone = new T.DataTexture();
+  const finish = {
+    ink: new T.MeshStandardMaterial(),
+    copper: new T.MeshStandardMaterial(),
+    ivory: new T.MeshStandardMaterial(),
+    amber: new T.MeshBasicMaterial(),
+  };
+  const clip = require("./.compiled/spillways").spillways(
+    h.scene,
+    h.sky,
+    h.clouds.material.uniforms.journey,
+    stone,
+    land,
+    finish,
+  );
+  const water = h.scene.getObjectByName("Skyship falls");
+  return { water, clip, stone, land };
+}
+
 function horizon() {
   const scene = new T.Scene();
   const sky = { skyWeights: { value: new T.Vector3(1, 0, 0) } };
@@ -100,7 +122,8 @@ test("clouds, hull and falls share one pausable journey and cull unchanged secto
     h.sky,
     journey,
   );
-  require("./.compiled/spillways").spillways(h.scene, h.sky, journey);
+  const { stone } = fallsFixture(h);
+  t.after(() => stone.dispose());
   const hull = h.scene.getObjectByName("Skyship hull"),
     spars = h.scene.getObjectByName("Bridge spars");
   for (const mesh of [hull, spars, h.scene.getObjectByName("Skyship falls")]) {
@@ -139,6 +162,96 @@ test("clouds, hull and falls share one pausable journey and cull unchanged secto
   h.advance(95, false);
   assert.equal(journey.value, 0);
 });
+test("the six spillways meet their outlets and follow a shared gravity curve on both deck levels", (t) => {
+  const h = horizon();
+  t.after(() => disposeScene(h.scene));
+  const { water, clip, land, stone } = fallsFixture(h);
+  t.after(() => stone.dispose());
+  assert.ok(water.isInstancedMesh);
+  assert.equal(water.material.uniforms.strata.value, stone);
+  assert.equal(water.material.uniforms.skyWeights, h.sky.skyWeights);
+  assert.equal(water.material.forceSinglePass, true);
+  assert.equal(water.material.depthWrite, false);
+  assert.ok(water.renderOrder > h.clouds.renderOrder && water.renderOrder < 0);
+  const { position, uv } = water.geometry.attributes;
+  const lens = new T.Frustum();
+  const bounds = [];
+  lens.intersectsBox = (b) => {
+    bounds.push(b);
+    return true;
+  };
+  clip(lens);
+  assert.equal(water.count, 6);
+  assert.equal(land.children.length, 6);
+  const m = new T.Matrix4();
+  const p = new T.Vector3();
+  for (let i = 0; i < water.count; i++) {
+    const gate = land.children[i];
+    water.getMatrixAt(i, m);
+    const depth = m.elements[5];
+    assert.equal(depth, i < 4 ? 18 : 14);
+    assert.ok(
+      new T.Vector3().setFromMatrixPosition(m).distanceTo(gate.position) < 1e-5,
+    );
+    let lip = false;
+    for (let j = 0; j < position.count; j++) {
+      const f = uv.getY(j);
+      p.fromBufferAttribute(position, j).applyMatrix4(m);
+      if (f === 0 && uv.getX(j) === 0) {
+        lip = true;
+        assert.ok(p.distanceTo(gate.position) < 1e-5);
+      }
+      const age = Math.max(0, f) * Math.sqrt((2 * depth) / 9.81);
+      assert.ok(Math.abs(p.y - gate.position.y + 4.905 * age * age) < 1e-5);
+      p.z += 3.5 * Math.max(0, f) ** 3;
+      assert.ok(bounds[i].containsPoint(p));
+    }
+    assert.ok(lip);
+  }
+  const bytes = [
+    water.geometry.index,
+    position,
+    uv,
+    water.instanceMatrix,
+  ].reduce((n, a) => n + a.array.byteLength, 0);
+  assert.ok(bytes < 2500 && water.geometry.index.count / 3 <= 84);
+});
+
+test("a narrow view only submits the falls in shot, including the downwind tail", (t) => {
+  const h = horizon();
+  t.after(() => disposeScene(h.scene));
+  const { water, clip, stone } = fallsFixture(h);
+  t.after(() => stone.dispose());
+  const lens = new T.Frustum();
+  function aim(x, y, z, w) {
+    const cam = new T.OrthographicCamera(-w, w, w, -w, 0.05, 0.5);
+    cam.position.set(x, y, z + 0.25);
+    cam.updateMatrixWorld();
+    lens.setFromProjectionMatrix(
+      new T.Matrix4().multiplyMatrices(
+        cam.projectionMatrix,
+        cam.matrixWorldInverse,
+      ),
+    );
+    clip(lens);
+  }
+  aim(0, 0, 0, 1);
+  assert.equal(water.visible, false);
+  aim(6.85, -0.6, 20.08, 0.1);
+  assert.equal(water.count, 1);
+  const version = water.instanceMatrix.version;
+  aim(7, -12, 25.8, 0.2);
+  assert.ok(water.visible);
+  assert.equal(water.instanceMatrix.version, version);
+  aim(-6.85, -0.6, 20.08, 0.1);
+  assert.equal(water.count, 1);
+  assert.equal(water.instanceMatrix.version, version + 1);
+  assert.ok(water.instanceMatrix.array[12] < 0);
+  aim(0, 5, 0, 2);
+  assert.equal(water.visible, false);
+  assert.equal(water.instanceMatrix.version, version + 1);
+});
+
 test("breaches stay in the open channels with the cloud wake centred on the animal", (t) => {
   const { bridges } = require("./.compiled/archipelago");
   const { gardenInner } = require("./.compiled/deck-bounds");

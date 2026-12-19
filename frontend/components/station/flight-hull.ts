@@ -65,19 +65,25 @@ function section(bridge = false) {
 
 // Rebuild only the visible prefix when a sector enters or leaves the
 // lens. The island transforms never move relative to the walking deck.
-function sectors(
+export function shipSections(
   scene: T.Scene,
   geometry: T.BufferGeometry,
   paint: T.ShaderMaterial,
   poses: T.Matrix4[],
   name: string,
+  downwind = 0,
 ) {
   const hull = new T.InstancedMesh(geometry, paint, poses.length);
   hull.name = name;
   hull.frustumCulled = false;
-  hull.renderOrder = 12;
+  // Transparent falls sit between the cloud banks and the pavilion glass.
+  hull.renderOrder = paint.transparent ? -4 : 12;
   scene.add(hull);
-  const boxes = poses.map((m) => geometry.boundingBox!.clone().applyMatrix4(m));
+  const boxes = poses.map((m) => {
+    const box = geometry.boundingBox!.clone().applyMatrix4(m);
+    box.max.z += downwind;
+    return box;
+  });
   const visible = new Uint8Array(poses.length);
   hull.count = 0;
   hull.visible = false;
@@ -193,8 +199,8 @@ export function flightHull(
   // Two stepped collars below the well, outside the shaft camera.
   wrap(0, 0, 0.31, 0.68, -1);
   wrap(0, 0, 0.235, 0.65, -6);
-  const decks = sectors(scene, section(), paint, rings, "Skyship hull");
-  const beams = sectors(scene, section(true), paint, arms, "Bridge spars");
+  const decks = shipSections(scene, section(), paint, rings, "Skyship hull");
+  const beams = shipSections(scene, section(true), paint, arms, "Bridge spars");
   return (lens: T.Frustum) => {
     decks(lens);
     beams(lens);

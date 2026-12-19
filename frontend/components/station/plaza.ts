@@ -128,7 +128,6 @@ export function plaza(
   const sky = addSky(scene, load);
   const sea = cloudSea(scene, sky.uniforms, wake);
   const hull = flightHull(scene, sky.uniforms, sea.journey);
-  spillways(scene, sky.uniforms, sea.journey);
   const surfaceWhale = cloudWhale(scene, sky.uniforms, sea, breath);
   const ambient = new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.94);
   scene.add(ambient);
@@ -161,6 +160,14 @@ export function plaza(
     cyan,
     orange,
   };
+  const falls = spillways(
+    scene,
+    sky.uniforms,
+    sea.journey,
+    stone,
+    land,
+    palette,
+  );
   promenadeEdge(land, palette);
   const { gallery, lookout } = windows();
   islandEdges(land, palette);
@@ -349,6 +356,7 @@ export function plaza(
     if (clipped !== woodland.revision) {
       clipped = woodland.revision;
       hull(frustum);
+      falls(frustum);
       for (const story of stories) story.clip(view.position, frustum);
       meadows.view(frustum);
       cull(view);
