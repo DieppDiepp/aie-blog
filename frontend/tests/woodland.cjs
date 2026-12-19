@@ -120,6 +120,75 @@ function slots() {
   };
 }
 
+test("cinematic foliage swaps all islands without moving the streaming origin or doubling the draw calls", (t) => {
+  const scene = new T.Scene(),
+    idle = slots();
+  let wakes = 0;
+  const grove = lib("forest").forest(scene, () => wakes++, idle.defer);
+  const art = t.mock.method(lib("forest-art"), "forestTree");
+  const batches = scene.children.slice();
+  const far = batches.map((m) => m.geometry);
+  const matrices = batches.map((m) => m.instanceMatrix);
+  const target = new T.Vector3(0, 1, 11);
+  const cam = new T.PerspectiveCamera(39, 16 / 9, 0.1, 300);
+  cam.position.set(0, 42, 108);
+  cam.lookAt(0, 4, 0);
+  cam.updateMatrixWorld();
+  function frame() {
+    grove.view(cam, target);
+    return batches.map((m) => (m.visible ? m.count : 0));
+  }
+  const original = frame();
+  assert.ok(original.filter((n) => n > 0).length >= 6);
+  grove.fly(0.05, false);
+  assert.equal(art.mock.callCount(), 0);
+  idle.take()(-1);
+  const cancelled = idle.take();
+  const piece = art.mock.calls[0].result;
+  let releases = 0;
+  piece.addEventListener("dispose", () => releases++);
+  grove.land();
+  cancelled(Infinity);
+  assert.equal(releases, 1);
+  assert.equal(wakes, 0);
+  assert.deepEqual(frame(), original);
+  assert.equal(idle.count, 0);
+  grove.fly(0, true);
+  const frozen = grove.wind.value;
+  for (let i = 0; i < 4; i++) grove.fly(0.1, true);
+  assert.equal(grove.wind.value, frozen);
+  assert.equal(idle.count, 1);
+  idle.flush();
+  assert.equal(art.mock.callCount(), 13);
+  assert.equal(wakes, 1);
+  assert.equal(grove.local, -1);
+  assert.equal(scene.children.length, 12);
+  assert.deepEqual(frame(), original);
+  let bytes = 0,
+    faces = 0;
+  for (const [i, b] of batches.entries()) {
+    assert.equal(b.instanceMatrix, matrices[i]);
+    assert.notEqual(b.geometry, far[i]);
+    const g = b.geometry;
+    g.addEventListener("dispose", () => releases++);
+    faces += (g.index.count / 3) * 26;
+    for (const a of [g.index, ...Object.values(g.attributes)])
+      bytes += a.array.byteLength;
+  }
+  assert.ok(faces < 56000 && bytes < 98000);
+  for (let i = 0; i < 50; i++) grove.fly(0.05, false);
+  assert.equal(idle.count, 0);
+  assert.ok(grove.wind.value > frozen + 2.4);
+  assert.equal(art.mock.callCount(), 13);
+  grove.land();
+  assert.equal(releases, 13);
+  for (const [i, m] of batches.entries()) assert.equal(m.geometry, far[i]);
+  assert.deepEqual(frame(), original);
+  grove.dispose();
+  assert.equal(releases, 13);
+  disposeScene(scene);
+});
+
 test("the bridge streams one household, keeps it across a turn and drops it on the way back", async () => {
   const scene = new T.Scene();
   let wakes = 0;
@@ -962,14 +1031,14 @@ test("the sun pass borrows all 312 trees even before the first view and leaves l
   grove.dispose();
   disposeScene(scene);
 });
-test("both tree resolutions fit their walking cull even in a gust, with per-face wood and leaf tags", () => {
+test("walk, aerial and distant tree resolutions fit their walking cull even in a gust, with per-face wood and leaf tags", () => {
   const { forestTree } = lib("forest-art");
   const p = new T.Vector3(),
     centre = new T.Vector3(0, 5.1, 0);
   let bytes = 0;
   for (const { bridge } of woods) {
     for (const v of [0, 1, 2]) {
-      for (const close of [true, false]) {
+      for (const close of [true, false, "aerial"]) {
         const g = forestTree(bridge.site.id, v, close);
         const { twig, normal, position } = g.attributes;
         assert.equal(twig.count, position.count);

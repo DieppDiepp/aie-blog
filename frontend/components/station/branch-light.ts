@@ -100,7 +100,9 @@ export function branchLight(
         // Thin edge-on sprays leave space for the limbs behind them.
         float angle=abs(dot(normalize(vNormal),normalize(vViewPosition)));
         float coverage=leaves.a*smoothstep(.01,.065,leaves.g)*smoothstep(.012,.19,angle);
-        if(coverage<.54)discard;
+        // Mips average small gaps into the distant sprays. Retain those
+        // edges from the aerial lens instead of clipping entire branches.
+        if(coverage < mix(.54,.32,smoothstep(24.,96.,vViewPosition.z)))discard;
         float light=clamp(leaves.g*3.87,.0,1.38);
         diffuseColor.rgb*=.51+light;
       }else if(vTwig.z>3.5){

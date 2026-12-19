@@ -1793,6 +1793,53 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     },
   );
   await t.test(
+    "full camera turns keep the horizon level, return to the walking lens and restore the current daylight fog",
+    () => {
+      const { Tour } = lib("tour");
+      const ground = scene.fog;
+      for (const aspect of [390 / 844, 16 / 9]) {
+        cam.aspect = aspect;
+        cam.updateProjectionMatrix();
+        city.arrive({ ...lib("movement").spawn });
+        city.render(0, 0, true);
+        const pose = { ...city.walker.pose },
+          heading = cam.quaternion.clone();
+        for (const scenic of [true, false]) {
+          const flight = new Tour("core", true, scenic);
+          const eye = city.ride(flight, 0, true);
+          const original = eye.quaternion.clone();
+          const right = new T.Vector3(1, 0, 0);
+          for (const sign of [1, -1]) {
+            for (let i = 0; i < 64; i++) {
+              flight.pan((sign * 2 * Math.PI) / 32 / 0.0031, 0);
+              const view = city.ride(flight, 0, true);
+              assert.ok(
+                Math.abs(right.clone().applyQuaternion(view.quaternion).y) <
+                  1e-6,
+              );
+              if (i === 15) assert.ok(original.angleTo(view.quaternion) > 3.14);
+            }
+            assert.ok(original.angleTo(eye.quaternion) < 1e-6);
+          }
+          for (const period of ["dusk", "night", "day"]) {
+            city.daylight.choose(period);
+            city.ride(flight, 0, true);
+            assert.ok(
+              Math.abs(
+                scene.fog.density - ground.density * (scenic ? 0.49 : 1),
+              ) < 1e-7,
+            );
+            assert.ok(scene.fog.color.equals(ground.color));
+          }
+          assert.equal(city.compose(null), cam);
+          assert.equal(scene.fog, ground);
+          assert.ok(cam.quaternion.equals(heading));
+          assert.deepEqual(city.walker.pose, pose);
+        }
+      }
+    },
+  );
+  await t.test(
     "the overhead piano camera culls the crowd independently and returns to the live walking lens",
     () => {
       const { pianoSeat } = lib("piano-place");

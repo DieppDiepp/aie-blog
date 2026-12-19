@@ -249,6 +249,35 @@ test("one uninterrupted orbit, no discontinuity at the seam, independent of disp
   }
   assert.ok(Math.max(...final) - Math.min(...final) < 1e-9);
 });
+test("the cinematic camera accepts repeated swipes without treating drags or pinches as exit taps", () => {
+  const { OrbitGesture } = require("./.compiled/lens");
+  const shot = new Tour("core", false, true);
+  let exits = 0;
+  const pan = new OrbitGesture(
+    (x, y) => shot.pan(x, y),
+    (k) => shot.lens.change(k),
+    () => exits++,
+  );
+  for (let n = 0; n < 20; n++) {
+    pan.begin(1, 10, 100, 12);
+    pan.move(1, 330, 100);
+    pan.end(1, 330, 100, 230);
+  }
+  assert.ok(shot.yaw > Math.PI * 6);
+  pan.begin(1, 10, 100, 301);
+  pan.begin(2, 210, 100, 302);
+  pan.move(2, 310, 100);
+  pan.end(2, 310, 100, 440);
+  pan.end(1, 10, 100, 451);
+  assert.equal(exits, 0);
+  assert.ok(shot.lens.zoom > 1);
+  shot.center();
+  assert.equal(shot.yaw, 0);
+  pan.begin(3, 90, 90, 500);
+  pan.end(3, 90, 90, 610);
+  assert.equal(exits, 1);
+});
+
 test("looking through the carriage window cannot move a stop or alter the walking lens", () => {
   const ride = new Tour("core", true);
   const state = ride.snapshot();
@@ -256,10 +285,14 @@ test("looking through the carriage window cannot move a stop or alter the walkin
   ride.lens.step(0, true);
   assert.equal(ride.lens.value, 1.46);
   ride.pan(10000, -10000);
-  assert.equal(ride.yaw, 0.83);
-  assert.equal(ride.pitch, -0.38);
+  assert.ok(ride.yaw > 3 * Math.PI * 2);
+  assert.equal(ride.tilt(-0.2), -1.49);
+  const angle = ride.yaw;
   ride.pan(NaN, NaN);
-  assert.equal(ride.yaw, 0.83);
+  assert.equal(ride.yaw, angle);
+  ride.pan(-20000, 10000);
+  assert.ok(Math.abs(ride.yaw + angle) < 1e-9);
+  assert.ok(ride.tilt(-0.18) < Math.PI / 2);
   assert.equal(ride.snapshot(), state);
   ride.select(1);
   assert.deepEqual([ride.lens.value, ride.yaw, ride.pitch], [1, 0, 0]);

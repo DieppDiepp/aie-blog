@@ -116,7 +116,9 @@ export function plaza(
   const copper = metal(0xb87940),
     amber = lit(0xffb127),
     grey = metal(0x607582);
-  scene.fog = new T.FogExp2(0xd2e3ec, 0.009);
+  const groundFog = new T.FogExp2(0xd2e3ec, 0.009);
+  const flightFog = groundFog.clone();
+  scene.fog = groundFog;
   scene.background = new T.Color(0x8ecdea);
   const sun = new T.DirectionalLight(0xffe4bd, 1.69);
   sun.position.set(-16, 24, -9);
@@ -901,6 +903,8 @@ export function plaza(
   }
   let sitter: T.Group | undefined;
   function compose(view: Viewfinder | null) {
+    woodland.land();
+    scene.fog = groundFog;
     update.express(view?.portrait?.expression ?? "calm");
     const snapshot = view?.portrait?.sitter;
     if (snapshot !== sitter) {
@@ -932,9 +936,16 @@ export function plaza(
   function ride(tour: Tour, dt: number, reduce: boolean) {
     subject.visible = directions.visible = false;
     springs.reset(walker.stride);
-    if (tour.scenic) transit(dt, reduce);
-    else transit(0, reduce, tour.angle);
     daylight.advance(dt, reduce);
+    if (tour.scenic) {
+      transit(dt, reduce);
+      woodland.fly(dt, reduce);
+      // Keep atmospheric separation at the horizon while letting the
+      // central deck read clearly from the 100–130 m flight path.
+      flightFog.color.copy(groundFog.color);
+      flightFog.density = groundFog.density * 0.49;
+      scene.fog = flightFog;
+    } else transit(0, reduce, tour.angle);
     const playing = tour.snapshot().playing;
     if (playing) {
       surfaceWhale(dt, reduce);
@@ -965,7 +976,7 @@ export function plaza(
     tour.aim(sight);
     windowView.lookAt(sight);
     windowView.rotation.y += tour.yaw;
-    windowView.rotation.x += tour.pitch;
+    windowView.rotation.x = tour.tilt(windowView.rotation.x);
     windowView.updateMatrixWorld();
     people.show(windowView);
     return windowView;

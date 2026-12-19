@@ -63,6 +63,14 @@ export default function SkyTour({ session }: { session: TourSession }) {
 // Keep one native modal above the live world. Dismiss on click (not
 // pointerdown) so a tap cannot reach the floor or start a sword swing.
 function ScenicView({ session }: { session: TourSession }) {
+  const tap = useRef(false);
+  const gesture = useMemo(
+    () =>
+      new OrbitGesture(session.pan, session.zoom, () => {
+        tap.current = true;
+      }),
+    [session],
+  );
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const el = dialog.current!;
@@ -73,7 +81,8 @@ function ScenicView({ session }: { session: TourSession }) {
     <dialog
       className="st-tour st-scenic"
       ref={dialog}
-      aria-label="Ngắm cảnh AFK"
+      lang="en"
+      aria-label="Cinematic View"
       onCancel={(e) => {
         e.preventDefault();
         session.close();
@@ -82,7 +91,10 @@ function ScenicView({ session }: { session: TourSession }) {
         e.stopPropagation();
         if (e.altKey || e.metaKey || e.ctrlKey || e.nativeEvent.isComposing)
           return;
-        if (e.code === "KeyT") {
+        if (e.code === "KeyR" || e.code === "Digit0") {
+          e.preventDefault();
+          session.center();
+        } else if (e.code === "KeyT") {
           e.preventDefault();
           if (!e.repeat) session.light();
         } else if (
@@ -108,9 +120,28 @@ function ScenicView({ session }: { session: TourSession }) {
     >
       <button
         className="scenic-return"
-        aria-label="Trở về vị trí cũ"
+        aria-label="Exit Cinematic View"
         aria-keyshortcuts="Escape H"
-        onClick={session.close}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          tap.current = false;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          gesture.begin(e.pointerId, e.clientX, e.clientY, e.timeStamp);
+        }}
+        onPointerMove={(e) => gesture.move(e.pointerId, e.clientX, e.clientY)}
+        onPointerUp={(e) =>
+          gesture.end(e.pointerId, e.clientX, e.clientY, e.timeStamp)
+        }
+        onPointerCancel={(e) => gesture.cancel(e.pointerId)}
+        onLostPointerCapture={(e) => gesture.cancel(e.pointerId)}
+        onWheel={(e) => {
+          if (!e.ctrlKey && !e.altKey && !e.metaKey)
+            session.zoom(wheelFactor(e.deltaY, e.deltaMode));
+        }}
+        onClick={(e) => {
+          if (!e.detail || tap.current) session.close();
+          tap.current = false;
+        }}
       >
         <span aria-hidden="true">
           <svg
@@ -123,8 +154,9 @@ function ScenicView({ session }: { session: TourSession }) {
             <path d="M0 14h23l9 7 9-7h23M12 9h13l7-6 7 6h13" />
             <circle cx="32" cy="12" r="2" fill="currentColor" />
           </svg>
-          <strong>Ngắm cảnh</strong>
-          Chạm hoặc nhấn Esc để trở về
+          <strong>Cinematic View</strong>
+          Drag to look around · R to recenter
+          <small>Tap or press Esc to return</small>
         </span>
       </button>
     </dialog>
@@ -157,6 +189,7 @@ function PassengerView({ session }: { session: TourSession }) {
     if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
     if (
       [
+        "KeyR",
         "Digit0",
         "Equal",
         "Minus",
@@ -166,7 +199,7 @@ function PassengerView({ session }: { session: TourSession }) {
       ].includes(e.code)
     ) {
       e.preventDefault();
-      if (e.code.endsWith("0")) session.center();
+      if (e.code.endsWith("0") || e.code === "KeyR") session.center();
       else
         session.zoom(
           e.code === "Minus" || e.code === "NumpadSubtract" ? 1 / 1.16 : 1.16,

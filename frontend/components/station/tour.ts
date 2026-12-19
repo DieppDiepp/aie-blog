@@ -119,14 +119,16 @@ export class Tour {
   pitch = 0;
   pan(dx: number, dy: number) {
     if (!Number.isFinite(dx + dy)) return;
-    this.yaw = Math.min(
-      0.83,
-      Math.max(-0.83, this.yaw + (dx * 0.0031) / this.lens.value),
-    );
-    this.pitch = Math.min(
-      0.46,
-      Math.max(-0.38, this.pitch + (dy * 0.0031) / this.lens.value),
-    );
+    // Keep the horizontal angle continuous across north. Every drag adds
+    // to the previous one, even after several full turns in either direction.
+    this.yaw += (dx * 0.0031) / this.lens.value;
+    this.pitch += (dy * 0.0031) / this.lens.value;
+  }
+  tilt(base: number) {
+    // Clamp the total tilt, not just the offset from the moving sightline.
+    const pitch = Math.max(-1.49, Math.min(1.49, base + this.pitch));
+    this.pitch = pitch - base;
+    return pitch;
   }
   center() {
     this.yaw = this.pitch = 0;

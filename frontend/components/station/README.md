@@ -257,9 +257,10 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 
 ## Ngắm cảnh AFK
 
-- Khi ở ngoài trời, nhấn H hoặc mở Điều khiển (O) và chọn **Áp dụng và ngắm cảnh**. Camera bay một vòng trong ba phút, bắt đầu ở đảo gần nhất. Nhấn T đổi ánh sáng, B bật tắt nhạc, N bật tắt âm thanh. Chạm, nhấn Esc, H hoặc phím hướng để quay lại. Phím thoát chỉ đóng chế độ ngắm cảnh.
-- Có thể bật **Tự bật sau 90 giây đứng yên** trong Điều khiển. Mặc định tắt. Khi bật giảm chuyển động, chỉ mở thủ công với góc nhìn tĩnh.
+- Khi ở ngoài trời, nhấn H hoặc mở Điều khiển (O) và chọn **Apply and watch**. Camera bay một vòng trong ba phút, bắt đầu ở đảo gần nhất. Kéo để xoay ngang liên tục, cuộn hoặc chụm hai ngón để thu phóng, nhấn R để lấy lại góc máy tự động. Nhấn T đổi ánh sáng, B bật tắt nhạc, N bật tắt âm thanh. Chạm, nhấn Esc, H hoặc phím hướng để quay lại. Phím thoát chỉ đóng chế độ ngắm cảnh.
+- Có thể bật **Start after 90 seconds of inactivity** trong Điều khiển. Mặc định tắt. Khi bật giảm chuyển động, chỉ mở thủ công với góc nhìn tĩnh.
 - Camera dùng chung cảnh, vòng lặp và giới hạn độ phân giải với quảng trường. Tốc độ mục tiêu là 24 khung/giây, hoặc 12 trên màn hình cảm ứng chính, chế độ Nhẹ hay thiết bị đã chạm ngưỡng tải. Khi cửa sổ mất tiêu điểm, camera dừng và không tua bù thời gian.
+- Rừng có 12 mẫu tán cây cho góc nhìn từ trên cao. Tải lần lượt trong thời gian rảnh rồi đổi cùng lúc trên các nhóm cây có sẵn. Khi thoát, hủy công việc đang chờ và giải phóng hình học riêng của chuyến bay. Lớp sương trong lúc bay theo cùng sắc trời với mặt đất nhưng giảm mật độ để nhìn rõ đảo xa.
 
 ## Dưới tán cây và trên tàu
 

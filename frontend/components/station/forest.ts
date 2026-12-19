@@ -62,6 +62,8 @@ function canopy(
     return mesh;
   }
   const far = batch(false);
+  const silhouette = far.geometry;
+  let aerial: T.BufferGeometry | undefined;
   let near: T.InstancedMesh | undefined;
   let close = 0,
     distant = 0,
@@ -109,10 +111,23 @@ function canopy(
   }
   return {
     view,
+    // All three lenses share the same matrices and draw calls. Keep the
+    // lightweight silhouettes available for shadows and immediate return.
+    prepareFlight() {
+      aerial = forestTree(bridge.site.id, variant, "aerial");
+    },
+    fly() {
+      if (aerial) far.geometry = aerial;
+    },
+    land() {
+      far.geometry = silhouette;
+      aerial?.dispose();
+      aerial = undefined;
+    },
     // The walking lens owns far.count and its visible prefix. Shadows
     // borrow only the geometry and always use the full stationary stand.
     caster(material: T.ShaderMaterial) {
-      const proxy = new T.InstancedMesh(far.geometry, material, stand.length);
+      const proxy = new T.InstancedMesh(silhouette, material, stand.length);
       for (let i = 0; i < stand.length; i++)
         proxy.setMatrixAt(i, stand[i].matrix);
       proxy.frustumCulled = false;
@@ -154,6 +169,25 @@ export function forest(
     const stands = [0, 1, 2].map((v) => canopy(scene, h, v, paint, bounds));
     return { bounds, stands };
   });
+  // Camera flights must not move the wildlife streaming origin or cancel
+  // a walking build. Swap the whole forest once, including on a still shot.
+  const flightJob = preparation(defer);
+  let flying = false;
+  let airborne = false;
+  function* prepareFlight() {
+    for (const group of groups)
+      for (const stand of group.stands) {
+        stand.prepareFlight();
+        yield;
+      }
+  }
+  function land() {
+    if (!flying) return;
+    flightJob.clear();
+    for (const group of groups) for (const stand of group.stands) stand.land();
+    flying = airborne = false;
+    lastX = NaN;
+  }
   const lastMatrix = new T.Matrix4();
   let revision = 0;
   let lastX = NaN,
@@ -216,7 +250,23 @@ export function forest(
     });
   }
   return {
-    dispose: release,
+    dispose() {
+      land();
+      release();
+    },
+    land,
+    fly(dt: number, reduce: boolean) {
+      if (!reduce) wind.value += dt;
+      if (flying) return;
+      flying = true;
+      flightJob.build(prepareFlight(), () => {
+        for (const group of groups)
+          for (const stand of group.stands) stand.fly();
+        airborne = true;
+        lastX = NaN;
+        wake();
+      });
+    },
     wind,
     get revision() {
       return revision;
@@ -261,7 +311,8 @@ export function forest(
         // when looking out to sea. Clear stale far instances on a turn.
         const local = current === i;
         const lens = local || frustum.intersectsSphere(bounds) ? frustum : null;
-        for (const stand of stands) stand.view(lens, at, local, ready);
+        for (const stand of stands)
+          stand.view(lens, at, local, ready && !airborne);
       }
       return frustum;
     },

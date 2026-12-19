@@ -27,6 +27,7 @@ type Props = {
   guiding: boolean;
   back: () => void;
   approach: () => void;
+  scenic: () => void;
   jump: () => void;
   jumpKey: Ref<HTMLButtonElement>;
   dash: () => void;
@@ -39,6 +40,7 @@ export default function WalkControls({
   guiding,
   back,
   approach,
+  scenic,
   dash,
   dashKey,
   jump,
@@ -91,6 +93,22 @@ export default function WalkControls({
           <span>
             <kbd>C</kbd> {look === "free" ? "Xoay camera" : "Thả chuột"}
           </span>
+          <button
+            type="button"
+            lang="en"
+            className="wc-cinema"
+            onClick={scenic}
+            title="Cinematic View (H)"
+            aria-keyshortcuts="H"
+            aria-label="Cinematic View"
+          >
+            <kbd>H</kbd>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <rect x="2" y="4" width="20" height="16" rx="3" />
+              <path d="m10 9 5 3-5 3Z" fill="currentColor" />
+            </svg>
+            <b>Cinematic View</b>
+          </button>
           <span title="Có thể dùng phím + và −">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <rect x="5" y="2" width="14" height="20" rx="7" />

@@ -139,8 +139,8 @@ export function WalkOptionsPanel({ session }: { session: AdjustSession }) {
             onChange={(e) => update({ sensitivity: e.target.valueAsNumber })}
           />
         </label>
-        <fieldset>
-          <legend>Ngắm cảnh AFK</legend>
+        <fieldset lang="en">
+          <legend>Cinematic View</legend>
           <button
             type="button"
             className="wo-scenic"
@@ -151,16 +151,16 @@ export function WalkOptionsPanel({ session }: { session: AdjustSession }) {
               <path d="M2 18l7-10 5 7 3-4 5 7H2Z" />
               <circle cx="16" cy="6" r="2.5" />
             </svg>
-            Áp dụng và ngắm cảnh <kbd>H</kbd>
+            Apply and watch <kbd>H</kbd>
           </button>
           <Toggle
-            label={"Tự bật sau " + scenicDelay + " giây đứng yên"}
+            label={"Start after " + scenicDelay + " seconds of inactivity"}
             on={prefs.autoScenic}
             flip={() => update({ autoScenic: !prefs.autoScenic })}
           />
           <p>
-            Bay chậm quanh trạm khi ở ngoài trời. Chạm hoặc nhấn Esc để trở về.
-            Khi bật giảm chuyển động, góc nhìn đứng yên và chỉ mở thủ công.
+            Fly over the islands. Tap or press Esc to return. With reduced
+            motion, open manually for a still view.
           </p>
         </fieldset>
         <fieldset>

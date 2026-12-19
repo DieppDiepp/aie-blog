@@ -51,7 +51,17 @@ export function addSky(scene: T.Scene, load: LoadSheet = localSheet) {
       varying vec2 skyUV;
       ${sampleSky}
       void main(){
-        gl_FragColor=vec4(skyColor(skyUV),1.);
+        // Looking down from the aircraft exposes the edge of the painted
+        // panorama. Blend into the cloud deck before a single row of
+        // texels can stretch into vertical streaks across the lower sky.
+        vec3 sky=skyColor(skyUV);
+        float depth=1.-smoothstep(-.01,.16,skyUV.y);
+        vec3 haze=vec3(.451,.672,.847)*skyWeights.x+
+                  vec3(.258,.089,.195)*skyWeights.y+
+                  vec3(.0075,.0203,.0666)*skyWeights.z;
+        float shade=smoothstep(.0,.85,-skyUV.y);
+        vec3 abyss=haze*mix(vec3(1.),vec3(.28,.45,.65),shade);
+        gl_FragColor=vec4(mix(sky,abyss,depth),1.);
         #include <colorspace_fragment>
       }
     `,

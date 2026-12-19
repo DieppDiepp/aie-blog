@@ -210,6 +210,7 @@ function MountedWorld({
     take: () => {},
   });
   const [tourSession, setTourSession] = useState<TourSession | null>(null);
+  const scenicKey = useRef<() => void>(() => {});
   const lightKey = useRef(cycleLight);
   useLayoutEffect(() => {
     lightKey.current = cycleLight;
@@ -2407,6 +2408,7 @@ function MountedWorld({
     function nearbyStop(): Site {
       return stops.find((stop) => stop.id === current)?.id ?? "core";
     }
+    scenicKey.current = () => startScenic();
     function startScenic(fromSettings = false) {
       if (
         !city ||
@@ -2742,6 +2744,7 @@ function MountedWorld({
       }
       tuning = false;
       fitting = null;
+      scenicKey.current = () => {};
       tuneKey.current = () => {};
       clearTimeout(notice);
       redraw.current = () => {};
@@ -3210,6 +3213,7 @@ function MountedWorld({
       )}
       {walking && (
         <WalkControls
+          scenic={() => scenicKey.current()}
           look={look}
           near={!!near}
           guiding={!!destination}

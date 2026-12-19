@@ -35,8 +35,12 @@ function offset([x, y, z]: Point, angle: number, r: number, rise = 0): Point {
 export function forestTree(
   id: Island,
   variant: number,
-  close: boolean,
+  detail: boolean | "aerial",
 ): T.BufferGeometry {
+  // From above we need layered, perforated crowns on every island, but
+  // roots, ground cover and individual fruit are subpixel at this scale.
+  const aerial = detail === "aerial";
+  const close = detail !== false;
   const v = Math.abs(Math.trunc(variant)) % 3;
   const random = scatter(781 + v * 379);
   const positions: number[] = [],
@@ -176,7 +180,15 @@ export function forestTree(
   ) {
     const phase = 0.65 * p[0] + p[2];
     if (close && r > 0.32) {
-      const count = r > 1.18 ? 7 : r > 0.65 ? 5 : 3;
+      const count = aerial
+        ? r > 1.18
+          ? 6
+          : 3
+        : r > 1.18
+          ? 7
+          : r > 0.65
+            ? 5
+            : 3;
       for (let i = 0; i < count; i++) {
         const a = phase + i * 2.39996,
           f = i / count;
@@ -197,6 +209,19 @@ export function forestTree(
           palette,
           false,
           light * (0.68 + 0.49 * f),
+        );
+      }
+      if (aerial) {
+        // Stagger a second, sunlit tier across the top of the crown.
+        leafSpray(
+          offset(p, phase + 0.9, r * 0.18, h * 0.39),
+          phase + 1.48,
+          r * 2.17,
+          h * 0.7,
+          -r * 1.94,
+          palette,
+          false,
+          light * 1.06,
         );
       }
       leafSpray(
@@ -240,7 +265,9 @@ export function forestTree(
   const head: Point = palm
     ? [v ? -0.52 : 0.56, 7.65, 0.12]
     : [0, acacia ? 8.46 : 8.12, 0];
-  if (close) {
+  if (aerial) {
+    trunk([foot, bend, [-0.21, 5.35, 0.08], head], [0.42, 0.28, 0.21, 0.16], 4);
+  } else if (close) {
     const trunkPoints: Point[] = palm
       ? [
           foot,
@@ -297,11 +324,13 @@ export function forestTree(
           w,
         );
       let row = [vertex(head, leaf[0], 1, 4, 0, 0.5)];
-      for (const t of close
-        ? upper
-          ? [0.22, 0.43, 0.65, 0.84]
-          : [0.26, 0.53, 0.79]
-        : [0.55]) {
+      for (const t of aerial
+        ? [0.34, 0.69]
+        : close
+          ? upper
+            ? [0.22, 0.43, 0.65, 0.84]
+            : [0.26, 0.53, 0.79]
+          : [0.55]) {
         const w = Math.sin(Math.PI * t) * 0.66;
         const next = close
           ? [
@@ -327,7 +356,7 @@ export function forestTree(
       for (let j = 1; j < row.length; j++)
         indices.push(row[j - 1], tip, row[j]);
     }
-    if (close)
+    if (close && !aerial)
       for (let i = 0; i < 3; i++)
         cluster(
           offset(head, (i * tau) / 3, 0.39, -0.37),
@@ -363,7 +392,7 @@ export function forestTree(
         continue;
       }
       // Drooping, staggered whorls with a separate layer of fresh snow.
-      const count = 10 - k;
+      const count = (aerial ? 8 : 10) - k;
       for (let j = 0; j < count; j++) {
         const angle = a + (tau * j) / count + 0.15 * random();
         const reach = r * (0.85 + 0.24 * random());
@@ -394,7 +423,7 @@ export function forestTree(
           true,
           0.86,
         );
-        if (j % 2 === 0) {
+        if (!aerial && j % 2 === 0) {
           leafSpray(
             offset(joint, angle, reach * 0.32, -0.41),
             angle - 0.47,
@@ -453,6 +482,23 @@ export function forestTree(
         0.86 + 0.4 * Math.sin(i * 5),
         1.32 + i * 0.22,
       );
+      if (aerial) {
+        trunk([bend, elbow, branch], [0.16, 0.095, 0.04], 3);
+        const outer = offset(branch, angle + 0.32, 0.92, -0.67);
+        cluster(outer, width * 0.54, depth * 0.63, leaf, 3, 0.83);
+        if (flower)
+          leafSpray(
+            offset(outer, angle, 0.57, -0.72),
+            angle + 0.62,
+            1.45,
+            2.43,
+            0.6,
+            leaf,
+            true,
+            0.86,
+          );
+        continue;
+      }
       const branchStart = offset(bend, angle, 0.01, 0.18 * i);
       const fork = offset(elbow, angle + 0.43, 0.3, 0.54);
       trunk([branchStart, elbow, fork, branch], [0.19, 0.13, 0.095, 0.035], 3);
@@ -491,7 +537,7 @@ export function forestTree(
     }
   }
 
-  if (close) {
+  if (close && !aerial) {
     const green: Palette = pine ? leaf : [0x254431, 0x598536, 0xbccc68];
     for (let i = 0; i < 3; i++) {
       const a = i * 2.4 + v;
