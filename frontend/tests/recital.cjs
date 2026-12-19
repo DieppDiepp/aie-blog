@@ -715,7 +715,76 @@ function contactProbe(board) {
   };
 }
 
-for (const hz of [24, 30, 60]) {
+test("key travel follows speaker time through a skipped frame and a repeated strike", (t) => {
+  const T = require("three");
+  const { player, advance, ctx } = stage(t);
+  ctx.outputLatency = 0.17;
+  ctx.baseLatency = 0.01;
+  const scene = new T.Scene();
+  const board = require("./.compiled/grand-piano").grandPiano(scene, 0, 0);
+  const keyboard = board.root.getObjectByName("Concert keys");
+  const matrix = new T.Matrix4();
+  function tip(dt, reduced = false) {
+    board.play(player.keys, dt, reduced, player.lead);
+    keyboard.getMatrixAt(64 - 21, matrix);
+    return matrix.elements[9];
+  }
+  function sample(frame) {
+    player.start(0);
+    let elapsed = 0;
+    return [
+      -0.027, -0.012, 0.005, 0.025, 0.23, 0.62, 0.65, 0.675, 0.692, 0.708,
+    ].map((time) => {
+      const target = preparation + 0.18 + time;
+      while (elapsed + frame < target) {
+        advance(frame);
+        tip(frame);
+        elapsed += frame;
+      }
+      const dt = target - elapsed;
+      advance(dt);
+      elapsed = target;
+      const travel = tip(dt);
+      const version = keyboard.instanceMatrix.version;
+      assert.equal(tip(frame), travel);
+      assert.equal(keyboard.instanceMatrix.version, version);
+      if (time === -0.012) {
+        assert.equal(player.keys.length, 0);
+        assert.equal(tip(0, true), 0);
+      }
+      return travel;
+    });
+  }
+  const reference = sample(1 / 120);
+  const [
+    rest,
+    pickup,
+    attack,
+    down,
+    held,
+    release,
+    up,
+    repeat,
+    strike,
+    bottom,
+  ] = reference;
+  assert.equal(rest, 0);
+  assert.ok(pickup > 0 && pickup < attack && attack < down);
+  assert.ok(down > 0.009 && down === held && down === bottom);
+  assert.ok(held > release && release > up && up < repeat && repeat < strike);
+  for (const frame of [1 / 60, 1 / 30, 1 / 24, 0.1]) {
+    sample(frame).forEach((value, i) =>
+      assert.ok(Math.abs(value - reference[i]) < 1e-7),
+    );
+  }
+  player.stop(true);
+  assert.equal(player.lead.depth, undefined);
+  assert.equal(tip(0, true), 0);
+  player.dispose();
+  require("./.compiled/parts").disposeScene(scene);
+});
+
+for (const hz of [24, 30, 60, 120]) {
   test(
     "fingers meet the moving keys without wrist snaps across all four scores at " +
       hz +
@@ -724,7 +793,8 @@ for (const hz of [24, 30, 60]) {
       const T = require("three");
       const { keyX } = require("./.compiled/grand-piano");
       const rig = require("./.compiled/visitorModel").explorer(new T.Scene());
-      const { player, advance } = stage(t);
+      const { player, advance, ctx } = stage(t);
+      if (hz === 120) ctx.outputLatency = 0.12;
       const tip = new T.Vector3();
       const errors = [];
       let fastest = 0;
@@ -746,7 +816,7 @@ for (const hz of [24, 30, 60]) {
             Math.floor((tick * 10) / hz) > Math.floor(((tick - 1) * 10) / hz),
           );
           const keys = player.keys;
-          board.play(keys, 1 / hz, false);
+          board.play(keys, 1 / hz, false, player.lead);
           sit.step(keys, 1 / hz, false, 1, player.lead);
           for (const { s, forearm } of rig.limbs) {
             forearm.localToWorld(tip.set(0, -0.45, 0.025));
@@ -770,8 +840,8 @@ for (const hz of [24, 30, 60]) {
       assert.ok(errors[Math.floor(errors.length * 0.95)] < 0.008);
       gaps.sort((a, b) => a - b);
       const p95 = gaps[Math.floor(gaps.length * 0.95)];
-      assert.ok(p95 < 0.005, "p95 contact error " + p95);
-      assert.ok(gaps.at(-1) < 0.012, "worst attack " + gaps.at(-1));
+      assert.ok(p95 < 0.0025, "p95 contact error " + p95);
+      assert.ok(gaps.at(-1) < 0.007, "worst attack " + gaps.at(-1));
       assert.ok(fastest < 2.65);
       player.dispose();
       require("./.compiled/parts").disposeScene(rig.body.parent);

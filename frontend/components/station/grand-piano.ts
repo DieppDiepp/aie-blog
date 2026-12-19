@@ -94,23 +94,32 @@ function keyboard(root: T.Group) {
     attribute.needsUpdate = true;
   }
   let resting = true;
-  return (notes: readonly number[], dt: number, reduced: boolean) => {
-    if (!notes.length && resting) return;
-    pressed.fill(0);
-    for (const n of notes) if (n >= 21 && n <= 108) pressed[n - 21] = 1;
+  return (
+    notes: readonly number[],
+    dt: number,
+    reduced: boolean,
+    depth?: Float32Array,
+  ) => {
+    // Direct previews and releases after an interruption have no score clock.
+    if (!depth) {
+      if (!notes.length && resting) return;
+      pressed.fill(0);
+      for (const n of notes) if (n >= 21 && n <= 108) pressed[n - 21] = 1;
+    }
     let first = 88,
       last = -1;
     resting = true;
     const step = Math.min(0.1, Math.max(0, dt));
     for (let i = 0; i < 88; i++) {
       const old = travel[i],
-        target = pressed[i];
+        target = depth ? depth[i] : pressed[i];
       if (old !== target) {
-        travel[i] = reduced
-          ? target
-          : target
-            ? Math.min(1, old + step * 24)
-            : Math.max(0, old - step * 12);
+        travel[i] =
+          depth || reduced
+            ? target
+            : target
+              ? Math.min(1, old + step * 24)
+              : Math.max(0, old - step * 12);
         write(i);
         first = Math.min(first, i);
         last = i;
@@ -469,10 +478,10 @@ export function* buildGrand(x: number, z: number) {
     keys: readonly number[],
     dt: number,
     reduce: boolean,
-    cue?: Pick<RecitalCue, "pedal" | "ringing">,
+    cue?: Pick<RecitalCue, "pedal" | "ringing" | "depth">,
   ) {
     pedal.press(reduce ? 0 : (cue?.pedal ?? 0));
-    press(keys, dt, reduce);
+    press(keys, dt, reduce, reduce ? undefined : cue?.depth);
     dial.play(keys, reduce, cue?.ringing);
     // Light the etched orbit with each chord using the existing enamel batch.
     const strength = Math.min(1, keys.length * 0.29);

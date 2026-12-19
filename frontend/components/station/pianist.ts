@@ -258,6 +258,17 @@ export function pianist(rig: Rig, x: number, z: number) {
       hand.press +=
         (attack - hand.press) *
         ease(attack > hand.press ? 62 : advance ? 25 : 12);
+      // Settle on the key before the hammer strikes. Use its actual
+      // depth at the pad, including a pickup skipped by a late frame.
+      const depth = reduced ? undefined : lead?.depth;
+      let pad = 0;
+      if (depth && (advance || active)) {
+        const touch = advance
+          ? 1 - T.MathUtils.smoothstep(cue.delay, 0.02, 0.084)
+          : 1;
+        hand.press = Math.max(hand.press, touch);
+        pad = touch * (0.006 - 0.0075 * depth[(advance ? cue.key : note) - 21]);
+      }
       hand.black +=
         (Number(advance ? sharp(cue.key) : active && sharp(note)) -
           hand.black) *
@@ -272,6 +283,7 @@ export function pianist(rig: Rig, x: number, z: number) {
         0.016 * hand.black -
         0.002 * T.MathUtils.smoothstep(Math.abs(hand.x), 0.35, 0.6) +
         0.042 * (1 - hand.press) +
+        pad +
         lift;
       target
         .set(

@@ -439,6 +439,7 @@ export type RecitalCue = {
   ending: number;
   pedal: number;
   ringing: number;
+  depth?: Float32Array;
 };
 
 type Voice = {
@@ -461,6 +462,7 @@ export class Recital {
   private readonly live = new Set<Voice>();
   private readonly fading = new Set<Voice>();
   private readonly held: number[] = [];
+  private readonly depth = new Float32Array(88);
   private piece?: Piece;
   private startTime = 0;
   private audibleAt = 0;
@@ -496,7 +498,10 @@ export class Recital {
     const piece = this.piece;
     cue.ringing = cue.pedal = cue.accent = cue.ending = 0;
     cue.bar = -1;
+    cue.depth = undefined;
     if (!piece || t >= piece.duration) return this.held;
+    cue.depth = this.depth;
+    this.depth.fill(0);
     // Follow the score clock even when the visual clock drops a frame.
     // The last rolled chord has a different length in every piece.
     cue.bar = Math.max(0, t / piece.bar);
@@ -516,6 +521,18 @@ export class Recital {
       trebleUntil = 0;
     for (const { note } of this.live) {
       const delay = note.at - t;
+      // The hammer strikes near the bottom of a 36 ms downstroke.
+      // Return independently of the damper and merge overlapping unisons.
+      // Sample both curves at speaker time, including after a missed frame.
+      if (delay < 0.024 && t < note.lift + 0.048) {
+        const u = Math.min(
+          1,
+          (0.024 - delay) / 0.036,
+          (note.lift + 0.048 - t) / 0.048,
+        );
+        const key = note.key - 21;
+        this.depth[key] = Math.max(this.depth[key], u * u * (3 - 2 * u));
+      }
       if (delay <= 0 && delay > -0.46) {
         const decay = 1 + delay / 0.46;
         cue.accent = Math.max(cue.accent, note.level * decay * decay);
@@ -567,6 +584,7 @@ export class Recital {
     this.pedalIndex = this.lead.pedal = this.lead.ringing = 0;
     this.lead.accent = this.lead.ending = 0;
     this.lead.bar = -1;
+    this.lead.depth = undefined;
     this.held.length = 0;
     const now = this.ctx.currentTime;
     for (const voice of this.live) {
