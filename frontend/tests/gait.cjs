@@ -821,6 +821,80 @@ test("waltz preview frames the hands and toes through a turn and freezes when pa
   stand.dispose();
 });
 
+test("spotting the turn keeps the long locks behind the waist through all five figures", () => {
+  const rig = explorer(new T.Scene()),
+    mesh = rig.pony.children[0],
+    vertices = mesh.geometry.attributes.position;
+  const local = new T.Matrix4(),
+    p = new T.Vector3();
+  for (const [hz, reduce] of [
+    [24, false],
+    [60, false],
+    [120, false],
+    [30, true],
+  ]) {
+    const w = new Walker({ ...spawn, heading: Math.PI / 2, x: 0, z: 10 });
+    const m = new (require("./.compiled/companion-moments").CompanionMoments)();
+    const pose = animateVisitor(rig, m);
+    pose(w, 0, 0, reduce);
+    for (let j = 0; j < 5; j++) w.danceStep();
+    let clearance = Infinity,
+      reach = 0;
+    for (let i = 1; i <= 9 * hz; i++) {
+      w.step(1 / hz);
+      pose(w, (1000 * i) / hz, 1 / hz, reduce);
+      if (!m.waltz.weight) continue;
+      mesh.updateWorldMatrix(true, false);
+      local.copy(rig.body.matrixWorld).invert().multiply(mesh.matrixWorld);
+      // Reserve room for the shader's gusts inside the rigid silhouette.
+      // Measure in the dancer's frame even when she faces away from spawn.
+      for (let j = 0; j < vertices.count; j++) {
+        p.fromBufferAttribute(vertices, j).applyMatrix4(local);
+        if (p.y > 1.06) continue;
+        clearance = Math.min(clearance, p.x * p.x + p.z * p.z);
+        if (m.waltz.pivot > 0.95) reach = Math.max(reach, -p.z);
+      }
+    }
+    assert.ok(clearance > 0.21 ** 2, "waist clearance " + Math.sqrt(clearance));
+    assert.ok(reach > 0.33 && reach < 0.68);
+    if (reduce) assert.ok(reach < 0.43);
+    else assert.ok(reach > 0.49);
+  }
+});
+
+test("the turn casts the locks out after push-off and the tips settle last", () => {
+  const { Drape } = require("./.compiled/drape.js");
+  for (const hz of [30, 60, 120]) {
+    const sim = new Drape();
+    const turn = (speed, pivot) =>
+      sim.step(
+        1 / hz,
+        false,
+        0,
+        speed / hz,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        undefined,
+        pivot,
+      );
+    for (let i = 0; i < hz; i++) turn(7, 0);
+    assert.equal(sim.pitch, 0);
+    for (let i = 0; i < hz / 10; i++) turn(7, 1);
+    assert.ok(sim.pitch > 0.08 && sim.curl < 0);
+    for (let i = 0; i < hz / 2; i++) turn(7, 1);
+    const peak = sim.pitch;
+    assert.ok(peak > 0.15 && peak < 0.2);
+    for (let i = 0; i < hz / 10; i++) turn(0, 0);
+    assert.ok(sim.pitch > 0 && sim.pitch < peak && sim.curl > 0.06);
+    for (let i = 0; i < hz; i++) turn(0, 0);
+    assert.ok(Math.abs(sim.pitch) + Math.abs(sim.curl) < 0.001);
+  }
+});
+
 test("the turning foot steps off the deck before the spin and the pointed bow clears the supporting leg", () => {
   const scene = new T.Scene(),
     rig = explorer(scene);

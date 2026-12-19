@@ -74,6 +74,7 @@ export class Drape {
     breath: number,
     headTurn = 0,
     facing?: number,
+    pivot = 0,
   ) {
     if (reduce) {
       if (this.ready) this.clear();
@@ -111,7 +112,12 @@ export class Drape {
         energy * Math.sin(phase),
       );
     }
+    // Only the planted pirouette casts the locks out behind the nape.
+    // Feed angular speed squared into the tie first so the tips catch up
+    // after takeoff and keep turning briefly as the foot comes down.
+    const cast = pivot * (spin / 7) ** 2;
     const pull =
+      0.18 * cast +
       0.063 * Math.max(0, this.breeze.y) +
       0.245 * run +
       0.28 * dash +

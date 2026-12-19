@@ -360,6 +360,7 @@ export function animateVisitor(
       breath,
       look.yaw - lastLook,
       body.rotation.y,
+      dance.pivot,
     );
     rig.bend.set(drape.curl, drape.sway, drape.lift, drape.twist);
     rig.flow.copy(drape.flow);
@@ -367,9 +368,13 @@ export function animateVisitor(
     // under gravity while reading and leaning down to the cat.
     const hanging =
       0.74 * crouch + 0.13 * moments.reading - 0.18 * moments.clouds;
+    // The head spots ahead of the turn. Keep the lengths hanging from
+    // the nape instead of carrying them through the waist with the chin.
+    const tilt = head.rotation.x + torso.rotation.x;
+    const gravity = dance.weight * (tilt < 0 ? 0.96 : 0.42) * tilt;
     rig.pony.rotation.set(
-      drape.pitch - hanging,
-      -drape.sway * 0.21,
+      drape.pitch - hanging - gravity,
+      -drape.sway * 0.21 - 0.76 * dance.weight * head.rotation.y,
       drape.roll * 0.76,
     );
     rig.tails.rotation.x -= 0.56 * crouch;
