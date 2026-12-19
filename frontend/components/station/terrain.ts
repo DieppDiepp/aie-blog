@@ -41,6 +41,11 @@ export function tarn(bridge: Bridge) {
   return { x: 7.6 * side, z: 19.8, rx: 4.35, rz: 6.15 };
 }
 
+// The painted shoreline and boot contacts share the same four coves.
+export function shoreRadius(angle: number) {
+  return 0.93 + 0.06 * Math.cos(4 * angle) + 0.07 * Math.sin(3 * angle);
+}
+
 function smooth(v: number) {
   const t = Math.min(1, Math.max(0, v));
   return t * t * (3 - 2 * t);

@@ -1,3 +1,4 @@
+import { shoals, type springWater } from "./spring-water";
 import { islandDeck } from "./island-deck";
 import { deckRadius, deckY, islandRadius } from "./deck-bounds";
 import { localSheet, type LoadSheet } from "./scenery";
@@ -57,6 +58,7 @@ vec3 galleryBounce(vec3 nearestWall,vec3 ray,vec2 noise,float night,vec3 light){
 export function deck(
   parent: T.Group,
   stone: T.DataTexture,
+  water: ReturnType<typeof springWater>,
   load: LoadSheet = localSheet,
 ) {
   const map = load("deck");
@@ -70,8 +72,10 @@ export function deck(
   // The emissive map already carries the same dusk/night interpolation.
   material.onBeforeCompile = (shader) => {
     shader.uniforms.strata = { value: stone };
+    Object.assign(shader.uniforms, water.uniforms);
     shader.fragmentShader =
       "uniform sampler2D strata;\n" +
+      shoals +
       polishedStone +
       "\n" +
       shader.fragmentShader
@@ -86,8 +90,7 @@ export function deck(
       // Break up the tile grid beyond the court, without an extra
       // material or a second set of terrain textures.
       float meadow=smoothstep(52.,72.,radius2)*(1.-smoothstep(${((islandRadius + 0.4) ** 2).toFixed(2)},${((islandRadius + 0.6) ** 2).toFixed(2)},radius2));
-      float spring=meadow*smoothstep(.04,.095,diffuseColor.b-diffuseColor.g*.77)
-        *smoothstep(.11,.21,diffuseColor.g-diffuseColor.r);
+      float spring=meadow*springMask(slab,diffuseColor.rgb);
       vec2 uv=slab/1.5;
       vec2 panelId=floor(uv);
       vec2 seam=fract(uv)-.5;
@@ -153,9 +156,7 @@ export function deck(
       outgoingLight+=vec3(.54,.39,.22)*shine*shine*power*(1.-emissive.r);
       outgoingLight+=vec3(.13,.22,.33)*sky*power*(1.-emissive.r);
       outgoingLight+=vec3(1.,.54,.15)*gold*power*(.35+.25*emissive.r);
-      vec3 skyRibbon=vec3(.23,.56,.77)*(.17+.83*sky);
-      float wake=smoothstep(.12,.24,pore+.23*sediment.r)*detail;
-      outgoingLight+=spring*(skyRibbon+vec3(.36,.76,.91)*wake*.35)*(.23+.77*(1.-emissive.r));
+      if(spring>.001) outgoingLight=mix(outgoingLight,springLight(outgoingLight,slab,eye,detail),spring);
       #include <opaque_fragment>
       `,
         );

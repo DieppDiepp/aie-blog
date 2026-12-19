@@ -1,4 +1,4 @@
-import { trailheads, traceTrails, tarn } from "./terrain";
+import { trailheads, traceTrails, tarn, shoreRadius } from "./terrain";
 import type { Brush } from "./paint-paper";
 import type { bridges } from "./archipelago";
 import { scatter } from "./scatter";
@@ -116,7 +116,7 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
   // A rambling bridle trail and three little footpaths climbing the
   // shoulders. The trail skirts the water and meets the entry drive.
   c.beginPath();
-  traceTrails(c,marks);
+  traceTrails(c, marks);
   c.lineCap = "round";
   c.lineJoin = "round";
   for (const [col, width] of [
@@ -151,7 +151,7 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
     c.beginPath();
     for (let i = 0; i <= 64; i++) {
       const a = (i * tau) / 64,
-        r = f * (0.93 + 0.06 * Math.cos(4 * a) + 0.07 * Math.sin(3 * a));
+        r = f * shoreRadius(a);
       const u = pool.rx * r * Math.cos(a),
         v = pool.rz * r * Math.sin(a);
       if (!i) c.moveTo(u, v);

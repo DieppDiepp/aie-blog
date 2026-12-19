@@ -621,6 +621,104 @@ test("turns and teleports never build trees in the view pass or lose a visible i
   disposeScene(scene);
 });
 
+test("spring contacts follow the scalloped shores on every rotated island", () => {
+  const { inSpring } = lib("spring-water");
+  for (const { bridge } of woods) {
+    const pool = lib("terrain").tarn(bridge);
+    assert.equal(inSpring(bridge.site.x, bridge.site.z), false);
+    for (let i = 0; i < 64; i++) {
+      const a = (i * Math.PI) / 32;
+      for (const scale of [0.99, 1.04]) {
+        const r =
+          scale * (0.93 + 0.06 * Math.cos(4 * a) + 0.07 * Math.sin(3 * a));
+        const p = onIsland(
+          bridge,
+          pool.x + r * pool.rx * Math.cos(a),
+          pool.z + r * pool.rz * Math.sin(a),
+        );
+        assert.equal(inSpring(p.x, p.z), scale < 1);
+      }
+    }
+  }
+});
+
+test("spring waves follow planted boots, fade and reset on dry land, warp and reduced motion", () => {
+  const { springWater } = lib("spring-water");
+  const sky = lib("glazing").skyLighting(
+    new T.Texture(),
+    new T.Vector3(1, 0, 0),
+  );
+  const journey = { value: 0.5 };
+  const water = springWater(sky, journey);
+  assert.equal(water.uniforms.journey, journey);
+  assert.equal(water.uniforms.skyWeights, sky.skyWeights);
+  const {
+    strike: { value: wave },
+    previous: { value: old },
+  } = water.uniforms;
+  const { bridge } = woods[0],
+    pool = lib("terrain").tarn(bridge);
+  const pose = onIsland(bridge, pool.x, pool.z);
+  const body = new T.Group();
+  body.position.set(pose.x, 0, pose.z);
+  body.rotation.y = Math.PI / 2;
+  const limbs = [1, -1].map((s) => {
+    const boot = new T.Group();
+    boot.position.set(0.2 * s, 0, 0.32);
+    body.add(boot);
+    return { s, boot };
+  });
+  const walker = {
+    pose,
+    stride: Math.PI,
+    speed: 3,
+    landed: false,
+    airborne: false,
+    dashing: false,
+  };
+  const tick = (dt = 0.03, reduce = false) =>
+    water.advance(dt, reduce, walker, limbs);
+  tick();
+  assert.ok(Math.abs(wave.x - pose.x - 0.32) < 1e-6);
+  assert.ok(Math.abs(wave.y - pose.z - 0.2) < 1e-6);
+  assert.ok(wave.w > 0 && wave.w < 1);
+  tick();
+  assert.equal(old.w, 0);
+  assert.equal(wave.z, 0.03);
+  walker.stride += Math.PI;
+  tick();
+  assert.ok(Math.abs(wave.y - pose.z + 0.2) < 1e-6);
+  assert.ok(old.w > 0);
+  for (const key of ["airborne", "dashing"]) {
+    walker[key] = true;
+    walker.stride += Math.PI;
+    tick();
+    assert.ok(wave.z > 0);
+    walker[key] = false;
+  }
+  walker.landed = true;
+  tick();
+  assert.equal(wave.w, 1);
+  assert.equal(wave.x, pose.x);
+  walker.landed = false;
+  tick(1.3);
+  assert.equal(wave.w + old.w, 0);
+  walker.stride += Math.PI;
+  tick();
+  assert.ok(wave.w > 0);
+  tick(0.03, true);
+  assert.equal(wave.w + old.w, 0);
+  tick();
+  assert.equal(wave.w, 0);
+  walker.stride += Math.PI;
+  tick();
+  water.reset(walker.stride);
+  body.position.set(0, 0, 0);
+  walker.stride += Math.PI;
+  tick();
+  assert.equal(wave.w + old.w, 0);
+});
+
 test("the sun pass borrows all 312 trees even before the first view and leaves live instance buffers untouched", () => {
   const scene = new T.Scene(),
     idle = slots(),

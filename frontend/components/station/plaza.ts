@@ -60,6 +60,7 @@ import { cloudSea } from "./cloud-sea";
 import { cloudWhale } from "./cloud-whale";
 import { skyway } from "./skyway";
 import { railRadius, railHeight, type Tour } from "./tour";
+import { springWater } from "./spring-water";
 import { reflectingPool } from "./well";
 import { fallenPetals } from "./petals";
 import { Lens, walkFocus, walkReach, walkMaxZoom } from "./lens";
@@ -131,7 +132,8 @@ export function plaza(
   const ambient = new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.94);
   scene.add(ambient);
   const stone = scenery?.stone ?? limestone();
-  const floor = deck(land, stone, load);
+  const springs = springWater(sky.uniforms, sea.journey);
+  const floor = deck(land, stone, springs, load);
   floor.addEventListener("dispose", () => stone.dispose());
   const inlay = thresholds(scene);
   const { tree, crown, foliage, lampGlass, bark, breeze, undergrowth } = garden(
@@ -709,6 +711,7 @@ export function plaza(
       camera.updateProjectionMatrix();
     }
     update(walker, now, dt, reduce, staging?.pose, staging?.steps);
+    springs.advance(dt, reduce, walker, update.rig.limbs);
     marker.visible = !!walker.goal;
     if (endpoint)
       marker.position.set(
@@ -784,6 +787,7 @@ export function plaza(
   const sight = new T.Vector3();
   function ride(tour: Tour, dt: number, reduce: boolean) {
     subject.visible = directions.visible = false;
+    springs.reset(walker.stride);
     const angle = tour.angle;
     transit(0, reduce, angle);
     daylight.advance(dt, reduce);
@@ -1035,6 +1039,7 @@ export function plaza(
     guideCamera.release();
     approachVista = undefined;
     walker.relocate(pose);
+    springs.reset(walker.stride);
     rooms.approach(walker.pose);
     desiredYaw = pose.yaw;
     pitch = desiredPitch = scenic
