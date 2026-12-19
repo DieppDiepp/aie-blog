@@ -190,6 +190,109 @@ test("each floor replays one short boot sample per strike and falls silent on mu
   sound.dispose();
 });
 
+test("the score resumes the audible bar across blur, mute and piano, even if the next bar was queued", (t) => {
+  const { ctx, sources, timers, advance } = stage(t);
+  const doc = installAudio(t, ctx);
+  const { StationSound } = require("./.compiled/sound");
+  for (const [theme, period, held] of [
+    ["interstellar", 120 / 52, 1.28],
+    ["nocturne", 480 / 76, 5.18],
+  ]) {
+    const sound = new StationSound();
+    sound.musicTheme = theme;
+    sound.music(true);
+    const activeRoots = () =>
+      sources.filter((s) => s.onended && s.output.output.pan.value === 0);
+    sound.unlock();
+    const first = activeRoots()[0];
+    // No audio time has passed. Repeated visibility changes while the
+    // context is suspended must not skip the opening chord.
+    for (let j = 0; j < 4; j++) {
+      sound.muted = true;
+      sound.muted = false;
+      assert.equal(
+        activeRoots()[0].frequency.value,
+        first.frequency.value,
+        theme + " opening",
+      );
+    }
+    advance(held + 0.03);
+    const [current, queued] = activeRoots();
+    assert.ok(queued.at > ctx.currentTime);
+    doc.hidden = true;
+    sound.background(false);
+    sound.background(false);
+    assert.equal(timers.size, 0);
+    advance(63);
+    const n = sources.length;
+    doc.hidden = false;
+    sound.background(true);
+    const [resumed, next] = activeRoots();
+    assert.equal(resumed.frequency.value, current.frequency.value);
+    assert.equal(next.frequency.value, queued.frequency.value);
+    assert.ok(
+      Math.abs(next.at - resumed.at - (period - held)) < 1e-6,
+      theme + " beat",
+    );
+    assert.ok(
+      sources.slice(n).every((s) => s.at >= ctx.currentTime && s.until > s.at),
+    );
+    // A second interruption near the downbeat retains the fraction left.
+    advance(0.43);
+    sound.concert(() => {});
+    advance(12);
+    assert.equal(timers.size, 0);
+    sound.leaveConcert();
+    const [returning, following] = activeRoots();
+    assert.equal(returning.frequency.value, current.frequency.value);
+    assert.ok(
+      Math.abs(following.at - returning.at - (period - held - 0.4)) < 1e-6,
+    );
+    sound.muted = true;
+    assert.equal(activeRoots().length, 0);
+    sound.dispose();
+  }
+});
+
+test("resuming on the last beat restores the fading organ without repeating the melody or skipping the loop", (t) => {
+  const { ctx, sources, advance } = stage(t);
+  installAudio(t, ctx);
+  const gain = ctx.createGain;
+  ctx.createGain = () => {
+    const node = gain();
+    node.gain.setValueAtTime = (value, time) => {
+      assert.ok(time >= ctx.currentTime);
+      node.initial = value;
+    };
+    return node;
+  };
+  const score = new (require("./.compiled/score").StationScore)(ctx, {});
+  score.start();
+  const downbeat = sources[0].at + (32 * 120) / 52;
+  while (ctx.currentTime + 1 < downbeat - 0.22) advance(1);
+  advance(downbeat - 0.22 - ctx.currentTime);
+  score.stop();
+  advance(0.08);
+  score.stop(true);
+  advance(30);
+  const n = sources.length;
+  score.start();
+  const voices = sources.slice(n);
+  const [last, first] = voices.filter((s) => s.output.output.pan.value === 0);
+  assert.equal(first.frequency.value, sources[0].frequency.value);
+  assert.ok(Math.abs(first.at - last.at - 0.22) < 1e-7);
+  assert.equal(
+    voices.filter((s) => s.at < first.at).length,
+    4,
+    "only the sustained chord",
+  );
+  assert.ok(
+    last.output.initial > 0 && last.output.initial < 0.043 * 0.64 * 0.78,
+  );
+  assert.equal(first.output.initial, 0);
+  score.dispose();
+});
+
 test("Day One starts once, swaps with the nocturne and stays silent behind the piano or a hidden tab", (t) => {
   const { ctx, sources, nodes, timers, advance } = stage(t);
   const doc = installAudio(t, ctx);

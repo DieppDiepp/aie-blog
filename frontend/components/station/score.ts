@@ -33,6 +33,22 @@ const bar = 8 * beat;
 const musicGain = 3.4; // +5.5 dB relative to the previous music bus
 const fadeIn = 0.8;
 
+// When returning partway through a sustained chord, pick up its current
+// level and glide. Never schedule automation before the audio clock.
+function ramp(
+  param: AudioParam,
+  onset: number,
+  from: number,
+  a: number,
+  to: number,
+  b: number,
+) {
+  if (onset >= to) return;
+  if (onset >= from)
+    param.setValueAtTime(a + (b - a) * ((onset - from) / (to - from)), onset);
+  param.linearRampToValueAtTime(b, to);
+}
+
 export class StationScore {
   private readonly bus: GainNode;
   private theme: MusicTheme = "interstellar";
@@ -46,6 +62,7 @@ export class StationScore {
   private timer?: number;
   private disposed = false;
   private next = 0;
+  private offset = 0;
   private startTime = 0;
   private quietAt = 0;
   private phrase = 0;
@@ -77,23 +94,45 @@ export class StationScore {
     if (theme !== this.theme) {
       this.stop();
       this.theme = theme;
-      this.path = this.phrase = 0;
+      this.offset = this.path = this.phrase = 0;
     }
     if (this.timer !== undefined) return;
     // A quick toggle must not reopen the previous chord's release.
     this.startTime = Math.max(this.ctx.currentTime, this.quietAt) + 0.03;
-    this.next = this.startTime;
     this.bus.gain.setValueAtTime(0, this.startTime);
     this.bus.gain.linearRampToValueAtTime(musicGain, this.startTime + fadeIn);
     this.timer = window.setInterval(this.schedule, 1000);
+    this.queueBar(this.startTime - this.offset);
     this.schedule();
+  }
+
+  private bookmark(now: number) {
+    // The cursor follows the last *scheduled* bar, possibly one ahead
+    // of the audible one. Only rewind across bars we actually queued.
+    const time = Math.max(now, this.startTime);
+    const space = this.theme === "interstellar";
+    const length = space ? 2 * pulse : bar;
+    this.offset = 0;
+    while (this.next > time + 1e-7) {
+      this.next -= length;
+      if (this.phrase === 0) {
+        const parts = space ? dynamics.length : paths.length;
+        this.path = (this.path + parts - 1) % parts;
+        this.phrase = space ? harmony.length : paths[this.path].length;
+      }
+      this.phrase--;
+      this.offset = Math.max(0, time - this.next);
+    }
   }
 
   stop(immediate = false) {
     if (this.timer === undefined && (!immediate || !this.voices.size)) return;
-    if (this.timer !== undefined) window.clearInterval(this.timer);
-    this.timer = undefined;
     const now = this.ctx.currentTime;
+    if (this.timer !== undefined) {
+      this.bookmark(now);
+      window.clearInterval(this.timer);
+      this.timer = undefined;
+    }
     const fade = this.bus.gain;
     // Mute and visibility changes also retire a previous release. A
     // suspended context may never deliver the scheduled ended callback.
@@ -137,7 +176,10 @@ export class StationScore {
   private schedule = () => {
     const now = this.ctx.currentTime;
     if (this.timer === undefined || this.next > now + 1.5) return;
-    const t = Math.max(now + 0.02, this.next);
+    this.queueBar(Math.max(now + 0.02, this.next));
+  };
+
+  private queueBar(t: number) {
     if (this.theme === "interstellar") {
       this.dayOne(t);
       this.next = t + 2 * pulse;
@@ -179,7 +221,7 @@ export class StationScore {
       this.phrase = 0;
       this.path = (this.path + 1) % paths.length;
     }
-  };
+  }
 
   private dayOne(t: number) {
     const [root, fifth, inner, high] = harmony[this.phrase];
@@ -223,6 +265,9 @@ export class StationScore {
     pad = false,
     cents = 0,
   ) {
+    // Resume the bed without replaying earlier melody attacks.
+    if (!pad && t < this.startTime - 1e-7) return;
+    const onset = Math.max(t, this.startTime);
     const osc = this.ctx.createOscillator();
     const envelope = this.ctx.createGain();
     const position = this.ctx.createStereoPanner();
@@ -234,18 +279,21 @@ export class StationScore {
     const attack = pad ? (theme ? 0.76 : 1.76) : theme ? 0.065 : 0.11;
     const hold = theme ? 2 * pulse : bar;
     const end = t + (pad ? hold + (theme ? 1.16 : 2.1) : theme ? 1.85 : 3.65);
-    osc.detune.setValueAtTime(cents, t);
-    osc.detune.linearRampToValueAtTime(
-      pad ? -cents * 0.4 : 0,
+    ramp(
+      osc.detune,
+      onset,
+      t,
+      cents,
       pad ? end : t + 0.5,
+      pad ? -cents * 0.4 : 0,
     );
     position.pan.value = pan;
     const gain = envelope.gain;
-    gain.setValueAtTime(0, t);
-    gain.linearRampToValueAtTime(level, t + attack);
+    ramp(gain, onset, t, 0, t + attack, level);
     if (pad) {
-      gain.linearRampToValueAtTime(level * 0.78, t + hold - 0.5);
-      gain.linearRampToValueAtTime(0, end);
+      const release = t + hold - 0.5;
+      ramp(gain, onset, t + attack, level, release, level * 0.78);
+      ramp(gain, onset, release, level * 0.78, end, 0);
     } else {
       if (theme) gain.linearRampToValueAtTime(level * 0.74, t + 0.27);
       gain.exponentialRampToValueAtTime(0.00001, end);
@@ -258,9 +306,9 @@ export class StationScore {
       position.disconnect();
       this.voices.delete(osc);
     };
-    this.voices.set(osc, { onset: t, release });
+    this.voices.set(osc, { onset, release });
     osc.onended = release;
-    osc.start(t);
+    osc.start(onset);
     osc.stop(end + 0.01);
   }
 }
