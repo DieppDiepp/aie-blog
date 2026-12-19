@@ -117,12 +117,13 @@ test("clouds, hull and falls share one pausable journey and cull unchanged secto
   const h = horizon();
   t.after(() => disposeScene(h.scene));
   const journey = h.clouds.material.uniforms.journey;
+  const { stone } = fallsFixture(h);
   const clip = require("./.compiled/flight-hull").flightHull(
     h.scene,
     h.sky,
     journey,
+    stone,
   );
-  const { stone } = fallsFixture(h);
   t.after(() => stone.dispose());
   const hull = h.scene.getObjectByName("Skyship hull"),
     spars = h.scene.getObjectByName("Bridge spars");
@@ -162,6 +163,51 @@ test("clouds, hull and falls share one pausable journey and cull unchanged secto
   h.advance(95, false);
   assert.equal(journey.value, 0);
 });
+test("hull panels decode whole end seams, constant finish codes per triangle and unit lighting normals", (t) => {
+  const h = horizon();
+  t.after(() => disposeScene(h.scene));
+  const stone = new T.DataTexture();
+  t.after(() => stone.dispose());
+  const sky = { ...h.sky, skyAtlas: { value: new T.Texture() } };
+  t.after(() => sky.skyAtlas.value.dispose());
+  require("./.compiled/flight-hull").flightHull(
+    h.scene,
+    sky,
+    h.clouds.material.uniforms.journey,
+    stone,
+  );
+  for (const [name, panels] of [
+    ["Skyship hull", 6],
+    ["Bridge spars", 5],
+  ]) {
+    const mesh = h.scene.getObjectByName(name);
+    assert.equal(mesh.material.uniforms.skyAtlas, sky.skyAtlas);
+    assert.equal(mesh.material.uniforms.skyWeights, sky.skyWeights);
+    assert.equal(mesh.material.uniforms.strata.value, stone);
+    const {
+      attributes: { uv, normal },
+      index,
+    } = mesh.geometry;
+    assert.ok(uv.array instanceof Uint8Array && !uv.normalized);
+    assert.ok(normal.array instanceof Int8Array && normal.normalized);
+    const codes = new Set();
+    const vector = new T.Vector3();
+    for (let i = 0; i < uv.count; i++) {
+      assert.equal(uv.getX(i), Math.floor((i % 14) / 2) * panels);
+      assert.ok(
+        Math.abs(vector.fromBufferAttribute(normal, i).length() - 1) < 0.008,
+      );
+    }
+    for (let i = 0; i < index.count; i += 3) {
+      const code = (j) => Math.floor(uv.getY(index.getX(i + j)) * 0.5);
+      codes.add(code(0));
+      assert.equal(code(0), code(1));
+      assert.equal(code(0), code(2));
+    }
+    assert.deepEqual(codes, new Set([0, 1, 2, 3, 4, 5, 6]));
+  }
+});
+
 test("the six spillways meet their outlets and follow a shared gravity curve on both deck levels", (t) => {
   const h = horizon();
   t.after(() => disposeScene(h.scene));

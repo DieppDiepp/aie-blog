@@ -127,11 +127,11 @@ export function plaza(
   const load = scenery?.load;
   const sky = addSky(scene, load);
   const sea = cloudSea(scene, sky.uniforms, wake);
-  const hull = flightHull(scene, sky.uniforms, sea.journey);
   const surfaceWhale = cloudWhale(scene, sky.uniforms, sea, breath);
   const ambient = new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.94);
   scene.add(ambient);
   const stone = scenery?.stone ?? limestone();
+  const hull = flightHull(scene, sky.uniforms, sea.journey, stone);
   const springs = springWater(sky.uniforms, sea.journey);
   const floor = deck(land, stone, springs, load);
   floor.addEventListener("dispose", () => stone.dispose());

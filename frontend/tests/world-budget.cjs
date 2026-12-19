@@ -212,9 +212,24 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   const floor = scene
     .getObjectsByProperty("isMesh", true)
     .find((o) => o.renderOrder === 90);
-  const tiles = (
-    Array.isArray(floor.material) ? floor.material[0] : floor.material
-  ).map;
+  // The heavy gallery shader should see the depth of the walking floor.
+  // Keep opaque hull sections before the sky dome, but leave the water
+  // transparent so it can still blend over the cloud layer.
+  const sky = scene.children.find((o) => o.isMesh && o.renderOrder === 100);
+  const surface = Array.isArray(floor.material)
+    ? floor.material[0]
+    : floor.material;
+  assert.ok(sky && surface.depthWrite && !surface.transparent);
+  for (const name of ["Skyship hull", "Bridge spars"]) {
+    const ship = scene.getObjectByName(name);
+    assert.ok(!ship.material.transparent && ship.material.depthTest);
+    assert.ok(
+      ship.renderOrder > floor.renderOrder &&
+        ship.renderOrder < sky.renderOrder,
+    );
+  }
+  assert.ok(scene.getObjectByName("Skyship falls").material.transparent);
+  const tiles = surface.map;
   assert.ok(tiles);
   for (const patch of shadows) {
     assert.equal(patch.material.uniforms.paving.value, tiles);
