@@ -40,6 +40,10 @@ const forms: [Key, Key, Key][] = [
     [0.38, -0.52, 0.48, 0.59, -0.91, 1.29, 0.46],
   ],
 ];
+// When the feet are running, let the shoulder carry the fourth cut
+// across the front instead of holding the blade out for a body turn.
+// The entry and exit stay common so stopping never breaks a link.
+const passingCut: Key = [0.29, -0.18, 0.23, 0.54, 0.025, 1.07, 0.49];
 // Upper arm spread, backward reach, elbow fold, body inclination,
 // lateral tilt and chin. These also interpolate through linked cuts.
 const accents = [
@@ -119,6 +123,7 @@ export function swordPose(rig: Rig) {
     dash: number,
     air: number,
     bow: number,
+    pivoting: boolean,
   ) => {
     const reachTime = sequence.drawn;
     free.rotation.z = free.rotation.y = arm.rotation.y = 0;
@@ -178,9 +183,10 @@ export function swordPose(rig: Rig) {
       const port = t - 0.128 * lead;
       // Quadratic through the authored contact. Timing offsets vanish
       // at either end, including on the fifth-to-first low moulinet.
+      const contact = figure === 4 && !pivoting ? passingCut : form[1];
       function curve(i: number, at = t) {
         const a = form[0][i],
-          b = form[1][i],
+          b = contact[i],
           c = form[2][i];
         const value = mix(a, c, at) + 4 * at * (1 - at) * (b - (a + c) * 0.5);
         return last ? mix(last[i], value, blend) : value;

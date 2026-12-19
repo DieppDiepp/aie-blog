@@ -326,7 +326,7 @@ export function animateVisitor(rig: ReturnType<typeof explorer>) {
       -Math.sin(legs[1].thigh.rotation.x),
       Math.min(1, run * 0.68 + dash * 0.62 + 0.75 * airborne),
     );
-    wield(walker.sword, run, dash, airborne, bow);
+    wield(walker.sword, run, dash, airborne, bow, pivoting);
     if (bow) {
       rig.gaze.z = T.MathUtils.smoothstep(bow, 0.68, 1);
       rig.gaze.y -= 0.22 * bow;

@@ -830,6 +830,46 @@ test("the fourth linked cut pivots once from rest, never rotates navigation, and
     }
 });
 
+test("a moving fourth cut crosses the running line without a root turn or a snap on stopping", () => {
+  const { tip } = require("./.compiled/sword.js");
+  for (const hz of [30, 60, 144]) {
+    for (const mode of ["run", "stop", "reduced"]) {
+      const rig = explorer(new T.Scene()),
+        animate = animateVisitor(rig);
+      const w = new Walker({ ...spawn, x: 53, z: 44, heading: 0, yaw: 0 });
+      if (mode !== "reduced") w.stick.z = 0.63;
+      for (let j = 0; j < 5; j++) w.sword.press();
+      let farSide = -Infinity,
+        previous,
+        stopped = false;
+      const axis = new T.Vector3(0, 1, 0);
+      for (let i = 0; i < 2 * hz; i++) {
+        w.step(1 / hz);
+        animate(w, (i * 1000) / hz, 1 / hz, mode === "reduced");
+        if (w.sword.move !== 4) continue;
+        if (mode === "stop" && w.sword.phase > 0.26) {
+          stopped = true;
+          w.stick.z = 0;
+        }
+        assert.equal(rig.body.rotation.y, w.pose.heading);
+        const p = rig.blade
+          .localToWorld(new T.Vector3(0, 0, tip))
+          .sub(rig.body.position)
+          .applyAxisAngle(axis, -w.pose.heading);
+        if (previous)
+          assert.ok(
+            previous.distanceTo(p) * hz < 26,
+            "blade jumped during recovery",
+          );
+        if (p.z > 1.2) farSide = Math.max(farSide, p.x);
+        previous = p;
+      }
+      assert.equal(stopped, mode === "stop");
+      assert.ok(farSide > 0.35, JSON.stringify({ hz, mode, farSide }));
+    }
+  }
+});
+
 test("the dancer draws from her back, grips five distinct cuts and resheathes", () => {
   const { tip } = require("./.compiled/sword.js");
   const rig = explorer(new T.Scene()),
