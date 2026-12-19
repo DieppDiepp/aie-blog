@@ -57,6 +57,20 @@ export function roomDetail(
     span = new T.Vector3();
   const rotation = new T.Quaternion();
   const local = new T.Vector3();
+  let stepped = false,
+    interruptedPan = false;
+  // Crossing the whole room or turning away from the door needs more
+  // time than leaning over the nearby keyboard. Measure once per shot.
+  let journey = 0;
+  function duration(at: T.Vector3, pose: T.Quaternion) {
+    return Math.min(
+      1.34,
+      Math.max(
+        eye.position.distanceTo(at) / 5,
+        eye.quaternion.angleTo(pose) / 2.42,
+      ),
+    );
+  }
   let progress = 0,
     direction = 0;
   function pick(point: T.Vector2) {
@@ -145,6 +159,7 @@ export function roomDetail(
   function focus(panel: Panel) {
     if (focused === panel) return;
     if (focused) {
+      stepped = true;
       // Keep the current optical axis during a pan. Before the first
       // landing the visitor might still be looking out of the doorway.
       startRange = progress === 1 ? center.distanceTo(end) : range;
@@ -167,6 +182,7 @@ export function roomDetail(
     inverse.copy(matrix).invert();
     const distance = Math.max(0.49, span.x * 0.82, span.y * 1.25);
     end.copy(center).addScaledVector(normal, distance);
+    journey = travel ? 0 : duration(end, rotation);
     // Even a second tap midway through a pan departs from this exact view.
     from.copy(view, false);
     direction = 1;
@@ -174,6 +190,7 @@ export function roomDetail(
   }
   function open(panel: Panel) {
     if (direction) return;
+    stepped = interruptedPan = false;
     view.copy(eye, false);
     focus(panel);
   }
@@ -204,13 +221,53 @@ export function roomDetail(
     return true;
   }
   const tangent = (deg: number) => Math.tan(T.MathUtils.degToRad(deg) / 2);
+  const toPanel = new T.Vector3(),
+    swing = new T.Quaternion(),
+    identity = new T.Quaternion();
+
+  // Use the same raised path in both directions. Advance horizontally
+  // before descending past the laptop lid or the library's backboard.
+  function approach(t: number, returning: boolean) {
+    const along = returning ? 1 - t : t;
+    const start = returning ? stop : from;
+    const finish = returning ? from : stop;
+    const m = interior.matrixWorld.elements;
+    const depth =
+      (start.position.x - m[12]) * m[8] + (start.position.z - m[14]) * m[10];
+    const onDesk =
+      focused?.tile === "notes" || (id === "desk" && focused?.tile !== "board");
+    const rear = onDesk ? 1 - T.MathUtils.smoothstep(depth, -1.4, 0.12) : 0;
+    const over = rear * along * (1 - along);
+    view.position.lerpVectors(
+      start.position,
+      finish.position,
+      along + 0.58 * over,
+    );
+    view.position.y =
+      T.MathUtils.lerp(start.position.y, finish.position.y, along) +
+      0.12 * Math.sin(along * Math.PI) +
+      over * 2.05;
+    if (along === 0 || along === 1 || interruptedPan) return;
+
+    // Nudge the interpolated optical axis towards the selected print as
+    // it comes into view. Fade the correction to zero for a backwards
+    // glance, where the shortest arc could turn either way.
+    back.set(0, 0, -1).applyQuaternion(view.quaternion);
+    toPanel.subVectors(center, view.position).normalize();
+    const track =
+      (1 + back.dot(toPanel)) * 0.5 * T.MathUtils.smoothstep(along, 0.16, 0.97);
+    swing.setFromUnitVectors(back, toPanel).slerp(identity, 1 - track);
+    view.quaternion.premultiply(swing);
+  }
   function render(dt: number, aspect: number, reduced: boolean) {
     if (!direction) return eye;
     const close = direction < 0;
-    const seconds = close ? 0.6 : 0.86;
+    const seconds = Math.max(close ? 0.6 : 0.86, journey);
     progress = reduced ? 1 : T.MathUtils.clamp(progress + dt / seconds, 0, 1);
-    const t = T.MathUtils.smootherstep(progress, 0, 1);
-    if (close) stop.copy(eye, false);
+    const returning = close && stepped;
+    const phase = close && !stepped ? 1 - progress : progress;
+    const t = T.MathUtils.smootherstep(phase, 0, 1);
+    if (returning) stop.copy(eye, false);
     else {
       stop.position.copy(end);
       stop.quaternion.copy(rotation);
@@ -219,8 +276,6 @@ export function roomDetail(
         2 * Math.atan(half / center.distanceTo(end)),
       );
     }
-    view.position.lerpVectors(from.position, stop.position, t);
-    view.position.y += 0.12 * Math.sin(t * Math.PI);
     view.quaternion.slerpQuaternions(from.quaternion, stop.quaternion, t);
     view.aspect = aspect;
     view.fov = T.MathUtils.lerp(from.fov, stop.fov, t);
@@ -242,7 +297,7 @@ export function roomDetail(
         ) +
         (0.56 * arc) / Math.min(1, aspect);
       view.fov = T.MathUtils.radToDeg(2 * Math.atan(half / range));
-    }
+    } else approach(t, returning);
     view.clearViewOffset();
     view.updateMatrixWorld();
     if (progress === 1 && close) {
@@ -276,8 +331,14 @@ export function roomDetail(
     render,
     close() {
       if (direction > 0) {
-        from.copy(view, false);
-        progress = 0;
+        // Esc on the initial approach should retrace only the distance
+        // already travelled. After a pan, depart from its exact frame.
+        if (stepped) {
+          interruptedPan = progress < 1;
+          journey = duration(view.position, view.quaternion);
+          from.copy(view, false);
+          progress = 0;
+        } else progress = 1 - progress;
         direction = -1;
       }
     },

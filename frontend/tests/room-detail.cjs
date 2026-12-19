@@ -472,6 +472,93 @@ for (const site of zones.filter((s) => s.id !== "core")) {
   );
 }
 
+test("rear aisle shots clear the monitor and keep the selected print in frame on approach", () => {
+  for (const [id, tile, x, y, z] of [
+    ["desk", "code", 1.76, 2.4, -4.2],
+    ["desk", "code", 3.08, 2.38, -2.71],
+    ["plaza", "notes", -0.11, 2.4, -4.55],
+  ]) {
+    const room = roomInterior(id, new T.Texture());
+    const site = zones.find((candidate) => candidate.id === id);
+    room.position.set(site.x, 0.42, site.z);
+    room.rotation.y = entranceYaw(site);
+    room.updateMatrixWorld(true);
+    const panel = room
+      .getObjectByName("print")
+      .userData.panels.find((p) => p.tile === tile);
+    const center = room.localToWorld(
+      new T.Vector3().setFromMatrixPosition(panel.transform),
+    );
+    for (const aspect of [390 / 844, 16 / 9]) {
+      const eye = new T.PerspectiveCamera(68, aspect, 0.08, 200);
+      eye.position.copy(room.localToWorld(new T.Vector3(x, y, z)));
+      eye.lookAt(center);
+      eye.updateMatrixWorld();
+      const detail = roomDetail(room, id, eye);
+      const ray = new T.Raycaster();
+      const previous = eye.position.clone(),
+        rotation = eye.quaternion.clone();
+      const shots = [];
+      detail.open(panel);
+      for (let i = 0; i < 90 && detail.moving; i++) {
+        const view = detail.render(1 / 60, aspect, false);
+        shots.push(view.clone());
+        ray.far = previous.distanceTo(view.position);
+        assert.ok(ray.far < 0.2 && rotation.angleTo(view.quaternion) < 0.14);
+        if (ray.far > 1e-6) {
+          ray.set(previous, view.position.clone().sub(previous).normalize());
+          assert.equal(ray.intersectObject(room, true).length, 0, id);
+        }
+        previous.copy(view.position);
+        rotation.copy(view.quaternion);
+      }
+      assert.ok(detail.panelView);
+      for (const shot of shots.slice(Math.floor(shots.length * 0.7))) {
+        const p = center.clone().project(shot);
+        assert.ok(
+          Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)) < 1,
+          id,
+        );
+        ray.far = shot.position.distanceTo(center) - 0.02;
+        ray.set(shot.position, center.clone().sub(shot.position).normalize());
+        assert.equal(ray.intersectObject(room, true).length, 0);
+      }
+      detail.close();
+      detail.render(0, aspect, true);
+      assert.ok(!detail.active);
+      detail.dispose();
+    }
+    disposeScene(room);
+  }
+});
+
+test("cancelling the initial laptop approach retraces the same partial shot", () => {
+  const room = roomInterior("desk", new T.Texture());
+  room.updateMatrixWorld(true);
+  const eye = new T.PerspectiveCamera(68, 16 / 9, 0.08, 200);
+  eye.position.set(1.76, 2.4, -4.2);
+  eye.lookAt(0, 1, 0);
+  eye.updateMatrixWorld();
+  const detail = roomDetail(room, "desk", eye);
+  for (const frames of [0, 1, 16, 43]) {
+    detail.open(detail.laptop);
+    const sequence = [detail.render(0, eye.aspect, false).clone()];
+    for (let i = 0; i < frames; i++)
+      sequence.push(detail.render(1 / 60, eye.aspect, false).clone());
+    detail.close();
+    for (let i = frames; i >= 0; i--) {
+      const shot = detail.render(i === frames ? 0 : 1 / 60, eye.aspect, false);
+      assert.ok(shot.position.distanceTo(sequence[i].position) < 1e-6);
+      assert.ok(shot.quaternion.angleTo(sequence[i].quaternion) < 1e-6);
+      assert.ok(Math.abs(shot.fov - sequence[i].fov) < 1e-6);
+    }
+    detail.render(1 / 60, eye.aspect, false);
+    assert.ok(!detail.active);
+  }
+  detail.dispose();
+  disposeScene(room);
+});
+
 test("a query changes the code, weights and notebook together without replacing the canvas", () => {
   const { attention, words } = require("./.compiled/attention-desk.js");
   const { roomSheet } = require("./.compiled/room-art-sheets.js");
