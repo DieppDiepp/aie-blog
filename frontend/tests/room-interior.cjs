@@ -76,6 +76,49 @@ test("each walkable interior uses four rigid draws and one disposable atlas", ()
   }
 });
 
+test("all interior batches have tight first-frame bounds covering both lab lift stops", (t) => {
+  const scan = t.mock.method(T.BufferGeometry.prototype, "computeBoundingBox");
+  const point = new T.Vector3();
+  for (const id of rooms) {
+    const room = roomInterior(id, new T.Texture());
+    for (const mesh of room.children) {
+      const {
+        geometry: g,
+        userData: { slide },
+      } = mesh;
+      const positions = g.attributes.position;
+      const label = id + " " + mesh.name;
+      assert.ok(g.boundingSphere, label);
+      let farthest = 0;
+      for (let i = 0; i < positions.count; i++) {
+        point.fromBufferAttribute(positions, i);
+        const raised =
+          slide && i * 3 >= slide.start && i * 3 < slide.start + slide.count;
+        for (let stop = 0; stop <= (raised ? 1 : 0); stop++) {
+          if (stop) point.y = Math.fround(point.y + slide.rise);
+          if (mesh.name !== "print" || slide)
+            assert.ok(g.boundingBox.containsPoint(point), label);
+          farthest = Math.max(
+            farthest,
+            g.boundingSphere.center.distanceTo(point),
+          );
+        }
+      }
+      assert.ok(
+        farthest <= g.boundingSphere.radius + 1e-10,
+        label + " clipped",
+      );
+      assert.ok(g.boundingSphere.radius - farthest < 1e-6, label + " loose");
+    }
+    disposeScene(room);
+  }
+  for (const call of scan.mock.calls)
+    assert.ok(
+      call.this.attributes.position.count < 256,
+      "rescanned a full furniture batch",
+    );
+});
+
 test("adjacent books reuse local corners and normals without bleeding across stamps", (t) => {
   const { furnishing } = require("./.compiled/room-art-batch");
   const { assembly } = require("./.compiled/assembly");

@@ -654,7 +654,7 @@ export function* assembleRoom(id: Interior, atlas: T.Texture) {
     )
       continue;
     yield;
-    packPosition(mesh);
+    packPosition(mesh, mesh.geometry.boundingBox);
     yield;
     sharePackedVertices(mesh.geometry);
   }

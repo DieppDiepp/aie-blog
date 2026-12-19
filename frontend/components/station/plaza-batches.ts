@@ -320,11 +320,14 @@ export function clipRanges(
 
 // Static meshes have no animation or deformation. Uniform decoding by
 // modelMatrix preserves the direction of each normal and the material's UVs.
-export function packPosition(mesh: T.Mesh) {
+export function packPosition(mesh: T.Mesh, stampedBounds?: T.Box3 | null) {
   const geo = mesh.geometry;
   const p = geo.getAttribute("position");
   if (p.normalized || p.itemSize !== 3 || p.count < 256) return;
-  geo.computeBoundingBox();
+  // A freshly stamped room already knows its exact Float32 extrema.
+  // Other callers may have reshaped a mesh since its last bounds check.
+  if (stampedBounds) geo.boundingBox = stampedBounds;
+  else geo.computeBoundingBox();
   const box = geo.boundingBox!;
   const center = box.getCenter(new T.Vector3());
   const size = box.getSize(new T.Vector3());

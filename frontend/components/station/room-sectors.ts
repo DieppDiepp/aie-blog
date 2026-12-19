@@ -32,9 +32,16 @@ export function roomSectors() {
   }
   function install(mesh: T.Mesh, room: T.Group) {
     const spans = cells.filter(Boolean);
-    // Bounds are in room space, before optional 16-bit vertex packing.
-    // Allow for its rounding, including on the far edge of wide shelves.
-    for (const p of spans) p.box.expandByScalar(0.001);
+    // Reuse the sector extrema before padding. Rounding the two ends is
+    // equivalent to scanning the stamped Float32 positions for min/max.
+    const bounds = new T.Box3();
+    for (const { box } of spans) {
+      bounds.union(box);
+      box.expandByScalar(0.001);
+    }
+    for (const v of [bounds.min, bounds.max])
+      v.set(Math.fround(v.x), Math.fround(v.y), Math.fround(v.z));
+    mesh.geometry.boundingBox = bounds;
     clip(mesh, room, spans);
   }
   return { reserve, allocate, install };

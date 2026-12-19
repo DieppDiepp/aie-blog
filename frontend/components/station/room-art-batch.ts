@@ -172,6 +172,30 @@ function* stamp(data: ReturnType<typeof stock>, finish: Finish, slide?: Slide) {
   geom.setIndex(new T.BufferAttribute(index, 1));
   return { g: geom, sectors };
 }
+// The moving lab batches stay in Float32. Keep the same tight sphere as
+// the static furniture even when the display is raised before first paint.
+// Only the small, unpartitioned print batch has no sector bounds.
+function liftBounds(g: T.BufferGeometry, { start, count, rise }: Slide) {
+  if (!g.boundingBox) g.computeBoundingBox();
+  const box = g.boundingBox!;
+  const p = g.attributes.position.array;
+  for (let i = start + 1; i < start + count; i += 3)
+    box.max.y = Math.max(box.max.y, Math.fround(p[i] + rise));
+  const center = box.getCenter(new T.Vector3());
+  let radius2 = 0;
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i] - center.x,
+      y = p[i + 1] - center.y,
+      z = p[i + 2] - center.z;
+    radius2 = Math.max(radius2, x * x + y * y + z * z);
+    if (i >= start && i < start + count) {
+      const raised = Math.fround(p[i + 1] + rise) - center.y;
+      radius2 = Math.max(radius2, x * x + raised * raised + z * z);
+    }
+  }
+  g.boundingSphere = new T.Sphere(center, Math.sqrt(radius2) + 1e-7);
+}
+
 export function furnishing(atlas: T.Texture) {
   const panels: Panel[] = [];
   const pieces = {
@@ -355,13 +379,19 @@ export function furnishing(atlas: T.Texture) {
       // Preserve the relative order of flush metal and painted edges.
       if (finish === "metal" || finish === "paint") mesh.renderOrder = 1;
       sectors?.install(mesh, result);
-      if (slides.has(finish)) {
-        mesh.userData.slide = slides.get(finish);
+      const slide = slides.get(finish);
+      if (slide) {
+        mesh.userData.slide = slide;
         (g.attributes.position as T.BufferAttribute).setUsage(
           T.DynamicDrawUsage,
         );
+        liftBounds(g, slide);
       }
-      if (finish === "print") mesh.userData.panels = panels;
+      if (finish === "print") {
+        mesh.userData.panels = panels;
+        // The small printed floor and screens keep stable face indices.
+        if (!slide) g.computeBoundingSphere();
+      }
     }
     return result;
   }
