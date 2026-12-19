@@ -104,7 +104,13 @@ export function libraryIndex(room: T.Group, entries?: () => Entry[]) {
     // pose(), which reconciles the live shelf without a speculative pass.
     advance() {
       if (!hardware.advance()) return false;
-      return !entries || hardware.finish().prepare(entries());
+      const shelf = entries?.() ?? [];
+      const drum = hardware.finish();
+      if (!drum.prepare(shelf)) return false;
+      // The closed door already shows the carousel. Park the gears, clips
+      // and only the occupied carriers exactly as they will appear on F.
+      drum.pose(0, 0, shelf, 0);
+      return true;
     },
   };
 }

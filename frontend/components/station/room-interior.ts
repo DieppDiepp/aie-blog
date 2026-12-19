@@ -647,20 +647,19 @@ export function* assembleRoom(id: Interior, atlas: T.Texture) {
   }
   yield;
   const room = yield* build("Interior · " + id);
-  // Compact the dome's static finishes. Moving parts and pickable
-  // prints keep their original coordinates.
-  if (sky)
-    for (const mesh of room.children) {
-      if (
-        mesh instanceof T.Mesh &&
-        !mesh.userData.slide &&
-        (mesh.name === "paint" || mesh.name === "metal")
-      ) {
-        yield;
-        packPosition(mesh);
-        yield;
-        sharePackedVertices(mesh.geometry);
-      }
-    }
+  // Keep the moving display strips and pickable prints in room space.
+  // Decode the fixed furniture through its mesh transform, as on the dome.
+  for (const mesh of room.children) {
+    if (
+      !(mesh instanceof T.Mesh) ||
+      mesh.userData.slide ||
+      mesh.name === "print"
+    )
+      continue;
+    yield;
+    packPosition(mesh);
+    yield;
+    sharePackedVertices(mesh.geometry);
+  }
   return room;
 }

@@ -44,6 +44,10 @@ test("each walkable interior uses four rigid draws and one disposable atlas", ()
     for (const mesh of room.children) {
       const { attributes, index } = mesh.geometry;
       const n = attributes.position.count;
+      if (!mesh.userData.slide && mesh.name !== "print") {
+        assert.ok(attributes.position.array instanceof Int16Array);
+        assert.ok(attributes.position.normalized);
+      }
       assert.ok(index.array instanceof Uint16Array);
       assert.ok(index.array.every((k) => k < n));
       triangles += index.count / 3;
@@ -65,7 +69,8 @@ test("each walkable interior uses four rigid draws and one disposable atlas", ()
       }
     }
     assert.ok(triangles < 20000, id + " triangles " + triangles);
-    assert.ok(bytes < 950000, id + " vertex and index bytes " + bytes);
+    const budget = { desk: 480000, lab: 460000, plaza: 600000, sky: 950000 };
+    assert.ok(bytes < budget[id], id + " vertex and index bytes " + bytes);
     disposeScene(room);
     assert.equal(released, 1);
   }

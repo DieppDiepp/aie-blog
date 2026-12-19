@@ -91,6 +91,50 @@ function mount(t, n = 5) {
   return { shelf, scene, room, eye, detail, faces, face, render, pose, update };
 }
 
+test("the library window exposes only printed jackets, in the same positions as the first indoor frame", (t) => {
+  const { room, scene, eye } = mount(t);
+  const { libraryIndex } = require("./.compiled/library-carousel.js");
+  for (const count of [0, 1, 5, 8, 12]) {
+    const list = Array.from({ length: count }, (_, i) => ({
+      title: "Art " + i,
+      slug: "book-" + i,
+      minutes: 3,
+    }));
+    const work = libraryIndex(room, () => list);
+    let calls = 0;
+    while (!work.advance()) assert.ok(++calls < 30);
+    const drum = work.finish();
+    const positions = () => {
+      drum.root.updateWorldMatrix(true, true);
+      const a = [];
+      drum.root.traverseVisible((m) => {
+        if (m.material?.map) {
+          assert.ok(m.material.map.version > 1);
+          a.push([
+            m.parent.userData.volume,
+            m.material.map.version,
+            ...m.matrixWorld.elements,
+          ]);
+        }
+      });
+      return a;
+    };
+    const before = positions();
+    assert.equal(before.length, Math.min(count, 8));
+    const visit = libraryCarousel(
+      scene,
+      room,
+      eye,
+      () => list,
+      () => {},
+      undefined,
+      work,
+    );
+    assert.deepEqual(positions(), before);
+    visit.dispose();
+  }
+});
+
 test("a retained carousel reprints an edited entry with the same slug and index", (t) => {
   const { face, update } = mount(t);
   const paper = face(0).material.map;

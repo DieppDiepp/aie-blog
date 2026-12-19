@@ -181,6 +181,6 @@ export function* assembleTable(table: T.Group, pixels?: Uint8Array) {
         -0.42;
     yield;
   }
-  bake(table);
+  bake(table, "compact");
   return table;
 }
