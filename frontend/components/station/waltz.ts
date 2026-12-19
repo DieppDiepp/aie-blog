@@ -61,6 +61,7 @@ export class Waltz {
   pivot = 0;
   point = 0;
   sink = 0;
+  salute = 0;
   step(t: number, dt: number, reset: boolean, strength = 1, still = false) {
     if (reset) {
       this.time =
@@ -68,6 +69,7 @@ export class Waltz {
         this.spin =
         this.pivot =
         this.point =
+        this.salute =
         this.sink =
           0;
       return;
@@ -104,6 +106,9 @@ export class Waltz {
     const at = this.time,
       w = this.weight;
     this.pivot = w * windowed(at, 1.84, 2.64, 3.79, 4.58);
+    // The guide answers the dancer's bow a beat later. Read the
+    // authored time, including the hold and release of a single click.
+    this.salute = w * windowed(at, 7.14, 7.67, 7.81, 8.32);
     this.point = w * windowed(at, 5.69, 6.58, 7.46, 8.35);
     this.sink =
       w *

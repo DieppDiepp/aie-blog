@@ -60,11 +60,11 @@ test("a glance cues the guide without moving the walker or stepping the hem, and
     for (let i = 0; i < frames; i++) animate(walker, 0, 1 / 60, reduce);
   };
   sample(240);
-  assert.ok(rig.gaze.x > 0.65 && rig.lights.every((m) => m.scale.y === 1));
+  assert.ok(rig.gaze.x > 0.65 && rig.fabric.uniforms.guideLids.value === 0);
   sample(45);
   assert.ok(rig.head.rotation.y > 0.56 && rig.gaze.x > 0.7);
   assert.ok(
-    rig.bot.rotation.y > 1.4 && rig.lights.every((m) => m.scale.y < 0.2),
+    rig.bot.rotation.y > 1.4 && rig.fabric.uniforms.guideLids.value > 0.94,
   );
   // Compare with a breeze at the same phase, without a head turn.
   const air = new (require("./.compiled/drape").Drape)();
@@ -77,7 +77,7 @@ test("a glance cues the guide without moving the walker or stepping the hem, and
   walker.danceStep();
   sample(24);
   assert.ok(Math.abs(rig.gaze.x) < 0.02 && rig.gaze.z === 0);
-  assert.ok(rig.lights.every((m) => m.scale.y === 1));
+  assert.ok(rig.fabric.uniforms.guideLids.value === 0);
   assert.equal(rig.face.material.version, version);
   walker.pose = { ...spawn };
   sample(1);
@@ -85,7 +85,65 @@ test("a glance cues the guide without moving the walker or stepping the hem, and
   assert.deepEqual(rig.gaze.toArray(), [0, 0, 0]);
   sample(285, true);
   assert.deepEqual(rig.gaze.toArray(), [0, 0, 0]);
-  assert.ok(rig.lights.every((m) => m.scale.y === 1));
+  assert.ok(rig.fabric.uniforms.guideLids.value === 0);
+});
+
+test("the guide answers the last bow on the solo clock and releases on a dash", () => {
+  const { CompanionMoments } = require("./.compiled/companion-moments");
+  const scene = new T.Scene(),
+    rig = explorer(scene);
+  const lids = rig.fabric.uniforms.guideLids;
+  const { position, tailoring } = rig.bot.children[0].geometry.attributes;
+  const screen = new T.Box3();
+  for (let i = 0; i < position.count; i++)
+    if (tailoring.getW(i) === 101)
+      screen.expandByPoint(new T.Vector3().fromBufferAttribute(position, i));
+  // Both arcs and the longest open eyes stay inside the lit glass.
+  for (const x of [-0.068, 0.068])
+    for (const y of [-0.028, 0.036]) {
+      assert.ok(screen.containsPoint(new T.Vector3(x, y, 0.22)));
+    }
+  for (const hz of [30, 120])
+    for (const mode of ["full", "single", "interrupt", "reduced"]) {
+      // Face the lens to isolate the bow from the rear idle glance.
+      const w = new Walker({ ...spawn, x: 0, z: 10, yaw: spawn.heading });
+      const moments = new CompanionMoments();
+      const pose = animateVisitor(rig, moments);
+      pose(w, 0, 0, false);
+      const start = { ...w.pose };
+      if (mode === "single") {
+        for (let j = 0; j < 4; j++) {
+          assert.ok(w.danceStep());
+          w.dance.advance(4);
+        }
+      } else for (let j = 0; j < 4; j++) assert.ok(w.danceStep());
+      assert.ok(w.danceStep());
+      let peak = 0,
+        cut = false;
+      for (let i = 0; i < 9 * hz; i++) {
+        w.step(1 / hz);
+        pose(w, 0, 1 / hz, mode === "reduced");
+        const time = w.dance.time;
+        if (mode === "reduced" || (!cut && (time < 7.14 || time >= 8.32)))
+          assert.equal(lids.value, 0);
+        if (time > 7.63 && time < 7.69 && mode !== "reduced") {
+          assert.ok(rig.bot.rotation.x > 0.3 && lids.value > 0.95);
+          assert.ok(rig.bot.position.y < 1.65);
+          peak++;
+          if (mode === "interrupt") {
+            assert.ok(w.dash());
+            cut = true;
+          }
+        }
+        if (cut && !moments.waltz.weight) assert.equal(lids.value, 0);
+      }
+      assert.equal(peak > 0, mode !== "reduced");
+      assert.equal(cut, mode === "interrupt");
+      assert.equal(lids.value, 0);
+      if (!cut) assert.deepEqual(w.pose, start);
+      assert.equal(position.version, 0);
+    }
+  require("./.compiled/parts").disposeScene(scene);
 });
 
 test("recognition, curiosity and a dancer’s smile blend on the painted face without moving the player", () => {

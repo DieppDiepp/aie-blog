@@ -433,6 +433,9 @@ test("each triangle in the walking and portrait batches shares one surface type"
     // needs duplicate vertices if the two sides use different coordinates.
     const surface = (i) => {
       const k = tailoring.getZ(i);
+      if (k === 0 && tailoring.getW(i) === 100) return "cuff";
+      if (k === 0 && tailoring.getW(i) === 101) return "display";
+      if (k === 0 && tailoring.getW(i) === 102) return "jet";
       if (k === 1 || k === 2) return "hair";
       if (k === 4 && tailoring.getY(i) < 0) return "panel";
       return "weave";
@@ -444,7 +447,19 @@ test("each triangle in the walking and portrait batches shares one surface type"
       assert.equal(surface(index.getX(i + 1)), a);
       assert.equal(surface(index.getX(i + 2)), a);
     }
-    assert.deepEqual(types, new Set(["weave", "hair", "panel"]));
+    const expected = new Set(["weave", "hair", "panel", "cuff"]);
+    if (mode === "walk") {
+      expected.add("display");
+      expected.add("jet");
+      const visible = [];
+      scene.traverseVisible((o) => {
+        if (o.isMesh) visible.push(o);
+      });
+      assert.equal(visible.length, 2);
+      assert.ok(visible.includes(rig.face) && visible.includes(batch));
+      assert.ok(position.count <= 10200 && index.count / 3 <= 18000);
+    }
+    assert.deepEqual(types, expected);
     let pinned = 0,
       shortHair = 0;
     for (let k = 0; k < position.count; k++) {

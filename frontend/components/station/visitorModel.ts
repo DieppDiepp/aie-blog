@@ -3,7 +3,7 @@ import { coatMaterial } from "./coat";
 import { hairstyle } from "./hairstyle";
 import { portraitFace } from "./portrait-face";
 import { eveningSkirt } from "./evening-skirt";
-import { bake, group, lit, part } from "./parts";
+import { bake, group, part } from "./parts";
 
 // Cross-sections in local metres. Dip the middle of a fold independently
 // of its tilt and tint the recessed edge, even in flat midday light.
@@ -68,6 +68,17 @@ export function explorer(
     for (let i = 0; i < colors.count; i++) colors.setXYZ(i, c.r, c.g, c.b);
     geo.setAttribute("color", colors);
     return part(p, geo, fabric, x, y, z);
+  }
+  // The final signed byte selects a rigid finish. Animated parts use
+  // that byte for their strand or finger weights instead.
+  function finish(mesh: T.Mesh, kind: 100 | 101 | 102) {
+    const g = mesh.geometry;
+    const flags = new T.BufferAttribute(
+      new Int8Array(g.attributes.position.count * 4),
+      4,
+    );
+    for (let i = 0; i < flags.count; i++) flags.setW(i, kind);
+    g.setAttribute("tailoring", flags);
   }
   function panel(
     p: T.Group,
@@ -645,11 +656,7 @@ export function explorer(
       [0.014, 0.062, 0.063],
       [0.039, 0.045, 0.047],
     ]);
-    // Store sleeve coordinates alongside the existing hand weights.
-    const sleevePos = sleeve.geometry.attributes.position;
-    const trim = new T.BufferAttribute(new Int8Array(sleevePos.count * 4), 4);
-    for (let j = 0; j < sleevePos.count; j++) trim.setXYZW(j, 0, 0, 0, 100);
-    sleeve.geometry.setAttribute("tailoring", trim);
+    finish(sleeve, 100);
     cut(
       forearm,
       0x344382,
@@ -734,26 +741,47 @@ export function explorer(
   // for the shared pose solver, without building a hidden companion.
   const bot = group(scene);
   bot.visible = mode === "walk";
-  const lights = bot.visible ? buildGuide() : [];
+  if (bot.visible) buildGuide();
   function buildGuide() {
     oval(bot, shell, 0, 0, 0, 0.188, 0.18, 0.198);
-    function bezel(c: number, r: number, z: number, d: number) {
-      return (tint(
-        bot,
-        new T.CylinderGeometry(r, r, d, 20),
-        c,
-        0,
-        0,
-        z,
-      ).rotation.x = Math.PI / 2);
-    }
-    bezel(lining, 0.15, 0.13, 0.059);
-    bezel(orange, 0.141, 0.16, 0.026);
-    bezel(ink, 0.123, 0.181, 0.044);
-    oval(bot, 0x144052, 0, 0, 0.202, 0.102, 0.102, 0.04);
+    // A single turned housing replaces the overlapping drums. The
+    // recessed glass and luminous marks rotate together with the guide.
+    cut(
+      bot,
+      lining,
+      [
+        [0.094, 0.143, 0.143],
+        [0.119, 0.151, 0.151],
+        [0.146, 0.151, 0.151],
+        [0.153, 0.143, 0.143, 0, 0, 0, orange],
+        [0.169, 0.138, 0.138, 0, 0, 0, orange],
+        [0.174, 0.126, 0.126, 0, 0, 0, ink],
+        [0.196, 0.121, 0.121, 0, 0, 0, ink],
+        [0.201, 0.107, 0.107, 0, 0, 0, 0x38405c],
+      ],
+      1,
+      20,
+    ).rotation.x = Math.PI / 2;
+    const screen = tint(
+      bot,
+      new T.SphereGeometry(1, 20, 4, 0, 2 * Math.PI, 0, Math.PI / 2),
+      0x073148,
+      0,
+      0,
+      0.2005,
+    );
+    screen.rotation.x = Math.PI / 2;
+    screen.scale.set(0.105, 0.04, 0.105);
+    finish(screen, 101);
     for (const s of [-1, 1]) {
-      oval(bot, ink, s * 0.173, 0, 0, 0.025, 0.074, 0.071);
-      oval(bot, orange, s * 0.19, 0, 0, 0.02, 0.041, 0.042);
+      cut(bot, ink, [
+        [0.156, 0.067, 0.067],
+        [0.179, 0.074, 0.074],
+        [0.193, 0.062, 0.062],
+        [0.197, 0.043, 0.043, 0, 0, 0, orange],
+        [0.204, 0.036, 0.036, 0, 0, 0, orange],
+        [0.207, 0.024, 0.024, 0, 0, 0, gold],
+      ]).rotation.z = (-s * Math.PI) / 2;
     }
     const fin = group(bot, 0, 0.165, 0);
     fin.rotation.z = 0.56;
@@ -768,27 +796,13 @@ export function explorer(
       [-0.21, 0.068, 0.068],
       [-0.196, 0.08, 0.08],
     ]);
-    bake(bot, "painted");
-    const lens = lit(0x86faff);
-    const lights = [-1, 1].map((s) =>
-      part(
-        bot,
-        new T.CapsuleGeometry(0.013, 0.037, 3, 6),
-        lens,
-        s * 0.038,
-        0.004,
-        0.239,
-      ),
-    );
-    part(
-      bot,
-      new T.ConeGeometry(0.048, 0.086, 12),
-      lit(0xffdd95),
-      0,
-      -0.237,
-      0,
-    ).rotation.x = Math.PI;
-    return lights;
+    const jet = cut(bot, 0xffdd95, [
+      [-0.28, 0.002, 0.002, 0, 0, 0, 0xff933b],
+      [-0.228, 0.036, 0.036],
+      [-0.204, 0.046, 0.046, 0, 0, 0, 0xfffadd],
+    ]);
+    finish(jet, 102);
+    finishTrim(bot);
   }
   return {
     body,
@@ -799,7 +813,6 @@ export function explorer(
     sash,
     limbs,
     bot,
-    lights,
     fabric,
     face,
     faceLight,

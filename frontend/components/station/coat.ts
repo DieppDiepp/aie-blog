@@ -3,7 +3,7 @@ import * as T from "three";
 const surfaceVaryings = `
      varying vec3 pigment, n, eye, strand;
      // Constant across each triangle: view-space sun and surface kind
-     // (0 woven, 1 hair, 2 painted silk, 3 star sleeves).
+     // (0 woven, 1 hair, 2 painted silk, 3 star sleeves, 4 glass display, 5 jet).
      flat varying vec4 surface;
 `;
 
@@ -23,6 +23,7 @@ export function coatMaterial(wake?: () => void) {
     vertexColors: true,
     uniforms: {
       gather: { value: 0 },
+      guideLids: { value: 0 },
       hands: { value: hands },
       fingers: { value: fingers },
       bend: { value: bend },
@@ -226,7 +227,7 @@ export function coatMaterial(wake?: () => void) {
        // strand interpolator for them, without a second vec3 per pixel.
        if(surface.w==0.){
          strand=position;
-         if(tailoring.z==0. && tailoring.w==100.)surface.w=3.;
+         if(tailoring.z==0. && tailoring.w>=100.)surface.w=tailoring.w-97.;
        }
        eye=-v.xyz;
        surface.xyz=mat3(viewMatrix)*normalize(vec3(-16.,24.,-9.));
@@ -238,6 +239,7 @@ export function coatMaterial(wake?: () => void) {
      uniform vec3 keyTone,shadowTone,edgeTone;
      uniform sampler2D silkMap;
      uniform bool printed;
+     uniform float guideLids;
      ${surfaceVaryings}
      void main(){
        vec3 N=normalize(n);
@@ -303,7 +305,7 @@ export function coatMaterial(wake?: () => void) {
          vec3 cloth=pigment;
          if(printed && strand.z>0.)cloth=textureGrad(silkMap,uv,dx*vec2(.5,1.),dy*vec2(.5,1.)).rgb;
          col=mix(cloth,piping,trim)*light;
-       }else{
+       }else if(surface.w==0.){
          // Fine woven lines follow each piece of cloth, fading before
          // the threads become smaller than a pixel on a moving traveller.
          float closeUp=1.-smoothstep(.0012,.004,max(fibre.x,max(fibre.y,fibre.z)));
@@ -315,6 +317,23 @@ export function coatMaterial(wake?: () => void) {
        col*=.47+.53*ink;
        col+=edgeTone*band*.074*smoothstep(.16,.31,facing)*(1.-smoothstep(.31,.51,facing))
               *smoothstep(.01,.29,max(pigment.r,pigment.b));
+       // Keep the light bars on the curved screen. At the end of a
+       // blink the two capsules flatten into small, upturned arcs.
+       if(surface.w==4.){
+         vec2 q=strand.xy;
+         float x=abs(q.x)-.038;
+         float arch=.004+guideLids*(.006-17.*x*x);
+         float smile=smoothstep(.32,.93,guideLids);
+         vec2 span=vec2(.023*smile,.0185*(1.-smoothstep(.0,.58,guideLids)));
+         vec2 offset=max(abs(vec2(x,q.y-arch))-span,0.);
+         float dist=length(offset)-mix(.013,.0045,smile);
+         float aa=clamp(width*.4,.0004,.012);
+         float led=1.-smoothstep(-aa,aa,dist);
+         float halo=1.-smoothstep(0.,.022,dist);
+         float rim=smoothstep(.081,.106,length(q));
+         col=pigment*(.84+.29*facing)+vec3(.01,.12,.17)*(rim+.85*halo);
+         col=mix(col,vec3(.24,.96,1.),led);
+       }else if(surface.w==5.)col=pigment;
        gl_FragColor=vec4(col,1.);
        #include <tonemapping_fragment>
        #include <colorspace_fragment>

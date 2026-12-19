@@ -180,7 +180,6 @@ export function animateVisitor(
     rig.gaze.x = T.MathUtils.clamp(rig.gaze.x + 1.76 * curve, -1, 1);
     reaction.step(walker, dt, reduce, rig.gaze, head.rotation, look.reply);
     if (walker.dance.busy || walker.dashing) rig.gaze.z = 0;
-    for (const light of rig.lights) light.scale.y = 1 - 0.86 * look.pulse;
     const gesture = Math.max(idle.lift, 0.3 * look.reply * idle.amount);
     for (const { s, thigh, calf, boot, arm, forearm, foot } of legs) {
       const t = (phase + (s === 1 ? 0 : 0.5)) % 1;
@@ -395,6 +394,8 @@ export function animateVisitor(
     rig.skirt.scale.y = T.MathUtils.lerp(standingLength, 1, crouch);
     rig.fabric.uniforms.gather.value = crouch;
     if (!bot.visible) return;
+    const salute = reduce ? 0 : dance.salute;
+    rig.fabric.uniforms.guideLids.value = Math.max(look.pulse, salute);
     const hover = reduce ? 0 : Math.sin(now * 0.003);
     const side = 0.756 + 0.064 * hover + 0.428 * dance.weight;
     const trail = run * 0.229 + dash * 0.404;
@@ -404,7 +405,8 @@ export function animateVisitor(
     bot.position.set(
       x - (side + lag) * Math.cos(yaw) - depth * Math.sin(yaw),
       1.557 +
-        0.23 * dance.weight +
+        0.23 * dance.weight -
+        0.156 * salute +
         0.064 * hover -
         0.16 * dash +
         liftOff * 0.46,
@@ -413,7 +415,11 @@ export function animateVisitor(
     clearShoulder(bot.position, steps.pose, liftOff);
     bot.position.y += ground;
     bot.rotation.set(
-      0.058 * hover + 0.147 * run + look.reply * 0.1 - look.pulse * 0.17,
+      0.34 * salute +
+        0.058 * hover +
+        0.147 * run +
+        look.reply * 0.1 -
+        look.pulse * 0.17,
       yaw + 0.594 + 0.101 * hover + 0.95 * look.reply,
       -0.23 * lean - 0.124 * dash - 0.21 * look.reply,
     );
