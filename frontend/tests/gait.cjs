@@ -498,14 +498,20 @@ test("each triangle in the walking and portrait batches shares one surface type"
       assert.ok(position.count <= 10200 && index.count / 3 <= 18000);
     }
     assert.deepEqual(types, expected);
-    let pinned = 0,
-      shortHair = 0;
+    // Check every signed motion group, including short locks above the
+    // temples. A majority count alone can hide an unanchored strand.
+    const roots = new Set(),
+      ends = new Set();
     for (let k = 0; k < position.count; k++) {
       if (tailoring.getZ(k) !== 1) continue;
-      shortHair++;
-      if (position.getY(k) >= 0.15 || !tailoring.getY(k)) pinned++;
+      const length = tailoring.getY(k);
+      const id = (length < 0 ? "fringe" : "short") + tailoring.getW(k);
+      if (length === 0 || length === -1) roots.add(id);
+      if (length === 100 || length === -101) ends.add(id);
     }
-    assert.ok(pinned > shortHair / 2 && pinned < shortHair);
+    assert.deepEqual(roots, ends);
+    assert.ok([...roots].some((id) => id.startsWith("short")));
+    assert.ok([...roots].some((id) => id.startsWith("fringe")));
     disposeScene(scene);
   }
 });

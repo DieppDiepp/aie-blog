@@ -626,6 +626,82 @@ test("both hands clear the pleated skirt through idle breathing, shifts and the 
   require("./.compiled/parts").disposeScene(rig.body.parent);
 });
 
+test("the fringe keeps its roots, independent tips and eye clearance after batching", () => {
+  const { batchOutfit } = require("./.compiled/outfit");
+  const scene = new T.Scene(),
+    rig = explorer(scene);
+  const batch = batchOutfit(scene, rig.body, rig.fabric);
+  const {
+    attributes: { position, tailoring },
+    index,
+  } = batch.geometry;
+  // Recover only the fringe in local head space. Both the root (-1)
+  // and tip (-101) have to survive the signed byte conversion.
+  const roots = new Set(),
+    tips = new Set(),
+    strands = [];
+  const fringe = (i) => tailoring.getZ(i) === 1 && tailoring.getY(i) < 0;
+  for (let i = 0; i < index.count; i += 3) {
+    const a = index.getX(i),
+      b = index.getX(i + 1),
+      c = index.getX(i + 2);
+    if (![a, b, c].some(fringe)) continue;
+    assert.ok([a, b, c].every(fringe));
+    strands.push(a, b, c);
+  }
+  const g = new T.BufferGeometry(),
+    p = new T.Float32BufferAttribute(new Float32Array(position.count * 3), 3);
+  g.setAttribute("position", p);
+  g.setIndex(strands);
+  const vertices = new Set(strands);
+  for (const i of vertices) {
+    const length = -tailoring.getY(i) - 1;
+    assert.ok(length >= 0 && length <= 100);
+    if (!length) {
+      assert.ok(position.getY(i) > 0.3);
+      roots.add(tailoring.getW(i));
+    }
+    if (length === 100) tips.add(tailoring.getW(i));
+  }
+  assert.deepEqual(tips, roots);
+  assert.ok(tips.size >= 16);
+  const locks = new T.Mesh(g, rig.fabric),
+    face = new T.Mesh(rig.face.geometry, rig.face.material);
+  const ray = new T.Raycaster();
+  // Stress the entire lower fringe with a uniform displacement slightly
+  // larger than the measured motion of the lock over the bridge.
+  for (const x of [-0.004, 0, 0.004])
+    for (const y of [-0.004, 0.004]) {
+      for (const i of vertices) {
+        const loose = tailoring.getY(i) < -23;
+        p.setXYZ(
+          i,
+          position.getX(i) + (loose ? x : 0),
+          position.getY(i) + (loose ? y : 0),
+          position.getZ(i),
+        );
+      }
+      g.computeBoundingSphere();
+      for (const offset of [-0.72, 0, 0.72])
+        for (const side of [-1, 0, 1]) {
+          const target = new T.Vector3(
+            side * 0.055,
+            side ? 0.135 : 0.103,
+            side ? 0.124 : 0.136,
+          );
+          const start = target.clone().add(new T.Vector3(offset, 0, 1));
+          ray.set(start, target.sub(start).normalize());
+          assert.equal(
+            ray.intersectObjects([face, locks])[0]?.object === face,
+            true,
+            JSON.stringify({ x, y, side, offset }),
+          );
+        }
+    }
+  g.dispose();
+  require("./.compiled/parts").disposeScene(scene);
+});
+
 test("the sweeping fringe leaves both pupil centres visible from the front and shallow side angles", () => {
   const rig = explorer(new T.Group());
   rig.head.updateWorldMatrix(true, true);

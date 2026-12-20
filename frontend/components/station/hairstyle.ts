@@ -33,6 +33,7 @@ export function hairstyle(tail = false) {
     v = new T.Vector3(),
     paint = new T.Color();
   let id = 0;
+  let fringe = false;
   function lock(
     a: Point,
     b: Point,
@@ -79,7 +80,13 @@ export function hairstyle(tail = false) {
       striped ||
       d[1] > 400 ||
       (!tail && a[1] > 300 && d[1] > 140 && r > 42);
-    const split = full ? stops.length - 1 : !tail && a[1] > 300 ? 3 : 0;
+    // Save the three extra crown samples on the overlapping nape locks
+    // and spend them on the visible flyaways instead.
+    const split = full
+      ? stops.length - 1
+      : !tail && a[1] > 300 && out[2] >= 0
+        ? 3
+        : 0;
     const curl = turns.length > 0 && !tail;
     const segments = curl
       ? turns.length > 3
@@ -126,7 +133,8 @@ export function hairstyle(tail = false) {
         // Width, distance from root, material/motion region and lock phase.
         strands.push(
           Math.round(x * 100),
-          Math.round(t * 100),
+          // Negative length marks the fringe, including its pinned root.
+          fringe ? -1 - Math.round(t * 100) : Math.round(t * 100),
           tail ? 2 : 1,
           Math.round(offset * 100),
         );
@@ -341,6 +349,7 @@ export function hairstyle(tail = false) {
         forward,
       );
     }
+    fringe = true;
     // Sweep away from an off-centre part. The gaps between ridges
     // trace blue arcs, leaving both pupils visible from the front.
     lock(
@@ -488,6 +497,39 @@ export function hairstyle(tail = false) {
         [-78, 502, 14],
         [-31, 480, 10],
       ],
+    );
+    // Fine flyaways trace the silver fringe in front of the thicker sections.
+    lock(
+      [-31, 344, 26],
+      [-71, 308, 147],
+      [-63, 190, 185],
+      [-166, 170, 121],
+      4,
+      forward,
+    );
+    lock(
+      [-28, 337, 44],
+      [-44, 290, 163],
+      [-33, 178, 162],
+      [-125, 143, 117],
+      5,
+      forward,
+    );
+    lock(
+      [-15, 340, 36],
+      [4, 303, 179],
+      [58, 130, 195],
+      [156, 169, 127],
+      6,
+      forward,
+    );
+    lock(
+      [-16, 339, 42],
+      [23, 332, 168],
+      [96, 183, 190],
+      [190, 216, 108],
+      4,
+      forward,
     );
   }
   const geo = new T.BufferGeometry();
