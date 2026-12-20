@@ -2,7 +2,7 @@ import { SlopeContact } from "./slope-contact";
 import { terrainHeight } from "./terrain";
 import * as T from "three";
 import { Reactions } from "./visitor-expression";
-import { RestPose, foldBehind } from "./visitor-rest";
+import { RestPose } from "./visitor-rest";
 import { Glance } from "./visitor-glance";
 import { Drape } from "./drape";
 import { visitorShadow } from "./visitor-shadow";
@@ -103,7 +103,8 @@ export function animateVisitor(
       !walker.airborne &&
       !walker.dashing &&
       !walker.dance.busy;
-    idle.step(dt, atRest && !steps.striding && !settle, reduce);
+    const still = atRest && !steps.striding && !settle;
+    idle.step(dt, still, reduce);
     const dance = moments.waltz;
     // Use resolved displacement, including any slide along a wall.
     // The navigation heading itself is still catching up to that path.
@@ -111,19 +112,8 @@ export function animateVisitor(
       dance.spin && steps.speed > 0.04 && dt > 0
         ? Math.atan2(x - body.position.x, z - body.position.z) - heading
         : 0;
-    moments.step(
-      walker,
-      dt,
-      atRest && !steps.striding && !settle && !reaction.voice,
-      reduce,
-      turn,
-      lead,
-    );
+    moments.step(walker, dt, still, reduce, turn, lead, !!reaction.voice);
     const crouch = moments.pet;
-    const free =
-      1 - Math.max(crouch, moments.clouds, moments.reading, dance.weight);
-    const clasp = idle.clasp * free;
-    const dip = idle.dip * free;
     // Transfer weight in two beats. Step back onto the turning toe
     // before lifting the free leg, then reverse the order on landing.
     const plant = T.MathUtils.smoothstep(dance.pivot, 0, 0.5),
@@ -152,7 +142,6 @@ export function animateVisitor(
       0.06 * rise +
       0.021 * floatBeat -
       dance.sink -
-      0.041 * dip -
       stance -
       0.107 * run +
       carry * (0.017 + 0.008 * drive) -
@@ -174,7 +163,6 @@ export function animateVisitor(
     torso.rotation.set(
       0.035 +
         0.77 * crouch +
-        0.095 * dip +
         0.175 * run -
         0.069 * carry -
         0.061 * walkSway +
@@ -206,9 +194,7 @@ export function animateVisitor(
     head.rotation.y += 0.58 * curve;
     const rest = (1 - run) * (1 - dash) * (1 - airborne);
     head.rotation.z -= rest * (0.036 + 0.013 * breath) + 0.086 * idle.wrist;
-    head.rotation.x += 0.029 * idle.breath + 0.046 * clasp + 0.082 * dip;
-    head.rotation.z -= 0.074 * dip;
-    head.rotation.y -= 0.16 * clasp;
+    head.rotation.x += 0.029 * idle.breath;
     torso.rotation.y -= rest * 0.085;
     head.rotation.y += rest * 0.126;
     const lastLook = look.yaw;
@@ -225,7 +211,6 @@ export function animateVisitor(
       head.rotation,
       look.reply,
       idle,
-      free,
     );
     if (walker.dance.busy || walker.dashing) rig.gaze.z = 0;
     for (const { s, thigh, calf, boot, arm, forearm, foot } of legs) {
@@ -313,7 +298,8 @@ export function animateVisitor(
       // The parallel knees shorten the sideways projection of the two
       // links by cos²(knee / 2). Preserve the gathered ankle spacing.
       thigh.rotation.z -= tilt;
-      if (dip) thigh.rotation.z -= s * 0.033 * gather * dip * (1 / level - 1);
+      if (dance.clasp)
+        thigh.rotation.z -= s * 0.033 * gather * dance.clasp * (1 / level - 1);
       boot.rotation.z =
         tilt * thigh.scale.x * calf.scale.x +
         (terrain.active ? terrain.roll : 0);
@@ -425,7 +411,6 @@ export function animateVisitor(
         curl - 0.13 + 0.13 * float * Math.sin(phase - 1.52) - 0.04 * flex,
       );
     }
-    if (clasp) foldBehind(rig, clasp, idle.breath);
     moments.pose(rig);
     // Drive the cloth from the dancer's waist, independently of camera yaw.
     const twist = torso.rotation.y * dance.weight;
@@ -457,6 +442,7 @@ export function animateVisitor(
     const tilt = head.rotation.x + torso.rotation.x;
     const gravity = dance.weight * (tilt < 0 ? 0.96 : 0.42) * tilt;
     // Make room under the long locks as the elbows sweep back.
+    const clasp = dance.clasp;
     const sweepBack = clasp * (0.114 + 0.37 * (1 - clasp));
     rig.pony.rotation.set(
       drape.pitch - hanging - gravity + sweepBack,

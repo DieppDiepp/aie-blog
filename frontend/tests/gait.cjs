@@ -247,34 +247,17 @@ test("idle weight transfers keep both feet gathered on the deck at ambient and a
     );
     let min = 0,
       max = 0;
-    const palms = [new T.Vector3(), new T.Vector3()];
-    let upright;
+    const palm = new T.Vector3();
     for (let i = 1; i <= hz * 18; i++) {
       w.step(1 / hz);
       pose(w, (i * 1000) / hz, 1 / hz, false);
       const x = rig.torso.position.x;
       min = Math.min(min, x);
       max = Math.max(max, x);
-      const seconds = i / hz;
-      if (seconds === 9) upright = rig.torso.position.y;
-      if (seconds <= 8 || seconds >= 12.2 || seconds === 10) {
-        for (const [j, { forearm }] of rig.limbs.entries()) {
-          const p = palms[j];
-          forearm.localToWorld(p.set(0, -0.375, 0.003));
-          rig.torso.worldToLocal(p);
-          if (seconds === 10) {
-            assert.ok(
-              Math.abs(p.x) < 0.025 && p.z < -0.26 && Math.abs(p.y) < 0.06,
-            );
-          } else {
-            assert.ok(Math.abs(p.x) < 0.435 && p.y < -0.12 && p.z < 0.17);
-          }
-        }
-        if (seconds === 10) {
-          const separation = palms[0].distanceTo(palms[1]);
-          assert.ok(separation > 0.02 && separation < 0.055);
-          assert.ok(upright - rig.torso.position.y > 0.032);
-        }
+      for (const { forearm } of rig.limbs) {
+        forearm.localToWorld(palm.set(0, -0.375, 0.003));
+        rig.torso.worldToLocal(palm);
+        assert.ok(Math.abs(palm.x) < 0.435 && palm.y < -0.12 && palm.z < 0.17);
       }
       rig.limbs.forEach(({ boot }, k) => {
         assert.ok(boot.getWorldPosition(joint).distanceTo(start[k]) < 0.0015);
@@ -294,24 +277,76 @@ test("idle weight transfers keep both feet gathered on the deck at ambient and a
   }
 });
 
-test("a held idle gesture freezes with the preview and releases before the first dance figure", () => {
+test("idle weight transfer freezes with the preview and releases before the first dance figure", () => {
   const { RestPose } = require("./.compiled/visitor-rest");
   for (const hz of [12, 24, 60, 144]) {
     const idle = new RestPose();
     for (let i = 0; i < hz * 10; i++) idle.step(1 / hz, true, false);
-    assert.ok(idle.clasp > 0.99);
+    assert.ok(idle.amount > 0.99);
     const before = { ...idle };
     idle.step(0, true, false);
     assert.deepEqual({ ...idle }, before);
     idle.step(1 / hz, false, false);
-    assert.ok(idle.clasp > 0 && idle.clasp < before.clasp);
-    const partial = idle.clasp;
+    assert.ok(idle.amount > 0 && idle.amount < before.amount);
+    const partial = idle.amount;
     idle.step(1 / hz, true, false);
-    assert.ok(idle.clasp > partial && idle.clasp <= before.clasp);
+    assert.ok(idle.amount > partial && idle.amount <= before.amount);
     for (let i = 0; i < Math.ceil(0.2 * hz); i++)
       idle.step(1 / hz, false, false);
     assert.deepEqual(idle, new RestPose());
   }
+});
+
+test("a third click lands with both palms behind the waist and a fourth opens the arms", () => {
+  const { CompanionMoments } = require("./.compiled/companion-moments");
+  const rig = explorer(new T.Scene());
+  const m = new CompanionMoments();
+  m.enabled = true;
+  const pose = animateVisitor(rig, m);
+  const palms = [new T.Vector3(), new T.Vector3()];
+  for (const hz of [12, 24, 60, 144]) {
+    const w = new Walker({ ...spawn, heading: 0, yaw: 0 });
+    pose(w, 0, 0, false);
+    for (let j = 0; j < 3; j++) assert.ok(w.danceStep());
+    let held = 0,
+      opened = false,
+      deck;
+    for (let i = 1; i <= hz * 8; i++) {
+      w.step(1 / hz);
+      pose(w, (1000 * i) / hz, 1 / hz, false);
+      if (w.dance.move === 3 && w.dance.holdingPose) {
+        held++;
+        assert.equal(m.waltz.clasp, 1);
+        assert.ok(m.waltz.sink > 0.04 && rig.torso.position.y < 0.965);
+        assert.ok(rig.head.rotation.z < -0.17 && rig.mood.x > 0.67);
+        assert.ok(rig.gaze.y < -0.45 && rig.gaze.z === 0);
+        for (const [j, { forearm, boot }] of rig.limbs.entries()) {
+          const p = palms[j];
+          rig.torso.worldToLocal(forearm.localToWorld(p.set(0, -0.375, 0.003)));
+          assert.ok(
+            Math.abs(p.x) < 0.025 && p.z < -0.26 && Math.abs(p.y) < 0.06,
+          );
+          const contact = sole(boot);
+          assert.ok(contact >= -0.001 && contact < 0.012);
+        }
+        const gap = palms[0].distanceTo(palms[1]);
+        assert.ok(gap > 0.02 && gap < 0.055);
+        const feet = rig.limbs.map((l) =>
+          l.boot.getWorldPosition(new T.Vector3()),
+        );
+        if (!deck) deck = feet;
+        else assert.ok(feet.every((p, j) => p.distanceTo(deck[j]) < 0.0015));
+        if (held === 2) assert.ok(w.danceStep());
+      }
+      if (w.dance.move === 4 && w.dance.time > 6 && w.dance.time < 6.44) {
+        assert.equal(m.waltz.clasp, 0);
+        opened = rig.limbs.every(({ arm }) => Math.abs(arm.rotation.z) > 1.3);
+      }
+    }
+    assert.ok(held === 2 && opened);
+    assert.ok(!m.waltz.weight && !m.volume?.visible);
+  }
+  require("./.compiled/parts").disposeScene(rig.body.parent);
 });
 
 test("the side profile keeps a rounded kneecap through the full running stride", () => {

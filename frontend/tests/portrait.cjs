@@ -50,49 +50,49 @@ test("eyes lead the head, give up fixation behind the player and reset on reduce
   assert.equal(g.yaw, 0);
 });
 
-test("the shy dip breaks eye contact before bending and looks back up before releasing both hands", () => {
+test("the solo looks away on landing, blinks once and looks up before the hands open", () => {
   for (const fps of [12, 24, 60, 144]) {
     const rig = explorer(new T.Scene());
-    const pose = animateVisitor(rig);
+    const m = new (require("./.compiled/companion-moments").CompanionMoments)();
+    m.enabled = m.solo = true;
+    const pose = animateVisitor(rig, m);
     const w = new Walker({ ...spawn, yaw: 0, heading: 0 });
-    let closed = 0,
-      standing;
-    for (let i = 1; i <= fps * 12; i++) {
+    pose(w, 0, 0, false);
+    let closed = 0;
+    for (let i = 1; i <= fps * 6; i++) {
       const t = i / fps;
-      pose(w, 1000 * t, 1 / fps, false);
-      if (i === fps * 9) standing = rig.torso.position.y;
-      if (i === 9.25 * fps) {
+      pose(w, t * 1000, 1 / fps, false);
+      if (i === 4.5 * fps) {
         assert.ok(rig.gaze.x < -0.42 && rig.gaze.y < -0.4);
-        assert.ok(Math.abs(rig.torso.position.y - standing) < 0.009);
+        assert.ok(rig.mood.x > 0.6 && rig.mood.w < 0.01 && rig.mood.z < 0.01);
       }
-      if (t > 9.5 && t < 10.4 && rig.gaze.z === 4) closed++;
-      if (i === fps * 10) {
-        assert.ok(rig.torso.position.y < standing - 0.03);
-        assert.ok(rig.mood.x > 0.65 && rig.mood.w < 0.01 && rig.mood.z < 0.01);
-      }
-      if (i === 10.5 * fps) {
+      if (t > 4.6 && t < 5 && rig.gaze.z === 4) closed++;
+      if (i === fps * 5) {
         assert.ok(
-          Math.abs(rig.gaze.x) < 0.02 && rig.gaze.y > 0.08 && rig.gaze.z === 0,
+          Math.abs(rig.gaze.x) < 0.02 &&
+            Math.abs(rig.gaze.y) < 0.02 &&
+            !rig.gaze.z,
         );
-        assert.ok(rig.mood.x > 0.53);
+        assert.ok(m.waltz.clasp > 0.99);
         assert.ok(
           rig.limbs.every(({ forearm }) => Math.abs(forearm.rotation.z) > 0.75),
         );
       }
-      if (i === 8.75 * fps || i === 11 * fps) {
+      if (i === 4.5 * fps || i === 4.75 * fps) {
         const gaze = rig.gaze.clone(),
           mood = rig.mood.clone();
-        for (let k = 0; k < 10; k++) pose(w, 1000 * t, 0, false);
+        for (let k = 0; k < 10; k++) pose(w, t * 1000, 0, false);
         assert.deepEqual(rig.gaze, gaze);
         assert.deepEqual(rig.mood, mood);
       }
     }
     assert.ok(closed / fps > 0.04 && closed / fps < 0.11);
-    assert.ok(rig.mood.x < 0.05);
+    assert.equal(m.waltz.clasp, 0);
+    require("./.compiled/parts").disposeScene(rig.body.parent);
   }
 });
 
-test("a spoken remark or a nearby greeting takes priority over the shy glance", () => {
+test("a spoken remark or a nearby greeting can guide the resting gaze", () => {
   for (const speak of [true, false]) {
     const rig = explorer(new T.Scene()),
       pose = animateVisitor(rig);
@@ -590,6 +590,44 @@ test("the pocket edition prints the selected blog entry only once per change", (
   require("./.compiled/parts").disposeScene(book);
 });
 
+test("eight quiet seconds reveal the carried blog instead of a dance gesture, even at the rail", () => {
+  const { CompanionMoments } = require("./.compiled/companion-moments");
+  for (const z of [10, 21]) {
+    const scene = new T.Scene(),
+      rig = explorer(scene),
+      m = new CompanionMoments();
+    m.enabled = true;
+    const w = new Walker({ ...spawn, x: 0, z, heading: 0 });
+    const pose = animateVisitor(rig, m);
+    let opens = 0;
+    m.article = () => {
+      opens++;
+      return { slug: "intro", title: "AI Engineer Blog" };
+    };
+    for (const hz of [12, 24, 60, 144]) {
+      w.pose = { ...w.pose };
+      pose(w, 0, 0, false);
+      opens = 0;
+      let first;
+      for (let i = 1; i <= hz * 13; i++) {
+        if (i === hz * 8 && z === 10)
+          pose.reaction.voice = { line: "signal", progress: 0.4, mouth: 0.72 };
+        if (i === hz * 10) pose.reaction.voice = undefined;
+        pose(w, (i * 1000) / hz, 1 / hz, false);
+        if (i === hz * 9 && z === 10) assert.ok(rig.mood.w > 0.6);
+        if (m.volume?.visible) first ??= i / hz;
+        assert.equal(m.waltz.clasp, 0);
+        assert.ok(!m.clouds || !m.reading);
+        if (i >= 9 * hz)
+          assert.ok(m.volume.visible && m.reading > 0.99 && rig.gaze.y < -0.8);
+      }
+      assert.ok(Math.abs(first - 8) < 0.1, String(first));
+      assert.equal(opens, 1);
+    }
+    require("./.compiled/parts").disposeScene(scene);
+  }
+});
+
 test("quiet moments are local to free walking, release on dance input, and sleep on reduced motion", () => {
   const scene = new T.Scene(),
     rig = explorer(scene);
@@ -601,10 +639,10 @@ test("quiet moments are local to free walking, release on dance input, and sleep
     for (let i = 0; i < n; i++) step(w, i * 50, 0.05, reduced);
   };
   m.enabled = true;
-  tick(141);
+  tick(121);
   assert.ok(m.clouds > 0.99 && rig.head.rotation.x < -0.24);
   assert.equal(scene.getObjectByName("Pocket journal"), undefined);
-  tick(180);
+  tick(200);
   const book = scene.getObjectByName("Pocket journal");
   assert.ok(book.visible && m.reading > 0.99);
   assert.ok(
@@ -912,7 +950,8 @@ test("the split trains reach below the knees and the painted panels have matchin
 
 test("both hands clear the pleated skirt through idle breathing, shifts and the behind-the-back clasp", () => {
   const rig = explorer(new T.Scene());
-  const step = animateVisitor(rig);
+  const m = new (require("./.compiled/companion-moments").CompanionMoments)();
+  const step = animateVisitor(rig, m);
   const w = new Walker({ ...spawn });
   const ray = new T.Raycaster(),
     point = new T.Vector3(),
@@ -920,8 +959,7 @@ test("both hands clear the pleated skirt through idle breathing, shifts and the 
     origin = new T.Vector3();
   const skirt = rig.skirt.children[0];
   skirt.material.side = T.DoubleSide;
-  let elapsed = 0;
-  for (const t of [
+  const idleSamples = [
     0,
     Math.PI / 0.0052,
     1500,
@@ -938,38 +976,52 @@ test("both hands clear the pleated skirt through idle breathing, shifts and the 
     11350,
     14800,
     15700,
-  ]) {
-    do {
-      const dt = Math.min(50, t - elapsed);
-      elapsed += dt;
-      step(w, elapsed, dt * 0.001, false);
-    } while (elapsed < t);
-    rig.body.updateMatrixWorld(true);
-    for (const { forearm } of rig.limbs) {
-      const glove = forearm.children[0],
-        pos = glove.geometry.attributes.position;
-      let samples = 0;
-      for (let i = 0; i < pos.count; i++) {
-        if (pos.getY(i) > -0.27) continue;
-        point.fromBufferAttribute(pos, i).applyMatrix4(glove.matrixWorld);
-        rig.skirt.getWorldPosition(radial);
-        radial.y = point.y;
-        radial.sub(point).normalize();
-        // Cast from outside both layers so even an embedded fingertip is detected.
-        ray.set(origin.copy(point).addScaledVector(radial, -0.35), radial);
-        const hit = ray.intersectObject(skirt)[0];
-        if (!hit) continue;
-        samples++;
-        assert.ok(
-          hit.distance > 0.355,
-          "hand clearance " + (hit.distance - 0.35),
-        );
-      }
-      if (!samples) {
-        // A raised glove can miss every horizontal ray only when it clears the waist.
-        const fingertips = new T.Box3().setFromObject(glove, true).min.y;
-        const waist = new T.Box3().setFromObject(skirt, true).max.y;
-        assert.ok(fingertips > waist, `missing skirt intersection at ${t} ms`);
+  ];
+  const danceSamples = [
+    4200, 4250, 4280, 4300, 4330, 4380, 4580, 5000, 5300, 5400, 5450, 5500,
+    5600,
+  ];
+  for (const samples of [idleSamples, danceSamples]) {
+    let elapsed = 0;
+    m.enabled = m.solo = samples === danceSamples;
+    w.pose = { ...spawn };
+    step(w, 0, 0, false);
+    for (const t of samples) {
+      do {
+        const dt = Math.min(50, t - elapsed);
+        elapsed += dt;
+        step(w, elapsed, dt * 0.001, false);
+      } while (elapsed < t);
+      rig.body.updateMatrixWorld(true);
+      for (const { forearm } of rig.limbs) {
+        const glove = forearm.children[0],
+          pos = glove.geometry.attributes.position;
+        let samples = 0;
+        for (let i = 0; i < pos.count; i++) {
+          if (pos.getY(i) > -0.27) continue;
+          point.fromBufferAttribute(pos, i).applyMatrix4(glove.matrixWorld);
+          rig.skirt.getWorldPosition(radial);
+          radial.y = point.y;
+          radial.sub(point).normalize();
+          // Cast from outside both layers so even an embedded fingertip is detected.
+          ray.set(origin.copy(point).addScaledVector(radial, -0.35), radial);
+          const hit = ray.intersectObject(skirt)[0];
+          if (!hit) continue;
+          samples++;
+          assert.ok(
+            hit.distance > 0.355,
+            "hand clearance " + (hit.distance - 0.35),
+          );
+        }
+        if (!samples) {
+          // A raised glove can miss every horizontal ray only when it clears the waist.
+          const fingertips = new T.Box3().setFromObject(glove, true).min.y;
+          const waist = new T.Box3().setFromObject(skirt, true).max.y;
+          assert.ok(
+            fingertips > waist,
+            `missing skirt intersection at ${t} ms`,
+          );
+        }
       }
     }
   }

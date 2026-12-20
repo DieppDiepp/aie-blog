@@ -1,4 +1,5 @@
 import { MathUtils, Vector3 } from "three";
+import { lidFrame } from "./visitor-glance";
 import type { explorer } from "./visitorModel";
 
 const { lerp, smootherstep: smooth } = MathUtils;
@@ -15,8 +16,10 @@ const phrase = [
   [2.54, 1.38, -0.36, -0.39, 0.99, 0.34, -0.24, -0.09],
   [3.25, 1.3, -0.08, -0.37, 0.68, 0.15, -0.12, -0.06],
   [3.94, 1.14, -0.32, -0.37, 2.56, -0.54, -0.21, -0.04],
-  [4.58, 0.06, -0.59, -1.32, 0.09, -1.18, 0.05, 0.16],
-  [5.02, 0.08, -0.47, -0.94, 0.36, -0.91, 0.15, 0.26],
+  // Lower the open arms to either side of the skirt before drawing
+  // them behind the waist. Return along the same arc into figure four.
+  [4.43, 0.28, 0.05, -0.34, 0.12, -0.09, 0.06, 0.16],
+  [5.12, 0.28, 0.05, -0.34, 0.12, -0.09, 0.06, 0.16],
   [5.8, 1.31, -0.29, -0.41, 1.01, 0.22, -0.11, -0.06],
   [6.44, 1.71, -0.23, -0.4, 2.34, -0.33, -0.26, 0.02],
   [6.85, 1.43, -0.18, -0.36, 2.62, -0.34, -0.08, 0.14],
@@ -62,6 +65,7 @@ export class Waltz {
   point = 0;
   sink = 0;
   salute = 0;
+  clasp = 0;
   step(t: number, dt: number, reset: boolean, strength = 1, still = false) {
     if (reset) {
       this.time =
@@ -69,6 +73,7 @@ export class Waltz {
         this.spin =
         this.pivot =
         this.point =
+        this.clasp =
         this.salute =
         this.sink =
           0;
@@ -110,10 +115,13 @@ export class Waltz {
     // authored time, including the hold and release of a single click.
     this.salute = w * windowed(at, 7.14, 7.67, 7.81, 8.32);
     this.point = w * windowed(at, 5.69, 6.58, 7.46, 8.35);
+    // Hold the smile and joined hands at the third click's stop (4.58).
+    // Keep the same timing on a continuous turn, pause or early release.
+    this.clasp = w * windowed(at, 3.99, 4.46, 5.06, 5.68);
     this.sink =
       w *
       (0.05 * windowed(at, 0.37, 1.28, 1.35, 2.04) +
-        0.055 * windowed(at, 3.85, 4.71, 4.97, 5.91) +
+        0.045 * windowed(at, 4.32, 4.63, 4.73, 5.22) +
         0.071 * windowed(at, 6.6, 7.54, 7.65, 8.45));
   }
   upperBody(rig: Rig) {
@@ -122,7 +130,8 @@ export class Waltz {
     const t = this.time,
       { head, torso, gaze, mood } = rig;
     const high = windowed(t, 2.48, 3.19, 3.52, 4.38);
-    const low = windowed(t, 4.01, 4.83, 5, 5.75);
+    const low = windowed(t, 4.18, 4.63, 4.73, 5.28);
+    const glance = windowed(t, 4.05, 4.38, 4.67, 5.02);
     const bow = windowed(t, 6.65, 7.51, 7.68, 8.45);
     const spot =
       windowed(t, 2.22, 2.8, 2.93, 3.28) - windowed(t, 3.1, 3.5, 3.62, 4.11);
@@ -152,11 +161,20 @@ export class Waltz {
       0.26 * wind - 0.56 * spot - 0.24 * bow,
       w,
     );
-    head.rotation.z = lerp(head.rotation.z, -0.1 + 0.13 * high + 0.16 * bow, w);
-    gaze.x = lerp(gaze.x, -0.58 * spot + 0.37 * wind - 0.46 * bow, w);
-    gaze.y = lerp(gaze.y, 0.28 * high - 0.53 * low - 0.41 * bow, w);
+    head.rotation.z = lerp(
+      head.rotation.z,
+      -0.1 + 0.13 * high + 0.16 * bow - 0.105 * low,
+      w,
+    );
+    gaze.x = lerp(
+      gaze.x,
+      -0.58 * spot + 0.37 * wind - 0.46 * bow - 0.46 * glance,
+      w,
+    );
+    gaze.y = lerp(gaze.y, 0.28 * high - 0.53 * glance - 0.41 * bow, w);
     gaze.z = Math.max(
       gaze.z,
+      Math.round(w * lidFrame(t - 4.64)),
       Math.round(
         4 *
           w *
@@ -166,7 +184,7 @@ export class Waltz {
           ),
       ),
     );
-    mood.x = lerp(mood.x, 0.28 - 0.19 * low + 0.1 * bow, w);
+    mood.x = lerp(mood.x, 0.28 + 0.44 * low + 0.1 * bow, w);
   }
   pose(rig: Rig) {
     const w = this.weight;
@@ -181,9 +199,7 @@ export class Waltz {
         hand = rig.hands[i],
         f = rig.fingers[i];
       const up = s < 0 ? high : 0;
-      const fold =
-        windowed(beat, 0.86, 1.34, 1.43, 1.84) +
-        windowed(beat, 4.06, 4.55, 4.8, 5.56);
+      const fold = windowed(beat, 0.86, 1.34, 1.43, 1.84);
       arm.rotation.z = lerp(
         arm.rotation.z,
         s * (arc(beat, 1) + 0.79 * up - 0.18 * s * high),
@@ -209,7 +225,7 @@ export class Waltz {
       // inherited scale along each bone as it rotates out to the side.
       const axis = this.axis;
       const length = rig.torso.scale.y;
-      const reach = w * (1 - 0.9 * fold);
+      const reach = w * (1 - 0.9 * fold) * (1 - this.clasp);
       axis
         .set(0, 1, 0)
         .applyQuaternion(arm.quaternion)
@@ -241,5 +257,44 @@ export class Waltz {
           ),
         );
     }
+    if (this.clasp) foldBehind(rig, this.clasp, Math.sin(3 * t));
+  }
+}
+
+// In torso space the palms overlap near the small of the back.
+// Open the elbows on the way past the flared skirt, on both entry and exit.
+function foldBehind(rig: Rig, clasp: number, breath: number) {
+  const sweep = 4 * clasp * (1 - clasp);
+  for (let i = 0; i < 2; i++) {
+    const { arm, forearm, s } = rig.limbs[i];
+    const lead = i === 0;
+    const t = clasp + (lead ? 0.036 : -0.036) * sweep;
+    arm.rotation.x =
+      lerp(arm.rotation.x, (lead ? 0.757 : 0.778) + 0.008 * breath, t) +
+      0.124 * sweep;
+    arm.rotation.z = lerp(arm.rotation.z, -s * 0.07, t) + s * 0.33 * sweep;
+    forearm.rotation.x = lerp(forearm.rotation.x, lead ? -0.55 : -0.49, t);
+    forearm.rotation.y = lerp(
+      forearm.rotation.y,
+      s * (lead ? 0.093 : 0.025),
+      t,
+    );
+    forearm.rotation.z = lerp(
+      forearm.rotation.z,
+      -s * (lead ? 0.81 : 0.842),
+      t,
+    );
+    const hand = rig.hands[i],
+      fingers = rig.fingers[i];
+    const close = smooth(t, 0.42, 1);
+    hand.x = lerp(hand.x, lead ? 0.15 : 0.26, close);
+    hand.y = lerp(hand.y, lead ? -0.08 : 0.12, close);
+    hand.z = lerp(hand.z, lead ? 0.028 : 0.05, close);
+    hand.w = lerp(hand.w, 0.04 * s, close);
+    const curl = (lead ? 0.1 : 0.23) + 0.035 * breath;
+    fingers.x = lerp(fingers.x, curl + 0.23, close);
+    fingers.y = lerp(fingers.y, curl + 0.12, close);
+    fingers.z = lerp(fingers.z, curl + 0.05, close);
+    fingers.w = lerp(fingers.w, curl, close);
   }
 }

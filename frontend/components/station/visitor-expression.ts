@@ -1,5 +1,4 @@
 import { MathUtils, Vector4, Vector3, type Euler } from "three";
-import { lidFrame } from "./visitor-glance";
 import type { RestPose } from "./visitor-rest";
 import type { Line, Phrase } from "./aside";
 import type { Position, Walker } from "./movement";
@@ -105,7 +104,6 @@ export class Reactions {
     head: Euler,
     reply: number,
     rest?: RestPose,
-    free = 1,
   ) {
     if (reduced) {
       this.clear();
@@ -156,8 +154,7 @@ export class Reactions {
     let look = 0,
       lean = 0,
       smile = 0,
-      brow = 0,
-      speaking = 0;
+      brow = 0;
     if (voice && canLook) {
       const p = voice.progress,
         d = readings[voice.line];
@@ -165,7 +162,6 @@ export class Reactions {
         (1 - smoothstep(w.speed, 0.1, 3)) *
         smoothstep(p, 0, 0.09) *
         (1 - smoothstep(p, 0.84, 1));
-      speaking = weight;
       const answer = smoothstep(p, d.turn - 0.07, d.turn + 0.09);
       look = weight * lerp(d.from, d.to, answer);
       lean = weight * d.tilt * answer;
@@ -187,22 +183,10 @@ export class Reactions {
       head.z += this.lean;
     }
     const alone = (1 - cue) * (1 - focus);
-    // Break eye contact before the knees bend. Meet the lens again on
-    // the way up while the hands are still clasped behind the waist.
-    const shy = (rest?.clasp ?? 0) * free * alone * (1 - speaking);
-    const dip = rest?.dip ?? 0;
-    if (shy > 0) {
-      const away =
-        smoothstep(t, 8.68, 9.11) * (1 - smoothstep(t, 10.04, 10.49));
-      eyes.x = lerp(eyes.x, -0.52, shy * away);
-      eyes.y = lerp(eyes.y, -0.47 - 0.15 * dip, shy * away);
-      eyes.z = Math.max(eyes.z, Math.round(shy * lidFrame(t - 9.79)));
-    }
     const delight =
       (1 - focus) *
       Math.max(
         alone * 0.46 * easeIn,
-        shy * (0.46 + 0.25 * dip),
         smile,
         greeting,
         0.76 * reply,

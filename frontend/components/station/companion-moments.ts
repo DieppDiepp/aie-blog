@@ -40,6 +40,7 @@ export class CompanionMoments {
     reduce: boolean,
     turn = 0,
     lead = 0,
+    speaking = false,
   ) {
     const manual = w.dance.busy;
     const delta = T.MathUtils.clamp(dt, 0, 0.1);
@@ -81,7 +82,11 @@ export class CompanionMoments {
     const active = !manual && eligible && !w.goal && !w.stick.x && !w.stick.z;
     this.clock += delta;
     const pet = active ? this.welcome : 0;
-    this.age = active && !pet ? this.age + delta : 0;
+    // The first voice line can start at exactly eight seconds. Keep
+    // reading through speech. After the book closes, a spoken cue can
+    // still interrupt the solo and reset it before the next turn.
+    const interrupt = speaking && this.age % 31 >= 21.25;
+    this.age = active && !pet && !interrupt ? this.age + delta : 0;
     const t = this.age % 31;
     const radius = Math.hypot(w.pose.x, w.pose.z);
     const edge =
@@ -100,14 +105,16 @@ export class CompanionMoments {
       this.yielding = this.waltz.weight > 0;
     } else if (manual) {
       this.waltz.step(w.dance.time, delta, false, w.dance.weight, reduce);
-    } else if (active && !edge && !pet) {
+    } else if (active && !edge && !pet && !speaking) {
       this.waltz.step((this.age % 62) - 22, delta, false);
     } else {
       this.waltz.release(delta, turn, lead);
     }
     const release = delta / 0.2;
-    const page = smooth(t, 13, 14.3) * (1 - smooth(t, 20, 21.25));
-    const sky = smooth(t, 4.8, 6.4) * (1 - smooth(t, 10, 11.6));
+    // Bring both hands up together. The cover appears at 6% of the
+    // reach, eight seconds into a quiet spell, including at the rail.
+    const page = smooth(t, 7.75, 8.95) * (1 - smooth(t, 20, 21.25));
+    const sky = smooth(t, 4.1, 5.4) * (1 - smooth(t, 6.55, 7.75));
     this.reading = Math.max(this.reading - release, page);
     this.clouds = Math.max(this.clouds - release, edge ? sky : 0);
     this.pet = Math.max(this.pet - release, pet);
