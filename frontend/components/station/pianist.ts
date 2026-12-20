@@ -182,8 +182,8 @@ export function pianist(rig: Rig, x: number, z: number) {
         else treble = Math.max(treble, note);
       }
     }
-    // Middle C belongs to the melody. Slide the gap between the thumbs
-    // as a pair so a solo can reach the centre of its actual key.
+    // Slide the thumbs as a pair for a direct preview. The actual score
+    // can pass a key between hands, so its grip targets take precedence.
     const leftKey =
       !reduced && lead && lead.left.delay <= preparation ? lead.left.key : bass;
     const rightKey =

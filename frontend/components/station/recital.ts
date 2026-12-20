@@ -61,7 +61,8 @@ function score(title: string, composer: string, bpm: number, beatsPerBar = 4) {
     // Individual hammers, lights and strings retain their own timings.
     const first: (Strike | undefined)[] = [];
     for (const note of notes) {
-      const side = note.key < 60 ? 0 : 1;
+      // Follow the scored hand even when a phrase crosses middle C.
+      const side = note.left ? 1 : 0;
       const start = first[side];
       if (start && note.at - start.at <= 0.055) note.anchor = start.key;
       else first[side] = note;
@@ -554,7 +555,7 @@ export class Recital {
     const last = piece.notes[piece.notes.length - 1].at;
     cue.ending = Math.max(0, (t - last) / (piece.duration - last));
     // Scheduled voices are ordered by attack. A sustained bass can
-    // outlast several new gestures. Only the latest owns the wrist,
+    // outlast several new gestures. The latest held note owns the wrist,
     // while all notated keys keep their individual release curves.
     for (const { note } of this.live) {
       const delay = note.at - t;
@@ -587,7 +588,7 @@ export class Recital {
       // Keep the physical key down until its notated lift. Wrists can
       // already be crossing to the next group during the sustain.
       if (delay > 0 && delay <= preparation) {
-        const hand = note.key < 60 ? left : right;
+        const hand = note.left ? left : right;
         if (delay < hand.delay) {
           hand.key = note.anchor;
           hand.delay = delay;
@@ -597,11 +598,11 @@ export class Recital {
       // rises. Never keep the hand down for the damper tail.
       if (cue.pedal > 0 && t >= note.lift && t < note.damp)
         cue.ringing |= 1 << note.key % 12;
-      if (delay <= 0) {
-        const hand = note.key < 60 ? left : right;
-        hand.held = t < note.lift ? note.anchor : 0;
-        if (t < note.lift && !this.held.includes(note.key))
-          this.held.push(note.key);
+      if (delay <= 0 && t < note.lift) {
+        // A short note ending must not clear the other fingers' support.
+        const hand = note.left ? left : right;
+        hand.held = note.anchor;
+        if (!this.held.includes(note.key)) this.held.push(note.key);
       }
     }
     return this.held;

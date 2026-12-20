@@ -1226,7 +1226,53 @@ test("an interrupted frame and reduced motion still put a separate fingertip on 
   require("./.compiled/parts").disposeScene(scene);
 });
 
-test("the Bach arpeggio releases the wrist while the bass keys stay down", (t) => {
+test("wrist and gaze cues follow each scored hand through crossovers and shorter notes under a held chord", (t) => {
+  const { player, advance, ctx } = stage(t);
+  ctx.outputLatency = 0.135;
+  for (const [i, piece] of pieces.entries()) {
+    player.start(i);
+    assert.deepEqual(player.keys, []);
+    // Reconstruct the gestures from the pads that actually reach the keys,
+    // including rolls crossing middle C and thumbs changing hands on B3.
+    const tracks = player.lead.fingering.map((grips) => {
+      const notes = grips
+        .flatMap((g) => g.pads.flatMap((p) => p.notes))
+        .sort((a, b) => a.at - b.at);
+      let first;
+      // Pad order is independent of score order for simultaneous attacks.
+      for (const n of notes) {
+        if (!first || n.at - first.at > 0.055) {
+          first = n;
+          assert.ok(
+            notes.some((other) => other.at === n.at && other.key === n.anchor),
+          );
+        }
+        assert.equal(n.anchor, first.anchor);
+      }
+      return notes;
+    });
+    for (let f = 0; f < piece.duration * 30; f++) {
+      advance(1 / 30, f % 3 === 0);
+      const keys = player.keys;
+      const { seconds, right, left } = player.lead;
+      for (const [side, hand] of [right, left].entries()) {
+        const track = tracks[side];
+        const held = track.findLast((n) => n.at <= seconds && seconds < n.lift);
+        const next = track.find((n) => n.at > seconds);
+        const delay = next ? next.at - seconds : Infinity;
+        assert.equal(hand.held, held?.anchor ?? 0);
+        if (delay <= preparation) {
+          assert.equal(hand.key, next.anchor);
+          assert.equal(hand.delay, delay);
+        } else assert.equal(hand.delay, Infinity);
+      }
+      assert.equal(!!(left.held || right.held), keys.length > 0);
+    }
+  }
+  player.dispose();
+});
+
+test("the Bach arpeggio passes G3 to the right hand while the left holds C3 and E3", (t) => {
   const { player, advance, ctx } = stage(t);
   ctx.outputLatency = 0.14;
   player.start(1);
@@ -1243,10 +1289,11 @@ test("the Bach arpeggio releases the wrist while the bass keys stay down", (t) =
   assert.equal(player.lead.left.held, 52);
   advance(0.25 * beat);
   assert.deepEqual(player.keys, [48, 52, 55]);
-  assert.equal(player.lead.left.held, 55);
+  assert.equal(player.lead.left.held, 52);
+  assert.equal(player.lead.right.held, 55);
   advance(0.25 * beat);
   assert.deepEqual(player.keys, [48, 52, 60]);
-  assert.equal(player.lead.left.held, 0);
+  assert.equal(player.lead.left.held, 52);
   assert.equal(player.lead.right.held, 60);
   player.dispose();
 });
