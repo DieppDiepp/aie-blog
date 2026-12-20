@@ -10,7 +10,7 @@ import { powerColumns } from "./bus";
 import { galleryDetail } from "./gallery";
 import { spineFaces } from "./spines";
 import { ArchiveView, type ArchiveShot } from "./archive-view";
-import { repeatAround } from "./bays";
+import { archiveLayer, repeatAround } from "./bays";
 import { vault } from "./vault";
 import type { StationSound } from "./sound";
 import * as T from "three";
@@ -38,7 +38,7 @@ export function* assembleArchive(
   wake: () => void,
   count: () => number = () => 1,
   onEntry?: (load: (index: number) => void) => void,
-  complete?: (root: T.Object3D, addresses?: boolean) => void,
+  complete?: (root: T.Object3D, primeMaps?: boolean) => void,
 ) {
   const steel = metal(0x393636, 0.82),
     dark = metal(0x181c22),
@@ -81,7 +81,7 @@ export function* assembleArchive(
   const projection = new T.Matrix4();
   const previous = new T.Matrix4().multiplyScalar(0);
   const clipSuspension = yield* assembleSuspension(scene);
-  complete?.(scene);
+  complete?.(scene, true); // Painted balcony atlas
   // The shaft flight and the reader can both replace the framing chosen
   // by the extraction clock. Cull only after the final lens is known.
   scene.onBeforeRender = (_renderer, _scene, lens) => {
@@ -139,6 +139,7 @@ export function* assembleArchive(
     complete?.(rack);
   }
   const frameMeshes = rack.children.slice();
+  let drawers: T.InstancedMesh[];
   yield;
   {
     const g = new T.Group();
@@ -160,8 +161,6 @@ export function* assembleArchive(
       );
       part(g, geo, paint, x, y, z);
     }
-    box(g, m.void, 0, 0, 3.83, 0.74, 1.77, 1.06);
-    part(g, new T.PlaneGeometry(0.69, 1.72), m.carbon, 0, 0, 4.361);
     for (const sign of [-1, 1]) {
       fitting(m.copper, sign * 0.34, 0, 4.41, 0.025, 1.69, 0.083);
       part(g, new T.PlaneGeometry(0.011, 1.58), m.white, sign * 0.29, 0, 4.442);
@@ -182,16 +181,24 @@ export function* assembleArchive(
     fitting(m.void, 0, -0.543, 4.53, 0.16, 0.121, 0.04);
     part(g, new T.PlaneGeometry(0.064, 0.024), m.fire, 0, -0.53, 4.561);
     fitting(m.red, 0, -0.53, 4.43, 0.26, 0.305, 0.15);
-    repeatAround(rack, bays, g, topFirst, reserved, weld);
+    // Seat the face before the solid housing in the same index buffer.
+    // Let the opaque glass and the moving arm populate depth before
+    // running the full metal shader on the recessed casings.
+    part(g, new T.PlaneGeometry(0.69, 1.72), m.carbon, 0, 0, 4.361);
+    box(g, m.void, 0, 0, 3.83, 0.74, 1.77, 1.06);
+    drawers = repeatAround(rack, bays, g, topFirst, reserved, weld);
   }
   yield;
   const shutters = tambour(rack);
   yield;
-  spineFaces(rack, levels);
+  const faces = spineFaces(rack, levels);
+  if (faces) frameMeshes.push(faces);
   yield;
   const power = powerColumns(rack, topFirst);
+  archiveLayer(rack.children, "carousel");
+  archiveLayer(drawers, "housing");
   const clipRack = shelfRanges(frameMeshes, rack);
-  complete?.(rack);
+  complete?.(rack, true); // Glass and latch atlas
   const frame = group(scene);
   for (const x of [-0.41, 0.41])
     box(frame, m.fire, x, 0, 4.47, 0.052, 1.98, 0.055);

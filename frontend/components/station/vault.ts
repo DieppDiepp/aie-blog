@@ -1,4 +1,4 @@
-import { galleryVisibility, repeatAround } from "./bays";
+import { archiveLayer, galleryVisibility, repeatAround } from "./bays";
 import { partitionBy } from "./plaza-batches";
 import {
   clerestory,
@@ -173,9 +173,9 @@ export function* vault(
   }
   const stack = new T.Group();
   wall(stack, false);
-  const clip = galleryVisibility(
-    repeatAround(scene, 24, stack, [0], windowSector),
-  );
+  const walls = repeatAround(scene, 24, stack, [0], windowSector);
+  archiveLayer(walls, "wall");
+  const clip = galleryVisibility(walls);
   yield;
   // Window lights are baked into the bookcase atlas. Keep only the
   // pin lights on the balcony rail in front of those panes.
@@ -212,6 +212,7 @@ export function* vault(
   );
   yield;
   bake(gallery, "compact");
+  archiveLayer(gallery.children, "wall");
   yield;
   // Stage the largest sort separately. Reserve extra draw calls for
   // large gaps between the visible parts of the gallery.

@@ -529,7 +529,7 @@ test("the well uses the live descent lens and catches the lock once in each dire
 
 for (const hz of [30, 60])
   test(
-    "the descent primes bounds, shaders and label textures before the first shared pass at " +
+    "the descent primes bounds, shaders, static atlases and visible labels before the first shared pass at " +
       hz +
       " Hz",
     (t) => {
@@ -567,7 +567,22 @@ for (const hz of [30, 60])
       assert.equal(state.underground, 1);
       assert.ok(batches > 1);
       const plates = state.hall.getObjectByName("Archive addresses").children;
-      assert.equal(state.uploads.size, 5);
+      assert.equal(state.uploads.size, 8);
+      const atlases = [...state.uploads.keys()].filter((map) =>
+        plates.every((plate) => plate.material.map !== map),
+      );
+      assert.deepEqual(
+        atlases
+          .map((m) => [m.image.width, m.image.height])
+          .sort((a, b) => a[0] - b[0]),
+        [
+          [256, 256],
+          [512, 512],
+          [1024, 960],
+        ],
+      );
+      for (const map of atlases)
+        assert.equal(state.uploads.get(map), map.version);
       for (const plate of plates) {
         const map = plate.material.map;
         if (plate.visible) assert.equal(state.uploads.get(map), map.version);
@@ -632,7 +647,13 @@ test("idle light and programs pass to the descent once and release on departure"
     { current: core },
     (sound, entries, wake, state) => {
       const jobs = [];
-      const renderer = { toneMapping: T.NoToneMapping, compile() {} };
+      const renderer = {
+        toneMapping: T.NoToneMapping,
+        compile() {},
+        initTexture() {
+          assert.fail("idle plan uploaded a texture before entry");
+        },
+      };
       const standby = archiveStandby(
         sound,
         entries,
@@ -659,8 +680,12 @@ test("idle light and programs pass to the descent once and release on departure"
       return prepared;
     },
   );
-  room.skip();
-  room.render(0, 0, false);
+  // Entering reactivates the deferred atlas queue on a warm plan.
+  assert.equal(prepared.warmed, false);
+  for (let frame = 0; frame < 42 && !state.underground; frame++)
+    room.render((frame * 1000) / 30, frame ? 1000 / 30 : 0, false);
+  assert.equal(state.uploads.size, 8);
+  assert.equal(prepared.warmed, true);
   assert.equal(state.maps, 1);
   assert.equal(state.hall, prepared.hall);
   assert.equal(state.released, 0);
@@ -803,6 +828,77 @@ test("arm batches keep their finishes and track the keyed bearings through camer
   room.dispose();
 });
 
+test("the carousel shares a single face atlas and lets the arm hide the recessed rack before the gallery draws", (t) => {
+  const { room, state } = setup(t);
+  t.after(() => room.dispose());
+  room.skip();
+  room.render(0, 0, false);
+  const hall = state.hall;
+  const rack = hall.getObjectByName("Archive carousel");
+  const faces = rack.children.filter((m) => m.material?.map?.isCanvasTexture);
+  assert.equal(faces.length, 1);
+  const [face] = faces;
+  const housing = rack.children.find(
+    (m) => m.isInstancedMesh && m.count === 80,
+  );
+  const arm = hall.children.find(
+    (m) => m.isInstancedMesh && m.geometry.hasAttribute("alloyIndex"),
+  );
+  const balcony = hall
+    .getObjectsByProperty("isMesh", true)
+    .find((m) => m.material.map?.image?.width === 512);
+  assert.ok(arm.renderOrder < face.renderOrder);
+  assert.ok(
+    face.renderOrder < housing.renderOrder &&
+      housing.renderOrder < balcony.renderOrder,
+  );
+  for (const o of hall.getObjectByName("Archive shell").children)
+    assert.ok(o.renderOrder > balcony.renderOrder);
+  hall.traverse((o) => {
+    if (o.material?.transparent) assert.equal(o.renderOrder, 0);
+  });
+  assert.ok(face.material.depthWrite && !face.material.transparent);
+  const {
+    attributes: { position: p, uv },
+    index,
+  } = face.geometry;
+  assert.equal(index.count, 80 * 4 * 3);
+  assert.equal(p.count, 80 * 8);
+  const { powerSlot, perQuadrant } = require("./.compiled/extraction");
+  const tiles = new Map();
+  const placement = new T.Matrix4(),
+    v = new T.Vector3();
+  // The raised latch and the label correspond to the exact same
+  // casting, even on opposite sectors and the reordered upper level.
+  for (let i = 0; i < 80; i++) {
+    housing.getMatrixAt(i, placement);
+    const tier = Math.round(placement.elements[13] / 2.42) + 1;
+    placement.invert();
+    for (let j = 0; j < 8; j++) {
+      const k = i * 8 + j;
+      v.fromBufferAttribute(p, k).applyMatrix4(placement);
+      const column = Math.floor(uv.getX(k) * perQuadrant);
+      if (j < 4) {
+        assert.ok(powerSlot(column));
+        assert.ok(
+          v.z > 4.505 &&
+            v.z < 4.51 &&
+            Math.abs(v.x) < 0.13 &&
+            Math.abs(v.y + 0.53) < 0.1525,
+        );
+      } else {
+        assert.ok(!powerSlot(column));
+        assert.equal(Math.floor((1 - uv.getY(k)) * 3), tier);
+        assert.ok(v.z > 4.429 && v.z < 4.441 && Math.abs(v.x) < 0.281);
+        const tile = tier * perQuadrant + column;
+        tiles.set(tile, (tiles.get(tile) ?? 0) + 1);
+      }
+    }
+  }
+  assert.equal(tiles.size, 20);
+  for (const vertices of tiles.values()) assert.equal(vertices, 4 * 4);
+});
+
 test("the opaque carousel lid only skips parts fully behind its metal cap, including on the return flight", (t) => {
   const { room, state, renderer } = setup(t);
   room.skip();
@@ -836,6 +932,9 @@ test("the opaque carousel lid only skips parts fully behind its metal cap, inclu
   const full = snapshot();
   draw(lens, 2.3, 20.6);
   const narrow = snapshot();
+  const glass = meshes.findIndex((m) => m.material?.map?.image?.height === 960);
+  assert.equal(full[glass][2], 80 * 12);
+  assert.equal(narrow[glass][2], 28 * 12);
   let omitted = 0;
   const vertex = new T.Vector3(),
     matrix = new T.Matrix4();

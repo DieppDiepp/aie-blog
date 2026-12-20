@@ -13,14 +13,18 @@ import type { Entry } from "./zones";
 // Compile against the final hall lighting before both worlds have to
 // share a frame. The scratch group only borrows leaf references for
 // traversal. Never reparent meshes or render a hidden second scene.
-function preparePrograms(hall: T.Scene, camera: T.Camera) {
+function preparePrograms(
+  hall: T.Scene,
+  camera: T.Camera,
+  entering: () => boolean,
+) {
   const pending: T.Mesh[] = [];
   const bounds = new Set<T.BufferGeometry>();
   const seen = new Set<T.Material>();
   const instances = new Set<T.Material>();
   const batch = new T.Group();
-  const plates: T.CanvasTexture[] = [];
-  function collect(root: T.Object3D, addresses = false) {
+  const canvases: T.CanvasTexture[] = [];
+  function collect(root: T.Object3D, primeMaps = false) {
     root.traverse((o) => {
       if (!(o instanceof T.Mesh)) return;
       // Material reuse does not imply geometry reuse. Warm local bounds
@@ -37,12 +41,13 @@ function preparePrograms(hall: T.Scene, camera: T.Camera) {
         fresh = true;
         known.add(m);
         if (
-          addresses &&
+          primeMaps &&
           o.visible &&
-          m instanceof T.MeshBasicMaterial &&
+          (m instanceof T.MeshBasicMaterial ||
+            m instanceof T.MeshStandardMaterial) &&
           m.map instanceof T.CanvasTexture
         )
-          plates.push(m.map);
+          canvases.push(m.map);
       }
       if (fresh) pending.push(o);
     });
@@ -60,9 +65,10 @@ function preparePrograms(hall: T.Scene, camera: T.Camera) {
       }
       bounds.delete(geometry);
     }
-    // Only the current arc has painted address plates. Stage at most
-    // one canvas per approach frame and let Three cache its version.
-    if (plates.length) renderer.initTexture(plates.pop()!);
+    // While walking past the well, leave these maps on the CPU. Once F
+    // commits to the flight, prime one atlas or visible label per frame.
+    // The moving book is painted later, after an article is selected.
+    if (entering() && canvases.length) renderer.initTexture(canvases.pop()!);
     if (!pending.length) return;
     for (let i = 0; i < 4 && pending.length; i++)
       batch.children.push(pending.pop()!);
@@ -79,7 +85,11 @@ function preparePrograms(hall: T.Scene, camera: T.Camera) {
     collect,
     compile,
     get pending() {
-      return pending.length > 0 || plates.length > 0 || bounds.size > 0;
+      return (
+        pending.length > 0 ||
+        (entering() && canvases.length > 0) ||
+        bounds.size > 0
+      );
     },
   };
 }
@@ -111,7 +121,7 @@ export function archivePlan(
   }
   let work: ReturnType<typeof build> | undefined;
   let map: T.WebGLRenderTarget | undefined;
-  const programs = preparePrograms(hall, camera);
+  const programs = preparePrograms(hall, camera, () => selection !== undefined);
   function light(renderer: T.WebGLRenderer) {
     if (map) return;
     const gen = new T.PMREMGenerator(renderer),

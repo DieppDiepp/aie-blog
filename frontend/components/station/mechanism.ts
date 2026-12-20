@@ -14,7 +14,7 @@ import { engraving } from "./engraving";
 // Rigid parts share draws within each moving assembly.
 export function* mechanism(
   scene: T.Scene,
-  complete?: (root: T.Object3D) => void,
+  complete?: (root: T.Object3D, primeMaps?: boolean) => void,
 ) {
   const { box, drum } = rigidTools();
   const ceramic = metal(0xe0cdb4, 0.46, 0.38),
@@ -173,7 +173,7 @@ export function* mechanism(
       ).rotation.x = 0.34;
   }
   bake(base, "compact");
-  complete?.(base);
+  complete?.(base, true); // Enamel shared by the tray and the moving links
   yield;
   const volume = group(carriage);
   const { texture, write } = engraving();

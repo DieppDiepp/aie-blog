@@ -1,5 +1,5 @@
 import * as T from "three";
-import { galleryVisibility, repeatAround } from "./bays";
+import { archiveLayer, galleryVisibility, repeatAround } from "./bays";
 import { openBay } from "./clerestory";
 import { bake, rigidTools, group, lit, metal, part } from "./parts";
 
@@ -219,9 +219,9 @@ export function galleryDetail(scene: T.Scene) {
     box(brace, porcelain, s * 3, -2.53, 26.78, 0.14, 0.18, 1.84).rotation.x =
       0.81;
   }
-  const clip = galleryVisibility(
-    repeatAround(scene, 24, brace, levels, openBay),
-  );
+  const braces = repeatAround(scene, 24, brace, levels, openBay);
+  archiveLayer(braces, "balcony");
+  const clip = galleryVisibility(braces);
   for (let i = 0; i < 24; i++) {
     const bay = group(details);
     bay.rotation.y = (i * Math.PI) / 12;
@@ -281,5 +281,6 @@ export function galleryDetail(scene: T.Scene) {
     }
   }
   bake(details, "compact");
+  archiveLayer(details.children, "balcony");
   return clip;
 }

@@ -2,6 +2,23 @@ import * as T from "three";
 import { positionBox } from "./float-xyz";
 import { bake } from "./parts";
 
+// Three sorts opaque draws by material id before distance. The room is
+// built first, but through most lenses the machine hides much of it.
+// Set the order once on baked meshes, leaving the arm and labels at zero
+// and preserving the separate sorting of translucent beams and halos.
+const depthOrder = { carousel: 1, housing: 2, balcony: 3, wall: 4 };
+export function archiveLayer(
+  batches: readonly T.Object3D[],
+  layer: keyof typeof depthOrder,
+) {
+  for (const batch of batches) {
+    if (!(batch instanceof T.Mesh)) continue;
+    const material = batch.material;
+    if (material.transparent || !material.depthWrite) continue;
+    batch.renderOrder = depthOrder[layer];
+  }
+}
+
 // Build and merge just one sector. All copies share the same vertex
 // buffers, including the small machining details and curved pipework.
 export function repeatAround(
