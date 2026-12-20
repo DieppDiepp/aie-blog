@@ -1171,6 +1171,9 @@ test("walk, aerial and distant tree resolutions fit their walking cull even in a
     for (const v of [0, 1, 2]) {
       for (const close of [true, false, "aerial"]) {
         const g = forestTree(bridge.site.id, v, close);
+        const { lower, upper, radius, height, tip } = lib(
+          "forest-art",
+        ).treeProfile(bridge.site.id, v);
         const { twig, normal, position } = g.attributes;
         assert.equal(twig.count, position.count);
         assert.equal(normal.count, position.count);
@@ -1193,6 +1196,19 @@ test("walk, aerial and distant tree resolutions fit their walking cull even in a
           p.fromBufferAttribute(position, i);
           // Conservative allowance for the strongest breeze on the smallest tree.
           const swing = 0.14 / 0.8;
+          // Allow independent extremes of the stem and leaf oscillators,
+          // even when the breeze points across the narrowest silhouette.
+          const dy = 0.04,
+            r = Math.hypot(p.x, p.z) + 0.17;
+          assert.ok(p.y - dy >= -0.65 && p.y + dy <= height);
+          assert.ok(r <= radius);
+          assert.ok(
+            r <= 1.9 + ((radius - 1.9) * (p.y - dy + 0.65)) / (lower + 0.65),
+          );
+          assert.ok(
+            r <=
+              tip + ((radius - tip) * (height - p.y - dy)) / (height - upper),
+          );
           assert.ok(
             p.distanceTo(centre) + swing < 6.95,
             bridge.site.id + " variant " + v,
@@ -1255,20 +1271,40 @@ test("island culling matches testing all 312 crowns on fast turns and distant vi
   const { deckY } = lib("deck-bounds");
   const scene = new T.Scene(),
     forest = lib("forest").forest(scene, () => {});
-  const trees = woods.flatMap(({ trees }) =>
-    trees.map(({ x, z, scale }) => ({
-      x: Math.fround(x),
-      box: new T.Box3().setFromCenterAndSize(
-        new T.Vector3(x, deckY + terrainHeight(x, z) + 5.725 * scale, z),
-        new T.Vector3(9.2, 12.75, 9.2).multiplyScalar(scale),
-      ),
-      bounds: new T.Sphere(
-        new T.Vector3(x, deckY + terrainHeight(x, z) + 5.1 * scale, z),
-        6.95 * scale,
-      ),
-    })),
+  // Independent reference in world coordinates. Keep the original
+  // box as an upper bound on submissions even for very steep lenses.
+  const trees = woods.flatMap(({ bridge, trees }) =>
+    trees.map(({ x, z, scale, variant }) => {
+      assert.ok(scale >= 0.8);
+      const { lower, upper, radius, height, tip } = lib(
+        "forest-art",
+      ).treeProfile(bridge.site.id, variant);
+      const base = deckY + terrainHeight(x, z);
+      return {
+        rings: [
+          [-0.65, 1.9],
+          [lower, radius],
+          [upper, radius],
+          [height, tip],
+        ].map(([y, r]) => ({
+          center: new T.Vector3(x, base + y * scale, z),
+          radius: r * scale,
+        })),
+        x: Math.fround(x),
+        box: new T.Box3().setFromCenterAndSize(
+          new T.Vector3(x, deckY + terrainHeight(x, z) + 5.725 * scale, z),
+          new T.Vector3(9.2, 12.75, 9.2).multiplyScalar(scale),
+        ),
+        bounds: new T.Sphere(
+          new T.Vector3(x, deckY + terrainHeight(x, z) + 5.1 * scale, z),
+          6.95 * scale,
+        ),
+      };
+    }),
   );
   const at = new T.Vector3();
+  let previous = 0,
+    submitted = 0;
   const sites = [{ x: 0, z: 11 }, ...woods.map((w) => w.trees[7])];
   for (const aspect of [390 / 844, 16 / 9]) {
     const camera = new T.PerspectiveCamera(53, aspect, 0.1, 180);
@@ -1284,11 +1320,25 @@ test("island culling matches testing all 312 crowns on fast turns and distant vi
         camera.lookAt(at);
         camera.updateMatrixWorld();
         const lens = forest.view(camera, at);
-        const expected = trees
-          .filter(
-            (t) => lens.intersectsSphere(t.bounds) && lens.intersectsBox(t.box),
-          )
-          .map((t) => t.x);
+        const expected = [];
+        for (const t of trees) {
+          if (!lens.intersectsSphere(t.bounds)) continue;
+          const old = lens.intersectsBox(t.box);
+          if (old) previous++;
+          if (
+            lens.planes.every((plane) =>
+              t.rings.some(
+                (ring) =>
+                  plane.distanceToPoint(ring.center) >=
+                  -ring.radius * Math.hypot(plane.normal.x, plane.normal.z),
+              ),
+            )
+          ) {
+            assert.ok(old);
+            expected.push(t.x);
+            submitted++;
+          }
+        }
         const actual = [];
         for (const mesh of scene.children) {
           if (!mesh.visible || !mesh.isInstancedMesh) continue;
@@ -1302,6 +1352,10 @@ test("island culling matches testing all 312 crowns on fast turns and distant vi
       }
     }
   }
+  assert.ok(
+    submitted < 0.94 * previous,
+    "trees sent to GPU " + submitted + " / " + previous,
+  );
   forest.dispose();
   disposeScene(scene);
 });
@@ -1375,7 +1429,7 @@ test("ambient frames skip tree tests until the lens, region or horizontal positi
   const check = t.mock.method(T.Frustum.prototype, "intersectsSphere");
   forest.view(camera, at);
   const count = check.mock.callCount();
-  assert.equal(count, 4 + 2 * 78); // Four island tests and just two forests
+  assert.equal(count, 4); // Only the island spheres, no per-tree box or sphere.
   at.y += 0.1;
   forest.view(camera, at);
   assert.equal(check.mock.callCount(), count);
@@ -1387,13 +1441,13 @@ test("ambient frames skip tree tests until the lens, region or horizontal positi
   camera.updateMatrixWorld();
   forest.view(camera, at);
   const turned = check.mock.callCount() - count * 2;
-  assert.equal(turned, 4 + 78);
+  assert.equal(turned, 4);
   at.x += 1;
   forest.view(camera, at);
   assert.equal(check.mock.callCount(), count * 2 + turned * 2);
   forest.advance(woods[0].bridge.site, 0, true);
   forest.view(camera, at);
-  assert.equal(check.mock.callCount(), count * 2 + turned * 2 + 3 + 2 * 78);
+  assert.equal(check.mock.callCount(), count * 2 + turned * 2 + 3);
   forest.dispose();
   disposeScene(scene);
 });

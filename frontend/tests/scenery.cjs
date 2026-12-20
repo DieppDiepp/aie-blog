@@ -43,6 +43,56 @@ function install(t, name, value) {
     else delete global[name];
   });
 }
+test("close forest cards skip only empty pixels of the actual fern sheet", (t) => {
+  // A quadratic path stays in the convex hull of its control points.
+  // Reserve two additional pixels for antialiasing and stroke width.
+  let margin = Infinity;
+  function record(x, y) {
+    margin = Math.min(margin, x, 512 - x, y, 512 - y);
+  }
+  install(
+    t,
+    "OffscreenCanvas",
+    class {
+      getContext() {
+        return {
+          beginPath() {},
+          closePath() {},
+          stroke() {},
+          fill() {},
+          moveTo: record,
+          lineTo: record,
+          quadraticCurveTo(x, y, u, v) {
+            record(x, y);
+            record(u, v);
+          },
+        };
+      }
+    },
+  );
+  const { paint } = require("./.compiled/paint-sheets");
+  assert.deepEqual(sizes.fern, [512, 512]);
+  paint("fern");
+  assert.ok(Number.isFinite(margin));
+  const { forestTree } = require("./.compiled/forest-art");
+  let checked = 0;
+  for (const id of ["lab", "desk", "plaza", "sky"])
+    for (const v of [0, 1, 2]) {
+      const g = forestTree(id, v, true);
+      const twig = g.attributes.twig;
+      for (let i = 0; i < twig.count; i++) {
+        if (twig.getZ(i) !== 3) continue;
+        for (const uv of [twig.getX(i), twig.getY(i)]) {
+          const gap = (Math.min(uv, 255 - uv) * 512) / 255;
+          assert.ok(gap >= 24 && gap + 2 < margin);
+          checked++;
+        }
+      }
+      g.dispose();
+    }
+  assert.ok(checked > 1000);
+});
+
 class Paper {
   constructor(width = 1, height = 1) {
     this.width = width;

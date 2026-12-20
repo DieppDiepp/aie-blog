@@ -4,7 +4,7 @@ import { preparation, schedule, type Schedule } from "./idle";
 import { deckY } from "./deck-bounds";
 import { woods } from "./woodland";
 import { branchLight, type GroveMaps } from "./branch-light";
-import { forestTree } from "./forest-art";
+import { forestTree, treeProfile } from "./forest-art";
 import { gardenSight } from "./island-gardens";
 import { terrainHeight } from "./terrain";
 import { disposeScene } from "./parts";
@@ -21,33 +21,48 @@ function canopy(
   paint: T.MeshLambertMaterial,
   island: T.Sphere,
 ) {
+  const centerPoint = new T.Vector3();
   const stand = trees
     .filter((t) => t.variant === variant)
     .map(({ x, z, angle, scale }) => {
       const y = deckY + terrainHeight(x, z);
-      const bounds = new T.Sphere(
-        new T.Vector3(x, y + 5.1 * scale, z),
-        6.95 * scale,
-      );
+      const center = y + 5.1 * scale;
       island.radius = Math.max(
         island.radius,
-        island.center.distanceTo(bounds.center) + bounds.radius,
+        island.center.distanceTo(centerPoint.set(x, center, z)) + 6.95 * scale,
       );
       return {
         x,
         z,
-        // Reject the empty wings of the tall sphere when walking alongside a row.
-        box: new T.Box3(
-          new T.Vector3(x - 4.6 * scale, y - 0.65 * scale, z - 4.6 * scale),
-          new T.Vector3(x + 4.6 * scale, y + 12.1 * scale, z + 4.6 * scale),
-        ),
+        center,
+        scale,
         matrix: new T.Matrix4()
           .makeRotationY(angle)
           .scale(new T.Vector3(scale, scale, scale))
           .setPosition(x, y, z),
-        bounds,
       };
     });
+  // Project the same four horizontal disks once per lens plane for
+  // the entire stand. Rotation about the trunk cannot change a disk's
+  // support. Offsets are relative to the original 6.95 m culling sphere.
+  const { lower, upper, radius, height, tip } = treeProfile(
+    bridge.site.id,
+    variant,
+  );
+  const extent = new Float64Array(6);
+  function project(planes: T.Plane[]) {
+    for (let i = 0; i < 6; i++) {
+      const { x, y, z } = planes[i].normal;
+      const horizontal = Math.sqrt(x * x + z * z);
+      const band = y > 0 ? upper : lower;
+      const end =
+        y > 0 ? tip * horizontal + height * y : 1.9 * horizontal - 0.65 * y;
+      extent[i] = Math.min(
+        6.95,
+        Math.max(end, radius * horizontal + band * y) - 5.1 * y,
+      );
+    }
+  }
   function batch(close: boolean) {
     const mesh = new T.InstancedMesh(
       forestTree(bridge.site.id, variant, close),
@@ -117,7 +132,9 @@ function canopy(
       hi = 0,
       within = 0;
     if (frustum) {
-      for (let i = 0; i < stand.length; i++) {
+      const planes = frustum.planes;
+      project(planes);
+      trees: for (let i = 0; i < stand.length; i++) {
         const tree = stand[i],
           bit = 1 << i;
         if (
@@ -126,11 +143,17 @@ function canopy(
             (close & bit ? 22 : 17) ** 2
         )
           within |= bit;
-        if (
-          !frustum.intersectsSphere(tree.bounds) ||
-          !frustum.intersectsBox(tree.box)
-        )
-          continue;
+        for (let k = 0; k < 6; k++) {
+          const { normal, constant } = planes[k];
+          if (
+            normal.x * tree.x +
+              normal.y * tree.center +
+              normal.z * tree.z +
+              constant <
+            -extent[k] * tree.scale
+          )
+            continue trees;
+        }
         if (ready && (within & bit) !== 0) hi |= bit;
         else lo |= bit;
       }

@@ -5,6 +5,29 @@ import { scatter } from "./scatter";
 type Island = "lab" | "desk" | "plaza" | "sky";
 type Point = [number, number, number];
 type Palette = [number, number, number];
+// Axially symmetric envelopes shared by distant, close and flight meshes.
+// The widest band is between lower and upper, with a taper to the tip.
+// All have a 1.9 m root disk at -0.65 m. Includes the strongest gust on
+// a tree at 80% scale. The vertex tests validate all 36 prototypes.
+export function treeProfile(id: Island, variant: number) {
+  if (id === "lab")
+    return variant === 2
+      ? { lower: 5.95, upper: 8.85, radius: 4.55, height: 10.55, tip: 2.95 }
+      : { lower: 5.9, upper: 8.7, radius: 3.9, height: 10.6, tip: 2.25 };
+  if (id === "plaza")
+    return variant === 2
+      ? { lower: 4, upper: 7.9, radius: 2.5, height: 11.83, tip: 1.15 }
+      : { lower: 4, upper: 10.15, radius: 4, height: 11.83, tip: 2.1 };
+  if (id === "sky")
+    return {
+      lower: 2.7,
+      upper: 4.15,
+      radius: 4.15 - 0.35 * variant,
+      height: 12,
+      tip: 1.15,
+    };
+  return { lower: 3.9, upper: 9.4, radius: 4.5, height: 11.35, tip: 2.8 };
+}
 const bark: Palette = [0x332336, 0x705042, 0xa56d44];
 // sRGB shade, midtone and highlight per cultivar. Three converts each swatch
 // to linear RGB before we pack it into the instance's vertex colors.
@@ -28,6 +51,30 @@ const snowTint = [0xb0d8e9, 0x92b6d9, 0x9ccfce];
 const tau = 2 * Math.PI;
 function offset([x, y, z]: Point, angle: number, r: number, rise = 0): Point {
   return [x + Math.sin(angle) * r, y + rise, z + Math.cos(angle) * r];
+}
+
+// The 512 px fern has at least 28 transparent pixels on each edge.
+// Inset 12 packed UV steps (~24 px), retaining a filtering margin.
+// The other two corners lie on the original shared diagonal. Interpolate
+// on each triangle so even tapered, wind-bent sprays keep their mapping.
+const inset = 12;
+function trimSpray(data: number[], start: number, bytes: boolean) {
+  const t = inset / 255;
+  for (let k = start; k < start + 3; k++) {
+    const a = data[k],
+      b = data[k + 3],
+      c = data[k + 6],
+      d = data[k + 9];
+    const sum = b + c;
+    const first = a + t * (sum - 2 * a),
+      right = b + t * (c - b),
+      left = c + t * (b - c),
+      last = d + t * (sum - 2 * d);
+    data[k] = bytes ? Math.round(first) : first;
+    data[k + 3] = bytes ? Math.round(right) : right;
+    data[k + 6] = bytes ? Math.round(left) : left;
+    data[k + 9] = bytes ? Math.round(last) : last;
+  }
 }
 
 // Crown anchors and the main stem are independent of detail, so an LOD
@@ -172,6 +219,14 @@ export function forestTree(
       right = corner(1, 0),
       left = corner(0, 1),
       end = corner(1, 1);
+    if (detail === true) {
+      trimSpray(positions, first * 3, false);
+      trimSpray(colors, first * 3, true);
+      for (let i = first * 3; i <= end * 3; i += 3) {
+        twig[i] = twig[i] ? 255 - inset : inset;
+        twig[i + 1] = twig[i + 1] ? 255 - inset : inset;
+      }
+    }
     indices.push(first, right, left, left, right, end);
   }
   // Inner limbs run through the heart of the crown. Shorter, pitched
