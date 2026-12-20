@@ -131,6 +131,45 @@ function paths(t) {
     },
   );
 }
+test("deck painter keeps the seeded paving through the rim and skips the unused atlas corners", (t) => {
+  paths(t);
+  const { deckRadius, gardenInner } = require("./.compiled/deck-bounds");
+  const { paintDeck } = require("./.compiled/deck-paint");
+  const { scatter } = require("./.compiled/scatter");
+  const paper = new Paper(...sizes.deck).getContext("2d");
+  const painted = new Map();
+  paper.fillRect = (x, z, w, h) => {
+    if (w === 1.445 && h === 1.44)
+      painted.set(
+        [Math.round(x / 1.5), Math.round(z / 1.5)].join(),
+        paper.fillStyle,
+      );
+  };
+  paintDeck(paper);
+  // Reproduce the unsliced tile sequence and check even partially visible
+  // slabs using the nearest point of each rectangle, including mip padding.
+  const rand = scatter(11);
+  const palette = ["#c3b8a8", "#b9b6ae", "#bdc1c2", "#c8c1b7", "#bcb8b4"];
+  const n = Math.ceil(deckRadius / 1.5);
+  let original = 0;
+  for (let i = -n; i < n; i++)
+    for (let j = -n; j < n; j++) {
+      const r = Math.hypot(i * 1.5, j * 1.5);
+      if (r > 34 && r < gardenInner - 2.5) continue;
+      original++;
+      const color = palette[Math.floor(rand() * palette.length)];
+      rand();
+      const nearest =
+        Math.hypot(
+          Math.min(Math.abs(i), Math.abs(i + 1)),
+          Math.min(Math.abs(j), Math.abs(j + 1)),
+        ) * 1.5;
+      if (nearest <= deckRadius + 4)
+        assert.equal(painted.get([i, j].join()), color);
+    }
+  assert.ok(painted.size < original * 0.7);
+});
+
 test("a direct walk shares its early painter with the arriving plaza and waits for the actual light bake", async (t) => {
   install(t, "document", { createElement: () => new Paper() });
   const { sceneryStart } = require("./.compiled/scenery-start");
@@ -367,6 +406,74 @@ test("the scenery worker sends full-resolution sheets before raw stone channels 
     }
   }
 });
+test("a moving scenery stream can span the original timeout without repainting on the main thread", (t) => {
+  paths(t);
+  install(t, "document", { createElement: () => new Paper() });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let elapsed = 0;
+  t.mock.method(performance, "now", () => elapsed);
+  const { job, worker, maps, verify } = harness(t);
+  worker.postMessage = () => {};
+  let shade;
+  assert.ok(job.shade([], (value) => (shade = value)));
+  assert.ok(job.wait());
+  function advance(ms) {
+    elapsed += ms;
+    t.mock.timers.tick(ms);
+    assert.ok(job.wait(), "premature fallback at " + elapsed + "ms");
+  }
+  for (const [i, id] of sheets.entries()) {
+    advance(45);
+    const image = new Paper(...sizes[id]).transferToImageBitmap();
+    worker.onmessage({ data: { id, image } });
+    assert.equal(maps[i].image.copied, image);
+  }
+  const pixels = new Uint8Array(256 * 256 * 4);
+  advance(115);
+  worker.onmessage({ data: { id: "bark", pixels } });
+  advance(98);
+  worker.onmessage({ data: { id: "stone", pixels } });
+  advance(110);
+  const colors = [new Uint8Array([4, 8, 9])];
+  worker.onmessage({ data: { id: "occlusion", colors } });
+  assert.equal(shade, colors);
+  assert.equal(job.stone.image.data, pixels);
+  assert.equal(job.bark.image.data, pixels);
+  t.mock.timers.tick(800);
+  verify();
+});
+
+test("duplicates, corrupt sheets and a trickle of work cannot hold the first frame indefinitely", (t) => {
+  paths(t);
+  install(t, "document", { createElement: () => new Paper() });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let elapsed = 0;
+  t.mock.method(performance, "now", () => elapsed);
+  function advance(ms) {
+    elapsed += ms;
+    t.mock.timers.tick(ms);
+  }
+  for (const mode of ["duplicate", "broken", "slow"]) {
+    const { job, worker, verify } = harness(t);
+    assert.ok(job.wait());
+    for (const [i, id] of sheets.entries()) {
+      advance(95);
+      assert.ok(job.wait());
+      const key = mode === "duplicate" ? "sky" : id;
+      const bitmap = new Paper(
+        ...(mode === "broken" && i > 0 ? [1, 1] : sizes[key]),
+      ).transferToImageBitmap();
+      worker.onmessage({ data: { id: key, image: bitmap } });
+      assert.ok(bitmap.closed);
+      if (i === 2 && mode !== "slow") break;
+    }
+    advance(mode === "slow" ? 29 : 9);
+    assert.ok(job.wait());
+    advance(1);
+    verify();
+  }
+});
+
 test("a blocked worker, lost image, broken transfer or missing reply cannot leave a blank first frame", (t) => {
   paths(t);
   install(t, "document", { createElement: () => new Paper() });

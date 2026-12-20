@@ -54,7 +54,18 @@ export function prepareScenery(launch: LaunchScenery, wake: () => void) {
   let receiveShade: ReceiveShade | undefined;
   let stoneReady = false;
   let pixels: Uint8Array | undefined;
+  const stallMs = 200;
+  let deadline = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // A full deck can still be painting after earlier sheets have arrived.
+  // Only newly usable work extends the grace period, never past the cap.
+  function progress() {
+    if (timer === undefined) return;
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) return;
+    clearTimeout(timer);
+    timer = setTimeout(finish, Math.min(stallMs, remaining));
+  }
   const maps = new Map<Sheet, T.CanvasTexture>();
   const stone = limestone(null);
   const bark = barkTexture(null);
@@ -80,11 +91,7 @@ export function prepareScenery(launch: LaunchScenery, wake: () => void) {
     }
     bark.image.data ??= barkPixels();
     bark.needsUpdate = true;
-    stone.image.data =
-      pixels instanceof Uint8Array &&
-      pixels.length === 4 * stoneSize * stoneSize
-        ? pixels
-        : stonePixels();
+    stone.image.data = pixels ?? stonePixels();
     stone.needsUpdate = true;
     wake();
   }
@@ -95,16 +102,25 @@ export function prepareScenery(launch: LaunchScenery, wake: () => void) {
     }
     if (data?.id === "bark") {
       if (
+        !bark.image.data &&
         data.pixels instanceof Uint8Array &&
         data.pixels.length === 4 * barkSize * barkSize
-      )
+      ) {
         bark.image.data = data.pixels;
+        progress();
+      }
       return;
     }
     if (data?.id === "stone") {
-      pixels = data.pixels;
+      if (pixels) return;
       stoneReady = true;
+      if (
+        data.pixels instanceof Uint8Array &&
+        data.pixels.length === 4 * stoneSize * stoneSize
+      )
+        pixels = data.pixels;
       if (!receiveShade) finish();
+      else if (pixels) progress();
       return;
     }
     if (data?.id === "occlusion") {
@@ -122,6 +138,7 @@ export function prepareScenery(launch: LaunchScenery, wake: () => void) {
       if (image?.width === w && image.height === h) {
         map.image = take(image);
         map.needsUpdate = true;
+        progress();
       }
     } catch {
       // A failed bitmap transfer is painted locally at the barrier.
@@ -170,8 +187,10 @@ export function prepareScenery(launch: LaunchScenery, wake: () => void) {
     // Start the grace period only once the CPU has finished assembling
     // the plaza. A blocked worker must never leave a blank station.
     wait() {
-      if (pending && timer === undefined)
-        timer = setTimeout(() => finish(), 200);
+      if (pending && timer === undefined) {
+        deadline = performance.now() + 3 * stallMs;
+        timer = setTimeout(finish, stallMs);
+      }
       return pending;
     },
     dispose,

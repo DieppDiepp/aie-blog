@@ -22,6 +22,10 @@ export function paintDeck(c: Brush) {
   c.fillStyle = "#8a827f";
   c.fillRect(-deckRadius, -deckRadius, 2 * deckRadius, 2 * deckRadius);
   const tiles = Math.ceil(deckRadius / 1.5);
+  // Tile origins are at a corner. Leave a full diagonal and another
+  // four metres of mip padding beyond the circular garden rail.
+  const reachLimit = (deckRadius + 1.5 * Math.SQRT2 + 4) ** 2;
+  const palette = ["#c3b8a8", "#b9b6ae", "#bdc1c2", "#c8c1b7", "#bcb8b4"];
   for (let i = -tiles; i < tiles; i++)
     for (let j = -tiles; j < tiles; j++) {
       const x = i * 1.5,
@@ -29,14 +33,17 @@ export function paintDeck(c: Brush) {
       // Distant hills have their own full-coverage painted soil.
       const reach2 = x * x + z * z;
       if (reach2 > 34 * 34 && reach2 < (gardenInner - 2.5) ** 2) continue;
+      // Keep both samples for discarded corners so all visible slabs,
+      // fallen leaves and dappled shadows keep their original seed.
+      const finish = palette[Math.floor(rand() * palette.length)];
+      const studs = rand() < 0.28;
+      if (reach2 > reachLimit) continue;
       // Warm bevels face the sun on the northwest edges of each tile.
       c.fillStyle = "#fff4d8";
       c.fillRect(x + 0.017, z + 0.017, 1.463, 1.458);
-      c.fillStyle = ["#c3b8a8", "#b9b6ae", "#bdc1c2", "#c8c1b7", "#bcb8b4"][
-        Math.floor(rand() * 5)
-      ];
+      c.fillStyle = finish;
       c.fillRect(x + 0.04, z + 0.035, 1.445, 1.44);
-      if (rand() < 0.28) {
+      if (studs) {
         c.fillStyle = "#847b74";
         for (const a of [0.1, 1.4])
           for (const b of [0.1, 1.4]) c.fillRect(x + a, z + b, 0.03, 0.03);
