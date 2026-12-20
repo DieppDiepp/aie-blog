@@ -183,9 +183,11 @@ export function chessSession(
     nearby(view: T.PerspectiveCamera, photo = false, walker?: Position) {
       if (lens) return false;
       relative.copy(target).applyMatrix4(view.matrixWorldInverse);
+      // The projection also contains vertical crops from the photo and
+      // shoulder lenses. A tighter crop needs a finer outline at the
+      // same distance, even if the nominal field of view is unchanged.
       const distance =
-        (relative.length() * Math.tan(T.MathUtils.degToRad(view.fov * 0.5))) /
-        (0.5 * view.zoom);
+        (2 * relative.length()) / view.projectionMatrix.elements[5];
       // A close player can have the camera another seven metres back.
       // At spawn the table is close but well outside even a wide lens.
       // Skip carving on every side, including for a shifted photo crop.

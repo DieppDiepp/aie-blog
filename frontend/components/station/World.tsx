@@ -1413,6 +1413,7 @@ function MountedWorld({
         if (seconds < 0) return;
         dirty = false;
         const view = stage.render(seconds, now, reduce);
+        chessboard?.nearby(view);
         renderer.render(scene, view);
         if (!stage.active) {
           rememberPiano();
@@ -1512,6 +1513,9 @@ function MountedWorld({
         const still = (room.detail?.active || room.path.inside) && !room.moving;
         if (still && prefs.quality !== "light" && budget.settle(true))
           resizeBuffer();
+        // A direct visit can leave the full set behind the window at
+        // island distance without ever ticking the outdoor camera.
+        chessboard?.nearby(view, false, city.walker.pose);
         renderer.render(scene, view);
         if (readingPanel && !room.detail?.active) {
           setDetailTile(null);

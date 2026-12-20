@@ -131,6 +131,72 @@ export function inlayStrips() {
   return { line, finish };
 }
 
+// Each stone square sits in a shared brass bed. The bottom is buried.
+// Stamp all 64 tops and the four sloping cuts separately so a distant
+// view can skip the half-centimetre edges without changing square IDs.
+export function chessTiles(side: number, surface: number, bevel: boolean) {
+  const count = 64 * (bevel ? 4 : 1);
+  const position = new T.BufferAttribute(new Float32Array(count * 12), 3);
+  const normal = new T.BufferAttribute(new Float32Array(count * 12), 3);
+  const color = new T.BufferAttribute(new Uint8Array(count * 12), 3, true);
+  const index = new Uint16Array(count * 6);
+  const palette = [new T.Color(0xe2c79b), new T.Color(0x24545a)];
+  // Metres. The exposed rim rises 5.5 mm from the inlay to the top.
+  const top = side / 2 - 0.0024,
+    foot = side / 2 - 0.0012,
+    rise = 0.0055;
+  const corners = [
+    [-1, -1],
+    [-1, 1],
+    [1, 1],
+    [1, -1],
+  ];
+  const n = new T.Vector3();
+  let cursor = 0;
+  function quad(x: number, z: number, tint: T.Color, face: number) {
+    const p = cursor;
+    function put(i: number, r: number, y: number) {
+      const [dx, dz] = corners[i];
+      position.setXYZ(cursor, x + dx * r, y, z + dz * r);
+      normal.setXYZ(cursor, n.x, n.y, n.z);
+      color.setXYZ(cursor++, tint.r, tint.g, tint.b);
+    }
+    if (bevel) {
+      const next = (face + 1) % 4;
+      const [a, b] = corners[face],
+        [c, d] = corners[next];
+      n.set((a + c) * 0.5 * rise, foot - top, (b + d) * 0.5 * rise).normalize();
+      put(face, top, surface);
+      put(face, foot, surface - rise);
+      put(next, foot, surface - rise);
+      put(next, top, surface);
+    } else {
+      n.set(0, 1, 0);
+      for (let i = 0; i < 4; i++) put(i, top, surface);
+    }
+    index.set([p, p + 1, p + 2, p, p + 2, p + 3], p * 1.5);
+  }
+  for (let file = 0; file < 8; file++)
+    for (let rank = 0; rank < 8; rank++)
+      for (let face = 0; face < (bevel ? 4 : 1); face++)
+        quad(
+          (file - 3.5) * side,
+          (rank - 3.5) * side,
+          palette[(file + rank) % 2],
+          face,
+        );
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", position);
+  geometry.setAttribute("normal", normal);
+  geometry.setAttribute("color", color);
+  geometry.setAttribute(
+    "polish",
+    new T.BufferAttribute(new Uint8Array(cursor), 1, true),
+  );
+  geometry.setIndex(new T.BufferAttribute(index, 1));
+  return geometry;
+}
+
 // Only the 3 m play surface receives these contacts. The stamp follows
 // each foot, including the captured piece and both castling actors.
 export function boardShade() {

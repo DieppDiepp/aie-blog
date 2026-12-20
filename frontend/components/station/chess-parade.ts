@@ -101,13 +101,13 @@ function profile(code: string) {
 }
 export function paradePieces() {
   const pawn = profile("p");
-  // Two ranges of the same lathe. From the air, skip the narrow bevels
-  // but keep the horse's muzzle, the notched crowns and all eight sides.
+  // All lenses share the same lathe. Across the islands, keep the
+  // cardinal samples of each tier, including the knight's muzzle.
   // Each pole needs one triangle per sector, not two coincident tips.
   const indices: number[] = [];
-  function shell(rows: number[]) {
-    const step = ranks.p.length;
-    for (let i = 0; i < 8; i++) {
+  function shell(rows: number[], stride = 1) {
+    const step = ranks.p.length * stride;
+    for (let i = 0; i < 8 / stride; i++) {
       for (let j = 1; j < rows.length; j++) {
         const a = i * step + rows[j - 1],
           d = i * step + rows[j];
@@ -116,13 +116,18 @@ export function paradePieces() {
       }
     }
   }
-  shell([0, 1, 4, 5, 6, 8, 9]);
+  const outline = [0, 1, 4, 5, 6, 8, 9];
+  shell(outline, 2);
+  const smallest = indices.length;
+  shell(outline);
   const split = indices.length;
   shell([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
   const full = indices.length - split;
-  pawn.setIndex(indices);
-  function profileDetail(far: boolean) {
-    if (far) pawn.setDrawRange(0, split);
+  // All three ranges reference only 90 vertices.
+  pawn.setIndex(new T.Uint8BufferAttribute(indices, 1));
+  function profileDetail(far: boolean, skyline = false) {
+    if (skyline) pawn.setDrawRange(0, smallest);
+    else if (far) pawn.setDrawRange(smallest, split - smallest);
     else pawn.setDrawRange(split, full);
   }
   profileDetail(false);

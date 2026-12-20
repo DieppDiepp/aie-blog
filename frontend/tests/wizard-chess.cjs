@@ -75,6 +75,83 @@ test("wizard chess fits its footprint, matches the selection plane, and batches 
   );
 });
 
+test("all 64 stones keep their colour, pick height and bevel alignment across lenses", () => {
+  const board = wizardChess(true);
+  board.root.updateMatrixWorld(true);
+  let frame;
+  board.root.traverse((o) => {
+    if (o.isMesh && o.material.customProgramCacheKey() === "Chessboard inlay")
+      frame = o;
+  });
+  assert.ok(frame);
+  const g = frame.geometry;
+  const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+  const colors = [0xe2c79b, 0x24545a].map((v) =>
+    new T.Color(v).toArray().map((c) => Math.round(c * 255)),
+  );
+  for (const distance of [18, 80, 32, 4]) {
+    board.detail(distance);
+    for (let i = 0; i < 8; i++)
+      for (let j = 0; j < 8; j++) {
+        const x = (i - 3.5) * 0.36,
+          z = (j - 3.5) * 0.36;
+        ray.ray.origin.set(x, 2, z);
+        const hit = ray.intersectObject(frame)[0];
+        near(hit.point, [x, 1.05, z]);
+        assert.ok(hit.face.normal.y > 0.999);
+        const k = hit.face.a * 3;
+        assert.deepEqual(
+          Array.from(g.attributes.color.array.subarray(k, k + 3)),
+          colors[(i + j) % 2],
+        );
+      }
+    for (const [dx, dz] of [
+      [1, 0],
+      [0, 1],
+      [-1, 0],
+      [0, -1],
+    ]) {
+      ray.ray.origin.set(0.18 + 0.1782 * dx, 2, 0.18 + 0.1782 * dz);
+      const hit = ray.intersectObject(frame)[0];
+      assert.ok(
+        Math.abs(hit.point.y - (distance > 28 ? 1.0445 : 1.04725)) < 1e-6,
+      );
+      if (distance <= 28) {
+        assert.ok(hit.face.normal.y > 0.2 && hit.face.normal.y < 0.24);
+        assert.ok(hit.face.normal.x * dx + hit.face.normal.z * dz > 0.96);
+      }
+    }
+    assert.equal(g.index.version, 0);
+  }
+  require("./.compiled/parts").disposeScene(board.root);
+});
+
+test("table and six carvings reuse their painted moulds within each build", (t) => {
+  const parts = require("./.compiled/parts"),
+    bake = parts.bake;
+  const sizes = [];
+  t.mock.method(parts, "bake", (root, ...args) => {
+    const buffers = new Set();
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      for (const attr of [
+        o.geometry.index,
+        ...Object.values(o.geometry.attributes),
+      ])
+        if (attr) buffers.add(attr.array.buffer);
+    });
+    sizes.push([...buffers].reduce((n, b) => n + b.byteLength, 0));
+    return bake(root, ...args);
+  });
+  const board = wizardChess(true);
+  assert.equal(sizes.length, 1);
+  assert.ok(sizes[0] > 0 && sizes[0] < 130000);
+  board.detail(0);
+  assert.equal(sizes.length, 7);
+  assert.ok(sizes.slice(1).reduce((a, b) => a + b, 0) < 212000);
+  parts.disposeScene(board.root);
+});
+
 test("a distant table uses three draws and preserves the position across detail changes", () => {
   const board = wizardChess();
   board.detail(18);
@@ -321,7 +398,7 @@ test("the flight lens drops carving work while the player stays beside the table
   for (const g of carvings) g.addEventListener("dispose", () => disposed++);
   const far = frame(flight, 110);
   assert.equal(far.calls, 3);
-  assert.ok(far.triangles > 0 && far.triangles <= 5400);
+  assert.ok(far.triangles > 0 && far.triangles <= 3500);
   assert.equal(proxy.count, 32);
   const version = proxy.instanceMatrix.version;
   const middle = frame(walk, 16);
@@ -329,8 +406,19 @@ test("the flight lens drops carving work while the player stays beside the table
   assert.ok(middle.triangles > far.triangles && middle.triangles <= 8300);
   // Lens zoom and a dead band prevent flicker on the boundary.
   assert.deepEqual(frame(walk, 26), middle);
-  assert.deepEqual(frame(walk, 30), far);
-  assert.deepEqual(frame(walk, 26), far);
+  const bridge = frame(walk, 30);
+  assert.equal(bridge.calls, 3);
+  assert.ok(bridge.triangles > far.triangles && bridge.triangles <= 4800);
+  assert.deepEqual(frame(walk, 26), bridge);
+  assert.deepEqual(frame(walk, 54), bridge);
+  assert.deepEqual(frame(walk, 60), far);
+  assert.deepEqual(frame(walk, 54), far);
+  assert.deepEqual(frame(walk, 48), bridge);
+  // A vertical crop changes projected height without changing zoom.
+  walk.setViewOffset(1600, 900, 600, 337, 400, 225);
+  assert.deepEqual(frame(walk, 64, true), middle);
+  walk.clearViewOffset();
+  assert.deepEqual(frame(walk, 64), far);
   walk.zoom = 2;
   assert.deepEqual(frame(walk, 26), middle);
   assert.equal(proxy.instanceMatrix.version, version);
@@ -340,7 +428,7 @@ test("the flight lens drops carving work while the player stays beside the table
   require("./.compiled/parts").disposeScene(scene);
 });
 
-test("both promenade ranges preserve the rank silhouettes without degenerate pole triangles", () => {
+test("all three promenade ranges preserve the rank silhouettes without degenerate pole triangles", () => {
   const board = wizardChess(true);
   const proxy = board.root.getObjectByName("Promenade chessmen");
   const g = proxy.geometry,
@@ -349,7 +437,8 @@ test("both promenade ranges preserve the rank silhouettes without degenerate pol
     b = new T.Vector3(),
     c = new T.Vector3();
   const profiles = new Map();
-  for (const distance of [18, 80]) {
+  assert.ok(g.index.array instanceof Uint8Array);
+  for (const distance of [18, 32, 80]) {
     board.detail(distance);
     const { start, count } = g.drawRange;
     assert.ok(start >= 0 && start + count <= g.index.count && count % 3 === 0);

@@ -2,7 +2,13 @@ import * as T from "three";
 import { rigidSphere } from "./float-xyz";
 import { closedCylinder } from "./closed-cylinder";
 import { paradePieces } from "./chess-parade";
-import { boardShade, carvedStone, gilding, inlayStrips } from "./chess-inlay";
+import {
+  boardShade,
+  carvedStone,
+  chessTiles,
+  gilding,
+  inlayStrips,
+} from "./chess-inlay";
 import { bake, fixLocal, group, part } from "./parts";
 
 const side = 0.36;
@@ -46,6 +52,24 @@ function atelier(parent: T.Group, material: T.Material) {
     geometry.scale(0.01, 0.01, 0.01);
     return part(parent, geometry, material, x * 0.01, y * 0.01, z * 0.01);
   }
+  // Local to one sculpture or table. Only placements move while baking,
+  // so equal tools with identical enamel can share their painted buffers.
+  const tools = new Map<string, T.BufferGeometry>();
+  function stamp(
+    key: string,
+    c: number,
+    x: number,
+    y: number,
+    z: number,
+    create: () => T.BufferGeometry,
+  ) {
+    const painted = `${c}/${key}`;
+    const g = tools.get(painted);
+    if (g) return part(parent, g, material, x * 0.01, y * 0.01, z * 0.01);
+    const piece = shape(create(), c, x, y, z);
+    tools.set(painted, piece.geometry);
+    return piece;
+  }
   const block = (
     c: number,
     x: number,
@@ -54,7 +78,8 @@ function atelier(parent: T.Group, material: T.Material) {
     w: number,
     h: number,
     d: number,
-  ) => shape(new T.BoxGeometry(w, h, d), c, x, y, z);
+  ) =>
+    stamp(`block/${w}/${h}/${d}`, c, x, y, z, () => new T.BoxGeometry(w, h, d));
   const cone = (
     c: number,
     x: number,
@@ -64,7 +89,10 @@ function atelier(parent: T.Group, material: T.Material) {
     top: number,
     h: number,
     n = 12,
-  ) => shape(closedCylinder(top, bottom, h, n), c, x, y, z);
+  ) =>
+    stamp(`cone/${top}/${bottom}/${h}/${n}`, c, x, y, z, () =>
+      closedCylinder(top, bottom, h, n),
+    );
   function oval(
     c: number,
     x: number,
@@ -74,7 +102,7 @@ function atelier(parent: T.Group, material: T.Material) {
     h: number,
     d: number,
   ) {
-    const m = shape(new T.SphereGeometry(1, 10, 7), c, x, y, z);
+    const m = stamp("oval", c, x, y, z, () => new T.SphereGeometry(1, 10, 7));
     m.scale.set(w, h, d);
     return m;
   }
@@ -87,13 +115,10 @@ function atelier(parent: T.Group, material: T.Material) {
     h: number,
     d = w,
   ) {
-    const m = shape(new T.OctahedronGeometry(), c, x, y, z);
+    const m = stamp("gem", c, x, y, z, () => new T.OctahedronGeometry());
     m.scale.set(w, h, d);
     return m;
   }
-  // The edge lettering alone uses hundreds of equal-width strokes.
-  // Share one unit cylinder per pigment, then bake its transform.
-  const rods = new Map<number, T.BufferGeometry>();
   function wand(c: number, a: Point, b: Point, radius: number, tip = radius) {
     const dir = new T.Vector3(...b).sub(new T.Vector3(...a));
     const x = (a[0] + b[0]) / 2,
@@ -101,11 +126,7 @@ function atelier(parent: T.Group, material: T.Material) {
       z = (a[2] + b[2]) / 2;
     let rod: T.Mesh;
     if (tip === radius) {
-      const tool = rods.get(c);
-      rod = tool
-        ? part(parent, tool, material, x * 0.01, y * 0.01, z * 0.01)
-        : cone(c, x, y, z, 1, 1, 1, 7);
-      if (!tool) rods.set(c, rod.geometry);
+      rod = cone(c, x, y, z, 1, 1, 1, 7);
       rod.scale.set(radius, dir.length(), radius);
     } else rod = cone(c, x, y, z, radius, tip, dir.length(), 7);
     rod.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir.normalize());
@@ -118,7 +139,8 @@ function atelier(parent: T.Group, material: T.Material) {
     z: number,
     r: number,
     t: number,
-  ) => shape(new T.TorusGeometry(r, t, 5, 18), c, x, y, z);
+  ) =>
+    stamp(`ring/${r}/${t}`, c, x, y, z, () => new T.TorusGeometry(r, t, 5, 18));
   const turned = (c: number, profile: Point2[], steps = 10) =>
     shape(
       new T.LatheGeometry(
@@ -477,7 +499,7 @@ function lectern(enamel: T.Material) {
   const table = new T.Group();
   const { block, cone, oval, gem, wand, hoop, shape } = atelier(table, enamel);
   const glow = atelier(table, new T.MeshBasicMaterial({ vertexColors: true }));
-  // Put the thin gold rods after the silhouettes and before the lettering.
+  // Put the tile bevels and thin gold rods between the silhouette and lettering.
   const rods = new T.Group();
   const brass = 0xc28a46,
     gold = 0xf8ca73,
@@ -493,21 +515,8 @@ function lectern(enamel: T.Material) {
   block(gold, 0, 103.45, 0, 322, 0.9, 322);
   block(slate, 0, 103.75, 0, 319, 0.9, 319);
   block(brass, 0, 104, 0, 293, 0.9, 293);
-  for (let i = 0; i < 8; i++)
-    for (let j = 0; j < 8; j++) {
-      const x = (i - 3.5) * 36,
-        z = (j - 3.5) * 36;
-      // a1 and h8 are dark.
-      block(
-        (i + j) % 2 === 0 ? 0xe2c79b : 0x24545a,
-        x,
-        104.56,
-        z,
-        35.76,
-        0.88,
-        35.76,
-      );
-    }
+  part(table, chessTiles(side, surface, false), enamel, 0, 0, 0);
+  part(rods, chessTiles(side, surface, true), enamel, 0, 0, 0);
   for (const s of [-1, 1])
     for (const t of [-1, 1]) {
       const x = 127 * s,
@@ -701,7 +710,8 @@ export function wizardChess(walking = false) {
   // Choose detail from the lens, including overhead views. Miniatures are
   // resolved one rank and colour at a time near the table or on approach.
   const { figures, place, profileDetail } = paradePieces();
-  let far = false;
+  let far = false,
+    skyline = false;
   figures.visible = walking;
   group(root).add(figures);
   // Board, legal-square markers and the distant set move only through
@@ -745,9 +755,12 @@ export function wizardChess(walking = false) {
   function detail(distance: number) {
     const distant = distance > (figures.visible ? 8 : 10);
     const aerial = distance > (far ? 23 : 28);
-    if (distant === figures.visible && aerial === far) return;
+    const tiny = distance > (skyline ? 49 : 57);
+    if (distant === figures.visible && aerial === far && tiny === skyline)
+      return;
     far = aerial;
-    profileDetail(far);
+    skyline = tiny;
+    profileDetail(far, skyline);
     board.detail(!distant, far);
     if (distant === figures.visible) return;
     figures.visible = distant;
