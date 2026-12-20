@@ -97,31 +97,61 @@ export function alloy() {
         );
   };
   // The temporary swatches are never submitted to WebGL.
-  const swatches = new Map<T.Material, number[]>();
+  type Swatch = {
+    r: number;
+    g: number;
+    b: number;
+    metal: number;
+    rough: number;
+  };
+  const swatches = new Map<T.Material, Swatch>();
   const m = {} as Record<Finish, T.Material>;
   for (const key of Object.keys(finishes) as Finish[]) {
     const paint = (m[key] = new T.MeshBasicMaterial());
-    swatches.set(paint, finishes[key]);
+    const [hex, metal, rough] = finishes[key];
+    const rgb = new T.Color(hex);
+    // Match normalized attributes, retaining 16-bit linear dark tones.
+    swatches.set(paint, {
+      r: Math.round(rgb.r * 65535),
+      g: Math.round(rgb.g * 65535),
+      b: Math.round(rgb.b * 65535),
+      metal: Math.round(metal * 255),
+      rough: Math.round(rough * 255),
+    });
   }
-  const masks = { plain: 0, housing: 1 / 3, pinion: 2 / 3, loader: 1 };
+  const masks = { plain: 0, housing: 85, pinion: 170, loader: 255 };
   function weld(body: T.Group, shadow: keyof typeof masks = "plain") {
+    // All placements now share one material. bake preserves traversal
+    // order within a batch, including mirrored copies of the same tool.
+    const paints: Swatch[] = [];
     body.traverse((o) => {
       if (!(o instanceof T.Mesh)) return;
-      const [hex, metal, rough] = swatches.get(o.material)!;
-      const rgb = new T.Color(hex);
-      const n = o.geometry.attributes.position.count;
-      // Keep linear dark finishes precise while halving colour bandwidth.
-      const color = new T.BufferAttribute(new Uint16Array(n * 3), 3, true);
-      const finish = new T.BufferAttribute(new Uint8Array(n * 3), 3, true);
-      for (let i = 0; i < n; i++) {
-        color.setXYZ(i, rgb.r, rgb.g, rgb.b);
-        finish.setXYZ(i, metal, rough, masks[shadow]);
-      }
-      o.geometry.setAttribute("color", color);
-      o.geometry.setAttribute("finish", finish);
+      paints.push(swatches.get(o.material)!);
       o.material = stock;
     });
-    bake(body, "painted");
+    bake(body, "painted", (out, sources) => {
+      // Write once into the final streams. Never paint the source
+      // geometry: the same casting can have several different finishes.
+      const size = out.attributes.position.count * 3;
+      const color = new Uint16Array(size);
+      const finish = new Uint8Array(size);
+      const mask = masks[shadow];
+      let cursor = 0;
+      for (let i = 0; i < sources.length; i++) {
+        const { r, g, b, metal, rough } = paints[i];
+        const end = cursor + sources[i].attributes.position.count * 3;
+        for (; cursor < end; cursor += 3) {
+          color[cursor] = r;
+          color[cursor + 1] = g;
+          color[cursor + 2] = b;
+          finish[cursor] = metal;
+          finish[cursor + 1] = rough;
+          finish[cursor + 2] = mask;
+        }
+      }
+      out.setAttribute("color", new T.BufferAttribute(color, 3, true));
+      out.setAttribute("finish", new T.BufferAttribute(finish, 3, true));
+    });
   }
   return { m, weld, hingeShadow, fingers, clearance };
 }

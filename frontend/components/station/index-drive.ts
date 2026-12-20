@@ -1,7 +1,7 @@
 import * as T from "three";
 import { assembly } from "./assembly";
 import { alloy, cap, shell, type Metals } from "./metalwork";
-import { box, drum, group, part } from "./parts";
+import { group, part, rigidTools } from "./parts";
 import type { poseAt } from "./extraction";
 
 // The right spindle drives the vertical shaft through a right-angle gearbox.
@@ -19,6 +19,7 @@ const shaftY = -0.754,
   faceY = -0.858;
 
 function wheel(g: T.Group, m: Metals, r: number, n: number) {
+  const { box } = rigidTools();
   const pitch = (tau * r) / n;
   const height = pitch * 0.46;
   // A narrow tip clears the opposing root. Widen the flank near its
@@ -35,7 +36,7 @@ function wheel(g: T.Group, m: Metals, r: number, n: number) {
   for (let i = 0; i < n; i++) {
     const s = group(g);
     s.rotation.z = (i * tau) / n;
-    part(s, tooth.clone(), m.copper, 0, r - 0.11 * height, 0);
+    part(s, tooth, m.copper, 0, r - 0.11 * height, 0);
     if (i % 4 === 0) {
       box(s, m.iron, 0, r * 0.47, 0.022, r * 0.12, r * 0.5, 0.004);
       box(s, i ? m.chrome : m.red, 0, r * 0.75, 0.02, r * 0.1, r * 0.11, 0.003);
@@ -46,6 +47,7 @@ function wheel(g: T.Group, m: Metals, r: number, n: number) {
 // Each half first rises out of a recess, then follows the cross-slide.
 // Both halves use one set of vertex buffers and a mirrored transform.
 function panel(m: Metals) {
+  const { box } = rigidTools();
   const door = new T.Group();
   shell(door, m.carbon, 0.242, 0, 0, 0.453, 0.204, 0.036, 0.025);
   shell(door, m.white, 0.242, 0, 0.017, 0.443, 0.192, 0.023, 0.029);
@@ -90,6 +92,7 @@ export function indexDrive(carriage: T.Group) {
 }
 
 export function* assembleDrive(carriage: T.Group) {
+  const { box, drum } = rigidTools();
   const { m, weld } = alloy();
   const fixed = group(carriage);
   box(fixed, m.void, 0, faceY, 0.567, 0.978, 0.17, 0.024);

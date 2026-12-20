@@ -2,7 +2,7 @@ import * as T from "three";
 import { assembly } from "./assembly";
 import { doorPlate } from "./finish";
 import { alloy, cap, shell, type Metals } from "./metalwork";
-import { box, drum, group, part } from "./parts";
+import { drum, group, part, rigidTools } from "./parts";
 
 // Measurements in the plane of a closed leaf, relative to the pinion.
 // One shaft, through both faces of the case. Racks on opposite sides
@@ -14,6 +14,7 @@ const offset = 0.27;
 export const lockStrokeTeeth = 5;
 
 function wheelFace(body: T.Group, m: Metals) {
+  const { box } = rigidTools();
   function annulus(inner: number, outer: number, z: number, paint: T.Material) {
     part(body, new T.RingGeometry(inner, outer, 32), paint, 0, 0, z);
   }
@@ -53,6 +54,7 @@ function wheelFace(body: T.Group, m: Metals) {
 }
 
 function shoeFace(shoe: T.Group, m: Metals) {
+  const { box } = rigidTools();
   // The tooth centres start half a pitch from the horizontal axis.
   box(shoe, m.iron, 0.13, 0, 0.035, 0.026, 0.516, 0.022);
   box(shoe, m.chrome, 0.128, 0, 0.046, 0.006, 0.506, 0.003);
@@ -90,6 +92,7 @@ function shoeFace(shoe: T.Group, m: Metals) {
 }
 
 function housing(frame: T.Group, m: Metals) {
+  const { box, drum } = rigidTools();
   part(frame, doorPlate(-1, 0.476, 1.383, 0.038), m.carbon, -0.011, 0, 0);
   drum(frame, m.iron, -offset, 0, 0, 0.038, 1.412, 20);
   for (let j = -2; j <= 2; j++) {
@@ -140,6 +143,7 @@ function housing(frame: T.Group, m: Metals) {
 // Mounted only on the outside. At rest the left slide seats a dowel
 // in the right socket exactly on the centreline. Both depart together.
 function latch(plate: T.Group, side: number, m: Metals) {
+  const { box, drum } = rigidTools();
   const x = 0.535 - offset;
   shell(plate, m.carbon, 0.199, 0.126, 0.095, 0.191, 0.102, 0.023, 0.026);
   shell(plate, m.iron, 0.196, 0.126, 0.108, 0.18, 0.088, 0.009, 0.02);

@@ -14,16 +14,7 @@ import { repeatAround } from "./bays";
 import { vault } from "./vault";
 import type { StationSound } from "./sound";
 import * as T from "three";
-import {
-  bake,
-  box,
-  rigidTools,
-  group,
-  lit,
-  metal,
-  part,
-  radial,
-} from "./parts";
+import { bake, rigidTools, group, lit, metal, part, radial } from "./parts";
 import { mechanism } from "./mechanism";
 import { type Entry } from "./zones";
 
@@ -112,10 +103,8 @@ export function* assembleArchive(
   rack.name = "Archive carousel";
   const levels = [-tierHeight, 0, tierHeight];
   const topFirst = levels.slice().reverse();
+  const { box, ring, drum } = rigidTools();
   {
-    // The frame below the rack gets individual paint attributes.
-    // Share templates only across the static shelves and gates.
-    const { box, ring, drum } = rigidTools();
     const tag = new T.PlaneGeometry(0.36, 0.042);
     for (const tier of topFirst) {
       for (const s of [-1, 1]) {

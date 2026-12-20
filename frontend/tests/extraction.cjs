@@ -4,6 +4,56 @@ const { Vector3 } = require("three");
 const { Extraction, poseAt, duration } = require("./.compiled/extraction.js");
 const { armLength, armSolver } = require("./.compiled/arm.js");
 
+test("a shared casting retains each placement's finish across mirrored links and repeated welds", () => {
+  const T = require("three");
+  const { alloy } = require("./.compiled/metalwork");
+  const { part, group, disposeScene } = require("./.compiled/parts");
+  const { m, weld } = alloy();
+  const tooth = new T.BoxGeometry(0.04, 0.03, 0.02);
+  const lip = new T.PlaneGeometry(0.05, 0.03);
+  const scene = new T.Scene();
+  const placements = [
+    [tooth, m.copper, 0xe09a55, 0.88, 0.23],
+    [lip, m.lamp, 0xffe6a5, 0, 0],
+    [tooth, m.carbon, 0x394251, 0.81, 0.37],
+  ];
+  for (const [mask, strength] of [
+    ["plain", 0],
+    ["pinion", 2 / 3],
+    ["housing", 1 / 3],
+    ["loader", 1],
+  ]) {
+    const body = group(scene);
+    for (const [i, [tool, paint]] of placements.entries()) {
+      const mount = group(body, i);
+      if (i === 2) mount.scale.x = -1;
+      part(mount, tool, paint, 0, 0, 0);
+    }
+    weld(body, mask);
+    assert.equal(body.children.length, 1);
+    const { position, color, finish } = body.children[0].geometry.attributes;
+    const rgb = new T.Uint16BufferAttribute(position.count * 3, 3, true);
+    const coat = new T.Uint8BufferAttribute(position.count * 3, 3, true);
+    let offset = 0;
+    for (const [tool, , hex, metal, rough] of placements) {
+      const c = new T.Color(hex);
+      for (let j = 0; j < tool.attributes.position.count; j++) {
+        rgb.setXYZ(offset, c.r, c.g, c.b);
+        coat.setXYZ(offset, metal, rough, strength);
+        offset++;
+      }
+      assert.equal(tool.attributes.color, undefined);
+      assert.equal(tool.attributes.finish, undefined);
+    }
+    assert.equal(position.count, offset);
+    assert.ok(color.normalized && finish.normalized);
+    assert.deepEqual(color.array, rgb.array);
+    assert.deepEqual(finish.array, coat.array);
+    placements.reverse();
+  }
+  disposeScene(scene);
+});
+
 test("rack locks before withdrawal, carriage stops before covers deploy", () => {
   let previous = poseAt(0);
   for (let ms = 0; ms <= duration; ms += 5) {

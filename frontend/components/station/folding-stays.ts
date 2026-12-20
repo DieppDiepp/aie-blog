@@ -1,5 +1,5 @@
 import * as T from "three";
-import { box, drum, group } from "./parts";
+import { group, rigidTools } from "./parts";
 import type { alloy } from "./metalwork";
 import { rigidCopies } from "./rig";
 
@@ -16,6 +16,7 @@ export function foldingStays(
   saddle: T.Group,
   { m, weld }: ReturnType<typeof alloy>,
 ) {
+  const { box, drum } = rigidTools();
   function pin(
     g: T.Group,
     paint: T.Material,

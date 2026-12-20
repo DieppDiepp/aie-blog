@@ -671,7 +671,10 @@ test("cold 30 Hz descent keeps the handoff bounded and shares tools across the v
   assert.ok(room.machine.browsing);
   assert.ok(max <= 2, "assembly steps in one frame " + max);
   const bytes = [...buffers].reduce((sum, a) => sum + a.byteLength, 0);
-  assert.ok(bytes > 0 && bytes < 3100000, "temporary source buffers " + bytes);
+  // Include the short-lived paint and geometry streams before welding,
+  // counting a shared tool only once across the reflected placements.
+  assert.ok(bytes > 0 && bytes < 2050000, "temporary source buffers " + bytes);
+  assert.ok(buffers.size < 3000, "temporary buffer count " + buffers.size);
   room.dispose();
 });
 

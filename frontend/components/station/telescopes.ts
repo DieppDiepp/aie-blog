@@ -1,5 +1,5 @@
 import * as T from "three";
-import { box, drum, group } from "./parts";
+import { group, rigidTools } from "./parts";
 import { foldingStays } from "./folding-stays";
 import { alloy } from "./metalwork";
 import { rigidCopies } from "./rig";
@@ -24,6 +24,7 @@ const clampOffset = 0.095;
 const sides = [-1, 1];
 
 export function telescopes(scene: T.Scene) {
+  const { box, drum } = rigidTools();
   const stock = alloy();
   const { m, weld } = stock;
   // Only 84 mm between the rotating trim rings of adjacent tiers.

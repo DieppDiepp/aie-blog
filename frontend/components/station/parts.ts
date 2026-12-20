@@ -76,7 +76,7 @@ export const ring = (
 };
 // Scope these read-only templates to one rigid build. Each placement
 // keeps its own material and transform. Use the ordinary constructors
-// for painted parts, room ownership tags or edits to the vertex data.
+// for room ownership tags or other edits to the source vertex data.
 export function rigidTools() {
   const templates = new Map<string, T.BufferGeometry>();
   function reuse(key: string, create: () => T.BufferGeometry) {

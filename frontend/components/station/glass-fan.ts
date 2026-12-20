@@ -2,7 +2,7 @@ import * as T from "three";
 import { assembly } from "./assembly";
 import type { poseAt } from "./extraction";
 import { alloy, cap, shell, type Metals } from "./metalwork";
-import { box, group, part } from "./parts";
+import { box, group, part, rigidTools } from "./parts";
 
 // The two sheets share the fixed spindle on the bottom left of the spine.
 // Coordinates in the sheet are relative to that spindle. The driver pin
@@ -79,6 +79,7 @@ function pane(follower: boolean) {
 }
 
 function graduations(frame: T.Group, m: Metals) {
+  const { box } = rigidTools();
   const trim = track(0.024);
   trim.holes.push(track(channel));
   part(
@@ -118,6 +119,7 @@ function graduations(frame: T.Group, m: Metals) {
 }
 
 function rim(frame: T.Group, m: Metals) {
+  const { box } = rigidTools();
   const corners = windowShape();
   corners.forEach((a, i) => {
     const b = corners[(i + 1) % corners.length];

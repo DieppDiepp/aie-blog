@@ -1,7 +1,7 @@
 import * as T from "three";
 import { haulStroke, type poseAt } from "./extraction";
 import { alloy, cap, shell, type Metals } from "./metalwork";
-import { box, drum, group, part } from "./parts";
+import { box, drum, group, part, rigidTools } from "./parts";
 import { rigidCopies } from "./rig";
 
 // The leading book hinge points down the rails until the index turns.
@@ -17,6 +17,7 @@ const level = 0.051;
 const stowed = -0.49;
 
 function rails(frame: T.Group, slide: T.Group, m: Metals) {
+  const { box, drum } = rigidTools();
   for (const side of [-1, 1]) {
     const x = shoulder * side;
     box(frame, m.carbon, x, -0.638, 0.065, 0.111, 0.047, 1.326);
@@ -43,6 +44,7 @@ function rails(frame: T.Group, slide: T.Group, m: Metals) {
 // Identical links run on two levels so a fully folded pair can pass
 // over itself without changing the pin-to-pin length.
 function link(body: T.Group, m: Metals) {
+  const { box, drum } = rigidTools();
   box(body, m.carbon, 0, 0, reach / 2, 0.083, 0.055, reach);
   box(body, m.white, 0, 0.003, reach / 2, 0.092, 0.049, reach - 0.115);
   for (const side of [-1, 1]) {
