@@ -33,7 +33,7 @@ export function explorer(
   const mantle = 0x202853,
     piping = 0x82caff;
   // Keep the colour breaks across seams without adding a draw call per trim.
-  const { fabric, illuminate, bend, stride, flow, hands, fingers } =
+  const { fabric, illuminate, bend, stride, flow, hands, fingers, pianoPads } =
     coatMaterial(wake);
 
   // Pack four bytes only on batches that mix locks with jewellery or
@@ -829,6 +829,7 @@ export function explorer(
     mood,
     hands,
     fingers,
+    pianoPads,
     bend,
     flow,
     stride,

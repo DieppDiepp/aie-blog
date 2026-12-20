@@ -1,4 +1,5 @@
 import * as T from "three";
+import { pianoContact } from "./piano-contact";
 import { ankleHeight } from "./gait";
 import { heelZ, toePitch } from "./sustain";
 import { preparation, type RecitalCue } from "./recital";
@@ -21,9 +22,8 @@ function reach({ arm, forearm, s }: Rig["limbs"][number]) {
   const frame = new T.Matrix4(),
     roll = new T.Quaternion(),
     from = new T.Quaternion();
-  const upper = 0.337,
-    lower = 0.447;
-  return (target: T.Vector3, blend: number) => {
+  const upper = 0.337;
+  return (target: T.Vector3, blend: number, lower = 0.447) => {
     direction.subVectors(target, arm.position);
     const d = T.MathUtils.clamp(
       direction.length(),
@@ -106,7 +106,12 @@ export function pianist(rig: Rig, x: number, z: number) {
   const palms = rig.hands.map((h) => h.clone()),
     digits = rig.fingers.map((f) => f.clone());
   let entered = false;
-  const hands = limbs.map((l) => ({
+  const hands = limbs.map((l, i) => ({
+    contact: pianoContact(
+      i,
+      rig.pianoPads,
+      rig.fabric.uniforms.pianoPalm.value,
+    ),
     s: l.s,
     place: reach(l),
     x: l.s * 0.124,
@@ -146,6 +151,7 @@ export function pianist(rig: Rig, x: number, z: number) {
         scale.copy(node.scale);
       }
     }
+    for (const pad of rig.pianoPads) pad.w = 0;
     if (!blend) {
       for (const { forearm } of limbs) forearm.matrixAutoUpdate = true;
       skirt.scale.copy(standingSkirt);
@@ -246,7 +252,10 @@ export function pianist(rig: Rig, x: number, z: number) {
         !reduced &&
         cue.delay <= preparation &&
         (!active || cue.key !== note);
-      const aim = s > 0 ? leftX + spread : rightX - spread;
+      const grip = lead?.fingering
+        ? hand.contact.guide(lead, reduced)
+        : undefined;
+      const aim = grip?.x ?? (s > 0 ? leftX + spread : rightX - spread);
       const progress = advance
         ? T.MathUtils.smoothstep(preparation - cue.delay, 0, preparation - 0.03)
         : 0;
@@ -254,25 +263,26 @@ export function pianist(rig: Rig, x: number, z: number) {
       // wrist lifts away from the old key and settles just before attack.
       const step =
         (aim - hand.x) * (advance ? ease(6 + progress * 30) : ease(28));
-      const limit = 2.45 * tick;
-      hand.x += reduced ? step : T.MathUtils.clamp(step, -limit, limit);
+      const pickup = grip && lead && lead.seconds! < -0.024;
+      const limit = (pickup ? 1.65 : 2.45) * tick;
+      hand.x += reduced
+        ? aim - hand.x
+        : T.MathUtils.clamp(grip ? aim - hand.x : step, -limit, limit);
       const attack = advance
         ? 1 - T.MathUtils.smoothstep(cue.delay, 0, 0.068)
         : Number(active);
       hand.press +=
         (attack - hand.press) *
         ease(attack > hand.press ? 62 : advance ? 25 : 12);
-      // Settle on the key before the hammer strikes. Use its actual
-      // depth at the pad, including a pickup skipped by a late frame.
-      const depth = reduced ? undefined : lead?.depth;
-      let pad = 0;
-      if (depth && (advance || active)) {
-        const touch = advance
-          ? 1 - T.MathUtils.smoothstep(cue.delay, 0.02, 0.084)
-          : 1;
-        hand.press = Math.max(hand.press, touch);
-        pad = touch * (0.006 - 0.0075 * depth[(advance ? cue.key : note) - 21]);
-      }
+      // The full score drives the wrist and ten individual pads. A direct
+      // keyboard preview has no score and only supplies a pair of anchors.
+      const weight =
+        grip && lead
+          ? reduced
+            ? 1
+            : T.MathUtils.smoothstep(lead.seconds!, -preparation, -0.024) *
+              (1 - T.MathUtils.smoothstep(lead.ending, 0.88, 1))
+          : 0;
       hand.black +=
         (Number(advance ? sharp(cue.key) : active && sharp(note)) -
           hand.black) *
@@ -280,25 +290,34 @@ export function pianist(rig: Rig, x: number, z: number) {
       const lift =
         Math.min(0.061, Math.abs(aim - hand.x) * 0.33) +
         (advance ? 0.014 * Math.sin(progress * Math.PI) : 0);
-      const height =
-        // Contact at the underside of the curved finger pad. The
-        // black key tops sit 15 mm above the near row of naturals.
+      const rest =
         0.815 +
         0.016 * hand.black -
         0.002 * T.MathUtils.smoothstep(Math.abs(hand.x), 0.35, 0.6) +
         0.042 * (1 - hand.press) +
-        pad +
         lift;
+      const height = grip
+        ? T.MathUtils.lerp(
+            rest,
+            0.845 + 0.015 * grip.black + 0.019 * grip.arc,
+            weight,
+          )
+        : rest;
+      const forward = T.MathUtils.lerp(
+        0.458 + 0.061 * hand.black,
+        0.354 + 0.043 * (grip?.black ?? 0),
+        weight,
+      );
       target
         .set(
-          hand.x + 0.012 * s,
+          hand.x + (0.012 - 0.006 * weight) * s,
           height / body.scale.y,
-          0.458 + 0.061 * hand.black,
+          forward,
         )
         .applyMatrix4(inverse);
-      hand.place(target, blend);
-      // The middle pad is the IK contact. Lift its neighbours as the
-      // hammer falls, releasing the index ahead of a travelling wrist.
+      hand.place(target, blend, 0.447 - 0.137 * weight);
+      if (weight)
+        hand.contact.place(limbs[i].forearm, x, deck, z, weight * blend);
       const arch = reduced ? 0 : hand.press;
       const float = reduced ? 0 : Math.sin(progress * Math.PI);
       rig.hands[i]
@@ -378,6 +397,7 @@ export function pianist(rig: Rig, x: number, z: number) {
   function leave() {
     if (!entered) return;
     entered = false;
+    for (const pad of rig.pianoPads) pad.w = 0;
     age = look = eyes = turn = sway = effort = release = intent = 0;
     for (const hand of hands) {
       hand.press = hand.black = 0;

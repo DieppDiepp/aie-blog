@@ -703,51 +703,91 @@ test("keyboard, expression and progress wait for the speakers without rescheduli
   player.dispose();
 });
 
-// Measure the nearest fingertip vertex against the moving top face of
-// an actual key, including its hinge, scale and the height of the plinth.
-function contactProbe(board) {
+// Use the same authored fingertip rings that go into the walk batch.
+// Project the five pad vertices into the actual moving key's local box.
+function contactProbe(board, rig) {
   const T = require("three");
   const keys = board.root.getObjectByName("Concert keys");
   keys.updateWorldMatrix(true, false);
   const transform = new T.Matrix4(),
     scale = new T.Vector3(),
-    point = new T.Vector3();
-  return (forearm, note, hand) => {
+    p = new T.Vector3();
+  const digits = rig.limbs.flatMap(({ s, forearm }, i) => {
+    const { position, tailoring } = forearm.children[0].geometry.attributes;
+    return Array.from({ length: 5 }, (_, d) => {
+      const thumb = d === 4;
+      const base = thumb
+        ? new T.Vector3(-s * 0.028, -0.358, 0.05)
+        : new T.Vector3(0, -0.387, 0.03 * d - 0.034);
+      const axis = thumb
+        ? new T.Vector3(0, -Math.cos(0.53), Math.sin(0.53))
+        : new T.Vector3(-s * Math.sin(0.27), -Math.cos(0.27), 0);
+      const end = base
+        .clone()
+        .addScaledVector(
+          axis,
+          thumb ? 0.058 : 0.071 * [0.77, 0.96, 1, 0.89][d],
+        );
+      const ring = [];
+      for (let j = 0; j < position.count; j++) {
+        if (
+          tailoring.getZ(j) !== 5 ||
+          tailoring.getY(j) !== (thumb ? -1 : d + 1)
+        )
+          continue;
+        p.fromBufferAttribute(position, j).sub(end);
+        if (Math.abs(p.dot(axis)) < 0.0001) ring.push(p.clone());
+      }
+      assert.equal(ring.length, 5);
+      return {
+        ring,
+        base,
+        forearm,
+        frame: new T.Matrix4(),
+        palm: rig.fabric.uniforms.pianoPalm.value[i],
+        goal: rig.pianoPads[i * 5 + d],
+      };
+    });
+  });
+  function check(note, used) {
     keys.getMatrixAt(note - 21, transform);
     transform.premultiply(keys.matrixWorld);
     scale.setFromMatrixScale(transform);
-    transform.invert().multiply(forearm.matrixWorld);
-    const { position: pos, tailoring } =
-      forearm.children[0].geometry.attributes;
-    // The concert keeps the middle finger straight in its own plane.
-    // Its knuckle fan and the wrist still rotate the pad in the shader.
-    const fan = hand ? -0.5 * hand.z : 0;
-    const cf = Math.cos(fan),
-      sf = Math.sin(fan),
-      cw = Math.cos(hand?.y ?? 0),
-      sw = Math.sin(hand?.y ?? 0);
-    let gap = Infinity;
-    for (let j = 0; j < pos.count; j++) {
-      if (pos.getY(j) > -0.425) continue;
-      if (hand && (tailoring.getZ(j) !== 5 || tailoring.getY(j) !== 3))
-        continue;
-      point.fromBufferAttribute(pos, j);
-      if (hand) {
-        const y = point.y + 0.39,
-          z = point.z - 0.026;
-        const u = cf * y - sf * z - 0.08,
-          v = sf * y + cf * z + 0.026;
-        point.y = cw * u - sw * v - 0.31;
-        point.z = sw * u + cw * v;
+    transform.invert();
+    let nearest = Infinity,
+      which = -1;
+    for (let i = 0; i < 10; i++) {
+      const { ring, forearm, goal, frame, palm } = digits[i];
+      frame.multiplyMatrices(forearm.matrixWorld, palm);
+      if (goal.w < 0.99999) continue;
+      p.set(goal.x, goal.y, goal.z).applyMatrix4(frame).applyMatrix4(transform);
+      if (Math.abs(p.x) > 0.48 || p.z > 0 || p.z < -1) continue;
+      let low = Infinity;
+      for (const v of ring) {
+        p.set(goal.x, goal.y, goal.z)
+          .add(v)
+          .applyMatrix4(frame)
+          .applyMatrix4(transform);
+        low = Math.min(low, p.y * scale.y);
       }
-      point.applyMatrix4(transform);
-      const dx = Math.max(0, Math.abs(point.x) - 0.5) * scale.x;
-      const dy = point.y * scale.y;
-      const dz = Math.max(0, point.z, -1 - point.z) * scale.z;
-      gap = Math.min(gap, Math.hypot(dx, dy, dz));
+      if (Math.abs(low) < nearest) {
+        nearest = Math.abs(low);
+        which = i;
+      }
     }
-    return gap;
-  };
+    if (which >= 0) {
+      assert.ok(!used.has(which), "one pad on two keys");
+      used.add(which);
+      const { base, frame, goal } = digits[which];
+      const length = p
+        .set(goal.x, goal.y, goal.z)
+        .applyMatrix4(frame)
+        .distanceTo(base.clone().applyMatrix4(frame));
+      assert.ok(length < 0.115, "finger reach " + length + " on " + note);
+    }
+    return nearest;
+  }
+  return check;
 }
 
 test("key travel follows speaker time through a skipped frame and a repeated strike", (t) => {
@@ -826,21 +866,23 @@ for (const hz of [24, 30, 60, 120]) {
       " Hz",
     (t) => {
       const T = require("three");
-      const { keyX } = require("./.compiled/grand-piano");
       const rig = require("./.compiled/visitorModel").explorer(new T.Scene());
       const { player, advance, ctx } = stage(t);
       if (hz === 120) ctx.outputLatency = 0.12;
       const tip = new T.Vector3();
-      const errors = [];
       let fastest = 0;
       const board = require("./.compiled/grand-piano").grandPiano(
         rig.body.parent,
         0,
         0,
       );
-      const probe = contactProbe(board);
-      const gaps = [],
-        strokes = [];
+      const probe = contactProbe(board, rig);
+      const used = new Set(),
+        all = new Set();
+      let worst = 0,
+        samples = 0,
+        strokes = 0,
+        missed = "";
       for (let i = 0; i < pieces.length; i++) {
         const sit = require("./.compiled/pianist").pianist(rig, 0, 0);
         const last = [0, 0];
@@ -855,49 +897,64 @@ for (const hz of [24, 30, 60, 120]) {
           board.play(keys, 1 / hz, false, player.lead);
           sit.step(keys, 1 / hz, false, 1, player.lead);
           for (const { s, forearm } of rig.limbs) {
-            forearm.localToWorld(tip.set(0, -0.45, 0.025));
+            forearm.localToWorld(tip.set(0, -0.31, 0));
             const index = s > 0 ? 1 : 0;
             if (tick)
               fastest = Math.max(fastest, Math.abs(tip.x - last[index]) * hz);
             last[index] = tip.x;
-            const attack = keys.filter((n) => (s > 0 ? n < 60 : n >= 60));
-            // A new arpeggio note must land even if the same hand's
-            // previous bass key is still down. Count only the leading
-            // pitch of a rolled chord, not the accompanying fingers.
-            const anchor = (s > 0 ? player.lead.left : player.lead.right).held;
-            if (attack.includes(anchor) && !held.has(anchor)) {
-              assert.equal(rig.fingers[index].z, 0);
-              assert.equal(rig.hands[index].w, 0);
-              strokes.push(probe(forearm, anchor, rig.hands[index]));
-            }
-            if (!attack.length || attack.some((n) => held.has(n))) continue;
-            gaps.push(Math.min(...attack.map((n) => probe(forearm, n))));
-            errors.push(
-              Math.min(...attack.map((n) => Math.abs(tip.x - keyX(n)))),
-            );
           }
+          used.clear();
+          for (const note of keys) {
+            if (!held.has(note)) strokes++;
+            const gap = probe(note, used);
+            samples++;
+            if (gap > worst) {
+              worst = gap;
+              missed = [i, player.time, note, keys.join(",")].join(" / ");
+            }
+          }
+          for (const j of used) all.add(j);
           held = new Set(keys);
         }
         sit.leave();
+        assert.ok(rig.pianoPads.every((p) => p.w === 0));
       }
-      assert.equal(strokes.length, 671);
-      assert.ok(
-        Math.max(...strokes) < 0.0035,
-        "largest moving pad gap " + Math.max(...strokes),
-      );
-      assert.ok(errors.length > 530);
-      errors.sort((a, b) => a - b);
-      assert.ok(errors[Math.floor(errors.length * 0.95)] < 0.008);
-      gaps.sort((a, b) => a - b);
-      const p95 = gaps[Math.floor(gaps.length * 0.95)];
-      assert.ok(p95 < 0.0025, "p95 contact error " + p95);
-      assert.ok(gaps.at(-1) < 0.007, "worst attack " + gaps.at(-1));
-      assert.ok(fastest < 2.65);
+      // One repeated pitch can fall between frames at 24 Hz.
+      assert.ok(strokes >= 786 && strokes <= 787);
+      assert.ok(samples > 10000);
+      assert.equal(all.size, 10);
+      assert.ok(worst < 0.0002, "worst held gap " + worst + " at " + missed);
+      assert.ok(fastest < 2.65, "fastest " + fastest);
       player.dispose();
       require("./.compiled/parts").disposeScene(rig.body.parent);
     },
   );
 }
+
+test("an interrupted frame and reduced motion still put a separate fingertip on each played note", (t) => {
+  const T = require("three"),
+    scene = new T.Scene();
+  const { player, advance } = stage(t);
+  const rig = require("./.compiled/visitorModel").explorer(scene);
+  const board = require("./.compiled/grand-piano").grandPiano(scene, 8.6, 15.2);
+  const sit = require("./.compiled/pianist").pianist(rig, 8.6, 15.2);
+  const probe = contactProbe(board, rig);
+  for (const reduced of [false, true]) {
+    player.start(0);
+    for (const seconds of [preparation + 0.011, 0.19, 0.22, 0.29, 0.18]) {
+      advance(seconds);
+      const keys = player.keys;
+      board.play(keys, seconds, reduced, player.lead);
+      sit.step(keys, seconds, reduced, 1, player.lead);
+      const used = new Set();
+      for (const key of keys) assert.ok(probe(key, used) < 0.0002);
+      if (player.time > 0.7) assert.equal(used.size, 4);
+    }
+    sit.leave();
+  }
+  player.dispose();
+  require("./.compiled/parts").disposeScene(scene);
+});
 
 test("the Bach arpeggio releases the wrist while the bass keys stay down", (t) => {
   const { player, advance, ctx } = stage(t);

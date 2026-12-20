@@ -1,8 +1,10 @@
+import { fingerScore, type Fingering } from "./fingering";
 import { speakerDelay } from "./audio-clock";
 import { type WaveRequest, rate, synthesize } from "./piano-wave";
 type Strike = {
   key: number;
   anchor: number;
+  left: boolean;
   at: number;
   lift: number;
   damp: number;
@@ -15,6 +17,7 @@ type Piece = {
   duration: number;
   bar: number;
   notes: Strike[];
+  fingering: Fingering;
   pedals: { down: number; up: number }[];
 };
 
@@ -30,6 +33,7 @@ function score(title: string, composer: string, bpm: number, beatsPerBar = 4) {
     length: number,
     velocity: number,
     pedal = 0,
+    left = key < 60,
   ) {
     // Multiple notes under the same damper lift share one foot gesture.
     if (pedal > at && pedals.at(-1)?.up !== pedal * beat)
@@ -39,6 +43,7 @@ function score(title: string, composer: string, bpm: number, beatsPerBar = 4) {
     notes.push({
       key,
       anchor: key,
+      left,
       at: at * beat,
       lift: (at + length * 0.9) * beat,
       damp: Math.max(at + length, pedal) * beat,
@@ -68,6 +73,7 @@ function score(title: string, composer: string, bpm: number, beatsPerBar = 4) {
       bar: beat * beatsPerBar,
       pedals,
       notes,
+      fingering: fingerScore(notes),
     };
   }
   return { play, chord, finish };
@@ -187,11 +193,14 @@ function prelude() {
           length,
           dynamic * [0.88, 0.62, 0.72, 0.8, 1][k],
           at + 1.92,
+          k < 2,
         );
       });
     }
   });
-  chord([36, 48, 52, 55, 60, 64], 52, 3, 0.56);
+  [36, 48, 52, 55, 60, 64].forEach((key, i) =>
+    play(key, 52 + 0.018 * i, 3, 0.56, 0, i < 2),
+  );
   return finish();
 }
 
@@ -252,7 +261,8 @@ function rain() {
       while (last < 6 && !line[last]) last++;
       const length = (last - j) * 0.5;
       play(key, bar + j * 0.5 + 0.025, length, swell, bar + 2.95);
-      if (i >= 8 && i < 14 && j === 0) play(key - 7, bar + 0.01, length, 0.32);
+      if (i >= 8 && i < 14 && j === 0)
+        play(key - 7, bar + 0.01, length, 0.32, 0, false);
     });
   });
   chord([39, 46, 51, 63, 70, 75], 48, 3.2, 0.49);
@@ -308,6 +318,7 @@ function orbit() {
         0.52,
         rise * (k === 0 ? 0.8 : 0.5),
         bar + 3.95,
+        true,
       );
     });
     signal[i].forEach((key, j) => {
@@ -319,7 +330,7 @@ function orbit() {
         rise * (j % 2 ? 0.78 : 1),
       );
       if (i >= 10 && i < 16 && j % 2 === 0)
-        play(key - 12, bar + tick, 1.1, 0.43);
+        play(key - 12, bar + tick, 1.1, 0.43, 0, false);
     });
   });
   return finish();
@@ -440,6 +451,8 @@ export type RecitalCue = {
   pedal: number;
   ringing: number;
   depth?: Float32Array;
+  fingering?: Fingering;
+  seconds?: number;
 };
 
 type Voice = {
@@ -499,8 +512,11 @@ export class Recital {
     cue.ringing = cue.pedal = cue.accent = cue.ending = 0;
     cue.bar = -1;
     cue.depth = undefined;
+    cue.fingering = undefined;
     if (!piece || t >= piece.duration) return this.held;
     cue.depth = this.depth;
+    cue.fingering = piece.fingering;
+    cue.seconds = t;
     this.depth.fill(0);
     // Follow the score clock even when the visual clock drops a frame.
     // The last rolled chord has a different length in every piece.
@@ -581,6 +597,7 @@ export class Recital {
     this.lead.accent = this.lead.ending = 0;
     this.lead.bar = -1;
     this.lead.depth = undefined;
+    this.lead.fingering = undefined;
     this.held.length = 0;
     const now = this.ctx.currentTime;
     for (const voice of this.live) {

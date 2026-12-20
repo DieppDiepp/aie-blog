@@ -13,6 +13,8 @@ export function coatMaterial(wake?: () => void) {
   // One pair per arm, in the same order as the two sleeve pivots.
   const hands = [new T.Vector4(0, 0, 0, 0), new T.Vector4(0, 0, 0, 0)];
   const fingers = [new T.Vector4(0, 0, 0, 0), new T.Vector4(0, 0, 0, 0)];
+  const pianoPalm = [new T.Matrix4(), new T.Matrix4()];
+  const pianoPads = Array.from({ length: 10 }, () => new T.Vector4(0, 0, 0, 0));
   const bend = new T.Vector4();
   const stride = new T.Vector3();
   const flow = new T.Vector4(0, 0, 0, 0);
@@ -26,6 +28,8 @@ export function coatMaterial(wake?: () => void) {
       guideLids: { value: 0 },
       hands: { value: hands },
       fingers: { value: fingers },
+      pianoPalm: { value: pianoPalm },
+      pianoPads: { value: pianoPads },
       bend: { value: bend },
       flow: { value: flow },
       silkMap: { value: null },
@@ -38,6 +42,8 @@ export function coatMaterial(wake?: () => void) {
     vertexShader: `
      uniform vec4 bend,flow,hands[2],fingers[2],tieRotation;
      uniform vec3 tieOrigin;
+     uniform vec4 pianoPads[10];
+     uniform mat4 pianoPalm[2];
      mat2 hinge(float a){
        float c=cos(a),s=sin(a);
        return mat2(c,s,-s,c);
@@ -101,6 +107,31 @@ export function coatMaterial(wake?: () => void) {
          mat2 roll=hinge(side*pose.w*strand.z);
          p.xy=vec2(0.,-.31)+roll*(p.xy+vec2(0.,.31));
          normalLocal.xy=roll*normalLocal.xy;
+         // Keep the knuckle attached and guide the actual distal ring to
+         // the moving key in forearm space. A bowed centreline keeps the
+         // middle joint above the key as the pad descends.
+         float playing=pianoPads[5*hand].w;
+         if(playing>0.){
+           vec3 posed=position,posedN=normal;
+           if(digit!=0.){
+             vec4 pad=pianoPads[5*hand+(digit<0.?4:int(digit)-1)];
+             bool thumb=digit<0.;
+             vec3 base=thumb?vec3(-side*.028,-.358,.05):vec3(0.,-.387,.03*(digit-1.)-.034);
+             vec3 axis=thumb?vec3(0.,-cos(.53),sin(.53)):vec3(-side*sin(.27),-cos(.27),0.);
+             float len=thumb?.058:.071*(digit==1.?.77:digit==2.?.96:digit==3.?1.:.89);
+             float u=clamp(dot(position-base,axis)/len,0.,1.);
+             vec3 chord=pad.xyz-base;
+             vec3 arch=vec3(side*(thumb?.007:.017),0.,0.);
+             vec3 tangent=normalize(chord+4.*(1.-2.*u)*arch);
+             vec3 spin=cross(axis,tangent);
+             vec3 N=normal+cross(spin,normal)+cross(spin,cross(spin,normal))/max(.01,1.+dot(axis,tangent));
+             posedN=N;
+             posed=position+u*(chord-axis*len)+4.*u*(1.-u)*arch;
+           }
+           float influence=playing*strand.z;
+           p=mix(p,(pianoPalm[hand]*vec4(posed,1.)).xyz,influence);
+           normalLocal=normalize(mix(normalLocal,mat3(pianoPalm[hand])*posedN,influence));
+         }
        }
        if(tailoring.z==1. && tailoring.y<0.){
          // Invert the signed length before sampling the painted highlights.
@@ -481,5 +512,5 @@ export function coatMaterial(wake?: () => void) {
   }
   Object.assign(fabric.defaultAttributeValues, { tailoring: [0, 0, 0, 0] });
   illuminate(0, 0);
-  return { fabric, illuminate, bend, stride, flow, hands, fingers };
+  return { fabric, illuminate, bend, stride, flow, hands, fingers, pianoPads };
 }

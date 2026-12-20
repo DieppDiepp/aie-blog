@@ -9,35 +9,8 @@ import { closedCylinder } from "./closed-cylinder";
 import { deckY as deck } from "./deck-bounds";
 import { hinge, legs, pianoOutline, seatZ } from "./piano-case";
 export { deck, seatZ };
-const spacing = 0.0236;
-const black = [
-  false,
-  true,
-  false,
-  true,
-  false,
-  false,
-  true,
-  false,
-  true,
-  false,
-  true,
-  false,
-];
-// A0 begins one white key to the right of its half-octave boundary.
-// Half positions keep the accidentals in the cracks between the naturals.
-export function keyX(midi: number) {
-  const n = midi - 12;
-  const index =
-    Math.floor(n / 12) * 7 +
-    [0, 0.5, 1, 1.5, 2, 3, 3.5, 4, 4.5, 5, 5.5, 6][n % 12] -
-    5;
-  return (25.5 - index) * spacing;
-}
-export function sharp(midi: number) {
-  return black[midi % 12];
-}
-
+import { keyX, sharp, hingeZ, topY, keyAngle } from "./keyboard";
+export { keyX, sharp };
 // One instanced keyboard. Only a note change or an unfinished key attack
 // touches GPU attributes. Matrices pivot about the remote end of the key.
 function keyboard(root: T.Group) {
@@ -56,13 +29,13 @@ function keyboard(root: T.Group) {
   function write(i: number) {
     const midi = i + 21,
       dark = sharp(midi);
-    transform.position.set(keyX(midi), dark ? 0.818 : 0.803, -0.495);
+    transform.position.set(keyX(midi), topY(dark), hingeZ);
     transform.scale.set(
       dark ? 0.013 : 0.0226,
       dark ? 0.019 : 0.029,
       dark ? 0.097 : 0.176,
     );
-    transform.rotation.x = -travel[i] * (dark ? 0.075 : 0.056);
+    transform.rotation.x = keyAngle(dark, travel[i]);
     transform.updateMatrix();
     keys.setMatrixAt(i, transform.matrix);
     keys.setColorAt(
