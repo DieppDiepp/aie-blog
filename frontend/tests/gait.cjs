@@ -560,7 +560,7 @@ test("both silver tips sit over the long ribbons and share their live pivot afte
   }
 });
 
-test("the clasp stays on the moving ties, while plaits and earrings stay on the head", () => {
+test("the bow follows the moving ties and the sides of the hair stay free of plaits", () => {
   const { disposeScene } = require("./.compiled/parts");
   const { batchOutfit } = require("./.compiled/outfit");
   for (const mode of ["walk", "stand"]) {
@@ -588,7 +588,7 @@ test("the clasp stays on the moving ties, while plaits and earrings stay on the 
       if (kind < 107 || kind > 111) continue;
       const joint = pivots[stitch.getX(i)];
       if (kind === 107 || kind === 108) assert.equal(joint, rig.pony);
-      if (kind === 110) assert.equal(joint, rig.head);
+      assert.notEqual(kind, 110, "the old side plait must not return");
       edge.fromBufferAttribute(position, i);
       if (kind === 108 && tailoring.getY(i) === 0) {
         // The two edge seams sit on the hinge. The curved fold between
@@ -603,6 +603,10 @@ test("the clasp stays on the moving ties, while plaits and earrings stay on the 
       if (kind === 108 && tailoring.getY(i) === 100) {
         assert.ok(edge.y < -0.27 && edge.z < -0.16);
         tips.add(Math.sign(edge.x));
+      }
+      if (joint === rig.head && edge.z < 0) {
+        // Only the narrow centre pin remains above the bow.
+        assert.ok(Math.abs(edge.x) < 0.04);
       }
       if (kind === 109 && edge.z > 0) {
         assert.equal(joint, rig.head);
@@ -642,9 +646,14 @@ test("each triangle in the walking and portrait batches shares one surface type"
       if (k === 0 && tailoring.getW(i) === 105) return "pearls";
       if (k === 0 && tailoring.getW(i) === 106) return "collar";
       if (k === 0 && tailoring.getW(i) >= 107)
-        return ["bow", "streamer", "crystal", "plait", "pearl stud", "epaulet"][
-          tailoring.getW(i) - 107
-        ];
+        return [
+          "bow",
+          "streamer",
+          "crystal",
+          undefined,
+          "pearl stud",
+          "epaulet",
+        ][tailoring.getW(i) - 107];
       if (k === 1 || k === 2) return "hair";
       if (k === 4 && tailoring.getY(i) < 0) return "panel";
       return "weave";
@@ -670,7 +679,6 @@ test("each triangle in the walking and portrait batches shares one surface type"
       "bow",
       "streamer",
       "crystal",
-      "plait",
       "pearl stud",
       "epaulet",
     ]);

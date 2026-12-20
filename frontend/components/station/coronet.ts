@@ -1,6 +1,6 @@
 import * as T from "three";
 
-// Head-space millimetres. The woven crown stays on the head; the knot
+// Head-space millimetres. The pins and earrings stay on the head. The knot
 // and streamers share the animated pivot at the roots of the long locks.
 export function coronet(tie?: T.Group) {
   const points: number[] = [],
@@ -23,15 +23,9 @@ export function coronet(tie?: T.Group) {
     else points.push(0.001 * x, 0.001 * y, 0.001 * z);
     tags.push(Math.round(u * 100), Math.round(v * 100), 0, finish);
   }
-  function quilt(
-    first: number,
-    columns: number,
-    rows: number,
-    side: number,
-    loop = false,
-  ) {
+  function quilt(first: number, columns: number, rows: number, side: number) {
     for (let i = 1; i < rows; i++)
-      for (let j = 0; j < (loop ? columns : columns - 1); j++) {
+      for (let j = 0; j < columns; j++) {
         const a = first + (i - 1) * columns + j,
           b = first + (i - 1) * columns + ((j + 1) % columns);
         if (side > 0)
@@ -47,7 +41,6 @@ export function coronet(tie?: T.Group) {
     h: number,
     pearl = false,
     pitch = 0,
-    lean = 0,
   ) {
     const start = points.length / 3;
     const kind = pearl ? 111 : 109;
@@ -57,7 +50,7 @@ export function coronet(tie?: T.Group) {
       [-1, 0],
       [0, -1],
     ])
-      vertex(x + w * u + lean * v, y + h * v, z + pitch * v, u, v, kind);
+      vertex(x + w * u, y + h * v, z + pitch * v, u, v, kind);
     for (const side of [-1, 1])
       vertex(x, y, z + side * Math.min(w, h) * 0.84, 0, 0, kind);
     for (let i = 0; i < 4; i++) {
@@ -87,7 +80,7 @@ export function coronet(tie?: T.Group) {
         ])
           vertex(side * (x + u * 6 * t), y + h * u, z - depth, u, t, 107);
       }
-      quilt(loop, 7, 4, side, true);
+      quilt(loop, 7, 4, side);
       const edge = loop + 21;
       for (let i = 1; i <= 5; i++)
         indices.push(
@@ -114,7 +107,7 @@ export function coronet(tie?: T.Group) {
         ])
           vertex(side * (x + w * u), y + u * 25 * t * t, z - depth, u, t, 108);
       }
-      quilt(train, 5, 5, side, true);
+      quilt(train, 5, 5, side);
       // Close the cut edge of the silk and connect the crystal arms at the knot.
       const end = train + 20;
       for (let i = 0; i < 3; i++)
@@ -131,33 +124,7 @@ export function coronet(tie?: T.Group) {
     stone(0, 118, -246, 15, 16, true);
   } else {
     for (const side of [-1, 1]) {
-      // Each lock passes over and under its partner along the temple.
-      for (const twist of [-1, 1]) {
-        const start = points.length / 3;
-        for (let i = 0; i <= 12; i++) {
-          const t = i / 12,
-            a = t * 1.34;
-          const r = 12 * Math.cos((i * Math.PI) / 2) * twist;
-          for (const u of [-1, 0, 1]) {
-            const depth = (1 - Math.abs(u)) * 8 + r * 0.55;
-            const radius =
-              146 + 23 * Math.sin(Math.PI * t) + 13 * t * t * t + depth;
-            const offset = twist * Math.sin((i * Math.PI) / 2) * 10 + u * 15;
-            vertex(
-              side * radius * Math.sin(a),
-              301 - 151 * t + offset - 75 * t * (1 - t),
-              -radius * Math.cos(a) - 10,
-              u,
-              t,
-              110,
-            );
-          }
-        }
-        quilt(start, 3, 13, side);
-      }
       stone(side * 21, 299, -170, 18, 8, false, 4);
-      // A pair of tilted comb teeth emerge at the crossing above each ear.
-      stone(side * 142, 236, -125, 13, 24, false, -16, side * 13);
       // Long, faceted drops taper below the short locks.
       const x = side * 151;
       // The inner point of the mount sits in the lobe. A continuous

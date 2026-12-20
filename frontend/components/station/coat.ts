@@ -8,7 +8,7 @@ const surfaceVaryings = `
      varying vec3 pigment, n, eye, strand;
      // Constant across each triangle: view-space sun and surface kind
      // (-3 sleeve braid, -2 gilt leaf, -1 bodice, 0 woven, 1 hair, 2 painted silk, 3 star sleeves, 4 glass display, 5 jet, 6 hands, 7 sapphire, 8 pearls, 9 collar, 10 bow, 11 tails,
-     // 12 crystal, 13 plait, 14 pearl stud, 15 epaulet).
+     // 12 crystal, 14 pearl stud, 15 epaulet).
      flat varying vec4 surface;
 `;
 
@@ -642,14 +642,6 @@ export function coatMaterial(wake?: () => void) {
          float flash=1.-smoothstep(.06,.35,length(q-vec2(-.16,.24)));
          facet+=vec3(.18,.23,.29)*(1.-smoothstep(.03,.13,ray))*(1.-bevel);
          col=mix(facet,vec3(.046,.061,.21),bevel*.79)*(.66+.34*light)+flash*.63;
-       }else if(surface.w==13.){
-         float side=abs(strand.x);
-         float overlap=.5+.5*cos(strand.y*37.7);
-         float ink=smoothstep(.59,.98,side);
-         float glint=1.-smoothstep(.04,.31,abs(strand.x+.23));
-         col=mix(vec3(.61,.69,.96),vec3(.076,.11,.32),ink)*light;
-         col*=.82+.18*overlap;
-         col+=vec3(.2,.21,.26)*glint*(.2+.8*overlap);
        }else if(surface.w==15.){
          // Scalloped epaulet with a row of cut-glass lozenges.
          float y=strand.y-.085*strand.x;
