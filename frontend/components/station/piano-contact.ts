@@ -1,4 +1,5 @@
 import * as T from "three";
+import { finger, thumb as thumbProfile } from "./hand-profile";
 import type { Grip } from "./fingering";
 import type { RecitalCue } from "./recital";
 import { sharp, keyAngle, topY, hingeZ } from "./keyboard";
@@ -22,16 +23,17 @@ function support(
     y = e[5] + slope * e[6],
     z = e[9] + slope * e[10];
   const a =
-    0.01 * Math.abs(thumb ? x : x * Math.cos(0.27) - side * y * Math.sin(0.27));
+    (thumb ? thumbProfile.tipX : finger.tipX) *
+    Math.abs(thumb ? x : x * Math.cos(0.27) - side * y * Math.sin(0.27));
   const b = thumb
-    ? 0.008 * Math.abs(y * Math.sin(0.53) + z * Math.cos(0.53))
-    : 0.0065 * Math.abs(z);
+    ? thumbProfile.tipZ * Math.abs(y * Math.sin(0.53) + z * Math.cos(0.53))
+    : finger.tipZ * Math.abs(z);
   return Math.max(a, b, (a + b) * Math.SQRT1_2);
 }
 const row = [-0.638, -0.622, -0.618, -0.627, -0.654];
 const relaxedRow = [-0.649, -0.635, -0.629, -0.636, -0.659];
 const pickup = [0.006, 0.004, 0.008, 0.009, 0.004];
-const relaxedSpread = [0.039, 0.02, 0, -0.02, -0.058];
+const relaxedSpread = [0.036, 0.018, 0, -0.018, -0.051];
 export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
   const side = i === 0 ? -1 : 1;
   const frame = new T.Matrix4();
@@ -215,8 +217,10 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
       const rootZ =
         e[14] +
         (d === 4
-          ? -side * 0.028 * e[2] - 0.358 * e[6] + 0.05 * e[10]
-          : -0.387 * e[6] + (0.03 * d - 0.034) * e[10]);
+          ? -side * thumbProfile.offset * e[2] +
+            thumbProfile.baseY * e[6] +
+            thumbProfile.baseZ * e[10]
+          : finger.baseY * e[6] + (finger.spacing * d + finger.outerZ) * e[10]);
       const targetZ = originZ + p.z;
       const reach = lerp(
         targetZ,

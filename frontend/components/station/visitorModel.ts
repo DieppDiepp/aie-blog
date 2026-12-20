@@ -1,4 +1,5 @@
 import * as T from "three";
+import { finger as digitProfile, thumb as thumbProfile } from "./hand-profile";
 import { coatMaterial } from "./coat";
 import { hairstyle } from "./hairstyle";
 import { portraitFace } from "./portrait-face";
@@ -694,31 +695,44 @@ export function explorer(
         forearm,
         skin,
         [
-          [-0.402, 0.016, 0.055, 0.01, 0, 0.004, 0xf4c2b7],
-          [-0.391, 0.029, 0.062, 0.009, 0, 0.003],
-          [-0.375, 0.032, 0.061, 0.009],
-          [-0.357, 0.036, 0.055, 0.008],
-          [-0.332, 0.035, 0.043, 0.004],
-          [-0.302, 0.044, 0.048],
+          [-0.401, 0.011, 0.043, 0.008, 0, -0.011, 0xfbd4cb],
+          [-0.389, 0.022, 0.0495, 0.008, 0, -0.004, 0xffdfd8],
+          [-0.37, 0.027, 0.05, 0.007, 0, 0, 0xffeae5],
+          [-0.353, 0.0295, 0.044, 0.006, 0, 0, 0xffe6e1],
+          [-0.332, 0.03, 0.037, 0.003, 0, 0, 0xffdcd1],
+          [-0.302, 0.036, 0.039],
         ],
         0.83,
         10,
       ),
       0,
     );
-    const thumb = group(forearm, -s * 0.028, -0.358, 0.05);
+    const thumb = group(
+      forearm,
+      -s * thumbProfile.offset,
+      thumbProfile.baseY,
+      thumbProfile.baseZ,
+    );
     thumb.rotation.x = -0.53;
     markHand(
       cut(
         thumb,
         skin,
         [
-          [-0.058, 0.01, 0.008, 0, 0, 0, 0xffdad3],
-          [-0.054, 0.015, 0.012],
-          [-0.038, 0.017, 0.014, 0, 0, 0, 0xf4c9bd],
-          [-0.019, 0.019, 0.016],
-          [-0.004, 0.022, 0.019],
-          [0.013, 0.014, 0.015],
+          [
+            -thumbProfile.length,
+            thumbProfile.tipX,
+            thumbProfile.tipZ,
+            0,
+            0,
+            0,
+            0xffcec7,
+          ],
+          [-0.057, 0.0125, 0.0102, 0, 0, 0, 0xffdfd9],
+          [-0.041, 0.0135, 0.011, 0, 0, 0, 0xf9cec6],
+          [-0.022, 0.015, 0.013, 0, 0, 0, 0xffe6de],
+          [-0.004, 0.018, 0.016, -0.004],
+          [0.013, 0.012, 0.011, -0.013],
         ],
         1,
         8,
@@ -726,7 +740,12 @@ export function explorer(
       -1,
     );
     for (let i = 0; i < 4; i++) {
-      const finger = group(forearm, 0, -0.387, 0.03 * i - 0.034);
+      const finger = group(
+        forearm,
+        0,
+        digitProfile.baseY,
+        digitProfile.outerZ + digitProfile.spacing * i,
+      );
       finger.rotation.z = -s * 0.27;
       finger.scale.y = [0.77, 0.96, 1, 0.89][i];
       markHand(
@@ -734,14 +753,22 @@ export function explorer(
           finger,
           skin,
           [
-            [-0.071, 0.01, 0.0065, 0, 0, 0, 0xffdad3],
-            [-0.067, 0.014, 0.009],
-            [-0.058, 0.016, 0.01],
-            [-0.05, 0.016, 0.01, 0, 0, 0, 0xf9d6ca],
-            [-0.035, 0.018, 0.011],
-            [-0.029, 0.019, 0.0115, 0, 0, 0, 0xf5ccc6],
-            [-0.014, 0.02, 0.012],
-            [0.009, 0.018, 0.013],
+            [
+              -digitProfile.length,
+              digitProfile.tipX,
+              digitProfile.tipZ,
+              0,
+              0,
+              0,
+              0xffcfc9,
+            ],
+            [-0.0715, 0.0108, 0.0072, 0, 0, 0, 0xffe4df],
+            [-0.062, 0.012, 0.0078, 0, 0, 0, 0xffeae5],
+            [-0.053, 0.012, 0.008, 0, 0, 0, 0xfbd4cd],
+            [-0.038, 0.0138, 0.0088, 0, 0, 0, 0xffe6de],
+            [-0.031, 0.0148, 0.009, 0, 0, 0, 0xf9d3cb],
+            [-0.014, 0.016, 0.0106, 0, 0, 0, 0xffe3de],
+            [0.009, 0.014, 0.012],
           ],
           1,
           8,

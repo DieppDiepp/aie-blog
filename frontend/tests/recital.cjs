@@ -717,8 +717,8 @@ function contactProbe(board, rig) {
     return Array.from({ length: 5 }, (_, d) => {
       const thumb = d === 4;
       const base = thumb
-        ? new T.Vector3(-s * 0.028, -0.358, 0.05)
-        : new T.Vector3(0, -0.387, 0.03 * d - 0.034);
+        ? new T.Vector3(-s * 0.018, -0.358, 0.041)
+        : new T.Vector3(0, -0.382, 0.0225 * d - 0.026);
       const axis = thumb
         ? new T.Vector3(0, -Math.cos(0.53), Math.sin(0.53))
         : new T.Vector3(-s * Math.sin(0.27), -Math.cos(0.27), 0);
@@ -726,7 +726,7 @@ function contactProbe(board, rig) {
         .clone()
         .addScaledVector(
           axis,
-          thumb ? 0.058 : 0.071 * [0.77, 0.96, 1, 0.89][d],
+          thumb ? 0.061 : 0.075 * [0.77, 0.96, 1, 0.89][d],
         );
       const ring = [];
       for (let j = 0; j < position.count; j++) {
@@ -1036,8 +1036,8 @@ test("all ten pads release smoothly and keep clearance through the B3 hand excha
             p = tips[index];
           const y = p.y;
           p.set(pad.x, pad.y, pad.z).applyMatrix4(world);
-          if (d === 4) root.set(-s * 0.028, -0.358, 0.05);
-          else root.set(0, -0.387, 0.03 * d - 0.034);
+          if (d === 4) root.set(-s * 0.018, -0.358, 0.041);
+          else root.set(0, -0.382, 0.0225 * d - 0.026);
           shortest = Math.min(shortest, root.applyMatrix4(world).distanceTo(p));
           if (tracking) largest = Math.max(largest, Math.abs(p.y - y));
           if (d)

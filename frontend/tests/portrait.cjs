@@ -224,6 +224,40 @@ test("turning away from the chessboard releases the downward gaze", () => {
   assert.ok(Math.abs(rig.gaze.y) < 0.02 && rig.mood.z < 0.01);
 });
 
+test("the walk and portrait rigs keep a tapered palm and narrow rounded finger pads", () => {
+  const { disposeScene } = require("./.compiled/parts");
+  for (const mode of ["walk", "stand"]) {
+    const scene = new T.Scene(),
+      rig = explorer(scene, undefined, mode);
+    for (const { forearm } of rig.limbs) {
+      const { position, tailoring } = forearm.children[0].geometry.attributes;
+      const palm = new T.Box3(),
+        p = new T.Vector3();
+      const fingers = Array.from({ length: 4 }, () => []);
+      for (let i = 0; i < position.count; i++) {
+        if (tailoring.getZ(i) !== 5) continue;
+        const d = tailoring.getY(i);
+        p.fromBufferAttribute(position, i);
+        if (d === 0) palm.expandByPoint(p);
+        else if (d > 0) fingers[d - 1].push(p.clone());
+      }
+      const width = palm.max.z - palm.min.z;
+      assert.ok(width > 0.09 && width < 0.103, "palm width " + width);
+      for (const points of fingers) {
+        const root = new T.Box3().setFromPoints(points);
+        const tip = new T.Box3().setFromPoints(
+          points.filter((p) => p.y < root.min.y + 0.003),
+        );
+        const span = root.max.z - root.min.z;
+        assert.ok(span < 0.025 && span > 0.019);
+        assert.ok(!tip.isEmpty() && tip.max.z - tip.min.z < 0.65 * span);
+        assert.ok(root.max.y - root.min.y > 2.65 * span);
+      }
+    }
+    disposeScene(scene);
+  }
+});
+
 test("hands flex independently, open into the dance and keep the piano contact pad steady", () => {
   const r = explorer(new T.Scene()),
     w = new Walker({ ...spawn }),

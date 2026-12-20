@@ -1,9 +1,10 @@
 import * as T from "three";
+import { finger, thumb } from "./hand-profile";
 
 const surfaceVaryings = `
      varying vec3 pigment, n, eye, strand;
      // Constant across each triangle: view-space sun and surface kind
-     // (-3 sleeve braid, -2 gilt leaf, -1 bodice, 0 woven, 1 hair, 2 painted silk, 3 star sleeves, 4 glass display, 5 jet).
+     // (-3 sleeve braid, -2 gilt leaf, -1 bodice, 0 woven, 1 hair, 2 painted silk, 3 star sleeves, 4 glass display, 5 jet, 6 hands).
      flat varying vec4 surface;
 `;
 
@@ -71,32 +72,37 @@ export function coatMaterial(wake?: () => void) {
          float side=tailoring.x, digit=tailoring.y;
          int hand=side<0.?0:1;
          vec4 pose=hands[hand];
+         bool isThumb=digit<0.;
+         vec3 root=isThumb?vec3(-side*${thumb.offset},${thumb.baseY},${thumb.baseZ}):
+           vec3(0.,${finger.baseY},${finger.spacing}*(digit-1.)+(${finger.outerZ}));
+         vec3 axis=isThumb?vec3(0.,-cos(.53),sin(.53)):vec3(-side*sin(.27),-cos(.27),0.);
+         float size=digit==1.?.77:digit==2.?.96:digit==3.?1.:.89;
+         float len=isThumb?${thumb.length}:${finger.length}*size;
          // Local joint angles travel with the sleeve even when its matrix
          // is driven by the keyboard IK. Preserve the original grip anchor.
          if(digit>0.){
            float curl=fingers[hand][int(digit)-1];
            // Bend each fingertip about its own middle joint before
            // rotating the whole digit. Keep the knuckle in the palm.
-           float len=digit==1.?.77:digit==2.?.96:digit==3.?1.:.89;
-           vec2 crease=vec2(-side*.009*len,-.387-.033*len);
+           vec2 crease=root.xy+axis.xy*(.034*size);
            if(p.y<crease.y){
              mat2 tip=hinge(-side*curl*.79);
              p.xy=crease+tip*(p.xy-crease);
              normalLocal.xy=tip*normalLocal.xy;
            }
            mat2 knuckle=hinge(-side*curl*.73);
-           vec2 joint=vec2(0.,-.387);
+           vec2 joint=root.xy;
            p.xy=joint+knuckle*(p.xy-joint);
            normalLocal.xy=knuckle*normalLocal.xy;
            mat2 fan=hinge((2.5-digit)*pose.z);
-           vec2 base=vec2(-.39,.03*(digit-1.)-.034);
+           vec2 base=root.yz;
            p.yz=base+fan*(p.yz-base);
            normalLocal.yz=fan*normalLocal.yz;
          } else if(digit<0.){
            mat2 thumb=hinge(side*(.9*pose.x-1.15*pose.z));
-           vec2 base=vec2(-side*.028,.05);
+           vec2 base=root.xz;
            mat2 oppose=hinge(.55*pose.x-.72*pose.z);
-           p.yz=vec2(-.358,.05)+oppose*(p.yz-vec2(-.358,.05));
+           p.yz=root.yz+oppose*(p.yz-root.yz);
            normalLocal.yz=oppose*normalLocal.yz;
            p.xz=base+thumb*(p.xz-base);
            normalLocal.xz=thumb*normalLocal.xz;
@@ -115,17 +121,13 @@ export function coatMaterial(wake?: () => void) {
            vec3 posed=position,posedN=normal;
            if(digit!=0.){
              vec4 pad=pianoPads[5*hand+(digit<0.?4:int(digit)-1)];
-             bool thumb=digit<0.;
-             vec3 base=thumb?vec3(-side*.028,-.358,.05):vec3(0.,-.387,.03*(digit-1.)-.034);
-             vec3 axis=thumb?vec3(0.,-cos(.53),sin(.53)):vec3(-side*sin(.27),-cos(.27),0.);
-             float len=thumb?.058:.071*(digit==1.?.77:digit==2.?.96:digit==3.?1.:.89);
-             float u=clamp(dot(position-base,axis)/len,0.,1.);
-             vec3 chord=pad.xyz-base;
+             float u=clamp(dot(position-root,axis)/len,0.,1.);
+             vec3 chord=pad.xyz-root;
              // A folded finger rolls forward over the middle joint.
              // Straighten the arc as the tip reaches out for an octave.
              float fold=1.-smoothstep(.048,.115,length(chord));
              float bow=4.*u*(1.-u);
-             vec3 arch=thumb?vec3(side*.009,-.004,.005):
+             vec3 arch=isThumb?vec3(side*.009,-.004,.005):
                  vec3(side*(.01+.012*fold),-.002-.008*fold,(digit-2.5)*.0015*fold);
              // Shift the arch towards the knuckle. Both endpoints stay fixed.
              float shape=1.24-.48*u;
@@ -137,7 +139,7 @@ export function coatMaterial(wake?: () => void) {
              posedN=mix(N,vec3(side,0.,0.),.57*join);
              // Turn the cross sections with the joints while keeping
              // the terminal pad aligned to the support solver.
-             vec3 radial=position-base-axis*(len*u);
+             vec3 radial=position-root-axis*(len*u);
              vec3 rotated=radial+cross(spin,radial)+cross(spin,cross(spin,radial))/max(.01,1.+dot(axis,tangent));
              posed=position+u*(chord-axis*len)+bow*shape*arch+
                (rotated-radial)*smoothstep(0.,.27,u)*(1.-smoothstep(.70,1.,u));
@@ -145,6 +147,18 @@ export function coatMaterial(wake?: () => void) {
            float influence=playing*strand.z;
            p=mix(p,(pianoPalm[hand]*vec4(posed,1.)).xyz,influence);
            normalLocal=normalize(mix(normalLocal,mat3(pianoPalm[hand])*posedN,influence));
+         }
+         // Keep the manicure in rest coordinates so the crescents track
+         // every digit through the wrist hinge, hand poses and piano IK.
+         surface.w=6.;
+         strand=vec3(0.,-2.,0.);
+         if(digit!=0.){
+           vec3 delta=position-root;
+           float along=dot(delta,axis);
+           float across=isThumb?dot(delta.yz,vec2(sin(.53),cos(.53))):delta.z;
+           float back=side*(delta.x-axis.x*along);
+           strand=vec3(across/(isThumb?.0073:.0057),
+             (along-len)/(isThumb?.008:.007*size)+1.16,back*100.);
          }
        }
        if(tailoring.z==1. && tailoring.y<0.){
@@ -328,7 +342,7 @@ export function coatMaterial(wake?: () => void) {
      void main(){
        vec3 N=normalize(n);
        float d=dot(N,surface.xyz);
-       float band=smoothstep(-.15,.01,d);
+       float band=surface.w==6.?smoothstep(-.48,.22,d):smoothstep(-.15,.01,d);
        float facing=abs(dot(N,normalize(eye)));
        vec3 light=mix(shadowTone*(.78+.22*smoothstep(-.7,.25,d)),keyTone,band);
        vec3 col=pigment*light;
@@ -455,6 +469,19 @@ export function coatMaterial(wake?: () => void) {
          }
          cloth=mix(cloth,vec3(.94,.64,.29),twin*(1.-smoothstep(.003,.014,aa)));
          col=mix(cloth,piping,trim)*light;
+       }else if(surface.w==6.){
+         // Warm skin has no woven threads. Keep this small highlight
+         // only while the nail covers several pixels.
+         vec2 q=strand.xy;
+         float aa=clamp(max(texel.x,texel.y)*.62,.045,.52);
+         float closeUp=1.-smoothstep(.42,1.,max(texel.x,texel.y));
+         float plate=length(q*vec2(1.+.12*q.y,1.));
+         float polish=(1.-smoothstep(.91-aa,.99+aa,plate))*smoothstep(.14,.64,strand.z)*closeUp;
+         vec3 rose=mix(vec3(.96,.55,.55),vec3(1.,.76,.71),smoothstep(-.75,.6,q.y));
+         float tip=smoothstep(.60-aa,.69+aa,q.y+.22*q.x*q.x);
+         vec2 gloss=(q-vec2(-.34,.07))*vec2(4.7,2.1);
+         rose=mix(rose,vec3(1.,.88,.82),tip)+.28*exp(-dot(gloss,gloss));
+         col=mix(col,rose*light,polish);
        }else if(surface.w==0.){
          // Fine woven lines follow each piece of cloth, fading before
          // the threads become smaller than a pixel on a moving traveller.
