@@ -282,6 +282,31 @@ const panorama = new T.Frustum(
   ...Array.from({ length: 6 }, () => new T.Plane(new T.Vector3(1, 0, 0), 1000)),
 );
 
+// Read the actual shader window. Matrix indices in the geometry stay
+// absolute so a sudden turn only changes the index run and the base.
+function petJoints(mesh) {
+  const { firstJoint, articulation } = mesh.material.uniforms;
+  const rows = articulation.value;
+  const first = firstJoint.value;
+  assert.ok(rows instanceof Float32Array && rows.length % 12 === 0);
+  const { index, attributes, drawRange } = mesh.geometry;
+  assert.equal(attributes.joint.getX(index.getX(drawRange.start)), first);
+  assert.equal(
+    attributes.joint.getX(index.getX(drawRange.start + drawRange.count - 1)),
+    first + rows.length / 12 - 1,
+  );
+  const matrices = [];
+  for (let i = 0; i < rows.length; i += 12)
+    matrices[first + i / 12] = new T.Matrix4().set(
+      ...rows.subarray(i, i + 12),
+      0,
+      0,
+      0,
+      1,
+    );
+  return matrices;
+}
+
 test("the walking lens keeps every visible pet and flower, including the first frame after a turn", () => {
   const { assembly } = lib("assembly"),
     kit = lib("wildlife");
@@ -289,20 +314,12 @@ test("the walking lens keeps every visible pet and flower, including the first f
   const lens = new T.Frustum(),
     matrix = new T.Matrix4(),
     p = new T.Vector3();
-  function joints(pets) {
-    const shader = {
-      uniforms: {},
-      vertexShader: T.ShaderLib.lambert.vertexShader,
-    };
-    pets.root.children[0].material.onBeforeCompile(shader);
-    return shader.uniforms.articulation.value;
-  }
   for (const [id, { bridge }] of woods.entries()) {
     const decor = assembly(kit.woodlandDecor(bridge)).finish();
     const pets = assembly(kit.assemblePets(bridge, id)).finish();
     const reference = assembly(kit.assemblePets(bridge, id)).finish();
-    const expected = joints(reference),
-      actual = joints(pets);
+    let fullBytes = 0,
+      visibleBytes = 0;
     const body = pets.root.children[0].geometry,
       plants = decor.mesh.geometry;
     decor.mesh.updateMatrixWorld();
@@ -348,6 +365,29 @@ test("the walking lens keeps every visible pet and flower, including the first f
         for (const team of [pets, reference]) team.advance(at, 0.085, false);
         reference.view(panorama);
         pets.view(lens);
+        const expected = petJoints(reference.root.children[0]);
+        const actual = pets.root.visible
+          ? petJoints(pets.root.children[0])
+          : [];
+        if (pets.root.visible) {
+          const shadow = pets.root.children[1],
+            mask = shadow.material.uniforms.familyMask.value;
+          const ref =
+            reference.root.children[1].geometry.attributes.crown.data.array;
+          const current = shadow.geometry.attributes.crown.data.array;
+          for (const [id, j] of [0, 44, 14, 20, 26, 32, 38].entries()) {
+            assert.equal(!!(mask & (1 << id)), !!actual[j]);
+            if (actual[j])
+              assert.deepEqual(
+                current.subarray(id * 16, id * 16 + 16),
+                ref.subarray(id * 16, id * 16 + 16),
+              );
+          }
+          fullBytes += expected.length * 64;
+          visibleBytes +=
+            pets.root.children[0].material.uniforms.articulation.value
+              .byteLength + 4;
+        }
         decor.view(lens);
         const from = body.drawRange.start,
           to = pets.root.visible ? from + body.drawRange.count : from;
@@ -381,6 +421,10 @@ test("the walking lens keeps every visible pet and flower, including the first f
     assert.ok(
       skipped / all > 0.25 && partial > 10 && reveals > 1,
       bridge.site.id,
+    );
+    assert.ok(
+      visibleBytes < 0.64 * fullBytes,
+      "rebase joint window on " + bridge.site.id,
     );
     assert.deepEqual(plants.index.array, original);
     for (const obj of [decor.mesh, pets.root, reference.root])
@@ -450,13 +494,6 @@ test("the island cat approaches a stationary player, stays under the stroking ha
     heading: 0,
   });
   const original = { ...w.pose };
-  const shader = {
-    uniforms: {},
-    vertexShader: T.ShaderLib.lambert.vertexShader,
-  };
-  pets.root.children[0].material.onBeforeCompile(shader);
-  // First animal in the draw: body, head, eyes, and glints.
-  const [, head, eyes] = shader.uniforms.articulation.value;
   const away = panorama.clone();
   away.planes[0].constant = -1000;
   let strokes = 0,
@@ -487,6 +524,7 @@ test("the island cat approaches a stationary player, stays under the stroking ha
       if (!hidden) {
         // Probe the actual animated head, including on the first frame
         // after it returns to view in the middle of a stroke.
+        const [, head, eyes] = petJoints(pets.root.children[0]);
         const crown = new T.Vector3(0, 0.133, 0).applyMatrix4(head);
         assert.ok(
           pad.distanceTo(crown) < 0.021,
@@ -508,6 +546,107 @@ test("the island cat approaches a stationary player, stays under the stroking ha
   disposeScene(pets.root);
 });
 
+test("the meadow shadow follows the rendered muzzle, wagging tail, beak and individual steps without another light pass", () => {
+  const { bridge } = woods[0],
+    land = new T.Group(),
+    floor = new T.MeshBasicMaterial();
+  const sun = lib("sun-pass").plazaSun(
+    {},
+    land,
+    floor,
+    new T.Vector3(-16, 24, -9),
+    false,
+  );
+  const pets = lib("assembly")
+    .assembly(lib("wildlife").assemblePets(bridge, 0, sun))
+    .finish();
+  const [mesh, shadow] = pets.root.children;
+  const uniforms = shadow.material.uniforms;
+  assert.equal(uniforms.slope.value, sun.slope);
+  assert.equal(uniforms.sunStrength, sun.strength);
+  assert.equal(mesh.material.uniforms.sunStrength, sun.strength);
+  assert.equal(mesh.material.uniforms.shadeMap.value, sun.shadeMap);
+  assert.match(mesh.material.vertexShader, /textureLod\(shadeMap/);
+  assert.doesNotMatch(mesh.material.fragmentShader, /textureLod\(shadeMap/);
+  const { crown, plume, pressure, stride } = shadow.geometry.attributes;
+  const buf = crown.data;
+  assert.equal(buf.array.byteLength, 224);
+  const anchor = new T.Matrix4(),
+    local = new T.Vector3(),
+    expected = new T.Vector3();
+  const starts = [0, 44, 14, 20, 26, 32, 38];
+  let plants = 0,
+    air = 0;
+  for (let i = 0; i < 340; i++) {
+    pets.advance(bridge.site, 0.08, false);
+    pets.view(panorama);
+    assert.equal(uniforms.familyMask.value, 127);
+    const pose = petJoints(mesh);
+    for (const [id, base] of starts.entries()) {
+      shadow.getMatrixAt(id, anchor);
+      // The projected patch tilts with the bank. The rig stays upright.
+      anchor.elements[1] = anchor.elements[5] = 0;
+      anchor.elements[13] =
+        lib("terrain").terrainHeight(anchor.elements[12], anchor.elements[14]) +
+        lib("deck-bounds").deckY;
+      const scale = Math.hypot(anchor.elements[0], anchor.elements[2]);
+      const mammal = id < 2;
+      assert.equal(plume.getW(id), +mammal);
+      function checkJoint(attr, at, y, z) {
+        local
+          .set(attr.getX(id), -attr.getY(id), attr.getZ(id) * scale)
+          .applyMatrix4(anchor);
+        expected.set(0, y, z).applyMatrix4(pose[at]);
+        assert.ok(
+          expected.distanceTo(local) < 0.000047,
+          "detached contact at joint " + at,
+        );
+      }
+      checkJoint(crown, base + 1, 0, 0.035);
+      if (mammal) checkJoint(plume, base + 5, 0.17, 0);
+      else checkJoint(plume, base, 0.075, -0.184);
+      const forward = new T.Vector3()
+        .setFromMatrixColumn(anchor, 1)
+        .multiplyScalar(-1 / scale);
+      for (const [k, j] of (mammal ? [7, 9, 11, 13] : [4, 5]).entries()) {
+        expected
+          .set(0, mammal ? -0.15 : 0.018, mammal ? 0.006 : 0.029)
+          .applyMatrix4(pose[base + j]);
+        const lift =
+          (expected.y - anchor.elements[13]) / scale - (mammal ? 0.045 : 0.018);
+        const offset =
+          expected.sub(local.setFromMatrixPosition(anchor)).dot(forward) /
+          scale;
+        assert.ok(Math.abs(offset - stride.getComponent(id, k)) < 0.00004);
+        const amount = pressure.getComponent(id, k);
+        assert.ok(
+          Math.abs(1 - T.MathUtils.smoothstep(lift, 0.004, 0.058) - amount) <
+            0.00006,
+        );
+        if (lift > 0.058) {
+          assert.equal(amount, 0);
+          air++;
+        }
+        if (lift < 0.004) {
+          assert.equal(amount, 1);
+          plants++;
+        }
+      }
+    }
+  }
+  assert.ok(air > 10 && plants > 1000);
+  const version = buf.version;
+  const data = buf.array.slice();
+  sun.illuminate(0, 1);
+  pets.advance(bridge.site, 0.1, true);
+  pets.view(panorama);
+  assert.ok(uniforms.sunStrength.value < 0.1);
+  assert.equal(buf.version, version);
+  assert.deepEqual(buf.array, data);
+  disposeScene(pets.root);
+  floor.dispose();
+});
+
 test("pets share one lit batch, the chicks follow the hen and reduced motion freezes all joints", () => {
   const { terrainHeight } = lib("terrain");
   const { deckY } = lib("deck-bounds");
@@ -523,21 +662,32 @@ test("pets share one lit batch, the chicks follow the hen and reduced motion fre
       mesh.geometry.index,
       ...Object.values(mesh.geometry.attributes),
     ].reduce((sum, a) => sum + a.array.byteLength, 0);
-    assert.ok(bytes <= 85000, "animal buffer bytes " + bytes);
+    assert.ok(bytes <= 80000, "animal buffer bytes " + bytes);
     assert.ok(mesh.geometry.index.count <= 6000 * 3);
-    const shader = {
-      uniforms: {},
-      vertexShader: T.ShaderLib.lambert.vertexShader,
-    };
-    mesh.material.onBeforeCompile(shader);
-    assert.match(shader.vertexShader, /pivot\*vec4\(position/);
-    assert.doesNotMatch(shader.vertexShader, /#include <begin_vertex>/);
-    const joints = shader.uniforms.articulation.value;
-    assert.ok(joints.length <= 60);
-    assert.equal(
-      Math.max(...mesh.geometry.attributes.joint.array),
-      joints.length - 1,
+    assert.ok(
+      mesh.material.isShaderMaterial &&
+        mesh.material.lights &&
+        mesh.material.fog,
     );
+    assert.match(mesh.material.vertexShader, /vec4\(position,1\.\)\*rows/);
+    const { joint, normal } = mesh.geometry.attributes;
+    assert.ok(normal.normalized && normal.array instanceof Int8Array);
+    const { Finish } = lib("pet-models");
+    const tags = new Set();
+    let maximum = 0;
+    for (let i = 0; i < mesh.geometry.index.count; i += 3) {
+      const a = mesh.geometry.index.getX(i);
+      maximum = Math.max(maximum, joint.getX(a));
+      tags.add(joint.getY(a));
+      for (let k = 1; k <= 2; k++) {
+        const b = mesh.geometry.index.getX(i + k);
+        assert.equal(joint.getX(a), joint.getX(b));
+        assert.equal(joint.getY(a), joint.getY(b));
+      }
+    }
+    for (const tag of Object.values(Finish))
+      if (typeof tag === "number") assert.ok(tags.has(tag), Finish[tag]);
+    assert.ok(maximum < 60);
     const pos = () =>
       Array.from({ length: 7 }, (_, i) => {
         const m = new T.Matrix4();
@@ -557,20 +707,42 @@ test("pets share one lit batch, the chicks follow the hen and reduced motion fre
         travelled[i] += dist(p, last[i]);
       });
       last = all;
-      for (const p of all) {
+      for (const [id, p] of all.entries()) {
         assert.ok(Number.isFinite(p.y) && dist(p, at) > 7);
+        // Sample the contact patch around all four paws or both toes.
+        // This also catches an identity Y column on a sideways patch.
+        const a = shadow.instanceMatrix.array,
+          k = id * 16;
+        const radius = id < 2 ? 0.33 : 0.27;
+        for (const column of [0, 4])
+          for (const r of [-radius, radius]) {
+            const floor =
+              terrainHeight(
+                p.x + r * a[k + column],
+                p.z + r * a[k + column + 2],
+              ) + deckY;
+            const height = p.y + r * a[k + column + 1] - floor;
+            assert.ok(
+              height > 0.001 && height < 0.035,
+              "contact plane " + height,
+            );
+          }
         const ground = terrainHeight(p.x, p.z) + deckY;
-        assert.ok(Math.abs(p.y - ground - 0.024) < 0.00002, "shadow contact");
+        assert.ok(
+          p.y - ground > 0.0049 && p.y - ground < 0.0241,
+          "shadow contact " + (p.y - ground),
+        );
         assert.ok(mesh.geometry.boundingSphere.containsPoint(p));
       }
       for (const chick of all.slice(3)) assert.ok(dist(chick, all[2]) < 2.6);
     }
     // A full circuit can end within centimetres of the starting point.
     assert.ok(travelled.every((m) => m > 8 && m < 28));
-    const frozen = joints.map((m) => m.clone());
+    const frozen = petJoints(mesh);
+    assert.equal(frozen.length, maximum + 1);
     pets.advance(at, 0.1, true);
     pets.view(panorama);
-    assert.deepEqual(joints, frozen);
+    assert.deepEqual(petJoints(mesh), frozen);
     disposeScene(pets.root);
   }
 });

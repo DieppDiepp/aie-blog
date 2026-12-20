@@ -434,6 +434,7 @@ export function plaza(
     leaf,
     cast: woodland.cast,
   });
+  woodland.light(sunlight);
   sunlight.receive(inlay, "ground");
   sunlight.receive(pool.material, "pool");
   sunlight.receive(pool.fish, "pool");

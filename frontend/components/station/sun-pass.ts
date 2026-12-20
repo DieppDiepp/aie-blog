@@ -18,6 +18,8 @@ vec3 projectPlaza(vec3 point){
   return vec3(ground/${span.toFixed(1)}+.5,(${top.toFixed(1)}-point.y)/${depth.toFixed(1)});
 }`;
 
+export { project as sunProjection };
+
 // Render every static batch once, before the walking camera clips the
 // draw ranges. A single material ignores Three's groups and reuses the
 // packed vertex and index buffers. No copies of geometry, no readback.
@@ -285,6 +287,7 @@ export function plazaSun(
     receive,
     strength,
     slope,
+    shadeMap: shadow,
     prepare,
     invalidate() {
       ready = false;

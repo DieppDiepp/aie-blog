@@ -3,6 +3,25 @@ import { surfaceNormals } from "./float-xyz";
 
 export type PetKind = "cat" | "dog" | "hen" | "chick";
 export type Petting = { pet: number; stroke: number };
+// A finish is constant over a single sculpted part. Keep its byte next
+// to the joint index so markings stay in local space through every pose.
+export enum Finish {
+  Plain,
+  Saddle,
+  Stripes,
+  Paw,
+  Tabby,
+  Puppy,
+  Muzzle,
+  Jade,
+  Amber,
+  Spark,
+  Kerchief,
+  Clasp,
+  Down,
+  Flight,
+  Feather,
+}
 type Pose = (
   time: number,
   step: number,
@@ -10,6 +29,14 @@ type Pose = (
   rest: number,
   touch?: Petting,
 ) => void;
+export type PetRig = {
+  root: T.Group;
+  body: T.Mesh;
+  head: T.Mesh;
+  tip?: T.Mesh;
+  feet: T.Mesh[];
+  pose: Pose;
+};
 const sides = [-1, 1];
 const ivory = 0xffedcc,
   ink = 0x241925,
@@ -26,7 +53,7 @@ function sculpt(material: T.MeshStandardMaterial) {
     z: number,
     build: (
       oval: (
-        color: number,
+        color: number | [number, Finish],
         x: number,
         y: number,
         z: number,
@@ -43,9 +70,11 @@ function sculpt(material: T.MeshStandardMaterial) {
   ) {
     const points: number[] = [],
       indices: number[] = [],
-      colors: number[] = [];
+      colors: number[] = [],
+      finishes: number[] = [];
     build((color, cx, cy, cz, rx, ry, rz, n = 6, rings = 3, pitch = 0, roll = 0, taper = 0) => {
-      const tint = new T.Color(color),
+      const [hex, finish] = typeof color === "number" ? [color, Finish.Plain] : color;
+      const tint = new T.Color(hex),
         rot = new T.Quaternion().setFromEuler(new T.Euler(pitch, 0, roll)),
         point = new T.Vector3();
       const start = points.length / 3;
@@ -58,6 +87,7 @@ function sculpt(material: T.MeshStandardMaterial) {
           const t = (2 * Math.PI * i) / n;
           point.set(rx * r * Math.sin(t), ry * v, rz * r * Math.cos(t)).applyQuaternion(rot);
           points.push(cx + point.x, cy + point.y, cz + point.z);
+          finishes.push(finish);
           const light = 0.91 + v * 0.09;
           colors.push(tint.r * light, tint.g * light, tint.b * light);
         }
@@ -74,6 +104,7 @@ function sculpt(material: T.MeshStandardMaterial) {
     const g = new T.BufferGeometry();
     g.setAttribute("position", new T.Float32BufferAttribute(points, 3));
     g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+    g.setAttribute("finish", new T.Uint8BufferAttribute(finishes, 1));
     g.setIndex(indices);
     surfaceNormals(g);
     const joint = new T.Mesh(g, material);
@@ -91,26 +122,23 @@ const coats = [
   [0xaa603b, 0x492c31, 0xffe3bc, 0xb8274b],
 ];
 
-function companion(root: T.Group, part: Part, dog: boolean, v: number): Pose {
+function companion(root: T.Group, part: Part, dog: boolean, v: number): PetRig {
   const [coat, shade, bib, scarf] = coats[v];
   const scale = dog ? 1.3 : 0.95;
   const body = part(root, 0, 0, 0, (o) => {
-    o(coat, 0, 0, 0, 0.114, 0.126, 0.259, 10, 5);
+    o([coat, dog ? Finish.Saddle : Finish.Stripes], 0, 0, 0, 0.114, 0.126, 0.259, 10, 5);
     o(bib, 0, 0.01, 0.158, 0.113, 0.142, 0.109, 8, 4, -0.35);
-    o(shade, 0.048, 0.065, -0.101, 0.076, 0.061, 0.109, 7, 3);
-    if (!dog)
-      for (const z of [-0.053, 0.018, 0.089]) o(shade, -0.035, 0.065, z, 0.077, 0.068, 0.023, 6, 2, 0, 0.37);
     // Knotted kerchief with a folded point and brass stud.
-    o(scarf, 0, 0.085, 0.181, 0.13, 0.054, 0.125, 9, 3, 0.33);
-    o(scarf, 0, 0.049, 0.286, 0.092, 0.092, 0.025, 4, 1, -0.22);
-    o(gold, 0, 0.032, 0.311, 0.017, 0.018, 0.012, 5, 2);
-    o(scarf, 0.119, 0.063, 0.154, 0.04, 0.082, 0.032, 4, 1, -0.84, 0.44);
+    o([scarf, Finish.Kerchief], 0, 0.085, 0.181, 0.13, 0.054, 0.125, 9, 3, 0.33);
+    o([scarf, Finish.Kerchief], 0, 0.046, 0.282, 0.092, 0.092, 0.025, 4, 1, 0.12);
+    o([gold, Finish.Clasp], 0, 0.026, 0.302, 0.021, 0.022, 0.012, 8, 2);
+    o([scarf, Finish.Kerchief], 0.119, 0.063, 0.154, 0.04, 0.082, 0.032, 4, 1, -0.84, 0.44);
   });
   body.scale.setScalar(scale);
   const head = part(body, 0, 0.16, 0.216, (o) => {
-    o(coat, 0, 0, 0, 0.144, 0.133, 0.137, 10, 6);
+    o([coat, dog ? Finish.Puppy : Finish.Tabby], 0, 0, 0, 0.144, 0.133, 0.137, 12, 6);
     o(bib, 0, -0.046, 0.061, 0.135, 0.079, 0.098, 8, 4);
-    o(bib, 0, 0.021, 0.12, 0.028, 0.083, 0.022, 5, 2, -0.38, 0, 0.62);
+    o(bib, 0, 0.021, 0.117, 0.028, 0.072, 0.022, 5, 2, -0.49, 0, 0.62);
     for (const s of sides) {
       if (dog) {
         o(shade, s * 0.129, 0.025, -0.033, 0.051, 0.124, 0.066, 6, 3, -0.38, s * 0.31, -0.26);
@@ -134,7 +162,7 @@ function companion(root: T.Group, part: Part, dog: boolean, v: number): Pose {
         o(pink, s * 0.095, 0.117, 0.015, 0.034, 0.055, 0.023, 4, 1, -0.17, -s * 0.34);
         o(shade, s * 0.129, -0.007, 0.039, 0.035, 0.019, 0.026, 4, 1, 0, -s * 0.69);
       }
-      o(ivory, s * 0.032, -0.042, dog ? 0.145 : 0.125, 0.05, 0.043, dog ? 0.066 : 0.047, 6, 3);
+      o([ivory, Finish.Muzzle], s * 0.032, -0.042, dog ? 0.145 : 0.125, 0.05, 0.043, dog ? 0.066 : 0.047, 6, 3);
     }
     o(
       dog ? ink : 0x9a4649,
@@ -155,11 +183,11 @@ function companion(root: T.Group, part: Part, dog: boolean, v: number): Pose {
   // Both eyes share a pivot. Tuck the highlights inside the dark oval
   // as it closes so they don't remain as dots on the sleeping face.
   const eyes = part(head, 0, 0.012, 0.12, (o) => {
-    for (const s of sides) o(ink, s * 0.065, 0, 0, 0.023, 0.031, 0.018, 7, 3);
+    for (const s of sides) o([ink, dog ? Finish.Amber : Finish.Jade], s * 0.065, 0, 0, 0.023, 0.031, 0.018, 9, 4);
   });
   const glints = part(eyes, 0, 0, 0.016, (o) => {
     for (const s of sides)
-      o(0xffffff, s * 0.065 - 0.005, 0.009, 0, 0.008, 0.009, 0.005, 4, 1);
+      o([0xffffff, Finish.Spark], s * 0.065 - 0.005, 0.009, 0, 0.008, 0.009, 0.005, 4, 1);
   });
   const tail = part(body, 0, 0.039, -0.209, (o) => {
     o(dog ? coat : shade, 0, 0.116, 0, dog ? 0.053 : 0.034, 0.148, dog ? 0.058 : 0.039, 7, 4);
@@ -176,11 +204,11 @@ function companion(root: T.Group, part: Part, dog: boolean, v: number): Pose {
       });
       const lower = part(upper, 0, -0.15, 0, (o) => {
         o(front ? bib : coat, 0, -0.064, 0, 0.036, 0.103, 0.04, 5, 3);
-        o(bib, 0, -0.15, 0.006, 0.047, 0.045, 0.053, 6, 3);
+        o([bib, Finish.Paw], 0, -0.15, 0.006, 0.047, 0.045, 0.054, 7, 3);
       });
       legs.push({ upper, lower, phase: (s < 0 ? Math.PI : 0) + (front ? 0 : 2.62), bend: front ? 1 : -1 });
     }
-  return (t, step, pace, rest, touch) => {
+  const pose: Pose = (t, step, pace, rest, touch) => {
     // The hand already eases in and out. Sample its actual stroke rather
     // than advancing a second clock while this animal is out of sight.
     const pet = touch?.pet ?? 0;
@@ -227,6 +255,7 @@ function companion(root: T.Group, part: Part, dog: boolean, v: number): Pose {
       leg.lower.rotation.x = -2 * flex;
     }
   };
+  return { root, body, head, tip, feet: legs.map((leg) => leg.lower), pose };
 }
 const plumage = [
   [0xbe5326, 0xf88c38, 0x323544, 0xffc344],
@@ -234,7 +263,7 @@ const plumage = [
   [0x4c5362, 0xa2b4b2, 0x27303d, 0xa98259],
   [0xa97352, 0xfdd596, 0x653e32, 0xf3a446],
 ];
-function fowl(root: T.Group, part: Part, small: boolean, v: number): Pose {
+function fowl(root: T.Group, part: Part, small: boolean, v: number): PetRig {
   const [feather, ruff, tail, down] = plumage[v];
   const comb = 0xd32b25;
   const size = small ? 0.51 : 1;
@@ -262,10 +291,10 @@ function fowl(root: T.Group, part: Part, small: boolean, v: number): Pose {
   });
   body.scale.setScalar(size);
   const head = part(body, 0, 0.158, 0.148, (o) => {
-    o(small ? down : ruff, 0, 0, 0, 0.129, 0.137, 0.13, small ? 7 : 9, small ? 4 : 5);
+    o([small ? down : ruff, Finish.Down], 0, 0, 0, 0.129, 0.137, 0.13, small ? 7 : 9, small ? 4 : 5);
     for (const s of sides) {
       o(ink, s * 0.079, 0.016, 0.095, 0.018, 0.023, 0.018, small ? 4 : 6, small ? 2 : 3);
-      o(0xffffff, s * 0.079, 0.023, 0.111, 0.007, 0.007, 0.005, 4, 1);
+      o([0xffffff, Finish.Spark], s * 0.079, 0.023, 0.111, 0.007, 0.007, 0.005, 4, 1);
       if (!small) {
         o(comb, s * 0.026, -0.086, 0.111, 0.024, 0.053, 0.031, 6, 3, 0.21);
         o(ivory, s * 0.101, -0.026, 0.066, 0.018, 0.024, 0.018, 5, 2);
@@ -283,7 +312,7 @@ function fowl(root: T.Group, part: Part, small: boolean, v: number): Pose {
   for (const s of sides) {
     const wing = part(body, s * 0.136, 0.018, -0.014, (o) => {
       o(
-        small ? ivory : feather,
+        [small ? ivory : feather, Finish.Flight],
         0,
         -0.013,
         0,
@@ -298,7 +327,7 @@ function fowl(root: T.Group, part: Part, small: boolean, v: number): Pose {
       );
       if (!small)
         for (let i = -1; i <= 1; i++)
-          o(i === 1 ? tail : ruff, s * 0.03, i * 0.038, -0.05, 0.021, 0.119, 0.031, 6, 3, -1.42 - 0.12 * i);
+          o([i === 1 ? tail : ruff, Finish.Feather], s * 0.03, i * 0.038, -0.05, 0.021, 0.119, 0.031, 6, 3, -1.42 - 0.12 * i);
     });
     const foot = part(root, s * 0.061 * size, 0, 0, (o) => {
       o(0xec862c, 0, 0.099, 0, 0.021, 0.098, 0.022, small ? 4 : 6, 2);
@@ -309,7 +338,7 @@ function fowl(root: T.Group, part: Part, small: boolean, v: number): Pose {
     foot.scale.setScalar(size);
     limbs.push({ foot, wing, s });
   }
-  return (t, step, pace, rest) => {
+  const pose: Pose = (t, step, pace, rest) => {
     const peck = rest * Math.pow(Math.max(0, Math.cos(t * (small ? 6.9 : 5.3))), 3);
     const bob = Math.cos(2 * step) * pace * (1 - rest);
     body.position.y = size * (0.234 + 0.009 * bob - 0.026 * peck + 0.004 * Math.sin(t * 4) * (1 - peck));
@@ -326,17 +355,18 @@ function fowl(root: T.Group, part: Part, small: boolean, v: number): Pose {
       foot.position.y = size * 0.059 * pace * Math.max(0, s * Math.sin(step));
     }
   };
+  return { root, body, head, feet: limbs.map((leg) => leg.foot), pose };
 }
 
-export function petModel(kind: PetKind, variant: number): { root: T.Group; pose: Pose } {
+export function petModel(kind: PetKind, variant: number): PetRig {
   const root = new T.Group();
   root.name = kind;
   const part = sculpt(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.91 }));
   const v = variant & 3;
-  const pose =
+  const rig =
     kind === "cat" || kind === "dog"
       ? companion(root, part, kind === "dog", v)
       : fowl(root, part, kind === "chick", v);
-  pose(0, 0, 0, 0);
-  return { root, pose };
+  rig.pose(0, 0, 0, 0);
+  return rig;
 }

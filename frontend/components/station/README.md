@@ -324,6 +324,9 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 
 ## Dưới tán cây và trên tàu
 
+- `pet-palette.ts` vẽ cả đàn trong một lượt. Mắt mèo xanh ngọc và mắt chó màu hổ phách khép theo mí. Vằn lưng, chấm ria, nẹp khăn và huy hiệu ngôi sao dùng tọa độ của từng khớp. Màu lông nhận ánh sáng qua tán cây từ bản đồ bóng có sẵn. Khi quay camera, chỉ gửi ba hàng biến đổi của các khớp nằm trong đoạn chỉ mục đang vẽ.
+- `pet-shadows.ts` dùng thêm một lượt vẽ cho cả đàn. Bóng đi theo đầu, đuôi và từng bàn chân. Lúc chân nhấc, phần bóng sát đất nhạt dần. Mặt phẳng đón bóng của gà nghiêng theo bờ hồ, đo ở bốn phía mỗi con đang trong tầm nhìn. Khi giảm chuyển động, đổi thời điểm trong ngày chỉ điều chỉnh ánh sáng.
+- Mô phỏng 5.760 khung hình trên bốn đảo ở tỷ lệ 16∶9 và 390∶844 cho thấy dữ liệu khớp giảm từ 14.881.408 xuống 5.751.816 byte. Tính cả ma trận bóng và dữ liệu tiếp xúc, lượng dữ liệu động ước tính giảm khoảng 49%. Hình học của đàn giảm từ 84.280 xuống 78.864 byte. Đây là số đo riêng cho động vật. Chi phí CPU mô phỏng tăng khoảng nửa micro giây mỗi khung hình ở lần đo này. Chưa đo FPS toàn cảnh trên máy thật.
 - `wood.ts` dùng chung một bản đồ màu và độ nổi của vỏ cây. Vân chạy dọc thân, rễ và các nhánh. `foliage.ts` ghép lá và hoa thành ba lớp trên từng cành. Gió dùng chung đồng hồ của cảnh, dừng khi bật giảm chuyển động. Khi thay dáng cây cần chừa khoảng trống cho camera và cả biên độ gió.
 - Bóng dưới mỗi chiếc giày thay đổi theo độ cao của gót và mũi chân. Bóng chân đèn và bồn cây được vẽ sẵn trên nền. Chạy `npm run test:walk` để kiểm tra vị trí bóng, đường nối vân gỗ và khoảng trống quanh vành đài.
 

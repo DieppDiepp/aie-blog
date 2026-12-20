@@ -1,5 +1,7 @@
 import * as T from "three";
 import type { bridges } from "./archipelago";
+import { petShadows, type MeadowSun } from "./pet-shadows";
+import { petPalette } from "./pet-palette";
 import { deckY } from "./deck-bounds";
 import type { Position } from "./movement";
 import { petModel, type PetKind, type Petting } from "./pet-models";
@@ -25,15 +27,17 @@ const tau = 2 * Math.PI;
 // the hen and chicks to the dog by the steps. One draw spans the visible
 // animals. Their contact shadows retain the original family order.
 const trail = [0, 2, 3, 4, 5, 6, 1];
-function flock(roots: T.Group[]) {
+function flock(roots: T.Group[], sun?: MeadowSun) {
   const parts: T.Mesh<T.BufferGeometry, T.Material>[] = [];
   const joints: T.Matrix4[] = [];
   const paints = new Set<T.Material>();
   let vertices = 0,
     count = 0;
-  const starts: number[] = [];
+  const starts: number[] = [],
+    boneStarts: number[] = [];
   for (const id of trail) {
     starts.push(count);
+    boneStarts.push(parts.length);
     roots[id].traverse((part) => {
       if (!(part instanceof T.Mesh)) return;
       parts.push(part);
@@ -42,12 +46,13 @@ function flock(roots: T.Group[]) {
     });
   }
   starts.push(count);
+  boneStarts.push(parts.length);
   // All pets are modelled in joint-local metres. Pack before the
   // shared draw, leaving patrol positions and joint matrices full size.
   const position = new Int16Array(vertices * 3);
-  const normal = new Int16Array(vertices * 3);
+  const normal = new Int8Array(vertices * 3);
   const color = new Uint8Array(vertices * 3);
-  const joint = new Uint8Array(vertices);
+  const joint = new Uint8Array(vertices * 2);
   const index = new Uint16Array(count);
   let base = 0,
     write = 0;
@@ -59,10 +64,13 @@ function flock(roots: T.Group[]) {
       n = g.attributes.normal,
       c = g.attributes.color;
     for (const i of g.index!.array) index[write++] = base + i;
-    joint.fill(joints.length, base, base + p.count);
+    for (let j = 0; j < p.count; j++) {
+      joint[2 * (base + j)] = joints.length;
+      joint[2 * (base + j) + 1] = g.attributes.finish.array[j];
+    }
     for (let j = 0; j < p.count * 3; j++) {
       position[base * 3 + j] = Math.round(32767 * p.array[j]);
-      normal[base * 3 + j] = Math.round(32767 * n.array[j]);
+      normal[base * 3 + j] = Math.round(127 * n.array[j]);
       color[base * 3 + j] = Math.round(255 * c.array[j]);
     }
     base += p.count;
@@ -77,48 +85,11 @@ function flock(roots: T.Group[]) {
   model.setAttribute("position", new T.BufferAttribute(position, 3, true));
   model.setAttribute("normal", new T.BufferAttribute(normal, 3, true));
   model.setAttribute("color", new T.BufferAttribute(color, 3, true));
-  model.setAttribute("joint", new T.BufferAttribute(joint, 1));
-  const paint = new T.MeshLambertMaterial({ vertexColors: true });
-  paint.customProgramCacheKey = () => "meadow-" + joints.length;
-  paint.onBeforeCompile = (shader) => {
-    shader.uniforms.articulation = { value: joints };
-    shader.vertexShader =
-      "attribute float joint;\nuniform mat4 articulation[" +
-      joints.length +
-      "];\n" +
-      shader.vertexShader
-        .replace(
-          "#include <beginnormal_vertex>",
-          "mat4 pivot = articulation[int(joint)];\nvec3 objectNormal = normalize(mat3(pivot)*normal);",
-        )
-        .replace(
-          "#include <begin_vertex>",
-          "vec3 transformed = (pivot*vec4(position,1.)).xyz;",
-        );
-  };
+  model.setAttribute("joint", new T.BufferAttribute(joint, 2));
+  const { paint, select, pose } = petPalette(joints, boneStarts, sun);
   const mesh = new T.Mesh(model, paint);
   mesh.name = "Meadow companions";
-  return { mesh, starts };
-}
-
-function contacts() {
-  const mat = new T.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    vertexShader: `varying vec2 p;
- void main(){p=position.xy;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
-    fragmentShader: `varying vec2 p;
- void main(){gl_FragColor=vec4(.035,.017,.04,.42*(1.-smoothstep(.04,1.,dot(p,p))));
- #include <colorspace_fragment>
- }`,
-  });
-  const shadows = new T.InstancedMesh(
-    new T.PlaneGeometry(2, 2),
-    mat,
-    species.length,
-  );
-  shadows.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  return shadows;
+  return { mesh, starts, select, pose };
 }
 
 export type Household = {
@@ -130,11 +101,13 @@ export type Household = {
 export function* assemblePets(
   bridge: Bridge,
   index: number,
+  sun?: MeadowSun,
 ): Generator<void, Household> {
   const root = new T.Group();
   root.name = "Meadow " + bridge.site.id;
   const side = Math.sign(tarn(bridge).x);
   const family: (ReturnType<typeof petModel> & {
+    yaw: number;
     step: number;
     swerve: number;
     pace: number;
@@ -144,10 +117,13 @@ export function* assemblePets(
     groundAt: ReturnType<typeof terrainProbe>;
   })[] = [];
   for (const [i, kind] of species.entries()) {
-    // Radius covers ears, tail, wings and the projected contact ellipse.
-    const radius = [1.05, 1.25, 0.68, 0.36, 0.36, 0.36, 0.36][i];
+    // Include the projected head and the end of the wagging tail.
+    const radius = [1.05, 1.34, 0.8, 0.41, 0.41, 0.41, 0.41][i];
+    const rig = petModel(kind, index + i);
+    rig.root.matrixAutoUpdate = false;
     family.push({
-      ...petModel(kind, index + i),
+      ...rig,
+      yaw: 0,
       step: i,
       swerve: 0,
       pace: 0,
@@ -158,14 +134,24 @@ export function* assemblePets(
     });
     yield;
   }
-  const { mesh, starts } = flock(family.map((a) => a.root)),
-    shadows = contacts();
+  const { mesh, starts, select, pose } = flock(
+      family.map((a) => a.root),
+      sun,
+    ),
+    contact = petShadows(species.length, sun),
+    shadows = contact.mesh;
   const centre = onIsland(bridge, 0, 17);
   const bounds = new T.Sphere(new T.Vector3(centre.x, 1, centre.z), 13);
   mesh.geometry.boundingSphere = bounds;
   shadows.boundingSphere = bounds;
   root.add(mesh, shadows);
-  const shadow = new T.Matrix4();
+  const anchors = shadows.instanceMatrix.array;
+  // The vertical basis is independent of the terrain.
+  for (let i = 0; i < family.length; i++) {
+    anchors[16 * i + 5] = 0;
+    anchors[16 * i + 9] = 1;
+    anchors[16 * i + 10] = 0;
+  }
   const heading = Math.atan2(-bridge.x, -bridge.z);
   let time = index * 7.3,
     placed = false;
@@ -250,10 +236,9 @@ export function* assemblePets(
           );
           x = T.MathUtils.lerp(body.position.x, tx, weight);
           z = T.MathUtils.lerp(body.position.z, tz, weight);
-          const angle = yaw - body.rotation.y;
+          const angle = yaw - animal.yaw;
           yaw =
-            body.rotation.y +
-            Math.atan2(Math.sin(angle), Math.cos(angle)) * ease;
+            animal.yaw + Math.atan2(Math.sin(angle), Math.cos(angle)) * ease;
           c = Math.cos(yaw);
           s = Math.sin(yaw);
           if (!near && length < 0.025) returning = false;
@@ -275,37 +260,22 @@ export function* assemblePets(
         (speed * delta * tau) /
         (cat ? 0.51 : dog ? 0.76 : small ? 0.235 : 0.41);
       body.position.set(x, ground, z);
-      body.rotation.y = yaw;
+      animal.yaw = yaw;
       animal.pace = pace;
       animal.rest =
         cat && visit ? 0 : T.MathUtils.smoothstep(stop, 0.74, 0.995);
       animal.dirty = true;
       animal.bounds.center.set(x, ground + (small ? 0.16 : 0.34), z);
-      const size = cat ? 0.41 : dog ? 0.55 : small ? 0.165 : 0.34;
-      const w = 0.7 * size,
-        h = 1.25 * size;
-      // Local XY plane laid flat and turned about the pet's heading.
-      shadow.set(
-        w * c,
-        -h * s,
-        0,
-        x,
-        0,
-        0,
-        1,
-        ground + 0.024,
-        -w * s,
-        -h * c,
-        0,
-        z,
-        0,
-        0,
-        0,
-        1,
-      );
-      shadows.setMatrixAt(i, shadow);
+      const scale = animal.body.scale.x,
+        base = i * 16;
+      // Tilt only the shadow receiver, never the animated joints.
+      anchors[base] = scale * c;
+      anchors[base + 2] = anchors[base + 4] = -scale * s;
+      anchors[base + 6] = -scale * c;
+      anchors[base + 12] = x;
+      anchors[base + 13] = ground + 0.005;
+      anchors[base + 14] = z;
     }
-    shadows.instanceMatrix.needsUpdate = true;
     placed = true;
   }
   function view(frustum: T.Frustum, touch?: Petting) {
@@ -324,11 +294,15 @@ export function* assemblePets(
     )
       last--;
     mesh.geometry.setDrawRange(starts[first], starts[last + 1] - starts[first]);
+    select(first, last);
     // Keep path, stride and steering live offscreen. Resolve the absolute
     // pose only for submitted joints, including the first frame of a U-turn.
+    let mask = 0,
+      dirty = false;
     for (let j = first; j <= last; j++) {
       const i = trail[j],
         animal = family[i];
+      mask |= 1 << i;
       if (!animal.dirty) continue;
       animal.pose(
         time + i * 0.39,
@@ -337,9 +311,23 @@ export function* assemblePets(
         animal.rest,
         i === 0 && returning ? touch : undefined,
       );
-      animal.root.updateMatrixWorld();
+      // The path has already solved the heading. Only compose the root
+      // for visible animals, using the same basis as the contact patch.
+      const m = animal.root.matrix.elements,
+        p = animal.root.position;
+      m[0] = m[10] = anchors[i * 16] / animal.body.scale.x;
+      m[2] = anchors[i * 16 + 2] / animal.body.scale.x;
+      m[8] = -m[2];
+      m[12] = p.x;
+      m[13] = p.y;
+      m[14] = p.z;
+      animal.root.updateMatrixWorld(true);
+      pose(j);
+      contact.solve(i, animal);
+      dirty = true;
       animal.dirty = false;
     }
+    contact.submit(mask, dirty);
   }
   return {
     root,

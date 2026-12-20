@@ -9,6 +9,7 @@ import { gardenSight } from "./island-gardens";
 import { terrainHeight } from "./terrain";
 import { disposeScene } from "./parts";
 import type { Position } from "./movement";
+import type { MeadowSun } from "./pet-shadows";
 import type { Petting } from "./pet-models";
 
 type Habitat = (typeof woods)[number];
@@ -252,6 +253,7 @@ export function forest(
     kit: Wildlife | undefined,
     pending = false,
     retryAfter = 0;
+  let sunlight: MeadowSun | undefined;
   let inhabitants: import("./wildlife").Household | undefined;
   let decor: import("./woodland-decor").WoodlandDecor | undefined;
   function release() {
@@ -293,7 +295,7 @@ export function forest(
       lastX = NaN;
       scene.add(decor.mesh);
       wake();
-      job.build(module.assemblePets(bridge, index), (pets) => {
+      job.build(module.assemblePets(bridge, index, sunlight), (pets) => {
         inhabitants = pets;
         pets.advance(bridge.site, 0, true);
         scene.add(pets.root);
@@ -320,6 +322,9 @@ export function forest(
       });
     },
     wind,
+    light(sun: MeadowSun) {
+      sunlight = sun;
+    },
     get revision() {
       return revision;
     },
