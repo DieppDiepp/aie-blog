@@ -1,3 +1,4 @@
+import type { WhaleCue } from "./whale-glance";
 import { speakerDelay } from "./audio-clock";
 import type { Walker } from "./movement";
 
@@ -192,12 +193,12 @@ export class Thoughts {
   private next = 8;
   private turn = 0;
   private lastBow = false;
-  whale = false;
   step(
     w: Walker,
     dt: number,
     target: string | null,
     say: (line: Line) => boolean,
+    whale?: WhaleCue,
   ) {
     this.age += dt;
     if (target !== this.last) {
@@ -211,9 +212,9 @@ export class Thoughts {
     const flourish = w.dance.move === 5 && w.dance.time > 7.55;
     if (flourish && !this.lastBow) say("dance");
     this.lastBow = flourish;
-    if (this.whale) {
-      this.whale = false;
-      if (quiet) say("whale");
+    if (whale === "breath" && quiet && say("whale")) {
+      this.next = this.age + 67;
+      return;
     }
     if (!quiet) return;
     if (target && Object.hasOwn(lines, target)) {
@@ -221,7 +222,7 @@ export class Thoughts {
         this.next = this.age + 48;
       this.here += dt;
     }
-    if (this.age >= this.next && this.idle > 2.5) {
+    if (!whale && this.age >= this.next && this.idle > 2.5) {
       const key = this.turn === 0 ? "signal" : this.turn % 2 ? "wind" : "orbit";
       if (say(key)) {
         this.turn++;

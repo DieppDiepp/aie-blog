@@ -1,4 +1,5 @@
 import * as T from "three";
+import { WhaleGlance } from "./whale-glance";
 import { Waltz } from "./waltz";
 import { journal } from "./pocket-journal";
 import type { Entry } from "./zones";
@@ -13,6 +14,7 @@ type Rig = ReturnType<typeof explorer>;
 // also request the solo alone. Neither path steers the walker or lens.
 export class CompanionMoments {
   readonly waltz = new Waltz();
+  readonly whale = new WhaleGlance();
   solo = false;
   private age = 0;
   private manual = false;

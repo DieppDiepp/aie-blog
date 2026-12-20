@@ -481,8 +481,7 @@ function MountedWorld({
           low,
           wake,
           () => {
-            sound.play("whale");
-            thoughts.whale = true;
+            if (!stage?.active) sound.play("whale");
           },
           topicCount,
           scenery,
@@ -1793,6 +1792,7 @@ function MountedWorld({
             dt,
             typeof target === "string" ? target : null,
             say,
+            city.moments.whale.cue,
           );
         if (guiding !== !!city.walker.goal) {
           guiding = !!city.walker.goal;

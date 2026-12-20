@@ -853,7 +853,7 @@ export function plaza(
     rooms.approach(walker.pose, endpoint);
     daylight.advance(dt, reduce);
     transit(dt, reduce);
-    surfaceWhale(dt, reduce);
+    update.moments.whale.sighting = surfaceWhale(dt, reduce);
     glow.advance(dt, reduce);
     petals(dt, reduce);
     breeze(dt, reduce);

@@ -96,6 +96,12 @@ function humpback() {
   g.boundingSphere = new T.Sphere(new T.Vector3(), 24);
   return g;
 }
+export type WhaleSight = Readonly<{
+  position: Readonly<T.Vector3>;
+  since: number;
+  breath: boolean;
+}>;
+
 export function cloudWhale(
   scene: T.Scene,
   sky: ReturnType<typeof skyLighting>,
@@ -199,7 +205,8 @@ export function cloudWhale(
   whale.renderOrder = 90;
   scene.add(whale);
   let clock = -firstDelay;
-  return function surface(dt: number, reduce: boolean) {
+  const sight = { position: whale.position, since: 0, breath: false };
+  return function surface(dt: number, reduce: boolean): WhaleSight | undefined {
     const step = reduce ? 0 : dt;
     const before = clock;
     clock += step;
@@ -224,11 +231,12 @@ export function cloudWhale(
     bankAngle.value = roll;
     bend.value = curvature;
     // Trigger once even on a slow frame, never replay when a panel closes.
-    if (
+    sight.since = seconds - blowTime;
+    sight.breath =
       before < pass * period + blowTime &&
       seconds >= blowTime &&
-      seconds < blowTime + 0.25
-    )
-      breath?.();
+      seconds < blowTime + 0.25;
+    if (sight.breath) breath?.();
+    if (sight.since >= -1.5 && sight.since < 3.7) return sight;
   };
 }

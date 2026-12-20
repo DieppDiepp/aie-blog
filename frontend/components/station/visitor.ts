@@ -62,6 +62,7 @@ export function animateVisitor(
       drape.clear();
       previousTwist = 0;
       look.reset();
+      moments.whale.reset();
       idle.reset();
       reaction.clear();
     }
@@ -394,6 +395,18 @@ export function animateVisitor(
       rig.gaze.set(0, 0, 0);
     }
     moments.pose(rig);
+    if (moments.whale.sighting || moments.whale.active) {
+      if (
+        reduce ||
+        !moments.enabled ||
+        moments.pocket ||
+        moments.solo ||
+        dance.weight ||
+        crouch
+      )
+        moments.whale.reset();
+      else moments.whale.follow(rig, walker, dt, still && !walker.goal);
+    }
     // Drive the cloth from the dancer's waist, independently of camera yaw.
     const twist = torso.rotation.y * dance.weight;
     const sweep = spin + 0.56 * twist;

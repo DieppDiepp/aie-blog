@@ -41,6 +41,120 @@ const {
   blowTime,
 } = require("./.compiled/whale-path.js");
 const { disposeScene } = require("./.compiled/parts.js");
+test("the reader looks over the journal at the passing whale and returns to the same page", () => {
+  const { Walker, spawn } = require("./.compiled/movement");
+  const { Thoughts } = require("./.compiled/aside");
+  const { CompanionMoments } = require("./.compiled/companion-moments");
+  const { animateVisitor } = require("./.compiled/visitor");
+  const { explorer } = require("./.compiled/visitorModel");
+  for (const hz of [24, 60, 144]) {
+    const scene = new T.Scene();
+    const advance = cloudWhale(scene, {
+      skyWeights: { value: new T.Vector3(1, 0, 0) },
+    });
+    const walker = new Walker({ ...spawn });
+    const rig = explorer(scene),
+      control = explorer(scene);
+    const moments = new CompanionMoments(),
+      other = new CompanionMoments();
+    moments.enabled = other.enabled = true;
+    const pose = animateVisitor(rig, moments),
+      baseline = animateVisitor(control, other);
+    const thoughts = new Thoughts(),
+      remarks = [];
+    const say = (key) => !!remarks.push(key);
+    const dt = 1 / hz;
+    let book, turn;
+    for (let i = 0; i <= 14 * hz; i++) {
+      const time = i / hz,
+        delta = i ? dt : 0;
+      moments.whale.sighting = advance(delta, false);
+      pose(walker, 1000 * time, delta, false);
+      baseline(walker, 1000 * time, delta, false);
+      thoughts.step(walker, delta, null, say, moments.whale.cue);
+      if (i === 8 * hz) {
+        book = moments.volume;
+        assert.ok(book.visible && moments.reading > 0.06);
+      }
+      if (i < 8 * hz) continue;
+      assert.equal(moments.volume, book);
+      assert.ok(book.visible);
+      assert.equal(rig.gaze.z, control.gaze.z);
+      assert.deepEqual(book.position, other.volume.position);
+      assert.ok(book.quaternion.equals(other.volume.quaternion));
+      if (moments.whale.cue === "breath") {
+        assert.ok(
+          time >= firstDelay + blowTime - 1e-6 &&
+            time <= firstDelay + blowTime + dt + 1e-6,
+        );
+        assert.ok(
+          rig.gaze.y > 0 && rig.head.rotation.x > -0.06,
+          "eyes lead the chin",
+        );
+      }
+      if (i === 10 * hz) {
+        turn = rig.head.rotation.y;
+        assert.ok(rig.head.rotation.x < -0.11 && turn > 0.16);
+        assert.ok(rig.gaze.y > 0.36 && rig.mood.x > 0.6);
+      }
+      if (i === 12 * hz)
+        assert.ok(rig.head.rotation.y < turn - 0.07, "follow the moving body");
+    }
+    assert.deepEqual(remarks, ["whale"]);
+    assert.deepEqual(walker.pose, spawn);
+    assert.deepEqual(rig.gaze, control.gaze);
+    assert.ok(rig.head.quaternion.equals(control.head.quaternion));
+    assert.equal(moments.whale.active, false);
+    disposeScene(scene);
+  }
+});
+
+test("the spout is local to one frame and never queues a remark behind a mute or another view", () => {
+  const { Walker, spawn } = require("./.compiled/movement");
+  const { Thoughts } = require("./.compiled/aside");
+  const { CompanionMoments } = require("./.compiled/companion-moments");
+  const { animateVisitor } = require("./.compiled/visitor");
+  const scene = new T.Scene();
+  const rig = require("./.compiled/visitorModel").explorer(scene);
+  const m = new CompanionMoments(),
+    pose = animateVisitor(rig, m);
+  const advance = cloudWhale(scene, {
+    skyWeights: { value: new T.Vector3(1, 0, 0) },
+  });
+  const w = new Walker({ ...spawn }),
+    thoughts = new Thoughts(),
+    said = [];
+  const say = (k) => !!said.push(k);
+  m.enabled = true;
+  m.whale.sighting = advance(firstDelay + blowTime + 0.01, false);
+  pose(w, 0, 0.04, false);
+  assert.equal(m.whale.cue, "breath");
+  // Muted on the only frame with a breath. Do not replay on focus.
+  m.whale.sighting = advance(0, false);
+  pose(w, 0, 0, false);
+  thoughts.step(w, 0, null, say, m.whale.cue);
+  assert.deepEqual(said, []);
+  // The second lane is behind the starting pose.
+  m.whale.sighting = advance(period, false);
+  pose(w, 40, 0.04, false);
+  assert.ok(m.whale.sighting.breath);
+  assert.equal(m.whale.cue, undefined);
+  m.enabled = false;
+  m.whale.sighting = advance(period, false);
+  pose(w, 80, 0.04, false);
+  assert.equal(m.whale.active, false);
+  m.enabled = true;
+  m.whale.sighting = advance(0.04, false);
+  pose(w, 120, 0.04, false);
+  thoughts.step(w, 0.04, null, say, m.whale.cue);
+  assert.deepEqual(said, []);
+  m.whale.sighting = advance(0.04, true);
+  pose(w, 160, 0.04, true);
+  assert.equal(m.whale.sighting, undefined);
+  assert.equal(m.whale.active, false);
+  assert.equal(rig.gaze.length(), 0);
+  disposeScene(scene);
+});
 
 test("the spine follows the tangent through the crest and the paired jets leave the back in the same frame", () => {
   for (let i = 0; i <= 100; i++) {
