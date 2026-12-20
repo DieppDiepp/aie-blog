@@ -11,6 +11,36 @@ import { hinge, legs, pianoOutline, seatZ } from "./piano-case";
 export { deck, seatZ };
 import { keyX, sharp, hingeZ, topY, keyAngle, keyPickup } from "./keyboard";
 export { keyX, sharp };
+// Build the five solid plates from a single rounded profile. The flat
+// faces share their vertices. Each wall keeps its own hard edge normals.
+function solidPlate(rim: T.Vector2[], edges: T.Vector2[]) {
+  const n = rim.length;
+  const positions = new Float32Array(n * 6 * 3);
+  const normals = new Float32Array(positions.length);
+  const indices: number[] = [];
+  const position = new T.BufferAttribute(positions, 3);
+  const normal = new T.BufferAttribute(normals, 3);
+  for (let i = 0; i < n; i++) {
+    const p = rim[i],
+      q = rim[(i + 1) % n];
+    position.setXYZ(i, p.x, 0, p.y);
+    position.setXYZ(i + n, p.x, -1, p.y);
+    normal.setXYZ(i, 0, 1, 0);
+    normal.setXYZ(i + n, 0, -1, 0);
+    const j = 2 * n + 4 * i;
+    position.setXYZ(j, p.x, 0, p.y);
+    position.setXYZ(j + 1, q.x, 0, q.y);
+    position.setXYZ(j + 2, q.x, -1, q.y);
+    position.setXYZ(j + 3, p.x, -1, p.y);
+    const outward = edges[i];
+    for (let k = j; k < j + 4; k++) normal.setXYZ(k, outward.x, 0, outward.y);
+    indices.push(j, j + 1, j + 2, j, j + 2, j + 3);
+  }
+  for (const [a, b, c] of T.ShapeUtils.triangulateShape(rim, []))
+    indices.push(c, b, a, a + n, b + n, c + n);
+  return { position, normal, index: new T.Uint16BufferAttribute(indices, 1) };
+}
+
 // One instanced keyboard. Only a note change or an unfinished key attack
 // touches GPU attributes. Matrices pivot about the remote end of the key.
 function keyboard(root: T.Group) {
@@ -193,14 +223,21 @@ export function* buildGrand(x: number, z: number) {
     V = T.Vector3;
   // Satin stepped soundboard and curved treble rim. Bass edge doubles
   // as the hinge line for the fully raised lid.
-  const outline = pianoOutline();
-  const plate = new T.ExtrudeGeometry(outline, {
-    depth: 1,
-    curveSegments: 10,
-    bevelEnabled: false,
-  }).rotateX(Math.PI / 2);
+  const rim = pianoOutline().getPoints(10).slice(0, -1);
+  const count = rim.length;
+  const normals = rim.map((p, i) => {
+    const q = rim[(i + 1) % count];
+    return new T.Vector2(q.y - p.y, p.x - q.x).normalize();
+  });
+  const plate = solidPlate(rim, normals);
   function board(c: number, h: number, d: number, s = 1, parent = root) {
-    const slab = add(plate.clone(), c, 0, h, 0, false, parent);
+    // Geometry colours are per finish, while the source arrays are
+    // read-only during the final bake and identical for every plate.
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", plate.position);
+    g.setAttribute("normal", plate.normal);
+    g.setIndex(plate.index);
+    const slab = add(g, c, 0, h, 0, false, parent);
     slab.scale.set(s, d, s);
   }
   yield;
@@ -210,12 +247,6 @@ export function* buildGrand(x: number, z: number) {
   board(0xbf723f, 0.88, 0.012, 0.947);
   // Sweep a closed rectangular section around the rim. Offset adjacent
   // faces to their miter intersection instead of overlapping many boxes.
-  const rim = outline.getPoints(10).slice(0, -1);
-  const count = rim.length;
-  const normals = rim.map((p, i) => {
-    const q = rim[(i + 1) % count];
-    return new T.Vector2(q.y - p.y, p.x - q.x).normalize();
-  });
   const miters = normals.map((n, i) => {
     const prev = normals[(i + count - 1) % count];
     return n

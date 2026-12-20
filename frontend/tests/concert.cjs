@@ -35,11 +35,61 @@ test("piano terrace matches the atlas, taps and assisted paths on every island",
     assert.ok(byPiano(w.pose) && !w.goal, JSON.stringify(w.pose));
   }
 });
+test("the piano anticipates a walk, dash or close photo without preparing a blind opening", () => {
+  const scene = new T.Scene();
+  const vista = lib("piano-vista").pianoVista(scene);
+  const walker = new Walker({ ...spawn });
+  const view = new T.PerspectiveCamera(53, 16 / 9, 0.1, 300);
+  const lens = new T.Frustum(),
+    matrix = new T.Matrix4();
+  function sample() {
+    view.updateProjectionMatrix();
+    view.updateMatrixWorld();
+    lens.setFromProjectionMatrix(
+      matrix.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse),
+    );
+    vista.view(view, lens);
+  }
+  for (const aspect of [16 / 9, 390 / 844, 21 / 9]) {
+    view.aspect = aspect;
+    view.position.set(0, 2.7, 17.9);
+    view.lookAt(0, 1.3, spawn.z);
+    sample();
+    assert.equal(vista.nearby(walker), false);
+    assert.equal(vista.nearby(), false);
+    view.lookAt(piano.x, 1, piano.z);
+    sample();
+    assert.ok(vista.nearby());
+  }
+  view.position.set(piano.x, 1, piano.z + 32);
+  view.lookAt(piano.x, 1, piano.z);
+  sample();
+  assert.equal(vista.nearby(), false);
+  view.zoom = 2;
+  sample();
+  assert.ok(vista.nearby());
+  view.zoom = 1;
+  sample();
+  walker.velocity.x = -10;
+  assert.equal(vista.nearby(walker), false);
+  walker.velocity.x = 10;
+  assert.equal(vista.nearby(walker), true);
+  walker.velocity.x = 0;
+  walker.walkTo(landing(pianoSeat));
+  assert.equal(vista.nearby(walker), true);
+  walker.relocate(landing(pianoSeat));
+  assert.ok(vista.nearby(walker));
+  assert.equal(vista.nearby(), false);
+  lib("parts").disposeScene(scene);
+});
+
 test("building the concert in slices never shows a partial instrument or remounts a cancelled one", () => {
   const scene = new T.Scene(),
     walker = new Walker({ ...spawn });
   let waiting,
+    looking = false,
     cancellations = 0;
+  const instrument = { nearby: () => looking };
   const deferred = (run) => {
     assert.equal(waiting, undefined);
     waiting = run;
@@ -56,12 +106,19 @@ test("building the concert in slices never shows a partial instrument or remount
   const ready = [];
   const start = () =>
     lib("concert").prepareConcert(
-      [scene, { walker }, new T.PerspectiveCamera(), { muted: true }, () => {}],
+      [
+        scene,
+        { walker, instrument },
+        new T.PerspectiveCamera(),
+        { muted: true },
+        () => {},
+      ],
       (stage) => ready.push(stage),
       assert.fail,
       deferred,
     );
   const first = start();
+  const scores = lib("recital").prepareScores;
   idle();
   const stale = waiting;
   first.clear();
@@ -74,7 +131,9 @@ test("building the concert in slices never shows a partial instrument or remount
   idle();
   assert.deepEqual(ready, [undefined]);
   assert.equal(scene.children.length, 0);
-  walker.relocate(landing(pianoSeat));
+  // A zoom lens can be next to the keyboard with the player still on
+  // the far island. Keep the build while the lens asks for detail.
+  looking = true;
   const last = start();
   const stolen = waiting;
   assert.ok(last.advance(0));
@@ -90,9 +149,19 @@ test("building the concert in slices never shows a partial instrument or remount
   assert.equal(last.advance(Infinity), false);
   assert.equal(ready.length, 2);
   assert.ok(ready[1].controls);
+  assert.ok(scores().next().done, "fingering is ready before interaction");
   assert.equal(scene.children.length, 1);
   const grand = scene.getObjectByName("Celestial grand");
   assert.equal(grand.children.length, 3);
+  const boards = grand.children.filter((m) => !m.isInstancedMesh);
+  assert.equal(
+    boards.reduce((sum, m) => sum + m.geometry.index.count / 3, 0),
+    7056,
+  );
+  assert.ok(
+    boards.reduce((sum, m) => sum + m.geometry.attributes.position.count, 0) <=
+      10300,
+  );
   assert.equal(grand.getObjectByName("Concert keys").count, 88);
   lib("parts").disposeScene(scene);
 });
@@ -138,7 +207,15 @@ test("the distant piano shares the lid, keyboard, bench and plinth with the play
     view.zoom = zoom;
     view.updateProjectionMatrix();
     view.updateMatrixWorld();
-    vista.view(view);
+    vista.view(
+      view,
+      new T.Frustum().setFromProjectionMatrix(
+        new T.Matrix4().multiplyMatrices(
+          view.projectionMatrix,
+          view.matrixWorldInverse,
+        ),
+      ),
+    );
     assert.equal(root.visible, full);
     assert.equal(shape.visible, !full);
   }

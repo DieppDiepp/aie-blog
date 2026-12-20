@@ -100,6 +100,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   for (const name of [
     "grand-piano",
     "concert",
+    "recital",
     "room-kit",
     "room-interior",
     "room-paint",
@@ -1877,6 +1878,19 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       const heads = scene.children.find(
         (o) => o.isMesh && o.geometry.attributes.haircut,
       );
+      for (const aspect of [16 / 9, 390 / 844]) {
+        cam.aspect = aspect;
+        cam.clearViewOffset();
+        cam.updateProjectionMatrix();
+        city.arrive({ ...lib("movement").spawn });
+        city.render(0, 0, true);
+        estimate(cam);
+        assert.equal(city.instrument.nearby(city.walker), false);
+        city.arrive(lib("atlas").landing(pianoSeat));
+        city.render(0, 0, true);
+        estimate(cam);
+        assert.ok(city.instrument.nearby(city.walker));
+      }
       const distant = scene.getObjectByName("Concert silhouette");
       assert.ok(distant.visible);
       const stage = lib("concert").concert(

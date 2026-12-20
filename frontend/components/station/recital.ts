@@ -18,7 +18,7 @@ type Piece = {
   duration: number;
   bar: number;
   notes: Strike[];
-  fingering: Fingering;
+  fingering?: Fingering;
   pedals: { down: number; up: number }[];
 };
 
@@ -74,7 +74,6 @@ function score(title: string, composer: string, bpm: number, beatsPerBar = 4) {
       bar: beat * beatsPerBar,
       pedals,
       notes,
-      fingering: fingerScore(notes),
     };
   }
   return { play, chord, finish };
@@ -341,6 +340,18 @@ function orbit() {
 }
 
 const repertoire = [joy(), prelude(), rain(), orbit()];
+// Fingering adjusts note lifts. Do this once per score, in separate idle
+// slices alongside the grand, before scheduling its first strike.
+function prepareHands(piece: Piece) {
+  piece.fingering ??= fingerScore(piece.notes);
+}
+export function* prepareScores() {
+  for (const piece of repertoire) {
+    if (piece.fingering) continue;
+    prepareHands(piece);
+    yield;
+  }
+}
 export const pieces: ReadonlyArray<{
   title: string;
   composer: string;
@@ -599,6 +610,7 @@ export class Recital {
     if (this.disposed || !Number.isInteger(index) || !repertoire[index]) return;
     this.stop();
     this.piece = repertoire[index];
+    prepareHands(this.piece);
     this.ahead = 0;
     this.startTime = this.ctx.currentTime + preparation;
     this.audibleAt = this.startTime + speakerDelay(this.ctx);

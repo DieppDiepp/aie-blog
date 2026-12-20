@@ -501,13 +501,19 @@ function MountedWorld({
     let pending = false,
       ended = false,
       retryAt = 0;
-    function approachPiano(now: number) {
+    function approachPiano(now: number, lensOnly = false) {
       if (!city || stage) return;
-      const { x, z } = city.walker.pose;
-      const range = (x - piano.x) ** 2 + (z - piano.z) ** 2;
-      if (pianoBuild && range < 8 ** 2)
-        pianoBuild.advance(performance.now() + 1.5);
-      if (pending || now < retryAt || range > 22 ** 2) return;
+      if (pianoBuild && !lensOnly) {
+        const { x, z } = city.walker.pose;
+        if ((x - piano.x) ** 2 + (z - piano.z) ** 2 < 8 ** 2)
+          pianoBuild.advance(performance.now() + 1.5);
+      }
+      if (
+        pending ||
+        now < retryAt ||
+        !city.instrument.nearby(lensOnly ? undefined : city.walker)
+      )
+        return;
       pending = true;
       void import("./concert")
         .then((mod) => {
@@ -1609,6 +1615,7 @@ function MountedWorld({
           // Only the active lens controls detail. Keep the carvings warm.
           chessboard?.nearby(view);
           renderer.render(scene, view);
+          approachPiano(now, true);
         }
         frames.defer(now, tourClock.wait);
         return;
@@ -1626,6 +1633,7 @@ function MountedWorld({
           const view = city.compose(photo.view);
           chessboard?.nearby(view, true);
           renderer.render(scene, view);
+          approachPiano(now, true);
         } else if (machine && "time" in photo.view) {
           machine.render(now, elapsed, reduce, photo.view);
           renderer.render(scene, camera);
@@ -1673,7 +1681,6 @@ function MountedWorld({
         dirty = false;
         city.reaction.voice = sound.phrase;
         const zone = city.render(dt, now, reduce);
-        approachPiano(now);
         if (!saveData && rack.current.length)
           archiveSource.approach(
             city.walker.pose,
@@ -1862,6 +1869,8 @@ function MountedWorld({
         display.current?.update(stage, machine.cycle);
       }
       renderer.render(scene, camera);
+      // The scene has now classified the actual lens, including view offsets.
+      if (city) approachPiano(now);
       if (queuedPhoto) {
         queuedPhoto = false;
         cameraKey.current();

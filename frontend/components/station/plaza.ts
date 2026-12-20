@@ -389,9 +389,9 @@ export function plaza(
   const lamp = pavilionLight();
   const instrument = pianoVista(scene);
   scene.onBeforeRender = (_renderer, _scene, view) => {
-    instrument.view(view);
     gardenView(view, target);
     const frustum = woodland.view(view, target);
+    instrument.view(view, frustum);
     for (const story of stories) story.sight(view, target);
     // Stems, clouds and drive lights animate entirely inside fixed bounds.
     // Reuse the forest's lens test while the moving animals still update.

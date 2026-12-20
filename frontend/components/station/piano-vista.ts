@@ -2,7 +2,8 @@ import * as T from "three";
 import { fixLocal } from "./parts";
 import { packPosition } from "./plaza-batches";
 import { deckY } from "./deck-bounds";
-import { piano } from "./piano-place";
+import { piano, byPiano } from "./piano-place";
+import type { Walker } from "./movement";
 import { hinge, legs, pianoOutline, seatZ } from "./piano-case";
 
 // The curved case and the lid share one triangulation. Emit the whole
@@ -185,20 +186,45 @@ export function pianoVista(scene: T.Scene) {
   const centre = new T.Vector3(piano.x, deckY + 0.9, piano.z);
   const eye = new T.Vector3();
   let concert: T.Group | undefined;
+  const margin = new T.Sphere(centre, 2.8);
+  let inView = false;
   return {
+    // A photo or flyover can approach independently of the player.
+    // On foot, also anticipate the route or a sprint with the piano
+    // behind the camera. Keep the lightweight case at the spawn point.
+    nearby(walker?: Pick<Walker, "pose" | "velocity" | "waypoints">) {
+      if (inView || !walker) return inView;
+      const dx = walker.pose.x - piano.x,
+        dz = walker.pose.z - piano.z;
+      const r2 = dx * dx + dz * dz;
+      if (r2 > 22 ** 2) return false;
+      if (r2 <= 8.5 ** 2) return true;
+      const goal = walker.waypoints.at(-1);
+      if (goal && byPiano(goal)) return true;
+      const x = dx + walker.velocity.x * 0.9,
+        z = dz + walker.velocity.z * 0.9;
+      return x * x + z * z <= 8.5 ** 2;
+    },
     bind(full: T.Group) {
       concert = full;
       full.traverse(fixLocal);
       full.visible = false;
     },
-    view(camera: T.Camera) {
-      if (!concert) return;
+    view(camera: T.Camera, frustum: T.Frustum) {
       // The flight and photography lenses can be nowhere near the walker.
       // Use projected size with hysteresis so zooming can recover the detail.
       eye.setFromMatrixPosition(camera.matrixWorld);
       const reach =
-        (concert.visible ? 23 : 18) * 0.5 * camera.projectionMatrix.elements[5];
-      concert.visible = eye.distanceToSquared(centre) < reach * reach;
+        (concert?.visible ? 23 : 18) *
+        0.5 *
+        camera.projectionMatrix.elements[5];
+      const distance = eye.distanceToSquared(centre);
+      if (!concert) {
+        inView =
+          distance < (reach + 2.5) ** 2 && frustum.intersectsSphere(margin);
+        return;
+      }
+      concert.visible = distance < reach * reach;
       root.visible = !concert.visible;
     },
   };

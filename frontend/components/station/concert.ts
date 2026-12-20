@@ -5,7 +5,7 @@ import { assembly } from "./assembly";
 import { preparation, schedule, type Schedule } from "./idle";
 import { pianist } from "./pianist";
 import { piano } from "./piano-place";
-import { Recital, pieces, Soundboard } from "./recital";
+import { Recital, pieces, prepareScores, Soundboard } from "./recital";
 import type { plaza } from "./plaza";
 import type { StationSound } from "./sound";
 
@@ -128,7 +128,10 @@ export function prepareConcert(
   const steps = buildConcert(...args);
   function slice(until: number) {
     const pose = city.walker.pose;
-    if ((pose.x - x) ** 2 + (pose.z - z) ** 2 >= 26 ** 2) {
+    if (
+      (pose.x - x) ** 2 + (pose.z - z) ** 2 >= 26 ** 2 &&
+      !city.instrument.nearby()
+    ) {
       ready();
       return;
     }
@@ -162,6 +165,7 @@ function* buildConcert(
   launch?: () => Worker,
 ) {
   const grand = yield* buildGrand(x, z);
+  yield* prepareScores();
   const view = new T.PerspectiveCamera(40, 1, 0.04, 300);
   const focus = new T.Vector3();
   const destination = new T.Vector3();
