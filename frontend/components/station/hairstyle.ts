@@ -19,8 +19,8 @@ const napeSection = [
   section[5],
 ];
 // Spend more of the same ten sections on the turn over the crown.
-const napeStops = [0, 0.08, 0.167, 0.26, 0.373, 0.51, 0.66, 0.79, 0.91, 1];
-const napeTaper = [0.28, 0.53, 0.76, 0.92, 0.99, 1, 0.85, 0.54, 0.22, 0.008];
+const napeStops = [0, 0.1, 0.202, 0.31, 0.418, 0.524, 0.638, 0.748, 0.88, 1];
+const napeTaper = [0.28, 0.58, 0.82, 0.96, 1, 0.97, 0.88, 0.67, 0.32, 0.008];
 // Radius, height and turn at the tip, then radius and height just above it.
 const napeEnds = [
   [154, 51, -0.068, 152, 108],
@@ -35,7 +35,8 @@ const taper = [0.16, 0.74, 1, 0.96, 0.94, 0.705, 0.444, 0.183, 0.008];
 
 // A closed, tapered cross section swept down each lock. Curves use local
 // millimetres. The highlight band follows the bend rather than the camera.
-export function hairstyle(tail = false) {
+export function hairstyle(tie?: T.Group) {
+  const tail = !!tie;
   const ink = new T.Color(0x6676a8),
     base = new T.Color(0xf5f9ff),
     glint = new T.Color(0xffffff);
@@ -45,7 +46,7 @@ export function hairstyle(tail = false) {
     aqua = new T.Color(0x74bffd);
   const strands: number[] = [];
   const pos: number[] = [],
-    indices: number[] = [],
+    strips: number[][] = [],
     colors: number[] = [];
   const tan = new T.Vector3(),
     lateral = new T.Vector3(),
@@ -65,6 +66,11 @@ export function hairstyle(tail = false) {
     style: "silver" | "azure" | "stripe" | "nape" = "silver",
     turns: Point[] = [],
   ) {
+    // Lay the outer fringe down first for early depth rejection in
+    // portraits. Each lock keeps its winding, vertex order and wind phase.
+    const indices: number[] = [];
+    if (fringe) strips.unshift(indices);
+    else strips.push(indices);
     const nape = style === "nape",
       striped = style === "stripe",
       azure = style === "azure";
@@ -190,7 +196,11 @@ export function hairstyle(tail = false) {
         if (striped && (k === 4 || k === 5))
           paint.lerp(blue, T.MathUtils.smoothstep(t, 0, 0.35));
         if (nape) {
-          paint.multiplyScalar(0.85);
+          // A cool half-tone below the silver crown turns into the
+          // blue underpainting at the nape.
+          paint.r *= 0.765;
+          paint.g *= 0.82;
+          paint.b *= 0.96;
           paint.lerp(
             ice,
             (0.57 + 0.16 * offset) * T.MathUtils.smoothstep(t, 0.36, 0.96),
@@ -206,6 +216,34 @@ export function hairstyle(tail = false) {
             azure ? blue : aqua,
             turn * (0.58 + 0.32 * Math.max(0, y)),
           );
+        }
+        // The tied locks use the bow pivot. Paint the occlusion in
+        // head space, so both layers meet at the same fold.
+        if (nape || (tail && t < 0.45)) {
+          const x = Math.abs(
+            tie ? tie.position.x * 1000 + v.x * tie.scale.x : v.x,
+          );
+          const h = tie ? tie.position.y * 1000 + v.y * tie.scale.y : v.y;
+          const wing =
+            1 -
+            T.MathUtils.smoothstep(
+              Math.abs(h - 116) - Math.min(59, 0.4 * x),
+              6,
+              84,
+            );
+          const veil = nape
+            ? (1 - T.MathUtils.smoothstep(x, 0, 44)) *
+              T.MathUtils.smoothstep(h, 110, 200) *
+              (1 - T.MathUtils.smoothstep(h, 277, 333))
+            : (1 - T.MathUtils.smoothstep(x, 36, 148)) *
+              T.MathUtils.smoothstep(h, -340, -97);
+          const back = nape
+            ? T.MathUtils.smoothstep(-v.z, 65, 128)
+            : 1 - T.MathUtils.smoothstep(x, 130, 192);
+          const shade = back * Math.max(0.72 * wing, 0.59 * veil);
+          paint.r *= 1 - 0.99 * shade;
+          paint.g *= 1 - 0.86 * shade;
+          paint.b *= 1 - 0.45 * shade;
         }
         colors.push(
           Math.round(65535 * paint.r),
@@ -311,14 +349,14 @@ export function hairstyle(tail = false) {
         ];
         lock(
           [-6, 354, 6],
-          arc(91, 335, -0.05),
-          arc(147, 265, 0.052),
+          arc(91, 335, 0.056),
+          arc(147, 265, 0.079),
           arc(radius, height, angle),
           46,
           [s * Math.sin(a), 0.27, -Math.cos(a)],
           "nape",
           [
-            arc(156 + wave * 4, 177, 0.05 * wave + 0.05),
+            arc(156 + wave * 4, 177, 0.048 * wave + 0.006),
             arc(bend, level, 0.036 * wave - 0.04),
           ],
         );
@@ -561,7 +599,15 @@ export function hairstyle(tail = false) {
     "color",
     new T.BufferAttribute(new Uint16Array(colors), 3, true),
   );
-  geo.setIndex(indices);
+  const index = new Uint16Array(
+    strips.reduce((n, strip) => n + strip.length, 0),
+  );
+  let at = 0;
+  for (const strip of strips) {
+    index.set(strip, at);
+    at += strip.length;
+  }
+  geo.setIndex(new T.BufferAttribute(index, 1));
   surfaceNormals(geo);
   return geo;
 }

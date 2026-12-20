@@ -125,7 +125,7 @@ export function coronet(tie?: T.Group) {
     stone(0, 118, -246, 15, 16, true);
   } else {
     for (const side of [-1, 1]) {
-      stone(side * 21, 299, -170, 18, 8, false, 4);
+      stone(side * 21, 299, -156, 18, 8, false, 5);
       // Long, faceted drops taper below the short locks.
       const x = side * 151;
       // The inner point of the mount sits in the lobe. A continuous
@@ -136,13 +136,15 @@ export function coronet(tie?: T.Group) {
       stone(x, 48, 20, 14, 12);
       stone(x, 1, 20, 7, 39);
     }
-    stone(0, 300, -173, 16, 17, false, 8);
+    // Match the slope over the crown. Sink the inner apex into the
+    // silver locks while leaving the bevel visible in profile.
+    stone(0, 300, -156, 16, 17, false, 12);
     for (const [y, z] of [
-      [270, -173],
-      [244, -178],
-      [218, -181],
-      [192, -181],
-      [166, -181],
+      [270, -170],
+      [244, -175],
+      [218, -180],
+      [192, -180],
+      [166, -179],
     ])
       stone(0, y, z, 10, 11, true);
   }

@@ -361,9 +361,11 @@ export function coatMaterial(wake?: () => void) {
          int partIndex=int(stitch);
          vec4 v=outfitView[partIndex]*vec4(p,1.);
          n=outfitNormal[partIndex]*normalLocal;
+         pigment=color*color;
        #else
          vec4 v=modelViewMatrix*vec4(p,1.);
          n=normalMatrix*normalLocal;
+         pigment=color;
        #endif
        // Rigid finishes use joint coordinates. Reuse the strand
        // interpolator instead of adding another vec3 per pixel.
@@ -377,7 +379,6 @@ export function coatMaterial(wake?: () => void) {
        }
        eye=-v.xyz;
        surface.xyz=mat3(viewMatrix)*normalize(vec3(-16.,24.,-9.));
-       pigment=color;
        gl_Position=projectionMatrix*v;
      }
    `,
@@ -390,7 +391,8 @@ export function coatMaterial(wake?: () => void) {
      void main(){
        vec3 N=normalize(n);
        float d=dot(N,surface.xyz);
-       float band=surface.w==6.?smoothstep(-.48,.22,d):smoothstep(-.15,.01,d);
+       float band=surface.w==6.?smoothstep(-.48,.22,d):
+         surface.w==1.?smoothstep(-.25,.14,d):smoothstep(-.15,.01,d);
        float facing=abs(dot(N,normalize(eye)));
        vec3 light=mix(shadowTone*(.78+.22*smoothstep(-.7,.25,d)),keyTone,band);
        vec3 col=pigment*light;
@@ -458,19 +460,16 @@ export function coatMaterial(wake?: () => void) {
            float wave=u+.085*sin(6.*t+phase*3.);
            float delta=abs(t-.563+.056*phase+.048*u*u+.018*u);
            float stroke=abs(fract(wave*3.+phase)-.5);
-           float crest=.027+.017*sin(15.*wave+phase);
-           float feather=max(.009,texel.y);
-           float glint=(1.-smoothstep(crest-feather,crest+feather,delta))
-                    *(1.-smoothstep(.35,.89,abs(wave)));
            float inkAA=min(.24,1.5*width);
            float mid=(1.-smoothstep(.025-inkAA,.09+inkAA,stroke))
                        *(1.-smoothstep(.06,.19,width));
            float outline=smoothstep(.93-min(.2,texel.x),.985,abs(u));
            col=mix(col,vec3(.059,.078,.17),outline*detail*.88);
            col*=1.-detail*(.12*mid+.043*smoothstep(.3,.42,stroke));
-           // A long, tapered split and its lit lip follow the painted
-           // lock. At a distance collapse the pair to the broad wash.
-           float fine=1.-smoothstep(.026,.088,width);
+           // Once the lock narrows, fade to a broad silver reflection
+           // and skip all individual splits, slivers and broken arcs.
+           float fine=1.-smoothstep(.034,.103,width);
+           float crest=.029,cut=.8,thread=0.;
            if(fine>0.){
              float endFade=smoothstep(.08,.38,t)*(1.-smoothstep(.78,.99,t));
              float line=wave-.44+.22*phase+.32*t*(1.-t);
@@ -480,22 +479,23 @@ export function coatMaterial(wake?: () => void) {
              float cover=fine*ink*endFade;
              col=mix(col,col*vec3(.46,.57,.79),split*cover);
              col+=vec3(.16,.22,.24)*lip*cover;
+             // An ice-blue reflection tapers into the shadow at the tips.
+             float streak=abs(u+.25-.18*phase-.25*t*t);
+             float sheen=1.-smoothstep(.035,.17,streak);
+             float glimmer=fine*ink*sheen*smoothstep(.08,.36,t)*(1.-smoothstep(.74,.98,t));
+             col+=vec3(.18,.26,.31)*glimmer*(.48+.52*pigment);
+             float pens=wave*9.+phase*13.+t*.53;
+             float filaments=smoothstep(.76,.98,cos(pens));
+             crest+=fine*(.017*sin(15.*wave+phase)-.002);
+             cut=mix(.8,(1.-.74*smoothstep(.55,.98,sin(2.53*pens)))*(.75+.25*filaments),fine);
+             float edge=1.-smoothstep(.012,.034,abs(delta-.043));
+             thread=fine*filaments*edge*(1.-smoothstep(.77,.96,abs(u)));
            }
-           // An ice-blue reflection tapers into the shadow at the tips.
-           float comb=1.-smoothstep(.036,.105,width);
-           float streak=abs(u+.25-.18*phase-.25*t*t);
-           float sheen=1.-smoothstep(.035,.17,streak);
-           float glimmer=comb*ink*sheen*smoothstep(.08,.36,t)*(1.-smoothstep(.74,.98,t));
-           col+=vec3(.18,.26,.31)*glimmer*(.48+.52*pigment);
            col+=vec3(.068,.076,.10)*detail*ink*pigment*(1.-.76*band);
-           // Broken, inked arcs follow the convex crest of each lock.
-           float pens=wave*9.+phase*13.+t*.53;
-           float filaments=smoothstep(.76,.98,cos(pens));
-           float cut=1.-.74*smoothstep(.55,.98,sin(2.53*pens));
-           float silk=glint*cut*(.75+.25*filaments);
-           float edge=1.-smoothstep(.012,.034,abs(delta-.043));
-           float thread=filaments*edge*(1.-smoothstep(.77,.96,abs(u)));
-           col+=vec3(.65,.87,1.)*(.12+.48*pigment)*(silk+.33*thread)*detail*(.41+.59*band);
+           float feather=max(.009,texel.y);
+           float glint=(1.-smoothstep(crest-feather,crest+feather,delta))
+                    *(1.-smoothstep(.35,.89,abs(wave)));
+           col+=vec3(.65,.87,1.)*(.12+.48*pigment)*(glint*cut+.33*thread)*detail*(.41+.59*band);
          }
        }else if(surface.w==3.){
          // Stitches live in joint coordinates and disappear at walking

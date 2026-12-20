@@ -85,7 +85,10 @@ test("walking outfit sends one set of rigid transforms for the actual lens and r
     (sum, a) => sum + a.array.byteLength,
     0,
   );
-  assert.ok(total <= 380000, "outfit bytes " + total);
+  assert.ok(g.attributes.color.normalized);
+  assert.ok(g.attributes.color.array instanceof Uint8Array);
+  assert.match(rig.fabric.vertexShader, /pigment=color\*color;/);
+  assert.ok(total <= 308000, "outfit bytes " + total);
   const visible = [];
   scene.traverse((o) => {
     if (o.material === rig.fabric) visible.push(o);
@@ -93,11 +96,22 @@ test("walking outfit sends one set of rigid transforms for the actual lens and r
   assert.equal(visible.length, 1);
   assert.equal(visible[0], batch);
   assert.ok(!("blade" in rig) && rig.face.parent);
-  let first = 0,
-    cursor = 0;
+  // Build the expected order from the actual surfaces, independently
+  // of the bake metadata. Keep every triangle and its winding intact.
+  const bow = [],
+    rest = [];
+  const swatch = new T.Color();
+  const display = (x) =>
+    Math.round(255 * swatch.setRGB(x, 0, 0).convertLinearToSRGB().r);
+  let first = 0;
   for (const [j, { g: source }] of pieces.entries()) {
-    for (let k = 0; k < source.index.count; k++)
-      assert.equal(g.index.getX(cursor++), source.index.getX(k) + first);
+    for (let k = 0; k < source.index.count; k++) {
+      const index = source.index.getX(k);
+      const isBow =
+        pieces[j].joint === rig.pony &&
+        source.attributes.tailoring.getZ(index) === 0;
+      (isBow ? bow : rest).push(index + first);
+    }
     for (let k = 0; k < source.attributes.position.count; k++) {
       assert.equal(stitch.getX(first + k), j);
       for (let axis = 0; axis < 3; axis++) {
@@ -107,11 +121,16 @@ test("walking outfit sends one set of rigid transforms for the actual lens and r
         // Loose side locks use sign(p.x) to choose which side opens.
         if (!axis && tailoring.getZ(first + k) === 1)
           assert.equal(Math.sign(decoded), Math.sign(raw));
-        for (const name of ["color", "normal"])
-          assert.equal(
-            g.attributes[name].getComponent(first + k, axis),
-            source.attributes[name].getComponent(k, axis),
-          );
+        assert.equal(
+          g.attributes.normal.getComponent(first + k, axis),
+          source.attributes.normal.getComponent(k, axis),
+        );
+        const paint = source.attributes.color.getComponent(k, axis);
+        const pigment = g.attributes.color.getComponent(first + k, axis) ** 2;
+        // No surface, including the darkest satin, may move more than
+        // one display level per channel when the joint palette is packed.
+        assert.ok(Math.abs(paint - pigment) <= 1 / 255);
+        assert.ok(Math.abs(display(paint) - display(pigment)) <= 1);
       }
       for (let flag = 0; flag < 4; flag++)
         assert.equal(
@@ -121,7 +140,8 @@ test("walking outfit sends one set of rigid transforms for the actual lens and r
     }
     first += source.attributes.position.count;
   }
-  assert.equal(cursor, g.index.count);
+  assert.ok(bow.length > 0 && bow.length % 3 === 0);
+  assert.deepEqual(g.index.array, new Uint16Array(bow.concat(rest)));
   const view = new T.PerspectiveCamera(48, 0.64, 0.1, 150);
   const { outfitView, outfitNormal } = rig.fabric.uniforms;
   const ambient = new T.Matrix4(),
@@ -702,6 +722,101 @@ test("both silver tips sit over the long ribbons and share their live pivot afte
     assert.deepEqual(sides, new Set([-1, 1]));
     long.geometry.dispose();
     require("./.compiled/parts").disposeScene(scene);
+  }
+});
+
+test("the bow and outer fringe limit redundant depth writes from either side", (t) => {
+  // Sample the neutral, rigid pose in head space. Count surfaces that
+  // would pass a depth test in draw order, excluding the separate face.
+  // This models overdraw only. It doesn't estimate hardware frame times.
+  const { batchOutfit } = require("./.compiled/outfit");
+  const { disposeScene } = require("./.compiled/parts");
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    batch = batchOutfit(scene, rig.body, rig.fabric),
+    g = batch.geometry;
+  scene.updateMatrixWorld(true);
+  const camera = new T.PerspectiveCamera();
+  batch.onBeforeRender(null, scene, camera);
+  const { position, stitch } = g.attributes;
+  const view = rig.head.matrixWorld.clone().invert();
+  const joints = rig.fabric.uniforms.outfitView.value.map((v) =>
+    view.clone().multiply(v),
+  );
+  const p = new T.Vector3(),
+    rest = new Float32Array(3 * position.count);
+  for (let i = 0; i < position.count; i++)
+    p.fromBufferAttribute(position, i)
+      .applyMatrix4(joints[stitch.getX(i)])
+      .toArray(rest, i * 3);
+  const study = new T.Mesh(new T.BufferGeometry());
+  t.after(() => {
+    disposeScene(scene);
+    disposeScene(study);
+  });
+  study.geometry.setIndex(g.index);
+  study.geometry.setAttribute("position", new T.BufferAttribute(rest, 3));
+  const ray = new T.Raycaster();
+  for (const side of [-1, 1]) {
+    let samples = 0,
+      passes = 0;
+    for (let y = 0; y < 12; y++)
+      for (let x = 0; x < 12; x++) {
+        ray.ray.origin.set((x - 5.5) * 0.025, 0.042 + y * 0.025, side * 0.5);
+        ray.ray.direction.set(0, 0, -side);
+        const hits = ray
+          .intersectObject(study)
+          .sort((a, b) => a.faceIndex - b.faceIndex);
+        if (hits.length) samples++;
+        let z = Infinity;
+        for (const hit of hits)
+          if (hit.distance < z) {
+            passes++;
+            z = hit.distance;
+          }
+      }
+    assert.ok(samples >= 134);
+    assert.ok(
+      passes / samples < (side < 0 ? 2.56 : 2.15),
+      "layers per ray on side " + side + ": " + passes / samples,
+    );
+  }
+});
+
+test("the centre clasp and five pearls sit in the hair, with the outside facet clear of the silver crown", (t) => {
+  const { hairstyle } = require("./.compiled/hairstyle");
+  const { coronet } = require("./.compiled/coronet");
+  const crown = new T.Mesh(hairstyle()),
+    pins = coronet();
+  t.after(() => {
+    crown.geometry.dispose();
+    crown.material.dispose();
+    pins.dispose();
+  });
+  const { position, tailoring } = pins.attributes;
+  const ray = new T.Raycaster();
+  ray.ray.direction.set(0, 0, 1);
+  // Each cut stone has two opposing tips on its axis. Cast through
+  // that axis to find where the outermost lock meets the setting.
+  const axes = new Map();
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i),
+      y = position.getY(i),
+      z = position.getZ(i);
+    if (z >= 0 || tailoring.getX(i) !== 0 || tailoring.getY(i) !== 0) continue;
+    const key = [x, y].join();
+    if (!axes.has(key)) axes.set(key, { x, y, tips: [] });
+    axes.get(key).tips.push(z);
+  }
+  assert.equal(axes.size, 8);
+  for (const { x, y, tips } of axes.values()) {
+    assert.equal(tips.length, 2);
+    ray.ray.origin.set(x, y, -0.4);
+    const hit = ray.intersectObject(crown)[0];
+    assert.ok(hit);
+    const depth = hit.point.z;
+    assert.ok(depth > Math.min(...tips) + 0.003, "hidden face at " + y);
+    assert.ok(depth < Math.max(...tips) - 0.001, "floating setting at " + y);
   }
 });
 

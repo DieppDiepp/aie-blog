@@ -432,8 +432,9 @@ export function explorer(
   const head = group(torso, 0, 0.639, 0.014);
   torso.scale.set(0.683, 0.984, 0.825);
   head.scale.set(1.157, 0.883 / body.scale.y, 1.06);
-  oval(head, hair, 0, 0.206, -0.023, 0.143, 0.145, 0.14, 6);
+  tint(head, coronet(), shell);
   part(head, hairstyle(), fabric, 0, 0, 0);
+  oval(head, hair, 0, 0.206, -0.023, 0.143, 0.145, 0.14, 6);
   for (const s of [-1, 1]) {
     // Enamel ear pendants are set behind the long strands.
     const ear = group(head, s * 0.117, 0.122, 0.015);
@@ -464,7 +465,6 @@ export function explorer(
       6,
     );
   }
-  tint(head, coronet(), shell);
   finishTrim(head);
   const { face, express, gaze, mood, faceLight } = portraitFace("female", wake);
   head.add(face);
@@ -473,9 +473,14 @@ export function explorer(
   pony.scale.set(1.19, 1.34, 1);
   fabric.uniforms.tieOrigin = { value: pony.position };
   fabric.uniforms.tieRotation = { value: pony.quaternion };
-  part(pony, hairstyle(true), fabric, 0, 0, 0);
+  // The opaque knot and streamers hide several layers of hair and
+  // cloth from the walking camera. Keep them on the same pivot but
+  // write their depth before shading the covered strands.
   tint(pony, coronet(pony), shell);
-  finishTrim(pony);
+  part(pony, hairstyle(pony), fabric, 0, 0, 0);
+  bake(pony, "painted", (joined, [bow]) => {
+    joined.userData.bowIndices = bow.index!.count;
+  });
   const sash = group(torso, 0, 0.108, -0.174);
   for (const s of [-1, 1]) {
     const bow = group(sash, s * 0.009, -0.009, -0.011);

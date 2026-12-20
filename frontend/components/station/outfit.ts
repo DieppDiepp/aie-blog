@@ -5,7 +5,8 @@ import * as T from "three";
 // Fill the final arrays once, without boxed indices or per-piece defaults.
 function tailoredGeometry(pieces: T.Mesh[]) {
   let size = 0,
-    elements = 0;
+    elements = 0,
+    bowIndices = 0;
   for (const { geometry: g } of pieces) {
     const { position, normal, color, tailoring } = g.attributes;
     if (
@@ -22,18 +23,20 @@ function tailoredGeometry(pieces: T.Mesh[]) {
         (tailoring.itemSize !== 4 || !(tailoring.array instanceof Int8Array)))
     )
       return;
+    bowIndices += g.userData.bowIndices ?? 0;
     size += position.count;
     elements += g.index.count;
   }
   const points = new Int16Array(3 * size);
   const normals = new Int16Array(3 * size);
-  const colors = new Uint16Array(3 * size);
+  const colors = new Uint8Array(3 * size);
   const flags = new Int8Array(4 * size);
   const joints = new Uint8Array(size);
   const indices =
     size <= 65535 ? new Uint16Array(elements) : new Uint32Array(elements);
   let offset = 0,
-    cursor = 0;
+    front = 0,
+    cursor = bowIndices;
   for (let i = 0; i < pieces.length; i++) {
     const g = pieces[i].geometry;
     const { position, normal, color, tailoring } = g.attributes;
@@ -43,13 +46,21 @@ function tailoredGeometry(pieces: T.Mesh[]) {
       // Fall back to the original meshes for oversized new accessories.
       if (Math.abs(v) > 1) return;
       points[3 * offset + k] = Math.round(v * 32767);
+      // Store sqrt(linear) so a byte can still distinguish adjacent
+      // dark blues. 255² / 65535 = 255 / 257. Decode before interpolation.
+      colors[3 * offset + k] = Math.round(
+        Math.sqrt(color.array[k] * (255 / 257)),
+      );
     }
     normals.set(normal.array, offset * 3);
-    colors.set(color.array, offset * 3);
     if (tailoring) flags.set(tailoring.array, offset * 4);
     joints.fill(i, offset, offset + position.count);
     const index = g.index!.array;
-    for (let j = 0; j < index.length; j++)
+    // Only the opaque bow moves to the start. Preserve joint numbers
+    // and the trailing rigid range used by the fitting room.
+    const lead = g.userData.bowIndices ?? 0;
+    for (let j = 0; j < lead; j++) indices[front++] = offset + index[j];
+    for (let j = lead; j < index.length; j++)
       indices[cursor++] = offset + index[j];
     offset += position.count;
   }
