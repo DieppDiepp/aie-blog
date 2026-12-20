@@ -68,7 +68,16 @@ export function barkPixels() {
       data[4 * n] = 119 + tone + lichen * 45;
       data[4 * n + 1] = 85 + tone + lichen * 88;
       data[4 * n + 2] = 65 + tone * 0.89 + lichen * 69;
-      data[4 * n + 3] = 255;
+      // Growth potential, independent of the red relief channel.
+      // All octave fields wrap with the colour and mip down together.
+      data[4 * n + 3] =
+        118 +
+        142 * broadRow[i] +
+        79 * mossRow[i] +
+        42 * fineRow[i] +
+        26 * chip +
+        17 * speckleRow[i] -
+        38 * split;
     }
   }
   return new Uint8Array(data.buffer);

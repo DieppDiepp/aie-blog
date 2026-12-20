@@ -1,7 +1,7 @@
 import * as T from "three";
-import { positionBox } from "./float-xyz";
-import { partition } from "./plaza-batches";
-import { bake, group, part } from "./parts";
+import { packNormals, positionBox } from "./float-xyz";
+import { clipRanges } from "./plaza-batches";
+import { group, part } from "./parts";
 import { grow, type Limb } from "./wood";
 import { scatter } from "./plaza-deck";
 
@@ -34,7 +34,8 @@ export function elder(
   const tree = group(land, 0, 0.15, -23.4);
   const rand = scatter(7729);
   const distant: number[] = [];
-  const { limb, finish } = grow(tree, bark, rand, distant);
+  const ends: number[] = [];
+  const { limb, finish } = grow(tree, bark, rand, distant, ends);
   const turn = Math.PI * 2;
   limb(
     [
@@ -68,33 +69,34 @@ export function elder(
     );
   }
 
+  // Seven lanterns share six geometries. The brass roof seals the
+  // open panes above, the amber prism meets the lower rim below.
+  const cord = new T.CylinderGeometry(0.018, 0.018, 1, 4, 1, true);
+  const roof = new T.ConeGeometry(0.277, 0.195, 6);
+  const panes = new T.CylinderGeometry(0.198, 0.168, 0.43, 6, 1, true);
+  const upright = new T.PlaneGeometry(0.034, 0.436);
+  const rim = new T.CylinderGeometry(0.168, 0.195, 0.051, 6, 1, true);
+  const prism = new T.ConeGeometry(0.195, 0.204, 6, 1, true);
   function pendant(x: number, y: number, z: number, drop: number) {
     const lamp = group(tree, x, y - drop, z);
-    part(
-      lamp,
-      new T.CylinderGeometry(0.019, 0.019, drop, 5, 1, true),
-      palette.ink,
-      0,
-      drop / 2,
-      0,
-    );
-    part(
-      lamp,
-      new T.CylinderGeometry(0.08, 0.28, 0.19, 8),
-      palette.brass,
-      0,
-      0.32,
-      0,
-    );
-    part(
-      lamp,
-      new T.CylinderGeometry(0.19, 0.16, 0.47, 8, 1, true),
-      palette.white,
-      0,
-      0,
-      0,
-    );
-    part(lamp, new T.OctahedronGeometry(0.235), palette.amber, 0, -0.23, 0);
+    part(lamp, cord, palette.ink, 0, (drop + 0.39) / 2, 0).scale.y =
+      drop - 0.39;
+    part(lamp, roof, palette.brass, 0, 0.3125, 0);
+    part(lamp, panes, palette.white, 0, 0, 0);
+    for (let i = 0; i < 6; i++) {
+      const a = (i * turn) / 6;
+      const bar = part(
+        lamp,
+        upright,
+        palette.ink,
+        0.185 * Math.sin(a),
+        -0.001,
+        0.185 * Math.cos(a),
+      );
+      bar.rotation.set(0.07, a, 0, "YXZ");
+    }
+    part(lamp, rim, palette.brass, 0, -0.2405, 0);
+    part(lamp, prism, palette.amber, 0, -0.368, 0).rotation.x = Math.PI;
   }
 
   // Alternate wide, low scaffolds with higher boughs so that the crown
@@ -181,30 +183,53 @@ export function elder(
     limb(shoot, 6);
     crown(tree, x, y, z, 1.52 + rand() * 0.24, i % 3 === 0 ? 1 : 2);
   });
-  return barkView(finish(), distant);
+  return barkView(finish(), distant, ends);
 }
 
-function barkView(trunk: T.Mesh, distant: number[]) {
+function barkView(trunk: T.Mesh, distant: number[], ends: number[]) {
   // The garden and the elder share one bark material. Keep the elder
   // independently clipped so switching distance doesn't re-upload bark.
-  const batch = new T.Group();
-  batch.attach(trunk);
-  bake(batch, "compact");
-  const mesh = batch.children[0] as T.Mesh;
+  // grow() already returns one indexed mesh. Transform its owned
+  // geometry once, retaining the original UVs, seams and pigments.
+  trunk.updateWorldMatrix(true, false);
+  const geometry = trunk.geometry.applyMatrix4(trunk.matrixWorld);
+  trunk.removeFromParent();
+  packNormals(geometry, 8);
+  const mesh = new T.Mesh(geometry, trunk.material);
   mesh.name = "Elder wood";
-  const geometry = mesh.geometry;
-  const clip = partition(geometry);
+  // Keep complete strips between knots together so neighbouring
+  // triangles can reuse vertices. Order by height: a walking lens
+  // sees the roots below much of the canopy, or vice versa.
+  const bounds = positionBox(geometry).clone().expandByScalar(0.001);
+  const source = geometry.index!.array;
+  const xyz = geometry.attributes.position.array;
+  const point = new T.Vector3();
+  const strips = ends.map((end, i) => {
+    const start = ends[i - 1] ?? 0;
+    const box = new T.Box3();
+    for (let j = start; j < end; j++)
+      box.expandByPoint(point.fromArray(xyz, source[j] * 3));
+    box.expandByScalar(0.001);
+    return { box, start, end, ceiling: Infinity, level: box.min.y + box.max.y };
+  });
+  strips.sort((a, b) => a.level - b.level);
   const full = geometry.index!.count,
     coarse = distant.length;
   const Index =
     geometry.attributes.position.count <= 65535 ? Uint16Array : Uint32Array;
   const indices = new Index(full + coarse);
-  indices.set(geometry.index!.array);
+  let offset = 0;
+  for (const strip of strips) {
+    const { start, end } = strip;
+    strip.start = offset;
+    for (let k = start; k < end; k++) indices[offset++] = source[k];
+    strip.end = offset;
+  }
+  const clip = clipRanges(geometry, strips, Infinity);
   indices.set(distant, full);
   geometry.setIndex(new T.BufferAttribute(indices, 1));
   geometry.setDrawRange(0, full);
   geometry.userData.shadowCount = full;
-  const bounds = positionBox(geometry).clone().expandByScalar(0.001);
   const center = bounds.getCenter(new T.Vector3());
   // The two thresholds keep the same detail on small camera movements.
   // A narrow photo lens resolves bark from farther away.
@@ -220,17 +245,11 @@ function barkView(trunk: T.Mesh, distant: number[]) {
       geometry.setDrawRange(full, coarse);
       return;
     }
-    // One material and a single contiguous draw. Omit sectors that
+    // One material and a single contiguous draw. Omit strips that
     // fall before or after the visible run when close to the roots.
-    if (!clip) {
-      geometry.setDrawRange(0, full);
-      return;
-    }
     clip(frustum);
-    const first = geometry.groups[0],
-      last = geometry.groups.at(-1);
-    if (first && last)
-      geometry.setDrawRange(first.start, last.start + last.count - first.start);
+    const span = geometry.groups[0];
+    if (span) geometry.setDrawRange(span.start, span.count);
     else mesh.visible = false;
   }
   return { mesh, view };

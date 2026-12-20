@@ -746,12 +746,23 @@ test("the whole outer canopy leaves room for the overhead camera", (t) => {
     if (original) Object.defineProperty(globalThis, "document", original);
     else delete globalThis.document;
   });
+  // Bound all painted twigs and the convex hull of each leaf's
+  // Bezier controls, including the broadest stroke and a filter margin.
+  let edgeX = 512,
+    edgeY = 512;
+  function point(x, y) {
+    edgeX = Math.min(edgeX, x, 512 - x);
+    edgeY = Math.min(edgeY, y, 512 - y);
+  }
   const ink = {
     beginPath() {},
     fill() {},
-    moveTo() {},
-    quadraticCurveTo() {},
-    lineTo() {},
+    moveTo: point,
+    quadraticCurveTo(x, y, u, v) {
+      point(x, y);
+      point(u, v);
+    },
+    lineTo: point,
     stroke() {},
   };
   globalThis.document = { createElement: () => ({ getContext: () => ink }) };
@@ -759,8 +770,10 @@ test("the whole outer canopy leaves room for the overhead camera", (t) => {
   const paint = lit(0xffffff);
   const { foliage, breeze } = garden(root, paint, paint, paint, paint);
   const uniforms = foliage.map((leaf) => {
-    const shader = { uniforms: {}, vertexShader: "#include <project_vertex>" };
+    const shader = { ...T.ShaderLib.basic, uniforms: {} };
     leaf.onBeforeCompile(shader);
+    assert.ok(shader.fragmentShader.includes("float leafArea="));
+    assert.ok(shader.vertexShader.includes("float facingSun="));
     assert.ok(shader.vertexShader.includes("canopyWorld"));
     assert.equal(shader.uniforms.crosswind, breeze.air.force);
     return shader.uniforms.breeze;
@@ -772,6 +785,15 @@ test("the whole outer canopy leaves room for the overhead camera", (t) => {
     assert.equal(uniform.value, 0.125);
   }
   root.updateMatrixWorld(true);
+  const leaf = root.getObjectsByProperty("material", foliage[0])[0];
+  const uv = new T.Box2(),
+    coords = leaf.geometry.attributes.uv;
+  for (let i = 0; i < coords.count; i++)
+    uv.expandByPoint(new T.Vector2().fromBufferAttribute(coords, i));
+  const extent = uv.getSize(new T.Vector2());
+  assert.ok(extent.x * extent.y < 0.85);
+  assert.ok(512 * Math.max(uv.min.x, 1 - uv.max.x) + 4 < edgeX);
+  assert.ok(512 * Math.max(uv.min.y, 1 - uv.max.y) + 4 < edgeY);
   const v = new T.Vector3();
   let count = 0,
     nearest = Infinity;
@@ -1784,6 +1806,11 @@ test("a curving limb keeps bark grain, lighting and colour continuous across the
   );
   const { position, normal, uv, color } = wood.finish().geometry.attributes;
   assert.equal(bark.map, bark.bumpMap);
+  const shader = { ...T.ShaderLib.standard, uniforms: {} };
+  bark.onBeforeCompile(shader);
+  assert.equal(shader.fragmentShader.match(/texture2D\(map,/g).length, 1);
+  assert.ok(!shader.fragmentShader.includes("#include <normal_fragment_maps>"));
+  assert.ok(shader.fragmentShader.includes("dFdx(rind.r)"));
   assert.equal(bark.map.wrapS, T.RepeatWrapping);
   const turn = bark.map.repeat.x;
   let along = -1;

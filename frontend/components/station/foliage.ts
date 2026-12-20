@@ -22,12 +22,19 @@ export function foliageCanopy(
       shader.uniforms.breeze = air.clock;
       shader.uniforms.crosswind = air.force;
       shader.vertexShader =
-        "uniform float breeze;\nuniform vec2 crosswind;\n" +
+        "uniform float breeze;\nuniform vec2 crosswind;\nuniform vec3 diffuse;\n" +
         shader.vertexShader.replace(
           "#include <project_vertex>",
           `
       vec4 canopyWorld=modelMatrix*vec4(transformed,1.);
       vec3 w=canopyWorld.xyz;
+      // Thin, backlit leaves transmit amber at the tips. The shared
+      // daylight tint cools the undersides and suppresses the glow at night.
+      vec3 ray=w-cameraPosition;
+      float facingSun=max(0.,dot(ray,normalize(vec3(-16.,24.,-9.))));
+      float through=facingSun*facingSun/max(.001,dot(ray,ray));
+      vColor.rgb*=mix(vec3(.74,.85,1.06),vec3(1.18,1.1,.94),uv.y);
+      vColor.rgb+=vec3(.85,.57,.16)*through*through*diffuse.r*(.21+.79*uv.y);
       float wave=sin(w.x*.87+w.z*.54+.87*breeze)*sin(breeze*1.45-.91*w.z);
       float lift=smoothstep(.2,3.7,w.y);
       float flex=(.012+.045*lift)*uv.y;
@@ -37,6 +44,18 @@ export function foliageCanopy(
       gl_Position=projectionMatrix*mvPosition;
     `,
         );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <map_fragment>",
+        `
+      #include <map_fragment>
+      // A spray seen edge-on can collapse to a solid streak in the
+      // smallest mip. Fade only that sliver, regardless of zoom.
+      vec2 dx=dFdx(vMapUv),dy=dFdy(vMapUv);
+      float footprint=max(1.e-12,dot(dx,dx)+dot(dy,dy));
+      float leafArea=abs(dx.x*dy.y-dx.y*dy.x);
+      diffuseColor.a*=smoothstep(.024*footprint,.097*footprint,leafArea);
+      `,
+      );
     };
     return mat;
   });
@@ -46,11 +65,20 @@ export function foliageCanopy(
   const templates = [2, 2, 1].map((n) => new T.PlaneGeometry(1, 1, n));
   const coords = new T.Uint8BufferAttribute(new Uint8Array(16 * 2), 2, true);
   const faces: number[] = [];
+  // All three 512 px sheets have at least 25 empty pixels left/right
+  // and 27 top/bottom. Trim inside that border in both UV and geometry
+  // so the silhouette and tile scale stay fixed, including the shadow pass.
+  const side = 10 / 255,
+    tip = 11 / 255;
   let first = 0;
   for (const g of templates) {
     const uv = g.attributes.uv;
     for (let j = 0; j < uv.count; j++)
-      coords.setXY(first + j, uv.getX(j), uv.getY(j));
+      coords.setXY(
+        first + j,
+        side + (1 - 2 * side) * uv.getX(j),
+        tip + (1 - 2 * tip) * uv.getY(j),
+      );
     for (const index of g.index!.array) faces.push(first + index);
     first += uv.count;
   }
@@ -77,8 +105,8 @@ export function foliageCanopy(
       const uv = templates[k].attributes.uv;
       const fold = (0.23 + rand() * 0.21) * r;
       for (let j = 0; j < uv.count; j++) {
-        const u = uv.getX(j),
-          v = uv.getY(j);
+        const u = coords.getX(offset + j),
+          v = coords.getY(offset + j);
         const light = Math.min(
           1,
           brightness * (0.45 + 0.54 * v + 0.22 * rand() + (top ? 0.1 : 0)),

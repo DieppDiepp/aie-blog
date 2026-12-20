@@ -570,6 +570,56 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
         pass.release();
       }
       assert.deepEqual(g.drawRange, far);
+      assert.ok(g.attributes.normal.array instanceof Int8Array);
+      assert.ok(g.attributes.normal.normalized);
+      // Compare every skipped, packed triangle to the actual frustum,
+      // including tall forks that cross several height bands.
+      const vertices = Array.from(
+        { length: g.attributes.position.count },
+        (_, i) =>
+          new T.Vector3()
+            .fromBufferAttribute(g.attributes.position, i)
+            .applyMatrix4(mesh.matrixWorld),
+      );
+      const box = new T.Box3();
+      for (const aspect of [16 / 9, 390 / 844]) {
+        eye.aspect = aspect;
+        eye.updateProjectionMatrix();
+        let submitted = 0;
+        for (let i = 0; i < 16; i++) {
+          const a = (i * Math.PI) / 8;
+          eye.position.set(
+            centre.x + 6 * Math.sin(a),
+            2.6,
+            centre.z + 6 * Math.cos(a),
+          );
+          eye.rotation.set(0.04 + ((i % 3) - 1) * 0.32, a, 0, "YXZ");
+          estimate(eye);
+          assert.ok(mesh.visible);
+          const { start, count } = g.drawRange;
+          assert.ok(count > 0 && start + count <= far.start);
+          assert.equal(g.groups.length, 1);
+          submitted += count;
+          const frustum = new T.Frustum().setFromProjectionMatrix(
+            new T.Matrix4().multiplyMatrices(
+              eye.projectionMatrix,
+              eye.matrixWorldInverse,
+            ),
+          );
+          for (let j = 0; j < far.start; j += 3) {
+            if (j >= start && j < start + count) continue;
+            box.makeEmpty();
+            for (let k = 0; k < 3; k++)
+              box.expandByPoint(vertices[attr.getX(j + k)]);
+            assert.equal(frustum.intersectsBox(box), false);
+          }
+        }
+        assert.ok(
+          submitted / (16 * far.start) < 0.68,
+          "unclipped tree " + aspect,
+        );
+      }
+      assert.equal(attr.version, version);
     },
   );
   function checkOpening() {

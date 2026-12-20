@@ -22,8 +22,29 @@ test("scanline painters preserve the full stone, bark and reflection maps", () =
     hash(stone),
     "667fb701211d416ac5d72ee1898f2452229c5dc845fce11842d930cd3e29216c",
   );
+  // The forest still reads the original RGB channels. Check them
+  // against the opaque reference, then verify the new coverage field
+  // varies within the tile and crosses both seams smoothly.
+  const bark = barkPixels(),
+    opaque = bark.slice();
+  let flecks = 0,
+    dry = 0,
+    seam = 0;
+  for (let i = 3; i < bark.length; i += 4) {
+    opaque[i] = 255;
+    if (bark[i] > 189) flecks++;
+    if (bark[i] < 56) dry++;
+  }
+  for (let i = 0; i < 256; i++) {
+    const x = 4 * i + 3,
+      y = 4 * 256 * i + 3;
+    seam +=
+      Math.abs(bark[x] - bark[x + 4 * 256 * 255]) +
+      Math.abs(bark[y] - bark[y + 4 * 255]);
+  }
+  assert.ok(seam / 512 < 8 && flecks > 1000 && flecks < 2000 && dry > 5000);
   assert.equal(
-    hash(barkPixels()),
+    hash(opaque),
     "5cb6c46ee36c626e44d20d056827c77007a57a50484ef318f179bcd37c47beb9",
   );
   const probe = plazaProbe();

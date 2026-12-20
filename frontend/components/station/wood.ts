@@ -17,13 +17,44 @@ export function barkTexture(pixels: Uint8Array | null = barkPixels()) {
 }
 
 export function barkMaterial(map = barkTexture()) {
-  return new T.MeshStandardMaterial({
+  const bark = new T.MeshStandardMaterial({
     map,
     bumpMap: map,
-    bumpScale: 0.022,
+    bumpScale: 0.49,
     vertexColors: true,
     roughness: 0.9,
   });
+  // Read one mip-filtered texel for pigment, relief and lichen. Derive
+  // the slope from neighbouring fragments instead of looking up the
+  // same colour three more times through Three's forward bump filter.
+  bark.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <map_fragment>",
+        `
+      vec4 rind = texture2D(map, vMapUv);
+      vec3 up = viewMatrix[1].xyz;
+      float altitude = cameraPosition.y-dot(vViewPosition,up);
+      // Root flares and upward facing forks retain more moisture.
+      float damp = 1.-smoothstep(.26,3.86,altitude);
+      float shelf = max(0.,dot(vNormal,up));
+      float bed = rind.a+.235*damp+.14*shelf+.19*(.46-vColor.r);
+      float moss = smoothstep(.677,.913,bed);
+      float fleck = smoothstep(.15,.41,rind.r+.16*(bed-.8));
+      vec3 growth = vec3(.19,.38,.125)*rind.r + vec3(.016,.029,.014)
+                   + fleck*vec3(.174,.187,.048);
+      diffuseColor.rgb *= mix(rind.rgb,growth,moss*.93);
+      `,
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        `
+      vec2 grain=vec2(dFdx(rind.r),dFdy(rind.r));
+      normal=perturbNormalArb(-vViewPosition,normal,grain*bumpScale,faceDirection);
+      `,
+      );
+  };
+  return bark;
 }
 export type Limb = [x: number, y: number, z: number, r: number];
 // Parallel transport keeps the bark running along the grain even around
@@ -34,6 +65,7 @@ export function grow(
   bark: T.Material,
   rand: () => number,
   distant?: number[],
+  ends?: number[],
 ) {
   const paint = new T.Color(),
     shade = new T.Color(0x594c44),
@@ -62,7 +94,9 @@ export function grow(
     );
     const steps = (knots.length - 1) * density;
     path.getPoint(0, last);
-    path.getTangent(0, tangent);
+    // Same centred samples as Curve.getTangent without two fresh
+    // Vector3 allocations per ring. Reuse the sweep's scratch point.
+    path.getPoint(0.0001, tangent).sub(last).normalize();
     point.set(
       Math.abs(tangent.x) < 0.9 ? 1 : 0,
       0,
@@ -71,13 +105,22 @@ export function grow(
     normal.crossVectors(tangent, point).normalize();
     const flutes = Array.from({ length: sides }, () => rand());
     const stride = sides + 1;
+    // Aim for 72 triangles per culling box. Never split the rings
+    // between two knots, even on the wide, fluted central trunk.
+    const stripSteps =
+      density * Math.max(1, Math.floor(36 / (sides * density)));
     // Whole turns around the circumference make the two edge texels match.
     const wraps = Math.max(1, Math.round(knots[0][3] * 4));
     let length = flutes[0];
     for (let i = 0; i <= steps; i++) {
       if (i) {
-        path.getPoint(i / steps, center);
-        path.getTangent(i / steps, next);
+        const t = i / steps;
+        path.getPoint(t, center);
+        path.getPoint(t - 0.0001, point);
+        path
+          .getPoint(Math.min(1, t + 0.0001), next)
+          .sub(point)
+          .normalize();
       } else {
         center.copy(last);
         next.copy(tangent);
@@ -94,6 +137,9 @@ export function grow(
         knots[k + 1][3],
         i / density - k,
       );
+      // Seat a branch in its parent with a short ambient shadow.
+      const joint =
+        knots[0][1] > 0 && i < density ? 0.57 + (0.43 * i) / density : 1;
       for (let j = 0; j < sides; j++) {
         const angle = (Math.PI * 2 * j) / sides + (0.68 * i) / steps;
         const grain = 0.72 * flutes[j] + 0.28 * rand();
@@ -105,7 +151,8 @@ export function grow(
         const a = start + j;
         positions.push(point.x, point.y, point.z);
         paint.copy(shade).lerp(ridge, 0.33 + 0.56 * grain + (0.1 * i) / steps);
-        const occlusion = 0.5 + 0.5 * T.MathUtils.smoothstep(point.y, 0, 0.81);
+        const ground = 0.5 + 0.5 * T.MathUtils.smoothstep(point.y, 0, 0.81);
+        const occlusion = ground * joint;
         colors.push(
           Math.round(occlusion * paint.r * 255),
           Math.round(occlusion * paint.g * 255),
@@ -136,6 +183,8 @@ export function grow(
         Math.round((length / 16) * 65535),
       );
       seams.push(start, start + sides);
+      if (ends && i && (i === steps || i % stripSteps === 0))
+        ends.push(index.length);
     }
   }
   function finish() {
