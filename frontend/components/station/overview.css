@@ -256,6 +256,17 @@
 .ov-intro .st-main kbd {
   border: 1px solid #0b1521a1;
 }
+.ov-intro .ov-retry {
+  color: #ffcb94;
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
 .ov-intro [role="status"] {
   margin: 0 0 12px;
   max-width: 44ch;

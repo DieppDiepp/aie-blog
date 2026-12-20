@@ -225,15 +225,26 @@ test("only visible crew reach the GPU, with stable colours and bounded matrix wr
   const sample = () =>
     scene.children.map((m) => [
       m.count,
-      Array.from(m.instanceColor.array.subarray(0, 3 * m.count)),
+      m.instanceColor
+        ? Array.from(m.instanceColor.array.subarray(0, 3 * m.count))
+        : null,
     ]);
   for (let i = 0; i < 7; i++) crew.pose(i, i * 2, 0, 0, 0, 0, 0, 0);
   crew.commit();
+  for (const m of scene.children) {
+    if (m.geometry.attributes.shadowBounds)
+      assert.equal(
+        m.instanceColor,
+        null,
+        "shadow must fit 16 WebGL vertex attributes",
+      );
+    else assert.ok(m.instanceColor);
+  }
   const all = sample();
   for (let i = 0; i < 7; i++) if (i !== 1) crew.hide(i);
   crew.commit();
   const one = sample();
-  const versions = scene.children.map((m) => m.instanceColor.version);
+  const versions = scene.children.map((m) => m.instanceColor?.version);
   scene.children.forEach((m, i) => {
     assert.ok(m.count < all[i][0] * 0.3);
     assert.deepEqual(m.instanceMatrix.updateRanges, [
@@ -244,7 +255,7 @@ test("only visible crew reach the GPU, with stable colours and bounded matrix wr
   crew.commit();
   assert.deepEqual(sample(), one);
   assert.deepEqual(
-    scene.children.map((m) => m.instanceColor.version),
+    scene.children.map((m) => m.instanceColor?.version),
     versions,
   );
   crew.hide(1);
@@ -480,7 +491,9 @@ test("figure and shadow repack independently when a moving lens keeps only one i
       m.instanceMatrix,
       m.instanceColor,
       ...Object.values(m.geometry.attributes),
-    ].map((a) => (a.data ?? a).version);
+    ]
+      .filter(Boolean)
+      .map((a) => (a.data ?? a).version);
   }
   present([figure | shadow, figure, shadow]);
   const body = snapshot(heads);

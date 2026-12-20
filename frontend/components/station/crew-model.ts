@@ -766,7 +766,11 @@ export function crewModel(
         if (layersByShape[shape] & repack) {
           const batch = batches[shape];
           part.slot = batch.count++;
-          batch.setColorAt(part.slot, paint.setHex(part.color));
+          // Shadow opacity travels in crewAlpha. Allocating an unused
+          // instanceColor makes Three declare a 17th attribute on ANGLE
+          // (mat4 + position/normal/uv + fade + eight pose channels).
+          if (batch.geometry !== patch)
+            batch.setColorAt(part.slot, paint.setHex(part.color));
           if (batch.geometry === heads.geometry) heads.select(part.slot, i);
           if (batch.geometry === tailored) cloth.select(part.slot, part.tile);
         }

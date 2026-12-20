@@ -73,6 +73,9 @@ async function screenshot(page, name) {
 test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
   const browser = await launchStationBrowser();
   t.after(() => browser.close());
+  await t.test("WebGL initialization and recovery", async () =>
+    require("./graphics-recovery.cjs")(browser, base),
+  );
   await t.test(
     "Keep the heroine and her portrait with legacy character preferences",
     async (t) => require("./avatar-check.cjs")(t, browser, base),

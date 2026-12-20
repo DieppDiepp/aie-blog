@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import * as T from "three";
+import { createStationRenderer } from "./station-renderer";
 import {
   loadOptions,
   saveOptions,
@@ -154,7 +155,7 @@ type Props = {
   articles: Entry[];
   initial: number;
   trip: Trip | null;
-  onFailure: () => void;
+  onFailure: (reason: "context" | "lost") => void;
   onSelect: (index: number) => void;
   vaultMenu: (active: boolean, list?: boolean) => void;
   onVisit: (room: Room | "machine") => void;
@@ -376,13 +377,10 @@ function MountedWorld({
     const el = canvas.current!;
     let renderer: T.WebGLRenderer;
     try {
-      renderer = new T.WebGLRenderer({
-        canvas: el,
-        antialias: !walking || !matchMedia("(pointer:coarse)").matches,
-        powerPreference: walking ? "high-performance" : "low-power",
-      });
-    } catch {
-      onFailure();
+      renderer = createStationRenderer(el, walking);
+    } catch (error) {
+      console.error("Station WebGL initialization failed", error);
+      onFailure("context");
       return;
     }
     if (walking) {
@@ -1945,7 +1943,7 @@ function MountedWorld({
         lower ? null : city,
         lower?.camera ?? camera,
         {
-          onFailure,
+          onFailure: () => onFailure("lost"),
           activity: () => {
             if (frames.sleeping || !frames.pending) wake();
           },

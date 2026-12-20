@@ -164,13 +164,15 @@ test("island views thin fine accents per walker without reuploading stationary f
         m.instanceMatrix,
         m.instanceColor,
         ...Object.values(m.geometry.attributes),
-      ].map((a) => (a.data ?? a).version),
+      ]
+        .filter(Boolean)
+        .map((a) => (a.data ?? a).version),
     );
   const capture = () =>
     scene.children.map((m) =>
-      [m.instanceMatrix, m.instanceColor, m.geometry.attributes.crewAlpha].map(
-        (a) => a.array.slice(0, m.count * a.itemSize),
-      ),
+      [m.instanceMatrix, m.instanceColor, m.geometry.attributes.crewAlpha]
+        .filter(Boolean)
+        .map((a) => a.array.slice(0, m.count * a.itemSize)),
     );
   const near = shot(34),
     full = capture(),
@@ -258,7 +260,9 @@ test("an island lens reuses the distant cast without changing faces, bones, shad
         m.instanceColor,
         m.geometry.index,
         ...Object.values(m.geometry.attributes),
-      ].map((a) => (a.data ?? a).version),
+      ]
+        .filter(Boolean)
+        .map((a) => (a.data ?? a).version),
     );
   const medium = shot(65),
     before = versions();

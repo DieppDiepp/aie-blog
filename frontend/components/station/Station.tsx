@@ -235,7 +235,10 @@ export default function Station({
   useEffect(() => {
     if (view !== "machine" && view !== "core") rememberSearch(null);
   }, [view]);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<"context" | "lost" | "load" | null>(
+    null,
+  );
+  const failed = failure !== null;
   const [chart, showChart] = useState<Site | null>(null);
   const [trip, startTrip] = useState<Trip | null>(null);
   const pavilion = isPavilion(view) && !failed ? view : undefined;
@@ -279,7 +282,7 @@ export default function Station({
     setLab(false);
     showChart(null);
     if (next !== "walk" && !isPavilion(next)) startTrip(null);
-    setFailed(false);
+    setFailure(null);
     if (location.hash !== "#" + next) {
       internalHash.current = next;
       // A bare fragment push discards the App Router's history state.
@@ -477,7 +480,7 @@ export default function Station({
       setView(isView(key) ? key : "home");
       setLab(false);
       setMenu(false);
-      setFailed(false);
+      setFailure(null);
       showChart(null);
       if (key !== "walk" && !isPavilion(key)) startTrip(null);
       fromWalk(isView(key) && history.state?.stationWalk === "#" + key);
@@ -611,9 +614,12 @@ export default function Station({
     },
     [open],
   );
-  const unavailable = useCallback(() => {
-    setFailed(true);
-  }, []);
+  const unavailable = useCallback(
+    (reason: "context" | "lost" | "load" = "load") => {
+      setFailure(reason);
+    },
+    [],
+  );
   const [painter] = useState(() =>
     sceneryStart(() => {
       if (
@@ -860,7 +866,7 @@ export default function Station({
         <Overview
           articles={articles}
           projectCount={projectCount}
-          failed={failed}
+          failure={failure}
           open={open}
           chart={!!chart}
           showChart={showChart}

@@ -23,7 +23,7 @@ const markers: readonly [Site, number, number][] = [
 type Props = {
   articles: Entry[];
   projectCount: number;
-  failed: boolean;
+  failure: "context" | "lost" | "load" | null;
   open: (id: Room | "walk") => void;
   chart: boolean;
   showChart: (site: Site) => void;
@@ -32,7 +32,7 @@ type Props = {
 export default function Overview({
   articles,
   projectCount,
-  failed,
+  failure,
   open,
   chart,
   showChart,
@@ -48,6 +48,7 @@ export default function Overview({
   const latest =
     (reading && articles.find((entry) => entry.slug === reading.slug)) ??
     latestArticle(articles);
+  const failed = failure !== null;
   const primary = failed ? "core" : "walk";
   useEffect(() => {
     function press(e: KeyboardEvent) {
@@ -144,8 +145,18 @@ export default function Overview({
           </h1>
           {failed && (
             <p role="status">
-              Không tải được 3D. Bạn vẫn có thể mở từng khu và đọc bài trực
-              tiếp.
+              {failure === "lost"
+                ? "Trình duyệt đã ngắt phiên đồ họa 3D."
+                : failure === "context"
+                  ? "Trình duyệt chưa mở được WebGL 2. Hãy kiểm tra cài đặt tăng tốc đồ họa."
+                  : "Không tải được cảnh 3D."}{" "}
+              <button
+                type="button"
+                className="ov-retry"
+                onClick={() => open("walk")}
+              >
+                Thử lại 3D
+              </button>
             </p>
           )}
           <div className="st-actions">
