@@ -13,12 +13,12 @@ export function panelIndex(geometry: T.BufferGeometry, capacity: number) {
     panel.setXY(slot, (tile % 4) / 4, tile < 4 ? 0.5 : 0);
 }
 
-export function mapPanel(vertex: string) {
+export function mapPanel(vertex: string, placement = "vMapUv += panel;") {
   return (
     "attribute vec2 panel;\n" +
     vertex.replace(
       "#include <uv_vertex>",
-      "#include <uv_vertex>\n#ifdef USE_MAP\n vMapUv += panel;\n#endif",
+      `#include <uv_vertex>\n#ifdef USE_MAP\n ${placement}\n#endif`,
     )
   );
 }

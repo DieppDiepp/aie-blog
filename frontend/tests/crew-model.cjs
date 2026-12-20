@@ -132,7 +132,7 @@ test("seven crew share five batches, including floor shadows", () => {
         mesh.count) /
       3;
   }
-  assert.ok(triangles <= 17000);
+  assert.ok(triangles <= 14100);
   assert.ok(
     batches.some((m) => m.material.transparent && !m.material.depthWrite),
   );
@@ -372,6 +372,94 @@ test("portraits and jacket panels follow the speaker when visibility compacts th
     visible(head, "haircut"),
     remaining.flatMap((t) => t.cut),
   );
+});
+
+test("cuffs, boot clasps and pleats stay on their own cloth cells after each repack", () => {
+  const scene = new T.Scene(),
+    crew = crewModel(scene, 7);
+  const cloth = scene.children.find(
+    (o) => o.geometry.attributes.panel && !o.geometry.attributes.haircut,
+  );
+  const { panel } = cloth.geometry.attributes;
+  for (let i = 6; i >= 0; i--) {
+    if (i < 6) crew.hide(i + 1);
+    crew.pose(i, 0, 0, 0, 0, i < 3 ? 0 : 1, 0, 0);
+    crew.commit();
+    const cells = new Array(16).fill(0);
+    for (let slot = 0; slot < cloth.count; slot++) {
+      const x = panel.getX(slot) * 1024,
+        y = 512 - panel.getY(slot) * 512 - 64;
+      if (x < 768 || y < 256) continue;
+      assert.ok(x % 64 === 0 && y % 64 === 0 && x < 1024 && y < 512);
+      const cell = (x - 768) / 64 + (4 * (y - 256)) / 64;
+      cells[cell]++;
+    }
+    assert.ok(cells[7] > 0, "solid skin, hair or boots");
+    assert.equal(cells[15], i < 3 ? 1 : 0, "guide's hem");
+    for (let j = 0; j < 7; j++) {
+      assert.equal(cells[j], i === j ? 2 : 0, "forearms");
+      assert.equal(cells[8 + j], i === j ? 2 : 0, "gaiters");
+    }
+    const before = panel.version;
+    crew.distance(true, true);
+    crew.pose(i, 1, 1, 1, 0.7, i < 3 ? 0 : 1, 0, 1, 1, 3, true);
+    crew.commit();
+    assert.equal(panel.version, before);
+  }
+});
+
+test("planted guides keep the top of both legs inside the hem at all three distances", () => {
+  const scene = new T.Scene(),
+    crew = crewModel(scene, 3);
+  const cloth = scene.children.find(
+    (m) => m.geometry.attributes.panel && !m.geometry.attributes.haircut,
+  );
+  const g = cloth.geometry,
+    { panel, position } = g.attributes;
+  const hem = new T.Mesh(g, new T.MeshBasicMaterial({ side: T.DoubleSide }));
+  const ray = new T.Raycaster();
+  for (let i = 0; i < 3; i++) {
+    if (i) crew.hide(i - 1);
+    crew.pose(i, 0, 0, 0.85, 0, 0, 0.8, 0.27);
+    crew.commit();
+    const legs = [];
+    let skirt;
+    for (let j = 0; j < cloth.count; j++) {
+      const mat = new T.Matrix4();
+      cloth.getMatrixAt(j, mat);
+      if (panel.getX(j) === 0.9375 && panel.getY(j) === 0) skirt = mat;
+      // Both upper legs are centred between hip and knee.
+      if (mat.elements[13] > 0.54 && mat.elements[13] < 0.65) legs.push(mat);
+    }
+    assert.ok(skirt);
+    assert.equal(legs.length, 2);
+    const toHem = skirt.invert();
+    for (let level = 0; level < 3; level++) {
+      crew.distance(level > 0, level === 2);
+      const { start, count } = g.drawRange;
+      const used = new Set(g.index.array.subarray(start, start + count));
+      for (const leg of legs) {
+        let samples = 0;
+        for (const id of used) {
+          const p = new T.Vector3()
+            .fromBufferAttribute(position, id)
+            .applyMatrix4(leg)
+            .applyMatrix4(toHem);
+          // The panel is inverted and the open hem lies just below the trim.
+          if (p.y > 0.25) continue;
+          for (const direction of [-1, 1]) {
+            ray.set(p, new T.Vector3(direction, 0, 0));
+            assert.ok(
+              ray.intersectObject(hem, false).length > 0,
+              "exposed leg for guide " + i + " at level " + level,
+            );
+          }
+          samples++;
+        }
+        assert.ok(samples > 0);
+      }
+    }
+  }
 });
 
 test("figure and shadow repack independently when a moving lens keeps only one in view", () => {

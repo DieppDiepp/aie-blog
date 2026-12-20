@@ -178,7 +178,9 @@ test("island views thin fine accents per walker without reuploading stationary f
   const mixed = shot(53);
   const remote = shot(85);
   assert.ok(remote < mixed && mixed < near);
-  assert.ok(remote <= near * 0.68);
+  // Both counts fall when the cuffs share the sleeve panel. Budget
+  // each range directly so reducing close-ups doesn't penalise far views.
+  assert.ok(remote <= 237 && near <= 339);
   assert.deepEqual(versions(), before);
   assert.equal(shot(85, 2.6), near);
   assert.deepEqual(capture(), full);
@@ -226,8 +228,8 @@ test("four island orbits keep all seven shadows and faces with compact distant s
           0,
         );
       }
-      assert.ok(faces <= 6950, faces + " triangles");
-      assert.ok(bytes <= 17000, bytes + " bytes");
+      assert.ok(faces <= 6600, faces + " triangles");
+      assert.ok(bytes <= 15200, bytes + " bytes");
     }
   }
 });
@@ -309,7 +311,7 @@ test("the wide lens shares distant outlines until a zoom, photograph or conversa
   const high = profiles.map((g) => g.drawRange.count);
   people.show(camera);
   const far = count();
-  assert.ok(far > 10000 && far < 12000);
+  assert.ok(far > 9500 && far < 9900);
   for (const [i, g] of profiles.entries()) {
     assert.equal(g.drawRange.start, high[i]);
     assert.ok(g.drawRange.count + high[i] <= g.index.count);
@@ -317,7 +319,7 @@ test("the wide lens shares distant outlines until a zoom, photograph or conversa
   }
   people.show(camera, undefined, false, undefined, true);
   const full = count();
-  assert.ok(full > far + 4400 && full <= 17000);
+  assert.ok(full > far + 4200 && full <= 14100);
   people.show(camera);
   assert.equal(count(), far);
   camera.zoom = 1.2;
@@ -387,14 +389,15 @@ test("the cast of an off-camera guide stays on the floor as her shadow crosses t
 test("four full promenade turns keep the moving crowd within the landscape and portrait budgets", () => {
   const samples = 1440;
   const player = new T.Vector3(0, 0, 11);
-  for (const [aspect, limit] of [
-    [16 / 9, 8100],
-    [390 / 844, 2100],
+  for (const [aspect, limit, matrixBytes] of [
+    [16 / 9, 6800, 12400],
+    [390 / 844, 1660, 3750],
   ]) {
     const scene = new T.Scene(),
       people = promenade(scene);
     const camera = new T.PerspectiveCamera(53, aspect, 0.1, 200);
     let triangles = 0,
+      bytes = 0,
       draws = 0;
     for (let t = 0; t < samples; t++) {
       const a = (t * Math.PI) / 180;
@@ -406,10 +409,16 @@ test("four full promenade turns keep the moving crowd within the landscape and p
       for (const o of scene.children) {
         if (!o.visible) continue;
         draws++;
+        for (const range of o.instanceMatrix.updateRanges)
+          bytes += 4 * range.count;
         const g = o.geometry;
         triangles += (o.count * Math.min(g.index.count, g.drawRange.count)) / 3;
       }
     }
+    assert.ok(
+      bytes / samples <= matrixBytes,
+      bytes / samples + " bytes per frame",
+    );
     const average = triangles / samples;
     assert.ok(average > limit * 0.75 && average < limit, average);
     assert.ok(draws <= samples * (aspect > 1 ? 5 : 4));

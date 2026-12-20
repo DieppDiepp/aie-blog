@@ -136,7 +136,79 @@ function paintPanel(
   ctx.restore();
 }
 
-function coatSheet() {
+// The last quarter of the bottom row holds 16 smaller panels.
+// Each wraps once around a limb with a four-texel gutter. The plain
+// panel stays white for skin, hair and solid cloth of any colour.
+export const forearm = 7,
+  plain = forearm + 7,
+  gaiter = forearm + 8,
+  pleats = gaiter + 7;
+
+function cellX(tile: number) {
+  return 768 + ((tile - forearm) % 4) * 64;
+}
+function cellY(tile: number) {
+  return 256 + Math.floor((tile - forearm) / 4) * 64;
+}
+
+function paintTailoring(ctx: CanvasRenderingContext2D, uniforms: number[][]) {
+  const dye = (color: number) => "#" + color.toString(16).padStart(6, "0");
+  function stripe(color: string, y: number, h: number) {
+    ctx.fillStyle = color;
+    ctx.fillRect(0, y, 64, h);
+  }
+  for (let i = 0; i < uniforms.length; i++) {
+    const [coat, accent] = uniforms[i];
+    for (const boot of [false, true]) {
+      const tile = (boot ? gaiter : forearm) + i;
+      ctx.save();
+      ctx.translate(cellX(tile), cellY(tile));
+      const base = boot || i === 1 ? 0x394153 : i < 3 ? 0xffefd4 : coat;
+      const trim = dye(i === 2 && !boot ? 0xffb643 : accent);
+      const edge = boot ? 39 : 49;
+      stripe(dye(base), 0, 64);
+      stripe("#251c4033", edge - 1, 1);
+      stripe("#191929", edge, boot ? 25 : 10);
+      stripe("#32304a", edge + 1, boot ? 18 : 7);
+      stripe(trim, edge + 2, boot ? 2.5 : 1.5);
+      stripe("#fff8cc99", edge + 2, 0.7);
+      stripe(trim, edge + (boot ? 17 : 7), 1);
+      // Enamel boot clasps are centred at a quarter and three quarters
+      // of the circumference, clear of the UV seam down the back.
+      if (boot)
+        for (const x of [18, 46]) {
+          ctx.fillStyle = "#191929";
+          ctx.fillRect(x - 3, 45, 6, 10);
+          ctx.fillStyle = trim;
+          ctx.fill(new Path2D(`M${x} 44l4 5 -4 5 -4 -5Z`));
+          ctx.fillStyle = light;
+          ctx.fillRect(x - 1, 48, 2, 2);
+        }
+      ctx.restore();
+    }
+  }
+  // One pleated hem is dyed by the three guides' individual coat colours.
+  // This panel is upside down on the flared skirt.
+  ctx.save();
+  ctx.translate(cellX(pleats), cellY(pleats));
+  stripe("#998aa9", 0, 17);
+  stripe("#483457", 16, 2);
+  for (let i = 0; i < 8; i++) {
+    const x = 4 + 7 * i;
+    const fold = ctx.createLinearGradient(x, 0, x + 7, 0);
+    fold.addColorStop(0, "#afa0c3");
+    fold.addColorStop(0.26, "#fff7ea");
+    fold.addColorStop(0.8, "#f4eeee");
+    fold.addColorStop(1, "#cdc1d0");
+    ctx.fillStyle = fold;
+    ctx.fillRect(x, 18, 7, 46);
+  }
+  stripe("#4c355c", 21, 1);
+  stripe("#fff2ce", 22, 1);
+  ctx.restore();
+}
+
+function coatSheet(uniforms: number[][]) {
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
   canvas.width = 1024;
@@ -150,13 +222,18 @@ function coatSheet() {
     paintPanel(ctx, tile % 4, tile >= 4);
     ctx.restore();
   }
+  paintTailoring(ctx, uniforms);
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace;
   texture.anisotropy = 2;
   return texture;
 }
 
-export function crewCloth(geometry: T.BufferGeometry, count: number) {
+export function crewCloth(
+  geometry: T.BufferGeometry,
+  count: number,
+  uniforms: number[][],
+) {
   geometry.rotateY(Math.PI);
   const { uv, position } = geometry.attributes;
   for (let i = 0; i < position.count; i++) {
@@ -167,16 +244,33 @@ export function crewCloth(geometry: T.BufferGeometry, count: number) {
     );
   }
   const assign = panelIndex(geometry, count);
+  const panel = geometry.getAttribute("panel");
+  function select(slot: number, tile: number) {
+    if (tile < forearm) return assign(slot, tile);
+    panel.setXY(slot, cellX(tile) / 1024, 1 - (cellY(tile) + 64) / 512);
+  }
   const material = new T.MeshStandardMaterial({
-    map: coatSheet(),
+    map: coatSheet(uniforms),
     roughness: 0.88,
   });
   material.onBeforeCompile = (shader) => {
-    shader.vertexShader = mapPanel(shader.vertexShader);
+    // Keep the same fetch, draw range and panel upload at every distance.
+    shader.vertexShader = mapPanel(
+      shader.vertexShader,
+      `
+       if(panel.x>=.75 && panel.y<.5){
+         // A solid part can be smaller than one pixel. Sample the white
+         // cell at its centre to avoid pulling in neighbouring mip colours.
+         if(panel.x==.9375 && panel.y==.25) vMapUv=vec2(32./1024.,32./512.);
+         else vMapUv=(vMapUv-vec2(5./1024.,5./512.))*(56./246.)+vec2(4./1024.,4./512.);
+       }
+       vMapUv+=panel;
+    `,
+    );
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <opaque_fragment>",
       "outgoingLight += diffuseColor.rgb * .18;\n#include <opaque_fragment>",
     );
   };
-  return { material, select: assign };
+  return { material, select };
 }

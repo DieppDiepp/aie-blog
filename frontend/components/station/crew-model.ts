@@ -1,7 +1,7 @@
 import * as T from "three";
 import { fixLocal } from "./parts";
 import { uploadPanels } from "./crew-sheet";
-import { crewCloth } from "./crew-cloth";
+import { crewCloth, forearm, gaiter, plain, pleats } from "./crew-cloth";
 import { crewShadow } from "./crew-shadow";
 import { fadeCrew, figure, shadow as shadowLayer } from "./crew-view";
 import { crewProfiles } from "./crew-profiles";
@@ -193,7 +193,7 @@ export function crewModel(
         d: number,
         roll = 0,
         pitch = 0,
-        tile = 7,
+        tile = plain,
       ) => {
         // Rigid trim needs only a local transform. Keep it out of the
         // skeleton traversal and compose directly into the instance bank.
@@ -226,7 +226,7 @@ export function crewModel(
     const fitted = i === 0 || i === 2 || i === 6;
     const width = fitted ? 0.414 : 0.48;
     const neck = fitted ? 0.135 : 0.153;
-    const sleeve = i < 3 ? i + 4 : 7;
+    const sleeve = i < 3 ? i + 4 : plain;
     cut(hips, navy, 0, 0, 0, 0.383, 0.24, 0.267);
     cut(chest, 0xffffff, 0, 0.292, 0, width, 0.594, 0.31, 0, 0, Math.min(i, 3));
     band(chest, ink, 0, 0.094, 0, width * 0.884, 0.049, 0.29);
@@ -265,10 +265,12 @@ export function crewModel(
     box(chest, gold, 0, 0.507, 0.17, 0.052, 0.052, 0.025, Math.PI / 4);
     detail(chest, coat, 0, 0.507, 0.186, 0.035, 0.035, 0.014, Math.PI / 4);
     if (i < 3) {
-      // Inverted flared skirts clear the walking rigs of the commuters.
-      cut(hips, coat, 0, -0.091, -0.014, width * 1.15, 0.402, 0.351, Math.PI);
-      band(hips, ink, 0, -0.19, -0.014, width * 1.154, 0.041, 0.36);
-      piping(hips, gold, 0, -0.204, -0.014, width * 1.163, 0.009, 0.362);
+      // Flare the hem over both planted legs. The matching brass border
+      // sits proud of the cloth, even on the six-sided walking profile.
+      const skirt = fitted ? 0.53 : 0.57;
+      cut(hips, coat, 0, -0.09, 0, skirt, 0.43, 0.406, Math.PI, 0, pleats);
+      band(hips, ink, 0, -0.19, 0, skirt + 0.006, 0.041, 0.415);
+      piping(hips, gold, 0, -0.204, 0, skirt + 0.014, 0.009, 0.422);
     }
 
     // The sculpt and its portrait share the same hinge as the headgear.
@@ -461,10 +463,23 @@ export function crewModel(
       const thigh = joint(hips, s * 0.108, 0, 0);
       const calf = joint(thigh, 0, -0.425, 0);
       const shoe = joint(calf, 0, -0.425, 0);
-      cut(thigh, navy, 0, -0.19, 0, 0.21, 0.557, 0.235);
-      cut(calf, navy, 0, -0.175, -0.009, 0.177, 0.485, 0.208);
-      band(calf, ink, 0, -0.351, 0, 0.172, 0.184, 0.192);
-      piping(calf, trim, 0, -0.298, 0, 0.179, 0.024, 0.198);
+      // Only the commuters need a full upper leg through their stride.
+      if (i < 3) cut(thigh, navy, 0, -0.28, 0, 0.186, 0.39, 0.178);
+      else cut(thigh, navy, 0, -0.205, 0, 0.205, 0.53, 0.225);
+      // Carry the boot and its trim on the lower leg, down to the heel.
+      cut(
+        calf,
+        0xffffff,
+        0,
+        -0.192,
+        -0.009,
+        0.188,
+        0.52,
+        0.22,
+        0,
+        0,
+        gaiter + (i % uniforms.length),
+      );
       oval(shoe, ink, 0, -0.024, 0.053, 0.198, 0.166, 0.334);
       box(shoe, ink, 0, -0.079, 0.049, 0.157, 0.043, 0.291);
       detail(shoe, trim, 0, -0.036, -0.104, 0.047, 0.053, 0.015);
@@ -486,24 +501,16 @@ export function crewModel(
       );
       cut(
         elbow,
-        i === 1 ? navy : i < 3 ? linen : coat,
+        0xffffff,
         0,
         -0.112,
         0,
-        thick * 0.79,
+        thick * 0.86,
         0.356,
-        0.144,
-      );
-      band(elbow, ink, 0, -0.246, 0, thick * 0.804, 0.053, 0.152);
-      piping(
-        elbow,
-        i === 2 ? gold : trim,
+        0.158,
         0,
-        -0.228,
         0,
-        thick * 0.826,
-        0.012,
-        0.154,
+        forearm + (i % uniforms.length),
       );
       if ((i === 0 || i === 2) && s === 1) {
         // The book rests across the palm. The other guide curls her fingers
@@ -580,7 +587,7 @@ export function crewModel(
   }
 
   const people = Array.from({ length: count }, (_, i) => makePerson(i));
-  const cloth = crewCloth(tailored, totals[3]);
+  const cloth = crewCloth(tailored, totals[3], uniforms);
   const fades = shapes.map((geometry, i) => {
     const coverage = new T.InstancedBufferAttribute(
       new Uint8Array(totals[i]).fill(255),
