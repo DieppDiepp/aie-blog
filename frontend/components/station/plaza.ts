@@ -390,7 +390,7 @@ export function plaza(
   const instrument = pianoVista(scene);
   scene.onBeforeRender = (_renderer, _scene, view) => {
     gardenView(view, target);
-    const frustum = woodland.view(view, target);
+    const frustum = woodland.view(view, target, update.moments);
     instrument.view(view, frustum);
     for (const story of stories) story.sight(view, target);
     // Stems, clouds and drive lights animate entirely inside fixed bounds.

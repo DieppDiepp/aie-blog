@@ -388,6 +388,44 @@ test("the walking lens keeps every visible pet and flower, including the first f
   }
 });
 
+test("cats and dogs blink independently, hiding their eye highlights until they reopen", () => {
+  const { petModel } = lib("pet-models");
+  const blink = [];
+  for (const kind of ["cat", "dog"]) {
+    const { root, pose } = petModel(kind, 0);
+    const head = root.children[0].children[0],
+      eyes = head.children[0],
+      glints = eyes.children[0];
+    const ray = new T.Raycaster();
+    let first,
+      reopened = false;
+    for (let i = 0; i <= 180; i++) {
+      pose(i / 60, 0, 0, 0);
+      root.updateMatrixWorld(true);
+      const shut = eyes.scale.y < 0.12;
+      if (shut && first === undefined) first = i;
+      if (first !== undefined && eyes.scale.y === 1) reopened = true;
+      if (!shut && i !== 0 && !reopened) continue;
+      for (const side of [-1, 1]) {
+        const spot = glints.localToWorld(
+          new T.Vector3(side * 0.065 - 0.005, 0.009, 0),
+        );
+        const axis = new T.Vector3(0, 0, -1).transformDirection(
+          head.matrixWorld,
+        );
+        ray.set(spot.addScaledVector(axis, -1), axis);
+        const hit = ray.intersectObject(head)[0];
+        assert.ok(hit?.object === (shut ? eyes : glints), kind + " frame " + i);
+      }
+      if (reopened) break;
+    }
+    assert.ok(first > 0 && reopened);
+    blink.push(first);
+    disposeScene(root);
+  }
+  assert.notEqual(blink[0], blink[1]);
+});
+
 test("the island cat approaches a stationary player, stays under the stroking hand, then resumes patrol", () => {
   const { bridge } = woods[0],
     pets = lib("assembly")
@@ -412,12 +450,24 @@ test("the island cat approaches a stationary player, stays under the stroking ha
     heading: 0,
   });
   const original = { ...w.pose };
+  const shader = {
+    uniforms: {},
+    vertexShader: T.ShaderLib.lambert.vertexShader,
+  };
+  pets.root.children[0].material.onBeforeCompile(shader);
+  // First animal in the draw: body, head, eyes, and glints.
+  const [, head, eyes] = shader.uniforms.articulation.value;
+  const away = panorama.clone();
+  away.planes[0].constant = -1000;
   let strokes = 0,
     previous = p;
   for (let i = 0; i < 230; i++) {
     pets.advance(w.pose, 0.04, false, 0);
     m.welcome = pets.welcome;
     step(w, i * 40, 0.04, false);
+    const hidden = i >= 60 && i < 84;
+    pets.view(hidden ? away : panorama, m);
+    assert.equal(pets.root.visible, !hidden);
     const cat = at();
     assert.ok(dist(previous, cat) < 0.076);
     if (m.pet > 0.995) {
@@ -434,6 +484,16 @@ test("the island cat approaches a stationary player, stays under the stroking ha
       );
       const top = cat.clone().add(new T.Vector3(0, 0.58, -0.205));
       assert.ok(pad.distanceTo(top) < 0.09, JSON.stringify({ pad, top }));
+      if (!hidden) {
+        // Probe the actual animated head, including on the first frame
+        // after it returns to view in the middle of a stroke.
+        const crown = new T.Vector3(0, 0.133, 0).applyMatrix4(head);
+        assert.ok(
+          pad.distanceTo(crown) < 0.021,
+          "crown gap " + pad.distanceTo(crown),
+        );
+        assert.ok(new T.Vector3().setFromMatrixColumn(eyes, 1).length() < 0.11);
+      }
       strokes++;
     }
     previous = cat;
@@ -449,12 +509,21 @@ test("the island cat approaches a stationary player, stays under the stroking ha
 });
 
 test("pets share one lit batch, the chicks follow the hen and reduced motion freezes all joints", () => {
+  const { terrainHeight } = lib("terrain");
+  const { deckY } = lib("deck-bounds");
   for (const [index, { bridge }] of woods.entries()) {
     const pets = lib("assembly")
       .assembly(lib("wildlife").assemblePets(bridge, index))
       .finish();
     const [mesh, shadow] = pets.root.children;
     assert.equal(shadow.count, 7);
+    const position = mesh.geometry.attributes.position;
+    assert.ok(position.normalized && position.array instanceof Int16Array);
+    const bytes = [
+      mesh.geometry.index,
+      ...Object.values(mesh.geometry.attributes),
+    ].reduce((sum, a) => sum + a.array.byteLength, 0);
+    assert.ok(bytes <= 85000, "animal buffer bytes " + bytes);
     assert.ok(mesh.geometry.index.count <= 6000 * 3);
     const shader = {
       uniforms: {},
@@ -490,6 +559,8 @@ test("pets share one lit batch, the chicks follow the hen and reduced motion fre
       last = all;
       for (const p of all) {
         assert.ok(Number.isFinite(p.y) && dist(p, at) > 7);
+        const ground = terrainHeight(p.x, p.z) + deckY;
+        assert.ok(Math.abs(p.y - ground - 0.024) < 0.00002, "shadow contact");
         assert.ok(mesh.geometry.boundingSphere.containsPoint(p));
       }
       for (const chick of all.slice(3)) assert.ok(dist(chick, all[2]) < 2.6);

@@ -2,9 +2,9 @@ import * as T from "three";
 import type { bridges } from "./archipelago";
 import { deckY } from "./deck-bounds";
 import type { Position } from "./movement";
-import { petModel, type PetKind } from "./pet-models";
+import { petModel, type PetKind, type Petting } from "./pet-models";
 import { onIsland } from "./woodland";
-import { tarn, terrainHeight } from "./terrain";
+import { tarn, terrainHeight, terrainProbe } from "./terrain";
 export { woodlandDecor } from "./woodland-decor";
 
 type Bridge = (typeof bridges)[number];
@@ -42,7 +42,9 @@ function flock(roots: T.Group[]) {
     });
   }
   starts.push(count);
-  const position = new Float32Array(vertices * 3);
+  // All pets are modelled in joint-local metres. Pack before the
+  // shared draw, leaving patrol positions and joint matrices full size.
+  const position = new Int16Array(vertices * 3);
   const normal = new Int16Array(vertices * 3);
   const color = new Uint8Array(vertices * 3);
   const joint = new Uint8Array(vertices);
@@ -57,9 +59,9 @@ function flock(roots: T.Group[]) {
       n = g.attributes.normal,
       c = g.attributes.color;
     for (const i of g.index!.array) index[write++] = base + i;
-    position.set(p.array, base * 3);
     joint.fill(joints.length, base, base + p.count);
     for (let j = 0; j < p.count * 3; j++) {
+      position[base * 3 + j] = Math.round(32767 * p.array[j]);
       normal[base * 3 + j] = Math.round(32767 * n.array[j]);
       color[base * 3 + j] = Math.round(255 * c.array[j]);
     }
@@ -72,7 +74,7 @@ function flock(roots: T.Group[]) {
   paints.forEach((p) => p.dispose());
   const model = new T.BufferGeometry();
   model.setIndex(new T.BufferAttribute(index, 1));
-  model.setAttribute("position", new T.BufferAttribute(position, 3));
+  model.setAttribute("position", new T.BufferAttribute(position, 3, true));
   model.setAttribute("normal", new T.BufferAttribute(normal, 3, true));
   model.setAttribute("color", new T.BufferAttribute(color, 3, true));
   model.setAttribute("joint", new T.BufferAttribute(joint, 1));
@@ -123,7 +125,7 @@ export type Household = {
   root: T.Group;
   readonly welcome: number;
   advance: (at: Position, dt: number, reduce: boolean, greet?: number) => void;
-  view: (frustum: T.Frustum) => void;
+  view: (frustum: T.Frustum, touch?: Petting) => void;
 };
 export function* assemblePets(
   bridge: Bridge,
@@ -139,6 +141,7 @@ export function* assemblePets(
     rest: number;
     dirty: boolean;
     bounds: T.Sphere;
+    groundAt: ReturnType<typeof terrainProbe>;
   })[] = [];
   for (const [i, kind] of species.entries()) {
     // Radius covers ears, tail, wings and the projected contact ellipse.
@@ -151,6 +154,7 @@ export function* assemblePets(
       rest: 0,
       dirty: true,
       bounds: new T.Sphere(new T.Vector3(), radius),
+      groundAt: terrainProbe(),
     });
     yield;
   }
@@ -202,9 +206,13 @@ export function* assemblePets(
       const p = onIsland(bridge, u, v);
       const dx = p.x - at.x,
         dz = p.z - at.z;
-      const gap = Math.hypot(dx, dz);
+      const gap2 = dx * dx + dz * dz;
       const offset =
-        (dx * c - dz * s >= 0 ? 1 : -1) * Math.max(0, 1 - gap / 1.6) * 0.85;
+        gap2 >= 1.6 ** 2
+          ? 0
+          : (dx * c - dz * s >= 0 ? 1 : -1) *
+            (1 - Math.sqrt(gap2) / 1.6) *
+            0.85;
       animal.swerve += (offset - animal.swerve) * ease;
       let x = p.x + animal.swerve * c,
         z = p.z - animal.swerve * s;
@@ -257,7 +265,7 @@ export function* assemblePets(
         }
         if (!near) visit = stay = 0;
       }
-      const ground = terrainHeight(x, z) + deckY;
+      const ground = animal.groundAt(x, z) + deckY;
       const speed =
         placed && delta
           ? Math.hypot(x - body.position.x, z - body.position.z) / delta
@@ -300,7 +308,7 @@ export function* assemblePets(
     shadows.instanceMatrix.needsUpdate = true;
     placed = true;
   }
-  function view(frustum: T.Frustum) {
+  function view(frustum: T.Frustum, touch?: Petting) {
     let first = 0,
       last = trail.length - 1;
     while (
@@ -322,7 +330,13 @@ export function* assemblePets(
       const i = trail[j],
         animal = family[i];
       if (!animal.dirty) continue;
-      animal.pose(time + i * 0.39, animal.step, animal.pace, animal.rest);
+      animal.pose(
+        time + i * 0.39,
+        animal.step,
+        animal.pace,
+        animal.rest,
+        i === 0 && returning ? touch : undefined,
+      );
       animal.root.updateMatrixWorld();
       animal.dirty = false;
     }

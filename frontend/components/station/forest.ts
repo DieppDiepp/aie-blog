@@ -9,6 +9,7 @@ import { gardenSight } from "./island-gardens";
 import { terrainHeight } from "./terrain";
 import { disposeScene } from "./parts";
 import type { Position } from "./movement";
+import type { Petting } from "./pet-models";
 
 type Habitat = (typeof woods)[number];
 type Wildlife = typeof import("./wildlife");
@@ -307,7 +308,7 @@ export function forest(
     get local() {
       return current;
     },
-    view(camera: T.Camera, at: T.Vector3) {
+    view(camera: T.Camera, at: T.Vector3, touch?: Petting) {
       sight(camera, at);
       // Ambient animation and a breathing avatar leave the frustum and
       // the horizontal detail radii unchanged. Still refresh the fade above.
@@ -322,7 +323,7 @@ export function forest(
         matrix.equals(lastMatrix)
       ) {
         // The animals can cross the edge of a stationary lens.
-        inhabitants?.view(frustum);
+        inhabitants?.view(frustum, touch);
         return frustum;
       }
       revision++;
@@ -332,7 +333,7 @@ export function forest(
       lastRegion = current;
       frustum.setFromProjectionMatrix(matrix);
       decor?.view(frustum);
-      inhabitants?.view(frustum);
+      inhabitants?.view(frustum, touch);
       for (let i = 0; i < groups.length; i++) {
         const { bounds, stands } = groups[i];
         // Keep updating distance hysteresis on the occupied island, even

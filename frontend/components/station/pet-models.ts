@@ -1,7 +1,15 @@
 import * as T from "three";
+import { surfaceNormals } from "./float-xyz";
 
 export type PetKind = "cat" | "dog" | "hen" | "chick";
-type Pose = (time: number, step: number, pace: number, rest: number) => void;
+export type Petting = { pet: number; stroke: number };
+type Pose = (
+  time: number,
+  step: number,
+  pace: number,
+  rest: number,
+  touch?: Petting,
+) => void;
 const sides = [-1, 1];
 const ivory = 0xffedcc,
   ink = 0x241925,
@@ -38,7 +46,7 @@ function sculpt(material: T.MeshStandardMaterial) {
       colors: number[] = [];
     build((color, cx, cy, cz, rx, ry, rz, n = 6, rings = 3, pitch = 0, roll = 0, taper = 0) => {
       const tint = new T.Color(color),
-        rot = new T.Euler(pitch, 0, roll),
+        rot = new T.Quaternion().setFromEuler(new T.Euler(pitch, 0, roll)),
         point = new T.Vector3();
       const start = points.length / 3;
       for (let j = 0; j <= rings + 1; j++) {
@@ -48,7 +56,7 @@ function sculpt(material: T.MeshStandardMaterial) {
           r = pole ? 0 : Math.cos(a) * (1 - v * taper);
         for (let i = 0; i < (pole ? 1 : n); i++) {
           const t = (2 * Math.PI * i) / n;
-          point.set(rx * r * Math.sin(t), ry * v, rz * r * Math.cos(t)).applyEuler(rot);
+          point.set(rx * r * Math.sin(t), ry * v, rz * r * Math.cos(t)).applyQuaternion(rot);
           points.push(cx + point.x, cy + point.y, cz + point.z);
           const light = 0.91 + v * 0.09;
           colors.push(tint.r * light, tint.g * light, tint.b * light);
@@ -67,7 +75,7 @@ function sculpt(material: T.MeshStandardMaterial) {
     g.setAttribute("position", new T.Float32BufferAttribute(points, 3));
     g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
     g.setIndex(indices);
-    g.computeVertexNormals();
+    surfaceNormals(g);
     const joint = new T.Mesh(g, material);
     joint.position.set(x, y, z);
     parent.add(joint);
@@ -126,8 +134,6 @@ function companion(root: T.Group, part: Part, dog: boolean, v: number): Pose {
         o(pink, s * 0.095, 0.117, 0.015, 0.034, 0.055, 0.023, 4, 1, -0.17, -s * 0.34);
         o(shade, s * 0.129, -0.007, 0.039, 0.035, 0.019, 0.026, 4, 1, 0, -s * 0.69);
       }
-      o(ink, s * 0.065, 0.012, 0.12, 0.023, 0.031, 0.018, 7, 3);
-      o(0xffffff, s * 0.065 - 0.005, 0.021, 0.136, 0.008, 0.009, 0.005, 4, 1);
       o(ivory, s * 0.032, -0.042, dog ? 0.145 : 0.125, 0.05, 0.043, dog ? 0.066 : 0.047, 6, 3);
     }
     o(
@@ -145,6 +151,15 @@ function companion(root: T.Group, part: Part, dog: boolean, v: number): Pose {
       -0.35,
     );
     if (dog) o(pink, 0, -0.082, 0.168, 0.026, 0.04, 0.016, 6, 2, 0.21);
+  });
+  // Both eyes share a pivot. Tuck the highlights inside the dark oval
+  // as it closes so they don't remain as dots on the sleeping face.
+  const eyes = part(head, 0, 0.012, 0.12, (o) => {
+    for (const s of sides) o(ink, s * 0.065, 0, 0, 0.023, 0.031, 0.018, 7, 3);
+  });
+  const glints = part(eyes, 0, 0, 0.016, (o) => {
+    for (const s of sides)
+      o(0xffffff, s * 0.065 - 0.005, 0.009, 0, 0.008, 0.009, 0.005, 4, 1);
   });
   const tail = part(body, 0, 0.039, -0.209, (o) => {
     o(dog ? coat : shade, 0, 0.116, 0, dog ? 0.053 : 0.034, 0.148, dog ? 0.058 : 0.039, 7, 4);
@@ -165,14 +180,29 @@ function companion(root: T.Group, part: Part, dog: boolean, v: number): Pose {
       });
       legs.push({ upper, lower, phase: (s < 0 ? Math.PI : 0) + (front ? 0 : 2.62), bend: front ? 1 : -1 });
     }
-  return (t, step, pace, rest) => {
+  return (t, step, pace, rest, touch) => {
+    // The hand already eases in and out. Sample its actual stroke rather
+    // than advancing a second clock while this animal is out of sight.
+    const pet = touch?.pet ?? 0;
+    const stroke = touch?.stroke ?? 0;
+    const phase = (t + v * 0.63 + (dog ? 1.1 : 0)) % 8.7;
+    const blink = phase - (phase < 4 ? 2.1 : 5.47);
+    const closed = Math.max(
+      T.MathUtils.smoothstep(pet, 0.64, 0.95),
+      T.MathUtils.smoothstep(blink, -0.078, 0) *
+        (1 - T.MathUtils.smoothstep(blink, 0.034, 0.176)),
+    );
+    eyes.scale.y = 1 - 0.9 * closed;
+    glints.position.z = 0.016 - 0.014 * closed;
     const breath = Math.sin(t * 3.1);
     const y = 0.315 - 0.091 * rest + 0.004 * breath + 0.009 * Math.cos(step * 2) * pace;
     body.position.y = y * scale;
+    // Lean the crown into the palm, then follow its path with the chin.
+    head.position.set(0, 0.16 + 0.014 * pet, 0.216 + 0.009 * stroke);
     head.rotation.set(
-      0.22 * rest - 0.056 * pace * Math.cos(2 * step) + 0.037 * breath,
-      0.32 * Math.sin(t * 1.58) * (1 - pace),
-      0.071 * Math.sin(t * 2.21),
+      0.22 * rest - 0.056 * pace * Math.cos(2 * step) + 0.037 * breath + 0.16 * stroke,
+      0.32 * Math.sin(t * 1.58) * (1 - pace) * (1 - pet),
+      0.071 * Math.sin(t * 2.21) * (1 - pet) - 0.134 * pet - 0.035 * stroke,
     );
     tail.rotation.set(
       (dog ? -1.23 : -0.85) - rest * 0.48 + 0.12 * Math.sin(3 * t),
