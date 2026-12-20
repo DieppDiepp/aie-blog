@@ -33,7 +33,19 @@ export function chessSession(
 ) {
   const model = wizardChess(true);
   const target = new T.Vector3(table.x, 1.05, table.z);
-  const relative = new T.Vector3();
+  // The sphere lives in camera space. Give the outside corners some
+  // lead time before the first piece enters the picture on a pan.
+  const approach = new T.Sphere(new T.Vector3(), table.radius + 0.45);
+  const relative = approach.center;
+  const projection = new T.Matrix4();
+  const frame = new T.Frustum();
+  function inFrame(view: T.PerspectiveCamera) {
+    if (!projection.equals(view.projectionMatrix)) {
+      projection.copy(view.projectionMatrix);
+      frame.setFromProjectionMatrix(projection);
+    }
+    return frame.intersectsSphere(approach);
+  }
   const study = studyPiece(model);
   let leaveAfterStudy = false;
   model.root.position.set(table.x, 0, table.z);
@@ -175,10 +187,10 @@ export function chessSession(
         (relative.length() * Math.tan(T.MathUtils.degToRad(view.fov * 0.5))) /
         (0.5 * view.zoom);
       // A close player can have the camera another seven metres back.
-      // Keep the small set while behind the lens. Only work on a single
-      // new figure per displayed frame when the board comes into sight.
-      if (distance > 10 || relative.z > 2.5) {
-        model.detail(relative.z > 2.5 ? Infinity : distance);
+      // At spawn the table is close but well outside even a wide lens.
+      // Skip carving on every side, including for a shifted photo crop.
+      if (distance > 10 || !inFrame(view)) {
+        model.detail(distance > 10 ? distance : 11);
         // A camera swing, a photograph or a short dash is not a departure.
         if (
           !photo &&

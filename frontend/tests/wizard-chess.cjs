@@ -454,6 +454,47 @@ test("a promoted piece and a capture during a partially prepared walk cannot lea
   assert.equal(board.root.getObjectByName("Promenade chessmen").count, 3);
   require("./.compiled/parts").disposeScene(board.root);
 });
+test("the same camera starts carving at the edge of a shifted crop and keeps the set through a pan", () => {
+  const { chessSession } = require("./.compiled/chess-session");
+  const { table } = require("./.compiled/chess-place");
+  const scene = new T.Scene();
+  const view = new T.PerspectiveCamera(53, 390 / 844, 0.1, 160);
+  const noop = () => {};
+  const session = chessSession(scene, view, { play: noop }, noop, noop, noop);
+  const models = () => {
+    const set = new Set();
+    scene.traverse((o) => {
+      if (o.isMesh && o.userData.square) set.add(o.geometry);
+    });
+    return set;
+  };
+  try {
+    for (const x of [4.5, -4.5]) {
+      view.position.set(table.x + x, 1.05, table.z + 5);
+      view.updateMatrixWorld();
+      assert.equal(session.nearby(view), false);
+      session.nearby(view, true);
+      assert.equal(models().size, 0);
+    }
+    view.setViewOffset(1688, 844, 1298, 0, 390, 844);
+    assert.equal(session.nearby(view), true);
+    assert.equal(models().size, 1);
+    session.nearby(view, true);
+    const set = models();
+    assert.equal(set.size, 12);
+    view.setViewOffset(1688, 844, 0, 0, 390, 844);
+    session.nearby(view);
+    assert.ok(scene.getObjectByName("Promenade chessmen").visible);
+    assert.deepEqual(models(), set);
+    view.setViewOffset(1688, 844, 1298, 0, 390, 844);
+    assert.equal(session.nearby(view), false);
+    assert.ok(!scene.getObjectByName("Promenade chessmen").visible);
+  } finally {
+    session.dispose();
+    require("./.compiled/parts").disposeScene(scene);
+  }
+});
+
 test("walking detail follows the lens, including a photo or an instant arrival before warmup", () => {
   const { chessSession } = require("./.compiled/chess-session");
   const { table } = require("./.compiled/chess-place");

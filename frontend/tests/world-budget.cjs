@@ -385,6 +385,12 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     },
   );
   function checkOpening() {
+    // Even a prolonged stop at spawn must leave the offscreen pieces unbuilt.
+    for (let i = 0; i < 15; i++)
+      assert.equal(session.nearby(cam, false, city.walker.pose), false);
+    scene.traverse((node) => {
+      if (node.userData.square) assert.equal(node.children.length, 0);
+    });
     const { draws, tris, bytes } = estimate(cam);
     assert.ok(
       draws > 0 && draws <= (cam.aspect > 1 ? 79 : 66),
