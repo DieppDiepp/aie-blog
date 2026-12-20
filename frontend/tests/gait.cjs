@@ -560,6 +560,63 @@ test("both silver tips sit over the long ribbons and share their live pivot afte
   }
 });
 
+test("the clasp stays on the moving ties, while plaits and earrings stay on the head", () => {
+  const { disposeScene } = require("./.compiled/parts");
+  const { batchOutfit } = require("./.compiled/outfit");
+  for (const mode of ["walk", "stand"]) {
+    const scene = new T.Scene();
+    const rig = explorer(scene, undefined, mode);
+    const fabric = rig.fabric;
+    const pivots = [];
+    scene.traverse((o) => {
+      if (o.isMesh && o.material === fabric) pivots.push(o.parent);
+    });
+    const { position, tailoring, stitch } = batchOutfit(
+      scene,
+      rig.body,
+      fabric,
+      mode,
+    ).geometry.attributes;
+    const roots = new Set(),
+      tips = new Set(),
+      drops = new Set();
+    const pin = new T.Vector3(),
+      edge = new T.Vector3();
+    for (let i = 0; i < position.count; i++) {
+      if (tailoring.getZ(i) !== 0) continue;
+      const kind = tailoring.getW(i);
+      if (kind < 107 || kind > 111) continue;
+      const joint = pivots[stitch.getX(i)];
+      if (kind === 107 || kind === 108) assert.equal(joint, rig.pony);
+      if (kind === 110) assert.equal(joint, rig.head);
+      edge.fromBufferAttribute(position, i);
+      if (kind === 108 && tailoring.getY(i) === 0) {
+        // The two edge seams sit on the hinge. The curved fold between
+        // them has 11 mm of relief and a 6 mm return on the underside.
+        assert.ok(Math.abs(edge.y + 0.05224) < 0.0001);
+        const relief = edge.z + 0.097;
+        if (Math.abs(tailoring.getX(i)) === 100)
+          assert.ok(Math.abs(relief) < 0.0001);
+        else assert.ok(relief >= -0.0111 && relief <= 0.0061);
+        roots.add(Math.sign(edge.x));
+      }
+      if (kind === 108 && tailoring.getY(i) === 100) {
+        assert.ok(edge.y < -0.27 && edge.z < -0.16);
+        tips.add(Math.sign(edge.x));
+      }
+      if (kind === 109 && edge.z > 0) {
+        assert.equal(joint, rig.head);
+        // The end of the earring mount must reach the actual ear lobe.
+        pin.set(Math.sign(edge.x) * 0.122, 0.108, 0.02);
+        if (pin.distanceTo(edge) < 0.003) drops.add(Math.sign(edge.x));
+      }
+    }
+    for (const set of [roots, tips, drops])
+      assert.deepEqual(set, new Set([-1, 1]));
+    disposeScene(scene);
+  }
+});
+
 test("each triangle in the walking and portrait batches shares one surface type", () => {
   const { batchOutfit } = require("./.compiled/outfit");
   const { disposeScene } = require("./.compiled/parts");
@@ -584,6 +641,10 @@ test("each triangle in the walking and portrait batches shares one surface type"
       if (k === 0 && tailoring.getW(i) === 104) return "sapphire";
       if (k === 0 && tailoring.getW(i) === 105) return "pearls";
       if (k === 0 && tailoring.getW(i) === 106) return "collar";
+      if (k === 0 && tailoring.getW(i) >= 107)
+        return ["bow", "streamer", "crystal", "plait", "pearl stud", "epaulet"][
+          tailoring.getW(i) - 107
+        ];
       if (k === 1 || k === 2) return "hair";
       if (k === 4 && tailoring.getY(i) < 0) return "panel";
       return "weave";
@@ -606,6 +667,12 @@ test("each triangle in the walking and portrait batches shares one surface type"
       "sapphire",
       "pearls",
       "collar",
+      "bow",
+      "streamer",
+      "crystal",
+      "plait",
+      "pearl stud",
+      "epaulet",
     ]);
     if (mode === "walk") {
       expected.add("display");

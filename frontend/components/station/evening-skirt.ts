@@ -80,8 +80,7 @@ export function eveningSkirt() {
   // Negative lengths distinguish the painted panels from the lining.
   // The curve parameters double as UVs after the vertex motion is applied.
   const stops = [
-    0, 0.06, 0.12, 0.18, 0.245, 0.32, 0.41, 0.52, 0.64, 0.76, 0.86, 0.94, 0.988,
-    1,
+    0, 0.1, 0.18, 0.245, 0.32, 0.41, 0.52, 0.64, 0.76, 0.86, 0.95, 1,
   ];
   const steps = 16;
   for (const s of [-1, 1]) {

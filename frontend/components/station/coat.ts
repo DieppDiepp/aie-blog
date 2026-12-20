@@ -1,10 +1,14 @@
 import * as T from "three";
+import { atelierPrint } from "./atelier-print";
 import { finger, thumb, pianoScale } from "./hand-profile";
+
+const silkPrint = atelierPrint("/station/atelier-silk.webp");
 
 const surfaceVaryings = `
      varying vec3 pigment, n, eye, strand;
      // Constant across each triangle: view-space sun and surface kind
-     // (-3 sleeve braid, -2 gilt leaf, -1 bodice, 0 woven, 1 hair, 2 painted silk, 3 star sleeves, 4 glass display, 5 jet, 6 hands, 7 sapphire, 8 pearls, 9 collar).
+     // (-3 sleeve braid, -2 gilt leaf, -1 bodice, 0 woven, 1 hair, 2 painted silk, 3 star sleeves, 4 glass display, 5 jet, 6 hands, 7 sapphire, 8 pearls, 9 collar, 10 bow, 11 tails,
+     // 12 crystal, 13 plait, 14 pearl stud, 15 epaulet).
      flat varying vec4 surface;
 `;
 
@@ -317,6 +321,31 @@ export function coatMaterial(wake?: () => void) {
            normalLocal=mix(normalLocal,normal,tuck);
          }
        }
+       // Only the drops in front of the ear move. The stud, hair
+       // clasp and crystals on the back of the knot remain fixed.
+       if(tailoring.z==0. && (tailoring.w==109.||tailoring.w==111.) && position.z>0.){
+         float drop=max(.0,.098-p.y);
+         float sway=.14*flow.y+.086*ripple(1.7+sign(p.x)*.44);
+         p.x+=drop*(.03*flow.x+.04*sway);
+         p.z-=drop*sway;
+         p.y+=.5*drop*sway*sway;
+       }
+       if(tailoring.z==0. && tailoring.w==108.){
+         float t=strand.y;
+         float wave=ripple(4.*t+sign(p.x)*.69);
+         p.x+=t*t*(.019*flow.x+.038*flow.y+.01*wave);
+         p.z-=t*t*(.034*abs(flow.y)+.009*wave);
+         // The long locks fall either side of the shoulders. The shorter
+         // ribbons sit over the spine and have to clear the collar when
+         // the head dips. Unwind the tie around the actual sewn edge.
+         float pitch=clamp(-2.*tieRotation.x-.055,0.,.72);
+         if(pitch>0.&&t>0.){
+           vec2 knot=vec2(-.05224,-.097);
+           mat2 fold=hinge(pitch*(.71+.29*t));
+           p.yz=knot+fold*(p.yz-knot);
+           normalLocal.yz=fold*normalLocal.yz;
+         }
+       }
        #ifdef OUTFIT_PARTS
          int partIndex=int(stitch);
          vec4 v=outfitView[partIndex]*vec4(p,1.);
@@ -331,7 +360,8 @@ export function coatMaterial(wake?: () => void) {
          strand=position;
          if(tailoring.z==0. && tailoring.w>=94.){
            surface.w=tailoring.w-97.;
-           if(surface.w==-3.)strand.x*=tailoring.x;
+           if(surface.w==-3.||surface.w==15.)strand.x*=tailoring.x;
+           if(surface.w>=10.&&surface.w<=14.)strand.xy=tailoring.xy*.01;
          }
        }
        eye=-v.xyz;
@@ -540,6 +570,106 @@ export function coatMaterial(wake?: () => void) {
          float fine=1.-smoothstep(.002,.008,aa);
          col=mix(col,vec3(.39,.5,.81)*light,trim*fine*.64);
          col=mix(col,vec3(.9,.62,.29)*light,lightLine*fine*.83);
+       }else if(surface.w==10.||surface.w==11.){
+         // Sapphire grosgrain. Broad silk folds remain legible at walking
+         // distance. Taper the narrow silver inlay before it aliases.
+         float u=strand.x,t=strand.y;
+         bool train=surface.w==11.;
+         float aa=clamp(.57*width,.009,.2);
+         float fine=1.-smoothstep(.07,.23,width);
+         float border=1.-abs(u);
+         float piping=1.-smoothstep(.018-aa,.028+aa,border);
+         float roll=smoothstep(-.55,.4,u);
+         float fold=1.-smoothstep(.0,.19,abs(u+.22));
+         float satin=1.-smoothstep(.03,.36,abs(u-.35-.31*t));
+         vec3 silk=mix(vec3(.008,.009,.055),vec3(.024,.052,.34),roll);
+         silk+=vec3(.028,.061,.24)*satin;
+         silk*=1.-.54*fold;
+         if(train){
+           // Folded silver kite, with one bright facet and a divided stem.
+           float x=u-.14;
+           float kite=abs(x)*.39+abs(t-.773);
+           float rim=1.-smoothstep(.139-aa*.31,.144+aa*.31,kite);
+           float inset=smoothstep(.084-aa*.32,.094+aa*.32,kite);
+           float split=smoothstep(-aa,aa,x+1.55*(t-.77));
+           vec3 metal=mix(vec3(.21,.38,.81),vec3(.82,.96,1.),split);
+           vec3 glass=mix(vec3(.038,.089,.41),vec3(.16,.36,.87),1.-split);
+           silk=mix(silk,mix(glass,metal,inset),rim*fine);
+           float spine=max(abs(x)-.025,4.*abs(t-.555)-.355);
+           float wing=max(abs(abs(x)-1.73*(t-.527)),4.*abs(t-.622)-.37);
+           float bloom=abs(x)+3.7*abs(t-.47);
+           float mark=min(min(spine,wing),bloom-.134);
+           silk=mix(silk,metal,(1.-smoothstep(.018-aa,.046+aa,mark))*fine);
+           float star=abs(u+.65)+4.*abs(t-.31);
+           silk+=vec3(.14,.21,.46)*(1.-smoothstep(.27-aa,.41+aa,star))*fine;
+           if(fine>0.){
+             vec2 loom=vec2(u*3.,t*11.);
+             vec2 cell=floor(loom);
+             float seed=fract(dot(cell,vec2(.735,.367)));
+             vec2 p=abs(fract(loom)-vec2(.22+.56*seed,.47));
+             float stitch=1.-smoothstep(.04,.14+aa,length(p));
+             silk+=vec3(.33,.51,.8)*fine*stitch*smoothstep(.55,.89,seed);
+           }
+           float hem=abs(t-.955);
+           silk+=vec3(.09,.17,.38)*(1.-smoothstep(.004,.018+aa,hem))*fine;
+         }else{
+           float pocket=max(abs(u-.27)-.51,t*2.-1.57+.25*(u-.24)*(u-.24));
+           float seam=1.-smoothstep(-aa,aa,pocket);
+           silk=mix(silk*.37,silk*1.19,seam);
+           float crease=abs(u+.14-.27*t*(1.-t));
+           silk*=.54+.46*smoothstep(0.,.12+aa,crease);
+           silk+=vec3(.07,.10,.22)*(1.-smoothstep(0.,.046+aa,abs(crease-.081)))*fine;
+           float rim=min(abs(u+.81),abs(u-.79));
+           float edge=1.-smoothstep(.014-aa,.028+aa,rim);
+           silk+=vec3(.12,.17,.46)*edge*fine;
+           silk*=.58+.42*smoothstep(.04,.55,t);
+         }
+         col=mix(silk,vec3(.004,.005,.033),piping)*light;
+       }else if(surface.w==12.||surface.w==14.){
+         vec2 q=strand.xy;
+         float aa=clamp(.5*width,.025,.29);
+         float edge=abs(q.x)+abs(q.y);
+         float bevel=smoothstep(.74-aa,.86+aa,edge);
+         float flank=smoothstep(-aa,aa,q.x);
+         float upper=smoothstep(-aa,aa,q.y);
+         vec3 facet=mix(vec3(.075,.18,.74),vec3(.26,.72,1.),flank);
+         facet=mix(facet,mix(vec3(.73,.97,1.),vec3(.23,.42,.94),flank),upper);
+         facet=mix(facet,vec3(.32,.66,1.),smoothstep(-aa,aa,abs(q.x)-abs(q.y))*.44);
+         if(surface.w==14.){
+           facet=mix(vec3(.36,.48,.81),vec3(1.,.94,.84),smoothstep(-.75,.18,q.y-.37*q.x));
+         }
+         float ray=abs(q.x+q.y*.5);
+         float flash=1.-smoothstep(.06,.35,length(q-vec2(-.16,.24)));
+         facet+=vec3(.18,.23,.29)*(1.-smoothstep(.03,.13,ray))*(1.-bevel);
+         col=mix(facet,vec3(.046,.061,.21),bevel*.79)*(.66+.34*light)+flash*.63;
+       }else if(surface.w==13.){
+         float side=abs(strand.x);
+         float overlap=.5+.5*cos(strand.y*37.7);
+         float ink=smoothstep(.59,.98,side);
+         float glint=1.-smoothstep(.04,.31,abs(strand.x+.23));
+         col=mix(vec3(.61,.69,.96),vec3(.076,.11,.32),ink)*light;
+         col*=.82+.18*overlap;
+         col+=vec3(.2,.21,.26)*glint*(.2+.8*overlap);
+       }else if(surface.w==15.){
+         // Scalloped epaulet with a row of cut-glass lozenges.
+         float y=strand.y-.085*strand.x;
+         float u=atan(strand.z,strand.x+.00001)*2.54648;
+         float d=abs(fract(u+.5)-.5);
+         float aa=clamp(.6*width,.0008,.012);
+         float hem=y+.054-.016*d;
+         float edge=1.-smoothstep(.001-aa,.001+aa,abs(hem));
+         float lozenge=d*.063+abs(y+.02);
+         float gem=1.-smoothstep(.013-aa,.014+aa,lozenge);
+         vec3 velvet=mix(vec3(.015,.019,.095),vec3(.043,.08,.45),smoothstep(.05,.47,d));
+         float silk=smoothstep(-aa,aa,hem)*(1.-smoothstep(.006-aa,.024+aa,y));
+         float thread=1.-smoothstep(.032,.12+aa*10.,abs(d-.35));
+         float arch=abs(d-.30+abs(y+.018)*5.);
+         float filigree=1.-smoothstep(.015,.047+aa*8.,arch);
+         float resolve=1.-smoothstep(.002,.007,aa);
+         velvet+=vec3(.062,.1,.3)*(thread+.75*filigree)*resolve;
+         col=mix(col,velvet*light,silk);
+         col=mix(col,vec3(.91,.77,.49)*light,edge);
+         col=mix(col,mix(vec3(.17,.51,.97),vec3(.78,1.,1.),smoothstep(-.021,-.019,y)),gem);
        }else if(surface.w==0.){
          // Fine woven lines follow each piece of cloth, fading before
          // the threads become smaller than a pixel on a moving traveller.
@@ -580,22 +710,11 @@ export function coatMaterial(wake?: () => void) {
   // Load asynchronously. Retain the vertex-painted lining as the
   // fallback while decoding and when a texture cannot be fetched.
   if (typeof Image !== "undefined") {
-    const image = new Image();
-    const cloth = new T.Texture(image);
-    cloth.colorSpace = T.SRGBColorSpace;
-    cloth.anisotropy = 4;
-    image.decoding = "async";
-    image.onload = () => {
-      cloth.needsUpdate = true;
-      fabric.uniforms.silkMap.value = cloth;
+    const cloth = silkPrint(wake, (texture) => {
+      fabric.uniforms.silkMap.value = texture;
       fabric.uniforms.printed.value = true;
-      wake?.();
-    };
-    fabric.addEventListener("dispose", () => {
-      image.onload = null;
-      cloth.dispose();
     });
-    image.src = "/station/atelier-silk.webp";
+    fabric.addEventListener("dispose", () => cloth.dispose());
   }
   function illuminate(d: number, n: number) {
     const day = 1 - d - n;

@@ -1,6 +1,7 @@
 import * as T from "three";
 import { finger as digitProfile, thumb as thumbProfile } from "./hand-profile";
 import { coatMaterial } from "./coat";
+import { coronet } from "./coronet";
 import { hairstyle } from "./hairstyle";
 import { portraitFace } from "./portrait-face";
 import { eveningSkirt } from "./evening-skirt";
@@ -74,7 +75,7 @@ export function explorer(
   // that byte for their strand or finger weights instead.
   function finish(
     mesh: T.Mesh,
-    kind: 94 | 95 | 96 | 100 | 101 | 102 | 104 | 105 | 106,
+    kind: 94 | 95 | 96 | 100 | 101 | 102 | 104 | 105 | 106 | 112,
   ) {
     const g = mesh.geometry;
     const flags = new T.BufferAttribute(
@@ -105,8 +106,9 @@ export function explorer(
     w: number,
     h: number,
     d: number,
+    rings = 8,
   ) {
-    const m = tint(p, new T.SphereGeometry(1, 12, 8), c, x, y, z);
+    const m = tint(p, new T.SphereGeometry(1, 12, rings), c, x, y, z);
     m.scale.set(w, h, d);
     return m;
   }
@@ -418,7 +420,7 @@ export function explorer(
   const head = group(torso, 0, 0.639, 0.014);
   torso.scale.set(0.683, 0.984, 0.825);
   head.scale.set(1.157, 0.883 / body.scale.y, 1.06);
-  oval(head, hair, 0, 0.206, -0.023, 0.143, 0.145, 0.14);
+  oval(head, hair, 0, 0.206, -0.023, 0.143, 0.145, 0.14, 6);
   part(head, hairstyle(), fabric, 0, 0, 0);
   for (const s of [-1, 1]) {
     // Enamel ear pendants are set behind the long strands.
@@ -447,33 +449,10 @@ export function explorer(
         [0.022, 0.002, 0.007],
       ],
       1,
-      8,
-    );
-    const stud = group(head, s * 0.129, 0.104, 0.022);
-    cut(
-      stud,
-      gold,
-      [
-        [-0.071, 0.002, 0.002],
-        [-0.044, 0.013, 0.013],
-        [-0.015, 0.003, 0.003],
-        [0.006, 0.009, 0.009],
-      ],
-      1,
-      6,
-    );
-    cut(
-      stud,
-      piping,
-      [
-        [-0.065, 0.003, 0.003],
-        [-0.044, 0.014, 0.014],
-        [-0.029, 0.005, 0.005],
-      ],
-      1,
       6,
     );
   }
+  tint(head, coronet(), shell);
   finishTrim(head);
   const { face, express, gaze, mood, faceLight } = portraitFace("female", wake);
   head.add(face);
@@ -483,6 +462,7 @@ export function explorer(
   fabric.uniforms.tieOrigin = { value: pony.position };
   fabric.uniforms.tieRotation = { value: pony.quaternion };
   part(pony, hairstyle(true), fabric, 0, 0, 0);
+  tint(pony, coronet(pony), shell);
   finishTrim(pony);
   const sash = group(torso, 0, 0.108, -0.174);
   for (const s of [-1, 1]) {
@@ -641,7 +621,7 @@ export function explorer(
       [-0.113, 0.097, 0.097, 0, 0.023 * s, 0, 0xb98767],
       [-0.105, 0.095, 0.097, 0, 0.023 * s, 0, 0xf6d6a5],
     ]);
-    cut(
+    const epaulet = cut(
       arm,
       shell,
       [
@@ -658,6 +638,9 @@ export function explorer(
       0.93,
       14,
     );
+    finish(epaulet, 112);
+    const border = epaulet.geometry.getAttribute("tailoring");
+    for (let i = 0; i < border.count; i++) border.setX(i, s);
     finish(braid, 94);
     const trim = braid.geometry.getAttribute("tailoring");
     for (let i = 0; i < trim.count; i++) trim.setX(i, s);
@@ -810,7 +793,7 @@ export function explorer(
         [0.201, 0.107, 0.107, 0, 0, 0, 0x38405c],
       ],
       1,
-      20,
+      16,
     ).rotation.x = Math.PI / 2;
     const screen = tint(
       bot,
@@ -824,14 +807,20 @@ export function explorer(
     screen.scale.set(0.105, 0.04, 0.105);
     finish(screen, 101);
     for (const s of [-1, 1]) {
-      cut(bot, ink, [
-        [0.156, 0.067, 0.067],
-        [0.179, 0.074, 0.074],
-        [0.193, 0.062, 0.062],
-        [0.197, 0.043, 0.043, 0, 0, 0, orange],
-        [0.204, 0.036, 0.036, 0, 0, 0, orange],
-        [0.207, 0.024, 0.024, 0, 0, 0, gold],
-      ]).rotation.z = (-s * Math.PI) / 2;
+      cut(
+        bot,
+        ink,
+        [
+          [0.156, 0.067, 0.067],
+          [0.179, 0.074, 0.074],
+          [0.193, 0.062, 0.062],
+          [0.197, 0.043, 0.043, 0, 0, 0, orange],
+          [0.204, 0.036, 0.036, 0, 0, 0, orange],
+          [0.207, 0.024, 0.024, 0, 0, 0, gold],
+        ],
+        1,
+        10,
+      ).rotation.z = (-s * Math.PI) / 2;
     }
     const fin = group(bot, 0, 0.165, 0);
     fin.rotation.z = 0.56;
