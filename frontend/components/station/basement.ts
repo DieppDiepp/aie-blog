@@ -1,7 +1,6 @@
 import * as T from "three";
 import { archiveSource, type ArchiveKit } from "./archive-loader";
 import { browseFrame } from "./rack-picker";
-import { foundryProbe } from "./foundry-light";
 import { archivePlan } from "./archive-standby";
 import { machineDepth, shaftFlight, clutchOpen } from "./shaft-flight";
 import type { Entry } from "./zones";
@@ -32,7 +31,6 @@ export function basement(
   plan.enter();
   const lens = surface.clone(),
     lower = camera.clone();
-  let map: T.WebGLRenderTarget | undefined;
   let machine: ReturnType<ArchiveKit["archive"]> | null = null;
   let kit = source.current;
   let disposed = false,
@@ -57,17 +55,7 @@ export function basement(
     );
   }
   function* assemble() {
-    const light = new T.PMREMGenerator(renderer);
-    const probe = foundryProbe();
-    try {
-      map = light.fromEquirectangular(probe);
-    } finally {
-      probe.dispose();
-      light.dispose();
-    }
-    hall.environment = map.texture;
-    hall.environmentIntensity = 1.05;
-    hall.add(new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.55));
+    plan.light(renderer);
     yield;
     while (!plan.advance(kit!)) yield;
     const ready = plan.ready!;
@@ -129,6 +117,17 @@ export function basement(
         if (lens.position.y <= -6.95 || inWell()) assembleFrame(true);
         else if (direction > 0 && progress > 0) assembleFrame(false);
       }
+    } else if (
+      direction > 0 &&
+      !reduce &&
+      !skip &&
+      !plan.warmed &&
+      progress < 0.34 &&
+      !inWell()
+    ) {
+      // Never add compile work to the first dual-scene pass or block
+      // descent waiting for a compiler. Cold starts use spare approach frames.
+      plan.warm(renderer);
     }
     const stage = machine?.render(now, elapsed, reduce) ?? "rack";
     if (machine) path(lens, camera, progress);
@@ -208,7 +207,6 @@ export function basement(
       renderer.toneMappingExposure = exposure;
       construction.return();
       plan.dispose();
-      map?.dispose();
     },
   };
 }

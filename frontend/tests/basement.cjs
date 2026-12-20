@@ -522,6 +522,78 @@ test("the well uses the live descent lens and catches the lock once in each dire
   room.dispose();
 });
 
+test("the descent primes small shader batches before the first shared pass", (t) => {
+  const { room, state, renderer } = setup(t);
+  t.after(() => room.dispose());
+  const warmed = new Set();
+  let batches = 0;
+  renderer.compile = (batch, lens, hall) => {
+    if (!hall) return;
+    assert.ok(hall.environment);
+    assert.equal(renderer.toneMapping, T.ACESFilmicToneMapping);
+    assert.equal(state.underground, 0);
+    assert.ok(batch.children.length > 0 && batch.children.length <= 4);
+    for (const mesh of batch.children) {
+      assert.notEqual(mesh.parent, batch);
+      for (const m of [].concat(mesh.material)) warmed.add(m);
+    }
+    batches++;
+  };
+  for (let i = 0; i < 90 && !state.underground; i++) {
+    const before = batches;
+    room.render((i * 1000) / 60, i ? 1000 / 60 : 0, false);
+    assert.ok(batches - before <= 1);
+    assert.equal(renderer.toneMapping, T.NoToneMapping);
+  }
+  assert.equal(state.underground, 1);
+  assert.ok(batches > 1);
+  state.hall.traverseVisible((o) => {
+    if (o.material)
+      for (const m of [].concat(o.material)) assert.ok(warmed.has(m));
+  });
+});
+
+test("idle light and programs pass to the descent once and release on departure", (t) => {
+  let prepared;
+  const { state, room } = setup(
+    t,
+    1.6,
+    false,
+    { current: core },
+    (sound, entries, wake, state) => {
+      const jobs = [];
+      const renderer = { toneMapping: T.NoToneMapping, compile() {} };
+      const standby = archiveStandby(
+        sound,
+        entries,
+        wake,
+        () => true,
+        { current: core },
+        (run) => {
+          jobs.push(run);
+          return () => {};
+        },
+        renderer,
+      );
+      standby.approach({ x: 0, z: 5.5 }, true, false);
+      for (let i = 0; i < 100 && jobs.length; i++) jobs.shift()(true);
+      assert.equal(state.maps, 1);
+      assert.equal(T.TextureLoader.prototype.load.mock.callCount(), 0);
+      prepared = standby.take();
+      standby.dispose();
+      assert.equal(prepared.warmed, true);
+      return prepared;
+    },
+  );
+  room.skip();
+  room.render(0, 0, false);
+  assert.equal(state.maps, 1);
+  assert.equal(state.hall, prepared.hall);
+  assert.equal(state.released, 0);
+  room.dispose();
+  assert.equal(state.released, 1);
+});
+
 test("cold 30 Hz descent keeps the handoff bounded and shares tools across the vault", (t) => {
   const parts = require("./.compiled/parts");
   const bake = parts.bake,

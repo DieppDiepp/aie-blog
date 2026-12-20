@@ -1,4 +1,5 @@
 import * as T from "three";
+import { foundryProbe } from "./foundry-light";
 import {
   archiveSource,
   assemblyRadius,
@@ -8,8 +9,42 @@ import { disposeScene } from "./parts";
 import type { StationSound } from "./sound";
 import type { Entry } from "./zones";
 
-// An unlit, detached hall has no WebGL resources. The first frame after
-// F adds its own light probe and chooses the current book and lens.
+// Compile against the final hall lighting before both worlds have to
+// share a frame. The scratch group only borrows leaf references for
+// traversal. Never reparent meshes or render a hidden second scene.
+function* preparePrograms(
+  hall: T.Scene,
+  camera: T.Camera,
+  renderer: T.WebGLRenderer,
+) {
+  const pending: T.Mesh[] = [];
+  const seen = new Set<T.Material>();
+  hall.traverse((o) => {
+    if (!(o instanceof T.Mesh)) return;
+    let fresh = false;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (!seen.has(m)) fresh = true;
+      seen.add(m);
+    }
+    if (fresh) pending.push(o);
+  });
+  const batch = new T.Group();
+  while (pending.length) {
+    batch.children.length = 0;
+    for (let i = 0; i < 4 && pending.length; i++)
+      batch.children.push(pending.pop()!);
+    const tone = renderer.toneMapping;
+    try {
+      renderer.toneMapping = T.ACESFilmicToneMapping;
+      renderer.compile(batch, camera, hall);
+    } finally {
+      renderer.toneMapping = tone;
+      batch.children.length = 0;
+    }
+    yield;
+  }
+}
+
 export function archivePlan(
   sound: StationSound,
   entries: () => Entry[],
@@ -35,9 +70,42 @@ export function archivePlan(
     );
   }
   let work: ReturnType<typeof build> | undefined;
+  let map: T.WebGLRenderTarget | undefined;
+  let programs: ReturnType<typeof preparePrograms> | undefined;
+  let warmed = false;
+  function light(renderer: T.WebGLRenderer) {
+    if (map) return;
+    const gen = new T.PMREMGenerator(renderer),
+      probe = foundryProbe();
+    try {
+      map = gen.fromEquirectangular(probe);
+    } finally {
+      probe.dispose();
+      gen.dispose();
+    }
+    hall.environment = map.texture;
+    hall.environmentIntensity = 1.05;
+    hall.add(new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.55));
+  }
+  function warm(renderer: T.WebGLRenderer) {
+    if (warmed) return true;
+    if (!map) {
+      light(renderer);
+      return false;
+    }
+    if (!ready) return false;
+    programs ??= preparePrograms(hall, camera, renderer);
+    warmed = !!programs.next().done;
+    return warmed;
+  }
   return {
     hall,
     camera,
+    light,
+    warm,
+    get warmed() {
+      return warmed;
+    },
     get ready() {
       return ready;
     },
@@ -53,7 +121,9 @@ export function archivePlan(
     dispose() {
       panorama = undefined;
       work?.return();
+      programs?.return();
       disposeScene(hall);
+      map?.dispose();
     },
   };
 }
@@ -74,6 +144,7 @@ export function archiveStandby(
   idle: () => boolean,
   source: Pick<typeof archiveSource, "current"> = archiveSource,
   defer: Defer = atRest,
+  renderer?: T.WebGLRenderer,
 ) {
   let plan: ReturnType<typeof archivePlan> | undefined;
   let pending: (() => void) | undefined;
@@ -99,7 +170,9 @@ export function archiveStandby(
       if (!spare || !idle()) return;
       try {
         plan ??= archivePlan(sound, entries, wake);
-        if (!plan.advance(kit)) queue(kit);
+        if (!plan.ready) {
+          if (!plan.advance(kit) || renderer) queue(kit);
+        } else if (renderer && !plan.warm(renderer)) queue(kit);
       } catch {
         // Never hand a closed generator to F. Retry only on entry or a new visit.
         release();
@@ -118,7 +191,13 @@ export function archiveStandby(
       // discarding a partially built hall on a single step backwards.
       if (island || r2 >= 7.6 ** 2) return release();
       if (!resting || r2 > assemblyRadius ** 2) return cancel();
-      if (visited || pending || plan?.ready || !source.current) return;
+      if (
+        visited ||
+        pending ||
+        (plan?.ready && (!renderer || plan.warmed)) ||
+        !source.current
+      )
+        return;
       queue(source.current);
     },
     take() {

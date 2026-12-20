@@ -663,6 +663,9 @@ function MountedWorld({
               document.hasFocus() &&
               !city.moving() &&
               !!rack.current.length,
+            archiveSource,
+            undefined,
+            renderer,
           )
         : undefined;
     let listRequested = false;
