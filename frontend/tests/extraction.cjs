@@ -464,6 +464,39 @@ test("moving hub batches submit one geometry per material and follow every rigid
     });
   }
 });
+test("reused probe rows preserve independent banks of lights at their edges", () => {
+  const texture = foundryProbe();
+  const { data, width } = texture.image;
+  const red = (x, y) => data[(y * width + x) * 4];
+  const half = T.DataUtils.toHalfFloat;
+  // The narrow rim starts before the windows and ends one row earlier.
+  for (const [y, cool] of [
+    [87, 0],
+    [88, 19],
+    [93, 19],
+    [94, 21.65],
+    [179, 21.65],
+    [180, 2.65],
+    [181, 0],
+  ])
+    assert.equal(red(303, y), half((y < 128 ? 0.022 : 0.056) + cool * 0.76));
+  // Skylight crossbars, strips over the balcony, columns and amber lamps.
+  assert.equal(red(319, 195), half(0.2));
+  assert.equal(red(319, 197), half(0.2 + 2.6 * 0.76));
+  for (const [y, warm] of [
+    [60, 0],
+    [61, 4.8],
+    [114, 5.9],
+    [115, 11.5],
+    [116, 10.4],
+    [117, 4.8],
+  ])
+    assert.equal(red(8, y), half(0.022 + warm));
+  assert.equal(red(169, 161), half(0.056 + 2.9));
+  assert.equal(red(169, 162), half(0.056));
+  texture.dispose();
+});
+
 test("the local HDR light probe has finite half-float values and a bounded upload", () => {
   const texture = foundryProbe();
   const data = texture.image.data;

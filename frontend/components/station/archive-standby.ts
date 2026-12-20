@@ -14,6 +14,7 @@ import type { Entry } from "./zones";
 // traversal. Never reparent meshes or render a hidden second scene.
 function preparePrograms(hall: T.Scene, camera: T.Camera) {
   const pending: T.Mesh[] = [];
+  const bounds = new Set<T.BufferGeometry>();
   const seen = new Set<T.Material>();
   const instances = new Set<T.Material>();
   const batch = new T.Group();
@@ -21,6 +22,13 @@ function preparePrograms(hall: T.Scene, camera: T.Camera) {
   function collect(root: T.Object3D, addresses = false) {
     root.traverse((o) => {
       if (!(o instanceof T.Mesh)) return;
+      // Material reuse does not imply geometry reuse. Warm local bounds
+      // only, never the changing extents of an entire instance batch.
+      if (
+        !o.geometry.boundingSphere &&
+        !(o instanceof T.InstancedMesh && o.boundingSphere)
+      )
+        bounds.add(o.geometry);
       const known = o instanceof T.InstancedMesh ? instances : seen;
       let fresh = false;
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
@@ -39,6 +47,18 @@ function preparePrograms(hall: T.Scene, camera: T.Camera) {
     });
   }
   function compile(renderer: T.WebGLRenderer) {
+    // Three otherwise scans the entire hall on the first shared frame.
+    // Let a large welded section take a slot of its own.
+    let vertices = 0;
+    for (const geometry of bounds) {
+      if (!geometry.boundingSphere) {
+        const count = geometry.attributes.position.count;
+        if (vertices && vertices + count > 6144) break;
+        geometry.computeBoundingSphere();
+        vertices += count;
+      }
+      bounds.delete(geometry);
+    }
     // Only the current arc has painted address plates. Stage at most
     // one canvas per approach frame and let Three cache its version.
     if (plates.length) renderer.initTexture(plates.pop()!);
@@ -58,7 +78,7 @@ function preparePrograms(hall: T.Scene, camera: T.Camera) {
     collect,
     compile,
     get pending() {
-      return pending.length > 0 || plates.length > 0;
+      return pending.length > 0 || plates.length > 0 || bounds.size > 0;
     },
   };
 }

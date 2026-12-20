@@ -201,6 +201,7 @@ export function* mechanism(
   }
   fanGuide(binding, gunmetal, brass);
   bake(binding, "compact");
+  complete?.(binding);
   yield;
   const fan = yield* assembleFan(volume);
   const sweep = new T.ShaderMaterial({
@@ -246,6 +247,7 @@ export function* mechanism(
   glow(carriage, 0, -0.638, 0.66, 1.53, 0.23);
   for (const side of [-1, 1]) glow(gleam, side * 0.49, 0.01, 0.032, 0.13, 1.73);
   bake(gleam, "compact");
+  complete?.(volume);
   yield;
   const locks = yield* assembleLocks(volume);
   complete?.(carriage);

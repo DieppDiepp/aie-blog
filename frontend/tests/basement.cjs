@@ -529,7 +529,7 @@ test("the well uses the live descent lens and catches the lock once in each dire
 
 for (const hz of [30, 60])
   test(
-    "the descent primes shaders and label textures before the first shared pass at " +
+    "the descent primes bounds, shaders and label textures before the first shared pass at " +
       hz +
       " Hz",
     (t) => {
@@ -574,6 +574,14 @@ for (const hz of [30, 60])
         else assert.ok(!state.uploads.has(map));
       }
       state.hall.traverseVisible((o) => {
+        if (o.isMesh && !o.boundingSphere)
+          assert.ok(
+            o.geometry.boundingSphere,
+            "cold bounds: " +
+              (o.name || o.parent.name) +
+              " " +
+              o.geometry.attributes.position.count,
+          );
         if (o.material)
           for (const m of [].concat(o.material)) assert.ok(warmed.has(m));
       });
