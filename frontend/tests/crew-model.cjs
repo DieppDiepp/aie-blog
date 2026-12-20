@@ -72,6 +72,49 @@ test("planted guides keep ankle and shadow poses across breathing, turns and cro
   }
 });
 
+test("both cuff profiles close their caps with flat outward normals and no degenerate faces", () => {
+  const scene = new T.Scene(),
+    crew = crewModel(scene, 7);
+  const band = scene.children.find(
+    (m) =>
+      !m.geometry.attributes.panel &&
+      m.geometry.attributes.normal &&
+      Number.isFinite(m.geometry.drawRange.count),
+  );
+  const {
+    index,
+    attributes: { position, normal },
+    drawRange,
+  } = band.geometry;
+  const a = new T.Vector3(),
+    b = new T.Vector3(),
+    c = new T.Vector3(),
+    n = new T.Vector3();
+  for (const sides of [8, 6]) {
+    crew.distance(sides === 6);
+    let caps = 0,
+      wall = 0;
+    for (
+      let i = drawRange.start;
+      i < drawRange.start + drawRange.count;
+      i += 3
+    ) {
+      a.fromBufferAttribute(position, index.getX(i));
+      b.fromBufferAttribute(position, index.getX(i + 1));
+      c.fromBufferAttribute(position, index.getX(i + 2));
+      n.subVectors(b, a).cross(c.sub(a));
+      assert.ok(n.lengthSq() > 1e-10);
+      for (let j = 0; j < 3; j++)
+        assert.ok(n.dot(b.fromBufferAttribute(normal, index.getX(i + j))) > 0);
+      if (n.y) caps += n.length() / 2;
+      else wall += n.length() / 2;
+    }
+    const angle = Math.PI / sides;
+    assert.ok(Math.abs(wall - sides * Math.sin(angle)) < 1e-6);
+    assert.ok(Math.abs(caps - 0.25 * sides * Math.sin(2 * angle)) < 1e-6);
+  }
+});
+
 test("seven crew share five batches, including floor shadows", () => {
   const scene = new T.Scene();
   const crew = crewModel(scene, 7);

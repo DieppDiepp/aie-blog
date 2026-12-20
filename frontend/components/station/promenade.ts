@@ -31,6 +31,7 @@ export function promenade(
     side: 0,
     yaw: Number(hosts[i]?.yaw ?? 0),
     attention: 0,
+    outline: false,
     dx: 0,
     dz: 0,
   }));
@@ -86,6 +87,13 @@ export function promenade(
   ) {
     let nearest = Infinity;
     const m = camera.matrixWorldInverse.elements;
+    // At 1440 px high, 24 mm piping spans under one pixel beyond
+    // this depth. Decide per person so a nearby speaker cannot force
+    // the whole promenade to upload its fine trim.
+    const focal =
+      !speaker && !photo && camera instanceof T.PerspectiveCamera
+        ? camera.projectionMatrix.elements[5]
+        : Infinity;
     lens.update(camera);
     for (let i = 0; i < count; i++) {
       const actor = actors[i],
@@ -105,7 +113,10 @@ export function promenade(
       }
       // Use projected size, including zoom, not the distance to the player.
       const depth = -(m[2] * actor.x + m[6] * 0.9 + m[10] * actor.z + m[14]);
-      if (mask & figure) nearest = Math.min(depth, nearest);
+      if (mask & figure) {
+        nearest = Math.min(depth, nearest);
+        actor.outline = depth > focal * (actor.outline ? 22 : 26);
+      }
       model.pose(
         i,
         actor.x,
@@ -117,6 +128,7 @@ export function promenade(
         time + i,
         coverage,
         mask,
+        actor.outline,
       );
     }
     // Keep every visible uniform at full detail if even one person is

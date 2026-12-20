@@ -141,6 +141,97 @@ test("each guide points to real posts by slug and the observatory follows the pu
   }
 });
 
+test("island views thin fine accents per walker without reuploading stationary faces, uniforms or shadows", () => {
+  const scene = new T.Scene(),
+    people = promenade(scene);
+  people.advance(spawn, 0, true);
+  const camera = new T.PerspectiveCamera(53, 16 / 9, 0.1, 240);
+  function shot(distance, zoom = 1, photo = false) {
+    camera.position.set(0, 1.5, distance);
+    camera.lookAt(0, 1.5, 0);
+    camera.zoom = zoom;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    people.show(camera, undefined, false, undefined, photo);
+    return scene.children.reduce((n, o) => n + o.count, 0);
+  }
+  const stable = scene.children.filter(
+    (m) => m.geometry.attributes.panel || m.geometry.attributes.shadowBounds,
+  );
+  const versions = () =>
+    stable.flatMap((m) =>
+      [
+        m.instanceMatrix,
+        m.instanceColor,
+        ...Object.values(m.geometry.attributes),
+      ].map((a) => (a.data ?? a).version),
+    );
+  const capture = () =>
+    scene.children.map((m) =>
+      [m.instanceMatrix, m.instanceColor, m.geometry.attributes.crewAlpha].map(
+        (a) => a.array.slice(0, m.count * a.itemSize),
+      ),
+    );
+  const near = shot(34),
+    full = capture(),
+    before = versions();
+  const mixed = shot(53);
+  const remote = shot(85);
+  assert.ok(remote < mixed && mixed < near);
+  assert.ok(remote <= near * 0.68);
+  assert.deepEqual(versions(), before);
+  assert.equal(shot(85, 2.6), near);
+  assert.deepEqual(capture(), full);
+  assert.deepEqual(versions(), before);
+  assert.equal(shot(85), remote);
+  assert.equal(shot(85, 1, true), near);
+  assert.deepEqual(capture(), full);
+  // Mai is the closest at ~49 m. Keep her trim until crossing the far
+  // threshold, and wait to add it back across the nearer threshold.
+  const approaching = shot(58);
+  assert.ok(approaching > remote && approaching < near);
+  assert.equal(shot(76), remote);
+  assert.equal(shot(58), remote);
+  assert.ok(shot(51) > remote);
+  assert.equal(shot(34), near);
+  assert.deepEqual(capture(), full);
+  assert.deepEqual(versions(), before);
+});
+
+test("four island orbits keep all seven shadows and faces with compact distant submissions", () => {
+  for (const aspect of [16 / 9, 390 / 844]) {
+    const scene = new T.Scene(),
+      people = promenade(scene);
+    const camera = new T.PerspectiveCamera(53, aspect, 0.1, 250);
+    const head = scene.children.find((o) => o.geometry.attributes.haircut);
+    const shadow = scene.children.find(
+      (o) => o.geometry.attributes.shadowBounds,
+    );
+    for (let i = 0; i < 360; i++) {
+      const a = (i * Math.PI) / 45;
+      camera.position.set(88 * Math.sin(a), 2, 88 * Math.cos(a));
+      camera.lookAt(0, 1.34, 0);
+      camera.updateMatrixWorld();
+      people.advance(spawn, 1 / 60, false);
+      people.show(camera);
+      assert.equal(head.count, 7);
+      assert.equal(shadow.count, 7);
+      let faces = 0,
+        bytes = 0;
+      for (const m of scene.children) {
+        const g = m.geometry;
+        faces += (m.count * Math.min(g.drawRange.count, g.index.count)) / 3;
+        bytes += m.instanceMatrix.updateRanges.reduce(
+          (n, r) => n + 4 * r.count,
+          0,
+        );
+      }
+      assert.ok(faces <= 9050, faces + " triangles");
+      assert.ok(bytes <= 17000, bytes + " bytes");
+    }
+  }
+});
+
 test("the wide lens shares distant outlines until a zoom, photograph or conversation needs the fine seams", () => {
   const scene = new T.Scene(),
     people = promenade(scene);

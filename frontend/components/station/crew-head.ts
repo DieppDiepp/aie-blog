@@ -125,7 +125,9 @@ function headShape(distant: boolean) {
       );
       if (j) {
         const n = i === sides - 1 ? k + 1 - sides : k + 1;
-        indices.push(k - sides, n - sides, k, k, n - sides, n);
+        // The crown starts at a pole. Its first two vertices coincide.
+        if (j > 1) indices.push(k - sides, n - sides, k);
+        indices.push(k, n - sides, n);
       }
     }
   }

@@ -1,5 +1,4 @@
 import * as T from "three";
-import { closedCylinder } from "./closed-cylinder";
 import { fixLocal } from "./parts";
 import { uploadPanels } from "./crew-sheet";
 import { crewCloth } from "./crew-cloth";
@@ -63,6 +62,39 @@ export function placePart(
   out[i + 15] = 1;
 }
 
+// Uniform cuffs are solid colours. The side needs no UV seam and
+// each planar cap can use the first rim vertex instead of a centre.
+// Keep a separate rim for the flat normal, including the goggles.
+function cuff(sides: number) {
+  const position: number[] = [],
+    normal: number[] = [],
+    tri: number[] = [];
+  const top = 2 * sides,
+    bottom = 3 * sides;
+  for (let ring = 0; ring < 4; ring++) {
+    const y = ring % 2 === 0 ? 1 : -1;
+    for (let i = 0; i < sides; i++) {
+      const angle = (i * 2 * Math.PI) / sides;
+      const x = Math.sin(angle),
+        z = Math.cos(angle);
+      position.push(x * 0.5, y * 0.5, z * 0.5);
+      if (ring < 2) normal.push(x, 0, z);
+      else normal.push(0, y, 0);
+    }
+  }
+  for (let i = 0; i < sides; i++) {
+    const next = (i + 1) % sides;
+    tri.push(i, i + sides, next, i + sides, next + sides, next);
+    if (i > 0 && next !== 0)
+      tri.push(top, top + i, top + next, bottom, bottom + next, bottom + i);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(position, 3));
+  g.setAttribute("normal", new T.Float32BufferAttribute(normal, 3));
+  g.setIndex(tri);
+  return g;
+}
+
 // Rigid joints live off scene. Group the parts by shape across the entire
 // crowd so a cuff costs one extra matrix, independent of its colour.
 export function crewModel(
@@ -98,10 +130,7 @@ export function crewModel(
   }
   const sleeves = crewProfiles(sleeve(8), sleeve(6));
   const tailored = sleeves.geometry;
-  const bands = crewProfiles(
-    closedCylinder(0.5, 0.5, 1, 8),
-    closedCylinder(0.5, 0.5, 1, 6),
-  );
+  const bands = crewProfiles(cuff(8), cuff(6));
   const heads = crewHeads(count);
   const shapes = [
     new T.BoxGeometry(),
@@ -128,7 +157,11 @@ export function crewModel(
       color: number;
       tile: number;
     }[] = [];
-    function primitive(shape: number) {
+    // Keep both lists in the same order and share their joints and slots.
+    // At island distances skip only narrow accents, never the silhouette,
+    // glasses lenses, props, faces or shadow casters.
+    const outline: typeof parts = [];
+    function primitive(shape: number, fine = false) {
       return (
         parent: T.Object3D,
         color: number,
@@ -158,9 +191,12 @@ export function crewModel(
           color,
           tile,
         });
+        if (!fine) outline.push(parts[parts.length - 1]);
       };
     }
     const box = primitive(0),
+      detail = primitive(0, true),
+      piping = primitive(2, true),
       portrait = primitive(1),
       oval = primitive(3),
       band = primitive(2),
@@ -174,11 +210,11 @@ export function crewModel(
     cut(hips, navy, 0, 0, 0, 0.383, 0.24, 0.267);
     cut(chest, 0xffffff, 0, 0.292, 0, width, 0.594, 0.31, 0, 0, Math.min(i, 3));
     band(chest, ink, 0, 0.094, 0, width * 0.884, 0.049, 0.29);
-    box(chest, gold, 0, 0.095, 0.15, 0.068, 0.04, 0.018);
-    box(chest, ink, 0, 0.095, 0.162, 0.041, 0.02, 0.007);
+    detail(chest, gold, 0, 0.095, 0.15, 0.068, 0.04, 0.018);
+    detail(chest, ink, 0, 0.095, 0.162, 0.041, 0.02, 0.007);
     band(chest, skin, 0, 0.611, 0, neck, 0.193, neck);
     band(chest, ink, 0, 0.553, -0.011, 0.263, 0.094, 0.236);
-    band(chest, trim, 0, 0.587, -0.011, 0.27, 0.016, 0.246);
+    piping(chest, trim, 0, 0.587, -0.011, 0.27, 0.016, 0.246);
     // A knot, a mechanic's clasp, and a star brooch.
     if (i === 0) {
       for (const side of [-1, 1]) {
@@ -193,7 +229,7 @@ export function crewModel(
           0.039,
           side * 0.24,
         );
-        box(
+        detail(
           chest,
           0xe95a36,
           side * 0.04,
@@ -207,12 +243,12 @@ export function crewModel(
       }
     }
     box(chest, gold, 0, 0.507, 0.17, 0.052, 0.052, 0.025, Math.PI / 4);
-    box(chest, coat, 0, 0.507, 0.186, 0.035, 0.035, 0.014, Math.PI / 4);
+    detail(chest, coat, 0, 0.507, 0.186, 0.035, 0.035, 0.014, Math.PI / 4);
     if (i < 3) {
       // Inverted flared skirts clear the walking rigs of the commuters.
       cut(hips, coat, 0, -0.091, -0.014, width * 1.15, 0.402, 0.351, Math.PI);
       band(hips, ink, 0, -0.19, -0.014, width * 1.154, 0.041, 0.36);
-      band(hips, gold, 0, -0.204, -0.014, width * 1.163, 0.009, 0.362);
+      piping(hips, gold, 0, -0.204, -0.014, width * 1.163, 0.009, 0.362);
     }
 
     // The sculpt and its portrait share the same hinge as the headgear.
@@ -221,11 +257,21 @@ export function crewModel(
     if (i === 0 || i === 3) {
       // Lacquer pins anchor the looped bun above the nape.
       oval(head, hair, 0, 0.316, -0.157, 0.204, 0.196, 0.184);
-      band(head, gold, 0, 0.28, -0.154, 0.212, 0.019, 0.19);
+      piping(head, gold, 0, 0.28, -0.154, 0.212, 0.019, 0.19);
       if (!i) {
         box(head, gold, 0, 0.32, -0.138, 0.502, 0.012, 0.018, 0.27);
-        box(head, gold, 0.247, 0.388, -0.134, 0.042, 0.042, 0.026, Math.PI / 4);
-        box(head, trim, 0.247, 0.336, -0.13, 0.019, 0.063, 0.016);
+        detail(
+          head,
+          gold,
+          0.247,
+          0.388,
+          -0.134,
+          0.042,
+          0.042,
+          0.026,
+          Math.PI / 4,
+        );
+        detail(head, trim, 0.247, 0.336, -0.13, 0.019, 0.063, 0.016);
       } else cut(head, hair, 0, 0.112, -0.21, 0.171, 0.356, 0.153, 0, 0.25);
     } else if (i === 2 || i === 6) {
       oval(head, hair, 0, 0.132, -0.143, 0.365, 0.351, 0.203);
@@ -242,7 +288,7 @@ export function crewModel(
             0.013,
             Math.PI / 4,
           );
-          box(
+          detail(
             head,
             0x724797,
             side * 0.156,
@@ -263,7 +309,7 @@ export function crewModel(
     }
     if (i === 0) {
       // A russet cloth binding with gilded spine and a ribbon bookmark.
-      box(head, gold, 0, 0.148, 0.174, 0.032, 0.007, 0.006);
+      detail(head, gold, 0, 0.148, 0.174, 0.032, 0.007, 0.006);
       const book = joint(chest, 0.073, 0.292, 0.209);
       book.rotation.z = -0.14;
       fixLocal(book);
@@ -271,10 +317,10 @@ export function crewModel(
       box(book, 0x913d2e, -0.096, 0, 0, 0.031, 0.277, 0.083);
       for (const s of [-1, 1]) {
         box(book, 0x913d2e, 0, 0, s * 0.036, 0.213, 0.277, 0.012);
-        box(book, gold, -0.096, s * 0.093, 0, 0.034, 0.016, 0.087);
+        detail(book, gold, -0.096, s * 0.093, 0, 0.034, 0.016, 0.087);
       }
       box(book, gold, 0.012, 0.04, 0.044, 0.063, 0.063, 0.007, Math.PI / 4);
-      box(book, trim, 0.065, -0.138, 0.021, 0.023, 0.062, 0.006);
+      detail(book, trim, 0.065, -0.138, 0.021, 0.023, 0.062, 0.006);
     } else if (i === 1) {
       band(head, ink, 0, 0.278, 0, 0.383, 0.048, 0.37);
       for (const side of [-1, 1]) {
@@ -290,7 +336,7 @@ export function crewModel(
           0,
           Math.PI / 2,
         );
-        box(
+        detail(
           head,
           0x85dbe0,
           side * 0.075 + 0.016,
@@ -301,11 +347,11 @@ export function crewModel(
           0.004,
           -0.53,
         );
-        box(head, gold, side * 0.147, 0.274, 0.156, 0.031, 0.022, 0.028);
+        detail(head, gold, side * 0.147, 0.274, 0.156, 0.031, 0.022, 0.028);
       }
       box(chest, 0x794734, 0.15, 0.071, 0.126, 0.143, 0.151, 0.088);
       box(chest, ink, 0.146, 0.108, 0.174, 0.149, 0.04, 0.018);
-      box(chest, gold, 0.146, 0.101, 0.187, 0.037, 0.05, 0.009);
+      detail(chest, gold, 0.146, 0.101, 0.187, 0.037, 0.05, 0.009);
     } else if (i === 2) {
       // Brass binoculars on a dark neck strap.
       box(chest, gold, 0, 0.29, 0.214, 0.16, 0.031, 0.043);
@@ -315,7 +361,7 @@ export function crewModel(
         box(chest, ink, 0.028, 0.321, s * 0.156, 0.051, 0.549, 0.021, 0.53);
       box(chest, trim, -0.104, 0.113, -0.19, 0.257, 0.19, 0.111, -0.076);
       box(chest, ink, -0.104, 0.128, -0.25, 0.259, 0.023, 0.014, -0.076);
-      box(chest, gold, -0.109, 0.129, -0.26, 0.046, 0.047, 0.012, -0.076);
+      detail(chest, gold, -0.109, 0.129, -0.26, 0.046, 0.047, 0.012, -0.076);
     }
     const limbs = [-1, 1].map((s) => {
       oval(head, skin, s * 0.141, 0.134, 0, 0.053, 0.074, 0.041);
@@ -344,7 +390,7 @@ export function crewModel(
           0,
           Math.PI / 2,
         );
-        box(
+        detail(
           head,
           linen,
           s * 0.075 - 0.012,
@@ -374,7 +420,7 @@ export function crewModel(
       if (i === 0) {
         for (let j = 0; j < 12; j++) {
           const a = (j * Math.PI) / 6;
-          box(
+          detail(
             head,
             j < 6 ? ink : gold,
             s * 0.068 + 0.056 * Math.cos(a),
@@ -386,8 +432,8 @@ export function crewModel(
             a,
           );
         }
-        box(head, gold, s * 0.13, 0.149, 0.1, 0.006, 0.009, 0.151, 0, 0.04);
-        box(head, gold, s * 0.132, 0.149, 0.173, 0.023, 0.01, 0.008);
+        detail(head, gold, s * 0.13, 0.149, 0.1, 0.006, 0.009, 0.151, 0, 0.04);
+        detail(head, gold, s * 0.132, 0.149, 0.173, 0.023, 0.01, 0.008);
       } else if (i === 4 || i === 6) {
         oval(head, ink, s * 0.141, 0.151, 0, 0.084, 0.127, 0.122);
         oval(head, trim, s * 0.17, 0.151, 0, 0.042, 0.087, 0.089);
@@ -398,10 +444,10 @@ export function crewModel(
       cut(thigh, navy, 0, -0.19, 0, 0.21, 0.557, 0.235);
       cut(calf, navy, 0, -0.175, -0.009, 0.177, 0.485, 0.208);
       band(calf, ink, 0, -0.351, 0, 0.172, 0.184, 0.192);
-      band(calf, trim, 0, -0.298, 0, 0.179, 0.024, 0.198);
+      piping(calf, trim, 0, -0.298, 0, 0.179, 0.024, 0.198);
       oval(shoe, ink, 0, -0.024, 0.053, 0.198, 0.166, 0.334);
       box(shoe, ink, 0, -0.079, 0.049, 0.157, 0.043, 0.291);
-      box(shoe, trim, 0, -0.036, -0.104, 0.047, 0.053, 0.015);
+      detail(shoe, trim, 0, -0.036, -0.104, 0.047, 0.053, 0.015);
       const arm = joint(chest, s * width * 0.486, 0.463, 0);
       const elbow = joint(arm, 0, -0.287, 0);
       const thick = fitted ? 0.158 : 0.183;
@@ -429,7 +475,7 @@ export function crewModel(
         0.144,
       );
       band(elbow, ink, 0, -0.246, 0, thick * 0.804, 0.053, 0.152);
-      band(
+      piping(
         elbow,
         i === 2 ? gold : trim,
         0,
@@ -452,7 +498,7 @@ export function crewModel(
           fixLocal(finger);
           const span = [0.047, 0.055, 0.05, 0.036][k];
           box(finger, skin, 0, -span / 2, 0, 0.026, span, 0.018);
-          box(
+          detail(
             finger,
             skin,
             -0.011,
@@ -500,6 +546,8 @@ export function crewModel(
       chest,
       head,
       parts,
+      full: parts,
+      outline,
       limbs,
       size,
       time: NaN,
@@ -546,7 +594,16 @@ export function crewModel(
   });
   // Pack visible figures in a stable order. Submitting a zero scale
   // matrix for an invisible body still runs every vertex shader.
-  const layersByShape = shapes.map((g) => (g === patch ? shadowLayer : figure));
+  // Only the boxes and cylindrical trim change membership on a detail
+  // switch. Keep face tiles, sleeves and shadows in their original slots.
+  const trimLayer = 4;
+  const layersByShape = [
+    figure | trimLayer,
+    figure,
+    figure | trimLayer,
+    figure,
+    shadowLayer,
+  ];
   let repack = figure | shadowLayer;
   const paint = new T.Color();
   let posed = 0,
@@ -566,9 +623,17 @@ export function crewModel(
     time: number,
     opacity = 1,
     layers = figure | shadowLayer,
+    simplify = false,
   ) {
     const person = people[index];
     const { root, hips, chest, head, limbs, size } = person;
+    if (layers & figure) {
+      const parts = simplify ? person.outline : person.full;
+      if (parts !== person.parts) {
+        person.parts = parts;
+        repack |= trimLayer;
+      }
+    }
     repack |= person.layers ^ layers;
     person.layers = layers;
     const coverage = Math.round(255 * opacity);
@@ -651,12 +716,15 @@ export function crewModel(
 
   // Only a membership change reassigns slots. A floor patch entering
   // view never invalidates the portrait atlas or any jacket colours.
+  function actorsAffected(mask: number) {
+    return mask & trimLayer ? mask | figure : mask;
+  }
   function layout(dirty: number) {
     for (let i = 0; i < batches.length; i++)
       if (layersByShape[i] & repack) batches[i].count = 0;
     for (let i = 0; i < people.length; i++) {
       const { parts, layers, coverage } = people[i];
-      const active = layers & dirty;
+      const active = layers & actorsAffected(dirty);
       if (!active) continue;
       // The first part of each rig is its independent floor patch.
       const end = active & figure ? parts.length : 1;
@@ -687,7 +755,7 @@ export function crewModel(
     for (let i = 0; i < people.length; i++) {
       const person = people[i],
         parts = person.parts;
-      const active = person.layers & writes;
+      const active = person.layers & actorsAffected(writes);
       if (!active) continue;
       if (active & shadowLayer) shade.place(parts[0].slot, person);
       const end = active & figure ? parts.length : 1;
