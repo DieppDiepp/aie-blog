@@ -109,22 +109,25 @@ export function pianist(rig: Rig, x: number, z: number) {
   const palms = rig.hands.map((h) => h.clone()),
     digits = rig.fingers.map((f) => f.clone());
   let entered = false;
-  const hands = limbs.map((l, i) => ({
-    contact: pianoContact(
+  const hands = limbs.map((l, i) => {
+    const contact = pianoContact(
       i,
       rig.pianoPads,
       rig.fabric.uniforms.pianoPalm.value,
-    ),
-    s: l.s,
-    place: reach(l),
-    x: l.s * 0.124,
-    press: 0,
-    load: 0,
-    roll: 0,
-    sweep: 0,
-    black: 0,
-  }));
-  const target = new T.Vector3(),
+    );
+    return {
+      contact,
+      place: reach(l),
+      x: contact.home,
+      press: 0,
+      load: 0,
+      roll: 0,
+      sweep: 0,
+      black: 0,
+    };
+  });
+  const seatedWrist = new T.Vector3(),
+    target = new T.Vector3(),
     inverse = new T.Matrix4();
   let age = 0,
     look = 0,
@@ -246,12 +249,14 @@ export function pianist(rig: Rig, x: number, z: number) {
     bot.rotation.set(0, -2.19, 0.12 * beat);
     torso.updateMatrix();
     inverse.copy(torso.matrix).invert();
-    const rightGrip = lead?.fingering
-      ? hands[0].contact.guide(lead, reduced)
-      : undefined;
-    const leftGrip = lead?.fingering
-      ? hands[1].contact.guide(lead, reduced)
-      : undefined;
+    // Only an explicit note preview without a score uses the two-anchor pose.
+    const preview = !lead?.fingering && keys.length > 0;
+    const rightGrip = preview
+      ? undefined
+      : hands[0].contact.guide(lead, reduced, tick);
+    const leftGrip = preview
+      ? undefined
+      : hands[1].contact.guide(lead, reduced, tick);
     if (rightGrip && leftGrip) {
       // When the hands trade B3, tuck only the free thumb(s) towards
       // the index finger. The sounding key retains priority.
@@ -285,79 +290,61 @@ export function pianist(rig: Rig, x: number, z: number) {
         : 0;
       // Use the scheduled note's time, not a frame counter. A travelling
       // wrist lifts away from the old key and settles just before attack.
-      const step =
-        (aim - hand.x) * (advance ? ease(6 + progress * 30) : ease(28));
-      const pickup = grip && lead && lead.seconds! < -0.024;
-      const limit = (pickup ? 1.65 : 2.45) * tick;
-      hand.x += reduced
+      const step = grip
         ? aim - hand.x
-        : T.MathUtils.clamp(grip ? aim - hand.x : step, -limit, limit);
+        : (aim - hand.x) * (advance ? ease(6 + progress * 30) : ease(28));
+      const limit = 2.45 * tick;
+      hand.x += reduced ? aim - hand.x : T.MathUtils.clamp(step, -limit, limit);
       const attack = advance
         ? 1 - T.MathUtils.smoothstep(cue.delay, 0, 0.068)
         : Number(active);
       hand.press +=
         (attack - hand.press) *
         ease(attack > hand.press ? 62 : advance ? 25 : 12);
-      // The full score drives the wrist and ten individual pads. A direct
-      // keyboard preview has no score and only supplies a pair of anchors.
-      const weight =
-        grip && lead
-          ? reduced
-            ? 1
-            : T.MathUtils.smoothstep(lead.seconds!, -preparation, -0.024) *
-              (1 - T.MathUtils.smoothstep(lead.ending, 0.88, 1))
-          : 0;
-      hand.black +=
-        (Number(advance ? sharp(cue.key) : active && sharp(note)) -
-          hand.black) *
-        ease(24);
-      const lift =
-        Math.min(0.061, Math.abs(aim - hand.x) * 0.33) +
-        (advance ? 0.014 * Math.sin(progress * Math.PI) : 0);
-      const rest =
-        0.815 +
-        0.016 * hand.black -
-        0.002 * T.MathUtils.smoothstep(Math.abs(hand.x), 0.35, 0.6) +
-        0.042 * (1 - hand.press) +
-        lift;
-      // Let the wrist take the weight just after the fingers, then
-      // float up on release. The pad solver stays pinned to the keys.
-      const load = grip ? Math.min(1, grip.pressure * 0.6) : 0;
-      hand.load += (load - hand.load) * ease(load > hand.load ? 24 : 13);
-      // Let the wrist follow a change of support between digits without
-      // snapping across the chord. Keep pad targets on the audio clock.
-      hand.roll += ((grip?.tilt ?? 0) - hand.roll) * ease(22);
-      hand.sweep += ((grip?.sweep ?? 0) - hand.sweep) * ease(32);
-      const height = grip
-        ? T.MathUtils.lerp(
-            rest,
-            0.845 + 0.015 * grip.black + 0.019 * grip.arc - 0.005 * hand.load,
-            weight,
-          )
-        : rest;
-      const forward = T.MathUtils.lerp(
-        0.458 + 0.061 * hand.black,
-        0.352 + 0.03 * (grip?.black ?? 0) + 0.019 * (grip?.reach ?? 0),
-        weight,
-      );
+      let height: number, forward: number;
+      if (grip) {
+        // Wrist weight and rotation follow the active finger, while
+        // the pad positions stay pinned to the audio clock.
+        const load = Math.min(1, grip.pressure * 0.6);
+        hand.load += (load - hand.load) * ease(load > hand.load ? 24 : 13);
+        hand.roll += (grip.tilt - hand.roll) * ease(22);
+        hand.sweep += (grip.sweep - hand.sweep) * ease(32);
+        height =
+          0.845 + 0.015 * grip.black + 0.019 * grip.arc - 0.005 * hand.load;
+        forward = 0.352 + 0.03 * grip.black + 0.019 * grip.reach;
+      } else {
+        hand.black += (Number(active && sharp(note)) - hand.black) * ease(24);
+        const lift = Math.min(0.061, Math.abs(aim - hand.x) * 0.33);
+        height =
+          0.815 +
+          0.016 * hand.black -
+          0.002 * T.MathUtils.smoothstep(Math.abs(hand.x), 0.35, 0.6) +
+          0.042 * (1 - hand.press) +
+          lift;
+        forward = 0.458 + 0.061 * hand.black;
+      }
       target
         .set(
-          hand.x + (0.012 + 0.002 * weight) * s,
+          hand.x + (grip ? 0.014 : 0.012) * s,
           height / body.scale.y,
           forward,
         )
         .applyMatrix4(inverse);
-      hand.place(target, blend, 0.447 - 0.137 * weight);
-      if (weight)
+      hand.place(target, blend, grip ? 0.31 : 0.447);
+      if (grip && blend > 0.5) {
+        if (blend < 1)
+          seatedWrist.set(hand.x + 0.014 * s, height, seatZ + forward);
         hand.contact.place(
           limbs[i].forearm,
           x,
           deck,
           z,
-          weight * blend,
+          T.MathUtils.smoothstep(blend, 0.5, 1),
           hand.roll,
           hand.sweep,
+          blend < 1 ? seatedWrist : undefined,
         );
+      }
       const arch = reduced ? 0 : hand.press;
       const float = reduced ? 0 : Math.sin(progress * Math.PI);
       rig.hands[i]
@@ -441,7 +428,8 @@ export function pianist(rig: Rig, x: number, z: number) {
     age = look = eyes = turn = sway = effort = release = intent = 0;
     for (const hand of hands) {
       hand.press = hand.black = hand.load = hand.roll = hand.sweep = 0;
-      hand.x = hand.s * 0.124;
+      hand.contact.reset();
+      hand.x = hand.contact.home;
     }
     palms.forEach((p, i) => {
       rig.hands[i].copy(p);
@@ -457,5 +445,11 @@ export function pianist(rig: Rig, x: number, z: number) {
       node.updateMatrix();
     }
   }
-  return { step, leave };
+  return {
+    step,
+    leave,
+    get settling() {
+      return hands[0].contact.settling || hands[1].contact.settling;
+    },
+  };
 }

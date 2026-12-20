@@ -482,7 +482,11 @@ function* buildConcert(
     },
     get moving() {
       return (
-        closing || elapsed < travel + 0.52 || !!music?.playing || lens.moving
+        closing ||
+        elapsed < travel + 0.52 ||
+        !!music?.playing ||
+        !!player?.settling ||
+        lens.moving
       );
     },
     instrument: grand.root,

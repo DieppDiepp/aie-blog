@@ -1,8 +1,8 @@
 import * as T from "three";
 import { finger, thumb as thumbProfile } from "./hand-profile";
 import type { Grip } from "./fingering";
-import type { RecitalCue } from "./recital";
-import { sharp, keyAngle, topY, hingeZ } from "./keyboard";
+import { preparation, type RecitalCue } from "./recital";
+import { sharp, keyAngle, topY, hingeZ, keyPickup } from "./keyboard";
 
 const { lerp, smoothstep } = T.MathUtils;
 const palmHeight = 0.58,
@@ -80,7 +80,7 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
         continue;
       }
       const time = t - n.at;
-      const down = smoothstep(time, -0.112, -0.024);
+      const down = smoothstep(time, -0.112, -keyPickup);
       amount = Math.max(amount, down * (1 - smoothstep(t - n.lift, 0, 0.095)));
       prepare = Math.max(
         prepare,
@@ -114,7 +114,7 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
       slope,
     );
   }
-  function guide(cue: RecitalCue, reduced: boolean) {
+  function score(cue: RecitalCue, reduced: boolean) {
     const grips = cue.fingering![i],
       t = cue.seconds!;
     let low = 0,
@@ -127,7 +127,7 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
     const b = grips[low],
       a = grips[Math.max(0, low - 1)];
     const start = Math.max(a.lift, b.at - 0.22);
-    const u = a === b ? 1 : smoothstep(t, start, b.at - 0.024);
+    const u = a === b ? 1 : smoothstep(t, start, b.at - keyPickup);
     const arc = reduced ? 0 : 4 * u * (1 - u);
     pose.x = lerp(a.x, b.x, u);
     pose.black = lerp(a.black, b.black, u);
@@ -149,11 +149,85 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
         }
       }
     }
+    pose.sweep = arc ? arc * Math.tanh((b.x - a.x) * 9) : 0;
+  }
+
+  // A seated player stays in the same wrist basis through silence, early
+  // stops and restarts. Snapshot the last displayed grip, including a
+  // half-finished transfer, before sampling the next score.
+  const home = side > 0 ? 0.24 : -0.05;
+  const origin = positions.map(() => new T.Vector4());
+  const returnTime = 0.32;
+  let previous: RecitalCue["fingering"];
+  let clock = 0,
+    elapsed = returnTime,
+    fromX = home,
+    fromBlack = 0,
+    fromArc = 0;
+  function relax() {
+    pose.x = home;
+    pose.arc = pose.sweep = pose.black = 0;
+    pose.reach = pose.pressure = pose.tilt = 0;
+    for (let d = 0; d < 5; d++) {
+      positions[d].set(
+        home + side * relaxedSpread[d],
+        0.831 + 0.003 * Math.abs(2 - d),
+        relaxedRow[d],
+        0,
+      );
+    }
+  }
+  function reset() {
+    previous = undefined;
+    clock = 0;
+    elapsed = returnTime;
+    relax();
+  }
+  reset();
+  function guide(cue: RecitalCue | undefined, reduced: boolean, dt: number) {
+    const track = cue?.fingering;
+    if (!track && !previous && elapsed === returnTime) return pose;
+    const t = track ? (cue?.seconds ?? 0) : 0;
+    if (track !== previous || t < clock) {
+      fromX = pose.x;
+      fromBlack = pose.black;
+      fromArc = pose.arc;
+      for (let d = 0; d < 5; d++) origin[d].copy(positions[d]);
+      elapsed = 0;
+      previous = track;
+    }
+    clock = t;
+    elapsed = reduced ? returnTime : Math.min(returnTime, elapsed + dt);
+    if (track && cue) score(cue, reduced);
+    else relax();
+    // Finish before the 24 ms key pickup, even if a frame was missed.
+    // A silent return has no audio clock and can take a wider arc.
+    const u = reduced
+      ? 1
+      : track
+        ? smoothstep(t, -preparation, -keyPickup)
+        : smoothstep(elapsed, 0, returnTime);
+    if (u < 1) {
+      const arc = 4 * u * (1 - u);
+      const distance = pose.x - fromX;
+      pose.x = lerp(fromX, pose.x, u);
+      pose.black = lerp(fromBlack, pose.black, u);
+      pose.arc = lerp(fromArc, pose.arc, u) + arc * 0.7;
+      pose.sweep = arc * Math.tanh(distance * 9);
+      // Release vertically before crossing other keys. During device
+      // latency the old chord can lift while the new one waits to start.
+      const lift = smoothstep(elapsed, 0, 0.07);
+      for (let d = 0; d < 5; d++) {
+        const p = positions[d],
+          a = origin[d];
+        p.lerp(a, 1 - u);
+        p.y += (1 - u) * lift * Math.max(0, 0.834 - a.y) + arc * 0.014;
+      }
+    }
     // A thumb on a sharp takes the whole hand forward. Carry the
     // unloaded fingers with it instead of stretching a single digit.
     pose.reach = smoothstep(positions[4].z, -0.628, -0.583);
     pose.tilt = 0;
-    pose.sweep = arc * Math.tanh((b.x - a.x) * 9);
     pose.pressure = 0;
     if (!reduced) {
       // The adjacent fingers follow only while free. Protect every
@@ -184,9 +258,19 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
     weight: number,
     roll: number,
     sweep: number,
+    seatedWrist?: T.Vector3,
   ) {
     forearm.updateWorldMatrix(true, false);
     const wrist = tip.set(0, -0.31, 0).applyMatrix4(forearm.matrixWorld);
+    if (seatedWrist) {
+      // During the walk-to-seat blend the elbow is not yet solved all
+      // the way to the keyboard. Carry the grip in the moving wrist
+      // frame until the sleeve and key targets coincide.
+      const align = smoothstep(weight, 0.62, 1);
+      originX = lerp(wrist.x - seatedWrist.x, originX, align);
+      originY = lerp(wrist.y - seatedWrist.y, originY, align);
+      originZ = lerp(wrist.z - seatedWrist.z, originZ, align);
+    }
     const elbow = forearm.matrixWorld.elements;
     // Follow the forearm in plan. Roll onto the playing finger and
     // let the knuckles lead the wrist through a sideways transfer.
@@ -233,5 +317,13 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
       pad.w = weight;
     }
   }
-  return { guide, place };
+  return {
+    home,
+    guide,
+    place,
+    reset,
+    get settling() {
+      return !previous && elapsed < returnTime;
+    },
+  };
 }

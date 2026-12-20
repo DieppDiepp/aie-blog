@@ -420,6 +420,17 @@ test("cinematic concert follows the audible measure, yields to manual framing an
   assert.ok(tick(115).distanceTo(locked) > 4);
   ctl.play(0);
   assert.ok(tick(56).distanceTo(wide) < 0.2);
+  assert.ok(!session.moving);
+  ctl.play(1);
+  tick(13);
+  ctl.play(1);
+  tick(1);
+  assert.ok(session.moving, "the hands still have to lift after stopping");
+  tick(9);
+  assert.ok(
+    !session.moving,
+    "returning to rest must let the frame clock sleep",
+  );
   for (let i = 0; i < 4; i++) {
     assert.equal(concertShot(i, -1, 0), 0);
     assert.equal(concertShot(i, 5, 0.9), 0);
@@ -789,6 +800,94 @@ function contactProbe(board, rig) {
   }
   return check;
 }
+
+test("a stop, restart or change of piece lifts both hands without breaking wrist or key contact", (t) => {
+  const T = require("three");
+  const scene = new T.Scene();
+  const rig = require("./.compiled/visitorModel").explorer(scene);
+  const board = require("./.compiled/grand-piano").grandPiano(scene, 0, 0);
+  const sit = require("./.compiled/pianist").pianist(rig, 0, 0);
+  const { player, advance, ctx } = stage(t);
+  const probe = contactProbe(board, rig);
+  const keys = board.root.getObjectByName("Concert keys");
+  const natural = keys.instanceColor.array.slice();
+  const rest = keys.instanceMatrix.array.slice();
+  const points = rig.limbs.flatMap(() => [new T.Vector3(), new T.Vector3()]);
+  const p = new T.Vector3();
+  let tracked = false;
+  function draw(dt, reduced = false) {
+    advance(dt);
+    const notes = player.keys;
+    board.play(notes, dt, reduced, player.lead);
+    sit.step(notes, dt, reduced, 1, player.lead);
+    assert.ok(rig.pianoPads.every((pad) => pad.w === 1));
+    const used = new Set();
+    for (const note of notes) assert.ok(probe(note, used) < 0.0002);
+    let move = 0;
+    for (const [j, { forearm }] of rig.limbs.entries()) {
+      for (let k = 0; k < 2; k++) {
+        const prior = points[j * 2 + k];
+        forearm.localToWorld(p.set(0, k ? -0.31 : 0, 0));
+        if (tracked) move = Math.max(move, p.distanceTo(prior));
+        prior.copy(p);
+      }
+    }
+    tracked = true;
+    return move;
+  }
+  for (const hz of [30, 60, 120]) {
+    const dt = 1 / hz;
+    for (const latency of [0, 0.12]) {
+      ctx.outputLatency = latency;
+      for (let i = 0; i < pieces.length; i++) {
+        tracked = false;
+        player.start(i);
+        for (
+          let n = 0;
+          n < Math.round(hz * (preparation + latency + 0.49));
+          n++
+        )
+          draw(dt);
+        assert.notDeepEqual(keys.instanceColor.array, natural);
+        const held = keys.instanceMatrix.array.slice();
+        player.start((i + 1) % pieces.length);
+        const jump = draw(dt);
+        assert.ok(jump < 0.04 * (60 / hz), "first switch frame " + jump);
+        assert.deepEqual(keys.instanceColor.array, natural);
+        assert.notDeepEqual(keys.instanceMatrix.array, held);
+        assert.notDeepEqual(keys.instanceMatrix.array, rest);
+        for (let n = 0; n < hz * (latency + 0.29); n++)
+          assert.ok(draw(dt) < 2.75 * dt);
+        assert.ok(player.keys.length);
+        player.start((i + 1) % pieces.length);
+        assert.ok(draw(dt) < 0.04 * (60 / hz), "restart");
+        // Stop during the preparation arc, then change direction again.
+        player.stop();
+        assert.ok(draw(dt) < 0.012 * (60 / hz));
+        assert.ok(sit.settling);
+        player.start(i);
+        for (let n = 0; n < hz * (latency + 0.34); n++) draw(dt);
+        player.stop(true);
+        assert.ok(draw(dt) < 0.012 * (60 / hz), "stopped chord");
+        assert.ok(sit.settling);
+        for (let n = 0; n < hz * 0.36; n++) assert.ok(draw(dt) < 1.6 * dt);
+        assert.ok(!sit.settling);
+        assert.deepEqual(keys.instanceMatrix.array, rest);
+        assert.deepEqual(keys.instanceColor.array, natural);
+        sit.leave();
+      }
+    }
+  }
+  player.start(1);
+  draw(0.41, true);
+  player.stop(true);
+  draw(0, true);
+  assert.ok(!sit.settling);
+  sit.leave();
+  assert.ok(rig.pianoPads.every((p) => p.w === 0));
+  player.dispose();
+  require("./.compiled/parts").disposeScene(scene);
+});
 
 test("interrupting a chord clears the key lights before the springs finish returning", (t) => {
   const T = require("three");

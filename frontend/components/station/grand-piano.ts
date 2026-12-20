@@ -9,7 +9,7 @@ import { closedCylinder } from "./closed-cylinder";
 import { deckY as deck } from "./deck-bounds";
 import { hinge, legs, pianoOutline, seatZ } from "./piano-case";
 export { deck, seatZ };
-import { keyX, sharp, hingeZ, topY, keyAngle } from "./keyboard";
+import { keyX, sharp, hingeZ, topY, keyAngle, keyPickup } from "./keyboard";
 export { keyX, sharp };
 // One instanced keyboard. Only a note change or an unfinished key attack
 // touches GPU attributes. Matrices pivot about the remote end of the key.
@@ -441,15 +441,21 @@ export function* buildGrand(x: number, z: number) {
     keys: readonly number[],
     dt: number,
     reduce: boolean,
-    cue?: Pick<RecitalCue, "pedal" | "ringing" | "depth" | "pressure">,
+    cue?: Pick<
+      RecitalCue,
+      "pedal" | "ringing" | "depth" | "pressure" | "seconds"
+    >,
   ) {
     pedal.press(reduce ? 0 : (cue?.pedal ?? 0));
+    // During a change of piece the incoming score is still silent.
+    // Allow the previous keys to spring back, just as on a manual stop.
+    const scored = !reduce && (cue?.seconds ?? 0) >= -keyPickup;
     press(
       keys,
       dt,
       reduce,
-      reduce ? undefined : cue?.depth,
-      reduce ? undefined : cue?.pressure,
+      scored ? cue?.depth : undefined,
+      scored ? cue?.pressure : undefined,
     );
     dial.play(keys, reduce, cue?.ringing);
     // Light the etched orbit with each chord using the existing enamel batch.

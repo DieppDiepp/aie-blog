@@ -1,4 +1,5 @@
 import { fingerScore, type Fingering } from "./fingering";
+import { keyPickup } from "./keyboard";
 import { speakerDelay } from "./audio-clock";
 import { type WaveRequest, rate, synthesize } from "./piano-wave";
 type Strike = {
@@ -549,10 +550,10 @@ export class Recital {
       // The hammer strikes near the bottom of a 36 ms downstroke.
       // Return independently of the damper and merge overlapping unisons.
       // Sample both curves at speaker time, including after a missed frame.
-      if (delay < 0.024 && t < note.lift + 0.048) {
+      if (delay < keyPickup && t < note.lift + 0.048) {
         const u = Math.min(
           1,
-          (0.024 - delay) / 0.036,
+          (keyPickup - delay) / 0.036,
           (note.lift + 0.048 - t) / 0.048,
         );
         const key = note.key - 21;

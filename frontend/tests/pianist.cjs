@@ -251,6 +251,51 @@ test("the sit and stand transitions keep the current eyelid frame", () => {
   disposeScene(scene);
 });
 
+test("the fingers stay with the wrists throughout seating and standing up at the keyboard", () => {
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    w = new Walker({ ...spawn });
+  const animate = animateVisitor(rig),
+    sit = pianist(rig, 5, 13);
+  const handFrame = new T.Matrix4(),
+    wrist = new T.Vector3(),
+    tip = new T.Vector3();
+  let samples = 0;
+  for (let i = 0; i <= 120; i++) {
+    animate(w, (i * 1000) / 60, 1 / 60, false);
+    rig.body.position.set(5, deck, 13 + seatZ);
+    rig.body.rotation.set(0, 0, 0);
+    const seated = 1 - Math.abs(i - 60) / 60;
+    sit.step([], 1 / 60, false, seated);
+    scene.updateMatrixWorld(true);
+    for (let j = 0; j < 2; j++) {
+      const arm = rig.limbs[j].forearm;
+      wrist.set(0, -0.31, 0).applyMatrix4(arm.matrixWorld);
+      handFrame.multiplyMatrices(
+        arm.matrixWorld,
+        rig.fabric.uniforms.pianoPalm.value[j],
+      );
+      for (let d = 0; d < 5; d++) {
+        const pad = rig.pianoPads[5 * j + d];
+        if (seated <= 0.5) assert.equal(pad.w, 0);
+        if (!pad.w) continue;
+        const reach = tip
+          .set(pad.x, pad.y, pad.z)
+          .applyMatrix4(handFrame)
+          .distanceTo(wrist);
+        assert.ok(
+          reach > 0.06 && reach < 0.154,
+          "stretched grip " + reach + " at " + seated,
+        );
+        samples++;
+      }
+    }
+  }
+  assert.ok(samples > 500);
+  sit.leave();
+  disposeScene(scene);
+});
+
 test("seated hands follow the bass and treble, boots stay planted and leaving gives the walking rig back", () => {
   const scene = new T.Scene(),
     rig = explorer(scene),
