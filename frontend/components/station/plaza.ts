@@ -147,7 +147,10 @@ export function plaza(
   const springs = springWater(sky.uniforms, sea.journey, air.force);
   const floor = deck(land, stone, springs, load);
   floor.addEventListener("dispose", () => stone.dispose());
-  const { material: inlay, clip: clipLandings } = thresholds(scene);
+  const { material: inlay, clip: clipLandings } = thresholds(
+    scene,
+    sky.uniforms.skyWeights,
+  );
   const { tree, crown, foliage, lampGlass, bark, breeze, undergrowth } = garden(
     land,
     ivory,
@@ -184,12 +187,15 @@ export function plaza(
   );
   promenadeEdge(land, palette);
   const { gallery, lookout } = windows();
-  islandEdges(land, palette);
+  // The two largest glazed roofs bookend the batch. A camera focused
+  // on the central bridges can skip both without another glass draw.
+  const easternDome = group(land);
+  const pane = glazing(sky.uniforms);
+  islandEdges(land, palette, pane);
   const transit = skyway(scene, land, palette, sky.uniforms);
   const pool = reflectingPool(scene, land);
   const gates = portals(scene, { ink, brass, ivory, orange, white, grey });
   const petals = fallenPetals(scene, air.force);
-  const pane = glazing(sky.uniforms);
   const motor = archiveWell(scene, land, palette, pane);
   const { box, drum, ring } = rigidTools();
   const shells = roomShells();
@@ -219,7 +225,7 @@ export function plaza(
   );
   for (const zone of zones) {
     const { id, x, z, radius } = zone;
-    const p = group(land, x, 0, z);
+    const p = group(id === "sky" ? easternDome : land, x, 0, z);
     p.rotation.y = entranceYaw(zone);
     eaves.plant(p, id);
     if (id === "core") {

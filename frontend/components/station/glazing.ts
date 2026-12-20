@@ -51,6 +51,20 @@ export function paneGrid(
   return g;
 }
 
+// One sheet spans a whole side of the bridge. The two windings share
+// their vertices so the material can stay front-sided on the domes.
+// Encode four small panes per post interval in the last latitude codes.
+export function windbreak(width: number, height: number, intervals: number) {
+  const sheet = new T.PlaneGeometry(width, height);
+  const ticks = intervals * 4 * 8;
+  sheet.setAttribute(
+    "uv",
+    new T.Uint8BufferAttribute([0, 254, ticks, 254, 0, 242, ticks, 242], 2),
+  );
+  sheet.setIndex([0, 2, 1, 2, 3, 1, 0, 1, 2, 2, 1, 3]);
+  return sheet;
+}
+
 export function glazing(uniforms: ReturnType<typeof skyLighting>) {
   return new RigidShaderMaterial({
     name: "Station glazing",
@@ -65,10 +79,11 @@ export function glazing(uniforms: ReturnType<typeof skyLighting>) {
        vec4 world=modelMatrix*vec4(position,1.);
        eyeVector=cameraPosition-world.xyz;
        axis=normalize(mat3(modelMatrix)*normal);
-       // +1 dome, 0 gallery, -1 archive guard.
+       // +1 dome, 0 gallery, -1 archive guard, -2 bridge windbreak.
        float shape=1.-step(200.,uv.y)-step(224.,uv.y);
        grid=shape>0.?vec3(uv/vec2(6.,24.),shape):
             vec3(uv.x/8.,(uv.y-200.+24.*shape)/16.,shape);
+       if(uv.y>=242.)grid=vec3(uv.x/8.,(uv.y-242.)/12.,-2.);
        vec4 mvPosition=viewMatrix*world;
        gl_Position=projectionMatrix*mvPosition;
        #include <fog_vertex>
@@ -93,7 +108,10 @@ export function glazing(uniforms: ReturnType<typeof skyLighting>) {
      void main(){
        vec3 face=cross(dFdx(eyeVector),dFdy(eyeVector));
        face*=inversesqrt(max(dot(face,face),1.e-24));
-       vec3 n=normalize(mix(normalize(axis),face,.54));
+       // On a flat windbreak the screen derivatives face the viewer
+       // on both sides, including from a camera over the clouds.
+       bool bridge=grid.z< -1.5;
+       vec3 n=bridge?face:normalize(mix(normalize(axis),face,.54));
        vec3 eye=normalize(eyeVector);
        vec3 ray=reflect(-eye,n);
        vec2 skyCoord=vec2(atan(ray.z,-ray.x+.000001)*.15915494,.5+.95492966*asin(clamp(ray.y,-1.,1.)));
@@ -143,7 +161,7 @@ export function glazing(uniforms: ReturnType<typeof skyLighting>) {
          float trim=max(line,echo*.64);
          // The same compass cut is wider on the low archive guard.
          // Measure along each bay first so the etching keeps its shape.
-         float ratio=mix(3.6,.87,guard);
+         float ratio=bridge ? .39 : mix(3.6,.87,guard);
          float blur=span.x+span.y*ratio;
          float detail=1.-smoothstep(.034,.112,blur);
          if(detail>0.){
@@ -151,6 +169,18 @@ export function glazing(uniforms: ReturnType<typeof skyLighting>) {
            float bezel=strip(abs(lozenge-.059),.005,blur);
            float core=strip(lozenge,.024,blur);
            trim=mix(trim,max(trim*smoothstep(.051,.068,lozenge),max(bezel,core)),detail);
+         }
+         if(bridge){
+           // Keep the sea visible through the glass. The warm return
+           // from the handrail rests above the frosted expansion cuts.
+           float seam=strip(edge.x,.004,span.x);
+           float glint=strip(abs(cell.x-.005),.0018,span.x);
+           float lock=strip(edge.x,.017,span.x)*strip(abs(grid.y-.83),.052,span.y);
+           float lamp=smoothstep(.82,1.,grid.y);
+           alpha*=.78;
+           color+=lamp*lamp*vec3(.74,.37,.091)*(.3+night);
+           plate(color,alpha,vec3(.063,.107,.157),.49,seam);
+           plate(color,alpha,brass,.89,max(glint,lock));
          }
          plate(color,alpha,mix(color,brass,.72),.73,trim);
        }

@@ -29,7 +29,7 @@ function tread(c: CanvasRenderingContext2D) {
   // solid colours past the sampling rectangle to protect the mip chain.
   band(-8, -16, 304, 128, "#394047");
   band(-8, 1, 220, 94, "#6e6963");
-  band(-8, 2, 220, 91, "#fff5dc");
+  band(-8, 2, 220, 92, "#fff5dc");
   band(-8, 4, 218, 88, stone);
   for (let i = 0; i < 96; i++) {
     const bend = random();
@@ -55,8 +55,22 @@ function tread(c: CanvasRenderingContext2D) {
   band(254, 2, 42, 90, "#4c5259");
   band(255, 3, 2, 88, "#b28a5e");
   band(258, 4, 3, 86, "#272c31");
+  // An inset light guide runs alongside the drain. Leave a dark
+  // shoulder so a row of lights still reads as individual fixtures.
+  band(260, 5, 7, 86, "#162029");
+  band(261, 7, 5, 82, "#b3763e");
   band(262, 8, 3, 80, "#ffb456");
   band(263, 9, 1, 78, "#fff2bc");
+  for (let j = 0; j < 5; j++) {
+    band(273, 30 + 8 * j, 12, 4, "#938c7f");
+    band(273, 29 + 8 * j, 12, 4, "#2e333d");
+  }
+  c.save();
+  c.globalCompositeOperation = "destination-out";
+  band(255, 6, 18, 84, "#00000013");
+  band(259, 7, 9, 82, "#0000002c");
+  band(262, 8, 3, 80, "#00000088");
+  c.restore();
   // Captive fasteners sit in a dark recess with a sunlit lower lip.
   for (const x of [196, 277])
     for (const y of [15, 81]) {
@@ -116,25 +130,27 @@ export function bridgePlates(
     // Bound the emblem separately and keep diagonal strips under four
     // metres. One box over the whole span would also cover the piano.
     finishStrip();
-    for (let i = 0; i < count; i++) {
-      const base = positions.length / 3;
-      for (const end of [0, 1]) {
-        const distance = start + (length * (i + end)) / count;
-        for (const side of [-1, 0, 1]) {
-          positions.push(
-            distance * x + side * halfWidth * z,
-            deckY + 0.0075,
-            distance * z - side * halfWidth * x,
-          );
-          uv.push(
-            (offset + 96 * end) / width,
-            (8 + 288 * Math.abs(side)) / height,
-          );
-        }
+    // Fold the sample back on itself at each expansion joint. Both
+    // neighbouring plates can share all three vertices along the seam.
+    for (let row = 0; row <= count; row++) {
+      const base = positions.length / 3 - 3;
+      const distance = start + (length * row) / count;
+      const end = row % 2;
+      for (const side of [-1, 0, 1]) {
+        positions.push(
+          distance * x + side * halfWidth * z,
+          deckY + 0.0075,
+          distance * z - side * halfWidth * x,
+        );
+        uv.push(
+          (offset + 96 * end) / width,
+          (8 + 288 * Math.abs(side)) / height,
+        );
       }
+      if (!row) continue;
       for (const j of [base, base + 1])
         indices.push(j, j + 3, j + 1, j + 1, j + 3, j + 4);
-      if ((i + 1) % 8 === 0 || i + 1 === count) finishStrip();
+      if (row % 8 === 0 || row === count) finishStrip();
     }
   }
 }

@@ -319,11 +319,71 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       }
       for (let i = 0; i < uv.count; i++) {
         const v = uv.getY(i);
-        assert.ok(v <= 192 || [200, 216, 224, 240].includes(v));
-        profiles.add(v <= 192 ? "roof" : v < 224 ? "gallery" : "guard");
+        assert.ok(v <= 192 || [200, 216, 224, 240, 242, 254].includes(v));
+        profiles.add(
+          v <= 192
+            ? "roof"
+            : v < 224
+              ? "gallery"
+              : v < 242
+                ? "guard"
+                : "bridge",
+        );
       }
-      assert.equal(profiles.size, 3);
+      assert.equal(profiles.size, 4);
       assert.ok(bytes < 44000);
+    },
+  );
+  await t.test(
+    "both faces of every glass windbreak fit between the curb and the palm rest",
+    () => {
+      const { gripY, gripRadius, gripOffset, postInset, spans } =
+        lib("rail-contact");
+      const mesh = floor.parent.children.find(
+        (o) => o.material?.name === "Station glazing",
+      );
+      const ray = new T.Raycaster();
+      const { start: old, count } = mesh.geometry.drawRange;
+      mesh.geometry.setDrawRange(0, Infinity);
+      try {
+        for (const { x, z, half, start, length } of lib("archipelago")
+          .bridges) {
+          const n = spans(length);
+          for (const side of [-1, 1]) {
+            const outward = new T.Vector3(z * side, 0, -x * side);
+            const rail = half + gripOffset;
+            for (let j = 0; j < n; j++) {
+              const along =
+                start + postInset + ((j + 0.37) * (length - 2 * postInset)) / n;
+              const center = new T.Vector3(
+                x * along,
+                0.45,
+                z * along,
+              ).addScaledVector(outward, rail);
+              for (const face of [-1, 1]) {
+                ray.ray.origin
+                  .copy(center)
+                  .addScaledVector(outward, 0.25 * face);
+                ray.ray.direction.copy(outward).multiplyScalar(-face);
+                ray.far = 0.5;
+                const hits = ray.intersectObject(mesh);
+                assert.equal(hits.length, 1);
+                assert.ok(hits[0].point.distanceTo(center) < 0.005);
+                assert.ok(hits[0].uv.y >= 242 && hits[0].uv.y <= 254);
+                const bay = hits[0].uv.x / 8;
+                // Plane +X maps to -Z along each bridge.
+                assert.ok(Math.abs(bay - 4 * (n - j - 0.37)) < 0.01);
+                for (const y of [0, gripY - gripRadius]) {
+                  ray.ray.origin.y = y;
+                  assert.equal(ray.intersectObject(mesh).length, 0);
+                }
+              }
+            }
+          }
+        }
+      } finally {
+        mesh.geometry.setDrawRange(old, count);
+      }
     },
   );
   const tiles = surface.map;
@@ -1624,8 +1684,15 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     () => {
       // Count the ranges submitted by the material batches before Three's
       // additional per-object test. Cover both ends and the centre of each bridge.
+      const trim = [
+        scene.getObjectByName("Landing inlays"),
+        floor.parent.children.find(
+          (o) => o.material?.name === "Station glazing",
+        ),
+      ];
       for (const a of [16 / 9, 390 / 844]) {
         let faces = 0,
+          trimFaces = 0,
           draws = 0,
           samples = 0;
         cam.aspect = a;
@@ -1637,6 +1704,14 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
               city.arrive({ x: d * x, z: d * z, yaw, heading: yaw + Math.PI });
               city.render(0, 0, true);
               scene.onBeforeRender(null, scene, cam);
+              for (const mesh of trim) {
+                if (mesh.visible)
+                  trimFaces +=
+                    Math.min(
+                      mesh.geometry.index.count,
+                      mesh.geometry.drawRange.count,
+                    ) / 3;
+              }
               for (const o of floor.parent.children) {
                 if (!Array.isArray(o.material)) continue;
                 for (const group of o.geometry.groups) {
@@ -1649,6 +1724,10 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
           }
         }
         const maxFaces = a > 1 ? 37500 : 20700;
+        assert.ok(
+          trimFaces > 0 && trimFaces <= (a > 1 ? 1250 : 1000) * samples,
+          "mean glazing and plate triangles " + trimFaces / samples,
+        );
         assert.ok(
           faces > 0 && faces <= maxFaces * samples,
           "mean triangles " + faces / samples,
@@ -1757,6 +1836,13 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
               width - 64,
               8 + (288 * Math.abs(side)) / 1.49,
             );
+          sample(
+            d - pitch * 0.25,
+            0.48,
+            0.0075,
+            width - (i % 2 ? 40 : 88),
+            8 + (288 * 0.48) / 1.49,
+          );
           if (i === Math.floor(count / 3))
             for (const side of [-0.16, 0, 0.16])
               sample(d, side, 0.011, 20, height - 20);
@@ -1766,7 +1852,67 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   );
 
   await t.test(
-    "the last raised causeway plates never mask the landing emblem",
+    "the compass and walkway lights share one opaque map and the live sky clock",
+    () => {
+      const { material, geometry } = scene.getObjectByName("Landing inlays");
+      assert.equal(material.transparent, false);
+      assert.ok(material.depthWrite && material.map);
+      const shader = { ...T.ShaderLib.basic, uniforms: {} };
+      material.onBeforeCompile(shader);
+      assert.equal(
+        shader.uniforms.skyWeights,
+        sky.material.uniforms.skyWeights,
+      );
+      assert.ok(shader.uniforms.plazaDepth);
+      assert.match(shader.fragmentShader, /waylight=.*diffuseColor\.a/);
+      assert.ok(geometry.attributes.position.count <= 1000);
+      const buffers = [...Object.values(geometry.attributes), geometry.index];
+      assert.ok(
+        buffers.reduce((n, attr) => n + attr.array.byteLength, 0) < 27000,
+      );
+    },
+  );
+  await t.test(
+    "a narrow view keeps the shared row at every plate boundary and lets a map jump pick a distant landing",
+    () => {
+      const mesh = scene.getObjectByName("Landing inlays");
+      const { index, drawRange } = mesh.geometry;
+      const lens = new T.OrthographicCamera(-0.07, 0.07, 0.07, -0.07, 0.1, 5);
+      const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+      const remote = lib("atlas").landing(lib("archipelago").bridges[2].site);
+      for (const { x, z, start, length } of lib("archipelago").bridges) {
+        const count = Math.ceil(length / 0.5);
+        for (let j = 0; j < count; j += 8) {
+          const d = start + ((j + 0.004) * length) / count;
+          const px = d * x + 0.17 * z,
+            pz = d * z - 0.17 * x;
+          lens.position.set(px, 2, pz);
+          lens.lookAt(px, 0, pz);
+          lens.updateMatrixWorld();
+          scene.onBeforeRender(null, scene, lens);
+          assert.ok(mesh.visible && drawRange.count < index.count / 4);
+          const saved = { ...drawRange };
+          ray.ray.origin.set(px, 2, pz);
+          const hit = ray.intersectObject(mesh)[0];
+          const offset = hit.faceIndex * 3;
+          assert.ok(
+            offset >= saved.start && offset < saved.start + saved.count,
+          );
+          ray.ray.origin.set(remote.x, 2, remote.z);
+          const pad = ray.intersectObject(mesh)[0];
+          assert.ok(pad && pad.faceIndex * 3 >= 0);
+          assert.ok(
+            pad.faceIndex * 3 < saved.start ||
+              pad.faceIndex * 3 >= saved.start + saved.count,
+          );
+          assert.deepEqual(drawRange, saved);
+        }
+      }
+      scene.onBeforeRender(null, scene, cam);
+    },
+  );
+  await t.test(
+    "landing emblems remain above the surrounding paving after a map jump",
     () => {
       const inlays = scene.getObjectByName("Landing inlays");
       const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
