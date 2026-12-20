@@ -372,6 +372,165 @@ test("every cladding triangle stays in a single culling box when turning past th
   assert.equal(first, boxes.length);
 });
 
+test("island floors cover the projected plating, including the corners of the moving water bounds", (t) => {
+  const { bridges } = require("./.compiled/archipelago");
+  const { islandDeck } = require("./.compiled/island-deck");
+  const { deckY } = require("./.compiled/deck-bounds");
+  const { terrainHeight } = require("./.compiled/terrain");
+  const { flightHull, islandScreen } = require("./.compiled/flight-hull");
+  const h = horizon(),
+    falls = fallsFixture(h);
+  const hull = flightHull(
+    h.scene,
+    h.sky,
+    h.clouds.material.uniforms.journey,
+    falls.stone,
+  );
+  const [ground, garden] = islandDeck();
+  t.after(() => {
+    garden.dispose();
+    falls.stone.dispose();
+    disposeScene(h.scene);
+  });
+  const floor = new T.Mesh(ground, new T.MeshBasicMaterial());
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = deckY;
+  h.scene.add(floor);
+  floor.updateMatrixWorld();
+  const { position } = ground.attributes;
+  const vertices = [new T.Vector3(), new T.Vector3(), new T.Vector3()],
+    normal = new T.Vector3();
+  for (let i = 0; i < ground.index.count; i += 3) {
+    vertices.forEach((v, j) =>
+      v.fromBufferAttribute(position, ground.index.getX(i + j)),
+    );
+    T.Triangle.getNormal(...vertices, normal);
+    assert.ok(
+      vertices.every((v) => v.z >= 0) &&
+        normal.z > 0 &&
+        Math.hypot(normal.x, normal.y) < 1.5 * normal.z,
+      "near-plane slope bound",
+    );
+  }
+  const screen = islandScreen(),
+    cam = new T.PerspectiveCamera(53, 16 / 9, 0.1, 300);
+  const all = new T.Frustum();
+  all.intersectsBox = () => true;
+  const point = new T.Vector3(),
+    ray = new T.Raycaster();
+  const sample = (x, y, z) => {
+    cam.position.set(x, y, z);
+    cam.updateMatrixWorld();
+    return screen(cam);
+  };
+  assert.equal(screen(new T.OrthographicCamera()), undefined);
+  for (const r of [0, 8, 20]) assert.equal(sample(0, 2, r), undefined);
+  for (const { site } of bridges) {
+    for (const height of [-1, 0, 0.14])
+      assert.equal(sample(site.x, height, site.z), undefined);
+    const x = site.x + 12,
+      z = site.z - 7;
+    const hill = terrainHeight(x, z);
+    assert.equal(sample(x, hill + 0.09, z), undefined);
+    cam.setViewOffset(1920, 1080, 1400, 60, 500, 800);
+    const exposed = sample(x, hill + 1.32, z);
+    const nearRadius = Math.max(
+      ...[-1, 1].flatMap((u) =>
+        [-1, 1].map((v) =>
+          new T.Vector3(u, v, -1).unproject(cam).distanceTo(cam.position),
+        ),
+      ),
+    );
+    const blocks = new Set();
+    const check = (box) => {
+      if (exposed(box)) return true;
+      blocks.add(box);
+      return false;
+    };
+    hull(all, check);
+    falls.clip(all, check);
+    assert.ok(blocks.size > 0);
+    for (const box of blocks) {
+      for (let i = 0; i < 8; i++) {
+        point.set(
+          (i & 1 ? box.max : box.min).x,
+          (i & 2 ? box.max : box.min).y,
+          (i & 4 ? box.max : box.min).z,
+        );
+        ray.far = point.distanceTo(cam.position);
+        ray.set(cam.position, point.sub(cam.position).normalize());
+        const hit = ray.intersectObject(floor, false)[0];
+        assert.ok(
+          hit && hit.distance > nearRadius,
+          "the actual hillside is between the near plane and the rejected corner",
+        );
+      }
+    }
+    cam.clearViewOffset();
+    cam.near = 2;
+    cam.updateProjectionMatrix();
+    assert.equal(sample(x, hill + 1.32, z), undefined);
+    cam.near = 0.1;
+    cam.updateProjectionMatrix();
+  }
+});
+
+test("turning over the islands skips buried ship sectors without extra uploads at rest", (t) => {
+  const { flightHull, islandScreen } = require("./.compiled/flight-hull");
+  const h = horizon(),
+    { stone, water, clip } = fallsFixture(h);
+  const hull = flightHull(
+    h.scene,
+    h.sky,
+    h.clouds.material.uniforms.journey,
+    stone,
+  );
+  t.after(() => {
+    stone.dispose();
+    disposeScene(h.scene);
+  });
+  const meshes = [
+    h.scene.getObjectByName("Skyship hull"),
+    h.scene.getObjectByName("Bridge spars"),
+    water,
+  ];
+  const lens = new T.Frustum(),
+    matrix = new T.Matrix4(),
+    screen = islandScreen();
+  const draw = (mask) => {
+    hull(lens, mask);
+    clip(lens, mask);
+    return meshes.reduce(
+      (sum, o) => sum + (o.count * o.geometry.index.count) / 3,
+      0,
+    );
+  };
+  for (const aspect of [16 / 9, 390 / 844]) {
+    const cam = new T.PerspectiveCamera(53, aspect, 0.1, 300);
+    let full = 0,
+      trimmed = 0;
+    for (const { site } of require("./.compiled/archipelago").bridges) {
+      cam.position.set(site.x, 2.1, site.z);
+      for (let i = 0; i < 16; i++) {
+        cam.rotation.set(-0.19, (Math.PI * i) / 8, 0, "YXZ");
+        cam.updateMatrixWorld();
+        lens.setFromProjectionMatrix(
+          matrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse),
+        );
+        full += draw();
+        trimmed += draw(screen(cam));
+        const before = meshes.map((o) => o.instanceMatrix.version);
+        draw(screen(cam));
+        assert.deepEqual(
+          meshes.map((o) => o.instanceMatrix.version),
+          before,
+        );
+      }
+    }
+    assert.ok(trimmed > 0 && trimmed < 0.85 * full, trimmed + " of " + full);
+  }
+});
+
 test("narrow turning views avoid drawing the empty corners beside the diagonal bridges", (t) => {
   const h = horizon(),
     stone = new T.DataTexture();

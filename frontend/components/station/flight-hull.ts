@@ -1,6 +1,8 @@
 import * as T from "three";
 import { instanceUpdates } from "./instance-updates";
 import { bridges } from "./archipelago";
+import { deckY, islandRadius } from "./deck-bounds";
+import { terrainHeight } from "./terrain";
 import { surfaceNormals } from "./float-xyz";
 import { sampleSky, type skyLighting } from "./glazing";
 
@@ -93,6 +95,67 @@ function sectionBounds(
   return [left.expandByScalar(0.0001), right.expandByScalar(0.0001)];
 }
 
+// Where the eye is over a continuous island floor, even in-frustum
+// plating can be entirely below the opaque terrain. Never use the plaza
+// as a blocker: its central shaft and the gaps beside bridges are open.
+export function islandScreen() {
+  const radius = islandRadius - 0.2;
+  const plane = deckY - 0.01;
+  let x = 0,
+    z = 0,
+    dx = 0,
+    dz = 0,
+    height = 0;
+
+  function exposed(box: T.Box3) {
+    const depth = plane - box.max.y;
+    if (depth <= 0) return true;
+    // Project the top rectangle onto the floor. Lower points project
+    // between it and the eye's footprint, both inside the same convex
+    // disc. Use the most distant corner without dividing per box.
+    const u = dx * depth,
+      v = dz * depth;
+    const farX = Math.max(
+      Math.abs(u + height * (box.min.x - x)),
+      Math.abs(u + height * (box.max.x - x)),
+    );
+    const farZ = Math.max(
+      Math.abs(v + height * (box.min.z - z)),
+      Math.abs(v + height * (box.max.z - z)),
+    );
+    return farX * farX + farZ * farZ >= (radius * (height + depth)) ** 2;
+  }
+
+  return (camera: T.Camera) => {
+    if (!(camera instanceof T.PerspectiveCamera)) return;
+    const m = camera.matrixWorld.elements,
+      p = camera.projectionMatrix.elements;
+    height = m[13] - plane;
+    if (height <= 0) return;
+    // Enclose the entire near plane, including off-axis photo lenses.
+    // A slope under 1.5 means terrain clearance changes by < 2 metres
+    // per metre along any ray. Leave room for packed floor vertices.
+    const near =
+      camera.near *
+      Math.sqrt(
+        1 +
+          ((1 + Math.abs(p[8])) / p[0]) ** 2 +
+          ((1 + Math.abs(p[9])) / p[5]) ** 2,
+      );
+    if (near >= radius) return;
+    for (const { site } of bridges) {
+      x = site.x;
+      z = site.z;
+      dx = m[12] - x;
+      dz = m[14] - z;
+      if (dx * dx + dz * dz >= (radius - near) ** 2) continue;
+      if (height > 0.04 + near * 2 + terrainHeight(m[12], m[14]))
+        return exposed;
+      return;
+    }
+  };
+}
+
 // Rebuild only the visible prefix when a sector enters or leaves the
 // lens. The island transforms never move relative to the walking deck.
 export function shipSections(
@@ -120,13 +183,16 @@ export function shipSections(
   const update = instanceUpdates(hull.instanceMatrix);
   hull.count = 0;
   hull.visible = false;
-  return (lens: T.Frustum) => {
+  return (lens: T.Frustum, exposed?: (box: T.Box3) => boolean) => {
     let count = 0,
       first = poses.length,
       last = -1;
     for (let i = 0; i < boxes.length; i++) {
       const [left, right] = boxes[i];
-      if (!lens.intersectsBox(left) && (!right || !lens.intersectsBox(right)))
+      if (
+        (!lens.intersectsBox(left) || (exposed && !exposed(left))) &&
+        (!right || !lens.intersectsBox(right) || (exposed && !exposed(right)))
+      )
         continue;
       // Retain the authored order for translucent waterfalls. Slots
       // beyond a shortened draw still contain the previous transforms.
@@ -171,9 +237,16 @@ export function flightHull(
  varying vec2 panel;
  const vec3 gold=vec3(1.,.38,.078);
 
- // Preserve the average brightness of narrow slots in distant sectors.
+ // Box coverage for an isolated line and a repeating pattern. Include
+ // the neighbouring stripe at cell edges. Once a pixel spans a whole
+ // period its coverage is exactly 2*w, independent of camera phase.
  float strip(float d,float w,float aa){
-   return (1.-smoothstep(w-aa,w+aa,abs(d)))*min(1.,w/aa);
+   return clamp((w+aa-abs(d))*.5/aa,0.,min(1.,w/aa));
+ }
+ float repeatLine(float d,float w,float aa){
+   float r=min(.5,aa);
+   float overlap=clamp(w+r-abs(d),0.,2.*min(w,r));
+   return (overlap+max(0.,w+r+abs(d)-1.))*(.5/r);
  }
 
  vec3 gallery(vec2 pane,vec2 aa,vec3 n,vec3 view,vec3 ray){
@@ -182,19 +255,26 @@ export function flightHull(
    // Deep ceiling cans and a closer handrail move behind fixed mullions.
    vec2 wall=p-.43*offset;
    float bay=abs(fract(wall.x)-.5);
-   float wear=.67+.32*cos(7.54*floor(wall.x));
-   float lamp=strip(wall.y-.78,.046,aa.y)*strip(bay,.21,3.*aa.x);
+   float wear=.68+.31*cos(7.54*floor(wall.x))*(1.-smoothstep(.04,.23,aa.x));
+   float lamp=strip(wall.y-.78,.046,aa.y)*repeatLine(bay,.21,3.*aa.x);
    float rail=strip(p.y-.18*offset.y-.29,.019,aa.y);
-   float post=strip(.5-bay,.086,3.*aa.x);
-   vec3 room=vec3(.007,.019,.036)+gold*wear*
-     (.19*(1.-smoothstep(.05,.72,abs(wall.y-.6)))+1.52*lamp+.055);
-   room*=1.-.79*max(post,rail);
+   float post=repeatLine(.5-bay,.086,3.*aa.x);
+   float shelf=strip(p.y-.18*offset.y-.325,.009,aa.y);
+   vec3 room=vec3(.006,.016,.031)+gold*wear*
+     (.21*(1.-smoothstep(.05,.72,abs(wall.y-.6)))+1.83*lamp+.029);
+   room*=1.-.83*max(post,rail);
+   room+=gold*.27*shelf;
    float rim=1.-clamp(dot(n,view),0.,1.);
    vec2 coord=vec2(atan(ray.z,-ray.x+.00001)*.15915494,.5+.95492966*asin(clamp(ray.y,-1.,1.)));
-   vec3 glass=skyColor(coord)*vec3(.35,.61,.78)*(.21+.53*rim*rim);
-   float bar=strip(fract(p.x+.5)-.5,.026,3.*aa.x);
-   float edge=smoothstep(.01,.13,min(p.y,1.-p.y));
-   return (room+glass)*edge*(1.-.92*bar);
+   vec3 glass=skyColor(coord)*vec3(.28,.55,.74)*(.16+.66*rim*rim);
+   float bar=repeatLine(fract(p.x+.5)-.5,.031,3.*aa.x);
+   float edge=min(p.y,1.-p.y);
+   float seal=strip(edge-.054,.014,aa.y);
+   float transom=strip(p.y-.807,.012,aa.y);
+   float frame=max(bar,transom);
+   float lintel=1.-.56*smoothstep(.72,.99,p.y);
+   return (room+glass*lintel)*smoothstep(.01,.11,edge)*(1.-.93*frame)
+      +gold*(.16*seal+.036*frame);
  }
 
  void main(){
@@ -208,7 +288,7 @@ export function flightHull(
   vec2 aa=clamp(.6*fwidth(panel),vec2(.001),vec2(.5));
   float dx=fract(u+.5)-.5;
   float edge=min(v,1.-v);
-  float groove=strip(dx,.006,aa.x);
+  float groove=repeatLine(dx,.006,aa.x);
   float frame=smoothstep(.01,.09,edge);
   vec3 sunDir=normalize(vec3(-16.,24.,-9.));
   float sun=max(.0,dot(n,sunDir));
@@ -221,7 +301,7 @@ export function flightHull(
     vec2 site=world.xz+world.y*vec2(.49,.73);
     vec4 grain=texture2D(strata,vec2(site.x+site.y*.67,world.y*.26-site.y*.15));
     float dirt=(grain.r-.5)*.17+(grain.a-.54)*.11;
-    float joint=1.-smoothstep(.0,.037,abs(dx));
+    float joint=repeatLine(dx,.017,aa.x);
     shell=vec3(.91,.84,.73)*(.97+dirt-.14*joint+.034*cos(3.14159*u));
     if(kind==1.){
       float gasket=strip(v-.83,.009,aa.y);
@@ -229,8 +309,8 @@ export function flightHull(
       shell*=1.-.49*gasket-.69*catchPlate;
       // One flight mark per sector, only on the long service panels.
       float x=u-.11*v;
-      float slash=strip(fract(x*9.)-.5,.267,aa.x*9.);
-      float logo=step(2.11,x)*step(x,2.444)*step(.18,v)*step(v,.73);
+      float slash=repeatLine(fract(x*9.)-.5,.267,(aa.x+.11*aa.y)*9.);
+      float logo=strip(x-2.27778,.16667,aa.x+.11*aa.y)*strip(v-.455,.275,aa.y);
       shell=mix(shell,vec3(.94,.142,.026),slash*logo);
     }
   }else if(kind==2.){
@@ -238,36 +318,50 @@ export function flightHull(
     glow=gold*.3*strip(v-.86,.042,aa.y);
   }else if(kind==3.){
     float lamp=strip(v-.56,.126,aa.y);
-    float gap=strip(dx,.041,aa.x);
+    float gap=repeatLine(dx,.041,aa.x);
     glow=gold*(.21*frame+1.67*lamp)*(1.-.92*gap);
   }else if(kind==4.){
     glow=gallery(vec2(u,v),aa,n,view,ray);
     shell*=.28;
   }else if(kind==5.){
-    float vent=strip(fract(4.*u)-.5,.24,4.*aa.x);
+    float vent=repeatLine(fract(4.*u)-.5,.24,4.*aa.x);
     float pulse=pow(.5+.5*cos(world.z*.81-journey*6.2831853),4.);
-    float fin=strip(fract(5.*v)-.5,.28,5.*aa.y);
+    float fin=repeatLine(fract(5.*v)-.5,.28,5.*aa.y);
     glow=gold*vent*frame*(.1+1.16*pulse)*(.13+.87*fin);
   }else if(kind==7.){
     // Flow lines on the tall vanes. u runs from the foot to the tip.
     float margin=min(v,1.-v);
     float flange=1.-smoothstep(.034,.063,margin);
-    float lap=strip(fract(u*9.+.5)-.5,.007,9.*aa.x);
+    float seam=fract(u*9.+.5)-.5;
+    float lap=repeatLine(seam,.008,9.*aa.x);
+    // Recessed channels run up both edges of each foil. Two small
+    // bronze fasteners straddle the vertical ends of each panel seam.
+    float channel=strip(margin-.105,.018,aa.y);
+    float bevel=strip(margin-.129,.006,aa.y);
+    float stud=repeatLine(seam,.034,9.*aa.x)*strip(margin-.176,.026,aa.y);
     shell=mix(vec3(.96,.908,.79),vec3(.31,.173,.082),flange);
-    shell*=.97-.25*lap-.24*(1.-smoothstep(.04,.22,u))+.03*cos(18.*v);
+    shell*=.99-.32*lap-.24*(1.-smoothstep(.04,.22,u))+.03*cos(18.*v);
+    shell=mix(shell,vec3(.28,.136,.054),max(.79*channel,stud));
     float mark=v+.91*u;
-    float stripe=strip(fract(6.*mark)-.5,.26,6.*(aa.x+aa.y));
-    float logo=step(.5,mark)*step(mark,1.)*step(.19,u)*step(u,.285);
-    shell=mix(shell,vec3(1.,.127,.008),logo*stripe);
-    glow=gold*strip(margin-.09,.009,aa.y)*(.17+skyWeights.z);
+    float width=aa.y+.91*aa.x;
+    float stripe=repeatLine(fract(6.*mark)-.5,.26,6.*width);
+    float logo=strip(mark-.75,.25,width)*strip(u-.27778,.0475,aa.x);
+    shell=mix(shell,vec3(.94,.126,.017),logo*stripe);
+    glow=gold*strip(margin-.09,.009,aa.y)*(.29+skyWeights.z)+light*.24*bevel;
   }else if(kind==8.){
     vec2 coord=vec2(atan(ray.z,-ray.x+.00001)*.15915494,.5+.95492966*asin(clamp(ray.y,-1.,1.)));
     vec3 reflection=skyColor(coord);
-    float ribs=max(strip(dx,.025,aa.x),strip(fract(6.*v+.5)-.5,.025,6.*aa.y));
+    float spine=repeatLine(dx,.032,aa.x);
+    float course=repeatLine(fract(6.*v+.5)-.5,.034,6.*aa.y);
+    float ribs=max(spine,course);
+    // Bronze framing catches the sky along the crown of the glass.
+    float rim=1.-clamp(dot(n,view),0.,1.);
     float garden=smoothstep(.26,.71,texture2D(strata,world.xy*.087+world.z*.14).r);
-    shell=mix(vec3(.026,.088,.075)+garden*vec3(.11,.17,.012),vec3(.085,.046,.025),ribs);
-    glow=(reflection*vec3(.17,.32,.41)+gold*(.064+.14*garden))*(1.-ribs);
-    glint*=.18;
+    float canopy=clamp(garden+.4*v-.19,0.,1.);
+    vec3 leaves=mix(vec3(.012,.053,.053),vec3(.135,.25,.052),canopy);
+    shell=mix(leaves,vec3(.154,.082,.031),ribs);
+    glow=(reflection*vec3(.16,.32,.42)*(.46+.83*rim)+gold*(.052+.17*canopy))*(1.-ribs);
+    glow+=gold*(.13*spine+.41*course*spine);
   }else if(kind==9.)shell=vec3(.93,.143,.024);
   float ambient=.44+.21*n.y;
   vec3 c=(shell*(ambient+.66*sun)+.46*glint)*light+glow;
@@ -304,9 +398,9 @@ export function flightHull(
   const decks = shipSections(scene, section(), paint, rings, "Skyship hull");
   const beams = shipSections(scene, section(true), paint, arms, "Bridge spars");
   return Object.assign(
-    (lens: T.Frustum) => {
-      decks(lens);
-      beams(lens);
+    (lens: T.Frustum, exposed?: (box: T.Box3) => boolean) => {
+      decks(lens, exposed);
+      beams(lens, exposed);
     },
     { paint },
   );

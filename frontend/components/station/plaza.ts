@@ -60,7 +60,7 @@ import {
 import { thresholds } from "./threshold";
 import { portals } from "./portals";
 import { skyline } from "./skyline";
-import { flightHull } from "./flight-hull";
+import { flightHull, islandScreen } from "./flight-hull";
 import { spillways } from "./spillways";
 import { cloudSea } from "./cloud-sea";
 import { cloudWhale } from "./cloud-whale";
@@ -140,6 +140,7 @@ export function plaza(
   // Daylight animates colour and power, keeping every light in place.
   for (const light of [sun, fill, source, ambient]) fixLocal(light);
   const stone = scenery?.stone ?? limestone();
+  const screen = islandScreen();
   const hull = flightHull(scene, sky.uniforms, sea.journey, stone);
   const springs = springWater(sky.uniforms, sea.journey);
   const floor = deck(land, stone, springs, load);
@@ -401,9 +402,10 @@ export function plaza(
     if (clipped !== woodland.revision) {
       clipped = woodland.revision;
       ancient.view(view, frustum);
-      hull(frustum);
+      const exposed = screen(view);
+      hull(frustum, exposed);
       towers(frustum);
-      falls(frustum);
+      falls(frustum, exposed);
       gates.clip(frustum);
       clipLandings(frustum);
       petals.clip(frustum);
