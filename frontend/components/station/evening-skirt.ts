@@ -1,4 +1,6 @@
 import * as T from "three";
+import { stitchBands } from "./stitch-bands";
+import { surfaceNormals } from "./float-xyz";
 
 // The short pleated lining covers the hips. The two long overskirts
 // turn away from the knees and return on either side of the spine.
@@ -157,7 +159,17 @@ export function eveningSkirt() {
   geometry.setAttribute("position", new T.Float32BufferAttribute(position, 3));
   geometry.setAttribute("color", new T.Uint16BufferAttribute(color, 3, true));
   geometry.setAttribute("tailoring", new T.Int8BufferAttribute(weights, 4));
-  geometry.setIndex(index);
-  geometry.computeVertexNormals();
+  const indices = new Uint16Array(index);
+  geometry.setIndex(new T.BufferAttribute(indices, 1));
+  surfaceNormals(geometry);
+  stitchBands(indices, pleats, rows.length - 1);
+  // Each panel and its reverse lining occupy separate grids.
+  const panelSize = 6 * steps * (stops.length - 1);
+  for (
+    let start = 6 * pleats * (rows.length - 1);
+    start < indices.length;
+    start += panelSize
+  )
+    stitchBands(indices, steps, stops.length - 1, start);
   return geometry;
 }

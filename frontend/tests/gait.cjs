@@ -123,6 +123,58 @@ test("walking outfit sends one set of rigid transforms for the actual lens and r
   assert.equal(stitch.version, 0);
   assert.equal(g.index.version, 0);
 });
+test("outfit bands reuse vertices without changing a face, joint or shading sample", (t) => {
+  const { batchOutfit } = require("./.compiled/outfit");
+  const { disposeScene } = require("./.compiled/parts");
+  function build(mode) {
+    const scene = new T.Scene();
+    t.after(() => disposeScene(scene));
+    const rig = explorer(scene, undefined, mode);
+    return batchOutfit(scene, rig.body, rig.fabric, mode).geometry;
+  }
+  // Sort whole triangles, preserving winding, repeats and the provoking vertex.
+  function faces(index) {
+    const triangles = [];
+    for (let i = 0; i < index.length; i += 3)
+      triangles.push(index.subarray(i, i + 3).join());
+    return triangles.sort();
+  }
+  // FIFO is a model of short-range index reuse, not a GPU timing test.
+  function misses(index, size) {
+    const cache = new Set();
+    let count = 0;
+    for (const v of index) {
+      if (cache.has(v)) continue;
+      if (cache.size === size) cache.delete(cache.values().next().value);
+      cache.add(v);
+      count++;
+    }
+    return count;
+  }
+  const modes = ["walk", "stand"];
+  const packed = modes.map(build);
+  t.mock.method(require("./.compiled/stitch-bands"), "stitchBands", () => {});
+  t.mock.method(require("./.compiled/float-xyz"), "surfaceNormals", (geo) =>
+    geo.computeVertexNormals(),
+  );
+  for (const [i, mode] of modes.entries()) {
+    const actual = packed[i],
+      reference = build(mode);
+    for (const [key, value] of Object.entries(reference.attributes))
+      assert.deepEqual(actual.attributes[key].array, value.array, key);
+    const before = reference.index.array,
+      after = actual.index.array;
+    assert.deepEqual(faces(after), faces(before));
+    for (const size of [12, 16, 24, 32]) {
+      const ratio = misses(after, size) / misses(before, size);
+      assert.ok(
+        ratio < (size === 16 ? 0.9 : 1),
+        mode + " cache " + size + " ratio " + ratio,
+      );
+    }
+  }
+});
+
 test("oversized joint accessories leave the unbatched outfit and shader intact", () => {
   const { batchOutfit } = require("./.compiled/outfit");
   const scene = new T.Scene(),

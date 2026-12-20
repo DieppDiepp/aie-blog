@@ -1,4 +1,5 @@
 import * as T from "three";
+import { surfaceNormals } from "./float-xyz";
 
 type Point = [number, number, number];
 const section = [
@@ -561,6 +562,6 @@ export function hairstyle(tail = false) {
     new T.BufferAttribute(new Uint16Array(colors), 3, true),
   );
   geo.setIndex(indices);
-  geo.computeVertexNormals();
+  surfaceNormals(geo);
   return geo;
 }

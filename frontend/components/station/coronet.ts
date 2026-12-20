@@ -1,4 +1,5 @@
 import * as T from "three";
+import { surfaceNormals } from "./float-xyz";
 
 // Head-space millimetres. The pins and earrings stay on the head. The knot
 // and streamers share the animated pivot at the roots of the long locks.
@@ -149,6 +150,6 @@ export function coronet(tie?: T.Group) {
   g.setAttribute("position", new T.Float32BufferAttribute(points, 3));
   g.setAttribute("tailoring", new T.Int8BufferAttribute(tags, 4));
   g.setIndex(indices);
-  g.computeVertexNormals();
+  surfaceNormals(g);
   return g;
 }

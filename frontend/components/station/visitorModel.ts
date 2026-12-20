@@ -1,4 +1,6 @@
 import * as T from "three";
+import { stitchBands } from "./stitch-bands";
+import { surfaceNormals } from "./float-xyz";
 import { finger as digitProfile, thumb as thumbProfile } from "./hand-profile";
 import { coatMaterial } from "./coat";
 import { coronet } from "./coronet";
@@ -115,7 +117,14 @@ export function explorer(
   // Sleeves, boots and trim reuse the same few cross-sections. Compute
   // the signed powers once per profile, then write each ring in place.
   const profiles = new Map<string, Float64Array>();
-  function cut(p: T.Group, c: number, rings: Ring[], power = 1, n = 12) {
+  function cut(
+    p: T.Group,
+    c: number,
+    rings: Ring[],
+    power = 1,
+    n = 12,
+    fit?: (points: T.BufferAttribute) => void,
+  ) {
     const key = n + "/" + power;
     let section = profiles.get(key);
     if (!section) {
@@ -162,9 +171,12 @@ export function explorer(
       indices[cursor++] = end + i;
     }
     const geo = new T.BufferGeometry();
-    geo.setAttribute("position", new T.BufferAttribute(verts, 3));
+    const points = new T.BufferAttribute(verts, 3);
+    fit?.(points);
+    geo.setAttribute("position", points);
     geo.setIndex(new T.BufferAttribute(indices, 1));
-    geo.computeVertexNormals();
+    surfaceNormals(geo);
+    stitchBands(indices, n, rings.length - 1);
     const mesh = tint(p, geo, c);
     const paint = geo.attributes.color;
     for (const [i, ring] of rings.entries()) {
@@ -553,7 +565,7 @@ export function explorer(
     // The heel, ball and distal pads follow ankleHeight's support envelope.
     const foot = group(boot);
     foot.rotation.x = Math.PI / 2;
-    const sole = cut(
+    cut(
       foot,
       skin,
       [
@@ -568,19 +580,19 @@ export function explorer(
       ],
       0.81,
       12,
+      // Flatten the ball of the foot for pedal contact before computing
+      // normals. Width is measured in the tapered ankle frame.
+      (pad) => {
+        for (let j = 0; j < pad.count; j++) {
+          if (
+            pad.getY(j) > 0.14 &&
+            Math.abs(pad.getX(j)) < 0.062 &&
+            pad.getZ(j) > 0.1
+          )
+            pad.setZ(j, 0.112);
+        }
+      },
     );
-    // Flatten just the ball of the foot across the pedal contact.
-    // Width is in the tapered joint frame, before the ankle rotates.
-    const pad = sole.geometry.attributes.position;
-    for (let j = 0; j < pad.count; j++) {
-      if (
-        pad.getY(j) > 0.14 &&
-        Math.abs(pad.getX(j)) < 0.062 &&
-        pad.getZ(j) > 0.1
-      )
-        pad.setZ(j, 0.112);
-    }
-    sole.geometry.computeVertexNormals();
     for (let i = 0; i < 5; i++) {
       const toe = group(foot, s * (-0.078 + 0.041 * i), 0, 0.091);
       const width = 0.026 - 0.0026 * i;
