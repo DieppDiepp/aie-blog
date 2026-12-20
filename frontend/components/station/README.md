@@ -49,6 +49,12 @@ Sau khi sửa điều khiển, chạy `npm run test:walk` trong frontend. Chạy
 - entranceYaw và landing dùng chung giữa mô hình cửa, huy hiệu trên sàn, nhãn khu, bản đồ và dịch chuyển. RouteCamera nhìn qua góc cua rồi xoay dần về phía cửa ở đoạn cuối. Khi chủ động xoay camera hoặc điều khiển nhân vật, người chơi lấy lại quyền định hướng. Chế độ giảm chuyển động giữ nguyên hướng camera khi dẫn đường.
 - Giữ Lướt cùng lúc với cần ảo để tiếp tục chạy nhanh sau cú lướt. Vòng hồi của nút bám theo mô phỏng. Ngón giữ được bắt ở vùng chứa nút, nên có thể trượt ra khỏi nút trong lúc hồi. Thả tay, ngắt cử chỉ, mất tiêu điểm hoặc mở bản đồ đều nhả tăng tốc.
 
+## Sổ đọc tại chỗ
+
+- Khi đang đi ngoài trời, nhấn **J** hoặc chạm biểu tượng cuốn sách cạnh Cinematic View. Nhân vật dừng tại chỗ và mở bài đọc dở gần nhất còn trong danh sách công khai. Nếu tắt lịch sử hoặc không có bài đọc dở, sổ mở bài mới nhất. Phím **B** vẫn điều khiển nhạc nền.
+- **J**, **Esc** hoặc **Gấp sổ** trả camera về nhân vật. Lệnh đi tự động cũ được hủy. Khi đang xem mục lục trên điện thoại, Esc đóng mục lục trước. Trong bản đồ, J vẫn mở Sổ mốc.
+- `pocket-reading.ts` dùng lại cuốn sách trên tay và trình đọc chung. Chỉ vẽ lại thế giới trong lúc nhân vật nâng, hạ sách hoặc khi cảnh cần cập nhật. Chế độ giảm chuyển động bỏ qua chuyển cảnh.
+
 ## Sổ mốc cá nhân
 
 - Mở bản đồ bằng M, nhấn J hoặc chọn **Sổ mốc**. Lưu chỗ đang đứng cùng hướng nhìn hiện tại, hoặc chạm mặt sàn trên bản đồ rồi bấm **Lưu mốc**. Đặt tên, chọn một trong bốn biểu tượng và chỉnh hướng nhìn từ 0° đến 359° theo chiều kim đồng hồ, bắt đầu từ phía bắc. Mốc chỉ lưu tọa độ và góc ngang, không chụp hay lưu ảnh.

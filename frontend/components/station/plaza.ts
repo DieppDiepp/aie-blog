@@ -1234,6 +1234,7 @@ export function plaza(
   return {
     walker,
     actor: update.rig,
+    moments: update.moments,
     instrument,
     reaction: update.reaction,
     notice: update.notice,

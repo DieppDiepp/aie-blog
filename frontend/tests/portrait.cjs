@@ -292,6 +292,163 @@ test("both arms float at rest with independent wrist and finger motion", () => {
   require("./.compiled/parts").disposeScene(rig.body.parent);
 });
 
+test("the carried journal resumes a live unfinished entry or uses the latest public issue", () => {
+  const { pocketLeaf } = require("./.compiled/pocket-reading");
+  const entries = [
+    { slug: "docker", updated: 19 },
+    { slug: "community:5", updated: 10 },
+  ];
+  const marks = [
+    { slug: "community:9", percent: 21 },
+    { slug: "docker", percent: 100 },
+    { slug: "community:5", percent: 33 },
+  ];
+  assert.deepEqual(pocketLeaf(entries, { enabled: true, marks }), {
+    entry: entries[1],
+    number: 2,
+    direction: 1,
+  });
+  assert.equal(
+    pocketLeaf(entries, { enabled: false, marks }).entry,
+    entries[0],
+  );
+  assert.equal(
+    pocketLeaf(entries, { enabled: true, marks: [] }).entry,
+    entries[0],
+  );
+  assert.equal(pocketLeaf([], { enabled: true, marks }), undefined);
+});
+
+test("the same book reaches the hands and releases the walk lens on desktop, portrait and landscape", () => {
+  const { PocketReading } = require("./.compiled/pocket-reading");
+  const { CompanionMoments } = require("./.compiled/companion-moments");
+  const { composeWalk } = require("./.compiled/walk-options");
+  const scene = new T.Scene(),
+    rig = explorer(scene);
+  const m = new CompanionMoments(),
+    w = new Walker({ ...spawn, heading: 0 }),
+    saved = { ...w.pose };
+  m.enabled = true;
+  const animate = animateVisitor(rig, m);
+  const entry = { slug: "docker", title: "Docker" };
+  let now = 0;
+  for (const [width, height, fps, side] of [
+    [1440, 900, 60, "center"],
+    [390, 844, 30, "left"],
+    [844, 390, 120, "right"],
+  ]) {
+    const view = new T.PerspectiveCamera(53, 1, 0.1, 300);
+    composeWalk(view, side, width, height);
+    view.position.set(w.pose.x + 1, 2.1, w.pose.z + 4);
+    view.lookAt(w.pose.x, 1, w.pose.z);
+    view.updateMatrixWorld();
+    const projection = view.projectionMatrix.clone();
+    const shot = new PocketReading(m, entry),
+      page = { style: {} };
+    let ready = 0,
+      draws = 0,
+      paperFrames = 0;
+    const detach = shot.attach(page, () => ready++);
+    for (let frame = 0; frame < 2 * fps; frame++) {
+      if (shot.advance(1 / fps, false)) {
+        animate(w, (now += 1000 / fps), 1 / fps, false);
+        const zoom = shot.frame(view);
+        draws++;
+        if (shot.amount === 1) {
+          const spine = m.volume
+            .getWorldPosition(new T.Vector3())
+            .project(zoom);
+          assert.ok(Math.abs(spine.x) < 0.16 && Math.abs(spine.y) < 0.16);
+        }
+      }
+      shot.unfold();
+      if (page.style.transform) {
+        assert.ok(m.volume.visible && m.reading > 0.99);
+        assert.doesNotMatch(page.style.transform, /NaN|Infinity/);
+        paperFrames++;
+      }
+    }
+    assert.ok(draws < fps * 0.7 && paperFrames > fps * 0.3);
+    assert.equal(ready, 1);
+    assert.equal(page.style.transform, "");
+    assert.equal(page.style.visibility, "visible");
+    assert.equal(shot.moving, false);
+    assert.equal(shot.close(), true);
+    assert.equal(shot.close(), false);
+    for (let i = 0; i < fps + 2 && !shot.finished; i++) {
+      if (shot.advance(1 / fps, false)) {
+        animate(w, (now += 1000 / fps), 1 / fps, false);
+        shot.frame(view);
+      }
+      shot.unfold();
+    }
+    assert.equal(page.style.visibility, "hidden");
+    assert.equal(shot.finished, true);
+    assert.equal(shot.frame(view), view);
+    assert.ok(view.projectionMatrix.equals(projection));
+    assert.equal(m.pocket, undefined);
+    assert.equal(m.volume.visible, false);
+    assert.deepEqual(w.pose, saved);
+    detach();
+  }
+  assert.equal(
+    rig.body.children.filter((o) => o.name === "Pocket journal").length,
+    1,
+  );
+  require("./.compiled/parts").disposeScene(scene);
+});
+
+test("cancelling pickup never presents the page, reduced motion reads and returns in one frame", () => {
+  const { PocketReading } = require("./.compiled/pocket-reading");
+  const m = new (require("./.compiled/companion-moments").CompanionMoments)();
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    w = new Walker({ ...spawn });
+  const animate = animateVisitor(rig, m);
+  const camera = new T.PerspectiveCamera();
+  const page = { style: {} };
+  const entry = { slug: "docker", title: "Docker" };
+  const shot = new PocketReading(m, entry);
+  let ready = 0;
+  shot.attach(page, () => ready++);
+  for (let k = 0; k < 11; k++) shot.advance(0.07, false);
+  shot.unfold();
+  assert.ok(page.style.transform);
+  shot.close();
+  for (let k = 0; k < 11; k++) {
+    shot.advance(0.07, false);
+    shot.unfold();
+  }
+  assert.equal(ready, 0);
+  assert.equal(m.pocket, undefined);
+  const behind = new PocketReading(m, entry);
+  for (let k = 0; k < 10; k++) behind.advance(0.075, false);
+  animate(w, 0, 0.05, false);
+  camera.updateMatrixWorld();
+  assert.equal(
+    behind.frame(camera),
+    camera,
+    "A spine behind the lens cannot pull the camera off-axis",
+  );
+  behind.close();
+  behind.advance(0, true);
+  animate(w, 0, 0, true);
+  const quick = new PocketReading(m, entry);
+  quick.advance(0, true);
+  animate(w, 0, 0, true);
+  assert.ok(m.volume.visible);
+  assert.equal(quick.frame(camera), camera);
+  quick.attach(page, () => ready++);
+  assert.equal(ready, 1);
+  assert.equal(quick.moving, false);
+  quick.close();
+  quick.advance(0, true);
+  animate(w, 1, 0, true);
+  quick.unfold();
+  assert.ok(quick.finished && !m.volume.visible && !m.pocket);
+  require("./.compiled/parts").disposeScene(scene);
+});
+
 test("the pocket edition prints the selected blog entry only once per change", (t) => {
   const text = [];
   const canvas = { getContext: () => ctx };

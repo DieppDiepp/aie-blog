@@ -335,9 +335,17 @@ canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
 .st-world:not([data-look="free"]) .wc-cinema {
   pointer-events: none;
 }
+@media (max-width: 1530px) {
+  .wc-help .wc-journal b {
+    display: none;
+  }
+  .wc-help .wc-journal svg {
+    display: block;
+  }
+}
 @media (max-width: 1430px) {
   .wc-help {
-    gap: 12px;
+    gap: 9px;
   }
   .wc-help span:last-child {
     display: none;
@@ -405,11 +413,16 @@ canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
     bottom: calc(6svh + 112px);
   }
 }
+@media (max-width: 850px), (max-height: 500px) {
+  .wc-help .wc-journal svg {
+    display: none;
+  }
+}
 @media (pointer: coarse) {
   .wc-cinema kbd {
     display: none;
   }
-  .wc-cinema svg {
+  .wc-help .wc-cinema svg {
     display: block;
     width: 22px;
     height: 22px;
@@ -527,7 +540,7 @@ canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
 }
 @media (max-height: 500px) and (max-width: 410px) {
   .st-walking .wc-actions {
-    right: 0;
+    right: 98px;
     bottom: 70px;
   }
 }

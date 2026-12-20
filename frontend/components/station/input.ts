@@ -24,6 +24,7 @@ export function bindInput(
     atlas: () => void;
     ride: () => void;
     scenic: () => void;
+    journal: () => void;
     photo: () => void;
     dance: () => void;
     dash: () => void;
@@ -34,7 +35,10 @@ export function bindInput(
     playback: (replay: boolean) => void;
     rotate: (dx: number, dy: number) => void;
     inspect: (ray: T.Raycaster, read: boolean) => boolean;
-    furniture?: (point: T.Vector2, intent: "hover" | "click" | "tap") => boolean;
+    furniture?: (
+      point: T.Vector2,
+      intent: "hover" | "click" | "tap",
+    ) => boolean;
     reset: () => void;
     cancel: () => void;
     steer: (point: Waypoint) => void;
@@ -124,6 +128,16 @@ export function bindInput(
       if (key === "+" || key === "=" || key === "-") {
         e.preventDefault();
         actions.zoom(key === "-" ? 1 / 1.15 : 1.15);
+      }
+      if (key === "j") {
+        if (
+          e.target instanceof Element &&
+          e.target.closest("input,textarea,select,[contenteditable]")
+        )
+          return;
+        e.preventDefault();
+        actions.journal();
+        return;
       }
       if (key === "h") {
         e.preventDefault();

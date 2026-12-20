@@ -24,6 +24,7 @@ import { snapshot, rememberReading } from "./reading-log";
 import type { BookPort } from "./instrument-frame";
 import type { StationSound } from "./sound";
 import type { Leaf } from "./journal";
+import type { PocketReading } from "./pocket-reading";
 import "./article-sheet.css";
 
 // The five published originals are GFM. Do not evaluate JSX in the reader.
@@ -92,19 +93,31 @@ const Prose = memo(function Prose({
     </div>
   );
 });
+function destination(el: HTMLElement, blocks: Element[], place: ReadingMark) {
+  const i = locateBlock(blocks, place);
+  return i >= 0
+    ? el.scrollTop +
+        anchorOffset(blocks, i, place.fraction) -
+        el.getBoundingClientRect().top
+    : ((el.scrollHeight - el.clientHeight) * place.percent) / 100;
+}
+
 export default function ArticleSheet({
   leaf,
   port,
   live,
   sound,
   close,
+  pocket,
 }: {
   leaf: Leaf;
   port: BookPort | ArchivePort | null;
   live: boolean;
   sound: StationSound;
   close: () => void;
+  pocket?: PocketReading;
 }) {
+  const [settled, settle] = useState(!pocket);
   const archive = port && "attach" in port ? port : undefined;
   const { entry, number } = leaf;
   const { slug, title } = entry;
@@ -165,8 +178,12 @@ export default function ArticleSheet({
     const dialog = modal.current!;
     const page = paper.current!;
     dialog.showModal();
+    const hold = pocket?.attach(page, () => {
+      settle(true);
+      scroll.current?.focus({ preventScroll: true });
+    });
     if (archive) archive.attach(page);
-    else scroll.current?.focus({ preventScroll: true });
+    else if (!pocket) scroll.current?.focus({ preventScroll: true });
     port?.draw({ turn: 1, angle: 0, read: marker.current });
     // Browser Back may unmount the whole dialog. Capture before React
     // removes its DOM from the document.
@@ -187,11 +204,12 @@ export default function ArticleSheet({
       window.removeEventListener("popstate", save);
       save();
       imprint.current = () => {};
+      hold?.();
       dialog.close();
     };
-  }, [live, port, archive]);
+  }, [live, port, archive, pocket]);
   useLayoutEffect(() => {
-    if (!live || !body) return;
+    if (!live || !body || !settled) return;
     const area = scroll.current!;
     const prose = area.querySelector<HTMLElement>(".paper-copy")!;
     const blocks = readingBlocks(prose);
@@ -201,8 +219,14 @@ export default function ArticleSheet({
       sections.map((h, i) => h.textContent?.trim() || "Mục " + (i + 1)),
     );
     if (!sections.length) archive?.refresh();
-    const { mark } = snapshot(slug);
-    resume(mark);
+    const { mark, enabled } = snapshot(slug);
+    // Measure only once the paper is flat. A transform during pickup
+    // changes bounding boxes but not the scroller's CSS pixel units.
+    let restored: number | undefined;
+    if (pocket?.readable && enabled && mark && mark.percent < 100) {
+      area.scrollTop = destination(area, blocks, mark);
+      restored = area.scrollTop;
+    } else if (!pocket) resume(mark);
     let expected = mark?.at;
     let frame = 0,
       timer = 0,
@@ -213,6 +237,7 @@ export default function ArticleSheet({
       pending = undefined;
     }
     function update(save: boolean) {
+      if (pocket && !pocket.readable) return;
       const top = area.getBoundingClientRect().top;
       const line = top + 5;
       const pos =
@@ -225,7 +250,9 @@ export default function ArticleSheet({
       pick(
         sections.filter((h) => h.getBoundingClientRect().top <= line).length,
       );
-      if (!save || !area.scrollTop) return;
+      if (!save || area.scrollTop === restored) return;
+      restored = undefined;
+      if (!area.scrollTop) return;
       resume(undefined);
       const r = prose.getBoundingClientRect();
       const pct = readingPercent(
@@ -247,6 +274,7 @@ export default function ArticleSheet({
           update(true);
         });
     }
+    if (pocket) update(false);
     const observer = new ResizeObserver(() => update(false));
     observer.observe(area);
     observer.observe(prose);
@@ -259,7 +287,7 @@ export default function ArticleSheet({
       window.removeEventListener("pagehide", flush);
       flush();
     };
-  }, [live, body, port, slug, archive]);
+  }, [live, body, port, slug, archive, pocket, settled]);
   function dismiss() {
     imprint.current();
     close();
@@ -301,14 +329,7 @@ export default function ArticleSheet({
     if (!place) return;
     const el = scroll.current!;
     const blocks = readingBlocks(el.querySelector<HTMLElement>(".paper-copy")!);
-    const i = locateBlock(blocks, place);
-    move(
-      i >= 0
-        ? el.scrollTop +
-            anchorOffset(blocks, i, place.fraction) -
-            el.getBoundingClientRect().top
-        : ((el.scrollHeight - el.clientHeight) * place.percent) / 100,
-    );
+    move(destination(el, blocks, place));
   }
   const label = String(number).padStart(2, "0");
   const sheet = (
@@ -342,23 +363,33 @@ export default function ArticleSheet({
             className="paper-close"
             onClick={dismiss}
             title={
-              archive?.library
-                ? "Về kệ sách (Esc)"
-                : archive
-                  ? "Về máy trích xuất (Esc)"
-                  : "Đặt xuống (Esc)"
+              pocket
+                ? "Gấp sổ (J hoặc Esc)"
+                : archive?.library
+                  ? "Về kệ sách (Esc)"
+                  : archive
+                    ? "Về máy trích xuất (Esc)"
+                    : "Đặt xuống (Esc)"
             }
             aria-label={
-              archive?.library
-                ? "Trả sách về kệ"
-                : archive
-                  ? "Đặt thẻ về máy"
-                  : "Đặt trang về sổ"
+              pocket
+                ? "Gấp sổ và trở về chỗ đang đứng"
+                : archive?.library
+                  ? "Trả sách về kệ"
+                  : archive
+                    ? "Đặt thẻ về máy"
+                    : "Đặt trang về sổ"
             }
           >
             ←{" "}
             <span>
-              {archive?.library ? "Về kệ" : archive ? "Về máy" : "Về sổ"}
+              {pocket
+                ? "Gấp sổ"
+                : archive?.library
+                  ? "Về kệ"
+                  : archive
+                    ? "Về máy"
+                    : "Về sổ"}
             </span>
           </button>
           <button
@@ -478,6 +509,7 @@ export default function ArticleSheet({
     <dialog
       ref={modal}
       className="paper-window"
+      data-pocket={pocket ? "" : undefined}
       data-vault={archive ? "" : undefined}
       aria-label={title}
       data-mode={port ? "3d" : "paper"}
@@ -497,6 +529,12 @@ export default function ArticleSheet({
           (e.target instanceof Element && e.target.closest(".diagram-view"))
         )
           return;
+        if (pocket && e.code === "KeyJ") {
+          e.preventDefault();
+          dismiss();
+          return;
+        }
+        if (!settled) return;
         if (e.code === "BracketRight" || e.code === "BracketLeft") {
           e.preventDefault();
           chapter(

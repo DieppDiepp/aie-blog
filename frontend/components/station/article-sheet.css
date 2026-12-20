@@ -35,6 +35,44 @@
     0 0 0 5px #ba7f35,
     0 0 0 11px #162738;
 }
+.paper-window[data-pocket] .paper-frame {
+  border-radius: 6px 14px 14px 6px;
+  box-shadow:
+    0 1px 0 1px #d4b378,
+    0 4px 0 #fff4d2,
+    0 6px 0 #ab8854,
+    0 0 0 5px #a97438,
+    0 2px 0 10px #11263e,
+    0 18px 48px #03132861;
+}
+.paper-window[data-pocket] .paper-frame::before {
+  content: "";
+  position: absolute;
+  inset: 2.2% 1.6%;
+  border: 1px solid #aa743570;
+  border-radius: 3px 10px 10px 3px;
+  pointer-events: none;
+}
+.paper-window[data-pocket] .paper-frame::after {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 3%;
+  width: clamp(10px, 1.5vw, 22px);
+  height: min(10dvh, 84px);
+  background: linear-gradient(
+    90deg,
+    #923317,
+    #d85d24 15%,
+    #ffba63 17%,
+    #bd4720 21% 79%,
+    #ffba63 83%,
+    #d85d24 85%,
+    #923317
+  );
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 85%, 0 100%);
+  pointer-events: none;
+}
 .paper-inner {
   position: absolute;
   inset: 5.2% 7% 6% 7.8%;

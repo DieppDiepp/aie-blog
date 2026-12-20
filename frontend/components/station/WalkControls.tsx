@@ -28,6 +28,7 @@ type Props = {
   back: () => void;
   approach: () => void;
   scenic: () => void;
+  journal: () => void;
   jump: () => void;
   jumpKey: Ref<HTMLButtonElement>;
   dash: () => void;
@@ -41,6 +42,7 @@ export default function WalkControls({
   back,
   approach,
   scenic,
+  journal,
   dash,
   dashKey,
   jump,
@@ -108,6 +110,20 @@ export default function WalkControls({
               <path d="m10 9 5 3-5 3Z" fill="currentColor" />
             </svg>
             <b>Cinematic View</b>
+          </button>
+          <button
+            type="button"
+            className="wc-cinema wc-journal"
+            onClick={journal}
+            title="Mở sổ đọc tại chỗ (J)"
+            aria-label="Mở sổ đọc tại chỗ"
+            aria-keyshortcuts="J"
+          >
+            <kbd>J</kbd>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14M16 4v7l1.5-1.5L19 11V4" />
+            </svg>
+            <b>Đọc bài</b>
           </button>
           <span title="Có thể dùng phím + và −">
             <svg viewBox="0 0 24 24" aria-hidden="true">

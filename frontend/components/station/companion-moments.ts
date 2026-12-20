@@ -22,6 +22,10 @@ export class CompanionMoments {
   private book?: ReturnType<typeof journal>;
   private readonly palm = new T.Vector3();
   private readonly other = new T.Vector3();
+  pocket?: { entry: Entry; amount: number };
+  get volume() {
+    return this.book;
+  }
   reading = 0;
   clouds = 0;
   pet = 0;
@@ -41,6 +45,18 @@ export class CompanionMoments {
     const delta = T.MathUtils.clamp(dt, 0, 0.1);
     const moved = this.last !== w.pose;
     this.last = w.pose;
+    if (this.pocket) {
+      this.age = 0;
+      this.manual = this.yielding = false;
+      if (reduce) this.waltz.step(-1, 0, true);
+      else this.waltz.release(delta, turn, lead);
+      this.reading = this.pocket.amount;
+      const release = reduce ? 1 : delta / 0.2;
+      this.pet = Math.max(0, this.pet - release);
+      this.clouds = Math.max(0, this.clouds - release);
+      this.stroke = 0;
+      return;
+    }
     if (moved || (!manual && (reduce || !this.enabled))) {
       // No spontaneous gestures indoors, but a manually triggered
       // turn still gets to land. Never carry it across a teleport.
@@ -253,7 +269,8 @@ export class CompanionMoments {
         rig.body.add(this.book);
       }
       const book = this.book;
-      if (!book.visible) book.open(this.article?.());
+      if (this.pocket || !book.visible)
+        book.open(this.pocket?.entry ?? this.article?.());
       book.visible = true;
       // Follow both wrists in the traveller's frame. Do not inherit
       // the nonuniform sleeve scale or the bob of the walking camera.

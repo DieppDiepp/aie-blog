@@ -74,6 +74,7 @@ import {
 } from "./instrument-frame";
 import { type LabPort } from "./lab-scene";
 import type { Leaf } from "./journal";
+import type { PocketReading } from "./pocket-reading";
 import { passage, contentShot, type OpenInstrument } from "./passage";
 import { bindInput } from "./input";
 import { radarTrail, routeBearing } from "./wayfinding";
@@ -296,6 +297,10 @@ function MountedWorld({
   const seek = useRef<(ms: number) => void>(() => {});
   const toggle = useRef(() => {});
   const display = useRef<ArchiveDisplay>(null);
+  const pocketKey = useRef(() => {});
+  const [issue, setIssue] = useState<
+    (Omit<ArchiveSession, "port"> & { shot: PocketReading }) | null
+  >(null);
   const [copy, setCopy] = useState<ArchiveSession | null>(null);
   const readKey = useRef<() => boolean>(() => false);
   const redraw = useRef<() => void>(() => {});
@@ -489,6 +494,8 @@ function MountedWorld({
           },
         )
       : null;
+    let pocket: PocketReading | null = null;
+    let opening: AbortController | null = null;
     let stage: ReturnType<typeof concert> | undefined;
     let pianoBuild: ReturnType<typeof prepareConcert> | undefined;
     let pending = false,
@@ -589,12 +596,14 @@ function MountedWorld({
       stopRoute.current();
     };
     jump.current = () => {
-      if (!city || room || paused || atlasOpen || !city.walker.jump()) return;
+      if (!city || room || paused || pocket || atlasOpen || !city.walker.jump())
+        return;
       sound.play("jump");
       wake();
     };
     function canAct() {
       return !(
+        pocket ||
         stage?.active ||
         chessboard?.active ||
         paused ||
@@ -1357,6 +1366,33 @@ function MountedWorld({
       // Measure callback intervals before the walking clock combines them.
       const elapsed = last ? now - last : 0;
       last = now;
+      if (pocket && city) {
+        const refresh = dirty;
+        const ms = actionDelta(elapsed);
+        if (ms < 0) return;
+        const dt = Math.min(0.075, ms * 0.001);
+        const paint = pocket.advance(dt, reduce);
+        if (paint || refresh) {
+          city.render(paint ? dt : 0, now, reduce);
+          const view = pocket.frame(camera);
+          actionPaint(ms, pocket.moving);
+          renderer.render(scene, view);
+        }
+        pocket.unfold();
+        if (pocket.finished) {
+          pocket = null;
+          flushSync(() => setIssue(null));
+          inactivity.reset();
+          labelsDirty = true;
+          last = 0;
+          if (restoreMouse && document.hasFocus()) input.restore();
+          wake();
+        } else {
+          finishAction(pocket.moving);
+          if (!frames.pending) last = 0;
+        }
+        return;
+      }
       if (stage?.active && city) {
         const moving = stage.moving;
         const seconds = walkDelta(now, elapsed, moving);
@@ -1896,6 +1932,7 @@ function MountedWorld({
           atlas: () => !room && showMap.current(),
           ride: () => !room && board(nearbyStop()),
           scenic: () => startScenic(),
+          journal: () => pocketKey.current(),
           photo: () => !room && !lower && cameraKey.current(),
           hasChoices: () => !lower && (room ? !room.detail?.active : !!current),
           visit: () => {
@@ -2219,6 +2256,82 @@ function MountedWorld({
       onSelect(index);
       onVisit("machine");
     }
+    function canReadHere() {
+      return (
+        city &&
+        !room &&
+        !lower &&
+        !machine &&
+        !exhibit &&
+        !onBench &&
+        !city.walker.airborne &&
+        !city.walker.dance.busy &&
+        canAct() &&
+        !root.querySelector("dialog[open]")
+      );
+    }
+    pocketKey.current = async () => {
+      if (!city || opening || !canReadHere()) return;
+      // Don't interrupt another action if the reader chunk arrives late.
+      const request = (opening = new AbortController());
+      const { signal } = request;
+      const start = city.walker.pose;
+      const pendingNote = window.setTimeout(
+        () => showNotice("Đang mở sổ…"),
+        350,
+      );
+      const cancel = () => request.abort();
+      signal.addEventListener("abort", () => {
+        clearTimeout(pendingNote);
+        if (opening === request) opening = null;
+        if (!ended) setNoticeText((old) => (old === "Đang mở sổ…" ? "" : old));
+      });
+      for (const event of ["pointerdown", "blur", "wheel"]) {
+        window.addEventListener(event, cancel, {
+          capture: true,
+          passive: true,
+          signal,
+        });
+      }
+      window.addEventListener(
+        "keydown",
+        (event) => {
+          if (!event.repeat && event.code !== "KeyJ") cancel();
+        },
+        { capture: true, signal },
+      );
+      const modules = await Promise.all([
+        import("./ArticleSheet"),
+        import("./pocket-reading"),
+      ]).catch(() => null);
+      if (signal.aborted) return;
+      cancel();
+      if (ended || start !== city.walker.pose || !canReadHere()) return;
+      if (!modules) return showNotice("Chưa tải được sổ. Nhấn J để thử lại.");
+      const [{ default: Sheet }, { PocketReading, pocketLeaf }] = modules;
+      const leaf = pocketLeaf(rack.current, readingSnapshot());
+      if (!leaf) return showNotice("Chưa có bài để đọc.");
+      queuedPhoto = false;
+      stopRoute.current();
+      restoreMouse = input.suspend();
+      sound.silence();
+      sound.play("leaf");
+      city.reaction.voice = undefined;
+      const shot = (pocket = new PocketReading(city.moments, leaf.entry));
+      setIssue({
+        leaf,
+        Sheet,
+        shot,
+        close() {
+          if (pocket !== shot || !shot.close()) return;
+          sound.play("leaf");
+          last = 0;
+          wake();
+        },
+      });
+      last = 0;
+      wake();
+    };
     pickLeaf.current = () => {
       if (
         !city ||
@@ -2759,6 +2872,9 @@ function MountedWorld({
       }
       tuning = false;
       fitting = null;
+      opening?.abort();
+      pocketKey.current = () => {};
+      if (pocket) setIssue(null);
       scenicKey.current = () => {};
       tuneKey.current = () => {};
       clearTimeout(notice);
@@ -2850,6 +2966,7 @@ function MountedWorld({
       data-detail={
         !pavilion && volume !== null ? "Thư viện" : detailLabel || undefined
       }
+      data-reading={issue ? "" : undefined}
       data-recital={program ? "active" : undefined}
       data-chess={chess?.side}
     >
@@ -2915,6 +3032,16 @@ function MountedWorld({
         />
       )}
 
+      {issue && (
+        <issue.Sheet
+          leaf={issue.leaf}
+          live
+          port={null}
+          sound={sound}
+          close={issue.close}
+          pocket={issue.shot}
+        />
+      )}
       {copy && (
         <copy.Sheet
           leaf={copy.leaf}
@@ -3228,6 +3355,7 @@ function MountedWorld({
       )}
       {walking && (
         <WalkControls
+          journal={() => pocketKey.current()}
           scenic={() => scenicKey.current()}
           look={look}
           near={!!near}
