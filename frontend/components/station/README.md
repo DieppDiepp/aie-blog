@@ -71,6 +71,9 @@ Sau khi sửa điều khiển, chạy `npm run test:walk` trong frontend. Chạy
 - Lúc đi chậm, chân thu hẹp và nâng thấp. Lúc chạy, mũi chân đẩy nhẹ rồi duỗi theo đầu gối trước khi chạm sàn. Nhịp nảy giảm dần khi tăng tốc và tắt khi chọn giảm chuyển động. Vị trí tiếp đất, quãng đường, tiếng bước và gợn nước vẫn bám cùng nhịp.
 - Mỗi loại sàn dùng lại một mẫu âm thanh ngắn. Tiếng tiếp đất khô dài tối đa 112 ms trước khi điều chỉnh tốc độ phát. Âm chạm chính và âm đệm cách nhau 9 ms. Âm lượng bước chân tách khỏi nhạc nền, lời thoại và đàn.
 
+- `slope-contact.ts` đo địa hình ở gót và mũi chân, chỉnh độ nghiêng cổ chân và tầm với trước khi tính góc gối. Chỉ thay đổi dáng nhân vật, giữ nguyên đường đi và va chạm. Bóng tiếp xúc tính độ cao riêng cho từng điểm tì chân.
+- `terrainProbe()` nhớ tam giác gần nhất cho từng điểm lấy mẫu. Khi qua cạnh, tìm lại theo lưới đảo. Trên cầu và sân phẳng, bỏ qua phần đo dốc.
+
 ## Camera và hiển thị quảng trường
 
 - Cuộn chuột ở khoảng trống hoặc bấm + / − để đổi độ gần của camera. Ở vùng tương tác, cuộn chuột đổi lựa chọn, Q và F vẫn hoạt động. R trả nhân vật và camera về điểm đầu. Atlas dùng bộ thu phóng riêng.

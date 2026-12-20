@@ -1319,6 +1319,84 @@ test("an isolated pirouette lands without reversing or moving the lens, and redu
   }
 });
 
+test("planted heels and toes follow both sides of island hills, including pressure shadows", () => {
+  const { bridges } = require("./.compiled/archipelago.js");
+  const {
+    terrainHeight,
+    clearings,
+    terrainProbe,
+  } = require("./.compiled/terrain.js");
+  const { visitorShadow } = require("./.compiled/visitor-shadow.js");
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    w = new Walker({ ...spawn });
+  const pose = animateVisitor(rig);
+  const shadow = visitorShadow(scene, rig, new T.Vector3(-16, 24, -9));
+  const pressure = scene.children.at(-1).material.uniforms.contact.value;
+  const p = new T.Vector3(),
+    probe = terrainProbe();
+  let contacts = 0;
+  for (const b of bridges) {
+    const hill = clearings(b)[0];
+    const yaw = Math.atan2(hill.x - b.site.x, hill.z - b.site.z);
+    for (const dir of [1, -1]) {
+      const heading = yaw + (dir < 0 ? Math.PI : 0);
+      const steps = {
+        speed: RUN,
+        striding: true,
+        stride: 0,
+        pose: { x: 0, z: 0, heading, yaw: heading },
+      };
+      w.pose = steps.pose;
+      for (let i = 0; i <= 180; i++) {
+        const r = dir > 0 ? 9 + i / 9 : 29 - i / 9;
+        const x = (w.pose.x = b.site.x + r * Math.sin(yaw));
+        const z = (w.pose.z = b.site.z + r * Math.cos(yaw));
+        assert.equal(probe(x, z), terrainHeight(x, z));
+        steps.stride = (i * 2 * Math.PI) / (9 * cycleLength(RUN));
+        pose(w, (i * 1000) / (9 * RUN), 1 / (9 * RUN), false, undefined, steps);
+        shadow();
+        if (i < 9) continue;
+        for (const [index, { s, boot }] of rig.limbs.entries()) {
+          for (const toe of [false, true]) {
+            p.set(0, toe ? -0.112 : -0.105, toe ? 0.17 : -0.099).applyMatrix4(
+              boot.matrixWorld,
+            );
+            const distance = p.y + 0.078 - terrainHeight(p.x, p.z);
+            const pad = pressure.getComponent(index + (toe ? 2 : 0));
+            assert.ok(
+              Math.abs(
+                pad - (1 - T.MathUtils.smoothstep(distance, 0.019, 0.133)),
+              ) < 1e-6,
+            );
+          }
+          const phase =
+            (steps.stride / (2 * Math.PI) + (s === 1 ? 0 : 0.5)) % 1;
+          if (phase > supportFraction(RUN)) continue;
+          const mesh = boot.children[0],
+            vertices = mesh.geometry.attributes.position;
+          mesh.updateWorldMatrix(false, false);
+          let clearance = Infinity;
+          for (let j = 0; j < vertices.count; j++) {
+            if (vertices.getY(j) > -0.07) continue;
+            p.fromBufferAttribute(vertices, j).applyMatrix4(mesh.matrixWorld);
+            clearance = Math.min(
+              clearance,
+              p.y + 0.078 - terrainHeight(p.x, p.z),
+            );
+          }
+          assert.ok(
+            Math.abs(clearance) < 0.03,
+            b.site.id + " contact at " + r + " m: " + clearance,
+          );
+          contacts++;
+        }
+      }
+    }
+  }
+  assert.ok(contacts > 600);
+});
+
 test("projected shadows skip flat spans and clear the old slope on returning to a pavilion", (t) => {
   const terrain = require("./.compiled/terrain.js");
   const { bridges } = require("./.compiled/archipelago.js");

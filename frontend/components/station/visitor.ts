@@ -1,3 +1,4 @@
+import { SlopeContact } from "./slope-contact";
 import { terrainHeight } from "./terrain";
 import * as T from "three";
 import { Reactions } from "./visitor-expression";
@@ -25,6 +26,7 @@ export function animateVisitor(
   const { body, torso, head, sash, limbs, bot } = rig;
   const standingLength = rig.skirt.scale.y;
   const drape = new Drape();
+  const terrain = new SlopeContact();
   const look = new Glance();
   const idle = new RestPose();
   const reaction = new Reactions(rig.mood);
@@ -131,12 +133,22 @@ export function animateVisitor(
       0.027 * point;
     const transfer = -0.126 * crouch;
     // Hips settle on the support foot and rise through flight.
+    const stance = terrain.stance(
+      x,
+      z,
+      ground,
+      heading + spin,
+      body.scale.y,
+      run,
+      liftOff,
+    );
     const height =
       1.004 -
       0.25 * crouch +
       0.06 * rise +
       0.021 * floatBeat -
       dance.sink -
+      stance -
       0.107 * run +
       carry * (0.017 + 0.008 * drive) -
       (reduce ? 0.016 : 0.034) * loading * run -
@@ -205,7 +217,7 @@ export function animateVisitor(
       foot.step(t, pace, steps.striding, travel, dt, spring);
       // Slide the support ankle backward by the distance travelled,
       // then transfer the load from heel to toe before recovery.
-      const forward = T.MathUtils.lerp(
+      let forward = T.MathUtils.lerp(
         foot.forward * (1 - dash) +
           (s < 0 ? -0.077 * plant : -0.244 * rise + 0.193 * point) +
           dash * (s * 0.439 - 0.18) -
@@ -222,7 +234,7 @@ export function animateVisitor(
         s > 0 ? 0.27 : 0.14,
         airborne,
       );
-      const pitch = T.MathUtils.lerp(
+      let pitch = T.MathUtils.lerp(
         foot.pitch * (1 - dash) +
           (s < 0 ? 0.72 * plant : 1.13 * rise + 0.63 * point) +
           (s < 0 ? 1.24 : 0.08) * dash,
@@ -230,7 +242,21 @@ export function animateVisitor(
         airborne,
       );
       const hipHeight = height + 0.005 * s * idle.hip;
-      const drop = hipHeight - ankleHeight(pitch) - lift;
+      const gather = foot.gathered * (1 - airborne) * (1 - dash);
+      let ankle;
+      if (terrain.active) {
+        terrain.ankle(
+          s * (0.078 - 0.026 * gather),
+          forward + transfer,
+          pitch,
+          lift,
+          hipHeight,
+        );
+        pitch = terrain.pitch;
+        forward = terrain.forward - transfer;
+        ankle = terrain.height;
+      } else ankle = ankleHeight(pitch);
+      const drop = hipHeight - ankle - lift;
       // The gathered ankles sit 29 mm inboard of their hips. Add the
       // change in squared lateral reach while leaning onto one side.
       const span = shift
@@ -253,7 +279,6 @@ export function animateVisitor(
           : distance,
       );
       const knee = 2 * Math.acos(reach);
-      const gather = foot.gathered * (1 - airborne) * (1 - dash);
       thigh.position.set(
         s * (0.089 - 0.008 * gather) + shift,
         hipHeight,
@@ -269,7 +294,9 @@ export function animateVisitor(
       // Cancel the hip translation at the ankle instead of moving the feet.
       const tilt = shift ? shift / (0.9 * Math.max(0.25, reach * reach)) : 0;
       thigh.rotation.z -= tilt;
-      boot.rotation.z = tilt * thigh.scale.x * calf.scale.x;
+      boot.rotation.z =
+        tilt * thigh.scale.x * calf.scale.x +
+        (terrain.active ? terrain.roll : 0);
       calf.rotation.x = knee;
       boot.rotation.x = pitch - thigh.rotation.x - knee;
       boot.rotation.y =

@@ -1,5 +1,5 @@
 import { deckY } from "./deck-bounds";
-import { mayTouchHills, terrainHeight } from "./terrain";
+import { mayTouchHills, terrainHeight, terrainProbe } from "./terrain";
 import * as T from "three";
 import { ShadowFootprint, shadowVertex, receiver } from "./shadow-footprint";
 import type { explorer } from "./visitorModel";
@@ -140,6 +140,9 @@ export function visitorShadow(
   });
   const geometry = new T.PlaneGeometry(1, 1, 4, 4).rotateX(-Math.PI / 2);
   const heights = geometry.attributes.position;
+  const relief = Array.from({ length: heights.count }, () => terrainProbe());
+  const solesAt = Array.from({ length: 4 }, () => terrainProbe());
+  let onHills = false;
   let raised = false;
   function conform() {
     const { axis, bounds } = footprint;
@@ -162,9 +165,7 @@ export function visitorShadow(
       const v = T.MathUtils.lerp(bounds.y, bounds.w, heights.getZ(i) + 0.5);
       const x = patch.position.x + axis.x * u - axis.y * v;
       const z = patch.position.z + axis.y * u + axis.x * v;
-      const h = Math.fround(
-        terrainHeight(x, z) - patch.position.y - deckOffset,
-      );
+      const h = Math.fround(relief[i](x, z) - patch.position.y - deckOffset);
       if (h !== 0) raised = true;
       if (heights.getY(i) !== h) {
         heights.setY(i, h);
@@ -198,11 +199,12 @@ export function visitorShadow(
     sample
       .set(0, toe ? -0.112 : -0.105, toe ? 0.17 : -0.099)
       .applyMatrix4(boot.matrixWorld);
-    const height =
-      sample.y -
-      scene.matrixWorld.elements[13] -
-      patch.position.y -
-      (deckOffset + deckY);
+    // A heel can be several decimetres above or below the root on a
+    // hillside. Measure pressure at the tread, not the standing point.
+    const floor = onHills
+      ? solesAt[i + at](sample.x, sample.z)
+      : patch.position.y + deckOffset;
+    const height = sample.y - scene.matrixWorld.elements[13] - floor - deckY;
     const pressure = 1 - T.MathUtils.smoothstep(height, 0.019, 0.133);
     contact.setComponent(i + at, pressure);
     const x = sample.x - patch.position.x,
@@ -226,6 +228,7 @@ export function visitorShadow(
       terrainHeight(body.position.x, body.position.z) - deckOffset,
       body.position.z + 0.32,
     );
+    onHills = mayTouchHills(body.position.x, body.position.z, 1.12);
     for (const node of nodes) node.updateWorldMatrix(false, false);
     footprint.reset();
     joint(0, torso);

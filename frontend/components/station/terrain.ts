@@ -160,6 +160,24 @@ export function mayTouchHills(x: number, z: number, radius: number) {
 // Intersect the spoke pair, then interpolate the exact triangle used by
 // the renderer. No sampling, raycaster or allocation in the walking loop.
 export function terrainHeight(x: number, z: number) {
+  return locate(x, z);
+}
+
+type TriangleHint = { a?: Point; b?: Point; c?: Point };
+// Repeated samples under a foot or a moving shadow vertex usually
+// remain in the same triangle. Keep one hint per track, never a rounded
+// height. Near an edge use the same full search and ownership rules.
+export function terrainProbe() {
+  const hit: TriangleHint = {};
+  return (x: number, z: number) => {
+    if (hit.a && hit.b && hit.c) {
+      const h = interpolate(x, z, hit.a, hit.b, hit.c, 1e-6);
+      if (h !== undefined) return h;
+    }
+    return locate(x, z, hit);
+  };
+}
+function locate(x: number, z: number, hit?: TriangleHint) {
   for (const bridge of bridges) {
     const dx = x - bridge.site.x,
       dz = z - bridge.site.z;
@@ -192,14 +210,35 @@ export function terrainHeight(x: number, z: number) {
         s = left[j + 1],
         t = right[j + 1];
       const h = interpolate(x, z, p, s, q);
-      if (h !== undefined) return h;
+      if (h !== undefined) {
+        if (hit) {
+          hit.a = p;
+          hit.b = s;
+          hit.c = q;
+        }
+        return h;
+      }
       const v = interpolate(x, z, s, t, q);
-      if (v !== undefined) return v;
+      if (v !== undefined) {
+        if (hit) {
+          hit.a = s;
+          hit.b = t;
+          hit.c = q;
+        }
+        return v;
+      }
     }
   }
   return 0;
 }
-function interpolate(x: number, z: number, a: Point, b: Point, c: Point) {
+function interpolate(
+  x: number,
+  z: number,
+  a: Point,
+  b: Point,
+  c: Point,
+  margin = -1e-7,
+) {
   const u = b.x - a.x,
     v = b.z - a.z,
     w = c.x - a.x,
@@ -207,7 +246,7 @@ function interpolate(x: number, z: number, a: Point, b: Point, c: Point) {
   const det = u * t - v * w;
   const ib = ((x - a.x) * t - (z - a.z) * w) / det;
   const ic = (u * (z - a.z) - v * (x - a.x)) / det;
-  if (ib < -1e-7 || ic < -1e-7 || ib + ic > 1.0000001) return;
+  if (ib < margin || ic < margin || ib + ic > 1 - margin) return;
   return a.height + ib * (b.height - a.height) + ic * (c.height - a.height);
 }
 
