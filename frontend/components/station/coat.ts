@@ -121,12 +121,26 @@ export function coatMaterial(wake?: () => void) {
              float len=thumb?.058:.071*(digit==1.?.77:digit==2.?.96:digit==3.?1.:.89);
              float u=clamp(dot(position-base,axis)/len,0.,1.);
              vec3 chord=pad.xyz-base;
-             vec3 arch=vec3(side*(thumb?.007:.017),0.,0.);
-             vec3 tangent=normalize(chord+4.*(1.-2.*u)*arch);
+             // A folded finger rolls forward over the middle joint.
+             // Straighten the arc as the tip reaches out for an octave.
+             float fold=1.-smoothstep(.048,.115,length(chord));
+             float bow=4.*u*(1.-u);
+             vec3 arch=thumb?vec3(side*.009,-.004,.005):
+                 vec3(side*(.01+.012*fold),-.002-.008*fold,(digit-2.5)*.0015*fold);
+             // Shift the arch towards the knuckle. Both endpoints stay fixed.
+             float shape=1.24-.48*u;
+             vec3 tangent=normalize(chord+(4.*(1.-2.*u)*shape-.48*bow)*arch);
              vec3 spin=cross(axis,tangent);
              vec3 N=normal+cross(spin,normal)+cross(spin,cross(spin,normal))/max(.01,1.+dot(axis,tangent));
-             posedN=N;
-             posed=position+u*(chord-axis*len)+4.*u*(1.-u)*arch;
+             // Blend the back of each knuckle into the palm at rest.
+             float join=(1.-smoothstep(.0,.34,u))*smoothstep(-.15,.7,side*N.x);
+             posedN=mix(N,vec3(side,0.,0.),.57*join);
+             // Turn the cross sections with the joints while keeping
+             // the terminal pad aligned to the support solver.
+             vec3 radial=position-base-axis*(len*u);
+             vec3 rotated=radial+cross(spin,radial)+cross(spin,cross(spin,radial))/max(.01,1.+dot(axis,tangent));
+             posed=position+u*(chord-axis*len)+bow*shape*arch+
+               (rotated-radial)*smoothstep(0.,.27,u)*(1.-smoothstep(.70,1.,u));
            }
            float influence=playing*strand.z;
            p=mix(p,(pianoPalm[hand]*vec4(posed,1.)).xyz,influence);

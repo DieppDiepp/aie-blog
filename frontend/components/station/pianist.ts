@@ -34,7 +34,10 @@ function reach({ arm, forearm, s }: Rig["limbs"][number]) {
     const along = (upper * upper - lower * lower + d * d) / (2 * d);
     // Open the elbows beside the ribs. With the elbow below the keys,
     // the heel of the palm struck first and the fingertips pointed up.
-    pole.set(2.15 * s, -1, -0.31);
+    // A relaxed elbow comes in beside the waist as the hand takes
+    // the keys. Keep the open pose through the seating transition.
+    const playing = T.MathUtils.smoothstep(0.447 - lower, 0, 0.137);
+    pole.set((2.15 - 1.62 * playing) * s, -1, -0.31);
     pole.addScaledVector(direction, -pole.dot(direction)).normalize();
     elbow
       .copy(direction)
@@ -117,6 +120,8 @@ export function pianist(rig: Rig, x: number, z: number) {
     x: l.s * 0.124,
     press: 0,
     load: 0,
+    roll: 0,
+    sweep: 0,
     black: 0,
   }));
   const target = new T.Vector3(),
@@ -241,6 +246,26 @@ export function pianist(rig: Rig, x: number, z: number) {
     bot.rotation.set(0, -2.19, 0.12 * beat);
     torso.updateMatrix();
     inverse.copy(torso.matrix).invert();
+    const rightGrip = lead?.fingering
+      ? hands[0].contact.guide(lead, reduced)
+      : undefined;
+    const leftGrip = lead?.fingering
+      ? hands[1].contact.guide(lead, reduced)
+      : undefined;
+    if (rightGrip && leftGrip) {
+      // When the hands trade B3, tuck only the free thumb(s) towards
+      // the index finger. The sounding key retains priority.
+      const a = rightGrip.thumb,
+        b = leftGrip.thumb;
+      const clearance = 0.024 - (b.x - a.x);
+      if (clearance > 0) {
+        const r = T.MathUtils.smoothstep(a.y, 0.819, 0.832),
+          l = T.MathUtils.smoothstep(b.y, 0.819, 0.832);
+        const shift = clearance / Math.max(1, r + l);
+        a.x -= shift * r;
+        b.x += shift * l;
+      }
+    }
     for (let i = 0; i < limbs.length; i++) {
       const { s, thigh } = limbs[i];
       thigh.position.set(0.085 * s, 0.639, 0);
@@ -253,9 +278,7 @@ export function pianist(rig: Rig, x: number, z: number) {
         !reduced &&
         cue.delay <= preparation &&
         (!active || cue.key !== note);
-      const grip = lead?.fingering
-        ? hand.contact.guide(lead, reduced)
-        : undefined;
+      const grip = i === 0 ? rightGrip : leftGrip;
       const aim = grip?.x ?? (s > 0 ? leftX + spread : rightX - spread);
       const progress = advance
         ? T.MathUtils.smoothstep(preparation - cue.delay, 0, preparation - 0.03)
@@ -301,6 +324,10 @@ export function pianist(rig: Rig, x: number, z: number) {
       // float up on release. The pad solver stays pinned to the keys.
       const load = grip ? Math.min(1, grip.pressure * 0.6) : 0;
       hand.load += (load - hand.load) * ease(load > hand.load ? 24 : 13);
+      // Let the wrist follow a change of support between digits without
+      // snapping across the chord. Keep pad targets on the audio clock.
+      hand.roll += ((grip?.tilt ?? 0) - hand.roll) * ease(22);
+      hand.sweep += ((grip?.sweep ?? 0) - hand.sweep) * ease(32);
       const height = grip
         ? T.MathUtils.lerp(
             rest,
@@ -310,19 +337,27 @@ export function pianist(rig: Rig, x: number, z: number) {
         : rest;
       const forward = T.MathUtils.lerp(
         0.458 + 0.061 * hand.black,
-        0.354 + 0.043 * (grip?.black ?? 0),
+        0.352 + 0.03 * (grip?.black ?? 0) + 0.019 * (grip?.reach ?? 0),
         weight,
       );
       target
         .set(
-          hand.x + (0.012 - 0.006 * weight) * s,
+          hand.x + (0.012 + 0.002 * weight) * s,
           height / body.scale.y,
           forward,
         )
         .applyMatrix4(inverse);
       hand.place(target, blend, 0.447 - 0.137 * weight);
       if (weight)
-        hand.contact.place(limbs[i].forearm, x, deck, z, weight * blend);
+        hand.contact.place(
+          limbs[i].forearm,
+          x,
+          deck,
+          z,
+          weight * blend,
+          hand.roll,
+          hand.sweep,
+        );
       const arch = reduced ? 0 : hand.press;
       const float = reduced ? 0 : Math.sin(progress * Math.PI);
       rig.hands[i]
@@ -405,7 +440,7 @@ export function pianist(rig: Rig, x: number, z: number) {
     for (const pad of rig.pianoPads) pad.w = 0;
     age = look = eyes = turn = sway = effort = release = intent = 0;
     for (const hand of hands) {
-      hand.press = hand.black = hand.load = 0;
+      hand.press = hand.black = hand.load = hand.roll = hand.sweep = 0;
       hand.x = hand.s * 0.124;
     }
     palms.forEach((p, i) => {

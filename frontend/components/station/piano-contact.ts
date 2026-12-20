@@ -4,60 +4,62 @@ import type { RecitalCue } from "./recital";
 import { sharp, keyAngle, topY, hingeZ } from "./keyboard";
 
 const { lerp, smoothstep } = T.MathUtils;
-// In the level palm basis the distal ring's lowest vertex does not
-// change over the full hinge travel. The thumb's two equal low vertices
-// on the left separate as the key tilts. Their lower one faces the rear.
-const leftEdge = Math.pow(Math.cos(Math.PI / 5), 0.84);
 const palmHeight = 0.58,
   palmLength = 0.83,
   palmWidth = 0.81;
-function support(slope: number, side: number, thumb: boolean) {
-  if (thumb) {
-    const edge =
-      side < 0
-        ? palmHeight
-        : palmHeight * Math.cos(Math.PI / 5) -
-          slope * palmLength * Math.sin(0.53) * Math.sin(Math.PI / 5);
-    return 0.009 * edge;
-  }
-  const edge = side < 0 ? 1 : leftEdge;
-  return (
-    0.012 *
-    edge *
-    (palmHeight * Math.cos(0.27) + slope * palmLength * Math.sin(0.27))
-  );
-}
-function touch(
-  notes: { at: number; lift: number }[],
-  t: number,
-  reduced: boolean,
+
+// The end rings are eight-sided ellipses. Project their two axes onto
+// the moving key normal (0,1,slope), then test the axes and diagonals.
+// This keeps the lowest vertex seated even as the hand pronates.
+function support(
+  frame: T.Matrix4,
+  slope: number,
+  side: number,
+  thumb: boolean,
 ) {
-  let contact = 0;
-  for (const n of notes) {
-    if (reduced) {
-      if (t >= n.at && t < n.lift) return 1;
-      continue;
-    }
-    contact = Math.max(
-      contact,
-      smoothstep(t - n.at, -0.112, -0.024) *
-        (1 - smoothstep(t - n.lift, 0, 0.095)),
-    );
-  }
-  return contact;
+  const e = frame.elements;
+  const x = e[1] + slope * e[2],
+    y = e[5] + slope * e[6],
+    z = e[9] + slope * e[10];
+  const a =
+    0.01 * Math.abs(thumb ? x : x * Math.cos(0.27) - side * y * Math.sin(0.27));
+  const b = thumb
+    ? 0.008 * Math.abs(y * Math.sin(0.53) + z * Math.cos(0.53))
+    : 0.0065 * Math.abs(z);
+  return Math.max(a, b, (a + b) * Math.SQRT1_2);
 }
 const row = [-0.638, -0.622, -0.618, -0.627, -0.654];
+const relaxedRow = [-0.649, -0.635, -0.629, -0.636, -0.659];
+const pickup = [0.006, 0.004, 0.008, 0.009, 0.004];
+const relaxedSpread = [0.039, 0.02, 0, -0.02, -0.058];
 export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
   const side = i === 0 ? -1 : 1;
   const frame = new T.Matrix4();
   const tip = new T.Vector3();
-  const positions = Array.from({ length: 5 }, () => new T.Vector3());
+  const positions = Array.from({ length: 5 }, () => new T.Vector4());
+  const basis = new T.Matrix4().makeBasis(
+    new T.Vector3(0, side * palmHeight, 0),
+    new T.Vector3(0, 0, -palmLength),
+    new T.Vector3(-side * palmWidth, 0, 0),
+  );
+  const orientation = new T.Euler(0, 0, 0, "YXZ"),
+    rotation = new T.Matrix4(),
+    inverse = new T.Matrix4();
 
-  const pose = { x: 0, black: 0, arc: 0, pressure: 0 };
+  const pose = {
+    x: 0,
+    black: 0,
+    arc: 0,
+    pressure: 0,
+    tilt: 0,
+    sweep: 0,
+    thumb: positions[4],
+    reach: 0,
+  };
   const pressure = new Float32Array(5);
-  const startPad = new T.Vector3();
+  const startPad = new T.Vector4();
   function sample(
-    out: T.Vector3,
+    out: T.Vector4,
     grip: Grip,
     d: number,
     t: number,
@@ -66,26 +68,48 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
   ) {
     const p = grip.pads[d];
     const dark = !!p.key && sharp(p.key);
-    const amount = touch(p.notes, t, reduced);
+    let amount = 0,
+      prepare = 0;
+    // Lift before a strike and unroll on approach. The ring finger stays
+    // closer to its neighbours. A repeated note can cancel the pickup.
+    for (const n of p.notes) {
+      if (reduced) {
+        if (t >= n.at && t < n.lift) amount = 1;
+        continue;
+      }
+      const time = t - n.at;
+      const down = smoothstep(time, -0.112, -0.024);
+      amount = Math.max(amount, down * (1 - smoothstep(t - n.lift, 0, 0.095)));
+      prepare = Math.max(
+        prepare,
+        smoothstep(time, -0.196, -0.112) * (1 - down),
+      );
+    }
     const depth = reduced ? amount : (cue.depth?.[p.key - 21] ?? 0);
     const slope = Math.tan(keyAngle(dark, depth));
     const z = dark ? (d === 4 ? -0.583 : -0.569) : row[d];
     const y = lerp(
-      0.831 + 0.003 * Math.abs(2 - d),
+      0.831 + 0.003 * Math.abs(2 - d) + pickup[d] * prepare,
       topY(dark) - slope * (z - hingeZ),
       amount,
     );
-    // Curl the free thumb back toward the palm, especially when both
-    // hands exchange the same part of the keyboard.
-    const tuck =
-      d === 4
-        ? (1 - amount) *
-          T.MathUtils.clamp(Math.abs(p.x - grip.pads[3].x) - 0.019, 0, 0.015)
-        : 0;
+    // Curl back between strikes. Keep room on both sides of the
+    // resting finger, even when the next grip spans a full octave.
+    const free = 1 - amount;
+    const gap = d === 4 ? 0.023 : 0.017;
+    const outer = d ? side * (grip.pads[d - 1].x - p.x) - gap : 0.012;
+    const inner = d < 4 ? side * (p.x - grip.pads[d + 1].x) - 0.017 : 0.006;
+    const rest = side * (grip.x - p.x) + relaxedSpread[d];
+    const gather = T.MathUtils.clamp(
+      rest,
+      -Math.max(0, inner) * 0.46,
+      Math.max(0, outer) * (d === 4 ? 0.82 : 0.46),
+    );
     out.set(
-      p.x + side * tuck,
-      y + support(slope, side, d === 4),
-      z - tuck * 0.62,
+      p.x + side * gather * free,
+      y,
+      lerp(z, relaxedRow[d] + 0.028 * grip.black + prepare * pickup[d], free),
+      slope,
     );
   }
   function guide(cue: RecitalCue, reduced: boolean) {
@@ -123,21 +147,29 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
         }
       }
     }
+    // A thumb on a sharp takes the whole hand forward. Carry the
+    // unloaded fingers with it instead of stretching a single digit.
+    pose.reach = smoothstep(positions[4].z, -0.628, -0.583);
+    pose.tilt = 0;
+    pose.sweep = arc * Math.tanh((b.x - a.x) * 9);
     pose.pressure = 0;
     if (!reduced) {
       // The adjacent fingers follow only while free. Protect every
       // actual contact including the instant the downstroke starts.
       for (let d = 0; d < 5; d++) {
-        const weight = 1 - smoothstep(positions[d].y, 0.801, 0.838);
+        const weight = 1 - smoothstep(positions[d].y, 0.804, 0.831);
         pressure[d] = weight;
         pose.pressure += weight;
+        pose.tilt += weight * (d - 2) * 0.5;
       }
+      pose.tilt /= Math.max(1, pose.pressure);
       for (let d = 0; d < 4; d++) {
         const p = positions[d];
         const neighbour =
           (d ? pressure[d - 1] : 0) + (d < 3 ? pressure[d + 1] : 0);
-        p.y -=
-          smoothstep(p.y, 0.825, 0.84) * neighbour * (d < 2 ? 0.0022 : 0.0013);
+        const follow = smoothstep(p.y, 0.82, 0.834) * neighbour;
+        p.y -= follow * (d < 2 ? 0.0038 : 0.0026);
+        p.z += follow * (d < 2 ? 0.0045 : 0.003);
       }
     }
     return pose;
@@ -148,39 +180,53 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
     originY: number,
     originZ: number,
     weight: number,
+    roll: number,
+    sweep: number,
   ) {
     forearm.updateWorldMatrix(true, false);
-    // Level the hand independently of elbow flare. The wrist stays
-    // sewn to the sleeve at -0.31, including the octave at either end.
     const wrist = tip.set(0, -0.31, 0).applyMatrix4(forearm.matrixWorld);
-    frame.set(
-      0,
-      0,
-      -side * palmWidth,
-      wrist.x,
-      side * palmHeight,
-      0,
-      0,
-      wrist.y,
-      0,
-      -palmLength,
-      0,
-      wrist.z - 0.31 * palmLength,
-      0,
-      0,
-      0,
-      1,
+    const elbow = forearm.matrixWorld.elements;
+    // Follow the forearm in plan. Roll onto the playing finger and
+    // let the knuckles lead the wrist through a sideways transfer.
+    const yaw = Math.atan2(
+      wrist.x - elbow[12],
+      Math.max(0.08, wrist.z - elbow[14]),
+    );
+    orientation.set(
+      -0.075 + 0.042 * Math.min(1, pose.pressure) - 0.065 * pose.arc,
+      0.23 * Math.tanh(yaw * 1.55) + 0.09 * sweep,
+      side * (0.14 * roll + 0.032),
+    );
+    rotation.makeRotationFromEuler(orientation);
+    frame.multiplyMatrices(rotation, basis);
+    const e = frame.elements;
+    frame.setPosition(
+      wrist.x + 0.31 * e[4],
+      wrist.y + 0.31 * e[5],
+      wrist.z + 0.31 * e[6],
     );
     palms[i].copy(forearm.matrixWorld).invert().multiply(frame);
-    // The inverse of the signed axis permutation above is a swizzle.
+    inverse.copy(frame).invert();
     for (let d = 0; d < 5; d++) {
       const p = positions[d];
-      pads[5 * i + d].set(
-        (side * (originY + p.y - wrist.y)) / palmHeight,
-        (wrist.z - originZ - p.z) / palmLength - 0.31,
-        (side * (wrist.x - originX - p.x)) / palmWidth,
-        weight,
+      const height = support(frame, p.w, side, d === 4);
+      const pad = pads[5 * i + d];
+      const free = smoothstep(p.y, 0.819, 0.831);
+      const rootZ =
+        e[14] +
+        (d === 4
+          ? -side * 0.028 * e[2] - 0.358 * e[6] + 0.05 * e[10]
+          : -0.387 * e[6] + (0.03 * d - 0.034) * e[10]);
+      const targetZ = originZ + p.z;
+      const reach = lerp(
+        targetZ,
+        Math.max(targetZ, rootZ + (d === 4 ? 0.032 : 0.029)),
+        free,
       );
+      pad
+        .set(originX + p.x, originY + p.y + height, reach, 1)
+        .applyMatrix4(inverse);
+      pad.w = weight;
     }
   }
   return { guide, place };

@@ -738,7 +738,7 @@ function contactProbe(board, rig) {
         p.fromBufferAttribute(position, j).sub(end);
         if (Math.abs(p.dot(axis)) < 0.0001) ring.push(p.clone());
       }
-      assert.equal(ring.length, 5);
+      assert.equal(ring.length, 8);
       return {
         ring,
         base,
@@ -986,6 +986,15 @@ test("all ten pads release smoothly and keep clearance through the B3 hand excha
   const { player, advance } = stage(t);
   const world = new T.Matrix4();
   const tips = rig.pianoPads.map(() => new T.Vector3());
+  const root = new T.Vector3(),
+    wrist = new T.Vector3();
+  const angles = rig.limbs.map(() => ({
+    min: Infinity,
+    max: -Infinity,
+    last: 0,
+    step: 0,
+  }));
+  let shortest = Infinity;
   let frames = 0,
     nearest = Infinity,
     largest = 0,
@@ -1006,12 +1015,30 @@ test("all ten pads release smoothly and keep clearance through the B3 hand excha
           rig.limbs[hand].forearm.matrixWorld,
           rig.fabric.uniforms.pianoPalm.value[hand],
         );
+        const { s, forearm } = rig.limbs[hand];
+        const tilt =
+          (s * world.elements[9]) /
+          Math.hypot(world.elements[8], world.elements[9], world.elements[10]);
+        const angle = angles[hand];
+        angle.min = Math.min(angle.min, tilt);
+        angle.max = Math.max(angle.max, tilt);
+        if (tracking)
+          angle.step = Math.max(angle.step, Math.abs(angle.last - tilt));
+        angle.last = tilt;
+        wrist.set(0, -0.31, 0).applyMatrix4(forearm.matrixWorld);
+        assert.ok(
+          root.set(0, -0.31, 0).applyMatrix4(world).distanceTo(wrist) < 1e-6,
+          "wrist left cuff",
+        );
         for (let d = 0; d < 5; d++) {
           const index = 5 * hand + d,
             pad = rig.pianoPads[index],
             p = tips[index];
           const y = p.y;
           p.set(pad.x, pad.y, pad.z).applyMatrix4(world);
+          if (d === 4) root.set(-s * 0.028, -0.358, 0.05);
+          else root.set(0, -0.387, 0.03 * d - 0.034);
+          shortest = Math.min(shortest, root.applyMatrix4(world).distanceTo(p));
           if (tracking) largest = Math.max(largest, Math.abs(p.y - y));
           if (d)
             adjacent = Math.min(adjacent, p.distanceToSquared(tips[index - 1]));
@@ -1028,6 +1055,14 @@ test("all ten pads release smoothly and keep clearance through the B3 hand excha
   player.dispose();
   require("./.compiled/parts").disposeScene(scene);
   assert.ok(frames > 22000);
+  assert.ok(shortest > 0.021, "folded through knuckle " + shortest);
+  for (const angle of angles) {
+    assert.ok(
+      angle.max - angle.min > 0.15,
+      "palm stayed level " + JSON.stringify(angle),
+    );
+    assert.ok(angle.step < 0.07, "wrist snapped " + angle.step);
+  }
   assert.ok(largest < 0.013, "vertical step " + largest);
   assert.ok(nearest > 0.02 ** 2, "hands too close " + Math.sqrt(nearest));
   assert.ok(adjacent > 0.015 ** 2, "curled thumb too close to index");
