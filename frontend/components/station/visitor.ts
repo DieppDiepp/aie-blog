@@ -83,8 +83,17 @@ export function animateVisitor(
     const airborne = T.MathUtils.smoothstep(liftOff, 0, 0.81);
     const settle = walker.compression;
     const phase = (steps.stride / (2 * Math.PI)) % 1;
-    const swing = Math.cos(steps.stride + 0.925 * run) * run;
-    const loading = Math.cos(2 * steps.stride - 1.22 * run);
+    // The shoulders lead the hands slightly. During a walk the hips
+    // rise over the planted leg, during a run they rise between steps.
+    const drive = T.MathUtils.smoothstep(pace, 2.15, 5.6);
+    const carry = run * (1 - airborne) * (1 - dash);
+    // A lifted, toe-led running step. Preserve the ordinary contact
+    // rhythm for footfalls and ripples, and level out into a sprint.
+    const spring = reduce ? 0 : carry * drive * (1 - sprint);
+    const swing = Math.cos(steps.stride + 0.42 * drive) * run;
+    const follow = Math.sin(steps.stride + 0.21 * drive);
+    const loading = Math.cos(2 * steps.stride - 1.24 * drive);
+    const floatBeat = spring * 0.5 * (1 - loading);
     const breath = reduce ? 0 : Math.sin(now * 0.0026) * (1 - run);
     const lean = reduce ? 0 : bank * run;
     const atRest =
@@ -125,10 +134,12 @@ export function animateVisitor(
     const height =
       1.004 -
       0.25 * crouch +
-      0.06 * rise -
+      0.06 * rise +
+      0.021 * floatBeat -
       dance.sink -
-      0.107 * run -
-      (reduce ? 0.02 : 0.05) * loading * run -
+      0.107 * run +
+      carry * (0.017 + 0.008 * drive) -
+      (reduce ? 0.016 : 0.034) * loading * run -
       0.132 * dash -
       0.156 * settle -
       0.009 * idle.amount +
@@ -136,23 +147,31 @@ export function animateVisitor(
       0.004 * idle.hip ** 2;
     body.position.set(x, ground + liftOff - 0.069 - 0.008 * rise, z);
     body.rotation.set(0, heading + spin, 0);
-    torso.position.set(0.015 * swing + shift, height, transfer);
+    const walkSway = carry * (1 - drive);
+    const shoulder = 0.105 * swing;
+    torso.position.set(
+      0.009 * swing + 0.021 * walkSway * follow + shift,
+      height,
+      transfer,
+    );
     torso.rotation.set(
       0.035 +
         0.77 * crouch +
-        0.175 * run +
-        0.095 * sprint +
+        0.175 * run -
+        0.069 * carry -
+        0.061 * walkSway +
+        0.072 * sprint +
         0.39 * dash +
         0.01 * breath +
         0.18 * settle +
         0.11 * airborne,
-      0.166 * swing + 0.104 * idle.shoulder,
-      -0.043 * swing - lean + 0.036 * idle.shoulder - 0.012 * idle.breath,
+      shoulder + 0.104 * idle.shoulder,
+      -0.022 * swing - lean + 0.036 * idle.shoulder - 0.012 * idle.breath,
     );
     head.rotation.set(
       -torso.rotation.x * 0.74,
-      -0.137 * swing + 0.88 * lean + 0.064 * breath,
-      lean * 0.42,
+      -0.84 * shoulder + 0.88 * lean + 0.064 * breath,
+      lean * 0.42 - 0.009 * swing,
     );
     // The attachment points follow the torso. The tips bend in the
     // vertex shader in local space, without streaming new vertex data.
@@ -183,7 +202,7 @@ export function animateVisitor(
     const gesture = Math.max(idle.lift, 0.3 * look.reply * idle.amount);
     for (const { s, thigh, calf, boot, arm, forearm, foot } of legs) {
       const t = (phase + (s === 1 ? 0 : 0.5)) % 1;
-      foot.step(t, pace, steps.striding, travel, dt);
+      foot.step(t, pace, steps.striding, travel, dt, spring);
       // Slide the support ankle backward by the distance travelled,
       // then transfer the load from heel to toe before recovery.
       const forward = T.MathUtils.lerp(
@@ -222,7 +241,17 @@ export function animateVisitor(
             ),
           )
         : Math.hypot(drop, forward);
-      const reach = Math.min(0.999, span / 0.9);
+      // Ease the unloaded knee into extension instead of snapping to
+      // a straight leg twice per stride. Leave the contact solve alone.
+      const distance = span / 0.9;
+      const soften =
+        0.034 * carry * T.MathUtils.smoothstep(foot.lift, 0, 0.018);
+      const reach = Math.min(
+        0.999,
+        soften > 0 && distance > 1 - soften
+          ? 1 - (soften * soften) / (distance - 1 + 2 * soften)
+          : distance,
+      );
       const knee = 2 * Math.acos(reach);
       const gather = foot.gathered * (1 - airborne) * (1 - dash);
       thigh.position.set(
@@ -232,7 +261,7 @@ export function animateVisitor(
       );
       thigh.rotation.x = -Math.atan2(forward, drop) - knee * 0.5;
       thigh.rotation.z =
-        s * T.MathUtils.lerp(0.042 - 0.034 * run, -0.033, gather);
+        s * T.MathUtils.lerp(-0.023 + 0.009 * run, -0.033, gather);
       // The bow points the free foot past the planted toes. A slight
       // turnout keeps the ankles clear as the knees bend.
       thigh.rotation.z += s < 0 ? 0.007 * rise : 0.048 * rise + 0.008 * point;
@@ -245,7 +274,7 @@ export function animateVisitor(
       boot.rotation.x = pitch - thigh.rotation.x - knee;
       boot.rotation.y =
         (s > 0 ? 0.26 * rise + 0.23 * point : 0) +
-        (0.103 - 0.068 * gather) * s * (1 - run);
+        (0.065 - 0.03 * gather) * s * (1 - run);
       arm.scale.y = forearm.scale.y = 1;
       // Wrist follow-through and the journal add rotations to this frame.
       arm.rotation.y = forearm.rotation.y = forearm.rotation.z = 0;
@@ -259,7 +288,7 @@ export function animateVisitor(
           rest * (s > 0 ? 0.309 : 0.312) +
           0.014 * breath);
       arm.rotation.x = T.MathUtils.lerp(
-        (0.073 - 0.113 * rest + 0.138 * run + (0.84 + 0.129 * sprint) * pump) *
+        (0.073 - 0.113 * rest + 0.168 * run + (0.595 + 0.092 * sprint) * pump) *
           (1 - dash) +
           dash * (0.58 + s * 0.67),
         0.16 + 0.79 * s,
@@ -290,10 +319,12 @@ export function animateVisitor(
       arm.rotation.x += drift * 0.094 * Math.sin(cycle);
       // Leave the wrist behind the advancing elbow, then sweep it in as
       // the hand passes the waist. Keep the running line clear of the hip.
-      const carry = run * (1 - airborne) * (1 - dash);
-      arm.rotation.z += s * carry * (0.082 + 0.046 * pump);
+      arm.rotation.z +=
+        s * carry * (0.03 - 0.042 * pump) + s * spring * (0.105 + 0.078 * pump);
       forearm.rotation.x +=
-        carry * (0.105 + 0.19 * s * Math.sin(steps.stride + 0.58));
+        carry * (0.304 - 0.425 * drive + 0.178 * s * follow + 0.12 * pump);
+      forearm.rotation.x += spring * (0.155 + 0.16 * pump);
+      forearm.rotation.z -= s * carry * (0.125 + 0.04 * pump);
       arm.rotation.z += s * drift * 0.065 * Math.sin(0.67 * cycle);
       forearm.rotation.x -= drift * (0.067 + 0.14 * Math.sin(cycle - 0.86));
       if (s > 0) {
@@ -317,13 +348,19 @@ export function animateVisitor(
       const side = limbs[i].s;
       const open = i === 1 ? gesture : 0;
       const wave = side * idle.wrist + 0.46 * idle.breath;
-      const curl = 0.18 + 0.07 * run + 0.1 * dash + 0.052 * wave - 0.32 * open;
+      const curl =
+        0.18 +
+        0.07 * run +
+        0.1 * dash -
+        0.18 * spring +
+        0.052 * wave -
+        0.32 * open;
       // Unfurl from the index to the little finger. The wrist lags the
       // elbow, then rolls back as the small fingers fold into the palm.
       const phase = idle.phase * 1.64 + (side > 0 ? 0.8 : 3.45);
       const float = idle.amount;
       const ripple = float * Math.sin(phase - 1.4);
-      const flex = run * Math.sin(steps.stride + side * 0.87);
+      const flex = side * carry * follow;
       limbs[i].forearm.rotation.y +=
         side *
         (0.39 * ripple + 0.13 * flex + 0.25 * float + 0.38 * run * (1 - dash));
@@ -334,11 +371,23 @@ export function animateVisitor(
         (0.045 * float + 0.035 * ripple + (i === 1 ? 0.21 * gesture : 0));
       rig.hands[i].set(
         curl + 0.17 * ripple + 0.09 * flex,
-        0.085 * wave - 0.19 * open + 0.13 * side * swing + 0.165 * ripple,
-        0.056 + 0.112 * open + 0.055 * airborne - 0.021 * run + 0.035 * ripple,
+        0.085 * wave -
+          0.19 * open +
+          0.11 * side * swing +
+          0.165 * ripple -
+          0.14 * flex,
+        0.056 +
+          0.112 * open +
+          0.055 * airborne -
+          0.021 * run +
+          0.035 * ripple +
+          0.049 * carry +
+          0.068 * spring,
         0.045 * wave +
           0.16 * open -
-          0.09 * side * swing +
+          0.085 * side * swing +
+          0.13 * flex +
+          0.125 * spring +
           0.125 * float * Math.sin(phase - 1.9),
       );
       rig.fingers[i].set(

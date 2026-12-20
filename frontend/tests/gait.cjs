@@ -314,6 +314,62 @@ test("the support ankle stays planted and the boot rolls clear of the deck at wa
     }
 });
 
+test("the skipping accent stays inside recovery and eases back to a low walk or a level sprint", () => {
+  const { strideFoot } = require("./.compiled/gait");
+  const flat = {},
+    spring = {};
+  for (let i = 0; i <= 240; i++) {
+    const phase = i / 240;
+    strideFoot(flat, phase, RUN);
+    strideFoot(spring, phase, RUN, 1);
+    assert.equal(flat.forward, spring.forward);
+    if (phase <= supportFraction(RUN) || phase >= 0.97)
+      assert.deepEqual(flat, spring);
+    if (i === 192) {
+      assert.ok(spring.pitch - flat.pitch > 0.3);
+      assert.ok(spring.lift - flat.lift > 0.025);
+    }
+  }
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    pose = animateVisitor(rig);
+  const pos = new T.Vector3();
+  for (const speed of [2.15, RUN, SPRINT]) {
+    for (const reduced of [false, true]) {
+      const w = steady(pose, speed, reduced);
+      const dt = cycleLength(speed) / speed / 96;
+      let lo = Infinity,
+        hi = -Infinity,
+        heel = 0,
+        reach = 0,
+        knee = 0;
+      for (let i = 0; i < 96; i++) {
+        w.step(dt);
+        pose(w, i * dt * 1000, dt, reduced);
+        rig.head.localToWorld(pos.set(0, 0.14, 0.13));
+        lo = Math.min(lo, pos.y);
+        hi = Math.max(hi, pos.y);
+        for (const { arm, boot, thigh, s } of rig.limbs) {
+          boot.getWorldPosition(pos);
+          assert.ok(s * pos.x > 0.057 && s * pos.x < 0.09);
+          heel = Math.max(heel, pos.y);
+          reach = Math.max(reach, arm.rotation.x);
+          knee = Math.max(knee, -thigh.rotation.x);
+        }
+      }
+      const skip = speed === RUN && !reduced;
+      assert.ok(
+        hi - lo < (reduced ? 0.04 : skip ? 0.09 : 0.072),
+        String(hi - lo),
+      );
+      if (skip) assert.ok(hi - lo > 0.075 && knee > 1.04);
+      if (speed === 2.15) assert.ok(heel < 0.225 && knee < 0.7);
+      assert.ok(reach < 0.96);
+    }
+  }
+  require("./.compiled/parts").disposeScene(scene);
+});
+
 test("braking settles both boots without scraping backwards or resuming the stride", () => {
   const rig = explorer(new T.Scene()),
     animate = animateVisitor(rig),
@@ -519,6 +575,9 @@ test("each triangle in the walking and portrait batches shares one surface type"
     // needs duplicate vertices if the two sides use different coordinates.
     const surface = (i) => {
       const k = tailoring.getZ(i);
+      if (k === 0 && tailoring.getW(i) === 94) return "braid";
+      if (k === 0 && tailoring.getW(i) === 95) return "bevel";
+      if (k === 0 && tailoring.getW(i) === 96) return "bodice";
       if (k === 0 && tailoring.getW(i) === 100) return "cuff";
       if (k === 0 && tailoring.getW(i) === 101) return "display";
       if (k === 0 && tailoring.getW(i) === 102) return "jet";
@@ -533,7 +592,15 @@ test("each triangle in the walking and portrait batches shares one surface type"
       assert.equal(surface(index.getX(i + 1)), a);
       assert.equal(surface(index.getX(i + 2)), a);
     }
-    const expected = new Set(["weave", "hair", "panel", "cuff"]);
+    const expected = new Set([
+      "weave",
+      "hair",
+      "panel",
+      "cuff",
+      "braid",
+      "bevel",
+      "bodice",
+    ]);
     if (mode === "walk") {
       expected.add("display");
       expected.add("jet");

@@ -287,10 +287,10 @@ export class StationSound {
     // Use the actual stride index so a mute, dash or jump cannot swap feet.
     const drive = Math.min(1, speed / 8);
     const rate =
-      0.92 + 0.1 * drive + (foot % 2 ? 0.054 : 0) + (foot % 5) * 0.009;
+      0.95 + 0.065 * drive + (foot % 2 ? 0.026 : 0) + (foot % 5) * 0.006;
     source.playbackRate.value = rate;
     const volume = ctx.createGain();
-    volume.gain.value = 0.52 + 0.48 * Math.sqrt(drive);
+    volume.gain.value = 0.27 + 0.27 * Math.sqrt(drive);
     source.connect(volume).connect(this.master);
     this.schedule(source, volume, ctx.currentTime, sample.duration / rate);
   }

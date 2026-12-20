@@ -68,6 +68,9 @@ Sau khi sửa điều khiển, chạy `npm run test:walk` trong frontend. Chạy
 - Khi bộ gõ bắt đầu soạn chữ, hệ điều hành nhận tổ hợp Ctrl hoặc Meta, hoặc sự kiện nhả phím mất cả mã và tên, bỏ các hướng bàn phím còn giữ. Cần ảo và tăng tốc bằng chuột vẫn độc lập. Nhấn lại hướng để tiếp tục.
 - `gait.ts` tính chu kỳ bước theo quãng đường đã đi sau va chạm. Lúc chống chân, cổ chân lùi cùng tốc độ tiến của người. Lúc nhấc chân, đường cong Hermite đưa chân về trước. Khi dừng, thu chân đang nhấc trước rồi mới thu chân trụ. Âm thanh bước chân dùng chung pha với hình ảnh. `companion.ts` điều chỉnh vị trí robot khi vai trái sát tường. Cả hai chỉ thay đổi tư thế, không điều khiển nhân vật.
 
+- Lúc đi chậm, chân thu hẹp và nâng thấp. Lúc chạy, mũi chân đẩy nhẹ rồi duỗi theo đầu gối trước khi chạm sàn. Nhịp nảy giảm dần khi tăng tốc và tắt khi chọn giảm chuyển động. Vị trí tiếp đất, quãng đường, tiếng bước và gợn nước vẫn bám cùng nhịp.
+- Mỗi loại sàn dùng lại một mẫu âm thanh ngắn. Tiếng tiếp đất khô dài tối đa 112 ms trước khi điều chỉnh tốc độ phát. Âm chạm chính và âm đệm cách nhau 9 ms. Âm lượng bước chân tách khỏi nhạc nền, lời thoại và đàn.
+
 ## Camera và hiển thị quảng trường
 
 - Cuộn chuột ở khoảng trống hoặc bấm + / − để đổi độ gần của camera. Ở vùng tương tác, cuộn chuột đổi lựa chọn, Q và F vẫn hoạt động. R trả nhân vật và camera về điểm đầu. Atlas dùng bộ thu phóng riêng.

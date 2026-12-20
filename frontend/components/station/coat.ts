@@ -3,7 +3,7 @@ import * as T from "three";
 const surfaceVaryings = `
      varying vec3 pigment, n, eye, strand;
      // Constant across each triangle: view-space sun and surface kind
-     // (0 woven, 1 hair, 2 painted silk, 3 star sleeves, 4 glass display, 5 jet).
+     // (-3 sleeve braid, -2 gilt leaf, -1 bodice, 0 woven, 1 hair, 2 painted silk, 3 star sleeves, 4 glass display, 5 jet).
      flat varying vec4 surface;
 `;
 
@@ -132,7 +132,7 @@ export function coatMaterial(wake?: () => void) {
          p.z+=.008*flick;
          normalLocal.x+=loose*.22*bend.y+.042*flick;
          // Carry the ends covering the ties with their rotating anchor.
-         // The temples, cheek curls and roots stay attached to the skull.
+         // The temples, fine side locks and roots stay attached to the skull.
          if(position.z<-.07){
            float blend=smoothstep(.07,.123,-position.z)*(1.-smoothstep(.13,.19,position.y));
            vec3 q=tieRotation.xyz;
@@ -259,11 +259,14 @@ export function coatMaterial(wake?: () => void) {
          vec4 v=modelViewMatrix*vec4(p,1.);
          n=normalMatrix*normalLocal;
        #endif
-       // Only plain cloth uses local weave coordinates. Reuse the
-       // strand interpolator for them, without a second vec3 per pixel.
+       // Rigid finishes use joint coordinates. Reuse the strand
+       // interpolator instead of adding another vec3 per pixel.
        if(surface.w==0.){
          strand=position;
-         if(tailoring.z==0. && tailoring.w>=100.)surface.w=tailoring.w-97.;
+         if(tailoring.z==0. && tailoring.w>=94.){
+           surface.w=tailoring.w-97.;
+           if(surface.w==-3.)strand.x*=tailoring.x;
+         }
        }
        eye=-v.xyz;
        surface.xyz=mat3(viewMatrix)*normalize(vec3(-16.,24.,-9.));
@@ -293,7 +296,49 @@ export function coatMaterial(wake?: () => void) {
        float edgeWidth=clamp(fwidth(facing),.018,.23);
        // Both coordinate systems need derivatives before branching.
        vec3 fibre=vec3(texel,fwidth(strand.z));
-       if(surface.w==1.){
+       if(surface.w==-1.){
+         // Draw the inlaid compass and seams directly in the bodice's
+         // local coordinates. Filter the small gold lines at a distance.
+         float x=abs(strand.x), y=strand.y;
+         float aa=clamp(.56*(texel.x+texel.y),.0007,.018);
+         float back=1.-smoothstep(-.06,.0,strand.z);
+         float inset=.107+1.04*(y-.244)*(y-.244);
+         float seam=abs(x-inset);
+         float stitch=1.-smoothstep(.0014-aa,.0014+aa,seam);
+         float panel=smoothstep(-aa,aa,x-inset);
+         col+=light*(vec3(.012,.018,.056)*panel+vec3(.29,.20,.098)*stitch);
+         if(back>0.){
+           float v=abs(y-.351);
+           float star=x+.52*v;
+           float bezel=abs(star-.059);
+           float channel=abs(x-6.2*(v-.077)*(v-.077)-.002);
+           float line=min(bezel,max(channel,.109-v));
+           float gold=1.-smoothstep(.0035-aa,.0035+aa,line);
+           float gem=1.-smoothstep(.029-aa,.029+aa,star);
+           float facet=smoothstep(-aa,aa,strand.x+.33*(y-.351));
+           vec3 crystal=mix(vec3(.074,.32,.75),vec3(.62,.95,1.),facet);
+           float sparks=min(x+abs(y-.203)*.68,x+abs(y-.493)*.65);
+           float fill=1.-smoothstep(.014-aa,.014+aa,sparks);
+           float link=1.-smoothstep(.0014-aa,.0014+aa,x);
+           gold=max(gold,link*smoothstep(.11,.132,v));
+           vec3 embroidery=mix(col,vec3(.99,.72,.36)*light,max(gold,fill));
+           col=mix(col,mix(embroidery,crystal*light,gem),back);
+         }
+       }else if(surface.w==-2.){
+         float crest=smoothstep(.62,.88,facing);
+         col=mix(vec3(.21,.081,.036),pigment*(.81+.37*band),smoothstep(.17,.67,facing))*light;
+         col+=vec3(.32,.18,.065)*crest*band;
+       }else if(surface.w==-3.){
+         float y=-strand.y+.176*strand.x;
+         float aa=clamp(.65*texel.y+.12*texel.x,.0005,.012);
+         float edge=min(y-.126,.228-y);
+         float ribbon=smoothstep(-aa,aa,edge);
+         float ridge=abs(mod(y-.126,.034)-.017);
+         float fillet=1.-smoothstep(.009-aa,.016+aa,ridge);
+         vec3 gold=mix(vec3(.24,.102,.037),vec3(1.,.74,.38),fillet);
+         gold+=vec3(.3,.29,.23)*(1.-smoothstep(.002-aa,.005+aa,ridge)) * facing;
+         col=mix(col,gold*light,ribbon);
+       }else if(surface.w==1.){
          float u=strand.x, t=strand.y, phase=strand.z;
          float ink=1.-smoothstep(.75,.98,abs(u));
          col*=mix(vec3(.74,.8,.98),vec3(1.),ink);
@@ -342,14 +387,28 @@ export function coatMaterial(wake?: () => void) {
          float aa=clamp(width*21.,.028,.22);
          float star=1.-smoothstep(.059-aa,.077+aa,pt.x+pt.y);
          col+=vec3(.72,.88,1.)*star*cuff*(1.-smoothstep(.003,.015,width));
+         float border=abs(strand.y+.277);
+         float soft=clamp(.63*texel.y,.0004,.013);
+         float cord=1.-smoothstep(.0028-soft,.0028+soft,border);
+         col=mix(col,vec3(1.,.73,.36)*light,cord);
        }else if(surface.w==2.){
          vec2 uv=vec2(.5*strand.x,3.+strand.y);
          float seam=min(strand.x,1.-strand.x);
-         float aa=clamp(texel.x,.001,.028);
-         float trim=1.-smoothstep(.012-aa,.012+aa,seam);
-         vec3 piping=mix(vec3(.16,.073,.08),vec3(1.,.77,.46),smoothstep(.0005,.006,seam));
+         float join=min(seam,uv.y);
+         float aa=clamp(.55*(seam<uv.y?texel.x:texel.y),.0007,.024);
+         float trim=1.-smoothstep(.014-aa,.014+aa,join);
+         float twin=1.-smoothstep(.002-aa,.002+aa,abs(join-.023));
+         vec3 piping=mix(vec3(.22,.091,.04),vec3(1.,.77,.4),
+           1.-smoothstep(.002-aa,.007+aa,abs(join-.007)));
          vec3 cloth=pigment;
-         if(printed && strand.z>0.)cloth=textureGrad(silkMap,uv,dx*vec2(.5,1.),dy*vec2(.5,1.)).rgb;
+         if(printed && strand.z>0.){
+           vec2 scale=vec2(.43,.86);
+           cloth=textureGrad(silkMap,uv,dx*scale,dy*scale).rgb;
+           // Pick out the warm threads against the icy satin.
+           float thread=smoothstep(.023,.16,cloth.r-cloth.b+.045);
+           cloth=mix(cloth,cloth*vec3(1.06,.79,.46),thread);
+         }
+         cloth=mix(cloth,vec3(.94,.64,.29),twin*(1.-smoothstep(.003,.014,aa)));
          col=mix(cloth,piping,trim)*light;
        }else if(surface.w==0.){
          // Fine woven lines follow each piece of cloth, fading before
@@ -392,6 +451,7 @@ export function coatMaterial(wake?: () => void) {
     const image = new Image();
     const cloth = new T.Texture(image);
     cloth.colorSpace = T.SRGBColorSpace;
+    cloth.anisotropy = 4;
     image.decoding = "async";
     image.onload = () => {
       cloth.needsUpdate = true;

@@ -154,6 +154,21 @@ test("each floor replays one short boot sample per strike and falls silent on mu
     const level = Math.sqrt(
       data.reduce((sum, x) => sum + x * x, 0) / data.length,
     );
+    // Bound the gain at the actual step output, not the overall score.
+    // A long dry scuff or sharp high-frequency scrape fails even if quiet.
+    assert.ok(first.output.gain.value < 0.43);
+    const energy = level * level * data.length;
+    const tail = data.slice(882).reduce((sum, x) => sum + x * x, 0);
+    const edge = data.reduce(
+      (sum, x, i) => sum + (x - (data[i - 1] ?? 0)) ** 2,
+      0,
+    );
+    assert.ok(edge < 0.034 * energy, floor + " attack");
+    assert.ok(
+      tail < (floor === "water" ? 0.06 : 0.007) * energy,
+      floor + " decay",
+    );
+    assert.ok(energy * first.output.gain.value ** 2 < 0.7);
     assert.ok(level > 0.02 && level < 0.055, floor + " RMS " + level);
     advance(0.3);
     assert.equal(nodes.size, base);
@@ -168,6 +183,7 @@ test("each floor replays one short boot sample per strike and falls silent on mu
   assert.ok(bank.reduce((s, data) => s + data.byteLength, 0) < 100000);
   assert.equal(new Set(bank.map((data) => data[200])).size, surfaces.length);
   sound.step("lab", 4, 8);
+  assert.ok(sources.at(-1).output.gain.value <= 0.54);
   assert.ok(
     sources.at(-1).output.gain.value > sources.at(-2).output.gain.value,
   );

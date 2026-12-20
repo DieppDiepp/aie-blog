@@ -68,7 +68,12 @@ function sample(i: number, t: number, j: number) {
 }
 
 export type Foot = { forward: number; lift: number; pitch: number };
-export function strideFoot(foot: Foot, phase: number, speed: number) {
+export function strideFoot(
+  foot: Foot,
+  phase: number,
+  speed: number,
+  spring = 0,
+) {
   const support = supportFraction(speed);
   const t =
     phase <= support
@@ -82,8 +87,19 @@ export function strideFoot(foot: Foot, phase: number, speed: number) {
       support *
       cycleLength(speed)) /
     0.82;
-  foot.pitch = sample(i, t, 3) * (0.32 + 0.68 * weight);
-  foot.lift = sample(i, t, 2) * (0.12 + 0.88 * weight * weight);
+  // Keep the recovery low at walking pace. Let the toe trail behind
+  // the knee before adding a higher heel flick at running speed.
+  const roll = weight * weight;
+  foot.pitch = sample(i, t, 3) * (0.3 + 0.7 * roll);
+  foot.lift = sample(i, t, 2) * (0.075 + 0.79 * roll * weight);
+  if (spring && t > 0.26) {
+    // The back foot pushes away, then the leading knee carries a
+    // pointed toe forward. Unroll to the same heel strike before landing.
+    const push = Math.max(0, 1 - ((t - 0.39) / 0.13) ** 2);
+    const point = Math.max(0, 1 - ((t - 0.805) / 0.163) ** 2);
+    foot.pitch += spring * (0.145 * push * push + 0.34 * point * point);
+    foot.lift += spring * (0.054 * push * push + 0.031 * point * point);
+  }
 }
 
 // Project the segmented tread and the wider rim of the sole onto the
@@ -130,6 +146,7 @@ export class Footstep implements Foot {
     driving: boolean,
     travel: number,
     dt: number,
+    spring = 0,
   ) {
     if (this.driving !== driving) {
       this.driving = driving;
@@ -140,7 +157,7 @@ export class Footstep implements Foot {
       this.start.lift = this.lift;
       this.start.pitch = this.pitch;
     }
-    if (driving) strideFoot(this, phase, speed);
+    if (driving) strideFoot(this, phase, speed, spring);
     else {
       this.forward = this.rest;
       this.lift = this.pitch = 0;

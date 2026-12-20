@@ -530,6 +530,7 @@ test("the iris sheet can arrive during a wink and a closed preview releases both
   silk.onload();
   const cloth = rig.fabric.uniforms.silkMap.value;
   assert.equal(cloth.image, silk);
+  assert.equal(cloth.anisotropy, 4);
   assert.equal(rig.fabric.uniforms.printed.value, true);
   assert.equal(wakes, 2);
   let released = 0;
@@ -624,6 +625,28 @@ test("both hands clear the pleated skirt through idle breathing, shifts and the 
     }
   }
   require("./.compiled/parts").disposeScene(rig.body.parent);
+});
+
+test("the collar stays bare below the cheek wisps and both upper sleeves retain their gold bands", () => {
+  const { batchOutfit } = require("./.compiled/outfit");
+  for (const mode of ["walk", "stand"]) {
+    const scene = new T.Scene(),
+      rig = explorer(scene, undefined, mode);
+    const { geometry } = batchOutfit(scene, rig.body, rig.fabric, mode);
+    const { position: p, tailoring: a } = geometry.attributes;
+    const sides = new Set(),
+      bands = new Set();
+    for (let i = 0; i < a.count; i++) {
+      if (a.getZ(i) === 0 && a.getW(i) === 94) bands.add(a.getX(i));
+      if (a.getZ(i) !== 1 || p.getZ(i) < 0.09) continue;
+      assert.ok(p.getY(i) > 0.034 || Math.abs(p.getX(i)) > 0.119);
+      if (p.getY(i) < 0.12 && Math.abs(p.getX(i)) < 0.09)
+        sides.add(Math.sign(p.getX(i)));
+    }
+    assert.deepEqual(sides, new Set([-1, 1]));
+    assert.deepEqual(bands, new Set([-1, 1]));
+    require("./.compiled/parts").disposeScene(scene);
+  }
 });
 
 test("the fringe keeps its roots, independent tips and eye clearance after batching", () => {

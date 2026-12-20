@@ -111,9 +111,7 @@ export function hairstyle(tail = false) {
     const segments = nape
       ? napeTaper.length - 1
       : curl
-        ? turns.length > 3
-          ? 28
-          : 20
+        ? 20
         : stops.length + split - 1;
     for (let row = 0; row <= segments; row++) {
       const j = curl
@@ -294,6 +292,7 @@ export function hairstyle(tail = false) {
   } else {
     // Layer the crown into a short bell at the nape, over the long hair.
     for (const s of [-1, 1]) {
+      id = s < 0 ? 0 : 12;
       // The nape fans out from the silver part. Turn adjacent ends
       // in opposite directions so they nest over the two long ribbons.
       for (const [j, end] of napeEnds.entries()) {
@@ -367,32 +366,9 @@ export function hairstyle(tail = false) {
         "silver",
         [[s * 84, 99, 117]],
       );
-      // The short cheek curls spiral inward, in front of the collar.
-      lock(
-        [s * 123, 153, 55],
-        [s * 114, 99, 90],
-        [s * 87, 64, 105],
-        [s * 64, -12, 112],
-        19,
-        forward,
-        "silver",
-        [
-          [s * 94, 36, 119],
-          [s * 63, 7, 121],
-          [s * 55, -22, 114],
-          [s * 80, -31, 107],
-          [s * 89, -17, 104],
-        ],
-      );
-      lock(
-        [s * 118, 140, 78],
-        [s * 110, 80, 118],
-        [s * 61, 57, 118],
-        [s * 70, -18, 124],
-        7,
-        forward,
-      );
     }
+    // Keep independent wind phases for the crown, sides and fringe.
+    id = 24;
     fringe = true;
     // Sweep away from an off-centre part. The gaps between ridges
     // trace blue arcs, leaving both pupils visible from the front.

@@ -71,7 +71,7 @@ export function explorer(
   }
   // The final signed byte selects a rigid finish. Animated parts use
   // that byte for their strand or finger weights instead.
-  function finish(mesh: T.Mesh, kind: 100 | 101 | 102) {
+  function finish(mesh: T.Mesh, kind: 94 | 95 | 96 | 100 | 101 | 102) {
     const g = mesh.geometry;
     const flags = new T.BufferAttribute(
       new Int8Array(g.attributes.position.count * 4),
@@ -179,7 +179,7 @@ export function explorer(
   body.scale.y = 0.95;
   // Midnight silk under pearl-white shoulders. The inset, filigree and
   // stones follow the curvature of the bodice, including the narrow waist.
-  cut(
+  const bodice = cut(
     torso,
     mantle,
     [
@@ -203,6 +203,7 @@ export function explorer(
     0.89,
     24,
   );
+  finish(bodice, 96);
   cut(
     torso,
     shell,
@@ -329,7 +330,7 @@ export function explorer(
       const h = Math.hypot(reach, rise);
       // Arc the upper leaves around the curved yoke, tapering back
       // into the side seams at the tips.
-      cut(
+      const bevel = cut(
         leaf,
         gold,
         [
@@ -342,6 +343,7 @@ export function explorer(
         0.87,
         6,
       );
+      finish(bevel, 95);
       cut(
         leaf,
         0xffecbb,
@@ -375,7 +377,7 @@ export function explorer(
       star.rotation.set(0, s * Math.asin(x / (0.239 - 0.393 * y)), 0.73);
     }
   }
-  bake(torso, "painted");
+  finishTrim(torso);
   const tails = group(torso, 0, 0.09, -0.134);
   const skirt = group(torso, 0, 0.063, 0);
   skirt.scale.y = 1.237;
@@ -620,7 +622,7 @@ export function explorer(
 
     const arm = group(torso, 0.228 * s, 0.486, 0);
     arm.scale.set(0.676, 1, 0.694);
-    cut(arm, shell, [
+    const braid = cut(arm, shell, [
       [-0.368, 0.055, 0.063],
       [-0.274, 0.069, 0.072, 0, 0, 0, 0xbfc6e5],
       [-0.23, 0.072, 0.074],
@@ -648,7 +650,10 @@ export function explorer(
       0.93,
       14,
     );
-    bake(arm, "painted");
+    finish(braid, 94);
+    const trim = braid.geometry.getAttribute("tailoring");
+    for (let i = 0; i < trim.count; i++) trim.setX(i, s);
+    finishTrim(arm);
     const forearm = group(arm, 0, -0.337, 0);
     const sleeve = cut(forearm, shell, [
       [-0.3, 0.055, 0.056, 0, 0, 0, 0x34386d],
