@@ -116,6 +116,7 @@ export function pianist(rig: Rig, x: number, z: number) {
     place: reach(l),
     x: l.s * 0.124,
     press: 0,
+    load: 0,
     black: 0,
   }));
   const target = new T.Vector3(),
@@ -296,10 +297,14 @@ export function pianist(rig: Rig, x: number, z: number) {
         0.002 * T.MathUtils.smoothstep(Math.abs(hand.x), 0.35, 0.6) +
         0.042 * (1 - hand.press) +
         lift;
+      // Let the wrist take the weight just after the fingers, then
+      // float up on release. The pad solver stays pinned to the keys.
+      const load = grip ? Math.min(1, grip.pressure * 0.6) : 0;
+      hand.load += (load - hand.load) * ease(load > hand.load ? 24 : 13);
       const height = grip
         ? T.MathUtils.lerp(
             rest,
-            0.845 + 0.015 * grip.black + 0.019 * grip.arc,
+            0.845 + 0.015 * grip.black + 0.019 * grip.arc - 0.005 * hand.load,
             weight,
           )
         : rest;
@@ -400,7 +405,7 @@ export function pianist(rig: Rig, x: number, z: number) {
     for (const pad of rig.pianoPads) pad.w = 0;
     age = look = eyes = turn = sway = effort = release = intent = 0;
     for (const hand of hands) {
-      hand.press = hand.black = 0;
+      hand.press = hand.black = hand.load = 0;
       hand.x = hand.s * 0.124;
     }
     palms.forEach((p, i) => {

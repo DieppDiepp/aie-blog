@@ -310,6 +310,9 @@ function orbit() {
       chord([38, 45, 50, 62, 69, 74], bar, 4, 0.58);
       return;
     }
+    // At the B3 reprise the thumb already on B3 repeats the lower
+    // octave. Give the rising D4 to the right hand under its held B4.
+    const exchange = i === 11;
     const pattern = i < 4 || i > 15 ? [0, 1, 2, 3] : [0, 1, 2, 3, 1, 2, 4, 3];
     pattern.forEach((k, j) => {
       play(
@@ -318,7 +321,7 @@ function orbit() {
         0.52,
         rise * (k === 0 ? 0.8 : 0.5),
         bar + 3.95,
-        true,
+        !(exchange && k === 4),
       );
     });
     signal[i].forEach((key, j) => {
@@ -330,7 +333,7 @@ function orbit() {
         rise * (j % 2 ? 0.78 : 1),
       );
       if (i >= 10 && i < 16 && j % 2 === 0)
-        play(key - 12, bar + tick, 1.1, 0.43, 0, false);
+        play(key - 12, bar + tick, 1.1, 0.43, 0, exchange && j === 2);
     });
   });
   return finish();

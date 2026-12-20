@@ -1,7 +1,7 @@
 import { keyX, sharp } from "./keyboard";
 
 type Note = { key: number; at: number; lift: number; left: boolean };
-type Grip = {
+export type Grip = {
   at: number;
   lift: number;
   x: number;

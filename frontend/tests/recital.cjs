@@ -931,6 +931,61 @@ for (const hz of [24, 30, 60, 120]) {
   );
 }
 
+test("all ten pads release smoothly and keep clearance through the B3 hand exchange", (t) => {
+  const T = require("three");
+  const scene = new T.Scene(),
+    rig = require("./.compiled/visitorModel").explorer(scene);
+  const sit = require("./.compiled/pianist").pianist(rig, 0, 0);
+  const { player, advance } = stage(t);
+  const world = new T.Matrix4();
+  const tips = rig.pianoPads.map(() => new T.Vector3());
+  let frames = 0,
+    nearest = Infinity,
+    largest = 0,
+    adjacent = Infinity;
+  const dt = 1 / 120;
+  for (let i = 0; i < pieces.length; i++) {
+    let tracking = false;
+    player.start(i);
+    for (let tick = 0; tick * dt < pieces[i].duration; tick++) {
+      advance(dt, tick % 12 === 0);
+      sit.step(player.keys, dt, false, 1, player.lead);
+      if (rig.pianoPads[0].w < 1) {
+        tracking = false;
+        continue;
+      }
+      for (let hand = 0; hand < 2; hand++) {
+        world.multiplyMatrices(
+          rig.limbs[hand].forearm.matrixWorld,
+          rig.fabric.uniforms.pianoPalm.value[hand],
+        );
+        for (let d = 0; d < 5; d++) {
+          const index = 5 * hand + d,
+            pad = rig.pianoPads[index],
+            p = tips[index];
+          const y = p.y;
+          p.set(pad.x, pad.y, pad.z).applyMatrix4(world);
+          if (tracking) largest = Math.max(largest, Math.abs(p.y - y));
+          if (d)
+            adjacent = Math.min(adjacent, p.distanceToSquared(tips[index - 1]));
+        }
+      }
+      for (let j = 0; j < 5; j++)
+        for (let k = 5; k < 10; k++)
+          nearest = Math.min(nearest, tips[j].distanceToSquared(tips[k]));
+      tracking = true;
+      frames++;
+    }
+    sit.leave();
+  }
+  player.dispose();
+  require("./.compiled/parts").disposeScene(scene);
+  assert.ok(frames > 22000);
+  assert.ok(largest < 0.013, "vertical step " + largest);
+  assert.ok(nearest > 0.02 ** 2, "hands too close " + Math.sqrt(nearest));
+  assert.ok(adjacent > 0.015 ** 2, "curled thumb too close to index");
+});
+
 test("an interrupted frame and reduced motion still put a separate fingertip on each played note", (t) => {
   const T = require("three"),
     scene = new T.Scene();
