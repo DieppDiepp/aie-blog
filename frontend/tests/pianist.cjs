@@ -14,6 +14,36 @@ const { animateVisitor } = require("./.compiled/visitor");
 const { Walker, spawn } = require("./.compiled/movement");
 const { disposeScene } = require("./.compiled/parts");
 
+test("two piano hands share the current torso transform while seating, playing and releasing", (t) => {
+  const scene = new T.Scene(),
+    root = new T.Group();
+  scene.add(root);
+  const rig = explorer(root);
+  const sit = pianist(rig, 1, 1);
+  const torso = t.mock.method(rig.torso, "updateMatrix");
+  const world = t.mock.method(root, "updateWorldMatrix");
+  const frames = [0.28, 0.51, 0.82, 1, 1, 0.67, 0.35];
+  for (const seated of frames) {
+    root.position.set(0.02 * seated, 0, 0);
+    world.mock.resetCalls();
+    torso.mock.resetCalls();
+    sit.step([], 1 / 60, false, seated);
+    assert.equal(torso.mock.callCount(), 1);
+    assert.equal(world.mock.callCount(), seated > 0.5 ? 1 : 0);
+    const w = T.MathUtils.smoothstep(seated, 0.5, 1);
+    assert.ok(rig.pianoPads.every((p) => p.w === w));
+    if (seated !== 1) continue;
+    for (const { forearm } of rig.limbs) {
+      const joint = forearm.matrixWorld.clone();
+      forearm.updateWorldMatrix(true, false);
+      assert.deepEqual(joint.elements, forearm.matrixWorld.elements);
+    }
+  }
+  sit.leave();
+  assert.ok(rig.pianoPads.every((p) => p.w === 0));
+  disposeScene(scene);
+});
+
 test("the grand fits its plinth and plays 88 individually hinged keys in one instanced draw", () => {
   const scene = new T.Scene();
   const piano = grandPiano(scene, 5, 13);

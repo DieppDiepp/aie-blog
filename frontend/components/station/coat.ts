@@ -82,46 +82,48 @@ export function coatMaterial(wake?: () => void) {
          vec3 axis=isThumb?vec3(0.,-cos(.53),sin(.53)):vec3(-side*sin(.27),-cos(.27),0.);
          float size=digit==1.?.77:digit==2.?.96:digit==3.?1.:.89;
          float len=isThumb?${thumb.length}:${finger.length}*size;
-         // Local joint angles travel with the sleeve even when its matrix
-         // is driven by the keyboard IK. Preserve the original grip anchor.
-         if(digit>0.){
-           float curl=fingers[hand][int(digit)-1];
-           // Bend each fingertip about its own middle joint before
-           // rotating the whole digit. Keep the knuckle in the palm.
-           vec2 crease=root.xy+axis.xy*(.034*size);
-           if(p.y<crease.y){
-             mat2 tip=hinge(-side*curl*.79);
-             p.xy=crease+tip*(p.xy-crease);
-             normalLocal.xy=tip*normalLocal.xy;
+         float influence=pianoPads[5*hand].w*strand.z;
+         // The seated grip replaces the walking curl on each digit. Keep
+         // both poses for the weighted wrist seam and the seating blend.
+         if(influence<1.){
+           if(digit>0.){
+             float curl=fingers[hand][int(digit)-1];
+             // Bend each fingertip about its own middle joint before
+             // rotating the whole digit. Keep the knuckle in the palm.
+             vec2 crease=root.xy+axis.xy*(.034*size);
+             if(p.y<crease.y){
+               mat2 tip=hinge(-side*curl*.79);
+               p.xy=crease+tip*(p.xy-crease);
+               normalLocal.xy=tip*normalLocal.xy;
+             }
+             mat2 knuckle=hinge(-side*curl*.73);
+             vec2 joint=root.xy;
+             p.xy=joint+knuckle*(p.xy-joint);
+             normalLocal.xy=knuckle*normalLocal.xy;
+             mat2 fan=hinge((2.5-digit)*pose.z);
+             vec2 base=root.yz;
+             p.yz=base+fan*(p.yz-base);
+             normalLocal.yz=fan*normalLocal.yz;
+           } else if(digit<0.){
+             mat2 thumb=hinge(side*(.9*pose.x-1.15*pose.z));
+             vec2 base=root.xz;
+             mat2 oppose=hinge(.55*pose.x-.72*pose.z);
+             p.yz=root.yz+oppose*(p.yz-root.yz);
+             normalLocal.yz=oppose*normalLocal.yz;
+             p.xz=base+thumb*(p.xz-base);
+             normalLocal.xz=thumb*normalLocal.xz;
            }
-           mat2 knuckle=hinge(-side*curl*.73);
-           vec2 joint=root.xy;
-           p.xy=joint+knuckle*(p.xy-joint);
-           normalLocal.xy=knuckle*normalLocal.xy;
-           mat2 fan=hinge((2.5-digit)*pose.z);
-           vec2 base=root.yz;
-           p.yz=base+fan*(p.yz-base);
-           normalLocal.yz=fan*normalLocal.yz;
-         } else if(digit<0.){
-           mat2 thumb=hinge(side*(.9*pose.x-1.15*pose.z));
-           vec2 base=root.xz;
-           mat2 oppose=hinge(.55*pose.x-.72*pose.z);
-           p.yz=root.yz+oppose*(p.yz-root.yz);
-           normalLocal.yz=oppose*normalLocal.yz;
-           p.xz=base+thumb*(p.xz-base);
-           normalLocal.xz=thumb*normalLocal.xz;
+           mat2 wrist=hinge(pose.y*strand.z);
+           p.yz=vec2(-.31,0.)+wrist*(p.yz+vec2(.31,0.));
+           normalLocal.yz=wrist*normalLocal.yz;
+           mat2 roll=hinge(side*pose.w*strand.z);
+           p.xy=vec2(0.,-.31)+roll*(p.xy+vec2(0.,.31));
+           normalLocal.xy=roll*normalLocal.xy;
          }
-         mat2 wrist=hinge(pose.y*strand.z);
-         p.yz=vec2(-.31,0.)+wrist*(p.yz+vec2(.31,0.));
-         normalLocal.yz=wrist*normalLocal.yz;
-         mat2 roll=hinge(side*pose.w*strand.z);
-         p.xy=vec2(0.,-.31)+roll*(p.xy+vec2(0.,.31));
-         normalLocal.xy=roll*normalLocal.xy;
          // Keep the knuckle attached and guide the actual distal ring to
          // the moving key in forearm space. A bowed centreline keeps the
          // middle joint above the key as the pad descends.
-         float playing=pianoPads[5*hand].w;
-         if(playing>0.){
+         if(influence>0.){
            vec3 posed=position,posedN=normal;
            if(digit!=0.){
              vec4 pad=pianoPads[5*hand+(digit<0.?4:int(digit)-1)];
@@ -155,7 +157,6 @@ export function coatMaterial(wake?: () => void) {
              float join=(1.-smoothstep(.0,.34,u))*smoothstep(-.15,.7,side*N.x);
              posedN=mix(N,vec3(side,0.,0.),.57*join);
            }
-           float influence=playing*strand.z;
            p=mix(p,(pianoPalm[hand]*vec4(posed,1.)).xyz,influence);
            normalLocal=normalize(mix(normalLocal,transpose(inverse(mat3(pianoPalm[hand])))*posedN,influence));
          }

@@ -247,8 +247,6 @@ export function pianist(rig: Rig, x: number, z: number) {
     pony.rotation.set(-0.12 + 0.024 * beat, 0, -0.036 * beat);
     bot.position.set(x - 0.82, deck + 1.49 + 0.039 * beat, z + 1.12);
     bot.rotation.set(0, -2.19, 0.12 * beat);
-    torso.updateMatrix();
-    inverse.copy(torso.matrix).invert();
     // Only an explicit note preview without a score uses the two-anchor pose.
     const preview = !lead?.fingering && keys.length > 0;
     const rightGrip = preview
@@ -257,6 +255,12 @@ export function pianist(rig: Rig, x: number, z: number) {
     const leftGrip = preview
       ? undefined
       : hands[1].contact.guide(lead, reduced, tick);
+    // Both shoulders depend on the same seated torso. Resolve the shared
+    // parent chain once, only when the keyboard needs world-space contact.
+    if (blend > 0.5 && (rightGrip || leftGrip))
+      torso.updateWorldMatrix(true, false);
+    else torso.updateMatrix();
+    inverse.copy(torso.matrix).invert();
     if (rightGrip && leftGrip) {
       // When the hands trade B3, tuck only the free thumb(s) towards
       // the index finger. The sounding key retains priority.
@@ -344,6 +348,7 @@ export function pianist(rig: Rig, x: number, z: number) {
       if (grip && blend > 0.5) {
         if (blend < 1)
           seatedWrist.set(hand.x + 0.014 * s, height, seatZ + forward);
+        limbs[i].arm.updateWorldMatrix(false, false);
         hand.contact.place(
           limbs[i].forearm,
           x,

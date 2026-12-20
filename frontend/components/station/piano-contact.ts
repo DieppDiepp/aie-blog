@@ -282,7 +282,8 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
     sweep: number,
     seatedWrist?: T.Vector3,
   ) {
-    forearm.updateWorldMatrix(true, false);
+    // The pianist has already solved the torso and this upper arm.
+    forearm.updateWorldMatrix(false, false);
     const wrist = tip.set(0, -0.31, 0).applyMatrix4(forearm.matrixWorld);
     if (seatedWrist) {
       // During the walk-to-seat blend the elbow is not yet solved all
