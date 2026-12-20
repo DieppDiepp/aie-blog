@@ -748,7 +748,8 @@ test("the iris sheet can arrive during a wink and a closed preview releases both
   rig.express("wink");
   assert.equal(map.version, version + 1);
   rig.express("calm");
-  assert.equal(tiles(), 4);
+  assert.equal(tiles(), 2);
+  assert.equal(map.version, version + 1);
   silk.onload();
   const cloth = rig.fabric.uniforms.silkMap.value;
   assert.equal(cloth.image, silk);
@@ -765,6 +766,65 @@ test("the iris sheet can arrive during a wink and a closed preview releases both
   explorer(late, () => wakes++);
   require("./.compiled/parts").disposeScene(late);
   assert.ok(images.every((img) => img.onload === null));
+});
+
+test("manual expressions stay independent on the same live face and silk sources", (t) => {
+  const { images, tiles } = portraitCanvas(t);
+  const { disposeScene } = require("./.compiled/parts");
+  function visit(mode) {
+    const scene = new T.Scene();
+    const rig = explorer(scene, undefined, mode);
+    const shader = {
+      uniforms: {},
+      vertexShader: T.ShaderLib.basic.vertexShader,
+      fragmentShader: T.ShaderLib.basic.fragmentShader,
+    };
+    rig.face.material.onBeforeCompile(shader, {});
+    return {
+      rig,
+      map: rig.face.material.map,
+      pose: shader.uniforms.portraitPose,
+      cloth: () => rig.fabric.uniforms.silkMap.value,
+      close: () => disposeScene(scene),
+    };
+  }
+  const walk = visit("walk"),
+    stand = visit("stand");
+  assert.notEqual(walk.map, stand.map);
+  assert.equal(walk.map.source, stand.map.source);
+  stand.rig.express("wink");
+  assert.equal(walk.pose.value, 0);
+  assert.equal(stand.pose.value, 1);
+  assert.equal(images.length, 2);
+  for (const image of images) image.onload();
+  assert.equal(tiles(), 2);
+  assert.equal(walk.cloth().source, stand.cloth().source);
+  const initial = [walk.map.source.version, walk.cloth().source.version];
+  walk.close();
+  for (const [selection, expected] of [
+    ["smile", 2],
+    ["calm", 0],
+    ["wink", 1],
+  ]) {
+    stand.rig.express(selection);
+    assert.equal(stand.pose.value, expected);
+    const next = visit("stand");
+    assert.equal(next.pose.value, 0);
+    assert.equal(next.map.source, stand.map.source);
+    assert.equal(next.cloth().source, stand.cloth().source);
+    assert.deepEqual(
+      [next.map.source.version, next.cloth().source.version],
+      initial,
+    );
+    next.close();
+  }
+  assert.equal(tiles(), 2);
+  stand.close();
+  const cold = visit("walk");
+  assert.notEqual(cold.map.source, stand.map.source);
+  assert.equal(images.length, 4);
+  cold.close();
+  assert.ok(images.every((image) => image.onload === null));
 });
 
 test("the split trains reach below the knees and the painted panels have matching reverse seams", () => {

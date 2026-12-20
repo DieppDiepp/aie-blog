@@ -1,5 +1,6 @@
 import * as T from "three";
-import { installEyes } from "./portrait-eyes";
+import { atelierPrint } from "./atelier-print";
+import { installEyes, portraitTiles } from "./portrait-eyes";
 import type { Avatar } from "./walk-options";
 
 // A continuous surface from chin to hairline. The side profile sweeps
@@ -123,8 +124,8 @@ export function faceSurface(
 }
 
 // Paint both eyes on the same curved head. Lash, iris and catchlight all
-// share the same depth even when seen edge-on. Reuse the canvas and
-// upload only on an expression change, never per frame.
+// share the same depth even when seen edge-on. All selectable expressions
+// live on the same sheet as the blink tiles.
 export type Expression = "calm" | "wink" | "smile";
 export type FaceColors = {
   skin: string[];
@@ -138,6 +139,7 @@ export function paintFace(
   expression: Expression,
   colors?: FaceColors,
   discs?: HTMLImageElement,
+  irisOnly = false,
 ) {
   const tied = avatar === "female";
   ctx.save();
@@ -389,25 +391,75 @@ export function paintFace(
         "M0 0H512V277L411 214L391 269L331 196L352 221L261 158L219 205L228 161L130 225L111 200L67 263L35 222L0 254Z",
       );
   }
+  function mouth(pose: Expression) {
+    if (pose === "smile") {
+      fill("#852f3f", "M-43 389Q-5 393 43 389Q30 426 0 427Q-27 426 -43 389");
+      fill("#fb9486", "M-28 409Q0 399 26 410Q0 436 -28 409");
+      fill("#fff4e5", "M-39 390Q0 394 39 390L34 397Q6 401 -33 397Z");
+    } else if (heroine) {
+      ctx.translate(0, -12);
+      ctx.scale(1.29, 1.04);
+      fill("#d35d6757", "M-23 398 Q-3 402 23 396 Q4 409 -23 398");
+      fill("#fff7e5", "M-10 405 Q-4 403 3 405 Q-4 408 -10 405");
+      fill(
+        "#87465c",
+        pose === "wink"
+          ? "M-32 390 Q-5 401 34 387 Q7 404 -32 390Z"
+          : "M-27 393 Q-18 397 -6 397 L-3 399 Q-17 400 -27 393Z M0 397 Q16 398 26 392 Q18 400 1 400Z",
+      );
+    } else {
+      fill(
+        colors?.lip ?? "#9b4840",
+        "M-32 400Q-9 408 1 405Q16 406 31 397Q17 412 2 409Q-14 412 -32 400Z",
+      );
+      oval("#fff5dc", 1, 417, 9, 2.5);
+    }
+  }
+
   if (heroine) {
-    ctx.clearRect(0, 512, 512, 256);
-    // Two rows of 160 × 128 tiles below the face. Left and right
-    // catchlights share a light source. Lid phases are mirrored.
-    for (let i = 0; i < 6; i++) {
+    const { irisLeft, irisRight, blink, closed, wink, smile } = portraitTiles;
+    // The two iris cells are the only part that changes on image decode.
+    ctx.clearRect(irisLeft[0] - 56, irisLeft[1] - 72, 224, 144);
+    for (const side of [-1, 1]) {
       ctx.save();
-      ctx.translate(80 + (i % 3) * 160, 576 + 128 * Math.floor(i / 3));
-      if (i < 2) iris(i === 0 ? -1 : 1);
-      else {
-        ctx.beginPath();
-        ctx.rect(-80, -64, 160, 128);
-        ctx.clip();
-        ctx.translate(-329, -281);
-        skin();
-        ctx.translate(256, 0);
-        oceanEye(false, [0.27, 0.55, 0.81, 1][i - 2]);
-      }
+      const [x, y] = side < 0 ? irisLeft : irisRight;
+      ctx.translate(x, y);
+      iris(side);
       ctx.restore();
     }
+    if (irisOnly) {
+      ctx.restore();
+      return;
+    }
+    function patch(
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      cx: number,
+      cy: number,
+      paint: () => void,
+    ) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.beginPath();
+      ctx.rect(-w / 2, -h / 2, w, h);
+      ctx.clip();
+      ctx.translate(-cx, -cy);
+      skin();
+      ctx.translate(256, 0);
+      paint();
+      ctx.restore();
+    }
+    // One row of four blink phases. The shared smiling lid includes
+    // the arched eyebrow; the other eye can still track the camera.
+    for (const [i, phase] of [0.27, 0.55, 0.81, 1].entries())
+      patch(blink[0] + 128 * i, blink[1], 128, 112, 329, 281, () =>
+        oceanEye(false, phase),
+      );
+    patch(...closed, 144, 144, 329, 251, () => oceanEye(true));
+    patch(...wink, 144, 72, 256, 405, () => mouth("wink"));
+    patch(...smile, 144, 72, 256, 405, () => mouth("smile"));
   }
   skin();
   ctx.translate(256, 0);
@@ -509,67 +561,61 @@ export function paintFace(
     fill("#d07960", "M-7 347L0 338L-3 351L4 355Z");
     oval("#fff3d7", 2, 339, 3.3, 5);
   }
-  if (expression === "smile") {
-    fill("#852f3f", "M-43 389Q-5 393 43 389Q30 426 0 427Q-27 426 -43 389");
-    fill("#fb9486", "M-28 409Q0 399 26 410Q0 436 -28 409");
-    fill("#fff4e5", "M-39 390Q0 394 39 390L34 397Q6 401 -33 397Z");
-  } else if (heroine) {
-    ctx.translate(0, -12);
-    ctx.scale(1.29, 1.04);
-    fill("#d35d6757", "M-23 398 Q-3 402 23 396 Q4 409 -23 398");
-    fill("#fff7e5", "M-10 405 Q-4 403 3 405 Q-4 408 -10 405");
-    fill(
-      "#87465c",
-      expression === "wink"
-        ? "M-32 390 Q-5 401 34 387 Q7 404 -32 390Z"
-        : "M-27 393 Q-18 397 -6 397 L-3 399 Q-17 400 -27 393Z M0 397 Q16 398 26 392 Q18 400 1 400Z",
-    );
-  } else {
-    fill(
-      colors?.lip ?? "#9b4840",
-      "M-32 400Q-9 408 1 405Q16 406 31 397Q17 412 2 409Q-14 412 -32 400Z",
-    );
-    oval("#fff5dc", 1, 417, 9, 2.5);
-  }
+  mouth(expression);
   ctx.restore();
 }
 
+function faceCanvas(avatar: Avatar) {
+  const canvas = document.createElement("canvas");
+  // Keep design coordinates at 512 x 768. The iris repaint inherits the transform.
+  const density = avatar === "female" ? 2 : 1;
+  canvas.width = 512 * density;
+  canvas.height = (avatar === "female" ? 768 : 512) * density;
+  const brush = canvas.getContext("2d")!;
+  brush.scale(density, density);
+  brush.imageSmoothingQuality = "high";
+  paintFace(brush, avatar, "calm");
+  return canvas;
+}
+const facePrint = atelierPrint("/station/atelier-eye.webp", {
+  prepare: () => faceCanvas("female"),
+  finish: (canvas, image) =>
+    paintFace(
+      canvas.getContext("2d")!,
+      "female",
+      "calm",
+      undefined,
+      image,
+      true,
+    ),
+});
+
 export function portraitFace(avatar: Avatar, wake?: () => void) {
   const surface = faceSurface(avatar);
-  let texture: T.CanvasTexture | null = null;
+  let texture: T.Texture | null = null;
   let current: Expression = "calm";
-  let discs: HTMLImageElement | undefined;
+  const portraitPose = new T.Uniform(0);
   const gaze = new T.Vector3();
   const mood = new T.Vector4(0, 0, 0, 0);
   if (typeof document !== "undefined") {
-    const canvas = document.createElement("canvas");
-    // Keep the shader's design coordinates, including the lid tiles, at
-    // 512 x 768. Scale once so asynchronous iris and expression repaints
-    // inherit exactly the same transform without compounding it.
-    const density = avatar === "female" ? 2 : 1;
-    canvas.width = 512 * density;
-    canvas.height = (avatar === "female" ? 768 : 512) * density;
-    const brush = canvas.getContext("2d")!;
-    brush.scale(density, density);
-    brush.imageSmoothingQuality = "high";
-    paintFace(brush, avatar, current);
-    texture = new T.CanvasTexture(canvas);
-    texture.colorSpace = T.SRGBColorSpace;
-    texture.anisotropy = avatar === "female" ? 4 : 2;
+    if (avatar === "female") texture = facePrint(wake);
+    else {
+      texture = new T.CanvasTexture(faceCanvas(avatar));
+      texture.colorSpace = T.SRGBColorSpace;
+      texture.anisotropy = 2;
+    }
   }
   function express(next: Expression) {
     gaze.set(0, 0, 0);
     mood.set(0, 0, 0, 0);
     if (current === next) return;
     current = next;
+    if (avatar === "female") {
+      portraitPose.value = next === "wink" ? 1 : next === "smile" ? 2 : 0;
+      return;
+    }
     if (!texture) return;
-    paintFace(
-      texture.image.getContext("2d")!,
-      avatar,
-      current,
-      undefined,
-      discs,
-    );
+    paintFace(texture.image.getContext("2d")!, avatar, current);
     texture.needsUpdate = true;
   }
   const material = new T.MeshBasicMaterial({
@@ -578,31 +624,9 @@ export function portraitFace(avatar: Avatar, wake?: () => void) {
     toneMapped: false,
   });
   const faceLight =
-    avatar === "female" ? installEyes(material, gaze, mood) : new T.Vector2();
-  if (avatar === "female") {
-    if (texture && typeof Image !== "undefined") {
-      const sheet = new Image();
-      sheet.decoding = "async";
-      sheet.onload = () => {
-        if (!texture) return;
-        discs = sheet;
-        paintFace(
-          texture.image.getContext("2d")!,
-          avatar,
-          current,
-          undefined,
-          discs,
-        );
-        texture.needsUpdate = true;
-        wake?.();
-      };
-      material.addEventListener("dispose", () => {
-        sheet.onload = null;
-        discs = undefined;
-      });
-      sheet.src = "/station/atelier-eye.webp";
-    }
-  }
+    avatar === "female"
+      ? installEyes(material, gaze, mood, portraitPose)
+      : new T.Vector2();
   return {
     face: new T.Mesh(surface, material),
     express,

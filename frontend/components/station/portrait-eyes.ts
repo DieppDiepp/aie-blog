@@ -1,11 +1,23 @@
 import * as T from "three";
 
+// Centres in design pixels. The bottom 256 rows hold blink phases,
+// a smiling lid, both mouths and the left/right irises.
+export const portraitTiles = {
+  blink: [64, 568],
+  closed: [72, 696],
+  wink: [216, 660],
+  smile: [216, 732],
+  irisLeft: [344, 696],
+  irisRight: [456, 696],
+} as const;
+
 // x and y are the signed gaze, z is the eyelid key (0..4). The layers
 // use the same UVs and depth as the face, including at grazing angles.
 export function installEyes(
   material: T.MeshBasicMaterial,
   gaze: T.Vector3,
   mood: T.Vector4,
+  portraitPose: T.Uniform<number>,
 ) {
   // In head space the same sun also works in the fitting room and on
   // the cloned portrait. No camera-dependent uniforms or shadow texture.
@@ -14,6 +26,7 @@ export function installEyes(
   material.onBeforeCompile = (shader) => {
     shader.uniforms.eyes = { value: gaze };
     shader.uniforms.mood = { value: mood };
+    shader.uniforms.portraitPose = portraitPose;
     shader.uniforms.faceLight = { value: light };
     const normal = "varying vec3 faceNormal; flat varying vec3 headSun;\n";
     shader.vertexShader =
@@ -29,7 +42,7 @@ export function installEyes(
       );
     shader.fragmentShader =
       normal +
-      "uniform vec2 faceLight;uniform vec3 eyes;uniform vec4 mood;\n" +
+      "uniform vec2 faceLight;uniform vec3 eyes;uniform vec4 mood;uniform float portraitPose;\n" +
       shader.fragmentShader.replace(
         "#include <map_fragment>",
         `
@@ -60,16 +73,38 @@ export function installEyes(
   vec2 dx=px*pixel*pen, dy=py*pixel*pen;
   vec4 skin=textureGrad(map,vec2(0.,1.)+min(paper,vec2(512.,496.))*pixel,dx,dy);
   float nearEye=1.-smoothstep(50.,62.,max(abs(cell.x)-15.,abs(cell.y)));
-  if(nearEye>0.){
-    float side=sign(paper.x-256.);
+  float side=sign(paper.x-256.);
+  bool closed=false;
+  if(portraitPose>.5){
+    bool smile=portraitPose>1.5;
+    closed=smile||side>0.;
+    // Fade inside the padding; sample with the face derivatives so a
+    // tile boundary never selects the mip of a neighbouring expression.
+    vec2 lid=cell+vec2(0.,30.);
+    float cover=1.-smoothstep(59.,69.,max(abs(lid.x),abs(lid.y)));
+    if(closed && cover>0.){
+      vec2 point=vec2(${portraitTiles.closed})+lid;
+      skin=mix(skin,textureGrad(map,vec2(0.,1.)+point*pixel,dx,dy),cover);
+    }
+    vec2 offset=lip-vec2(0.,5.);
+    float stamp=(1.-smoothstep(46.,63.,abs(offset.x)))*(1.-smoothstep(24.,33.,abs(offset.y)));
+    if(stamp>0.){
+      vec2 point=(smile?vec2(${portraitTiles.smile}):vec2(${portraitTiles.wink}))+offset;
+      skin=mix(skin,textureGrad(map,vec2(0.,1.)+point*pixel,dx,dy),stamp);
+    }
+  }
+  if(nearEye>0. && !closed){
     if(eyes.z>.5){
-      float frame=eyes.z+1.;
-      vec2 lid=vec2(80.+160.*mod(frame,3.),576.+128.*floor(frame/3.));
+      vec2 lid=vec2(${portraitTiles.blink})+vec2(128.*(eyes.z-1.),0.);
+      vec2 pad=vec2(63.,55.)-abs(cell);
+      float blend=smoothstep(0.,7.,min(pad.x,pad.y));
       vec4 blink=textureGrad(map,vec2(0.,1.)+(lid+cell)*pixel,dx,dy);
-      skin=mix(skin,blink,nearEye);
+      skin=mix(skin,blink,blend);
     }
     // Sclera alpha clips the iris and highlights to the opening.
-    vec2 iris=vec2(160.+80.*side,576.)+cell-vec2(11.*side*eyes.x,-7.*eyes.y);
+    vec2 centre=side<0.?vec2(${portraitTiles.irisLeft}):vec2(${portraitTiles.irisRight});
+    vec2 offset=cell-vec2(11.*side*eyes.x,-7.*eyes.y);
+    vec2 iris=centre+clamp(offset,vec2(-46.,-60.),vec2(46.,60.));
     vec4 blue=textureGrad(map,vec2(0.,1.)+iris*pixel,dx,dy);
     float mask=clamp((1.-skin.a)/.75,0.,1.)*nearEye;
     skin.rgb=mix(skin.rgb,blue.rgb,mask*blue.a);
