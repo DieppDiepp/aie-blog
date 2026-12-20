@@ -9,6 +9,23 @@ const section = [
   [1, 0],
   [0, -0.89],
 ];
+// A narrower cross section frees samples for one more bend per nape lock.
+const napeSection = [
+  section[0],
+  [-0.61, 0.74],
+  [0.09, 1],
+  section[4],
+  section[5],
+];
+const napeTaper = [0.28, 0.62, 0.88, 0.97, 1, 1, 0.85, 0.54, 0.22, 0.008];
+// Radius, height and turn at the tip, then radius and height just above it.
+const napeEnds = [
+  [154, 51, -0.068, 152, 108],
+  [231, 1, 0.058, 196, 71],
+  [160, 48, -0.12, 152, 93],
+  [187, 88, 0.21, 156, 123],
+  [160, 64, -0.094, 152, 108],
+];
 const wisp = [section[0], section[2], section[4], section[5]];
 const stops = [0, 0.17, 0.34, 0.5, 0.555, 0.695, 0.82, 0.922, 1];
 const taper = [0.16, 0.74, 1, 0.96, 0.94, 0.705, 0.444, 0.183, 0.008];
@@ -21,6 +38,7 @@ export function hairstyle(tail = false) {
     glint = new T.Color(0xffffff);
   const blue = new T.Color(0x89ccfc),
     deep = new T.Color(0x263c83),
+    ice = new T.Color(0x648ecf),
     aqua = new T.Color(0x74bffd);
   const strands: number[] = [];
   const pos: number[] = [],
@@ -41,10 +59,12 @@ export function hairstyle(tail = false) {
     d: Point,
     r: number,
     out: Point,
-    azure = false,
-    striped = false,
+    style: "silver" | "azure" | "stripe" | "nape" = "silver",
     turns: Point[] = [],
   ) {
+    const nape = style === "nape",
+      striped = style === "stripe",
+      azure = style === "azure";
     const ring = striped
       ? [
           [-1, 0],
@@ -57,9 +77,11 @@ export function hairstyle(tail = false) {
           [1, 0],
           [0, -0.89],
         ]
-      : r <= 15
-        ? wisp
-        : section;
+      : nape
+        ? napeSection
+        : r <= 15
+          ? wisp
+          : section;
     const sides = ring.length;
     const curve = turns.length
       ? new T.CatmullRomCurve3(
@@ -80,19 +102,19 @@ export function hairstyle(tail = false) {
       striped ||
       d[1] > 400 ||
       (!tail && a[1] > 300 && d[1] > 140 && r > 42);
-    // Save the three extra crown samples on the overlapping nape locks
-    // and spend them on the visible flyaways instead.
     const split = full
       ? stops.length - 1
       : !tail && a[1] > 300 && out[2] >= 0
         ? 3
         : 0;
     const curl = turns.length > 0 && !tail;
-    const segments = curl
-      ? turns.length > 3
-        ? 28
-        : 20
-      : stops.length + split - 1;
+    const segments = nape
+      ? napeTaper.length - 1
+      : curl
+        ? turns.length > 3
+          ? 28
+          : 20
+        : stops.length + split - 1;
     for (let row = 0; row <= segments; row++) {
       const j = curl
           ? (8 * row) / segments
@@ -113,21 +135,30 @@ export function hairstyle(tail = false) {
         .getPoint(Math.min(1, t + 0.0001), tan)
         .sub(v)
         .normalize();
-      lateral.crossVectors(tan, front).normalize();
-      normal.crossVectors(lateral, tan);
+      if (nape) {
+        // Keep the width across the crown as the tips turn outwards.
+        lateral.set(-front.z, 0, front.x);
+        normal.crossVectors(lateral, tan).normalize();
+        lateral.crossVectors(tan, normal);
+      } else {
+        lateral.crossVectors(tan, front).normalize();
+        normal.crossVectors(lateral, tan);
+      }
       const width =
         r *
-        (curl
-          ? Math.sin(t * Math.PI) ** 0.78 *
-            (1 - 0.61 * T.MathUtils.smoothstep(t, 0.59, 0.94))
-          : T.MathUtils.lerp(taper[left], taper[right], j - left));
+        (nape
+          ? napeTaper[row]
+          : curl
+            ? Math.sin(t * Math.PI) ** 0.78 *
+              (1 - 0.61 * T.MathUtils.smoothstep(t, 0.59, 0.94))
+            : T.MathUtils.lerp(taper[left], taper[right], j - left));
       for (let k = 0; k < sides; k++) {
         const [x, y] = ring[k];
         v.copy(p)
           .addScaledVector(lateral, width * x)
           .addScaledVector(
             normal,
-            width * (tail ? 0.28 : curl ? 0.19 : 0.36) * y,
+            width * (tail ? 0.28 : nape ? 0.31 : curl ? 0.19 : 0.36) * y,
           );
         pos.push(v.x * 0.001, v.y * 0.001, v.z * 0.001);
         // Width, distance from root, material/motion region and lock phase.
@@ -155,7 +186,18 @@ export function hairstyle(tail = false) {
         if (y === 1) paint.lerp(glint, j === 3 ? 0.39 : 0.065);
         if (striped && (k === 4 || k === 5))
           paint.lerp(blue, T.MathUtils.smoothstep(t, 0, 0.35));
+        if (nape) {
+          paint.multiplyScalar(0.85);
+          paint.lerp(
+            ice,
+            (0.57 + 0.16 * offset) * T.MathUtils.smoothstep(t, 0.36, 0.96),
+          );
+        }
         if (tail) {
+          // The short locks cast a cool, soft shadow over the ties.
+          const tie = T.MathUtils.smoothstep(t, 0.09, 0.31);
+          if (azure) paint.lerp(base, 0.42 * (1 - tie));
+          paint.lerp(ink, 0.31 * (1 - tie));
           const turn = T.MathUtils.smoothstep(t, 0.16, 0.99);
           paint.lerp(
             azure ? blue : aqua,
@@ -188,8 +230,7 @@ export function hairstyle(tail = false) {
         [s * 235, -958, -164],
         86,
         back,
-        false,
-        false,
+        "silver",
         [
           [s * 292, -541, -169],
           [s * 347, -725, -184],
@@ -202,8 +243,7 @@ export function hairstyle(tail = false) {
         [s * 301, -885, -184],
         57,
         back,
-        false,
-        false,
+        "silver",
         [
           [s * 365, -633, -175],
           [s * 378, -783, -150],
@@ -227,16 +267,16 @@ export function hairstyle(tail = false) {
       );
       lock(
         [s * 30, 14, -6],
-        [s * 134, -128, -166],
-        [s * 257, -785, -228],
+        [s * 130, -146, -139],
+        [s * 260, -736, -261],
         [s * 179, -874, -209],
         18,
         back,
-        true,
+        "azure",
       );
       lock(
-        [s * 40, 34, -29],
-        [s * 105, -372, -111],
+        [s * 40, 34, -16],
+        [s * 105, -372, -89],
         [s * 451, -563, -245],
         [s * 242, -767, -200],
         14,
@@ -254,21 +294,29 @@ export function hairstyle(tail = false) {
   } else {
     // Layer the crown into a short bell at the nape, over the long hair.
     for (const s of [-1, 1]) {
-      for (let j = 0; j < 5; j++) {
+      // The nape fans out from the silver part. Turn adjacent ends
+      // in opposite directions so they nest over the two long ribbons.
+      for (const [j, end] of napeEnds.entries()) {
+        const [radius, height, angle, bend, level] = end;
         const a = (j + 0.5) * 0.31,
-          x = s * Math.sin(a),
-          z = -Math.cos(a);
+          wave = j % 2 ? 1 : -1;
+        const arc = (r: number, y: number, offset: number): Point => [
+          s * r * Math.sin(a + offset),
+          y,
+          -r * Math.cos(a + offset) - 12,
+        ];
         lock(
-          [s * 8, 346, -9],
-          [168 * x, 362, 173 * z - 6],
-          [193 * x, 155, 175 * z - 12],
+          [-6, 354, 6],
+          arc(91, 335, -0.05),
+          arc(147, 265, 0.052),
+          arc(radius, height, angle),
+          46,
+          [s * Math.sin(a), 0.27, -Math.cos(a)],
+          "nape",
           [
-            135 * x,
-            15 + 24 * Math.sin(j * 3.9) + Math.abs(x) * 34,
-            124 * z - 9,
+            arc(156 + wave * 4, 177, 0.05 * wave + 0.05),
+            arc(bend, level, 0.036 * wave - 0.04),
           ],
-          47,
-          [x, 0.27, z],
         );
       }
       const outer: Point = [s * 0.92, 0.12, 0.32];
@@ -287,8 +335,7 @@ export function hairstyle(tail = false) {
         [s * 123, 57, 100],
         30,
         outer,
-        false,
-        false,
+        "silver",
         [[s * 156, 76, 92]],
       );
       lock(
@@ -298,7 +345,7 @@ export function hairstyle(tail = false) {
         [s * 134, 9, 84],
         35,
         outer,
-        true,
+        "azure",
       );
       lock(
         [s * 113, 181, 73],
@@ -307,8 +354,7 @@ export function hairstyle(tail = false) {
         [s * 185, 53, 89],
         10,
         forward,
-        false,
-        false,
+        "silver",
         [[s * 157, 49, 87]],
       );
       lock(
@@ -318,8 +364,7 @@ export function hairstyle(tail = false) {
         [s * 72, 111, 119],
         8,
         forward,
-        false,
-        false,
+        "silver",
         [[s * 84, 99, 117]],
       );
       // The short cheek curls spiral inward, in front of the collar.
@@ -330,8 +375,7 @@ export function hairstyle(tail = false) {
         [s * 64, -12, 112],
         19,
         forward,
-        false,
-        false,
+        "silver",
         [
           [s * 94, 36, 119],
           [s * 63, 7, 121],
@@ -439,8 +483,7 @@ export function hairstyle(tail = false) {
       [94, 132, 113],
       16,
       forward,
-      false,
-      false,
+      "silver",
       [
         [-12, 170, 150],
         [18, 125, 143],
@@ -462,8 +505,7 @@ export function hairstyle(tail = false) {
       [189, 202, 112],
       36,
       forward,
-      false,
-      true,
+      "stripe",
     );
     lock(
       [-28, 349, 14],
@@ -480,7 +522,7 @@ export function hairstyle(tail = false) {
       [115, 222, 125],
       7,
       forward,
-      true,
+      "azure",
     );
     // A single loop lifts off the crown, with a tapered reverse curl.
     lock(
@@ -490,8 +532,7 @@ export function hairstyle(tail = false) {
       [-10, 433, 6],
       15,
       [0, 0, 1],
-      false,
-      false,
+      "silver",
       [
         [-129, 480, 17],
         [-78, 502, 14],

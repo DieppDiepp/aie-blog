@@ -456,6 +456,54 @@ test("strand and hem weights survive rigid batching, leaving the face and plain 
   assert.equal(rig.face.geometry.getAttribute("tailoring"), undefined);
   assert.equal(rig.fabric.uniforms.bend.value, rig.bend);
 });
+test("both silver tips sit over the long ribbons and share their live pivot after batching", () => {
+  const { batchOutfit } = require("./.compiled/outfit");
+  for (const mode of ["walk", "stand"]) {
+    const scene = new T.Scene(),
+      rig = explorer(scene, undefined, mode);
+    const batch = batchOutfit(scene, rig.body, rig.fabric, mode);
+    const { tieOrigin, tieRotation } = batch.material.uniforms;
+    // Keep direct references as the dancer, pianist and the fitting room
+    // can change the pony joint after the ordinary gait update.
+    assert.equal(tieOrigin.value, rig.pony.position);
+    assert.equal(tieRotation.value, rig.pony.quaternion);
+    const { position, tailoring } = batch.geometry.attributes;
+    const sides = new Set();
+    const ray = new T.Raycaster(),
+      tip = new T.Vector3();
+    // The short ends follow the full tie rotation. Measure their clearance
+    // in the shared rest frame using the baked long locks, before flutter.
+    const long = new T.Mesh(new T.BufferGeometry(), rig.fabric);
+    long.geometry.setAttribute("position", position);
+    long.geometry.setIndex(
+      Array.from(batch.geometry.index.array).filter(
+        (i) => tailoring.getZ(i) === 2,
+      ),
+    );
+    long.matrixWorld.compose(
+      rig.pony.position,
+      rig.pony.quaternion,
+      rig.pony.scale,
+    );
+    ray.ray.direction.set(0, 0, 1);
+    for (let i = 0; i < position.count; i++) {
+      if (tailoring.getZ(i) !== 1 || tailoring.getY(i) !== 100) continue;
+      tip.fromBufferAttribute(position, i);
+      if (tip.y > 0.015 || tip.z > -0.15) continue;
+      sides.add(Math.sign(tip.x));
+      ray.ray.origin.copy(tip);
+      ray.ray.origin.z -= 0.1;
+      const hit = ray.intersectObject(long, false)[0];
+      assert.ok(hit);
+      const gap = hit.distance - 0.1;
+      assert.ok(gap > 0.005 && gap < 0.018, "tip gap " + gap);
+    }
+    assert.deepEqual(sides, new Set([-1, 1]));
+    long.geometry.dispose();
+    require("./.compiled/parts").disposeScene(scene);
+  }
+});
+
 test("each triangle in the walking and portrait batches shares one surface type", () => {
   const { batchOutfit } = require("./.compiled/outfit");
   const { disposeScene } = require("./.compiled/parts");

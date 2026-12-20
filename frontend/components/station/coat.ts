@@ -36,7 +36,8 @@ export function coatMaterial(wake?: () => void) {
       edgeTone: { value: rim },
     },
     vertexShader: `
-     uniform vec4 bend,flow,hands[2],fingers[2];
+     uniform vec4 bend,flow,hands[2],fingers[2],tieRotation;
+     uniform vec3 tieOrigin;
      mat2 hinge(float a){
        float c=cos(a),s=sin(a);
        return mat2(c,s,-s,c);
@@ -119,8 +120,8 @@ export function coatMaterial(wake?: () => void) {
          p.y+=weight*(lift+.004*abs(flow.y));
          p.z+=weight*(.003*wave-.014*bend.x*outer);
          normalLocal.xy+=weight*vec2(3.*drift,4.*lift);
-       }else if(tailoring.z==1. && p.y<.15 && strand.y!=0.){
-         // Only loose tips below the cheek can swing. The hairline,
+       }else if(tailoring.z==1. && p.y<.19 && strand.y!=0.){
+         // Only loose tips and the lower nape move. The hairline,
          // comb and roots stay pinned to the moving skull.
          float freeEnd=1.-smoothstep(-.1,.15,p.y);
          float loose=freeEnd*strand.y*strand.y*(.83+.16*strand.z);
@@ -130,6 +131,16 @@ export function coatMaterial(wake?: () => void) {
          p.x+=.017*flick+.012*loose*flow.x;
          p.z+=.008*flick;
          normalLocal.x+=loose*.22*bend.y+.042*flick;
+         // Carry the ends covering the ties with their rotating anchor.
+         // The temples, cheek curls and roots stay attached to the skull.
+         if(position.z<-.07){
+           float blend=smoothstep(.07,.123,-position.z)*(1.-smoothstep(.13,.19,position.y));
+           vec3 q=tieRotation.xyz;
+           p=mix(p,position,blend*.82);
+           vec3 r=p-tieOrigin;
+           p+=2.*blend*cross(q,cross(q,r)+tieRotation.w*r);
+           normalLocal+=2.*blend*cross(q,cross(q,normalLocal)+tieRotation.w*normalLocal);
+         }
        }
        if(tailoring.z==2.||tailoring.z==3.){
          bool lock=tailoring.z==2.;

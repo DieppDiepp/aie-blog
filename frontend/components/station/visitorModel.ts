@@ -470,6 +470,8 @@ export function explorer(
 
   const pony = group(head, 0, 0.184, -0.114);
   pony.scale.set(1.19, 1.34, 1);
+  fabric.uniforms.tieOrigin = { value: pony.position };
+  fabric.uniforms.tieRotation = { value: pony.quaternion };
   part(pony, hairstyle(true), fabric, 0, 0, 0);
   finishTrim(pony);
   const sash = group(torso, 0, 0.108, -0.174);
