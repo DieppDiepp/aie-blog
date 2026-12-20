@@ -164,7 +164,7 @@ function* buildConcert(
   wake: () => void,
   launch?: () => Worker,
 ) {
-  const grand = yield* buildGrand(x, z);
+  const grand = yield* buildGrand(x, z, city.skyWeights);
   yield* prepareScores();
   const view = new T.PerspectiveCamera(40, 1, 0.04, 300);
   const focus = new T.Vector3();
@@ -242,7 +242,7 @@ function* buildConcert(
     sound.hush();
     city.walker.stop();
     city.reaction.voice = undefined;
-    player = pianist(subject, x, z);
+    player = pianist(subject, x, z, grand.touch);
     if (!sound.muted) bank = new Soundboard(launch, schedule);
     const p = city.walker.pose;
     start.set(p.x, -0.069, p.z);

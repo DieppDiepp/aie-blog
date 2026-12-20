@@ -1,4 +1,5 @@
 import * as T from "three";
+import type { KeyContact } from "./keybed";
 import { pianoContact } from "./piano-contact";
 import { ankleHeight } from "./gait";
 import { heelZ, toePitch } from "./sustain";
@@ -79,7 +80,7 @@ const sleeve = new T.Vector3(0.676, 1, 0.694);
 // A wider gap pushes the melody finger away from middle C.
 const handGap = keyX(55) - keyX(60);
 
-export function pianist(rig: Rig, x: number, z: number) {
+export function pianist(rig: Rig, x: number, z: number, touch?: KeyContact) {
   const { body, torso, bot, head, limbs, skirt, pony, tails } = rig;
   const joints = [
     body,
@@ -160,6 +161,7 @@ export function pianist(rig: Rig, x: number, z: number) {
         scale.copy(node.scale);
       }
     }
+    touch?.clear();
     for (const pad of rig.pianoPads) pad.w = 0;
     if (!blend) {
       for (const { forearm } of limbs) forearm.matrixAutoUpdate = true;
@@ -358,6 +360,7 @@ export function pianist(rig: Rig, x: number, z: number) {
           hand.roll,
           hand.sweep,
           blend < 1 ? seatedWrist : undefined,
+          touch,
         );
       }
       const arch = reduced ? 0 : hand.press;
@@ -439,6 +442,7 @@ export function pianist(rig: Rig, x: number, z: number) {
   function leave() {
     if (!entered) return;
     entered = false;
+    touch?.clear();
     for (const pad of rig.pianoPads) pad.w = 0;
     age = look = eyes = turn = sway = effort = release = intent = 0;
     for (const hand of hands) {

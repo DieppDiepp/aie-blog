@@ -1,4 +1,5 @@
 import * as T from "three";
+import type { KeyContact } from "./keybed";
 import { finger, thumb as thumbProfile, pianoScale } from "./hand-profile";
 import type { Grip } from "./fingering";
 import { preparation, type RecitalCue } from "./recital";
@@ -281,7 +282,11 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
     roll: number,
     sweep: number,
     seatedWrist?: T.Vector3,
+    touch?: KeyContact,
   ) {
+    const x0 = originX,
+      y0 = originY,
+      z0 = originZ;
     // The pianist has already solved the torso and this upper arm.
     forearm.updateWorldMatrix(false, false);
     const wrist = tip.set(0, -0.31, 0).applyMatrix4(forearm.matrixWorld);
@@ -333,6 +338,16 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
       const z = hingeZ + (anchor - hingeZ) / Math.sqrt(1 + p.w * p.w);
       const reach = lerp(rest, z, Math.abs(p.z));
       const y = p.y - p.w * (reach - hingeZ);
+      // Reuse the solved lower surface before converting to hand space.
+      // During the seat blend, carry the footprint with the real wrist
+      // and soften it as the unposed fingers take over.
+      touch?.place(
+        i,
+        d,
+        p.x + (originX - x0),
+        y + (originY - y0) + 0.085 * (1 - weight),
+        reach + (originZ - z0),
+      );
       pad
         .set(originX + p.x, originY + y + height, originZ + reach, 1)
         .applyMatrix4(inverse);

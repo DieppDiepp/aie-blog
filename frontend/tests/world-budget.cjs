@@ -2250,6 +2250,9 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
         noop,
       );
       city.instrument.bind(stage.instrument);
+      const lighting =
+        stage.instrument.getObjectByName("Concert keys").material.uniforms;
+      assert.equal(lighting.skyWeights, city.skyWeights);
       for (const aspect of [16 / 9, 390 / 844]) {
         cam.aspect = aspect;
         cam.clearViewOffset();
@@ -2263,6 +2266,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
         stage.controls.angle();
         const overhead = stage.render(0.016, 10, true);
         assert.notEqual(overhead, cam);
+        assert.ok(lighting.thumbPads.value.x && lighting.thumbPads.value.y);
         estimate(overhead);
         assert.ok(stage.instrument.visible && !distant.visible);
         const hidden = ["Landing inlays", "Pavilion doors", "Plaza petals"];
@@ -2278,6 +2282,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
         assert.equal(heads.instanceMatrix.version, version);
         stage.controls.close();
         assert.equal(stage.render(0.016, 250, true), cam);
+        assert.equal(lighting.thumbPads.value.lengthSq(), 0);
         assert.equal(heads.count, original);
         const tour = new (lib("tour").Tour)("core", false, true);
         const here = { ...city.walker.pose };

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { keybed, KeyContact, ivory, ebony as charcoal, struck } from "./keybed";
 import { instanceUpdates } from "./instance-updates";
 import type { RecitalCue } from "./recital";
 import { sustainAction, pedalPad } from "./sustain";
@@ -42,53 +43,111 @@ function solidPlate(rim: T.Vector2[], edges: T.Vector2[]) {
   return { position, normal, index: new T.Uint16BufferAttribute(indices, 1) };
 }
 
+// Each matrix is a fixed hinge and a rotation in YZ. Only lanes
+// 5, 6, 9 and 10 move. Skip the large untouched middle of the keyboard
+// when bass and melody are far apart. Keep at most two driver calls.
+function keyTravel(keys: T.InstancedMesh) {
+  const attribute = keys.instanceMatrix,
+    data = attribute.array;
+  const pending = attribute.updateRanges;
+  const low = { start: 0, count: 0 },
+    high = { start: 0, count: 0 };
+  let first = 88,
+    last = -1,
+    bass = -1,
+    treble = -1;
+  function tilt(i: number, depth: number) {
+    const dark = sharp(i + 21),
+      offset = i * 16;
+    const a = -keyAngle(dark, depth),
+      sin = Math.sin(a),
+      cos = Math.cos(a);
+    const height = dark ? 0.019 : 0.029,
+      length = dark ? 0.097 : 0.176;
+    data[offset + 5] = height * cos;
+    data[offset + 6] = sin ? -height * sin : 0;
+    data[offset + 9] = length * sin;
+    data[offset + 10] = length * cos;
+  }
+  // InstancedMesh starts each slot at identity.
+  for (let i = 0; i < 88; i++) {
+    const note = i + 21,
+      dark = sharp(note),
+      offset = i * 16;
+    data[offset] = dark ? 0.013 : 0.0226;
+    data[offset + 12] = keyX(note);
+    data[offset + 13] = topY(dark);
+    data[offset + 14] = hingeZ;
+    tilt(i, 0);
+  }
+  function move(i: number, depth: number) {
+    tilt(i, depth);
+    if (last < 0) first = i;
+    else if (i - last >= 12 && i - last > treble - bass) {
+      bass = last;
+      treble = i;
+    }
+    last = i;
+  }
+  function upload() {
+    if (last < 0) return;
+    let start = first * 16 + 5,
+      end = last * 16 + 11;
+    // If a camera skipped the previous upload, keep every changed
+    // column until the mesh actually draws, even across a song switch.
+    if (pending.length) {
+      const tail = pending[pending.length - 1];
+      start = Math.min(start, low.start);
+      end = Math.max(end, tail.start + tail.count);
+      pending.length = 1;
+    } else {
+      pending.push(low);
+      if (bass >= 0) {
+        high.start = treble * 16 + 5;
+        high.count = end - high.start;
+        end = bass * 16 + 11;
+        pending.push(high);
+      }
+    }
+    low.start = start;
+    low.count = end - start;
+    attribute.needsUpdate = true;
+    last = bass = treble = -1;
+  }
+  return { move, upload };
+}
+
 // One instanced keyboard. Only a note change or an unfinished key attack
 // touches GPU attributes. Matrices pivot about the remote end of the key.
-function keyboard(root: T.Group) {
+function keyboard(
+  root: T.Group,
+  touch: KeyContact,
+  skyWeights?: T.IUniform<T.Vector3>,
+) {
   const box = new T.BoxGeometry(1, 1, 1).translate(0, -0.5, -0.5);
-  const keys = new T.InstancedMesh(
-    box,
-    new T.MeshStandardMaterial({ roughness: 0.26 }),
-    88,
-  );
+  const keys = new T.InstancedMesh(box, keybed(touch, skyWeights), 88);
   keys.name = "Concert keys";
   root.add(keys);
-  const transform = new T.Object3D(),
+  const hingeTravel = keyTravel(keys),
     paint = new T.Color();
   const travel = new Float32Array(88),
     light = new Float32Array(88),
     pressed = new Uint8Array(88);
-  function write(i: number) {
-    const midi = i + 21,
-      dark = sharp(midi);
-    transform.position.set(keyX(midi), topY(dark), hingeZ);
-    transform.scale.set(
-      dark ? 0.013 : 0.0226,
-      dark ? 0.019 : 0.029,
-      dark ? 0.097 : 0.176,
-    );
-    transform.rotation.x = keyAngle(dark, travel[i]);
-    transform.updateMatrix();
-    keys.setMatrixAt(i, transform.matrix);
-  }
   function tint(i: number) {
     const dark = sharp(i + 21);
     keys.setColorAt(
       i,
       paint
-        .setHex(dark ? 0x0f1425 : 0xfff7e8)
-        .lerp(hit, light[i] * (dark ? 0.83 : 0.64)),
+        .copy(dark ? charcoal : ivory)
+        .lerp(struck, light[i] * (dark ? 0.83 : 0.64)),
     );
   }
-  const hit = new T.Color(0x65dfff);
   for (let i = 0; i < 88; i++) {
-    write(i);
     tint(i);
   }
   keys.instanceMatrix.setUsage(T.DynamicDrawUsage);
   keys.instanceColor!.setUsage(T.DynamicDrawUsage);
   keys.boundingSphere = new T.Sphere(new T.Vector3(0, 0.79, -0.58), 0.68);
-  const updateDepth = instanceUpdates(keys.instanceMatrix);
   const updateTint = instanceUpdates(keys.instanceColor!);
   let resting = true;
   return (
@@ -104,9 +163,7 @@ function keyboard(root: T.Group) {
       pressed.fill(0);
       for (const n of notes) if (n >= 21 && n <= 108) pressed[n - 21] = 1;
     }
-    let first = 88,
-      last = -1,
-      firstTint = 88,
+    let firstTint = 88,
       lastTint = -1;
     resting = true;
     const step = Math.min(0.1, Math.max(0, dt));
@@ -120,9 +177,7 @@ function keyboard(root: T.Group) {
             : target
               ? Math.min(1, old + step * 24)
               : Math.max(0, old - step * 12);
-        write(i);
-        first = Math.min(first, i);
-        last = i;
+        hingeTravel.move(i, travel[i]);
       }
       const force = pressure ? pressure[i] : target ? travel[i] : 0;
       if (light[i] !== force) {
@@ -133,7 +188,7 @@ function keyboard(root: T.Group) {
       }
       if (travel[i] || light[i]) resting = false;
     }
-    if (last >= first) updateDepth(first, last);
+    hingeTravel.upload();
     if (lastTint >= firstTint) updateTint(firstTint, lastTint);
   };
 }
@@ -144,7 +199,11 @@ export function grandPiano(scene: T.Object3D, x: number, z: number) {
   return piano;
 }
 
-export function* buildGrand(x: number, z: number) {
+export function* buildGrand(
+  x: number,
+  z: number,
+  skyWeights?: T.IUniform<T.Vector3>,
+) {
   const root = new T.Group();
   root.position.set(x, deck, z);
   root.name = "Celestial grand";
@@ -481,7 +540,8 @@ export function* buildGrand(x: number, z: number) {
     rigidSphere(out);
   });
   yield;
-  const press = keyboard(root);
+  const touch = new KeyContact();
+  const press = keyboard(root, touch, skyWeights);
   let pulse = 0;
   function play(
     keys: readonly number[],
@@ -512,5 +572,5 @@ export function* buildGrand(x: number, z: number) {
         (pulse - strength) * Math.exp(-dt * (strength > pulse ? 18 : 6));
     lamps.color.setRGB(1 + 0.15 * pulse, 1 + 0.48 * pulse, 1 + 0.85 * pulse);
   }
-  return { root, play };
+  return { root, play, touch };
 }

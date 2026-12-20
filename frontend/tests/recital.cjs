@@ -956,6 +956,29 @@ function contactProbe(board, rig) {
         .applyMatrix4(frame)
         .distanceTo(base.clone().applyMatrix4(frame));
       assert.ok(length < 0.115, "finger reach " + length + " on " + note);
+      if (board.touch.thumbs.lengthSq()) {
+        // Transform the shader's packed shadow sample into the rotating
+        // key frame and compare to the independently skinned pad above.
+        const { rightPads, leftPads, thumbPads } = keys.material.uniforms;
+        const d = which % 5,
+          hand = which < 5 ? 0 : 1;
+        const word =
+          d === 4
+            ? thumbPads.value.getComponent(hand)
+            : (hand ? leftPads : rightPads).value.getComponent(d);
+        const x = (word & 4095) / 2048 - 1,
+          y = ((word >>> 12) & 1023) / 2048 + 0.625,
+          z = (word >>> 22) / 2048 - 0.875;
+        assert.ok(Math.abs(x + keys.matrixWorld.elements[12] - p.x) < 0.000245);
+        assert.ok(Math.abs(z + keys.matrixWorld.elements[14] - p.z) < 0.000245);
+        const a = keys.instanceMatrix.array,
+          k = (note - 21) * 16;
+        const surface = a[k + 13] + (a[k + 9] * (z - a[k + 14])) / a[k + 10];
+        assert.ok(
+          Math.abs(y - surface) < 0.0003,
+          "shadow detached on note " + note + " by " + Math.abs(y - surface),
+        );
+      }
       if (anchors) {
         // Compare pad centres in the moving key's coordinates. A small
         // amount of roll at the fingertip is natural during the downstroke.
@@ -1189,7 +1212,12 @@ for (const hz of [24, 30, 60, 120]) {
         strokes = 0,
         missed = "";
       for (let i = 0; i < pieces.length; i++) {
-        const sit = require("./.compiled/pianist").pianist(rig, 0, 0);
+        const sit = require("./.compiled/pianist").pianist(
+          rig,
+          0,
+          0,
+          board.touch,
+        );
         const last = [0, 0];
         let held = new Set();
         const anchors = new Map();
@@ -1202,6 +1230,7 @@ for (const hz of [24, 30, 60, 120]) {
           const keys = player.keys;
           board.play(keys, 1 / hz, false, player.lead);
           sit.step(keys, 1 / hz, false, 1, player.lead);
+          assert.ok(board.touch.thumbs.x && board.touch.thumbs.y);
           for (const { s, forearm } of rig.limbs) {
             forearm.localToWorld(tip.set(0, -0.31, 0));
             const index = s > 0 ? 1 : 0;

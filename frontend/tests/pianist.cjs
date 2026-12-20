@@ -93,13 +93,20 @@ test("key uploads cover pending notes while culled and shrink after the next dra
     { root, play } = grandPiano(scene, 0, 0);
   const keys = root.getObjectByName("Concert keys");
   const attrs = [keys.instanceMatrix, keys.instanceColor];
-  const check = (lo, hi) => {
-    for (const attribute of attrs) {
-      const size = attribute.itemSize;
-      assert.deepEqual(attribute.updateRanges, [
-        { start: (lo - 21) * size, count: (hi - lo + 1) * size },
-      ]);
-    }
+  const check = (lo, hi, split = false) => {
+    assert.deepEqual(keys.instanceColor.updateRanges, [
+      { start: (lo - 21) * 3, count: (hi - lo + 1) * 3 },
+    ]);
+    const start = (lo - 21) * 16 + 5;
+    assert.deepEqual(
+      keys.instanceMatrix.updateRanges,
+      split
+        ? [
+            { start, count: 6 },
+            { start: (hi - 21) * 16 + 5, count: 6 },
+          ]
+        : [{ start, count: (hi - lo) * 16 + 6 }],
+    );
   };
   play([60], 1, true);
   check(60, 60);
@@ -114,7 +121,58 @@ test("key uploads cover pending notes while culled and shrink after the next dra
   play([48, 60], 1, true);
   for (const a of attrs) assert.equal(a.updateRanges.length, 0);
   play([], 1, true);
-  check(48, 60);
+  check(48, 60, true);
+  disposeScene(scene);
+});
+
+test("split hinge uploads reproduce complete transforms across all 88 keys, even after skipping a draw", () => {
+  const { topY, hingeZ, keyAngle } = require("./.compiled/keyboard");
+  const scene = new T.Scene(),
+    { root, play } = grandPiano(scene, 0, 0);
+  const keys = root.getObjectByName("Concert keys");
+  const a = keys.instanceMatrix,
+    gpu = a.array.slice(),
+    expected = new T.Object3D();
+  function draw() {
+    assert.ok(a.updateRanges.length <= 2);
+    for (const { start, count } of a.updateRanges)
+      gpu.set(a.array.subarray(start, start + count), start);
+    assert.deepEqual(gpu, a.array);
+    a.clearUpdateRanges();
+    keys.instanceColor.clearUpdateRanges();
+  }
+  play([21, 108], 1, true);
+  assert.deepEqual(a.updateRanges, [
+    { start: 5, count: 6 },
+    { start: 87 * 16 + 5, count: 6 },
+  ]);
+  play([21, 60, 108], 1, true);
+  assert.deepEqual(a.updateRanges, [{ start: 5, count: 87 * 16 + 6 }]);
+  draw();
+  const depth = new Float32Array(88);
+  for (let i = 0; i < 88; i++) {
+    depth.fill(0);
+    depth[i] = 0.75;
+    depth[87 - i] = 0.25;
+    play([], 1 / 60, false, { seconds: 1, depth });
+    draw();
+    for (let j = 0; j < 88; j++) {
+      const n = j + 21,
+        dark = sharp(n);
+      expected.position.set(keyX(n), topY(dark), hingeZ);
+      expected.rotation.x = keyAngle(dark, depth[j]);
+      expected.scale.set(
+        dark ? 0.013 : 0.0226,
+        dark ? 0.019 : 0.029,
+        dark ? 0.097 : 0.176,
+      );
+      expected.updateMatrix();
+      for (let k = 0; k < 16; k++)
+        assert.ok(
+          Math.abs(gpu[j * 16 + k] - expected.matrix.elements[k]) < 1e-7,
+        );
+    }
+  }
   disposeScene(scene);
 });
 

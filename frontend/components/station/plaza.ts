@@ -1261,6 +1261,7 @@ export function plaza(
     reaction: update.reaction,
     notice: update.notice,
     daylight,
+    skyWeights: sky.uniforms.skyWeights,
     sunlight,
     shaft(dt: number, reduce: boolean, progress: number, lens: T.Camera) {
       motor(dt, reduce, true, progress);
