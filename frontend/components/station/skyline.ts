@@ -410,6 +410,7 @@ export function skyline(
   mesh.name = "Station superstructure";
   mesh.renderOrder = 95;
   mesh.frustumCulled = false;
+  mesh.matrixAutoUpdate = false;
   scene.add(mesh);
   return clipRanges(g, sectors, 320);
 }

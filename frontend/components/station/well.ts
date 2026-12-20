@@ -2,6 +2,7 @@ import { poolWaves, waveField } from "./pool-waves";
 import type { Position } from "./movement";
 import { waterGarden } from "./water-garden";
 import * as T from "three";
+import { fixLocal } from "./parts";
 import { pondFish } from "./pond-fish";
 
 const level = 0.025;
@@ -122,6 +123,7 @@ export function reflectingPool(scene: T.Scene, land: T.Group) {
     }),
   );
   water.position.y = level;
+  fixLocal(water);
   // Draw through the submerged layer before the glass handrail.
   water.name = "Lily pool";
   water.renderOrder = -10;

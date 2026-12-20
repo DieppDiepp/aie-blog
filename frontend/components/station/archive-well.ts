@@ -4,6 +4,7 @@ import {
   bake,
   box,
   drum,
+  fixLocal,
   group,
   part,
   radial,
@@ -329,6 +330,7 @@ function clutch(scene: T.Scene) {
   jaws.name = "Archive clutch";
   jaws.instanceMatrix.setUsage(T.DynamicDrawUsage);
   jaws.boundingSphere = new T.Sphere(new T.Vector3(0, 0.26, 0), 1.8);
+  jaws.matrixAutoUpdate = false;
   scene.add(jaws);
   const axis = new T.Matrix4(),
     tint = new T.Color();
@@ -399,8 +401,10 @@ function gimbal(scene: T.Scene, r: number, m: Finish) {
     a.rotation.y += Math.PI / 8;
   });
   bake(axis, "compact");
-  for (const mesh of axis.children)
+  for (const mesh of axis.children) {
     if (mesh instanceof T.Mesh) packPosition(mesh);
+    fixLocal(mesh);
+  }
   return axis;
 }
 
@@ -446,7 +450,7 @@ function lightColumn(scene: T.Scene, clock: ReturnType<typeof miniatureSun>) {
       }
     `,
   });
-  part(scene, new T.PlaneGeometry(4, 5), mat, 0, 2.9, 0);
+  fixLocal(part(scene, new T.PlaneGeometry(4, 5), mat, 0, 2.9, 0));
   return mat.uniforms.height;
 }
 

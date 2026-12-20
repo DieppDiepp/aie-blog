@@ -112,6 +112,7 @@ export function shipSections(
   // Fill depth with the walking deck (90) before shading the metal
   // underneath, then leave the sky (100) last. Falls blend over clouds.
   hull.renderOrder = paint.transparent ? -4 : 95;
+  hull.matrixAutoUpdate = false;
   scene.add(hull);
   const boxes = poses.map((m) => bounds(geometry, m));
   const visible = new Int32Array(poses.length).fill(-1);

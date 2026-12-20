@@ -137,6 +137,8 @@ export function plaza(
   const surfaceWhale = cloudWhale(scene, sky.uniforms, sea, breath);
   const ambient = new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.94);
   scene.add(ambient);
+  // Daylight animates colour and power, keeping every light in place.
+  for (const light of [sun, fill, source, ambient]) fixLocal(light);
   const stone = scenery?.stone ?? limestone();
   const hull = flightHull(scene, sky.uniforms, sea.journey, stone);
   const springs = springWater(sky.uniforms, sea.journey);

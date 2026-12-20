@@ -6,7 +6,7 @@ import {
   railHeight,
   railRadius as radius,
 } from "./tour";
-import { bake, box, drum, group, part, rigidTools } from "./parts";
+import { bake, box, drum, fixLocal, group, part, rigidTools } from "./parts";
 import { sampleSky, type skyLighting } from "./glazing";
 
 type Paints = Record<
@@ -319,6 +319,7 @@ function shuttle(car: T.Group, p: Paints, sky: ReturnType<typeof skyLighting>) {
   cabinColors(car, p.ink, p.orange);
   cabinColors(car, p.white, p.amber);
   bake(car, "compact");
+  car.children.forEach(fixLocal);
 }
 
 export function skyway(

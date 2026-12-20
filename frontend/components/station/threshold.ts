@@ -160,6 +160,7 @@ export function thresholds(scene: THREE.Scene) {
   });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = "Landing inlays";
+  mesh.matrixAutoUpdate = false;
   scene.add(mesh);
   function clip(lens: THREE.Frustum) {
     mesh.visible = boxes.some(lens.intersectsBox, lens);

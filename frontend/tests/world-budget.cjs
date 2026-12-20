@@ -194,6 +194,58 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   }
 
   await t.test(
+    "static plaza batches reuse their local matrices while the moving gimbals carry their children",
+    (t) => {
+      const update = t.mock.method(T.Object3D.prototype, "updateMatrix");
+      scene.updateMatrixWorld();
+      update.mock.resetCalls();
+      scene.updateMatrixWorld();
+      const calls = update.mock.callCount();
+      assert.ok(
+        calls > 0 && calls <= 52,
+        "local transforms per scene pass " + calls,
+      );
+      for (const name of [
+        "Skyship hull",
+        "Bridge spars",
+        "Skyship falls",
+        "Station superstructure",
+        "Pavilion doors",
+        "Landing inlays",
+        "Lily pool",
+        "Garden koi",
+        "Plaza petals",
+        "Archive clutch",
+      ]) {
+        const item = scene.getObjectByName(name);
+        assert.equal(item.matrixAutoUpdate, false, name);
+        assert.ok(
+          item.matrixWorld.equals(
+            new T.Matrix4().compose(item.position, item.quaternion, item.scale),
+          ),
+          name,
+        );
+      }
+      const race = scene.getObjectByName("Archive inner race");
+      const child = race.children[0];
+      const before = child.matrixWorld.clone(),
+        angle = race.rotation.y;
+      try {
+        race.rotation.y += 0.3;
+        scene.updateMatrixWorld();
+        assert.ok(!before.equals(child.matrixWorld));
+        const expected = new T.Matrix4()
+          .compose(child.position, child.quaternion, child.scale)
+          .premultiply(race.matrixWorld);
+        assert.ok(child.matrixWorld.equals(expected));
+      } finally {
+        race.rotation.y = angle;
+        scene.updateMatrixWorld();
+      }
+    },
+  );
+
+  await t.test(
     "an unchanged walking lens reuses hull and island clipping until the next turn",
     (t) => {
       const boxes = t.mock.method(T.Frustum.prototype, "intersectsBox");

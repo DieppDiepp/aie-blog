@@ -129,6 +129,7 @@ export function fallenPetals(scene: T.Scene) {
   });
   const mesh = new T.Mesh(geometry, material);
   mesh.name = "Plaza petals";
+  mesh.matrixAutoUpdate = false;
   scene.add(mesh);
   let enabled = true,
     inView = true;

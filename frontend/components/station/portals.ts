@@ -225,6 +225,7 @@ export function portals(scene: T.Scene, trim: Trim) {
   const slides = new T.InstancedMesh(slidingLeaf(), art, entrances.length * 4);
   slides.name = "Pavilion doors";
   slides.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  slides.matrixAutoUpdate = false;
   scene.add(slides);
   const frames: { id: Entrance; base: T.Matrix4; travel: number }[] = [];
   const transform = new T.Matrix4();

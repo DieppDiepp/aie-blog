@@ -167,6 +167,7 @@ export function pondFish(
   );
   shoal.instanceMatrix.setUsage(T.DynamicDrawUsage);
   shoal.boundingSphere = new T.Sphere(new T.Vector3(0, -0.14, 0), 4.6);
+  shoal.matrixAutoUpdate = false;
   scene.add(shoal);
   const pose = new T.Object3D();
   let elapsed = 0;
