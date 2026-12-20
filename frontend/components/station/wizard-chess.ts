@@ -1,4 +1,5 @@
 import * as T from "three";
+import { rigidSphere } from "./float-xyz";
 import { closedCylinder } from "./closed-cylinder";
 import { paradePieces } from "./chess-parade";
 import { boardShade, carvedStone, gilding, inlayStrips } from "./chess-inlay";
@@ -172,6 +173,9 @@ function counterpart(source: T.BufferGeometry) {
     if (other) rgb.set(other, i);
   }
   copy.setAttribute("color", color);
+  // Only the pigments change. Keep separate bounds for independent lifetimes.
+  if (source.boundingSphere)
+    copy.boundingSphere = source.boundingSphere.clone();
   return copy;
 }
 
@@ -443,7 +447,9 @@ function miniature(code: string, enamel: T.Material) {
       gem(stone, 10, 36, 4, 1.5, 2.2);
     }
   }
-  bake(model, "painted");
+  // Warm each carving in its own preparation slot. The first close
+  // view must not scan all twelve sets of positions together.
+  bake(model, "painted", rigidSphere);
   return (model.children[0] as T.Mesh).geometry;
 }
 
@@ -594,7 +600,7 @@ function lectern(enamel: T.Material) {
   }
   shape(letters.finish(), gold, 0, 0, 0);
   shape(trim.finish(), brass, 0, 0, 0);
-  bake(table, "painted");
+  bake(table, "painted", rigidSphere);
   const frame = table.children.find(
     (o) => o instanceof T.Mesh && o.material === enamel,
   ) as T.Mesh;

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { positionBox } from "./float-xyz";
 import { partition } from "./plaza-batches";
 import { bake, group, part } from "./parts";
 import { grow, type Limb } from "./wood";
@@ -203,8 +204,7 @@ function barkView(trunk: T.Mesh, distant: number[]) {
   geometry.setIndex(new T.BufferAttribute(indices, 1));
   geometry.setDrawRange(0, full);
   geometry.userData.shadowCount = full;
-  geometry.computeBoundingBox();
-  const bounds = geometry.boundingBox!.clone().expandByScalar(0.001);
+  const bounds = positionBox(geometry).clone().expandByScalar(0.001);
   const center = bounds.getCenter(new T.Vector3());
   // The two thresholds keep the same detail on small camera movements.
   // A narrow photo lens resolves bark from farther away.

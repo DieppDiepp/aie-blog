@@ -588,6 +588,41 @@ for (const hz of [30, 60])
     },
   );
 
+test("every welded archive batch is warmed with the full local radius before descending", (t) => {
+  const { archivePlan } = require("./.compiled/archive-standby");
+  const { sound, entries, renderer, room } = setup(t);
+  const plan = archivePlan(
+    sound,
+    () => entries,
+    () => {},
+  );
+  t.after(() => {
+    plan.dispose();
+    room.dispose();
+  });
+  plan.enter(0);
+  plan.light(renderer);
+  while (!plan.advance(core)) {}
+  const pending = new Set();
+  plan.hall.traverse((o) => {
+    if (
+      o.isMesh &&
+      !o.geometry.boundingSphere &&
+      !(o.isInstancedMesh && o.boundingSphere)
+    )
+      pending.add(o.geometry);
+  });
+  assert.ok(pending.size > 0);
+  for (let i = 0; i < 100 && !plan.warmed; i++) plan.warm(renderer);
+  assert.ok(plan.warmed);
+  for (const g of pending) {
+    assert.ok(g.boundingSphere);
+    const sphere = g.boundingSphere.clone();
+    g.computeBoundingSphere();
+    assert.deepEqual(sphere, g.boundingSphere);
+  }
+});
+
 test("idle light and programs pass to the descent once and release on departure", (t) => {
   let prepared;
   const { state, room } = setup(

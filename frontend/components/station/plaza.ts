@@ -364,7 +364,8 @@ export function plaza(
       part.renderOrder = part.material === floor ? 90 : 10;
   }
   const cull = plazaBatches(land, shells, whenShaded);
-  packPosition(ancient.mesh);
+  // barkView computed the full local box before choosing a detail level.
+  packPosition(ancient.mesh, ancient.mesh.geometry.boundingBox);
   ancient.mesh.renderOrder = 10;
   land.add(ancient.mesh);
   // A static index prefix keeps distant landmarks legible. Warm the

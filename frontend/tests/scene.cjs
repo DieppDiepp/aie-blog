@@ -10,6 +10,67 @@ const {
   minZoom,
 } = require("./.compiled/lens.js");
 
+test("rigid local bounds match Three across hidden vertices, imported attributes and morph targets", async () => {
+  const {
+    floatXYZ,
+    positionBox,
+    rigidSphere,
+  } = require("./.compiled/float-xyz");
+  const { mergeAttributes } = await import(
+    "three/examples/jsm/utils/BufferGeometryUtils.js"
+  );
+  const plain = new T.Float32BufferAttribute(
+    [1, -1, 4, 1, 4, 2, -8, 2, 1, 63, 112, -55],
+    3,
+  );
+  const merged = mergeAttributes([plain, plain]);
+  assert.equal(floatXYZ(merged), merged.array);
+  const interleaved = new T.InterleavedBufferAttribute(
+    new T.InterleavedBuffer(new Float32Array([1, 2, 3, 777, 4, 5, 6, 999]), 4),
+    3,
+    0,
+  );
+  const normalized = new T.Int16BufferAttribute(
+    [-123, 4523, -67, 30000, 15, 1],
+    3,
+    true,
+  );
+  for (const position of [
+    plain,
+    merged,
+    interleaved,
+    normalized,
+    new T.Float32BufferAttribute([], 3),
+  ]) {
+    const g = new T.BufferGeometry().setAttribute("position", position);
+    g.setDrawRange(0, 3);
+    rigidSphere(g);
+    assert.equal(g.boundingBox, null);
+    const sphere = g.boundingSphere.clone();
+    const box = positionBox(g).clone();
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+    assert.deepEqual(g.boundingBox, box);
+    assert.deepEqual(g.boundingSphere, sphere);
+    rigidSphere(g);
+    assert.deepEqual(g.boundingSphere, sphere);
+    g.dispose();
+  }
+  for (const relative of [false, true]) {
+    const g = new T.BufferGeometry().setAttribute("position", plain);
+    g.morphTargetsRelative = relative;
+    g.morphAttributes.position = [plain.clone().setXYZ(1, 200, -75, 14)];
+    const box = positionBox(g).clone();
+    rigidSphere(g);
+    const sphere = g.boundingSphere.clone();
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+    assert.deepEqual(box, g.boundingBox);
+    assert.deepEqual(sphere, g.boundingSphere);
+    g.dispose();
+  }
+});
+
 test("indexed terrain normals match Three for uneven faces, unused points, degeneracies and each packing depth", () => {
   const { floatXYZ, surfaceNormals } = require("./.compiled/float-xyz");
   const source = new T.BufferGeometry();

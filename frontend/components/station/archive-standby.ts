@@ -1,4 +1,5 @@
 import * as T from "three";
+import { rigidSphere } from "./float-xyz";
 import { foundryProbe } from "./foundry-light";
 import {
   archiveSource,
@@ -54,7 +55,7 @@ function preparePrograms(hall: T.Scene, camera: T.Camera) {
       if (!geometry.boundingSphere) {
         const count = geometry.attributes.position.count;
         if (vertices && vertices + count > 6144) break;
-        geometry.computeBoundingSphere();
+        rigidSphere(geometry);
         vertices += count;
       }
       bounds.delete(geometry);

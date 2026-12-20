@@ -1,4 +1,5 @@
 import { Box3, type Frustum, Vector3 } from "three";
+import { positionBox } from "./float-xyz";
 import type { rigidCopies } from "./rig";
 export const armLength = 3.15;
 export const shoulderPosition = [3.42, 1.49, 3.46] as const;
@@ -29,10 +30,7 @@ export function armSolver() {
 export function armVisibility(rig: ReturnType<typeof rigidCopies>) {
   const { pivots, meshes } = rig;
   const local = new Box3();
-  for (const mesh of meshes) {
-    mesh.geometry.computeBoundingBox();
-    local.union(mesh.geometry.boundingBox!);
-  }
+  for (const mesh of meshes) local.union(positionBox(mesh.geometry));
   const boxes = pivots.map(() => new Box3());
   let uploaded = -1;
   return {

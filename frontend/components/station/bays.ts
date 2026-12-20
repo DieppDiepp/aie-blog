@@ -1,4 +1,5 @@
 import * as T from "three";
+import { positionBox } from "./float-xyz";
 import { bake } from "./parts";
 
 // Build and merge just one sector. All copies share the same vertex
@@ -45,8 +46,7 @@ export function galleryVisibility(batches: T.InstancedMesh[]) {
   const count = first.count;
   const local = new T.Box3();
   for (const batch of batches) {
-    batch.geometry.computeBoundingBox();
-    local.union(batch.geometry.boundingBox!);
+    local.union(positionBox(batch.geometry));
     batch.frustumCulled = false;
     batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
   }

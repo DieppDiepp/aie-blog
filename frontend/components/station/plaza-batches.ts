@@ -1,5 +1,5 @@
 import * as T from "three";
-import { floatXYZ } from "./float-xyz";
+import { floatXYZ, positionBox } from "./float-xyz";
 import type { roomShells } from "./room-shell";
 import { deckRadius, deckOpening, deckY } from "./deck-bounds";
 
@@ -373,7 +373,7 @@ export function packPosition(mesh: T.Mesh, stampedBounds?: T.Box3 | null) {
   // A freshly stamped room already knows its exact Float32 extrema.
   // Other callers may have reshaped a mesh since its last bounds check.
   if (stampedBounds) geo.boundingBox = stampedBounds;
-  else geo.computeBoundingBox();
+  else positionBox(geo);
   const box = geo.boundingBox!;
   const center = box.getCenter(new T.Vector3());
   const size = box.getSize(new T.Vector3());
@@ -390,13 +390,15 @@ export function packPosition(mesh: T.Mesh, stampedBounds?: T.Box3 | null) {
   box.max.sub(center).multiplyScalar(k).round();
   const origin = box.getCenter(new T.Vector3());
   let radiusSq = 0;
+  const raw = floatXYZ(p);
   for (let i = 0; i < p.count; i++) {
-    const x = Math.round((p.getX(i) - center.x) * k),
-      y = Math.round((p.getY(i) - center.y) * k),
-      z = Math.round((p.getZ(i) - center.z) * k);
-    data[3 * i] = x;
-    data[3 * i + 1] = y;
-    data[3 * i + 2] = z;
+    const j = 3 * i;
+    const x = Math.round(((raw ? raw[j] : p.getX(i)) - center.x) * k),
+      y = Math.round(((raw ? raw[j + 1] : p.getY(i)) - center.y) * k),
+      z = Math.round(((raw ? raw[j + 2] : p.getZ(i)) - center.z) * k);
+    data[j] = x;
+    data[j + 1] = y;
+    data[j + 2] = z;
     const dx = x - origin.x,
       dy = y - origin.y,
       dz = z - origin.z;

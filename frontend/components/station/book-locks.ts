@@ -1,4 +1,5 @@
 import * as T from "three";
+import { positionBox } from "./float-xyz";
 import { assembly } from "./assembly";
 import { doorPlate } from "./finish";
 import { alloy, cap, shell, type Metals } from "./metalwork";
@@ -235,7 +236,7 @@ export function* assembleLocks(volume: T.Group) {
   for (const { hinge } of wings)
     hinge.traverse((o) => {
       if (o instanceof T.Mesh && !o.geometry.boundingBox)
-        o.geometry.computeBoundingBox();
+        positionBox(o.geometry);
     });
   const hits: T.Intersection[] = [];
   function occludes(ray: T.Raycaster) {

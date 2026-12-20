@@ -175,6 +175,7 @@ test("a freshly loaded promenade draws all six ranks with one shared mesh and no
   board.root.traverseVisible((mesh) => {
     if (!mesh.isMesh) return;
     const g = mesh.geometry;
+    if (!mesh.isInstancedMesh) assert.ok(g.boundingSphere);
     triangles +=
       (Math.min(g.drawRange.count, (g.index ?? g.attributes.position).count) /
         3) *
@@ -200,6 +201,10 @@ test("a freshly loaded promenade draws all six ranks with one shared mesh and no
     for (const g of models)
       if (!g.userData.bound) {
         g.userData.bound = true;
+        assert.ok(g.boundingSphere);
+        const warmed = g.boundingSphere.clone();
+        g.computeBoundingSphere();
+        assert.deepEqual(warmed, g.boundingSphere);
         g.addEventListener("dispose", () => released.add(g));
       }
   }
@@ -236,6 +241,8 @@ test("both teams share carved data with independent GPU lifetimes, even when the
   for (const code of "rnbqkp") {
     const dark = refs.get(code),
       light = refs.get(code.toUpperCase());
+    assert.notEqual(dark.boundingSphere, light.boundingSphere);
+    assert.deepEqual(dark.boundingSphere, light.boundingSphere);
     for (const attr of ["position", "normal", "polish"]) {
       assert.notEqual(dark.attributes[attr], light.attributes[attr]);
       assert.equal(dark.attributes[attr].array, light.attributes[attr].array);
