@@ -6,7 +6,7 @@ import { harmonicDial } from "./harmonic-dial";
 import { bakeSteps, group, part } from "./parts";
 import { assembly } from "./assembly";
 import { closedCylinder } from "./closed-cylinder";
-import { surfaceNormals } from "./float-xyz";
+import { rigidSphere, surfaceNormals } from "./float-xyz";
 import { deckY as deck } from "./deck-bounds";
 import { hinge, legs, pianoOutline, seatZ } from "./piano-case";
 export { deck, seatZ };
@@ -161,6 +161,9 @@ export function* buildGrand(x: number, z: number) {
     light = 0xffda91,
     flame = 0xffefba,
     ice = 0x8ee9ff;
+  // Each reusable tool has one finish. Keep only its swatch until the
+  // bake gives us the final vertex order, including the tilted lid.
+  const finishes = new WeakMap<T.BufferGeometry, number>();
   function add(
     g: T.BufferGeometry,
     c: number,
@@ -170,16 +173,7 @@ export function* buildGrand(x: number, z: number) {
     lit = false,
     parent = root,
   ) {
-    if (!g.hasAttribute("color")) {
-      const a = new T.BufferAttribute(
-          new Uint16Array(g.attributes.position.count * 3),
-          3,
-          true,
-        ),
-        color = new T.Color(c);
-      for (let i = 0; i < a.count; i++) a.setXYZ(i, color.r, color.g, color.b);
-      g.setAttribute("color", a);
-    }
+    finishes.set(g, c);
     return part(parent, g, lit ? lamps : lacquer, x, y, z);
   }
   const boxes = new Map<number, T.BoxGeometry>();
@@ -232,8 +226,7 @@ export function* buildGrand(x: number, z: number) {
   });
   const plate = solidPlate(rim, normals);
   function board(c: number, h: number, d: number, s = 1, parent = root) {
-    // Geometry colours are per finish, while the source arrays are
-    // read-only during the final bake and identical for every plate.
+    // The plates share their source arrays but have different finishes.
     const g = new T.BufferGeometry();
     g.setAttribute("position", plate.position);
     g.setAttribute("normal", plate.normal);
@@ -458,8 +451,34 @@ export function* buildGrand(x: number, z: number) {
   // The luminous inlays need only positions and colours. The lacquer
   // still carries packed normals, including the moving pedal shank.
   yield* bakeSteps(root, "compact", (out, sources) => {
-    dial.bind(out, sources);
+    const rgb = new Uint16Array(out.attributes.position.count * 3);
+    const channel = new T.BufferAttribute(rgb, 3, true);
+    let i = 0;
+    function paint(c: T.Color, vertices: number) {
+      const end = i + vertices * 3;
+      const r = Math.round(c.r * 65535),
+        g = Math.round(c.g * 65535),
+        b = Math.round(c.b * 65535);
+      for (; i < end; i += 3) {
+        rgb[i] = r;
+        rgb[i + 1] = g;
+        rgb[i + 2] = b;
+      }
+    }
+    const swatch = new T.Color();
+    for (const source of sources) {
+      if (source === dial.geometry) dial.bind(channel, i / 3, paint);
+      else
+        paint(
+          swatch.setHex(finishes.get(source)!),
+          source.attributes.position.count,
+        );
+    }
+    out.setAttribute("color", channel);
     pedal.bind(out, sources);
+    // The pedal moves inside the bounds of the lid and plinth. Compute
+    // both spheres off the first visible frame, during idle preparation.
+    rigidSphere(out);
   });
   yield;
   const press = keyboard(root);

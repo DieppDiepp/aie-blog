@@ -4,7 +4,7 @@ import * as T from "three";
 // brass scale is static. Only the twelve stones change with the notes.
 export function harmonicDial() {
   const positions: number[] = [],
-    colors: number[] = [],
+    colors: T.Color[] = [],
     indices: number[] = [];
   const gold = new T.Color(0xdca762),
     fine = new T.Color(0x9a6c45),
@@ -29,7 +29,7 @@ export function harmonicDial() {
     const vertex = positions.length / 3,
       y = (side > 0 ? -0.001 : 0.044) - side * inset;
     positions.push(ax, y, az, bx, y, bz, cx, y, cz, dx, y, dz);
-    for (let i = 0; i < 4; i++) colors.push(c.r, c.g, c.b);
+    colors.push(c);
     if (side > 0)
       indices.push(
         vertex,
@@ -127,23 +127,22 @@ export function harmonicDial() {
     }
   const geometry = new T.BufferGeometry();
   geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
-  const colors16 = new T.Uint16BufferAttribute(colors.length, 3, true);
-  for (let i = 0; i < colors.length; i += 3)
-    colors16.setXYZ(i / 3, colors[i], colors[i + 1], colors[i + 2]);
-  geometry.setAttribute("color", colors16);
   geometry.setIndex(indices);
   // Both faces share the unlit lamp draw and need no normals. Track the
   // contiguous strip of gems in the merged colour attribute.
   let channel: T.BufferAttribute,
     offset = 0,
     previous = 0;
-  function bind(out: T.BufferGeometry, sources: T.BufferGeometry[]) {
-    const index = sources.indexOf(geometry);
-    if (index < 0) return;
-    offset = first;
-    for (let j = 0; j < index; j++)
-      offset += sources[j].attributes.position.count;
-    channel = out.attributes.color as T.BufferAttribute;
+  function bind(
+    attribute: T.BufferAttribute,
+    start: number,
+    paint: (c: T.Color, vertices: number) => void,
+  ) {
+    offset = start + first;
+    channel = attribute;
+    // One swatch per quad until the two faces reach their final slots.
+    for (const c of colors) paint(c, 4);
+    colors.length = 0;
     channel.setUsage(T.DynamicDrawUsage);
   }
   function play(keys: readonly number[], reduced: boolean, ringing = 0) {

@@ -237,6 +237,12 @@ test("the right heel stays planted as the toe follows the moving damper pedal wi
     const start = position.updateRanges[0]?.start / 3;
     if (!i) continue;
     assert.equal(position.updateRanges[0].count, 216);
+    for (let j = start; j < start + 72; j++)
+      assert.ok(
+        panel.geometry.boundingSphere.containsPoint(
+          point.fromBufferAttribute(position, j),
+        ),
+      );
     assert.equal(normal.updateRanges[0].count, 144);
     let rear = 0;
     for (let j = start + 24; j < start + 48; j++)

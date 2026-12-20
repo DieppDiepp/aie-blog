@@ -361,6 +361,28 @@ test("a failed quality upgrade waits longer before trying again", () => {
   assert.equal(run(180, 16), 1);
 });
 
+test("repeated normals respect each placement and match the full precision transform before packing", () => {
+  const root = new T.Group(),
+    stone = new T.MeshStandardMaterial();
+  const plate = new T.PlaneGeometry(2, 3, 3, 3);
+  const expectedPositions = [],
+    expectedNormals = [];
+  for (const side of [1, -1]) {
+    const mesh = part(root, plate, stone, 1, side, 4);
+    mesh.rotation.set(side * 0.38, 0.24, 0.15);
+    mesh.scale.set(side * 0.8, 0.7, 1.4);
+    mesh.updateMatrix();
+    const transformed = plate.clone().applyMatrix4(mesh.matrix);
+    expectedPositions.push(...transformed.attributes.position.array);
+    for (const v of transformed.attributes.normal.array)
+      expectedNormals.push(Math.round(v * 32767));
+  }
+  bake(root, "compact");
+  const { position, normal } = root.children[0].geometry.attributes;
+  assert.deepEqual(position.array, new Float32Array(expectedPositions));
+  assert.deepEqual(normal.array, new Int16Array(expectedNormals));
+});
+
 test("compact rigid batches keep mapped UVs, custom attributes and rotated unit normals", () => {
   const root = new T.Group();
   const surface = new T.BoxGeometry(2, 3, 4);

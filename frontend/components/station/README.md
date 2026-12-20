@@ -117,6 +117,7 @@ Sau khi sửa điều khiển, chạy `npm run test:walk` trong frontend. Chạy
 
 ## Quảng trường nổi
 
+- `parts.ts` biến đổi trực tiếp các đỉnh Float32 khi ghép mô hình. Các đỉnh liên tiếp có cùng pháp tuyến dùng lại kết quả đã nén trong cùng một lần đặt chi tiết. Khi đặt lại chi tiết ở góc khác, phép tính bắt đầu lại. Đàn piano ghi màu vào lưới đã ghép, tính sẵn cầu bao cho thân đàn và phần khảm trước khi xuất hiện. Cả hành trình pedal nằm trong cầu bao này.
 - Cảnh tĩnh sau khi ghép có tùy chọn compact. UV của vật liệu có texture và thuộc tính shader riêng luôn được giữ. Với các lô cố định đã chọn, bỏ UV không dùng, nén pháp tuyến chiếu sáng về số nguyên 16 bit chuẩn hóa. Chỉ bật sau khi chốt toàn bộ texture và phép biến đổi hình học.
 - `cloud-sea.ts` dùng một lệnh vẽ cho ba lớp mây và hơi nước khi cá voi ngoi lên. Bốn mẫu trong `public/station/nimbus.webp` lưu độ sáng và độ trong của mây được tính trước bằng cách lấy mẫu trường mật độ ba chiều theo hướng nhìn và hướng nắng. Khi ảnh chưa tải xong, bầu trời vẫn có dải mây nền.
 - `whale-path.ts` tính đường bơi, độ cong của lưng và vị trí hai lỗ thở trên cùng một cung. Lượt đầu bắt đầu sau 5 giây tại quảng trường. Mỗi lượt dài 15 giây, cách nhau 87 giây tính từ lúc bắt đầu và thay đổi hướng. Đồng hồ chạy theo cảnh khi đi bộ hoặc đi tàu. Chụp ảnh giữ nguyên khoảnh khắc. Bật giảm chuyển động thì mây đứng yên, cá voi và tiếng thở đều tắt.

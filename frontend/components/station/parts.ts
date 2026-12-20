@@ -127,11 +127,17 @@ export function radial(
 }
 type Layout = "full" | "compact" | "painted";
 
-function packDirection(out: Int16Array, i: number, v: T.Vector3) {
+function packDirection(
+  out: Int16Array,
+  i: number,
+  x: number,
+  y: number,
+  z: number,
+) {
   // Match the Float32 rounding of a transformed, uncompressed tool.
-  out[i] = Math.round(Math.fround(v.x) * 32767);
-  out[i + 1] = Math.round(Math.fround(v.y) * 32767);
-  out[i + 2] = Math.round(Math.fround(v.z) * 32767);
+  out[i] = Math.round(Math.fround(x) * 32767);
+  out[i + 1] = Math.round(Math.fround(y) * 32767);
+  out[i + 2] = Math.round(Math.fround(z) * 32767);
 }
 
 // The compact plaza uses plain Float32 source positions. Transform them
@@ -145,13 +151,45 @@ function placeRigid(
   normals: Float32Array | undefined,
   packed: Int16Array | undefined,
   transform: T.Matrix3,
-  v: T.Vector3,
 ) {
+  const m = matrix.elements,
+    n = transform.elements;
   for (let i = 0, j = first * 3; i < input.length; i += 3, j += 3) {
-    v.fromArray(input, i).applyMatrix4(matrix).toArray(output, j);
+    const x = input[i],
+      y = input[i + 1],
+      z = input[i + 2];
+    const w = 1 / (m[3] * x + m[7] * y + m[11] * z + m[15]);
+    output[j] = (m[0] * x + m[4] * y + m[8] * z + m[12]) * w;
+    output[j + 1] = (m[1] * x + m[5] * y + m[9] * z + m[13]) * w;
+    output[j + 2] = (m[2] * x + m[6] * y + m[10] * z + m[14]) * w;
     if (packed && normals) {
-      v.fromArray(normals, i).applyNormalMatrix(transform);
-      packDirection(packed, j, v);
+      // A flat face often repeats a normal. Reuse it only inside this
+      // placement, since the next part can have a different transform.
+      const a = normals[i],
+        b = normals[i + 1],
+        c = normals[i + 2];
+      if (
+        i > 0 &&
+        a === normals[i - 3] &&
+        b === normals[i - 2] &&
+        c === normals[i - 1]
+      ) {
+        packed[j] = packed[j - 3];
+        packed[j + 1] = packed[j - 2];
+        packed[j + 2] = packed[j - 1];
+        continue;
+      }
+      const nx = n[0] * a + n[3] * b + n[6] * c;
+      const ny = n[1] * a + n[4] * b + n[7] * c;
+      const nz = n[2] * a + n[5] * b + n[8] * c;
+      const inverseLength = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+      packDirection(
+        packed,
+        j,
+        nx * inverseLength,
+        ny * inverseLength,
+        nz * inverseLength,
+      );
     }
   }
 }
@@ -248,7 +286,6 @@ function* joinRigid(
         input?.array as Float32Array | undefined,
         packed,
         transform,
-        v,
       );
     } else
       for (let j = offset; j < end; j++) {
@@ -256,7 +293,7 @@ function* joinRigid(
         position.setXYZ(j, v.x, v.y, v.z);
         if (normal) {
           v.fromBufferAttribute(input, j - offset).applyNormalMatrix(transform);
-          if (packed) packDirection(packed, j * 3, v);
+          if (packed) packDirection(packed, j * 3, v.x, v.y, v.z);
           else normal.setXYZ(j, v.x, v.y, v.z);
         }
         if (tangent) {

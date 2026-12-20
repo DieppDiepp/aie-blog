@@ -183,7 +183,7 @@ test("the concert reuses matching hardware and only the lacquer carries packed n
   t.after(() => parts.disposeScene(scene));
   const { root } = lib("grand-piano").grandPiano(scene, piano.x, piano.z);
   const bytes = [...buffers].reduce((n, b) => n + b.byteLength, 0);
-  assert.ok(bytes > 0 && bytes <= 175000, "grand source bytes " + bytes);
+  assert.ok(bytes > 0 && bytes <= 135000, "grand source bytes " + bytes);
   const dial = root.children.find((m) => m.material.isMeshBasicMaterial);
   const shell = root.children.find(
     (m) => m.material.isMeshStandardMaterial && !m.isInstancedMesh,
@@ -193,6 +193,22 @@ test("the concert reuses matching hardware and only the lacquer carries packed n
     "position",
   ]);
   assert.ok(shell.geometry.attributes.normal.array instanceof Int16Array);
+  for (const { geometry } of [dial, shell]) {
+    const { color, position } = geometry.attributes;
+    assert.equal(color.count, position.count);
+    assert.ok(color.normalized && color.array instanceof Uint16Array);
+    assert.ok(
+      color.array.every((value) => value > 0),
+      "unpainted piano vertex",
+    );
+    assert.ok(
+      geometry.boundingSphere,
+      "first view must not scan the instrument",
+    );
+    const prepared = geometry.boundingSphere.clone();
+    geometry.computeBoundingSphere();
+    assert.ok(prepared.equals(geometry.boundingSphere));
+  }
 });
 
 test("the distant piano shares the lid, keyboard, bench and plinth with the playable grand", () => {
