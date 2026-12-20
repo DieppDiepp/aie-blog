@@ -133,14 +133,14 @@ export function plaza(
   scene.add(source);
   const land = group(scene);
   const load = scenery?.load;
-  const sky = addSky(scene, load);
+  const stone = scenery?.stone ?? limestone();
+  const sky = addSky(scene, stone, load);
   const sea = cloudSea(scene, sky.uniforms, wake);
   const surfaceWhale = cloudWhale(scene, sky.uniforms, sea, breath);
   const ambient = new T.HemisphereLight(0xf1f7ff, 0x8792a6, 0.65);
   scene.add(ambient);
   // Daylight animates colour and power, keeping every light in place.
   for (const light of [sun, fill, source, ambient]) fixLocal(light);
-  const stone = scenery?.stone ?? limestone();
   const screen = islandScreen();
   const hull = flightHull(scene, sky.uniforms, sea.journey, stone);
   const air = new Crosswind();

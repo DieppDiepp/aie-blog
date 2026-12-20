@@ -179,8 +179,21 @@ function cloudSprites() {
       key,
       new T.InstancedBufferAttribute(new Float32Array(values), 4),
     );
+  // Keep the transparent banks in their original order. Each quarter
+  // second needs only the prefix reaching its last potentially live puff.
+  // Include the endpoints rounded by the Float32 attributes and clock.
+  const active = new Uint16Array(Math.ceil(duration * 4)).fill(banks);
+  for (let i = banks; i < center.length / 4; i++) {
+    const start = center[i * 4 + 3],
+      end = start + motion[i * 4 + 3];
+    active.fill(
+      i + 1,
+      Math.max(0, Math.floor((start - 0.00001) * 4)),
+      Math.ceil((end + 0.00001) * 4),
+    );
+  }
   g.instanceCount = banks;
-  return { geometry: g, banks, total: center.length / 4 };
+  return { geometry: g, banks, active };
 }
 
 const vertexShader = `
@@ -237,10 +250,13 @@ const vertexShader = `
  // Twice the projected pixel extent, before the perspective divide.
  vec2 extent=size*bankViewport.zw*vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
  vec2 corner=position.xy;
- // At 80 pixels the 512 x 384 source fits within the first four mips.
- if(min(extent.x,extent.y)>=-160.*eye.z){
+ // The source is 512 by 384. Keep the full fourth mip footprint
+ // for smaller banks by expanding each outline toward its square.
+ float scale=min(extent.x,extent.y*1.333333);
+ if(scale>=-72.*eye.z){
     vec4 pair=tile<2.?hull01:hull23;
-    corner=.01*(tileOrigin.x<.5?pair.xy:pair.zw);
+    vec2 rim=.01*(tileOrigin.x<.5?pair.xy:pair.zw);
+    corner=scale>=-144.*eye.z?rim:mix(rim,corner,.75);
  }
  tex=.5*(tileOrigin+.5+corner*.985);
  eye.xy+=corner*size;
@@ -249,31 +265,94 @@ const vertexShader = `
 
 const fragmentShader = `
  uniform sampler2D bank;
- uniform vec3 skyWeights;
+ uniform vec3 shade,lit,glow,wash;
  varying vec2 tex;
  varying float opacity,jet;
  void main(){
  vec4 data=texture2D(bank,tex);
  float l=mix(smoothstep(.19,1.,data.r),1.,.72*jet);
- vec3 day=mix(vec3(.241,.362,.588),vec3(1.04,1.,.92),l);
- vec3 dusk=mix(vec3(.202,.105,.247),vec3(1.,.635,.32),l*l);
- vec3 night=mix(vec3(.011,.022,.073),vec3(.149,.27,.52),l*l);
- vec3 rgb=day*skyWeights.x+dusk*skyWeights.y+night*skyWeights.z;
+ vec3 rgb=shade+l*(lit+l*(glow+l*wash));
  gl_FragColor=vec4(rgb,data.a*opacity);
- #include <colorspace_fragment>
  }`;
+
+// A bank covers many more pixels than vertices. Fit the entire sunlight
+// response once per change of sky colour or output target. In linear
+// light the curve is already quadratic. In sRGB, interpolate the four
+// values at 0, 1/3, 2/3 and 1 instead of evaluating pow at every pixel.
+function cloudLight(weights: T.Vector3) {
+  const previous = new T.Vector3(-1, -1, -1);
+  let encoded = false;
+  const shade = new T.Vector3(),
+    lit = new T.Vector3(),
+    glow = new T.Vector3(),
+    wash = new T.Vector3();
+  const uniforms = {
+    shade: { value: shade },
+    lit: { value: lit },
+    glow: { value: glow },
+    wash: { value: wash },
+  };
+  function channel(i: number, low: number, rise: number, curve: number) {
+    if (!encoded) {
+      shade.setComponent(i, low);
+      lit.setComponent(i, rise);
+      glow.setComponent(i, curve);
+      wash.setComponent(i, 0);
+      return;
+    }
+    // All three channels stay above the linear toe of sRGB, even at night.
+    const sample = (x: number) =>
+      1.055 * (low + x * (rise + x * curve)) ** (1 / 2.4) - 0.055;
+    const a = sample(0),
+      b = sample(1 / 3),
+      c = sample(2 / 3),
+      d = sample(1);
+    const second = c - 2 * b + a,
+      third = d - 3 * c + 3 * b - a;
+    shade.setComponent(i, a);
+    lit.setComponent(i, 3 * (b - a) - 1.5 * second + third);
+    glow.setComponent(i, 4.5 * (second - third));
+    wash.setComponent(i, 4.5 * third);
+  }
+  function update(srgb: boolean) {
+    if (srgb === encoded && previous.equals(weights)) return;
+    encoded = srgb;
+    previous.copy(weights);
+    const { x: day, y: dusk, z: night } = weights;
+    channel(
+      0,
+      0.241 * day + 0.202 * dusk + 0.011 * night,
+      0.799 * day,
+      0.798 * dusk + 0.138 * night,
+    );
+    channel(
+      1,
+      0.362 * day + 0.105 * dusk + 0.022 * night,
+      0.638 * day,
+      0.53 * dusk + 0.248 * night,
+    );
+    channel(
+      2,
+      0.588 * day + 0.247 * dusk + 0.073 * night,
+      0.332 * day,
+      0.073 * dusk + 0.447 * night,
+    );
+  }
+  return { uniforms, update };
+}
 
 export function cloudSea(
   scene: T.Scene,
-  sky: ReturnType<typeof skyLighting>,
+  sky: ReturnType<typeof skyLighting> & { journey: { value: number } },
   wake: () => void,
   loader: Pick<T.TextureLoader, "load"> = new T.TextureLoader(),
 ) {
-  const { geometry, banks, total } = cloudSprites();
+  const { geometry, banks, active } = cloudSprites();
   const bank = { value: null as T.Texture | null },
     drift = { value: 0 },
-    journey = { value: 0 },
+    journey = sky.journey,
     breach = { value: new T.Vector4() };
+  const light = cloudLight(sky.skyWeights.value);
   const bankViewport = { value: new T.Vector4() };
   const material = new T.ShaderMaterial({
     uniforms: {
@@ -282,6 +361,7 @@ export function cloudSea(
       journey,
       breach,
       bankViewport,
+      ...light.uniforms,
       skyWeights: sky.skyWeights,
     },
     vertexShader,
@@ -292,6 +372,13 @@ export function cloudSea(
   const sea = new T.Mesh(geometry, material);
   sea.onBeforeRender = (renderer) => {
     renderer.getCurrentViewport(bankViewport.value);
+    const target = renderer.getRenderTarget();
+    const output = target
+      ? "isXRRenderTarget" in target && target.isXRRenderTarget
+        ? target.texture.colorSpace
+        : T.LinearSRGBColorSpace
+      : renderer.outputColorSpace;
+    light.update(output === T.SRGBColorSpace);
   };
   sea.frustumCulled = false;
   sea.visible = false;
@@ -316,7 +403,7 @@ export function cloudSea(
     journey.value = (journey.value + dt * 0.5) % 48;
     drift.value += dt * 0.043;
     const sprays = seconds > 0 && seconds < duration;
-    geometry.instanceCount = sprays ? total : banks;
+    geometry.instanceCount = sprays ? active[Math.floor(seconds * 4)] : banks;
     if (sprays)
       breach.value.set(seconds, Math.sin(angle), Math.cos(angle), offset);
   }

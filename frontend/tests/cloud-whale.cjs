@@ -201,7 +201,10 @@ function fallsFixture(h, wind) {
 
 function horizon() {
   const scene = new T.Scene();
-  const sky = { skyWeights: { value: new T.Vector3(1, 0, 0) } };
+  const sky = {
+    skyWeights: { value: new T.Vector3(1, 0, 0) },
+    journey: { value: 0 },
+  };
   let ready,
     wakes = 0,
     calls = 0;
@@ -794,7 +797,10 @@ test("the four cloud outlines preserve every filtered texel of the nimbus atlas"
     [585, 1266],
     [360, 220],
   ]) {
-    h.clouds.onBeforeRender({ getCurrentViewport: (v) => v.set(0, 0, w, hgt) });
+    h.clouds.onBeforeRender({
+      getRenderTarget: () => null,
+      getCurrentViewport: (v) => v.set(0, 0, w, hgt),
+    });
     assert.deepEqual(h.clouds.material.uniforms.bankViewport.value.toArray(), [
       0,
       0,
@@ -814,47 +820,70 @@ test("the four cloud outlines preserve every filtered texel of the nimbus atlas"
     tileHeight = height / 2;
   for (let tile = 0; tile < 4; tile++) {
     const attribute = tile < 2 ? g.attributes.hull01 : g.attributes.hull23;
-    const polygon = Array.from({ length: attribute.count }, (_, i) =>
+    const outline = Array.from({ length: attribute.count }, (_, i) =>
       (tile % 2
         ? [attribute.getZ(i), attribute.getW(i)]
         : [attribute.getX(i), attribute.getY(i)]
       ).map((n) => n * 0.01),
     );
-    const edges = polygon.map(([x, y], i) => {
-      const [u, v] = polygon[(i + 1) % polygon.length];
-      return (a, b) => (u - x) * (b - y) - (v - y) * (a - x);
-    });
-    const area = edges.reduce((s, f) => s + f(0, 0), 0) / 2;
-    assert.ok(area > 0 && area < 0.8);
-    // All nonzero mip texels plus their full bilinear footprint must
-    // stay inside the outline. WebGL flips this atlas vertically.
-    const block = 8;
-    const left = (tile % 2) * w,
-      top = (1 - Math.floor(tile / 2)) * tileHeight;
-    let opaque = 0,
-      min = Infinity;
-    for (let y = 0; y < tileHeight; y += block)
-      for (let x = 0; x < w; x += block) {
-        let present = false;
-        for (let b = 0; b < block && !present; b++)
-          for (let a = 0; a < block; a++)
-            if (data[((top + y + b) * width + left + x + a) * 4 + 3]) {
-              present = true;
-              break;
+    for (const block of [8, 16]) {
+      const polygon =
+        block === 8
+          ? outline
+          : outline.map(([x, y], i) => [
+              x * 0.25 + p.getX(i) * 0.75,
+              y * 0.25 + p.getY(i) * 0.75,
+            ]);
+      const edges = polygon.map(([x, y], i) => {
+        const [u, v] = polygon[(i + 1) % polygon.length];
+        return (a, b) => (u - x) * (b - y) - (v - y) * (a - x);
+      });
+      const area = edges.reduce((s, f) => s + f(0, 0), 0) / 2;
+      assert.ok(area > 0 && area < (block === 8 ? 0.8 : 0.96));
+      // All nonzero mip texels plus their full bilinear footprint must
+      // stay inside the outline. WebGL flips this atlas vertically.
+      const left = (tile % 2) * w,
+        top = (1 - Math.floor(tile / 2)) * tileHeight;
+      let opaque = 0,
+        min = Infinity;
+      // Include footprints from neighbouring tiles. The texture clamps
+      // at the outer atlas edge, never at the interior quadrant seams.
+      for (
+        let y = Math.max(-top, -block);
+        y < Math.min(height - top, tileHeight + block);
+        y += block
+      )
+        for (
+          let x = Math.max(-left, -block);
+          x < Math.min(width - left, w + block);
+          x += block
+        ) {
+          let present = false;
+          for (let b = 0; b < block && !present; b++)
+            for (let a = 0; a < block; a++)
+              if (data[((top + y + b) * width + left + x + a) * 4 + 3]) {
+                present = true;
+                break;
+              }
+          if (!present) continue;
+          opaque++;
+          for (const i of [x - block / 2, x + block * 1.5])
+            for (const j of [y - block / 2, y + block * 1.5]) {
+              // The untrimmed square itself doesn't sample outside ±.5.
+              const u = T.MathUtils.clamp((i / w - 0.5) / 0.985, -0.5, 0.5),
+                v = T.MathUtils.clamp(
+                  (0.5 - j / tileHeight) / 0.985,
+                  -0.5,
+                  0.5,
+                );
+              for (const side of edges) min = Math.min(min, side(u, v));
             }
-        if (!present) continue;
-        opaque++;
-        for (const i of [x - block / 2, x + block * 1.5])
-          for (const j of [y - block / 2, y + block * 1.5]) {
-            const u = (i / w - 0.5) / 0.985,
-              v = (0.5 - j / tileHeight) / 0.985;
-            for (const side of edges) min = Math.min(min, side(u, v));
-          }
-      }
-    assert.ok(
-      opaque > 1500 && min > 0,
-      "filtering crossed the edge of tile " + tile,
-    );
+        }
+      assert.ok(
+        opaque * block * block > 96000 && min > 0,
+        "filtering crossed the edge of tile " + tile + " block " + block,
+      );
+    }
   }
 });
 test("one cloud draw, no new uploads per pass, a single breath, still in reduced motion", () => {
@@ -877,7 +906,7 @@ test("one cloud draw, no new uploads per pass, a single breath, still in reduced
   }
   const versions = Object.values(g.attributes).map((a) => a.version);
   h.advance(firstDelay + blowTime - 0.04, false);
-  assert.equal(g.instanceCount, emitters);
+  assert.ok(g.instanceCount > banks && g.instanceCount < emitters);
   assert.equal(h.calls, 0);
   const drift = m.uniforms.drift.value;
   h.advance(period * 3, true);
@@ -888,7 +917,7 @@ test("one cloud draw, no new uploads per pass, a single breath, still in reduced
   h.advance(0.085, false);
   assert.equal(h.calls, 1);
   assert.equal(h.whale.visible, true);
-  assert.equal(g.instanceCount, emitters);
+  assert.ok(g.instanceCount > banks && g.instanceCount < emitters);
   for (let i = 0; i < 1200; i++) h.advance(0.1, false);
   assert.equal(h.calls, 2);
   assert.equal(g.instanceCount, banks);
@@ -899,6 +928,116 @@ test("one cloud draw, no new uploads per pass, a single breath, still in reduced
   disposeScene(h.scene);
   assert.equal(lost, 1);
 });
+test("spray ranges include every live emitter across both sides of each time boundary", (t) => {
+  const h = horizon();
+  t.after(() => disposeScene(h.scene));
+  const { geometry: g } = h.clouds;
+  const banks = g.instanceCount;
+  const { origin, flow } = g.attributes;
+  let cost = 0;
+  let prev = -firstDelay;
+  for (let i = 0; i <= duration * 4; i++) {
+    for (const offset of [-0.00001, 0, 0.00001]) {
+      const sec = i / 4 + offset;
+      h.advance(sec - prev, false);
+      prev = sec;
+      assert.ok(g.instanceCount >= banks && g.instanceCount <= origin.count);
+      for (let j = g.instanceCount; j < origin.count; j++) {
+        const age = sec - origin.getW(j);
+        assert.ok(
+          age <= 0 || age >= flow.getW(j),
+          "dropped puff " + j + " at " + sec,
+        );
+      }
+      cost += g.instanceCount;
+    }
+  }
+  assert.ok(cost < 0.81 * (duration * 4 + 1) * 3 * origin.count);
+  assert.equal(g.instanceCount, banks);
+});
+
+test("the cloud light curve tracks sky changes on screen and remains linear in the archive target", (t) => {
+  const h = horizon();
+  t.after(() => disposeScene(h.scene));
+  const u = h.clouds.material.uniforms;
+  const renderer = {
+    outputColorSpace: T.SRGBColorSpace,
+    getCurrentViewport: (v) => v.set(0, 0, 1024, 768),
+    getRenderTarget: () => null,
+  };
+  const day = [0.241, 0.362, 0.588],
+    sunset = [0.202, 0.105, 0.247],
+    dark = [0.011, 0.022, 0.073];
+  for (const [x, y, z] of [
+    [1, 0, 0],
+    [0.35, 0.65, 0],
+    [0, 1, 0],
+    [0.25, 0.25, 0.5],
+    [0, 0, 1],
+    [0.1, 0, 0.9],
+  ]) {
+    u.skyWeights.value.set(x, y, z);
+    for (const target of [null, {}, null]) {
+      renderer.getRenderTarget = () => target;
+      h.clouds.onBeforeRender(renderer);
+      for (let i = 0; i < 3; i++) {
+        const a = u.shade.value.getComponent(i),
+          b = u.lit.value.getComponent(i),
+          c = u.glow.value.getComponent(i),
+          d = u.wash.value.getComponent(i);
+        for (let j = 0; j <= 100; j++) {
+          const l = j / 100;
+          const expected =
+            x * T.MathUtils.lerp(day[i], [1.04, 1, 0.92][i], l) +
+            y * T.MathUtils.lerp(sunset[i], [1, 0.635, 0.32][i], l * l) +
+            z * T.MathUtils.lerp(dark[i], [0.149, 0.27, 0.52][i], l * l);
+          const fit = a + l * (b + l * (c + l * d));
+          if (target) assert.ok(Math.abs(fit - expected) < 1e-6);
+          else
+            assert.ok(
+              Math.abs(fit - (1.055 * expected ** (1 / 2.4) - 0.055)) * 255 <
+                1.51,
+            );
+        }
+      }
+    }
+  }
+});
+test("the sky and lower cloud sheet share the deck tile and paused voyage without taking ownership", () => {
+  const scene = new T.Scene(),
+    stone = require("./.compiled/limestone").limestone(),
+    map = new T.Texture();
+  let stoneDisposals = 0,
+    mapDisposals = 0;
+  stone.addEventListener("dispose", () => stoneDisposals++);
+  map.addEventListener("dispose", () => mapDisposals++);
+  const sky = require("./.compiled/plaza-sky").addSky(scene, stone, () => map);
+  const sea = cloudSea(scene, sky.uniforms, () => {}, { load() {} });
+  const advance = cloudWhale(scene, sky.uniforms, sea, () => {});
+  const [dome, banks] = scene.children;
+  const u = dome.material.uniforms;
+  assert.equal(u.journey, banks.material.uniforms.journey);
+  assert.equal(u.strata.value, stone);
+  assert.equal(stone.wrapS, T.RepeatWrapping);
+  assert.equal(stone.wrapT, T.RepeatWrapping);
+  assert.equal(sky.uniforms.strata, undefined);
+  assert.equal(dome.renderOrder, 100);
+  const version = stone.version;
+  advance(95.5, false);
+  assert.equal(u.journey.value, 47.75);
+  advance(12, true);
+  assert.equal(u.journey.value, 47.75);
+  sky(0, 1);
+  assert.equal(u.skyWeights.value.z, 1);
+  advance(0.5, false);
+  assert.equal(u.journey.value, 0);
+  assert.equal(stone.version, version);
+  disposeScene(scene);
+  assert.equal(mapDisposals, 1);
+  assert.equal(stoneDisposals, 0);
+  stone.dispose();
+});
+
 test("a late cloud texture cannot revive a disposed plaza", () => {
   const h = horizon();
   disposeScene(h.scene);
