@@ -90,8 +90,8 @@ test("both cuff profiles close their caps with flat outward normals and no degen
     b = new T.Vector3(),
     c = new T.Vector3(),
     n = new T.Vector3();
-  for (const sides of [8, 6]) {
-    crew.distance(sides === 6);
+  for (const sides of [8, 6, 4]) {
+    crew.distance(sides !== 8, sides === 4);
     let caps = 0,
       wall = 0;
     for (
@@ -110,8 +110,12 @@ test("both cuff profiles close their caps with flat outward normals and no degen
       else wall += n.length() / 2;
     }
     const angle = Math.PI / sides;
-    assert.ok(Math.abs(wall - sides * Math.sin(angle)) < 1e-6);
-    assert.ok(Math.abs(caps - 0.25 * sides * Math.sin(2 * angle)) < 1e-6);
+    const radius = sides === 4 ? 1.073 : 1;
+    assert.ok(Math.abs(wall - radius * sides * Math.sin(angle)) < 1e-6);
+    assert.ok(
+      Math.abs(caps - radius * radius * 0.25 * sides * Math.sin(2 * angle)) <
+        1e-6,
+    );
   }
 });
 

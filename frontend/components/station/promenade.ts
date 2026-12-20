@@ -77,7 +77,8 @@ export function promenade(
     }
   }
   const lens = crewLens(slope);
-  let distant = false;
+  let distant = false,
+    horizon = false;
   function show(
     camera: T.Camera,
     speaker?: Host,
@@ -138,9 +139,14 @@ export function promenade(
       !photo &&
       camera instanceof T.PerspectiveCamera &&
       nearest > camera.projectionMatrix.elements[5] * (distant ? 3.5 : 4.15);
-    if (small !== distant) {
+    // At this depth the change in the broadest coat's outline (about
+    // 5 cm) projects to roughly one pixel on a 1440-line display. Use
+    // the closest visible figure, so a bridge approach restores all seven.
+    const remote = small && nearest > focal * (horizon ? 34 : 38);
+    if (small !== distant || remote !== horizon) {
       distant = small;
-      model.distance(small);
+      horizon = remote;
+      model.distance(small, remote);
     }
     model.commit();
   }

@@ -226,10 +226,63 @@ test("four island orbits keep all seven shadows and faces with compact distant s
           0,
         );
       }
-      assert.ok(faces <= 9050, faces + " triangles");
+      assert.ok(faces <= 6950, faces + " triangles");
       assert.ok(bytes <= 17000, bytes + " bytes");
     }
   }
+});
+
+test("an island lens reuses the distant cast without changing faces, bones, shadow uploads or photo detail", () => {
+  const scene = new T.Scene(),
+    people = promenade(scene);
+  const camera = new T.PerspectiveCamera(53, 16 / 9, 0.1, 250);
+  people.advance(spawn, 0, true);
+  const profiles = scene.children
+    .filter((m) => Number.isFinite(m.geometry.drawRange.count))
+    .map((m) => m.geometry);
+  function shot(distance, zoom = 1, photo = false) {
+    camera.position.set(0, 1.5, distance);
+    camera.lookAt(0, 1.5, 0);
+    camera.zoom = zoom;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    people.show(camera, undefined, false, undefined, photo);
+    return profiles.map((g) => ({ ...g.drawRange }));
+  }
+  const versions = () =>
+    scene.children.flatMap((m) =>
+      [
+        m.instanceMatrix,
+        m.instanceColor,
+        m.geometry.index,
+        ...Object.values(m.geometry.attributes),
+      ].map((a) => (a.data ?? a).version),
+    );
+  const medium = shot(65),
+    before = versions();
+  assert.deepEqual(shot(83), medium);
+  const far = shot(90);
+  assert.deepEqual(shot(83), far);
+  assert.deepEqual(shot(79), far);
+  assert.deepEqual(shot(76), medium);
+  assert.deepEqual(shot(90), far);
+  assert.deepEqual(shot(90, 1.3), medium);
+  assert.deepEqual(versions(), before);
+  let reduced = 0;
+  for (const [i, g] of profiles.entries()) {
+    if (g.attributes.haircut) assert.deepEqual(far[i], medium[i]);
+    else {
+      assert.equal(far[i].start, medium[i].start + medium[i].count);
+      assert.ok(far[i].count < medium[i].count);
+      reduced++;
+    }
+    assert.equal(far[i].start + far[i].count, g.index.count);
+  }
+  assert.equal(reduced, 2);
+  assert.deepEqual(shot(90), far);
+  assert.ok(shot(90, 1, true).every((r) => r.start === 0));
+  assert.deepEqual(shot(90), far);
+  assert.ok(shot(90, 12).every((r) => r.start === 0));
 });
 
 test("the wide lens shares distant outlines until a zoom, photograph or conversation needs the fine seams", () => {
@@ -259,7 +312,7 @@ test("the wide lens shares distant outlines until a zoom, photograph or conversa
   assert.ok(far > 10000 && far < 12000);
   for (const [i, g] of profiles.entries()) {
     assert.equal(g.drawRange.start, high[i]);
-    assert.equal(g.drawRange.count + high[i], g.index.count);
+    assert.ok(g.drawRange.count + high[i] <= g.index.count);
     assert.ok(Math.max(...g.index.array) < g.attributes.position.count);
   }
   people.show(camera, undefined, false, undefined, true);

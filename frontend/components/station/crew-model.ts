@@ -128,9 +128,14 @@ export function crewModel(
     );
     return tailored;
   }
-  const sleeves = crewProfiles(sleeve(8), sleeve(6));
+  // Balance the largest inward and outward silhouette changes relative
+  // to the six-sided profile. Keep heights, UV seams and hinges unchanged.
+  function remote(g: T.BufferGeometry) {
+    return g.scale(1.073, 1, 1.073);
+  }
+  const sleeves = crewProfiles(sleeve(8), sleeve(6), remote(sleeve(4)));
   const tailored = sleeves.geometry;
-  const bands = crewProfiles(cuff(8), cuff(6));
+  const bands = crewProfiles(cuff(8), cuff(6), remote(cuff(4)));
   const heads = crewHeads(count);
   const shapes = [
     new T.BoxGeometry(),
@@ -801,10 +806,10 @@ export function crewModel(
     pose,
     hide,
     commit,
-    distance(distant: boolean) {
+    distance(distant: boolean, remote = false) {
       heads.distance(distant);
-      sleeves.distance(distant);
-      bands.distance(distant);
+      sleeves.distance(distant, remote);
+      bands.distance(distant, remote);
     },
     paints: [fabric, cloth.material, heads.material],
   };
