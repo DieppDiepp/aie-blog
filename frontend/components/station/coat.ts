@@ -1,5 +1,5 @@
 import * as T from "three";
-import { finger, thumb } from "./hand-profile";
+import { finger, thumb, pianoScale } from "./hand-profile";
 
 const surfaceVaryings = `
      varying vec3 pigment, n, eye, strand;
@@ -131,22 +131,29 @@ export function coatMaterial(wake?: () => void) {
                  vec3(side*(.01+.012*fold),-.002-.008*fold,(digit-2.5)*.0015*fold);
              // Shift the arch towards the knuckle. Both endpoints stay fixed.
              float shape=1.24-.48*u;
-             vec3 tangent=normalize(chord+(4.*(1.-2.*u)*shape-.48*bow)*arch);
-             vec3 spin=cross(axis,tangent);
-             vec3 N=normal+cross(spin,normal)+cross(spin,cross(spin,normal))/max(.01,1.+dot(axis,tangent));
-             // Blend the back of each knuckle into the palm at rest.
+             // Rotate in physical units. Turning a ring before the palm's
+             // nonuniform scale made its thickness change with the bend.
+             const vec3 metric=vec3(${pianoScale.height},${pianoScale.length},${pianoScale.width});
+             vec3 source=normalize(metric*axis);
+             vec3 tangent=normalize(metric*(chord+(4.*(1.-2.*u)*shape-.48*bow)*arch));
+             // Fade the angle, not the rotated vertices. The base and
+             // terminal pad retain the exact orientation used by contact IK.
+             float turn=smoothstep(0.,.27,u)*(1.-smoothstep(.70,1.,u));
+             vec3 target=normalize(mix(source,tangent,turn));
+             vec3 spin=cross(source,target);
+             float k=1./max(.01,1.+dot(source,target));
+             vec3 radial=metric*(position-root-axis*(len*u));
+             radial+=cross(spin,radial)+k*cross(spin,cross(spin,radial));
+             posed=root+u*chord+bow*shape*arch+radial/metric;
+             vec3 N=normal/metric;
+             N+=cross(spin,N)+k*cross(spin,cross(spin,N));
+             N=normalize(N*metric);
              float join=(1.-smoothstep(.0,.34,u))*smoothstep(-.15,.7,side*N.x);
              posedN=mix(N,vec3(side,0.,0.),.57*join);
-             // Turn the cross sections with the joints while keeping
-             // the terminal pad aligned to the support solver.
-             vec3 radial=position-root-axis*(len*u);
-             vec3 rotated=radial+cross(spin,radial)+cross(spin,cross(spin,radial))/max(.01,1.+dot(axis,tangent));
-             posed=position+u*(chord-axis*len)+bow*shape*arch+
-               (rotated-radial)*smoothstep(0.,.27,u)*(1.-smoothstep(.70,1.,u));
            }
            float influence=playing*strand.z;
            p=mix(p,(pianoPalm[hand]*vec4(posed,1.)).xyz,influence);
-           normalLocal=normalize(mix(normalLocal,mat3(pianoPalm[hand])*posedN,influence));
+           normalLocal=normalize(mix(normalLocal,transpose(inverse(mat3(pianoPalm[hand])))*posedN,influence));
          }
          // Keep the manicure in rest coordinates so the crescents track
          // every digit through the wrist hinge, hand poses and piano IK.

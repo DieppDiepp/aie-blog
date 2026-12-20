@@ -1,5 +1,7 @@
 // Rest coordinates before the sleeve transform. The mesh, vertex shader
 // and keyboard contact solver must use the same pivots and terminal rings.
+// Physical scale of the palm's local axes at the keyboard.
+export const pianoScale = { height: 0.58, length: 0.83, width: 0.81 };
 export const finger = {
   baseY: -0.382,
   outerZ: -0.026,

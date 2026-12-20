@@ -1093,7 +1093,10 @@ test("all ten pads release smoothly and keep clearance through the B3 hand excha
     last: 0,
     step: 0,
   }));
-  let shortest = Infinity;
+  let shortest = Infinity,
+    longest = 0;
+  const palmScale = new T.Vector3();
+  const middle = { min: Infinity, max: 0 };
   let frames = 0,
     nearest = Infinity,
     largest = 0,
@@ -1115,6 +1118,10 @@ test("all ten pads release smoothly and keep clearance through the B3 hand excha
           rig.fabric.uniforms.pianoPalm.value[hand],
         );
         const { s, forearm } = rig.limbs[hand];
+        // The contact frame must not inherit scale from a bent sleeve.
+        palmScale.setFromMatrixScale(world);
+        assert.ok(Math.abs(palmScale.z - 0.81) < 1e-6);
+        assert.ok(Math.abs(palmScale.x - 0.58) < 1e-6);
         const tilt =
           (s * world.elements[9]) /
           Math.hypot(world.elements[8], world.elements[9], world.elements[10]);
@@ -1137,7 +1144,13 @@ test("all ten pads release smoothly and keep clearance through the B3 hand excha
           p.set(pad.x, pad.y, pad.z).applyMatrix4(world);
           if (d === 4) root.set(-s * 0.018, -0.358, 0.041);
           else root.set(0, -0.382, 0.0225 * d - 0.026);
-          shortest = Math.min(shortest, root.applyMatrix4(world).distanceTo(p));
+          const extension = root.applyMatrix4(world).distanceTo(p);
+          shortest = Math.min(shortest, extension);
+          longest = Math.max(longest, extension);
+          if (d === 2) {
+            middle.min = Math.min(middle.min, extension);
+            middle.max = Math.max(middle.max, extension);
+          }
           if (tracking) largest = Math.max(largest, Math.abs(p.y - y));
           if (d)
             adjacent = Math.min(adjacent, p.distanceToSquared(tips[index - 1]));
@@ -1154,7 +1167,10 @@ test("all ten pads release smoothly and keep clearance through the B3 hand excha
   player.dispose();
   require("./.compiled/parts").disposeScene(scene);
   assert.ok(frames > 22000);
-  assert.ok(shortest > 0.021, "folded through knuckle " + shortest);
+  // Include lifts and transfers, not only pads touching illuminated keys.
+  assert.ok(shortest > 0.03, "folded through knuckle " + shortest);
+  assert.ok(longest < 0.104, "overextended finger " + longest);
+  assert.ok(middle.min > 0.038 && middle.max < 0.08, JSON.stringify(middle));
   for (const angle of angles) {
     assert.ok(
       angle.max - angle.min > 0.15,

@@ -284,7 +284,11 @@ export function pianist(rig: Rig, x: number, z: number) {
         cue.delay <= preparation &&
         (!active || cue.key !== note);
       const grip = i === 0 ? rightGrip : leftGrip;
-      const aim = grip?.x ?? (s > 0 ? leftX + spread : rightX - spread);
+      const aim = grip
+        ? grip.x + grip.lateral
+        : s > 0
+          ? leftX + spread
+          : rightX - spread;
       const progress = advance
         ? T.MathUtils.smoothstep(preparation - cue.delay, 0, preparation - 0.03)
         : 0;
@@ -310,8 +314,8 @@ export function pianist(rig: Rig, x: number, z: number) {
         hand.roll += (grip.tilt - hand.roll) * ease(22);
         hand.sweep += (grip.sweep - hand.sweep) * ease(32);
         height =
-          0.845 + 0.015 * grip.black + 0.019 * grip.arc - 0.005 * hand.load;
-        forward = 0.352 + 0.03 * grip.black + 0.019 * grip.reach;
+          0.845 + 0.006 * grip.reach + 0.019 * grip.arc - 0.005 * hand.load;
+        forward = 0.348 + 0.006 * grip.black + 0.038 * grip.reach;
       } else {
         hand.black += (Number(active && sharp(note)) - hand.black) * ease(24);
         const lift = Math.min(0.061, Math.abs(aim - hand.x) * 0.33);
