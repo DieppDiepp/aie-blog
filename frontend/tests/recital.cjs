@@ -629,6 +629,167 @@ test("opening samples transfer once per root, and neither a failed worker nor an
   assert.equal(terminated, 2);
 });
 
+function sampleIdle() {
+  let pending;
+  return {
+    defer(run) {
+      assert.equal(pending, undefined, "only one idle job for the bank");
+      pending = run;
+      return () => {
+        pending = undefined;
+      };
+    },
+    get next() {
+      return pending;
+    },
+    tick(until = -Infinity) {
+      const run = pending;
+      pending = undefined;
+      assert.ok(run);
+      run(until);
+    },
+    drain() {
+      let count = 0;
+      while (pending) {
+        assert.ok(++count <= 24, "idle queue failed to empty");
+        this.tick(Infinity);
+      }
+    },
+  };
+}
+
+test("blocked piano workers prepare the four scores in idle slices and never synthesize in the scheduler", (t) => {
+  const { Soundboard } = require("./.compiled/recital");
+  const wave = require("./.compiled/piano-wave");
+  const instant = t.mock.method(wave, "synthesize");
+  const sliced = t.mock.method(wave, "renderWave");
+  const idle = sampleIdle();
+  const bank = new Soundboard(() => {
+    throw Error("worker unavailable");
+  }, idle.defer);
+  const { player, advance, buffers, sources } = stage(t, bank);
+  assert.equal(sliced.mock.callCount(), 0);
+  idle.drain();
+  assert.equal(buffers.length, 0);
+  assert.ok(sliced.mock.callCount() > 0 && sliced.mock.callCount() <= 6);
+  for (const [i, piece] of pieces.entries()) {
+    player.start(i);
+    for (let t = 0; t < piece.duration + 0.3; t += 0.1) {
+      idle.drain();
+      advance(0.1);
+    }
+    assert.equal(player.playing, false);
+  }
+  const roots = sliced.mock.calls.map((c) => c.arguments[1]);
+  assert.equal(new Set(roots).size, roots.length);
+  assert.equal(buffers.length, roots.length);
+  assert.equal(instant.mock.callCount(), 0);
+  assert.ok(sources.length > 500);
+  player.dispose();
+  assert.equal(idle.next, undefined);
+});
+
+test("a strike can finish a partially rendered root and an interrupted bench visit drops stale callbacks", (t) => {
+  const { Soundboard } = require("./.compiled/recital");
+  const wave = require("./.compiled/piano-wave");
+  const idle = sampleIdle();
+  const bank = new Soundboard(undefined, idle.defer);
+  const { ctx, player } = stage(t, bank);
+  const sliced = t.mock.method(wave, "renderWave");
+  idle.tick();
+  const [data, key] = sliced.mock.calls[0].arguments;
+  const partial = data.slice(),
+    expected = new Float32Array(data.length);
+  wave.synthesize(expected, key);
+  assert.notDeepEqual(partial, expected);
+  const instant = t.mock.method(wave, "synthesize");
+  const sample = bank.sample(ctx, key);
+  assert.deepEqual(data, expected, "finish the same array");
+  assert.deepEqual(sample.getChannelData(0), expected);
+  assert.equal(instant.mock.callCount(), 0);
+  idle.tick();
+  const interrupted = idle.next;
+  player.stop(true);
+  assert.equal(idle.next, undefined);
+  interrupted(Infinity);
+  assert.equal(idle.next, undefined);
+  player.start(0);
+  const stale = idle.next;
+  assert.ok(stale);
+  player.dispose();
+  stale(Infinity);
+  assert.equal(idle.next, undefined);
+});
+
+test("changing the programme before sitting prioritizes the new score without starting the audio clock", (t) => {
+  const { Soundboard } = require("./.compiled/recital");
+  const wave = require("./.compiled/piano-wave");
+  const idle = sampleIdle();
+  const bank = new Soundboard(undefined, idle.defer);
+  const { player, sources, advance } = stage(t, bank);
+  const sliced = t.mock.method(wave, "renderWave");
+  const instant = t.mock.method(wave, "synthesize");
+  bank.prime(0);
+  idle.tick();
+  player.stop(true);
+  bank.prime(1);
+  idle.drain();
+  assert.equal(sources.length, 0);
+  assert.deepEqual(
+    sliced.mock.calls.map((c) => c.arguments[1]),
+    [63, 48, 51, 54, 60],
+  );
+  player.start(1);
+  advance(0.1);
+  assert.equal(instant.mock.callCount(), 0);
+  assert.ok(sources.length >= 3);
+  player.dispose();
+});
+
+test("a worker failure keeps completed samples and hands only missing roots to idle time", (t) => {
+  const { Soundboard } = require("./.compiled/recital");
+  const wave = require("./.compiled/piano-wave");
+  const { ctx } = stage(t);
+  for (const reason of ["messageerror", "truncated", "error", "post"]) {
+    const idle = sampleIdle(),
+      requests = [];
+    let stopped = 0;
+    const worker = {
+      postMessage(r) {
+        if (reason === "post" && requests.length) throw Error("worker stopped");
+        requests.push(r);
+      },
+      terminate() {
+        stopped++;
+      },
+    };
+    const bank = new Soundboard(() => worker, idle.defer);
+    const { key, frames } = requests[0];
+    if (reason !== "post") {
+      const receive = worker.onmessage;
+      const data = new Float32Array(frames);
+      wave.synthesize(data, key);
+      receive({ data: { key, data } });
+      assert.equal(idle.next, undefined);
+      if (reason === "truncated")
+        receive({ data: { key: requests[1].key, data: new Float32Array(1) } });
+      else worker["on" + reason]();
+      receive({ data: { key, data: new Float32Array(frames) } });
+      assert.deepEqual(bank.sample(ctx, key).getChannelData(0), data);
+    }
+    assert.equal(stopped, 1);
+    assert.equal(worker.onmessageerror, null);
+    assert.ok(idle.next);
+    idle.drain();
+    const bass = bank.sample(ctx, 36).getChannelData(0);
+    const expected = new Float32Array(bass.length);
+    wave.synthesize(expected, 36);
+    assert.deepEqual(bass, expected);
+    bank.dispose();
+    assert.equal(stopped, 1);
+  }
+});
+
 test("the worker streams upcoming roots once and each transposed sample covers its full release", (t) => {
   const { Soundboard } = require("./.compiled/recital");
   const { synthesize, rate } = require("./.compiled/piano-wave");

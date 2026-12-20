@@ -1,7 +1,9 @@
 import { fingerScore, type Fingering } from "./fingering";
 import { keyPickup } from "./keyboard";
 import { speakerDelay } from "./audio-clock";
-import { type WaveRequest, rate, synthesize } from "./piano-wave";
+import { type WaveRequest, rate, synthesize, renderWave } from "./piano-wave";
+import { assembly } from "./assembly";
+import { preparation as idleWork, type Schedule } from "./idle";
 type Strike = {
   key: number;
   anchor: number;
@@ -388,32 +390,99 @@ export class Soundboard {
   private requested = new Set<number>();
   private ready = new Map<number, Float32Array>();
   private samples = new Map<number, AudioBuffer>();
-  constructor(launch?: () => Worker) {
-    if (!launch) return;
-    try {
-      const worker = (this.worker = launch());
-      worker.onmessage = ({ data: { key, data } }: MessageEvent<Wave>) => {
-        if (
-          worker === this.worker &&
-          this.requested.has(key) &&
-          !this.samples.has(key) &&
-          data?.length === lengths.get(key)
-        )
-          this.ready.set(key, data);
-      };
-      worker.onerror = () => this.endWorker();
-      for (const piece of repertoire) this.prepare(piece, 0.24);
-    } catch {
-      this.endWorker();
+  private readonly local?: ReturnType<typeof idleWork>;
+  private paused = false;
+  private partial?: {
+    key: number;
+    wave: ReturnType<typeof assembly<Float32Array>>;
+  };
+  constructor(launch?: () => Worker, defer?: Schedule) {
+    if (defer) this.local = idleWork(defer);
+    if (launch) {
+      try {
+        const worker = (this.worker = launch());
+        const failed = () => {
+          if (worker !== this.worker) return;
+          this.endWorker();
+          this.queueLocal();
+        };
+        worker.onmessage = ({ data: reply }: MessageEvent<Wave>) => {
+          if (worker !== this.worker) return;
+          if (
+            !(reply?.data instanceof Float32Array) ||
+            reply.data.length !== lengths.get(reply.key)
+          )
+            return failed();
+          if (this.requested.delete(reply.key))
+            this.ready.set(reply.key, reply.data);
+        };
+        worker.onerror = worker.onmessageerror = failed;
+      } catch {
+        this.endWorker();
+      }
     }
+    for (const piece of repertoire) this.prepare(piece, 0.24);
+  }
+  // Keep a partially rendered sample for a restart at the bench.
+  pauseLocal() {
+    this.paused = true;
+    this.local?.clear();
+  }
+
+  // Some WebViews block workers. Spend idle time during the walk to
+  // the bench on the opening chords, then follow the same lookahead.
+  private queueLocal() {
+    if (
+      this.paused ||
+      this.worker ||
+      !this.local ||
+      this.local.busy ||
+      !this.requested.size
+    )
+      return;
+    this.local.queue((until) => {
+      const key = this.requested.values().next().value;
+      if (key === undefined) return;
+      const { wave } = (this.partial ??= {
+        key,
+        wave: assembly(renderWave(new Float32Array(lengths.get(key)!), key)),
+      });
+      do {
+        if (wave.advance()) {
+          this.ready.set(key, wave.finish());
+          this.partial = undefined;
+          this.requested.delete(key);
+          break;
+        }
+      } while (performance.now() < until);
+      this.queueLocal();
+    });
+  }
+  // A selection during the walk leaves time for the first phrase.
+  // Keep the partial sample, but skip the other unstarted introductions.
+  prime(index: number) {
+    const piece = repertoire[index];
+    if (!piece) return;
+    if (!this.worker) {
+      this.requested.clear();
+      if (this.partial) this.requested.add(this.partial.key);
+    }
+    this.prepare(piece, 1.6);
   }
   prepare(piece: Piece, until: number, cursor = 0) {
-    if (!this.worker) return cursor;
+    if (!this.worker && !this.local) return cursor;
+    this.paused = false;
     const notes = piece.notes;
     while (cursor < notes.length && notes[cursor].at <= until) {
       const key = rootOf(notes[cursor++].key);
-      if (this.requested.has(key) || this.samples.has(key)) continue;
+      if (
+        this.requested.has(key) ||
+        this.ready.has(key) ||
+        this.samples.has(key)
+      )
+        continue;
       this.requested.add(key);
+      if (!this.worker) continue;
       try {
         this.worker.postMessage({
           key,
@@ -421,9 +490,10 @@ export class Soundboard {
         } satisfies WaveRequest);
       } catch {
         this.endWorker();
-        break;
+        if (!this.local) break;
       }
     }
+    this.queueLocal();
     return cursor;
   }
   sample(ctx: AudioContext, key: number) {
@@ -432,8 +502,13 @@ export class Soundboard {
     if (!sample) {
       sample = ctx.createBuffer(1, lengths.get(root) ?? rate * 4, rate);
       const data = sample.getChannelData(0);
-      const wave = this.ready.get(root);
-      // Slow, absent or blocked workers cannot delay the audio clock.
+      // If playback catches up, finish only the remaining harmonics.
+      this.requested.delete(root);
+      let wave = this.ready.get(root);
+      if (this.partial?.key === root) {
+        wave = this.partial.wave.finish();
+        this.partial = undefined;
+      }
       if (wave) {
         data.set(wave);
         this.ready.delete(root);
@@ -444,11 +519,16 @@ export class Soundboard {
   }
   private endWorker() {
     if (!this.worker) return;
-    this.worker.onmessage = this.worker.onerror = null;
+    this.worker.onmessage =
+      this.worker.onerror =
+      this.worker.onmessageerror =
+        null;
     this.worker.terminate();
     this.worker = undefined;
   }
   dispose() {
+    this.local?.clear();
+    this.partial = undefined;
     this.endWorker();
     this.requested.clear();
     this.samples.clear();
@@ -620,6 +700,7 @@ export class Recital {
     this.schedule();
   }
   stop(immediate = false) {
+    this.bank.pauseLocal();
     if (this.timer !== undefined) clearInterval(this.timer);
     this.timer = undefined;
     this.piece = undefined;

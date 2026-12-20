@@ -243,7 +243,7 @@ function* buildConcert(
     city.walker.stop();
     city.reaction.voice = undefined;
     player = pianist(subject, x, z);
-    if (!sound.muted) bank = new Soundboard(launch);
+    if (!sound.muted) bank = new Soundboard(launch, schedule);
     const p = city.walker.pose;
     start.set(p.x, -0.069, p.z);
     setHome(wide);
@@ -260,7 +260,8 @@ function* buildConcert(
     wake();
   }
   function stop(immediate = false) {
-    music?.stop(immediate);
+    if (music) music.stop(immediate);
+    else bank?.pauseLocal();
     index = -1;
     publish();
     wake();
@@ -285,12 +286,13 @@ function* buildConcert(
       music = new Recital(
         audio.ctx,
         audio.output,
-        (bank ??= new Soundboard(launch)),
+        (bank ??= new Soundboard(launch, schedule)),
       );
     }
     sound.unlock();
     index = id;
     if (elapsed >= travel + 0.52) music.start(id);
+    else bank?.prime(id);
     publish();
     wake();
   }
