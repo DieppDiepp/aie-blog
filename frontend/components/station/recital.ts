@@ -454,6 +454,7 @@ export type RecitalCue = {
   pedal: number;
   ringing: number;
   depth?: Float32Array;
+  pressure?: Float32Array;
   fingering?: Fingering;
   seconds?: number;
 };
@@ -479,6 +480,7 @@ export class Recital {
   private readonly fading = new Set<Voice>();
   private readonly held: number[] = [];
   private readonly depth = new Float32Array(88);
+  private readonly pressure = new Float32Array(88);
   private piece?: Piece;
   private startTime = 0;
   private audibleAt = 0;
@@ -515,12 +517,15 @@ export class Recital {
     cue.ringing = cue.pedal = cue.accent = cue.ending = 0;
     cue.bar = -1;
     cue.depth = undefined;
+    cue.pressure = undefined;
     cue.fingering = undefined;
     if (!piece || t >= piece.duration) return this.held;
     cue.depth = this.depth;
+    cue.pressure = this.pressure;
     cue.fingering = piece.fingering;
     cue.seconds = t;
     this.depth.fill(0);
+    this.pressure.fill(0);
     // Follow the score clock even when the visual clock drops a frame.
     // The last rolled chord has a different length in every piece.
     cue.bar = Math.max(0, t / piece.bar);
@@ -551,7 +556,17 @@ export class Recital {
           (note.lift + 0.048 - t) / 0.048,
         );
         const key = note.key - 21;
-        this.depth[key] = Math.max(this.depth[key], u * u * (3 - 2 * u));
+        const travel = u * u * (3 - 2 * u);
+        this.depth[key] = Math.max(this.depth[key], travel);
+        // The fingertip unloads before lift. The spring keeps moving
+        // after that, but a returning key must not glow on its own.
+        if (t < note.lift) {
+          const force = Math.min(1, (note.lift - t) / 0.032);
+          this.pressure[key] = Math.max(
+            this.pressure[key],
+            travel * force * force * (3 - 2 * force),
+          );
+        }
       }
       if (delay <= 0 && delay > -0.46) {
         const decay = 1 + delay / 0.46;
@@ -600,6 +615,7 @@ export class Recital {
     this.lead.accent = this.lead.ending = 0;
     this.lead.bar = -1;
     this.lead.depth = undefined;
+    this.lead.pressure = undefined;
     this.lead.fingering = undefined;
     this.held.length = 0;
     const now = this.ctx.currentTime;

@@ -790,6 +790,32 @@ function contactProbe(board, rig) {
   return check;
 }
 
+test("interrupting a chord clears the key lights before the springs finish returning", (t) => {
+  const T = require("three");
+  const { player, advance } = stage(t);
+  const scene = new T.Scene();
+  const board = require("./.compiled/grand-piano").grandPiano(scene, 0, 0);
+  const keyboard = board.root.getObjectByName("Concert keys");
+  const tint = keyboard.instanceColor.array,
+    natural = tint.slice();
+  const pose = keyboard.instanceMatrix.array,
+    rest = pose.slice();
+  player.start(0);
+  advance(preparation + 0.05);
+  board.play(player.keys, 0.05, false, player.lead);
+  assert.notDeepEqual(tint, natural);
+  player.stop(true);
+  board.play(player.keys, 0.01, false, player.lead);
+  assert.deepEqual(tint, natural);
+  assert.notDeepEqual(pose, rest);
+  const version = keyboard.instanceColor.version;
+  board.play(player.keys, 0.1, false, player.lead);
+  assert.deepEqual(pose, rest);
+  assert.equal(keyboard.instanceColor.version, version);
+  player.dispose();
+  require("./.compiled/parts").disposeScene(scene);
+});
+
 test("key travel follows speaker time through a skipped frame and a repeated strike", (t) => {
   const T = require("three");
   const { player, advance, ctx } = stage(t);
@@ -854,6 +880,7 @@ test("key travel follows speaker time through a skipped frame and a repeated str
   }
   player.stop(true);
   assert.equal(player.lead.depth, undefined);
+  assert.equal(player.lead.pressure, undefined);
   assert.equal(tip(0, true), 0);
   player.dispose();
   require("./.compiled/parts").disposeScene(scene);
@@ -877,6 +904,10 @@ for (const hz of [24, 30, 60, 120]) {
         0,
       );
       const probe = contactProbe(board, rig);
+      const tint =
+        board.root.getObjectByName("Concert keys").instanceColor.array;
+      const rest = tint.slice();
+      let lit = 0;
       const used = new Set(),
         all = new Set();
       let worst = 0,
@@ -914,6 +945,21 @@ for (const hz of [24, 30, 60, 120]) {
             }
           }
           for (const j of used) all.add(j);
+          // Include the hammer approach and the spring return outside
+          // player.keys. Check the submitted instance colours directly.
+          used.clear();
+          for (let j = 0; j < 88; j++) {
+            if (tint[3 * j] === rest[3 * j]) continue;
+            lit++;
+            const note = j + 21;
+            assert.ok(
+              probe(note, used) < 0.0002,
+              "illuminated without a finger on key " +
+                note +
+                " at " +
+                player.time,
+            );
+          }
           held = new Set(keys);
         }
         sit.leave();
@@ -923,6 +969,7 @@ for (const hz of [24, 30, 60, 120]) {
       assert.ok(strokes >= 786 && strokes <= 787);
       assert.ok(samples > 10000);
       assert.equal(all.size, 10);
+      assert.ok(lit > 0.95 * samples);
       assert.ok(worst < 0.0002, "worst held gap " + worst + " at " + missed);
       assert.ok(fastest < 2.65, "fastest " + fastest);
       player.dispose();

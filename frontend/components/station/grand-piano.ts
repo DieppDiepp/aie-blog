@@ -25,6 +25,7 @@ function keyboard(root: T.Group) {
   const transform = new T.Object3D(),
     paint = new T.Color();
   const travel = new Float32Array(88),
+    light = new Float32Array(88),
     pressed = new Uint8Array(88);
   function write(i: number) {
     const midi = i + 21,
@@ -38,15 +39,21 @@ function keyboard(root: T.Group) {
     transform.rotation.x = keyAngle(dark, travel[i]);
     transform.updateMatrix();
     keys.setMatrixAt(i, transform.matrix);
+  }
+  function tint(i: number) {
+    const dark = sharp(i + 21);
     keys.setColorAt(
       i,
       paint
         .setHex(dark ? 0x0f1425 : 0xfff7e8)
-        .lerp(hit, travel[i] * (dark ? 0.83 : 0.64)),
+        .lerp(hit, light[i] * (dark ? 0.83 : 0.64)),
     );
   }
   const hit = new T.Color(0x65dfff);
-  for (let i = 0; i < 88; i++) write(i);
+  for (let i = 0; i < 88; i++) {
+    write(i);
+    tint(i);
+  }
   keys.instanceMatrix.setUsage(T.DynamicDrawUsage);
   keys.instanceColor!.setUsage(T.DynamicDrawUsage);
   keys.boundingSphere = new T.Sphere(new T.Vector3(0, 0.79, -0.58), 0.68);
@@ -58,6 +65,7 @@ function keyboard(root: T.Group) {
     dt: number,
     reduced: boolean,
     depth?: Float32Array,
+    pressure?: Float32Array,
   ) => {
     // Direct previews and releases after an interruption have no score clock.
     if (!depth) {
@@ -66,7 +74,9 @@ function keyboard(root: T.Group) {
       for (const n of notes) if (n >= 21 && n <= 108) pressed[n - 21] = 1;
     }
     let first = 88,
-      last = -1;
+      last = -1,
+      firstTint = 88,
+      lastTint = -1;
     resting = true;
     const step = Math.min(0.1, Math.max(0, dt));
     for (let i = 0; i < 88; i++) {
@@ -83,12 +93,17 @@ function keyboard(root: T.Group) {
         first = Math.min(first, i);
         last = i;
       }
-      if (travel[i]) resting = false;
+      const force = pressure ? pressure[i] : target ? travel[i] : 0;
+      if (light[i] !== force) {
+        light[i] = force;
+        tint(i);
+        firstTint = Math.min(firstTint, i);
+        lastTint = i;
+      }
+      if (travel[i] || light[i]) resting = false;
     }
-    if (last >= first) {
-      updateDepth(first, last);
-      updateTint(first, last);
-    }
+    if (last >= first) updateDepth(first, last);
+    if (lastTint >= firstTint) updateTint(firstTint, lastTint);
   };
 }
 
@@ -426,10 +441,16 @@ export function* buildGrand(x: number, z: number) {
     keys: readonly number[],
     dt: number,
     reduce: boolean,
-    cue?: Pick<RecitalCue, "pedal" | "ringing" | "depth">,
+    cue?: Pick<RecitalCue, "pedal" | "ringing" | "depth" | "pressure">,
   ) {
     pedal.press(reduce ? 0 : (cue?.pedal ?? 0));
-    press(keys, dt, reduce, reduce ? undefined : cue?.depth);
+    press(
+      keys,
+      dt,
+      reduce,
+      reduce ? undefined : cue?.depth,
+      reduce ? undefined : cue?.pressure,
+    );
     dial.play(keys, reduce, cue?.ringing);
     // Light the etched orbit with each chord using the existing enamel batch.
     const strength = Math.min(1, keys.length * 0.29);
