@@ -2,7 +2,7 @@ import { SlopeContact } from "./slope-contact";
 import { terrainHeight } from "./terrain";
 import * as T from "three";
 import { Reactions } from "./visitor-expression";
-import { RestPose } from "./visitor-rest";
+import { RestPose, foldBehind } from "./visitor-rest";
 import { Glance } from "./visitor-glance";
 import { Drape } from "./drape";
 import { visitorShadow } from "./visitor-shadow";
@@ -120,6 +120,10 @@ export function animateVisitor(
       lead,
     );
     const crouch = moments.pet;
+    const free =
+      1 - Math.max(crouch, moments.clouds, moments.reading, dance.weight);
+    const clasp = idle.clasp * free;
+    const dip = idle.dip * free;
     // Transfer weight in two beats. Step back onto the turning toe
     // before lifting the free leg, then reverse the order on landing.
     const plant = T.MathUtils.smoothstep(dance.pivot, 0, 0.5),
@@ -148,6 +152,7 @@ export function animateVisitor(
       0.06 * rise +
       0.021 * floatBeat -
       dance.sink -
+      0.041 * dip -
       stance -
       0.107 * run +
       carry * (0.017 + 0.008 * drive) -
@@ -169,6 +174,7 @@ export function animateVisitor(
     torso.rotation.set(
       0.035 +
         0.77 * crouch +
+        0.095 * dip +
         0.175 * run -
         0.069 * carry -
         0.061 * walkSway +
@@ -200,7 +206,9 @@ export function animateVisitor(
     head.rotation.y += 0.58 * curve;
     const rest = (1 - run) * (1 - dash) * (1 - airborne);
     head.rotation.z -= rest * (0.036 + 0.013 * breath) + 0.086 * idle.wrist;
-    head.rotation.x += 0.029 * idle.breath - 0.033 * idle.lift;
+    head.rotation.x += 0.029 * idle.breath + 0.046 * clasp + 0.082 * dip;
+    head.rotation.z -= 0.074 * dip;
+    head.rotation.y -= 0.16 * clasp;
     torso.rotation.y -= rest * 0.085;
     head.rotation.y += rest * 0.126;
     const lastLook = look.yaw;
@@ -211,7 +219,10 @@ export function animateVisitor(
     rig.gaze.x = T.MathUtils.clamp(rig.gaze.x + 1.76 * curve, -1, 1);
     reaction.step(walker, dt, reduce, rig.gaze, head.rotation, look.reply);
     if (walker.dance.busy || walker.dashing) rig.gaze.z = 0;
-    const gesture = Math.max(idle.lift, 0.3 * look.reply * idle.amount);
+    if (clasp) {
+      rig.gaze.y = T.MathUtils.lerp(rig.gaze.y, -0.36, dip);
+      rig.mood.x = T.MathUtils.lerp(rig.mood.x, 0.46 + 0.2 * dip, clasp);
+    }
     for (const { s, thigh, calf, boot, arm, forearm, foot } of legs) {
       const t = (phase + (s === 1 ? 0 : 0.5)) % 1;
       foot.step(t, pace, steps.striding, travel, dt, spring);
@@ -292,8 +303,12 @@ export function animateVisitor(
       thigh.rotation.z += s < 0 ? 0.007 * rise : 0.048 * rise + 0.008 * point;
       // The two 45 cm links project onto the thigh's lateral axis.
       // Cancel the hip translation at the ankle instead of moving the feet.
-      const tilt = shift ? shift / (0.9 * Math.max(0.25, reach * reach)) : 0;
+      const level = Math.max(0.25, reach * reach);
+      const tilt = shift / (0.9 * level);
+      // The parallel knees shorten the sideways projection of the two
+      // links by cos²(knee / 2). Preserve the gathered ankle spacing.
       thigh.rotation.z -= tilt;
+      if (dip) thigh.rotation.z -= s * 0.033 * gather * dip * (1 / level - 1);
       boot.rotation.z =
         tilt * thigh.scale.x * calf.scale.x +
         (terrain.active ? terrain.roll : 0);
@@ -312,10 +327,10 @@ export function animateVisitor(
           0.111 * run +
           0.55 * airborne +
           0.17 * settle +
-          rest * (s > 0 ? 0.309 : 0.312) +
-          0.014 * breath);
+          0.152 * rest +
+          0.006 * breath);
       arm.rotation.x = T.MathUtils.lerp(
-        (0.073 - 0.113 * rest + 0.168 * run + (0.595 + 0.092 * sprint) * pump) *
+        (0.073 - 0.045 * rest + 0.168 * run + (0.595 + 0.092 * sprint) * pump) *
           (1 - dash) +
           dash * (0.58 + s * 0.67),
         0.16 + 0.79 * s,
@@ -326,7 +341,7 @@ export function animateVisitor(
           0.824 * run +
           0.067 * pump +
           0.51 * dash -
-          rest * (s > 0 ? 0.353 : 0.326),
+          rest * (s > 0 ? 0.178 : 0.161),
         -0.72,
         airborne,
       );
@@ -334,16 +349,14 @@ export function animateVisitor(
       forearm.rotation.x += s * curve * 0.31;
       // Let the weighted arm hang lower. The opposite sleeve follows
       // the rib cage before the forearm and fingers catch up.
-      arm.rotation.z +=
-        s * (-0.074 * idle.amount + 0.023 * idle.breath) -
-        0.049 * idle.shoulder;
-      arm.rotation.x += 0.047 * s * idle.wrist - 0.045 * idle.breath;
-      forearm.rotation.x += 0.104 * idle.amount + 0.101 * s * idle.wrist;
+      arm.rotation.z += s * 0.008 * idle.breath - 0.011 * idle.shoulder;
+      arm.rotation.x += 0.022 * s * idle.wrist - 0.016 * idle.breath;
+      forearm.rotation.x += 0.043 * s * idle.wrist;
       // Start at the shoulder. The elbow follows by a fraction of a
       // breath, with a longer, softer arc on the free side.
       const cycle = idle.phase * 1.64 + (s > 0 ? 0.8 : 3.45);
-      const drift = idle.amount * (1 - gesture * 0.45);
-      arm.rotation.x += drift * 0.094 * Math.sin(cycle);
+      const drift = idle.amount;
+      arm.rotation.x += drift * 0.055 * Math.sin(cycle);
       // Leave the wrist behind the advancing elbow, then sweep it in as
       // the hand passes the waist. Keep the running line clear of the hip.
       arm.rotation.z +=
@@ -352,13 +365,8 @@ export function animateVisitor(
         carry * (0.304 - 0.425 * drive + 0.178 * s * follow + 0.12 * pump);
       forearm.rotation.x += spring * (0.155 + 0.16 * pump);
       forearm.rotation.z -= s * carry * (0.125 + 0.04 * pump);
-      arm.rotation.z += s * drift * 0.065 * Math.sin(0.67 * cycle);
-      forearm.rotation.x -= drift * (0.067 + 0.14 * Math.sin(cycle - 0.86));
-      if (s > 0) {
-        arm.rotation.z += 0.12 * gesture;
-        arm.rotation.x -= 0.29 * gesture;
-        forearm.rotation.x -= 1.08 * gesture;
-      }
+      arm.rotation.z += s * drift * 0.012 * Math.sin(0.67 * cycle);
+      forearm.rotation.x -= drift * 0.08 * Math.sin(cycle - 0.86);
     }
 
     rig.stride.set(
@@ -373,15 +381,9 @@ export function animateVisitor(
     }
     for (let i = 0; i < 2; i++) {
       const side = limbs[i].s;
-      const open = i === 1 ? gesture : 0;
       const wave = side * idle.wrist + 0.46 * idle.breath;
       const curl =
-        0.18 +
-        0.07 * run +
-        0.1 * dash -
-        0.18 * spring +
-        0.052 * wave -
-        0.32 * open;
+        0.18 + 0.07 * run + 0.1 * dash - 0.18 * spring + 0.052 * wave;
       // Unfurl from the index to the little finger. The wrist lags the
       // elbow, then rolls back as the small fingers fold into the palm.
       const phase = idle.phase * 1.64 + (side > 0 ? 0.8 : 3.45);
@@ -390,28 +392,22 @@ export function animateVisitor(
       const flex = side * carry * follow;
       limbs[i].forearm.rotation.y +=
         side *
-        (0.39 * ripple + 0.13 * flex + 0.25 * float + 0.38 * run * (1 - dash));
-      // Turn the inner wrist toward the face as the elbow lifts.
-      // At rest let each forearm fall back towards the hip.
-      limbs[i].forearm.rotation.z -=
-        side *
-        (0.045 * float + 0.035 * ripple + (i === 1 ? 0.21 * gesture : 0));
+        (0.234 * ripple +
+          0.13 * flex +
+          0.105 * float +
+          0.38 * run * (1 - dash));
+      // Keep a small gap between the inside of the wrist and the skirt.
+      limbs[i].forearm.rotation.z -= side * (0.098 * rest + 0.012 * ripple);
       rig.hands[i].set(
         curl + 0.17 * ripple + 0.09 * flex,
-        0.085 * wave -
-          0.19 * open +
-          0.11 * side * swing +
-          0.165 * ripple -
-          0.14 * flex,
+        0.085 * wave + 0.11 * side * swing + 0.165 * ripple - 0.14 * flex,
         0.056 +
-          0.112 * open +
           0.055 * airborne -
           0.021 * run +
           0.035 * ripple +
           0.049 * carry +
           0.068 * spring,
-        0.045 * wave +
-          0.16 * open -
+        0.045 * wave -
           0.085 * side * swing +
           0.13 * flex +
           0.125 * spring +
@@ -424,7 +420,7 @@ export function animateVisitor(
         curl - 0.13 + 0.13 * float * Math.sin(phase - 1.52) - 0.04 * flex,
       );
     }
-    limbs[1].forearm.rotation.y += 1.14 * gesture + 0.127 * idle.wrist;
+    if (clasp) foldBehind(rig, clasp, idle.breath);
     moments.pose(rig);
     // Drive the cloth from the dancer's waist, independently of camera yaw.
     const twist = torso.rotation.y * dance.weight;
@@ -455,8 +451,10 @@ export function animateVisitor(
     // the nape instead of carrying them through the waist with the chin.
     const tilt = head.rotation.x + torso.rotation.x;
     const gravity = dance.weight * (tilt < 0 ? 0.96 : 0.42) * tilt;
+    // Make room under the long locks as the elbows sweep back.
+    const sweepBack = clasp * (0.114 + 0.37 * (1 - clasp));
     rig.pony.rotation.set(
-      drape.pitch - hanging - gravity,
+      drape.pitch - hanging - gravity + sweepBack,
       -drape.sway * 0.21 - 0.76 * dance.weight * head.rotation.y,
       drape.roll * 0.76,
     );

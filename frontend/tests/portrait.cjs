@@ -847,7 +847,7 @@ test("the split trains reach below the knees and the painted panels have matchin
   g.dispose();
 });
 
-test("both hands clear the pleated skirt through idle breathing, shifts and the raised hand gesture", () => {
+test("both hands clear the pleated skirt through idle breathing, shifts and the behind-the-back clasp", () => {
   const rig = explorer(new T.Scene());
   const step = animateVisitor(rig);
   const w = new Walker({ ...spawn });
@@ -866,9 +866,13 @@ test("both hands clear the pleated skirt through idle breathing, shifts and the 
     3150,
     4500,
     6700,
+    8700,
+    8850,
     9150,
     10000,
+    10700,
     11300,
+    11350,
     14800,
     15700,
   ]) {
