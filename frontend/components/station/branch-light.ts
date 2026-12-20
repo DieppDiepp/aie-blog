@@ -1,38 +1,66 @@
 import * as T from "three";
+import type { Crosswind } from "./crosswind";
+import {
+  hillUniforms,
+  hillLight,
+  hillPigment,
+  hillPose,
+  type HillFrame,
+} from "./hill-motion";
 
-// The streamed meadow and permanent landmarks share one vertex layout and
-// one program. Alpha stores stiffness, keeping stones and roots stationary.
-// Both use uniform, axis-aligned position packing, so decode wind in metres.
+// The streamed meadow and permanent landmarks share one program.
 export const meadowReach = 0.065;
 export function meadowWind(
-  paint: T.MeshStandardMaterial,
-  wind: T.Uniform<number>,
-  crosswind = new T.Uniform(new T.Vector2()),
+  paint: T.MeshLambertMaterial,
+  air: Crosswind,
+  frame: HillFrame,
+  leaf: T.Texture,
 ) {
   const sight = paint.onBeforeCompile;
   paint.onBeforeCompile = function (shader, renderer) {
     sight.call(this, shader, renderer);
-    shader.uniforms.groveWind = wind;
-    shader.uniforms.crosswind = crosswind;
+    shader.uniforms.groveWind = air.clock;
+    shader.uniforms.crosswind = air.force;
+    shader.uniforms.millTurn = air.millTurn;
+    shader.uniforms.hillOrigin = { value: frame.origin };
+    shader.uniforms.hillFace = { value: frame.face };
+    shader.uniforms.hillLeaf = { value: leaf };
     shader.vertexShader =
-      "uniform float groveWind;\nuniform vec2 crosswind;\n" +
-      shader.vertexShader.replace(
-        "#include <begin_vertex>",
-        `
-      #include <begin_vertex>
-      #ifdef USE_COLOR_ALPHA
-        if(vColor.a<1.){
-          vec3 world=(modelMatrix*vec4(position,1.)).xyz;
-          float swell=sin(dot(world.xz,vec2(.27,.19))+.91*groveWind);
-          float ripple=sin(dot(world.xz,vec2(1.21,.76))+1.85*groveWind);
-          float gust=${meadowReach}*(1.-vColor.a)*(.72*swell+.28*ripple);
-          vec2 lean=vec2(.86,.48)*(.48*gust)+crosswind*(.51*${meadowReach}*(1.-vColor.a));
-          transformed+=vec3(lean.x,-.07*gust,lean.y)/modelMatrix[0].x;
-          vColor.a=1.;
-        }
-      #endif
-      `,
-      );
+      `uniform float groveWind;
+       uniform vec2 crosswind;
+       #define MEADOW_REACH ${meadowReach}
+       ${hillUniforms}
+      ` +
+      shader.vertexShader
+        .replace(
+          "#include <common>",
+          "#include <common>\n#include <lights_pars_begin>",
+        )
+        .replace(
+          "#include <project_vertex>",
+          "#include <project_vertex>\n" + hillLight,
+        )
+        .replace(
+          "#include <beginnormal_vertex>",
+          "#include <beginnormal_vertex>\n" + hillPose,
+        )
+        .replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\n transformed+=hillOffset/modelMatrix[0].x;",
+        );
+    shader.fragmentShader =
+      "uniform sampler2D hillLeaf; uniform vec3 hillOrigin; uniform vec2 hillFace; uniform float groveWind;\n" +
+      shader.fragmentShader
+        .replace(
+          "#include <color_fragment>",
+          "#include <color_fragment>\n" + hillPigment,
+        )
+        .replace(
+          "#include <lights_fragment_begin>",
+          "reflectedLight.directDiffuse=diffuseColor.rgb;",
+        )
+        .replace("#include <lights_fragment_maps>", "")
+        .replace("#include <lights_fragment_end>", "");
   };
 }
 

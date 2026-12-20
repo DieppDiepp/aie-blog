@@ -771,8 +771,115 @@ test("the four silhouette buffers stay light and returning reproduces every flow
     second.dispose();
     disposeScene(story.mesh);
   }
-  assert.ok(bytes <= 305000, "opening bytes " + bytes);
-  assert.equal(total, 28446 * 3);
+  assert.ok(bytes <= 245000, "opening bytes " + bytes);
+  assert.equal(total, 26788 * 3);
+});
+
+test("the mill integrates wind without reversing at a lull or moving in reduced motion", () => {
+  const { Crosswind, windStrength } = lib("crosswind");
+  const air = new Crosswind(),
+    turn = air.millTurn.value;
+  const dt = 1 / 60;
+  for (let i = 0; i < 3600; i++) {
+    const previous = turn.clone();
+    air.advance(dt, false);
+    assert.ok(Math.abs(turn.lengthSq() - 1) < 1e-12);
+    const speed = -Math.atan2(previous.cross(turn), previous.dot(turn)) / dt;
+    assert.ok(
+      speed > 0 &&
+        Math.abs(speed - (0.14 + 0.45 * windStrength((i + 0.5) * dt))) <
+          0.00002,
+    );
+  }
+  const before = turn.clone();
+  air.advance(30, true);
+  assert.ok(turn.equals(before));
+  const jump = new Crosswind();
+  jump.advance(60, false);
+  assert.ok(jump.millTurn.value.distanceTo(turn) < 1e-9);
+});
+
+test("hill mechanisms move as one at both resolutions and leave only fixed silhouettes in the sun map", () => {
+  const { hillPart: k, millHub, skyHeight } = lib("hill-motion");
+  const expected = {
+    lab: [k.rotor, k.cascade],
+    sky: [k.globe, k.equator, k.ecliptic, k.meridian, k.aurora, k.stars],
+    desk: [k.crown, k.trail, k.trail + 3, k.lantern, k.lantern + 4],
+    plaza: [k.folio, k.books, k.books + 2, k.lantern],
+  };
+  const { sunPass } = lib("sun-pass");
+  const axis = new T.Vector3(),
+    center = new T.Vector3(),
+    v = new T.Vector3();
+  const floor = new T.MeshBasicMaterial();
+  for (const { bridge } of woods) {
+    const { mesh, frame } = lib("island-stories").islandStory(bridge);
+    const land = new T.Group();
+    land.add(mesh);
+    lib("plaza-batches").packPosition(mesh);
+    mesh.updateMatrixWorld();
+    assert.equal(mesh.frustumCulled, false);
+    const g = mesh.geometry,
+      { color, position } = g.attributes;
+    const { shadowStart, shadowCount, farCount } = g.userData;
+    const tag = (i) => color.array[i * 4 + 3];
+    const ids = new Set(),
+      close = new Set(),
+      far = new Set();
+    for (let i = 0; i < g.index.count; i++) {
+      const id = tag(g.index.getX(i));
+      assert.ok(id > k.grass);
+      ids.add(id);
+      (i < farCount ? far : close).add(id);
+      if (i >= shadowStart && i < shadowStart + shadowCount) {
+        assert.ok(
+          id === k.fixed || id === k.crown || id === k.globe,
+          bridge.site.id + " casts a moving part",
+        );
+      }
+    }
+    for (const id of expected[bridge.site.id])
+      assert.ok(ids.has(id), bridge.site.id + " missing " + id);
+    for (const id of [k.rotor, k.equator, k.ecliptic, k.meridian, k.folio]) {
+      if (ids.has(id)) assert.ok(close.has(id) && far.has(id));
+    }
+    assert.ok(
+      shadowStart > 0 &&
+        shadowCount > 0 &&
+        shadowStart + shadowCount === farCount,
+    );
+    g.setDrawRange(0, 0);
+    const pass = sunPass(land, floor, new T.Vector2());
+    assert.equal(pass.scene.children[0].geometry, g);
+    assert.deepEqual(g.drawRange, { start: shadowStart, count: shadowCount });
+    pass.release();
+    assert.deepEqual(g.drawRange, { start: 0, count: 0 });
+    assert.equal(g.index.version, 0);
+    // Test the entire swept circle analytically, including the quantized
+    // tips of the spars and the close-up graduation marks on every ring.
+    axis.set(frame.face.x, 0, frame.face.y);
+    assert.ok(Math.abs(axis.length() - 1) < 1e-9);
+    center.copy(frame.origin).addScaledVector(axis, millHub.depth);
+    center.y += millHub.height;
+    for (let i = 0; i < position.count; i++) {
+      const id = tag(i);
+      if (id < k.stars || id === k.fixed) continue;
+      v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+      if (id === k.rotor) {
+        v.sub(center);
+        const depth = v.dot(axis);
+        assert.ok(Math.abs(depth) < 0.8);
+        const reach = v.addScaledVector(axis, -depth).length();
+        assert.ok(reach < 7.05 && millHub.height - reach > 2.5);
+      } else {
+        v.sub(frame.origin);
+        assert.ok(Math.hypot(v.x, v.z) < 5.3);
+        if (id !== k.stars) assert.ok(Math.abs(v.y - skyHeight) < 4.9);
+      }
+    }
+    disposeScene(land);
+  }
+  floor.dispose();
 });
 
 test("turns trim the landmark draw without dropping any packed triangle in the view", () => {
@@ -869,15 +976,31 @@ test("stems stay rooted above the terrain, the reed beds leave the springs clear
     const { geometry: g, beds } = assembly(story.meadow()).finish();
     const mat = story.mesh.material;
     lib("island-gardens").gardenSight(mat);
-    const wind = new T.Uniform(0.5);
-    meadowWind(mat, wind);
-    const shader = { ...T.ShaderLib.standard, uniforms: {} };
+    const air = new (lib("crosswind").Crosswind)(),
+      leaf = new T.Texture();
+    meadowWind(mat, air, story.frame, leaf);
+    const shader = { ...T.ShaderLib.lambert, uniforms: {} };
     mat.onBeforeCompile(shader);
     assert.ok(shader.uniforms.gardenFocus);
-    assert.equal(shader.uniforms.groveWind, wind);
+    assert.equal(shader.uniforms.groveWind, air.clock);
+    assert.equal(shader.uniforms.crosswind, air.force);
+    assert.equal(shader.uniforms.millTurn, air.millTurn);
+    assert.equal(shader.uniforms.hillOrigin.value, story.frame.origin);
+    assert.equal(shader.uniforms.hillFace.value, story.frame.face);
+    assert.equal(shader.uniforms.hillLeaf.value, leaf);
+    assert.match(shader.vertexShader, /objectNormal=hillRotate/);
     assert.match(shader.vertexShader, /vColor\.a=1\./);
-    const stiff = story.mesh.geometry.attributes.color;
-    for (let i = 0; i < stiff.count; i++) assert.equal(stiff.getW(i), 1);
+    assert.match(shader.fragmentShader, /textureGrad\(hillLeaf/);
+    leaf.dispose();
+    const { fixed, grass } = lib("hill-motion").hillPart;
+    const stiff = g.attributes.color;
+    for (let i = 0; i < stiff.count; i++) {
+      const tag = stiff.array[i * 4 + 3];
+      assert.ok(
+        tag === fixed || tag <= grass,
+        "grass interpreted as machinery",
+      );
+    }
     const m = new T.Mesh(g, mat);
     packPosition(m);
     m.updateMatrixWorld();

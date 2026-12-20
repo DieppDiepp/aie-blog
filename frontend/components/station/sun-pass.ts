@@ -46,7 +46,9 @@ export function sunPass(
     if (
       paint === floor ||
       paint.transparent ||
-      (!cut && !(paint instanceof T.MeshStandardMaterial))
+      (!cut &&
+        !(paint instanceof T.MeshStandardMaterial) &&
+        mesh.geometry.userData.shadowStart === undefined)
     )
       continue;
     let pass = passes.get(cut);
@@ -82,7 +84,10 @@ export function sunPass(
     if (geometry.userData.shadowCount) {
       const { start, count } = geometry.drawRange;
       restore.push(() => geometry.setDrawRange(start, count));
-      geometry.setDrawRange(0, geometry.userData.shadowCount);
+      geometry.setDrawRange(
+        geometry.userData.shadowStart ?? 0,
+        geometry.userData.shadowCount,
+      );
     }
     const proxy = new T.Mesh(mesh.geometry, pass);
     proxy.matrixAutoUpdate = false;
@@ -281,7 +286,11 @@ export function plazaSun(
     if (!(mesh instanceof T.Mesh)) continue;
     const m = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
     if (m === floor) receive(m, "ground");
-    else if (!m.transparent && m instanceof T.MeshStandardMaterial)
+    else if (
+      !m.transparent &&
+      (m instanceof T.MeshStandardMaterial ||
+        mesh.geometry.userData.shadowStart !== undefined)
+    )
       receive(m, "wall");
     else if (m.alphaTest > 0 && m.map) receive(m, "leaf");
   }

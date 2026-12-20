@@ -429,8 +429,8 @@ export function plaza(
     bark: bark.map!,
     crosswind: air.force,
   });
-  for (const { mesh } of stories)
-    meadowWind(mesh.material, woodland.wind, air.force);
+  for (const { mesh, frame } of stories)
+    meadowWind(mesh.material, air, frame, leaf);
   const sunlight = plazaSun(renderer, land, floor, sun.position, coarse, {
     leaf,
     cast: woodland.cast,

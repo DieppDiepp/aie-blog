@@ -468,6 +468,35 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       assert.equal(fish.instanceMatrix.version, version + 1);
     },
   );
+  await t.test(
+    "the hill mechanisms run from the plaza before a local forest loads and pause in reduced motion",
+    () => {
+      const shaders = ["lab", "plaza", "sky", "desk"].map((id) => {
+        const mesh = scene.getObjectByName("Island story " + id);
+        const shader = { ...T.ShaderLib.lambert, uniforms: {} };
+        mesh.material.onBeforeCompile(shader, {});
+        assert.ok(shader.uniforms.plazaDepth && shader.uniforms.gardenFocus);
+        assert.match(shader.vertexShader, /hillRotate/);
+        return shader.uniforms;
+      });
+      const { millTurn, groveWind, hillLeaf } = shaders[0];
+      for (const uniforms of shaders) {
+        assert.equal(uniforms.groveWind, groveWind);
+        assert.equal(uniforms.millTurn, millTurn);
+        assert.equal(uniforms.hillLeaf.value, hillLeaf.value);
+      }
+      const then = groveWind.value,
+        before = millTurn.value.clone();
+      city.render(1 / 60, 34, false);
+      assert.ok(groveWind.value > then);
+      assert.ok(!millTurn.value.equals(before));
+      const paused = groveWind.value,
+        still = millTurn.value.clone();
+      city.render(1 / 60, 51, true);
+      assert.equal(groveWind.value, paused);
+      assert.ok(millTurn.value.equals(still));
+    },
+  );
   // Grazing the edge of an island must not toggle detail every time
   // the player turns. A distant island stays at silhouette density.
   await t.test(

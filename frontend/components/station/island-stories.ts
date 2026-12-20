@@ -3,6 +3,12 @@ import { surfaceNormals } from "./float-xyz";
 import type { bridges } from "./archipelago";
 import { meadowLayout } from "./meadow-layout";
 import { reedBeds } from "./reed-beds";
+import {
+  hillPart as part,
+  millHub,
+  skyHeight,
+  type HillFrame,
+} from "./hill-motion";
 import { assembly } from "./assembly";
 import { deckY } from "./deck-bounds";
 import { scatter } from "./scatter";
@@ -30,15 +36,18 @@ type Bridge = (typeof bridges)[number];
 // Record the random stream after the permanent landmarks. A revisit
 // reproduces every tuft exactly without rebuilding the towers or trees.
 export function islandStory(bridge: Bridge) {
-  const { geometry, seed, hills } = assembly(storyGeometry(bridge)).finish();
-  const material = new T.MeshStandardMaterial({
+  const { geometry, seed, hills, frame } = assembly(
+    storyGeometry(bridge),
+  ).finish();
+  const material = new T.MeshLambertMaterial({
     vertexColors: true,
-    roughness: 0.75,
-    metalness: 0.05,
     side: T.DoubleSide,
   });
   const mesh = new T.Mesh(geometry, material);
   mesh.name = "Island story " + bridge.site.id;
+  // The animated silhouettes can leave the rest sphere. clip() tests
+  // each swept hill before drawing, also for photo and concert lenses.
+  mesh.frustumCulled = false;
   let near = false;
   const prefix = geometry.userData.farCount as number;
   // Keep a single submission. The three landmarks are tens of metres
@@ -63,8 +72,10 @@ export function islandStory(bridge: Bridge) {
       mesh.visible ? end - start : 0,
     );
   }
+  if (!frame) throw new Error("Missing hill frame");
   return {
     mesh,
+    frame,
     meadow: () => storyGeometry(bridge, seed),
     clip,
     get near() {
@@ -100,7 +111,9 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
   }
   const meadow =
     meadowSeed !== undefined ? meadowLayout(bridge, positions, far) : undefined;
-  let flexible = false;
+  let flexible = false,
+    tag: number = part.fixed;
+  let frame: HillFrame | undefined;
   // Root a blade or flower once. Sampling terrain at every petal bent
   // flowers into the hillside and produced detached tips on a bank.
   function root(p: Point) {
@@ -125,7 +138,9 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
       Math.min(255, Math.round(c.r * 255 * k)),
       Math.min(255, Math.round(c.g * 255 * k)),
       Math.min(255, Math.round(c.b * 255 * k)),
-      flexible ? 255 - Math.min(255, Math.round(320 * Math.max(0, p[1]))) : 255,
+      flexible && p[1] > 0
+        ? Math.round(part.grass * Math.max(0, 1 - p[1] / 0.797))
+        : tag,
     );
     return j;
   }
@@ -166,13 +181,20 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
       indices.push(start + (down ? k : j), start + (down ? j : k), tip);
     }
   }
-  function turn(center: Point, stops: Stop[], n = 8, depth = 1, rough = 0) {
+  function turn(
+    center: Point,
+    stops: Stop[],
+    n = 8,
+    depth = 1,
+    rough = 0,
+    random: () => number = rand,
+  ) {
     let prev = -1;
     for (const [y, r, c] of stops) {
       const first = positions.length / 3;
       for (let i = 0; i < n; i++) {
         const a = (tau * (i + 0.5)) / n,
-          d = r * (1 + rough * (rand() - 0.5));
+          d = r * (1 + rough * (random() - 0.5));
         vertex(
           add(center, [Math.sin(a) * d, y, depth * Math.cos(a) * d]),
           c,
@@ -231,6 +253,37 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
     n = 6,
     depth = 0.86,
   ) {
+    if (!meadow) {
+      // A tapered stone needs just two outlines and a tip. Vary the
+      // shoulders independently in X and Z, consuming the original
+      // three samples per side to preserve every meadow seed.
+      const first = positions.length / 3;
+      for (let i = 0; i < n; i++) {
+        const a = (tau * (i + 0.5)) / n,
+          w = r * (0.45 + 0.2 * rand());
+        vertex(
+          add(p, [Math.sin(a) * w, -0.62 * h, depth * Math.cos(a) * w]),
+          lo,
+          0.69,
+        );
+      }
+      for (let i = 0; i < n; i++) {
+        const a = (tau * (i + 0.5)) / n;
+        vertex(
+          add(p, [
+            Math.sin(a) * r * (0.82 + 0.36 * rand()),
+            0.1 * h,
+            depth * Math.cos(a) * r * (0.82 + 0.36 * rand()),
+          ]),
+          i % 2 ? lo : hi,
+          0.85,
+        );
+      }
+      join(first, first + n, n);
+      cap(first, n, vertex(add(p, [0, -0.67 * h, 0]), lo, 0.5), true);
+      cap(first + n, n, vertex(add(p, [0.08 * r, 0.64 * h, 0]), hi));
+      return;
+    }
     turn(
       p,
       [
@@ -286,7 +339,10 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
   }
   function lantern(p: Point, len: number) {
     const end = add(p, [0, -len, 0]);
+    const string = positions.length / 3;
     beam(p, end, 0.023, 0.023, bronze, 3);
+    // Keep the upper ring attached to the bough.
+    for (let j = 0; j < 3; j++) colors[(string + j * 2) * 4 + 3] = part.fixed;
     turn(
       end,
       [
@@ -312,6 +368,7 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
   // Asymmetric crowns and trailing clusters. The strings of wishes are
   // suspended from the branches instead of being attached to the canopy.
   function blossom(p: Point, r: number) {
+    tag = part.crown;
     turn(
       p,
       [
@@ -324,6 +381,7 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
       0.93,
       0.29,
     );
+    tag = part.fixed;
   }
   function cherry(big: boolean) {
     const s = big ? 1 : 0.54;
@@ -358,7 +416,11 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
       const high = add(mid, pt(0.34, 3.86, -0.31));
       beam(mid, high, s * 0.3, s * 0.084, bark);
       blossom(high, 2.17 * s);
-      if (big && i % 2 === 0) lantern(mid, 1.3 + rand() * 2.3);
+      if (big && i % 2 === 0) {
+        tag = part.lantern + i / 2;
+        lantern(mid, 1.3 + rand() * 2.3);
+        tag = part.fixed;
+      }
       indices = near;
       for (let k = 0; k < (big ? 6 : 3); k++) {
         const b = a + (rand() - 0.5) * 2;
@@ -366,23 +428,22 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
         const size = s * (1.9 + rand() * 3.72);
         const color = rand() < 0.5 ? 0xffb9c4 : 0xe76591;
         const l = radial(b + 1.57, 0.21 * s, 0);
-        let last = start;
-        for (let q = 1; q <= 3; q++) {
+        // Two adjacent segments use the same bent edge. Keep the root
+        // still and give each lower pair more freedom to trail in gusts.
+        const first = positions.length / 3;
+        for (let q = 0; q <= 3; q++) {
+          tag = part.trail + q;
           const end = add(
             start,
             radial(b, 0.28 * s * Math.sin(q * 1.2), (-q * size) / 3),
           );
-          const w = 1 - q * 0.26;
-          face(
-            add(last, l, -w - 0.26),
-            add(last, l, w + 0.26),
-            add(end, l, w),
-            add(end, l, -w),
-            q === 1 ? 0xca4168 : color,
-            q === 3 ? 0xffe6c5 : color,
-          );
-          last = end;
+          const w = 1 - q * 0.26,
+            tint = q === 0 ? 0xca4168 : q === 3 ? 0xffe6c5 : color;
+          const v = vertex(add(end, l, -w), tint, 0.88);
+          vertex(add(end, l, w), tint);
+          if (v !== first) edge(v - 2, v - 1, v, v + 1);
         }
+        tag = part.fixed;
       }
       indices = far;
     }
@@ -479,24 +540,24 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
         w * Math.sin(tilt),
       ]);
     };
+    const start = positions.length / 3;
+    for (let j = 0; j < 48; j++) {
+      const a = (tau * j) / 48;
+      vertex(point(a, -0.074), tint);
+      vertex(point(a, 0.074), j % 2 ? light : tint);
+    }
     for (let j = 0; j < 48; j++) {
       const a = (tau * j) / 48,
-        b = (tau * (j + 1)) / 48;
-      face(
-        point(a, -0.074),
-        point(a, 0.074),
-        point(b, 0.074),
-        point(b, -0.074),
-        tint,
-        j % 2 ? light : tint,
-      );
-      if (j % 12 === 0) stoneBud(point(a, 0), 0.26, 0.49, gold, light, 5);
+        u = start + 2 * j,
+        v = start + 2 * ((j + 1) % 48);
+      edge(u, u + 1, v, v + 1);
+      if (j % 12 === 0) stoneBud(point(a, 0), 0.195, 0.36, gold, light, 5);
       indices = near;
       if (j % 12)
         face(
           point(a, 0.04),
-          point(a, j % 3 ? 0.21 : 0.38),
-          point(a + 0.017, j % 3 ? 0.21 : 0.38),
+          point(a, j % 3 ? 0.16 : 0.23),
+          point(a + 0.017, j % 3 ? 0.16 : 0.23),
           point(a + 0.017, 0.04),
           gold,
           light,
@@ -515,21 +576,35 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
       );
     }
     glacier([0, 0.14, 0], 7.92, 1.39, 0.22);
-    const center: Point = [0, 10.9, 0];
+    const center: Point = [0, skyHeight, 0];
+    tag = part.globe;
     turn(
       center,
       [
-        [-1.8, 0.32, 0x0c459a],
-        [-1.33, 1.28, 0x1983dd],
+        [-1.85, 0.24, 0x0c459a],
+        [-1.67, 0.82, 0x0e57b5],
+        [-1.31, 1.33, 0x1983dd],
+        [-0.71, 1.72, 0x2aabf1],
         [0, 1.87, 0x43cee6],
-        [1.33, 1.28, 0x7fffea],
-        [1.8, 0.32, 0xe0ffff],
+        [0.71, 1.72, 0x55e4ec],
+        [1.31, 1.33, 0x7fffea],
+        [1.67, 0.82, 0xb1fffe],
+        [1.85, 0.24, 0xe0ffff],
       ],
-      16,
+      20,
+      1,
+      0,
+      () => 0.5,
     );
-    orbit(center, 4.25, 0, 0, gold);
-    orbit(center, 3.85, 1.21, 0.51, 0x6cfcca);
+    // Preserve the old sequence for the orbit beads and other hills.
+    for (let i = 0; i < 80; i++) rand();
+    tag = part.equator;
+    orbit(center, 4.58, 0, 0, gold);
+    tag = part.ecliptic;
+    orbit(center, 3.94, 1.21, 0.51, 0x6cfcca);
+    tag = part.meridian;
     orbit(center, 3.38, -0.98, -1.1, gold);
+    tag = part.aurora;
     // The streamers behind the sphere ripple in opposing waves.
     for (let strip = 0; strip < 2; strip++) {
       const start = positions.length / 3;
@@ -538,7 +613,7 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
         const bottom: Point = [
           (t - 0.5) * 13,
           10.1 + strip * 1.3 + 2 * Math.sin(t * 7 + strip),
-          -2.3 + Math.cos(t * 6),
+          -5.2 + 0.19 * Math.cos(t * 6),
         ];
         const height =
           (1 + Math.sin(t * 11) * 0.69) * Math.sin(Math.PI * t) + 0.12;
@@ -551,15 +626,26 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
       }
     }
     indices = near;
+    tag = part.stars;
     for (let i = 0; i < 28; i++) {
-      stoneBud(
-        radial((tau * i) / 28, 2.4 + rand() * 2.5, 5 + rand() * 8),
-        0.11,
-        0.26,
-        0x82cfff,
-        light,
-        4,
-      );
+      const p = radial((tau * i) / 28, 2.4 + rand() * 2.5, 5 + rand() * 8);
+      // Four independent facets taper to the two luminous poles.
+      const first = positions.length / 3;
+      for (let j = 0; j < 4; j++) {
+        vertex(
+          add(
+            p,
+            radial(
+              (tau * j) / 4 + 0.27 * rand(),
+              0.082 + 0.05 * rand(),
+              0.039 * rand(),
+            ),
+          ),
+          j % 2 ? 0x82cfff : 0x6adaff,
+        );
+      }
+      cap(first, 4, vertex(add(p, [0, -0.21, 0]), 0x4e89ca), true);
+      cap(first, 4, vertex(add(p, [0, 0.21, 0]), light));
     }
     indices = far;
   }
@@ -623,9 +709,37 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
       beam(radial(a, 1.6, 7.4), radial(a, 1.61, 10.36), 0.1, 0.1, gold);
       indices = far;
     }
-    const hub: Point = [0, 8.89, 3.17];
-    beam([0, 8.89, 1], hub, 0.44, 0.56, night, 12);
-    stoneBud(hub, 0.79, 1.05, bronze, light, 9);
+    const hub: Point = [0, millHub.height, millHub.depth];
+    beam([0, millHub.height, 1], hub, 0.44, 0.56, night, 12);
+    tag = part.rotor;
+    // A recessed enamel cap and two flared brass collars rotate about
+    // the actual shaft, perpendicular to the plane of the sails.
+    let rim = -1;
+    for (const [depth, r, tint] of [
+      [-0.37, 0.6, bronze],
+      [-0.21, 0.72, gold],
+      [0.17, 0.72, bronze],
+      [0.24, 0.64, light],
+      [0.24, 0.52, gold],
+      [0.19, 0.47, night],
+      [0.26, 0.32, 0x126378],
+      [0.4, 0.19, 0x55eee5],
+    ]) {
+      const first = positions.length / 3;
+      for (let i = 0; i < 12; i++) {
+        const a = (tau * i) / 12;
+        vertex(
+          add(hub, [r * Math.cos(a), r * Math.sin(a), depth]),
+          tint,
+          i % 2 ? 0.82 : 1,
+        );
+      }
+      if (rim !== -1) join(rim, first, 12);
+      rim = first;
+    }
+    cap(rim, 12, vertex(add(hub, [0, 0, 0.47]), 0xf3ffff));
+    // The old irregular hub consumed three samples per facet.
+    for (let i = 0; i < 27; i++) rand();
     for (let j = 0; j < 4; j++) {
       const a = (tau * j) / 4 + 0.53;
       function sail(d: number, w: number): Point {
@@ -646,6 +760,7 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
           sail(d + 0.84, 0.03),
           i === 4 ? 0xef562b : 0xfae4a7,
           i === 4 ? 0xe0522a : 0xfff3cb,
+          i % 2 ? 0.92 : 0.81,
         );
         indices = near;
         beam(sail(d, -0.15), sail(d, w + 0.16), 0.055, 0.055, gold, 4);
@@ -654,6 +769,7 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
       beam(sail(1.26, 1.57), sail(6.44, 0.84), 0.054, 0.048, bronze, 4);
       stoneBud(sail(6.72, 0), 0.18, 0.32, 0xf36516, light, 4);
     }
+    tag = part.fixed;
     // Suspended aquifers, each with a small garden and a spillway.
     for (const side of [-1, 1]) {
       const y = side === 1 ? 5.74 : 8.91;
@@ -672,17 +788,33 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
         0.16,
       );
       palm(p, 2.67);
+      // Follow the lip, then narrow into the receiving basin. The
+      // lower vertices finish below its waterline on both banks.
+      tag = part.cascade;
       for (let i = 0; i < 4; i++) {
-        const x = side * (3.1 + i * 0.16);
+        const x = side * (3.27 + i * 0.16),
+          dx = side * 0.143;
+        const catchX = side * (2.59 + i * 0.147);
+        const h = y - 0.51;
+        const tint = i % 2 ? 0x159abf : 0x78e8de;
         face(
-          [x, y - 0.2, -0.59],
-          [x + 0.17, y - 0.2, -0.59],
-          [x + 0.08, 2 + i * 0.68, -0.07],
-          [x, 2 + i * 0.68, -0.07],
-          i % 2 ? 0x1999bb : 0x6df2d6,
-          0xc8fcef,
+          [x, y - 0.1, -0.55],
+          [x + dx, y - 0.1, -0.55],
+          [x + dx - side * 0.23, h, -0.24],
+          [x - side * 0.23, h, -0.24],
+          0xcffeff,
+          tint,
+        );
+        face(
+          [x - side * 0.23, h, -0.24],
+          [x + dx - side * 0.23, h, -0.24],
+          [catchX + dx, 0.934, -0.08],
+          [catchX, 0.934, -0.08],
+          tint,
+          0xbbf9ff,
         );
       }
+      tag = part.fixed;
       turn(
         [side * 2.86, 0, -0.12],
         [
@@ -782,12 +914,17 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
       if (s > 1) {
         for (let j = 0; j < 7; j++) {
           const y = 0.52 - 0.16 * j;
-          const width = j === 6 ? 0.72 : 1.06;
+          const width =
+            j === 6
+              ? 0.72
+              : j === 0
+                ? 0.67
+                : 1.04 - 0.12 * Math.sin(j * 13.48 + d);
           face(
-            page(0.21, y, 0.23),
+            page(j === 0 ? 0.37 : 0.21, y, 0.23),
             page(width, y - 0.04, 0.23),
             page(width, y, 0.23),
-            page(0.21, y + 0.04, 0.23),
+            page(j === 0 ? 0.37 : 0.21, y + 0.04, 0.23),
             j ? 0xa9644b : 0x9c3323,
           );
         }
@@ -851,9 +988,11 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
         indices = far;
       }
     }
+    tag = part.folio;
     tome([0, 5.48, 0], 1.67, 0.13);
     for (let j = 0; j < 6; j++) {
       const a = (tau * j) / 6;
+      tag = part.books + (j % 3);
       tome(
         radial(a, 2.31, 2.48 + Math.sin(a * 2)),
         0.41 + rand() * 0.26,
@@ -861,8 +1000,10 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
       );
     }
     for (const d of [-1, 1]) {
+      tag = part.lantern + (d + 1);
       lantern([d * 1.49, 9.8, 0.5], 1.46);
       indices = near;
+      tag = part.fixed;
       ivy([d * 2.78, 7.79, 0.71], 5.31);
       ivy([d * 2.46, 7.8, 0.56], 3.62);
       indices = far;
@@ -896,6 +1037,10 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
       outZ = Math.cos(a);
       cairn(radius, theme[0], theme[1]);
       if (!i) {
+        frame = {
+          origin: new T.Vector3(ox, oy, oz),
+          face: new T.Vector2(outX, outZ),
+        };
         if (id === "desk") cherry(true);
         if (id === "plaza") arcade();
         if (id === "sky") heavens();
@@ -945,12 +1090,41 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
         tome([0.28, 4, 1.02], 0.79, -0.37);
         pine([0.14, 0.14, -1.25], i === 1 ? 4.18 : 7.18, jade, 0xaec847);
       }
+      tag = part.fixed;
       // Capture world bounds before position packing, allowing for its
       // quantization error. Both index lists are built in hill order.
       const bounds = new T.Box3(),
         point = new T.Vector3();
       for (let j = vertexStart; j < positions.length; j += 3)
         bounds.expandByPoint(point.fromArray(positions, j));
+      // The longest blade reaches 6.93 m, with the bevel inside .8 m
+      // along the shaft. Bound the whole disc in the hill's basis.
+      if (!i && id === "lab") {
+        const hub = new T.Vector3(
+          ox + millHub.depth * outX,
+          oy + millHub.height,
+          oz + millHub.depth * outZ,
+        );
+        bounds.union(
+          new T.Box3().setFromCenterAndSize(
+            hub,
+            new T.Vector3(
+              14.1 * Math.abs(outZ) + 1.6 * Math.abs(outX),
+              14.1,
+              14.1 * Math.abs(outX) + 1.6 * Math.abs(outZ),
+            ),
+          ),
+        );
+      }
+      // Rotating jewels span a horizontal radius of at most 5.1 m.
+      if (!i && id === "sky")
+        bounds.union(
+          new T.Box3().setFromCenterAndSize(
+            new T.Vector3(ox, oy + skyHeight, oz),
+            new T.Vector3(10.6, 9.8, 10.6),
+          ),
+        );
+      if (!i || id === "desk") bounds.expandByScalar(0.27);
       hills.push({
         bounds: bounds.expandByScalar(0.004),
         first,
@@ -1123,9 +1297,38 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
   if (meadow) {
     geometry.setIndex(meadow.sortedIndex());
     yield;
-  } else geometry.setIndex(far.concat(near));
+  } else {
+    // Keep all moving silhouettes at the front of hill zero. Bake
+    // only solid structures into the fixed sun map, never a frozen sail.
+    const index = new Uint16Array(far.length + near.length);
+    function moves(i: number) {
+      const tag = colors[far[i] * 4 + 3];
+      return tag !== part.fixed && tag !== part.globe && tag !== part.crown;
+    }
+    let start = 0,
+      end = hills[0].last;
+    for (let i = 0; i < hills[0].last; i += 3) {
+      const moving = moves(i) || moves(i + 1) || moves(i + 2);
+      const offset = moving ? start : (end -= 3);
+      if (moving) start += 3;
+      index[offset] = far[i];
+      index[offset + 1] = far[i + 1];
+      index[offset + 2] = far[i + 2];
+    }
+    for (let i = hills[0].last; i < far.length; i++) index[i] = far[i];
+    index.set(near, far.length);
+    geometry.setIndex(new T.BufferAttribute(index, 1));
+    geometry.userData.shadowStart = start;
+    geometry.userData.shadowCount = far.length - start;
+  }
   geometry.userData.farCount = far.length;
-  // At roughness .75 signed bytes leave room for the separate stiffness channel.
+  // Signed bytes leave room for the stiffness and articulation channel.
   surfaceNormals(geometry, 8);
-  return { geometry, seed: rand.snapshot(), hills, beds: meadow?.beds ?? [] };
+  return {
+    geometry,
+    frame,
+    seed: rand.snapshot(),
+    hills,
+    beds: meadow?.beds ?? [],
+  };
 }
