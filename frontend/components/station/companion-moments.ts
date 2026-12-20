@@ -1,4 +1,5 @@
 import * as T from "three";
+import { QuietGestures } from "./quiet-gestures";
 import { WhaleGlance } from "./whale-glance";
 import { Waltz } from "./waltz";
 import { journal } from "./pocket-journal";
@@ -14,6 +15,7 @@ type Rig = ReturnType<typeof explorer>;
 // also request the solo alone. Neither path steers the walker or lens.
 export class CompanionMoments {
   readonly waltz = new Waltz();
+  readonly quiet = new QuietGestures();
   readonly whale = new WhaleGlance();
   solo = false;
   private age = 0;
@@ -43,12 +45,14 @@ export class CompanionMoments {
     turn = 0,
     lead = 0,
     speaking = false,
+    wind = 0,
   ) {
     const manual = w.dance.busy;
     const delta = T.MathUtils.clamp(dt, 0, 0.1);
     const moved = this.last !== w.pose;
     this.last = w.pose;
     if (this.pocket) {
+      this.quiet.clear();
       this.age = 0;
       this.manual = this.yielding = false;
       if (reduce) this.waltz.step(-1, 0, true);
@@ -61,6 +65,7 @@ export class CompanionMoments {
       return;
     }
     if (moved || (!manual && (reduce || !this.enabled))) {
+      this.quiet.clear();
       // No spontaneous gestures indoors, but a manually triggered
       // turn still gets to land. Never carry it across a teleport.
       this.yielding =
@@ -90,6 +95,14 @@ export class CompanionMoments {
     const interrupt = speaking && this.age % 31 >= 21.25;
     this.age = active && !pet && !interrupt ? this.age + delta : 0;
     const t = this.age % 31;
+    this.quiet.step(
+      w,
+      t,
+      delta,
+      wind,
+      active && !pet && !this.solo && !reduce,
+      speaking,
+    );
     const radius = Math.hypot(w.pose.x, w.pose.z);
     const edge =
       radius > perimeter - 4 || Math.abs(radius - centralReach) < 3.2;
@@ -129,7 +142,7 @@ export class CompanionMoments {
       pet = this.pet,
       sky = this.clouds;
     if (this.book && read <= 0.06) this.book.visible = false;
-    if (!read && !pet && !sky) return;
+    if (!read && !pet && !sky) return this.quiet.pose(rig, this.age % 31);
     const amount = Math.max(read, sky, pet);
     // Brace over planted feet. A shifting shoulder would move the palm
     // away from the cat with each idle weight transfer.
@@ -195,6 +208,10 @@ export class CompanionMoments {
         sky,
       );
       if (s > 0) {
+        // Transfer the spine to the supporting hand before lifting the
+        // other. Lower the book outside the elbow's sweep.
+        arm.rotation.z += 0.34 * this.quiet.tired;
+        forearm.rotation.x += 0.69 * this.quiet.tired;
         arm.rotation.x = lerp(arm.rotation.x, -1.1 + 0.097 * this.stroke, pet);
         arm.rotation.z = lerp(arm.rotation.z, 0.2, pet);
         forearm.rotation.x = lerp(
@@ -305,8 +322,22 @@ export class CompanionMoments {
       );
       book.translateY(0.025);
       book.translateZ(0.05);
+      const shiftBook = this.quiet.tired;
+      if (shiftBook) {
+        book.position.lerp(this.palm, shiftBook);
+        book.position.x -= 0.033 * shiftBook;
+        book.position.y += 0.021 * shiftBook;
+        book.position.z += 0.04 * shiftBook;
+        book.rotation.set(
+          lerp(book.rotation.x, -0.48, shiftBook),
+          lerp(book.rotation.y, -0.22, shiftBook),
+          lerp(book.rotation.z, -0.19, shiftBook),
+          "YXZ",
+        );
+      }
       const size = smooth(read, 0.06, 0.88);
       book.scale.set(size * size, size, size);
     }
+    this.quiet.pose(rig, t);
   }
 }

@@ -12,6 +12,24 @@ const {
   bake,
   disposeScene,
 } = require("./.compiled/parts.js");
+test("both masonry and brushed metal reuse the atlas and gate fine relief by depth", () => {
+  const { limestone, patina } = require("./.compiled/limestone");
+  const stone = limestone(null);
+  for (const metal of [true, false]) {
+    const material = new T.MeshStandardMaterial();
+    patina(material, stone, metal);
+    const shader = { ...T.ShaderLib.standard, uniforms: {} };
+    material.onBeforeCompile(shader, {});
+    assert.deepEqual(Object.keys(shader.uniforms), ["strata"]);
+    assert.equal(shader.uniforms.strata.value, stone);
+    assert.match(
+      shader.fragmentShader,
+      /smoothstep\(9\.,26\.,vViewPosition.z\)/,
+    );
+    assert.match(shader.fragmentShader, /if\(detail>0\.\) fine=\(textureGrad/);
+    assert.ok(shader.fragmentShader.includes("normal=normalize(normal-detail"));
+  }
+});
 test("one local light slot covers every room without overlapping the core or changing the outdoor programs", () => {
   const { pavilionLight } = require("./.compiled/pavilion-light");
   const { zones } = require("./.compiled/zones");
@@ -143,7 +161,10 @@ test("sort cells conservatively across the angle seam, wide floor triangles and 
     }
     for (let i = 0; i < 150; i++) {
       let a = (i * Math.PI) / 75;
-      for (const r of [1, 3, 4, 12, 14, 16, 20, 25, 29.99, 30.01, 34, 55, 58, 62, 65, 70, 73, 86, 95, 101, 116])
+      for (const r of [
+        1, 3, 4, 12, 14, 16, 20, 25, 29.99, 30.01, 34, 55, 58, 62, 65, 70, 73,
+        86, 95, 101, 116,
+      ])
         emit(r * Math.sin(a), 0, r * Math.cos(a), 0.23);
     }
     // East-facing triangles straddling +/- pi, on both sides of
@@ -460,8 +481,11 @@ test("clustered static geometry shares immutable buffers, packs within 2mm and s
   camera.position.set(0, 1, 0);
   camera.updateMatrixWorld();
   view(camera);
-  assert.ok(pane.geometry.drawRange.count>0 && pane.geometry.drawRange.count<order.length);
-  assert.deepEqual(pane.geometry.index.array,order);
+  assert.ok(
+    pane.geometry.drawRange.count > 0 &&
+      pane.geometry.drawRange.count < order.length,
+  );
+  assert.deepEqual(pane.geometry.index.array, order);
   const groups = opaque.geometry.groups;
   const count = () => groups.reduce((sum, g) => sum + g.count, 0);
   assert.ok(count() > 0 && count() < order.length / 3);

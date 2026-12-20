@@ -38,17 +38,34 @@ export function patina(
     vec4 chip=texture2D(strata,wall*.69);
     float aggregate=chip.a-.54;
     float variation=chip.r-.5;
+    // Fade detail before a stratum drops below a pixel. Compute the
+    // gradients before branching so grazing surfaces keep their mip.
+    float detail=1.-smoothstep(9.,26.,vViewPosition.z);
+    vec2 fineUV=${metal ? "vec2(wall.x*.14,sitePoint.y*2.8+wall.y*.036)" : "wall*vec2(.21,.79)+variation*.05"};
+    vec2 dx=dFdx(fineUV),dy=dFdy(fineUV);
+    float fine=0.;
+    if(detail>0.) fine=(textureGrad(strata,fineUV,dx,dy).${metal ? "a-.54" : "r-.5"})*detail;
     ${
       metal
         ? `
-    float turning=texture2D(strata,vec2(wall.x*.14,sitePoint.y*2.8+wall.y*.036)).a-.54;
-    diffuseColor.rgb*=.91+turning*.32+variation*.28;
+    diffuseColor.rgb*=.91+fine*.32+variation*.28;
     `
         : `
-    float strataLine=texture2D(strata,wall*vec2(.21,.79)+variation*.05).r-.5;
-    diffuseColor.rgb*=.96+strataLine*.27+aggregate*.25+variation*.21;
+    diffuseColor.rgb*=.96+fine*.27+aggregate*.25+variation*.21;
     diffuseColor.rgb*=.68+.32*smoothstep(.0,.54,sitePoint.y);
     `
+    }`,
+        )
+        .replace(
+          "#include <normal_fragment_maps>",
+          `#include <normal_fragment_maps>
+    // The existing G/B channels encode the two tile derivatives. Map
+    // the gradient back into the world projection, then onto the tangent
+    // plane. No tangent stream or additional normal map is required.
+    if(detail>0.){
+      vec2 slope=(chip.gb-vec2(128./255.))*${metal ? "vec2(.031,.072)" : "vec2(.148)"};
+      vec3 relief=mat3(viewMatrix)*vec3(slope.x,dot(slope,vec2(.41,.87)),slope.y);
+      normal=normalize(normal-detail*(relief-normal*dot(relief,normal)));
     }`,
         )
         .replace(

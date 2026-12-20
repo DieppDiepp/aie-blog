@@ -1,5 +1,12 @@
 import * as T from "three";
 import { surfaceNormals } from "./float-xyz";
+import {
+  gripOffset,
+  gripRadius,
+  gripY,
+  postInset,
+  spans,
+} from "./rail-contact";
 import { islandRelief } from "./terrain";
 import { floatingCrags } from "./floating-crags";
 import { bridges, coastline, shore } from "./archipelago";
@@ -231,20 +238,27 @@ export function islandEdges(land: T.Group, m: Finish) {
     bridge.rotation.y = Math.atan2(x, z);
     // Panel tops share the landing atlas. The ends of the rounded
     // handrails terminate inside the lamp posts and need no end caps.
-    const post = length * 0.5 - 0.13;
-    const grip = new T.CylinderGeometry(0.045, 0.045, post * 2, 8, 1, true);
+    const post = length * 0.5 - postInset;
+    const grip = new T.CylinderGeometry(
+      gripRadius,
+      gripRadius,
+      post * 2,
+      8,
+      1,
+      true,
+    );
     grip.rotateX(Math.PI / 2);
     const light = sleeve(0.055, 0.055, post * 2)
       .rotateX(Math.PI / 2)
       .scale(1, 0.5, 1);
     const bar = sleeve(0.048, 0.048, post * 2).rotateX(Math.PI / 2);
     for (const side of [-1, 1]) {
-      const rail = side * (half + 0.3);
+      const rail = side * (half + gripOffset);
       box(bridge, m.brass, side * 1.25, deckY + 0.008, 0, 0.08, 0.006, length);
-      part(bridge, grip, m.copper, rail, 0.64, 0);
+      part(bridge, grip, m.copper, rail, gripY, 0);
       part(bridge, light, m.amber, rail, 0.59, 0);
       part(bridge, bar, m.grey, rail, 0.32, 0);
-      const sections = Math.ceil(length / 5.9);
+      const sections = spans(length);
       for (let i = 0; i <= sections; i++) {
         const at = post * ((2 * i) / sections - 1);
         part(bridge, housing, m.ink, rail, 0.297, at);

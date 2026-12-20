@@ -70,6 +70,10 @@ export function branchLight(
       // Offset neighbouring trees within a cultivar, stable across LOD.
       float seed=fract(dot(instanceMatrix[3].xz,vec2(.5147,.7781)));
       vColor.rgb*=mix(vec3(.89,1.,1.06),vec3(1.1,.97,.84),seed);
+      // Preserve the same top light across canopy LODs. Trunks and
+      // shaded lower boughs receive cooler light from the cloud deck.
+      float crown=smoothstep(.8,8.4,position.y);
+      vColor.rgb*=mix(vec3(.68,.76,.86),vec3(1.16,1.09,.94),crown);
       float shift=flex*.071*sway+reed*.057*rustle;
       transformed+=vec3(.86*shift,reed*.029*rustle,.48*shift)*mat3(instanceMatrix)/dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz);
     `,
@@ -92,7 +96,9 @@ export function branchLight(
         diffuseColor.rgb*=min(vec3(1.95),vec3(.19)+bark*vec3(4.35,8.1,13.));
       }else if(vTwig.z>1.5 && vTwig.z<2.5){
         vec2 patchUV=vLocal.xz*.31+vLocal.y*vec2(.27,.34);
-        vec4 leaves=texture2D(groveLeaf,.16+.68*abs(fract(patchUV)*2.-1.));
+        // Address the folded tile with the continuous gradients. A 2x2
+        // pixel quad straddling a fold must not select an unrelated mip.
+        vec4 leaves=textureGrad(groveLeaf,.16+.68*abs(fract(patchUV)*2.-1.),1.36*dFdx(patchUV),1.36*dFdy(patchUV));
         if(leaves.a<.29)discard;
         diffuseColor.rgb*=.56+leaves.g*1.68;
       }else if(vTwig.z>2.5 && vTwig.z<3.5){

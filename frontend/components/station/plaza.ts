@@ -117,14 +117,14 @@ export function plaza(
   const copper = metal(0xb87940),
     amber = lit(0xffb127),
     grey = metal(0x607582);
-  const groundFog = new T.FogExp2(0xd2e3ec, 0.009);
+  const groundFog = new T.FogExp2(0xbcd8eb, 0.00645);
   const flightFog = groundFog.clone();
   scene.fog = groundFog;
   scene.background = new T.Color(0x8ecdea);
-  const sun = new T.DirectionalLight(0xffe4bd, 1.69);
+  const sun = new T.DirectionalLight(0xffe6c3, 2.08);
   sun.position.set(-16, 24, -9);
   scene.add(sun);
-  const fill = new T.DirectionalLight(0xc9f1ff, 0.65);
+  const fill = new T.DirectionalLight(0xb9dcff, 0.34);
   fill.position.set(4, 6, 14);
   scene.add(fill);
   const source = new T.PointLight(0xff8b14, 18, 7.8);
@@ -135,7 +135,7 @@ export function plaza(
   const sky = addSky(scene, load);
   const sea = cloudSea(scene, sky.uniforms, wake);
   const surfaceWhale = cloudWhale(scene, sky.uniforms, sea, breath);
-  const ambient = new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.94);
+  const ambient = new T.HemisphereLight(0xf1f7ff, 0x8792a6, 0.65);
   scene.add(ambient);
   // Daylight animates colour and power, keeping every light in place.
   for (const light of [sun, fill, source, ambient]) fixLocal(light);

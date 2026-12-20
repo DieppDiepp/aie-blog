@@ -188,7 +188,7 @@ export function plazaLighting(s: {
       );
     });
   }
-  tint(fog.color, 0xffb783, 0x283569);
+  tint(fog.color, 0xfab899, 0x283569);
   tint(sun.color, 0xffa654, 0x94cfff);
   tint(fill.color, 0xffc4b2, 0xa4cfff);
   tint(ambient.color, 0xffd8d2, 0xa2adff);
@@ -204,15 +204,18 @@ export function plazaLighting(s: {
   return (d: number, n: number) => {
     const day = 1 - d - n;
     for (const apply of palettes) apply(day, d, n);
-    sun.intensity = day * 1.9 + d * 2.18 + n * 0.76;
-    fill.intensity = day * 0.44 + d * 0.48 + n * 0.71;
-    ambient.intensity = day * 0.74 + d * 0.76 + n * 0.52;
+    // A warm key and cooler bounce separate the sunlit rim from the
+    // shaded hull without another light, shadow map or screen pass.
+    sun.intensity = day * 2.08 + d * 2.34 + n * 0.85;
+    fill.intensity = day * 0.34 + d * 0.37 + n * 0.61;
+    ambient.intensity = day * 0.65 + d * 0.67 + n * 0.5;
     source.intensity = day * 18 + d * 24 + n * 32;
     scene.environmentIntensity = day * 0.52 + d * 0.27 + n * 0.085;
-    fog.density = day * 0.008 + d * 0.0085 + n * 0.009;
+    // Keep the opposite shore legible at the 64–90 m crossing distance.
+    fog.density = day * 0.00645 + d * 0.00715 + n * 0.0082;
     s.floor.emissiveIntensity = d * 0.26 + n * 0.81;
     s.lamp.emissiveIntensity = d * 1.6 + n * 2.15;
-    s.pane.opacity = 0.32 * day + 0.38 * d + 0.26 * n;
+    s.pane.opacity = 0.275 * day + 0.32 * d + 0.215 * n;
     s.sky(d, n);
     s.lanterns(d, n);
     s.water(d, n);

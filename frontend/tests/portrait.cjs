@@ -8,6 +8,135 @@ const { Glance } = require("./.compiled/visitor-glance.js");
 const { Viewfinder } = require("./.compiled/viewfinder.js");
 const { ModelStand } = require("./.compiled/model-stand.js");
 
+const { CompanionMoments } = require("./.compiled/companion-moments");
+const { RailContact } = require("./.compiled/rail-contact");
+const { bridges } = require("./.compiled/archipelago");
+
+test("wind catches either temple, then a long read leaves one hand supporting the journal through the yawn and rub", () => {
+  for (const hz of [24, 60, 144]) {
+    const rig = explorer(new T.Scene()),
+      m = new CompanionMoments(),
+      pose = animateVisitor(rig, m);
+    m.enabled = true;
+    const w = new Walker({ ...spawn, heading: hz === 60 ? Math.PI : 0 });
+    const start = { ...w.pose };
+    const palm = (i, d) =>
+      rig.limbs[i].forearm.localToWorld(new T.Vector3(0, -d, 0));
+    let min = Infinity,
+      max = -Infinity;
+    for (let i = 0; i <= hz * 21; i++) {
+      const t = i / hz;
+      pose(w, t * 1000, i ? 1 / hz : 0, false);
+      if (t === 1.5) {
+        assert.ok(m.quiet.hair > 0.95);
+        const side = hz === 60 ? -1 : 1;
+        const p = rig.head.worldToLocal(palm(side > 0 ? 1 : 0, 0.365));
+        assert.ok(
+          Math.abs(p.x - side * 0.172) < 0.01 && p.y > 0.13 && p.y < 0.2,
+        );
+      }
+      if (t === 8 || t === 20.5) {
+        assert.ok(m.volume.visible);
+        assert.equal(m.quiet.tired, 0);
+      }
+      if (t > 18.3 && t < 19.6) {
+        assert.ok(m.volume.visible);
+        assert.ok(
+          palm(1, 0.394).distanceTo(
+            m.volume.getWorldPosition(new T.Vector3()),
+          ) < 0.065,
+        );
+        assert.equal(rig.gaze.z, 4);
+        const p = rig.head.worldToLocal(palm(0, 0.38));
+        if (t < 18.5) {
+          assert.ok(rig.mood.w > 0.65);
+          assert.ok(Math.abs(p.y - 0.058) < 0.01);
+        }
+        if (t > 19.1) {
+          assert.ok(Math.abs(p.y - 0.132) < 0.012);
+          min = Math.min(min, p.x);
+          max = Math.max(max, p.x);
+        }
+      }
+    }
+    assert.ok(max - min > 0.01);
+    assert.deepEqual(w.pose, start);
+  }
+});
+
+test("palms settle on the bridge rail on both edges, avoiding posts and releasing on movement", () => {
+  const rig = explorer(new T.Scene()),
+    m = new CompanionMoments(),
+    pose = animateVisitor(rig, m);
+  m.enabled = true;
+  const w = new Walker({ ...spawn }),
+    contact = new RailContact();
+  for (const b of bridges)
+    for (const side of [-1, 1]) {
+      const heading = Math.atan2(side * b.z, -side * b.x) + side * 0.4;
+      const at = (along, edge) => ({
+        x: b.x * along + b.z * edge,
+        z: b.z * along - b.x * edge,
+        heading,
+        yaw: 0,
+      });
+      assert.ok(!contact.find(at(b.start + 0.13, side * b.half)));
+      assert.ok(!contact.find(at(b.start + 2, 0)));
+      assert.ok(
+        !contact.find({
+          ...at(b.start + 2, side * b.half),
+          heading: heading + Math.PI,
+        }),
+      );
+      for (const offset of [0, 0.08, 0.16]) {
+        w.pose = at(b.start + 2, side * (b.half - offset));
+        const start = { ...w.pose };
+        for (let i = 0; i <= 60; i++)
+          pose(w, (1000 * i) / 24, i ? 1 / 24 : 0, false);
+        assert.equal(m.quiet.lean, 1);
+        for (const l of rig.limbs) {
+          const p = l.forearm.localToWorld(new T.Vector3(0, -0.37, 0));
+          assert.ok(Math.abs(p.y - 0.703) < 0.001);
+          assert.ok(
+            Math.abs(p.x * b.z - p.z * b.x - side * (b.half + 0.3)) < 0.001,
+          );
+        }
+        assert.deepEqual(w.pose, start);
+        w.stick.x = 1;
+        for (let i = 61; i <= 67; i++) pose(w, (1000 * i) / 24, 1 / 24, false);
+        assert.equal(m.quiet.lean, 0);
+        w.stick.x = 0;
+      }
+    }
+  for (let i = 68; i <= 140; i++) pose(w, (1000 * i) / 24, 1 / 24, true);
+  assert.equal(m.quiet.lean, 0);
+});
+
+test("a walk from each bridge center reaches a usable rail, then gives way to the journal", () => {
+  const rig = explorer(new T.Scene()),
+    m = new CompanionMoments(),
+    pose = animateVisitor(rig, m);
+  m.enabled = true;
+  for (const b of bridges) {
+    const w = new Walker({
+      x: b.x * (b.start + 2),
+      z: b.z * (b.start + 2),
+      heading: Math.atan2(b.x, b.z),
+      yaw: 0,
+    });
+    w.stick.x = b.z;
+    w.stick.z = -b.x;
+    for (let i = 0; i < 24 * 10; i++) {
+      if (i === 24) w.stick.x = w.stick.z = 0;
+      w.step(1 / 24);
+      pose(w, (i * 1000) / 24, 1 / 24, false);
+      if (i === 24 * 4) assert.equal(m.quiet.lean, 1);
+    }
+    assert.equal(m.quiet.lean, 0);
+    assert.ok(m.volume.visible);
+  }
+});
+
 test("both eyelids close and reopen at idle and active frame rates without drifting", () => {
   for (const fps of [24, 30, 60, 144]) {
     const g = new Glance();

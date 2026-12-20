@@ -116,7 +116,16 @@ export function animateVisitor(
       dance.spin && steps.speed > 0.04 && dt > 0
         ? Math.atan2(x - body.position.x, z - body.position.z) - heading
         : 0;
-    moments.step(walker, dt, still, reduce, turn, lead, !!reaction.voice);
+    moments.step(
+      walker,
+      dt,
+      still,
+      reduce,
+      turn,
+      lead,
+      !!reaction.voice,
+      rig.flow.x,
+    );
     const crouch = moments.pet;
     // Transfer weight in two beats. Step back onto the turning toe
     // before lifting the free leg, then reverse the order on landing.
@@ -401,6 +410,7 @@ export function animateVisitor(
         !moments.enabled ||
         moments.pocket ||
         moments.solo ||
+        moments.quiet.tired ||
         dance.weight ||
         crouch
       )
