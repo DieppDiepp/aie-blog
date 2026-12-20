@@ -166,6 +166,35 @@ test("building the concert in slices never shows a partial instrument or remount
   lib("parts").disposeScene(scene);
 });
 
+test("the concert reuses matching hardware and only the lacquer carries packed normals", (t) => {
+  const parts = lib("parts");
+  const bake = parts.bakeSteps;
+  const buffers = new Set();
+  t.mock.method(parts, "bakeSteps", (root, ...args) => {
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      const g = o.geometry;
+      for (const a of [g.index, ...Object.values(g.attributes)])
+        if (a) buffers.add(a.array.buffer);
+    });
+    return bake(root, ...args);
+  });
+  const scene = new T.Scene();
+  t.after(() => parts.disposeScene(scene));
+  const { root } = lib("grand-piano").grandPiano(scene, piano.x, piano.z);
+  const bytes = [...buffers].reduce((n, b) => n + b.byteLength, 0);
+  assert.ok(bytes > 0 && bytes <= 175000, "grand source bytes " + bytes);
+  const dial = root.children.find((m) => m.material.isMeshBasicMaterial);
+  const shell = root.children.find(
+    (m) => m.material.isMeshStandardMaterial && !m.isInstancedMesh,
+  );
+  assert.deepEqual(Object.keys(dial.geometry.attributes).sort(), [
+    "color",
+    "position",
+  ]);
+  assert.ok(shell.geometry.attributes.normal.array instanceof Int16Array);
+});
+
 test("the distant piano shares the lid, keyboard, bench and plinth with the playable grand", () => {
   const scene = new T.Scene();
   const vista = lib("piano-vista").pianoVista(scene);

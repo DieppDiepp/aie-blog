@@ -132,8 +132,7 @@ export function harmonicDial() {
     colors16.setXYZ(i / 3, colors[i], colors[i + 1], colors[i + 2]);
   geometry.setAttribute("color", colors16);
   geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  // The dial shares the grand's existing lamp draw. Remember only its
+  // Both faces share the unlit lamp draw and need no normals. Track the
   // contiguous strip of gems in the merged colour attribute.
   let channel: T.BufferAttribute,
     offset = 0,

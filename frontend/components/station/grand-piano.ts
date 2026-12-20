@@ -6,6 +6,7 @@ import { harmonicDial } from "./harmonic-dial";
 import { bakeSteps, group, part } from "./parts";
 import { assembly } from "./assembly";
 import { closedCylinder } from "./closed-cylinder";
+import { surfaceNormals } from "./float-xyz";
 import { deckY as deck } from "./deck-bounds";
 import { hinge, legs, pianoOutline, seatZ } from "./piano-case";
 export { deck, seatZ };
@@ -285,7 +286,7 @@ export function* buildGrand(x: number, z: number) {
       }
     geo.setAttribute("position", pos);
     geo.setIndex(rimIndices);
-    geo.computeVertexNormals();
+    if (!lit) surfaceNormals(geo);
     add(geo, c, 0, h, 0, lit, parent);
   }
   yield;
@@ -354,25 +355,22 @@ export function* buildGrand(x: number, z: number) {
     1.72;
   add(new T.TorusGeometry(0.035, 0.0035, 4, 16), light, 0, 0.872, -0.501);
   yield;
-  // Faceted tapered legs, brass collars and double casters.
+  // The three legs share every coloured part until the final bake.
+  const leg = closedCylinder(0.079, 0.038, 0.492, 8);
+  const caster = closedCylinder(0.042, 0.042, 0.028, 10);
+  const collars = [
+    [0.116, 0.046, 0.049, brass],
+    [0.147, 0.046, 0.01, light],
+    [0.548, 0.082, 0.012, brass],
+    [0.596, 0.095, 0.07, edge],
+    [0.637, 0.097, 0.018, brass],
+  ].map(([y, r, d, c]) => ({ y, c, ring: closedCylinder(r, r, d, 8) }));
   for (const [px, pz] of legs) {
-    add(closedCylinder(0.079, 0.038, 0.492, 8), ebony, px, 0.357, pz);
-    for (const [y, r, d, c] of [
-      [0.116, 0.046, 0.049, brass],
-      [0.147, 0.046, 0.01, light],
-      [0.548, 0.082, 0.012, brass],
-      [0.596, 0.095, 0.07, edge],
-      [0.637, 0.097, 0.018, brass],
-    ])
-      add(closedCylinder(r, r, d, 8), c, px, y, pz);
+    add(leg, ebony, px, 0.357, pz);
+    for (const { y, c, ring } of collars) add(ring, c, px, y, pz);
     for (const side of [-1, 1])
-      add(
-        closedCylinder(0.042, 0.042, 0.028, 10),
-        brass,
-        px + 0.024 * side,
-        0.052,
-        pz,
-      ).rotation.z = Math.PI * 0.5;
+      add(caster, brass, px + 0.024 * side, 0.052, pz).rotation.z =
+        Math.PI * 0.5;
     box(ink, px, 0.087, pz, 0.046, 0.064, 0.042);
     yield;
   }
@@ -413,14 +411,9 @@ export function* buildGrand(x: number, z: number) {
   box(ebony, 0, 0.39, seatZ, 0.658, 0.088, 0.346);
   box(brass, 0, 0.43, seatZ, 0.668, 0.014, 0.346);
   box(0x242036, 0, 0.462, seatZ, 0.67, 0.054, 0.357);
+  const button = closedCylinder(0.031, 0.031, 0.027, 12);
   for (const s of [-1, 1])
-    add(
-      closedCylinder(0.031, 0.031, 0.027, 12),
-      light,
-      s * 0.336,
-      0.394,
-      seatZ,
-    ).rotation.z = Math.PI / 2;
+    add(button, light, s * 0.336, 0.394, seatZ).rotation.z = Math.PI / 2;
   yield;
   // Orbital brass marquetry inset flush with the plaza. Segmented
   // luminous scales and cardinal points frame the recital from above.
@@ -434,6 +427,7 @@ export function* buildGrand(x: number, z: number) {
     add(new T.RingGeometry(r, r + w, 72), c, 0, 0.009, 0).rotation.x =
       -Math.PI * 0.5;
   yield;
+  const starPoint = new T.OctahedronGeometry(0.052);
   for (let i = 0; i < 48; i++) {
     const a = (i * Math.PI) / 24;
     const major = i % 6 === 0;
@@ -449,7 +443,7 @@ export function* buildGrand(x: number, z: number) {
     ).rotation.y = a;
     if (major) {
       const star = add(
-        new T.OctahedronGeometry(0.052),
+        starPoint,
         flame,
         1.539 * Math.sin(a),
         0.009,
@@ -461,7 +455,9 @@ export function* buildGrand(x: number, z: number) {
     }
   }
   yield;
-  yield* bakeSteps(root, "painted", (out, sources) => {
+  // The luminous inlays need only positions and colours. The lacquer
+  // still carries packed normals, including the moving pedal shank.
+  yield* bakeSteps(root, "compact", (out, sources) => {
     dial.bind(out, sources);
     pedal.bind(out, sources);
   });
