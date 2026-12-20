@@ -12,7 +12,10 @@ import { armLength, armVisibility } from "./arm";
 import { engraving } from "./engraving";
 
 // Rigid parts share draws within each moving assembly.
-export function* mechanism(scene: T.Scene) {
+export function* mechanism(
+  scene: T.Scene,
+  complete?: (root: T.Object3D) => void,
+) {
   const { box, drum } = rigidTools();
   const ceramic = metal(0xe0cdb4, 0.46, 0.38),
     gunmetal = metal(0x2b2522, 0.78, 0.28),
@@ -82,6 +85,7 @@ export function* mechanism(scene: T.Scene) {
   const drive = yield* assembleDrive(carriage);
   yield;
   const forks = feedGrip(carriage);
+  complete?.(carriage);
   yield;
   shell(base, gunmetal, 0, -0.885, 0, 1.52, 0.19, 1.13, 0.04);
   for (const s of [-1, 1]) {
@@ -169,6 +173,7 @@ export function* mechanism(scene: T.Scene) {
       ).rotation.x = 0.34;
   }
   bake(base, "compact");
+  complete?.(base);
   yield;
   const volume = group(carriage);
   const { texture, write } = engraving();
@@ -243,6 +248,7 @@ export function* mechanism(scene: T.Scene) {
   bake(gleam, "compact");
   yield;
   const locks = yield* assembleLocks(volume);
+  complete?.(carriage);
   yield;
   const finishArm = armFinish([gunmetal, brass, copper, plate, enamel, black]);
   function link(g: T.Group) {

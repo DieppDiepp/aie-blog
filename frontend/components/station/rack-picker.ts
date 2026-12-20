@@ -209,7 +209,7 @@ export function transfer(ms: number) {
 }
 
 export function rackPicker(
-  scene: T.Scene,
+  scene: T.Object3D,
   entryAt: (i: number) => Entry,
   count: () => number,
 ) {

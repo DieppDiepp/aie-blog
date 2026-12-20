@@ -12,25 +12,37 @@ import type { Entry } from "./zones";
 // Compile against the final hall lighting before both worlds have to
 // share a frame. The scratch group only borrows leaf references for
 // traversal. Never reparent meshes or render a hidden second scene.
-function* preparePrograms(
-  hall: T.Scene,
-  camera: T.Camera,
-  renderer: T.WebGLRenderer,
-) {
+function preparePrograms(hall: T.Scene, camera: T.Camera) {
   const pending: T.Mesh[] = [];
   const seen = new Set<T.Material>();
-  hall.traverse((o) => {
-    if (!(o instanceof T.Mesh)) return;
-    let fresh = false;
-    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-      if (!seen.has(m)) fresh = true;
-      seen.add(m);
-    }
-    if (fresh) pending.push(o);
-  });
+  const instances = new Set<T.Material>();
   const batch = new T.Group();
-  while (pending.length) {
-    batch.children.length = 0;
+  const plates: T.CanvasTexture[] = [];
+  function collect(root: T.Object3D, addresses = false) {
+    root.traverse((o) => {
+      if (!(o instanceof T.Mesh)) return;
+      const known = o instanceof T.InstancedMesh ? instances : seen;
+      let fresh = false;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (known.has(m)) continue;
+        fresh = true;
+        known.add(m);
+        if (
+          addresses &&
+          o.visible &&
+          m instanceof T.MeshBasicMaterial &&
+          m.map instanceof T.CanvasTexture
+        )
+          plates.push(m.map);
+      }
+      if (fresh) pending.push(o);
+    });
+  }
+  function compile(renderer: T.WebGLRenderer) {
+    // Only the current arc has painted address plates. Stage at most
+    // one canvas per approach frame and let Three cache its version.
+    if (plates.length) renderer.initTexture(plates.pop()!);
+    if (!pending.length) return;
     for (let i = 0; i < 4 && pending.length; i++)
       batch.children.push(pending.pop()!);
     const tone = renderer.toneMapping;
@@ -41,10 +53,15 @@ function* preparePrograms(
       renderer.toneMapping = tone;
       batch.children.length = 0;
     }
-    yield;
   }
+  return {
+    collect,
+    compile,
+    get pending() {
+      return pending.length > 0 || plates.length > 0;
+    },
+  };
 }
-
 export function archivePlan(
   sound: StationSound,
   entries: () => Entry[],
@@ -53,8 +70,8 @@ export function archivePlan(
   const hall = new T.Scene();
   const camera = new T.PerspectiveCamera(39, 1, 0.1, 200);
   let ready: ReturnType<ArchiveKit["archive"]> | undefined;
-  let entered = false;
-  let panorama: (() => void) | undefined;
+  let selection: number | undefined;
+  const onEnter: ((index: number) => void)[] = [];
   function* build(kit: ArchiveKit) {
     ready = yield* kit.assembleArchive(
       hall,
@@ -64,15 +81,16 @@ export function archivePlan(
       wake,
       () => entries().length,
       (load) => {
-        if (entered) load();
-        else panorama = load;
+        if (selection !== undefined) load(selection);
+        else onEnter.push(load);
       },
+      programs.collect,
     );
+    programs.collect(hall);
   }
   let work: ReturnType<typeof build> | undefined;
   let map: T.WebGLRenderTarget | undefined;
-  let programs: ReturnType<typeof preparePrograms> | undefined;
-  let warmed = false;
+  const programs = preparePrograms(hall, camera);
   function light(renderer: T.WebGLRenderer) {
     if (map) return;
     const gen = new T.PMREMGenerator(renderer),
@@ -88,15 +106,12 @@ export function archivePlan(
     hall.add(new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.55));
   }
   function warm(renderer: T.WebGLRenderer) {
-    if (warmed) return true;
     if (!map) {
       light(renderer);
       return false;
     }
-    if (!ready) return false;
-    programs ??= preparePrograms(hall, camera, renderer);
-    warmed = !!programs.next().done;
-    return warmed;
+    programs.compile(renderer);
+    return !!ready && !programs.pending;
   }
   return {
     hall,
@@ -104,24 +119,27 @@ export function archivePlan(
     light,
     warm,
     get warmed() {
-      return warmed;
+      return !!ready && !programs.pending;
     },
     get ready() {
       return ready;
     },
     advance(kit: ArchiveKit) {
+      // A prepared plan can be taken straight from idle. Keep texture
+      // loading and address canvases off the input handler in that case.
+      if (selection !== undefined && onEnter.length) {
+        for (const load of onEnter) load(selection);
+        onEnter.length = 0;
+      }
       work ??= build(kit);
       return work.next().done;
     },
-    enter() {
-      entered = true;
-      panorama?.();
-      panorama = undefined;
+    enter(index: number) {
+      selection = index;
     },
     dispose() {
-      panorama = undefined;
+      onEnter.length = 0;
       work?.return();
-      programs?.return();
       disposeScene(hall);
       map?.dispose();
     },

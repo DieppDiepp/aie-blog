@@ -45,7 +45,8 @@ export function* assembleArchive(
   entryAt: (index: number) => Entry,
   wake: () => void,
   count: () => number = () => 1,
-  onEntry?: (load: () => void) => void,
+  onEntry?: (load: (index: number) => void) => void,
+  complete?: (root: T.Object3D, addresses?: boolean) => void,
 ) {
   const steel = metal(0x393636, 0.82),
     dark = metal(0x181c22),
@@ -54,14 +55,41 @@ export function* assembleArchive(
     strip = lit(0xffe3a7);
   scene.background = new T.Color(0x1c222c);
   scene.fog = new T.FogExp2(0x48596e, 0.0178);
+  // Fix the light counts before the first completed section compiles.
+  // The moving light takes its final parent once the carriage exists.
+  const lamp = new T.PointLight(0xff8016, 14, 9);
+  lamp.position.set(-1.72, 0.6, 5.94);
+  scene.add(lamp);
+  const rim = new T.DirectionalLight(0xffbe79, 2.6);
+  rim.position.set(-4, 10, -4);
+  scene.add(rim);
+  const key = new T.DirectionalLight(0xffe6c5, 1.3);
+  key.position.set(-6, 3, 4);
+  scene.add(key);
+  const back = new T.DirectionalLight(0xc5e2ff, 2.4);
+  back.position.set(3, 7, -3);
+  scene.add(back);
+  const trayLight = new T.PointLight(0xff9219, 1.6, 2.42);
+  trayLight.position.set(0, -0.4, 0.43);
+  scene.add(trayLight);
   const clipShaft = yield* vault(scene, wake, onEntry);
+  complete?.(scene);
   yield;
   const clipGallery = galleryDetail(scene);
+  const addresses = group(scene);
+  let picker: ReturnType<typeof rackPicker> | undefined;
+  onEntry?.((index) => {
+    picker = rackPicker(addresses, entryAt, count);
+    picker.begin(index);
+    picker.draw(0, 0, true, true);
+    complete?.(addresses, true);
+  });
   yield;
   const frustum = new T.Frustum();
   const projection = new T.Matrix4();
   const previous = new T.Matrix4().multiplyScalar(0);
   const clipSuspension = yield* assembleSuspension(scene);
+  complete?.(scene);
   // The shaft flight and the reader can both replace the framing chosen
   // by the extraction clock. Cull only after the final lens is known.
   scene.onBeforeRender = (_renderer, _scene, lens) => {
@@ -115,6 +143,7 @@ export function* assembleArchive(
       }
     });
     bake(rack, "compact");
+    complete?.(rack);
   }
   yield;
   {
@@ -167,6 +196,7 @@ export function* assembleArchive(
   spineFaces(rack, levels);
   yield;
   const power = powerColumns(rack, levels);
+  complete?.(rack);
   const frame = group(scene);
   for (const x of [-0.41, 0.41])
     box(frame, m.fire, x, 0, 4.47, 0.052, 1.98, 0.055);
@@ -181,22 +211,6 @@ export function* assembleArchive(
     box(frame, m.lamp, sign * 0.376, 0, 4.509, 0.012, 1.85, 0.024);
     box(frame, m.lamp, 0, sign * 0.935, 4.509, 0.768, 0.011, 0.024);
   }
-  const {
-    unfold,
-    syncArm,
-    clipArm,
-    carriage,
-    drive,
-    volume,
-    locks,
-    footprint,
-    links,
-    joints,
-    write,
-    face,
-    fan,
-  } = yield* mechanism(scene);
-  yield;
   weld(frame);
   // A single depth-tested rectangular aureole around the docking gate.
   const aperture = new T.ShaderMaterial({
@@ -226,20 +240,23 @@ export function* assembleArchive(
       box(mount, m.copper, side * 0.32, y, 0.012, 0.05, 0.05, 0.03);
   }
   weld(mount);
-  const lamp = new T.PointLight(0xff8016, 14, 9);
-  lamp.position.set(-1.72, 0.6, 5.94);
-  scene.add(lamp);
-  const rim = new T.DirectionalLight(0xffbe79, 2.6);
-  rim.position.set(-4, 10, -4);
-  scene.add(rim);
-  const key = new T.DirectionalLight(0xffe6c5, 1.3);
-  key.position.set(-6, 3, 4);
-  scene.add(key);
-  const back = new T.DirectionalLight(0xc5e2ff, 2.4);
-  back.position.set(3, 7, -3);
-  scene.add(back);
-  const trayLight = new T.PointLight(0xff9219, 1.6, 2.42);
-  trayLight.position.set(0, -0.4, 0.43);
+  complete?.(scene);
+  const {
+    unfold,
+    syncArm,
+    clipArm,
+    carriage,
+    drive,
+    volume,
+    locks,
+    footprint,
+    links,
+    joints,
+    write,
+    face,
+    fan,
+  } = yield* mechanism(scene, complete);
+  yield;
   carriage.add(trayLight);
   let lastTray = -1;
   const solve = armSolver();
@@ -255,7 +272,6 @@ export function* assembleArchive(
     lastSplit = 0,
     lastLift = 0,
     lastTakeUp = 0;
-  let picker: ReturnType<typeof rackPicker> | undefined;
   function beginBrowse(index = 0) {
     if (picker && !picker.browsing && cycle.time > 0) {
       // Scrub backwards through the same arm, locks and camera. Keep the
@@ -266,7 +282,7 @@ export function* assembleArchive(
       picker.rewind(index);
       view.lens.zoom = 1;
     } else {
-      picker ??= rackPicker(scene, entryAt, count);
+      picker ??= rackPicker(addresses, entryAt, count);
       picker.begin(index);
       view.reset();
       cycle.select(index, true);

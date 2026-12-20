@@ -28,7 +28,7 @@ export function basement(
   const { hall, camera } = plan;
   camera.aspect = surface.aspect;
   camera.updateProjectionMatrix();
-  plan.enter();
+  plan.enter(selection);
   const lens = surface.clone(),
     lower = camera.clone();
   let machine: ReturnType<ArchiveKit["archive"]> | null = null;
@@ -58,9 +58,8 @@ export function basement(
     plan.light(renderer);
     yield;
     while (!plan.advance(kit!)) yield;
-    const ready = plan.ready!;
-    ready.beginBrowse(selection);
-    machine = ready;
+    machine = plan.ready!;
+    machine.beginBrowse(selection);
   }
   const construction = assemble();
   // Do at most one expensive assembly or a few small ones per approach
@@ -117,7 +116,10 @@ export function basement(
         if (lens.position.y <= -6.95 || inWell()) assembleFrame(true);
         else if (direction > 0 && progress > 0) assembleFrame(false);
       }
-    } else if (
+    }
+    if (
+      kit &&
+      progress > 0 &&
       direction > 0 &&
       !reduce &&
       !skip &&
@@ -126,7 +128,8 @@ export function basement(
       !inWell()
     ) {
       // Never add compile work to the first dual-scene pass or block
-      // descent waiting for a compiler. Cold starts use spare approach frames.
+      // descent waiting for a compiler. Start with completed sections
+      // while the rest of the archive is still under construction.
       plan.warm(renderer);
     }
     const stage = machine?.render(now, elapsed, reduce) ?? "rack";

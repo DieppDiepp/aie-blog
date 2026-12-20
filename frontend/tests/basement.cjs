@@ -66,6 +66,11 @@ function setup(
     toneMappingExposure: 1,
     autoClear: true,
     compile() {},
+    initTexture(texture) {
+      assert.ok(texture.isCanvasTexture);
+      state.uploads ??= new Map();
+      state.uploads.set(texture, texture.version);
+    },
     render(scene, camera) {
       if (scene === plaza) {
         state.position = camera.position.clone();
@@ -522,36 +527,58 @@ test("the well uses the live descent lens and catches the lock once in each dire
   room.dispose();
 });
 
-test("the descent primes small shader batches before the first shared pass", (t) => {
-  const { room, state, renderer } = setup(t);
-  t.after(() => room.dispose());
-  const warmed = new Set();
-  let batches = 0;
-  renderer.compile = (batch, lens, hall) => {
-    if (!hall) return;
-    assert.ok(hall.environment);
-    assert.equal(renderer.toneMapping, T.ACESFilmicToneMapping);
-    assert.equal(state.underground, 0);
-    assert.ok(batch.children.length > 0 && batch.children.length <= 4);
-    for (const mesh of batch.children) {
-      assert.notEqual(mesh.parent, batch);
-      for (const m of [].concat(mesh.material)) warmed.add(m);
-    }
-    batches++;
-  };
-  for (let i = 0; i < 90 && !state.underground; i++) {
-    const before = batches;
-    room.render((i * 1000) / 60, i ? 1000 / 60 : 0, false);
-    assert.ok(batches - before <= 1);
-    assert.equal(renderer.toneMapping, T.NoToneMapping);
-  }
-  assert.equal(state.underground, 1);
-  assert.ok(batches > 1);
-  state.hall.traverseVisible((o) => {
-    if (o.material)
-      for (const m of [].concat(o.material)) assert.ok(warmed.has(m));
-  });
-});
+for (const hz of [30, 60])
+  test(
+    "the descent primes shaders and label textures before the first shared pass at " +
+      hz +
+      " Hz",
+    (t) => {
+      const { room, state, renderer } = setup(t, hz === 30 ? 0.47 : 1.6);
+      t.after(() => room.dispose());
+      const warmed = new Set();
+      let batches = 0;
+      renderer.compile = (batch, lens, hall) => {
+        if (!hall) return;
+        assert.ok(hall.environment);
+        const lights = [];
+        hall.traverseVisible((item) => {
+          if (item.isLight) lights.push(item.type);
+        });
+        assert.equal(lights.filter((t) => t === "PointLight").length, 2);
+        assert.equal(lights.filter((t) => t === "DirectionalLight").length, 3);
+        assert.equal(lights.filter((t) => t === "HemisphereLight").length, 1);
+        assert.equal(renderer.toneMapping, T.ACESFilmicToneMapping);
+        assert.equal(state.underground, 0);
+        assert.ok(batch.children.length > 0 && batch.children.length <= 4);
+        for (const mesh of batch.children) {
+          assert.notEqual(mesh.parent, batch);
+          for (const m of [].concat(mesh.material)) warmed.add(m);
+        }
+        batches++;
+      };
+      for (let i = 0; i < 90 && !state.underground; i++) {
+        const before = batches;
+        const uploads = state.uploads?.size ?? 0;
+        room.render((i * 1000) / hz, i ? 1000 / hz : 0, false);
+        assert.ok((state.uploads?.size ?? 0) - uploads <= 1);
+        assert.ok(batches - before <= 1);
+        assert.equal(renderer.toneMapping, T.NoToneMapping);
+      }
+      assert.equal(state.underground, 1);
+      assert.ok(batches > 1);
+      const plates = state.hall.getObjectByName("Archive addresses").children;
+      assert.equal(state.uploads.size, 5);
+      for (const plate of plates) {
+        const map = plate.material.map;
+        if (plate.visible) assert.equal(state.uploads.get(map), map.version);
+        else assert.ok(!state.uploads.has(map));
+      }
+      state.hall.traverseVisible((o) => {
+        if (o.material)
+          for (const m of [].concat(o.material)) assert.ok(warmed.has(m));
+      });
+    },
+  );
 
 test("idle light and programs pass to the descent once and release on departure", (t) => {
   let prepared;
@@ -582,6 +609,10 @@ test("idle light and programs pass to the descent once and release on departure"
       prepared = standby.take();
       standby.dispose();
       assert.equal(prepared.warmed, true);
+      assert.equal(
+        prepared.hall.getObjectByName("Archive addresses"),
+        undefined,
+      );
       return prepared;
     },
   );
