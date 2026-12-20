@@ -16,12 +16,19 @@ function contactMap() {
       cy = ((z + 0.012) * n) / 10 + n / 2;
     const radius = (r * n) / 10;
     const reach = radius + 4;
+    const core2 = (radius - 1) ** 2,
+      outer2 = (radius + 3.5) ** 2;
     for (let i = Math.floor(cx - reach); i <= cx + reach; i++)
       for (let j = Math.floor(cy - reach); j <= cy + reach; j++) {
-        const d = Math.hypot(i + 0.5 - cx, j + 0.5 - cy);
-        const fade = 1 - T.MathUtils.smoothstep(d, radius - 1, radius + 3.5);
+        const d2 = (i + 0.5 - cx) ** 2 + (j + 0.5 - cy) ** 2;
+        if (d2 >= outer2) continue;
         const k = i + j * n;
-        field[k] = Math.max(field[k], Math.round(255 * fade));
+        if (d2 <= core2) field[k] = 255;
+        else {
+          const fade =
+            1 - T.MathUtils.smoothstep(Math.sqrt(d2), radius - 1, radius + 3.5);
+          field[k] = Math.max(field[k], Math.round(255 * fade));
+        }
       }
   }
   return { texture, stamp };
@@ -42,8 +49,8 @@ const gardenVertex = /* glsl */ `
       vWorld.y+=.005*disturbance(p).z;
       vWorld.y+=.004*sin(4.1*p.x+3.7*p.y+phase)+.003*sin(2.7*p.x-5.*p.y-phase*2.);
     }
-    blade=petal;
-    pigment=albedo;
+    blade=vec3(petal.xy*(1./127.),petal.z);
+    pigment=1.25*albedo*albedo;
     gl_Position=projectionMatrix*viewMatrix*vec4(vWorld,1.);
   }`;
 const gardenFragment = /* glsl */ `
@@ -66,10 +73,24 @@ const gardenFragment = /* glsl */ `
       c*=.79+.19*p.y-.13*p.x+.065*near*rib;
       c+=vec3(.084,.097,.014)*(vein*near+edge);
       c+=vec3(.032,.071,.058)*smoothstep(.4,.92,r)*max(0.,p.y-p.x);
+    }else if(blade.z>2.5){
+      // The seed head moves with the petals. A ring of pollen follows
+      // the taper, filtered at the same projected size as its centre.
+      float r=length(blade.xy);
+      float fine=1.-smoothstep(.12,.5,fwidth(r));
+      float grains=sin(8.*atan(blade.x,blade.y+.0001));
+      c*=.85+.16*fine*grains*smoothstep(.24,.48,r);
+      c+=vec3(.39,.14,.025)*fine*(1.-smoothstep(.0,.24,abs(r-.72)));
     }else if(blade.z>1.5){
-      float groove=abs(blade.x);
-      c*=.92+.13*smoothstep(.0,.45,groove);
-      c+=vec3(.13,.097,.03)*pow(1.-min(1.,groove),4.)*blade.y;
+      float across=abs(blade.x),tip=blade.y;
+      float fine=1.-smoothstep(.08,.33,fwidth(blade.x));
+      float fibres=cos(21.*across+2.8*tip);
+      float ridge=1.-smoothstep(.0,.29,across);
+      float rim=smoothstep(.74,.98,tip);
+      // Warm light through the base, cool folds and fine radial ribs.
+      c*=mix(vec3(.58,.31,.28),vec3(.98,.93,.97),smoothstep(.08,.85,tip));
+      c*=.91+.1*across+.044*fine*fibres;
+      c+=vec3(.17,.093,.035)*ridge*tip+vec3(.06,.078,.096)*rim;
     }
     c*=1.-lighting.x*vec3(.08,.21,.35)-lighting.y*vec3(.67,.55,.35);
     gl_FragColor=vec4(c,1.);
@@ -90,7 +111,11 @@ export function waterGarden(
     color: number[] = [],
     detail: number[] = [];
   const indices: number[] = [];
-  const tint = new T.Color();
+  // Convert each swatch from sRGB once. Encode while writing the vertex
+  // to keep signed coordinates and highlights without a second pass.
+  const swatches = new Map<number, T.Color>();
+  const encode = (v: number) =>
+    Math.round(255 * Math.sqrt(Math.min(1, v / 1.25)));
   function vertex(
     x: number,
     y: number,
@@ -101,10 +126,18 @@ export function waterGarden(
     v = 0,
     kind = 0,
   ) {
-    tint.setHex(hex).multiplyScalar(light);
-    color.push(tint.r, tint.g, tint.b);
+    let tint = swatches.get(hex);
+    if (!tint) {
+      tint = new T.Color(hex);
+      swatches.set(hex, tint);
+    }
+    color.push(
+      encode(tint.r * light),
+      encode(tint.g * light),
+      encode(tint.b * light),
+    );
     position.push(x, level + y, z);
-    detail.push(u, v, kind);
+    detail.push(Math.round(127 * u), Math.round(127 * v), kind);
     return position.length / 3 - 1;
   }
   function quad(a: number, b: number, c: number, d: number) {
@@ -137,9 +170,16 @@ export function waterGarden(
         quad(k - profile.length - 1, k - profile.length, k, k - 1);
     }
   }
-  function pad(x: number, z: number, r: number, a: number, shade: number) {
+  function pad(
+    x: number,
+    z: number,
+    r: number,
+    a: number,
+    shade: number,
+    blooming: boolean,
+  ) {
     contact.stamp(x, z, r);
-    const root = vertex(x, 0.013, z, 0x245932, 1, 0, 0, 1);
+    const root = vertex(x, 0.013, z, 0x245932, blooming ? 0.28 : 1, 0, 0, 1);
     for (let j = 0; j <= 16; j++) {
       const b = a + (j * (tau - 0.33)) / 16;
       const w = 1 + 0.047 * Math.cos(b * 3 + a) + 0.027 * Math.sin(7 * b);
@@ -159,12 +199,21 @@ export function waterGarden(
     }
   }
   function lotus(x: number, z: number, size: number, blush: boolean) {
-    const heart = vertex(x, 0.13 * size, z, 0xffdb43);
+    const heart = vertex(x, 0.13 * size, z, 0xffdb43, 1, 0, 0, 3);
     for (let i = 0; i < 8; i++) {
       const a = (tau * i) / 8;
       const dx = size * Math.cos(a),
         dz = size * Math.sin(a);
-      const k = vertex(x + dx * 0.05, 0.08 * size, z + dz * 0.05, 0xff971e);
+      const k = vertex(
+        x + dx * 0.05,
+        0.08 * size,
+        z + dz * 0.05,
+        0xff971e,
+        1,
+        Math.cos(a),
+        Math.sin(a),
+        3,
+      );
       if (i) indices.push(heart, k - 1, k);
     }
     indices.push(heart, heart + 8, heart + 1);
@@ -245,7 +294,7 @@ export function waterGarden(
   ]) {
     const x = radius * Math.sin(angle),
       z = radius * Math.cos(angle);
-    pad(x, z, size, angle + 0.77, 0x7ca040);
+    pad(x, z, size, angle + 0.77, 0x7ca040, count > 2);
     occupied.push([x, z, size]);
     if (count > 2) lotus(x - 0.03, z + 0.012, 4.88 * size, count === 3);
     let placed = 0;
@@ -270,6 +319,7 @@ export function waterGarden(
         w,
         b + random() * 0.6,
         shades[Math.floor(random() * shades.length)],
+        placed === 0 && count >= 4,
       );
       if (placed === 0 && count >= 4) lotus(u, v, 4.35 * w, true);
       placed++;
@@ -277,8 +327,8 @@ export function waterGarden(
   }
   const geo = new T.BufferGeometry();
   geo.setAttribute("position", new T.Float32BufferAttribute(position, 3));
-  geo.setAttribute("petal", new T.Float32BufferAttribute(detail, 3));
-  geo.setAttribute("albedo", new T.Float32BufferAttribute(color, 3));
+  geo.setAttribute("petal", new T.Int8BufferAttribute(detail, 3));
+  geo.setAttribute("albedo", new T.Uint8BufferAttribute(color, 3, true));
   geo.setIndex(indices);
   const paint = new T.ShaderMaterial({
     uniforms: { ...waves, phase, lighting },

@@ -402,6 +402,7 @@ export function plaza(
     if (clipped !== woodland.revision) {
       clipped = woodland.revision;
       ancient.view(view, frustum);
+      pool.clip(frustum);
       const exposed = screen(view);
       hull(frustum, exposed);
       towers(frustum);

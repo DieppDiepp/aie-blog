@@ -45,7 +45,10 @@ function carp() {
     }
   }
   for (const start of [0, (sections.length - 1) * 8]) {
-    for (let i = 1; i < 7; i++) idx.push(start, start + i, start + i + 1);
+    for (let i = 1; i < 7; i++) {
+      if (start === 0) idx.push(0, i + 1, i);
+      else idx.push(start, start + i, start + i + 1);
+    }
   }
   for (const side of [-1, 1]) {
     const k = point(-0.191, 0, 0, 1);
@@ -120,17 +123,41 @@ const fragmentShader = /* glsl */ `
  varying vec3 detail;
  void main(){
    float pattern=detail.y;
+   // Work in rest coordinates so markings travel with the bending body.
+   // Thin scales, fin rays and the iris fade before their projected width
+   // falls below one pixel, independently of the large colour patches.
+   float footprint=max(length(dFdx(skin)),length(dFdy(skin)));
+   float blur=min(.72,13.*footprint);
    float vein=sin(58.*skin.z+21.*skin.x+pattern*2.);
    float patches=sin(34.*skin.x+vein*.84)+.4*vein;
    vec3 ivory=vec3(1.,.945,.79);
    vec3 red=vec3(1.1,.087,.009);
    vec3 ink=vec3(.012,.024,.047);
-   vec3 paint=mix(ivory,red,smoothstep(-.08,.03,patches));
-   if(pattern>.5&&pattern<1.5)paint=mix(vec3(1.,.38,.023),ivory,smoothstep(.96,1.2,patches));
-   if(pattern>1.5)paint=mix(paint,ink,smoothstep(.38,.5,cos(44.*skin.x-1.1*vein)));
-   float eye=length(vec3(skin.xy-vec2(.196,.037),abs(skin.z)-.04));
-   paint=mix(ink,paint,smoothstep(.009,.015,eye));
-   if(detail.x>.5)paint=mix(paint,ivory,.53);
+   vec3 paint=mix(ivory,red,smoothstep(-.08-blur,.03+blur,patches));
+   if(pattern>.5&&pattern<1.5)paint=mix(vec3(1.,.38,.023),ivory,smoothstep(.96-blur,1.2+blur,patches));
+   if(pattern>1.5)paint=mix(paint,ink,smoothstep(.38-blur,.5+blur,cos(44.*skin.x-1.1*vein)));
+   float fine=1.-smoothstep(.002,.011,footprint);
+   if(detail.x>.5){
+     float rays=cos(260.*(abs(skin.z)+.54*skin.x+.48*skin.y));
+     paint=mix(paint,ivory,.53+.14*fine*rays);
+   }else{
+     float flank=abs(skin.z)-.72*skin.y;
+     if(fine>0.){
+       float rows=abs(sin(168.*flank));
+       float shell=sin(293.*skin.x-1.41*rows);
+       float luster=smoothstep(.73,1.,shell)*rows;
+       float body=smoothstep(-.205,-.127,skin.x)*(1.-smoothstep(.105,.16,skin.x));
+       paint+=(vec3(.18,.154,.114)*luster-.045*paint)*fine*body;
+       float gill=abs(skin.x-.127-.69*flank);
+       paint*=1.-.26*fine*(1.-smoothstep(.001,.006,gill))*smoothstep(.012,.061,abs(skin.z));
+     }
+     vec3 eyePos=vec3(skin.xy-vec2(.196,.037),abs(skin.z)-.04);
+     float eye=length(eyePos);
+     float rim=smoothstep(.006,.01,eye);
+     vec3 iris=mix(ink,vec3(.97,.62,.13),rim*fine);
+     iris+=fine*(1.-smoothstep(.001,.004,length(eyePos.xy-vec2(.002,.002))));
+     paint=mix(iris,paint,smoothstep(.009,.015,eye));
+   }
    float caustic=sin(28.*vWorld.x+tide*11.)+sin(34.*vWorld.z-tide*22.);
    paint*=.59+.53*detail.z+.29*(1.-smoothstep(0.,.31,abs(caustic)));
    paint=mix(paint,vec3(.018,.39,.46),.13);
@@ -169,10 +196,18 @@ export function pondFish(
   shoal.boundingSphere = new T.Sphere(new T.Vector3(0, -0.14, 0), 4.6);
   shoal.matrixAutoUpdate = false;
   scene.add(shoal);
-  const pose = new T.Object3D();
-  let elapsed = 0;
+  // Include the pectoral fins, the landing dive and the apparent lift
+  // through the water. A flat box rejects low shots over the pond that
+  // would still intersect the original 4.6 m bounding sphere.
+  const bounds = new T.Box3(
+    new T.Vector3(-4.6, level - 0.55, -4.6),
+    new T.Vector3(4.6, level + 0.04, 4.6),
+  );
+  const matrix = new T.Matrix4();
+  let elapsed = 0,
+    placedAt = 0;
   function place() {
-    const t = (tide.value = (tau * elapsed) / cycle);
+    const t = tide.value;
     for (let i = 0; i < stock.length; i++) {
       const [lane, start, size, , beat] = stock[i];
       const direction = lane < 4 ? 1 : -1;
@@ -189,26 +224,54 @@ export function pondFish(
       const dr = 0.696 * Math.cos(6 * t + beat);
       const h =
         level - (direction > 0 ? 0.205 : 0.26) + 0.047 * Math.sin(7 * t + beat);
-      pose.position.set(r * Math.sin(a), h, r * Math.cos(a));
-      pose.rotation.set(
+      // The tangent is local +X. Build its two orthogonal axes directly
+      // from the horizontal and vertical velocities, avoiding the round
+      // trip through heading, pitch and a quaternion on every frame.
+      const s = Math.sin(a),
+        c = Math.cos(a);
+      const vx = c * r * speed + s * dr,
+        vz = c * dr - s * r * speed;
+      const vy = 0.329 * Math.cos(7 * t + beat);
+      const horizontal = Math.sqrt(vx * vx + vz * vz);
+      const along = size / Math.sqrt(horizontal * horizontal + vy * vy);
+      const side = size / horizontal;
+      const lean = (vy * along) / horizontal;
+      matrix.set(
+        vx * along,
+        -vx * lean,
+        -vz * side,
+        r * s,
+        vy * along,
+        horizontal * along,
         0,
-        a - Math.atan2(dr, r * speed),
-        Math.atan2(0.329 * Math.cos(7 * t + beat), Math.hypot(dr, r * speed)),
-        "YXZ",
+        h,
+        vz * along,
+        -vz * lean,
+        vx * side,
+        r * c,
+        0,
+        0,
+        0,
+        1,
       );
-      pose.scale.setScalar(size);
-      pose.updateMatrix();
-      shoal.setMatrixAt(i, pose.matrix);
+      shoal.setMatrixAt(i, matrix);
     }
+    placedAt = t;
     shoal.instanceMatrix.needsUpdate = true;
   }
   place();
   return {
     material: m,
+    clip(view: T.Frustum) {
+      const visible = view.intersectsBox(bounds);
+      if (visible && !shoal.visible && placedAt !== tide.value) place();
+      shoal.visible = visible;
+    },
     advance(dt: number) {
       if (!(dt > 0 && Number.isFinite(dt))) return;
       elapsed = (elapsed + dt) % cycle;
-      place();
+      tide.value = (tau * elapsed) / cycle;
+      if (shoal.visible) place();
     },
   };
 }

@@ -332,6 +332,23 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       }
     },
   );
+  await t.test(
+    "changing the viewing lens restores the shoal before the first visible frame",
+    () => {
+      const fish = scene.getObjectByName("Garden koi"),
+        away = cam.clone();
+      away.position.set(0, 2, 18);
+      away.lookAt(0, 2, 30);
+      estimate(away);
+      assert.equal(fish.visible, false);
+      const version = fish.instanceMatrix.version;
+      city.render(1 / 60, 17, false);
+      assert.equal(fish.instanceMatrix.version, version);
+      estimate(cam);
+      assert.equal(fish.visible, true);
+      assert.equal(fish.instanceMatrix.version, version + 1);
+    },
+  );
   // Grazing the edge of an island must not toggle detail every time
   // the player turns. A distant island stays at silhouette density.
   await t.test(
