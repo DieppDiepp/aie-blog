@@ -517,8 +517,9 @@ export class Recital {
     }
     const last = piece.notes[piece.notes.length - 1].at;
     cue.ending = Math.max(0, (t - last) / (piece.duration - last));
-    let bassUntil = 0,
-      trebleUntil = 0;
+    // Scheduled voices are ordered by attack. A sustained bass can
+    // outlast several new gestures. Only the latest owns the wrist,
+    // while all notated keys keep their individual release curves.
     for (const { note } of this.live) {
       const delay = note.at - t;
       // The hammer strikes near the bottom of a 36 ms downstroke.
@@ -550,18 +551,13 @@ export class Recital {
       // rises. Never keep the hand down for the damper tail.
       if (cue.pedal > 0 && t >= note.lift && t < note.damp)
         cue.ringing |= 1 << note.key % 12;
-      if (t >= note.at && t < note.lift) {
+      if (delay <= 0) {
         const hand = note.key < 60 ? left : right;
-        hand.held ||= note.anchor;
-        if (!this.held.includes(note.key)) this.held.push(note.key);
-        if (note.key < 60) bassUntil = Math.max(bassUntil, note.lift);
-        else trebleUntil = Math.max(trebleUntil, note.lift);
+        hand.held = t < note.lift ? note.anchor : 0;
+        if (t < note.lift && !this.held.includes(note.key))
+          this.held.push(note.key);
       }
     }
-    // Do not send a wrist away from a held bass or pull it across a
-    // rolled chord to chase the next finger of the very same gesture.
-    if (bassUntil > t + left.delay + 0.05) left.delay = Infinity;
-    if (trebleUntil > t + right.delay + 0.05) right.delay = Infinity;
     return this.held;
   }
   start(index: number) {

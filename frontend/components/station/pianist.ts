@@ -72,6 +72,9 @@ function reach({ arm, forearm, s }: Rig["limbs"][number]) {
   };
 }
 const sleeve = new T.Vector3(0.676, 1, 0.694);
+// At the close G–C exchange the thumbs still clear one another.
+// A wider gap pushes the melody finger away from middle C.
+const handGap = keyX(55) - keyX(60);
 
 export function pianist(rig: Rig, x: number, z: number) {
   const { body, torso, bot, head, limbs, skirt, pony, tails } = rig;
@@ -154,14 +157,15 @@ export function pianist(rig: Rig, x: number, z: number) {
     age += tick;
     let bass = Infinity,
       treble = -Infinity;
-    for (const note of keys) {
-      if (!Number.isInteger(note) || note < 21 || note > 108) continue;
-      if (note < 60) bass = Math.min(bass, note);
-      else treble = Math.max(treble, note);
-    }
     if (lead && !reduced) {
-      bass = lead.left.held || bass;
-      treble = lead.right.held || treble;
+      bass = lead.left.held || Infinity;
+      treble = lead.right.held || -Infinity;
+    } else {
+      for (const note of keys) {
+        if (!Number.isInteger(note) || note < 21 || note > 108) continue;
+        if (note < 60) bass = Math.min(bass, note);
+        else treble = Math.max(treble, note);
+      }
     }
     // Middle C belongs to the melody. Slide the gap between the thumbs
     // as a pair so a solo can reach the centre of its actual key.
@@ -173,7 +177,7 @@ export function pianist(rig: Rig, x: number, z: number) {
         : treble;
     const leftX = Number.isFinite(leftKey) ? keyX(leftKey) : hands[1].x;
     const rightX = Number.isFinite(rightKey) ? keyX(rightKey) : hands[0].x;
-    const spread = Math.max(0, (0.086 - leftX + rightX) * 0.5);
+    const spread = Math.max(0, (handGap - leftX + rightX) * 0.5);
     const playing = bass !== Infinity || treble !== -Infinity;
     const ease = (rate: number) => (reduced ? 1 : 1 - Math.exp(-rate * tick));
     // Read ahead with the eyes, then follow with the chin. The torso

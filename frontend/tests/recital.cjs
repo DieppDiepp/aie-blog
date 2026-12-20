@@ -696,16 +696,35 @@ function contactProbe(board) {
   const transform = new T.Matrix4(),
     scale = new T.Vector3(),
     point = new T.Vector3();
-  return (forearm, note) => {
+  return (forearm, note, hand) => {
     keys.getMatrixAt(note - 21, transform);
     transform.premultiply(keys.matrixWorld);
     scale.setFromMatrixScale(transform);
     transform.invert().multiply(forearm.matrixWorld);
-    const pos = forearm.children[0].geometry.attributes.position;
+    const { position: pos, tailoring } =
+      forearm.children[0].geometry.attributes;
+    // The concert keeps the middle finger straight in its own plane.
+    // Its knuckle fan and the wrist still rotate the pad in the shader.
+    const fan = hand ? -0.5 * hand.z : 0;
+    const cf = Math.cos(fan),
+      sf = Math.sin(fan),
+      cw = Math.cos(hand?.y ?? 0),
+      sw = Math.sin(hand?.y ?? 0);
     let gap = Infinity;
     for (let j = 0; j < pos.count; j++) {
       if (pos.getY(j) > -0.425) continue;
-      point.fromBufferAttribute(pos, j).applyMatrix4(transform);
+      if (hand && (tailoring.getZ(j) !== 5 || tailoring.getY(j) !== 3))
+        continue;
+      point.fromBufferAttribute(pos, j);
+      if (hand) {
+        const y = point.y + 0.39,
+          z = point.z - 0.026;
+        const u = cf * y - sf * z - 0.08,
+          v = sf * y + cf * z + 0.026;
+        point.y = cw * u - sw * v - 0.31;
+        point.z = sw * u + cw * v;
+      }
+      point.applyMatrix4(transform);
       const dx = Math.max(0, Math.abs(point.x) - 0.5) * scale.x;
       const dy = point.y * scale.y;
       const dz = Math.max(0, point.z, -1 - point.z) * scale.z;
@@ -804,7 +823,8 @@ for (const hz of [24, 30, 60, 120]) {
         0,
       );
       const probe = contactProbe(board);
-      const gaps = [];
+      const gaps = [],
+        strokes = [];
       for (let i = 0; i < pieces.length; i++) {
         const sit = require("./.compiled/pianist").pianist(rig, 0, 0);
         const last = [0, 0];
@@ -825,6 +845,15 @@ for (const hz of [24, 30, 60, 120]) {
               fastest = Math.max(fastest, Math.abs(tip.x - last[index]) * hz);
             last[index] = tip.x;
             const attack = keys.filter((n) => (s > 0 ? n < 60 : n >= 60));
+            // A new arpeggio note must land even if the same hand's
+            // previous bass key is still down. Count only the leading
+            // pitch of a rolled chord, not the accompanying fingers.
+            const anchor = (s > 0 ? player.lead.left : player.lead.right).held;
+            if (attack.includes(anchor) && !held.has(anchor)) {
+              assert.equal(rig.fingers[index].z, 0);
+              assert.equal(rig.hands[index].w, 0);
+              strokes.push(probe(forearm, anchor, rig.hands[index]));
+            }
             if (!attack.length || attack.some((n) => held.has(n))) continue;
             gaps.push(Math.min(...attack.map((n) => probe(forearm, n))));
             errors.push(
@@ -835,6 +864,11 @@ for (const hz of [24, 30, 60, 120]) {
         }
         sit.leave();
       }
+      assert.equal(strokes.length, 671);
+      assert.ok(
+        Math.max(...strokes) < 0.0035,
+        "largest moving pad gap " + Math.max(...strokes),
+      );
       assert.ok(errors.length > 530);
       errors.sort((a, b) => a - b);
       assert.ok(errors[Math.floor(errors.length * 0.95)] < 0.008);
@@ -848,6 +882,31 @@ for (const hz of [24, 30, 60, 120]) {
     },
   );
 }
+
+test("the Bach arpeggio releases the wrist while the bass keys stay down", (t) => {
+  const { player, advance, ctx } = stage(t);
+  ctx.outputLatency = 0.14;
+  player.start(1);
+  const beat = 60 / 72;
+  advance(preparation + 0.14 + 0.01);
+  assert.deepEqual(player.keys, [48]);
+  advance(0.25 * beat - 0.08);
+  assert.deepEqual(player.keys, [48]);
+  assert.equal(player.lead.left.held, 48);
+  assert.equal(player.lead.left.key, 52);
+  assert.ok(Math.abs(player.lead.left.delay - 0.07) < 1e-6);
+  advance(0.08);
+  assert.deepEqual(player.keys, [48, 52]);
+  assert.equal(player.lead.left.held, 52);
+  advance(0.25 * beat);
+  assert.deepEqual(player.keys, [48, 52, 55]);
+  assert.equal(player.lead.left.held, 55);
+  advance(0.25 * beat);
+  assert.deepEqual(player.keys, [48, 52, 60]);
+  assert.equal(player.lead.left.held, 0);
+  assert.equal(player.lead.right.held, 60);
+  player.dispose();
+});
 
 test("rolled octaves keep their leading hand through the upper note and reset on stop", (t) => {
   const { player, advance } = stage(t);
