@@ -30,6 +30,7 @@ type Step = Pick<
 export function springWater(
   sky: ReturnType<typeof skyLighting>,
   journey: { value: number },
+  crosswind = new T.Uniform(new T.Vector2()),
 ) {
   const strike = new T.Vector4(0, 0, 0, 0),
     previous = new T.Vector4(0, 0, 0, 0);
@@ -37,6 +38,7 @@ export function springWater(
   const uniforms = {
     ...sky,
     journey,
+    crosswind,
     strike: { value: strike },
     previous: { value: previous },
   };
@@ -102,26 +104,46 @@ export const shoals = /* glsl */ `
   float springMask(float radius2, float coverage){
     return step(radius2,841.)*step(.95,coverage)*smoothstep(.005,.035,1.-coverage);
   }
-  vec3 springLight(vec3 bed,vec2 p,vec3 eye,float detail){
+  uniform vec2 crosswind;
+  vec3 springLight(vec3 bed,vec2 p,vec3 eye,float spread){
+    // One ship clock. Change the pressure on two fixed wave trains instead
+    // of rotating the wave field around the world origin on a wind shift.
     float phase=journey*3.14159265;
-    vec2 roll=sin(vec2(dot(p,vec2(3.8,2.1)),dot(p,vec2(-2.9,4.7)))+vec2(phase,-phase));
-    vec2 ripple=sin(p*vec2(16.,9.)+.86*roll+p.yx*4.-phase*2.);
+    vec2 roll=vec2(0.);
+    if(spread<.56){
+      vec2 crest=vec2(dot(p,vec2(3.8,2.1)),dot(p,vec2(-2.9,4.7)));
+      roll=sin(crest+vec2(phase,-phase))*(1.-smoothstep(.16,.56,spread));
+    }
+    float chop=1.-smoothstep(.032,.125,spread);
+    vec2 tilt=.023*roll;
+    if(chop>0.){
+      vec2 ripple=sin(p*vec2(16.,9.)+.86*roll+p.yx*4.-phase*2.);
+      vec2 pressure=vec2(.56)+.58*abs(crosswind);
+      tilt+=chop*(.015*ripple*pressure+.006*crosswind*(ripple.x-ripple.y));
+    }
     vec4 foot=disturbance(p);
-    vec2 tilt=.026*roll+.015*ripple*detail+.092*foot.xy;
+    tilt+=.092*foot.xy;
     vec3 n=normalize(vec3(tilt.x,1.,tilt.y));
-    vec3 reflected=reflect(-normalize(eye),n);
+    vec3 reflected=reflect(-eye,n);
     vec2 coord=vec2(atan(reflected.z,-reflected.x+.000001)*.15915494,
       .5+.95492966*asin(clamp(reflected.y,-1.,1.)));
     vec3 skyLight=skyColor(coord);
-    float fresnel=pow(clamp(1.-dot(normalize(eye),n),0.,1.),4.);
-    vec2 lens=p*.73+tilt*1.3;
-    float caustic=sin(lens.x*16.+phase)+sin(lens.y*19.-2.*phase)+.72*sin(dot(lens,vec2(14.,13.))+phase);
-    float net=1.-smoothstep(.01,.23,abs(caustic));
+    float fresnel=pow(clamp(1.-dot(eye,n),0.,1.),4.);
+    // Broaden subpixel filaments before fading them out. spread was
+    // measured on both sides of the shoreline, before the water branch.
+    float net=0.;
+    if(spread<.105){
+      vec2 lens=p*.73+tilt*1.3+.028*roll.yx;
+      vec3 cells=sin(vec3(lens.x*16.,lens.y*19.,dot(lens,vec2(14.,13.)))+vec3(phase,-2.*phase,phase));
+      float field=dot(cells,vec3(1.,1.,.72));
+      float width=.23+spread*6.*smoothstep(.005,.036,spread);
+      net=(1.-smoothstep(.01,width,abs(field)))*(.23/width)*(1.-smoothstep(.042,.105,spread));
+    }
     float gleam=pow(max(0.,dot(reflected,normalize(vec3(-16.,24.,-9.)))),185.);
     float day=skyWeights.x+.58*skyWeights.y;
     vec3 surface=mix(bed*vec3(.73,.9,.94),skyLight,.12+.61*fresnel);
     surface+=vec3(1.,.83,.52)*gleam*day;
-    surface+=vec3(.25,.73,.71)*(.06+day)*(.14*net*detail+.29*max(0.,foot.z));
+    surface+=vec3(.25,.73,.71)*(.06+day)*(.145*net+.29*max(0.,foot.z));
     return surface;
   }
 `;

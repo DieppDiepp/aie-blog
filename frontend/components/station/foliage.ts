@@ -6,9 +6,11 @@ import { part } from "./parts";
 
 // Two folded sprays and one inclined layer on a branch. The packed UVs
 // and the daylight multiplier survive merging with the rest of the grove.
-export function foliageCanopy(load: LoadSheet = localSheet) {
+export function foliageCanopy(
+  load: LoadSheet = localSheet,
+  air = new Crosswind(),
+) {
   const rand = scatter(81234);
-  const air = new Crosswind();
   const foliage = (["fern", "flame", "olive"] as const).map((id) => {
     const mat = new T.MeshBasicMaterial({
       map: load(id),

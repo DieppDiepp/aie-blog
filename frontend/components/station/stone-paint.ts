@@ -4,6 +4,9 @@ import { noiseRows } from "./noise-rows";
 // G/B the two local slopes, A the aggregate and pinholes. Generated once
 // per plaza and mip-filtered by the GPU at grazing incidence.
 export const stoneSize = 256;
+// Linear channel averages for the unresolved sediment and spray layers.
+// Verify against the seeded pixels in scenery.cjs instead of scanning at load.
+export const stoneMean = [0.568, 0.502, 0.502, 0.534] as const;
 export function stonePixels() {
   const size = stoneSize;
   let seed = 32879;

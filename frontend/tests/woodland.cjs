@@ -941,9 +941,11 @@ test("the deck folds four symmetric courts onto the same plinth without mixing w
 test("the deck paints just the waterline into the contact atlas, before the lily pads and independent of day tint", () => {
   const { paintIsland } = lib("island-paving");
   const { shoals } = lib("spring-water");
+  const gradients = new Set();
   assert.doesNotMatch(shoals, /albedo/);
   for (const { bridge } of woods) {
-    let outline, water, alpha, path;
+    let outline, water, alpha, path, shelf;
+    let stones = 0;
     const stack = [];
     const c = new Proxy(
       {
@@ -960,7 +962,17 @@ test("the deck paints just the waterline into the contact atlas, before the lily
           [this.globalAlpha, this.globalCompositeOperation, this.fillStyle] =
             stack.pop();
         },
-        createRadialGradient: () => ({ addColorStop() {} }),
+        createRadialGradient(x, y, r, u, v, end) {
+          if (r !== 0.12 || end !== 1.06) return { addColorStop() {} };
+          assert.ok(outline && !water);
+          const colors = [];
+          shelf = colors;
+          return {
+            addColorStop(offset, color) {
+              colors.push([offset, color]);
+            },
+          };
+        },
         beginPath() {
           path = [];
         },
@@ -971,6 +983,10 @@ test("the deck paints just the waterline into the contact atlas, before the lily
           path.push([u, v]);
         },
         fill() {
+          if (this.fillStyle === "#1036566b") {
+            assert.ok(shelf && !water);
+            stones += path.length;
+          }
           if (this.fillStyle === "#76cbb7") outline = path;
           if (this.globalCompositeOperation === "destination-out") {
             assert.ok(!water);
@@ -985,6 +1001,12 @@ test("the deck paints just the waterline into the contact atlas, before the lily
     paintIsland(c, bridge);
     assert.equal(stack.length, 0);
     assert.ok(alpha > 0.95 && alpha < 0.965);
+    assert.deepEqual(
+      shelf.map(([offset]) => offset),
+      [0, 0.52, 0.84, 1],
+    );
+    gradients.add(shelf[0][1]);
+    assert.equal(stones, 34);
     assert.equal(water.length, 65);
     assert.deepEqual(water, outline);
     const pool = lib("terrain").tarn(bridge);
@@ -992,6 +1014,7 @@ test("the deck paints just the waterline into the contact atlas, before the lily
       assert.ok(Math.hypot(pool.x + u, pool.z + v) < 29);
     }
   }
+  assert.equal(gradients.size, 4);
 });
 
 test("spring contacts follow the scalloped shores on every rotated island", () => {
@@ -1022,7 +1045,9 @@ test("spring waves follow planted boots, fade and reset on dry land, warp and re
     new T.Vector3(1, 0, 0),
   );
   const journey = { value: 0.5 };
-  const water = springWater(sky, journey);
+  const air = new (lib("crosswind").Crosswind)();
+  const water = springWater(sky, journey, air.force);
+  assert.equal(water.uniforms.crosswind, air.force);
   assert.equal(water.uniforms.journey, journey);
   assert.equal(water.uniforms.skyWeights, sky.skyWeights);
   const {

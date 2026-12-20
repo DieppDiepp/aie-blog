@@ -6,13 +6,20 @@ const { sizes, sheets } = require("./.compiled/paint-sheets");
 
 test("scanline painters preserve the full stone, bark and reflection maps", () => {
   const { createHash } = require("node:crypto");
-  const { stonePixels } = require("./.compiled/stone-paint");
+  const { stonePixels, stoneMean } = require("./.compiled/stone-paint");
   const { barkPixels } = require("./.compiled/bark-paint");
   const { plazaProbe } = require("./.compiled/gloaming");
   const hash = (data) => createHash("sha256").update(data).digest("hex");
   // Baseline from the direct, per-texel samplers, including wrapped edges.
+  const stone = stonePixels();
+  const sums = [0, 0, 0, 0];
+  for (let i = 0; i < stone.length; i++) sums[i % 4] += stone[i];
+  assert.deepEqual(
+    stoneMean,
+    sums.map((s) => Number(((s * 4) / stone.length / 255).toFixed(3))),
+  );
   assert.equal(
-    hash(stonePixels()),
+    hash(stone),
     "667fb701211d416ac5d72ee1898f2452229c5dc845fce11842d930cd3e29216c",
   );
   assert.equal(

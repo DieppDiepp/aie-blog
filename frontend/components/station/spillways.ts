@@ -1,10 +1,12 @@
 import * as T from "three";
+import { stoneMean } from "./stone-paint";
 import { bridges } from "./archipelago";
 import { shipSections } from "./flight-hull";
 import type { skyLighting } from "./glazing";
 import { group, rigidTools } from "./parts";
 
 const downwind = 3.5;
+const gustReach = 0.76;
 type Finish = Record<"ink" | "ivory" | "copper" | "amber", T.Material>;
 
 // One trough per outlet, baked into the existing metal and light batches.
@@ -92,6 +94,7 @@ export function spillways(
   stone: T.DataTexture,
   land: T.Group,
   finish: Finish,
+  crosswind = new T.Uniform(new T.Vector2()),
 ) {
   const poses = sluices(land, finish);
   const paint = new T.ShaderMaterial({
@@ -99,9 +102,15 @@ export function spillways(
     depthWrite: false,
     side: T.DoubleSide,
     forceSinglePass: true,
-    uniforms: { journey, skyWeights: sky.skyWeights, strata: { value: stone } },
+    uniforms: {
+      journey,
+      crosswind,
+      skyWeights: sky.skyWeights,
+      strata: { value: stone },
+    },
     vertexShader: /* glsl */ `
    uniform float journey;
+   uniform vec2 crosswind;
    uniform vec3 skyWeights;
    varying vec4 cord;
    varying vec3 light;
@@ -119,9 +128,13 @@ export function spillways(
      p.x+=.079*t*t*sin(.75*wave+seed);
      p.z+=.15*t*sin(1.5*wave+seed+uv.x*8.);
      vec3 world=(instanceMatrix*vec4(p,1.)).xyz;
-     world.z+=${downwind.toFixed(1)}*t*t*t;
-
-     vec3 n=normalize(instanceMatrix[2].xyz*(2.*depth*t)+vec3(0.,3.9-1.12*t,0.));
+     // The ship trails the falls aft. The wind catches the light tail,
+     // leaving both the outlet position and its tangent undisturbed.
+     vec2 drift=vec2(0.,${downwind.toFixed(1)})+crosswind*${gustReach};
+     world.xz+=drift*t*t*t;
+     vec3 forward=instanceMatrix[2].xyz;
+     float run=3.9-1.12*t-2.4*uv.x*uv.x+3.*t*t*dot(drift,forward.xz);
+     vec3 n=normalize(forward*(2.*depth*t)+vec3(0.,run,0.));
      vec3 eye=normalize(cameraPosition-world);
      float rim=1.-min(1.,abs(dot(eye,n)));
      float sun=max(0.,dot(n,normalize(vec3(-16.,24.,-9.))));
@@ -141,17 +154,33 @@ export function spillways(
      float phase=cord.z;
      vec4 current=texture2D(strata,vec2(cord.x*1.24,phase*.375)+cord.w);
      float x=cord.x+(.016+.13*t)*(current.r-.5);
-     vec4 spray=texture2D(strata,vec2(x*4.72+cord.w,phase*.875));
+     // Keep gradients outside the branch. At a distance the second
+     // noise octave averages out and only the broad channels survive.
+     vec2 uv2=vec2(x*4.72+cord.w,phase*.875);
+     vec2 dx=dFdx(uv2),dy=dFdy(uv2);
+     float span=fwidth(cord.x);
+     float fine=1.-smoothstep(.066,.193,span);
+     // Linear mean of the seeded stone field at the coarsest mip.
+     vec2 spray=vec4(${stoneMean.join(",")}).rg;
+     if(fine>0.)spray=mix(spray,textureGrad(strata,uv2,dx,dy).rg,fine);
      float suds=smoothstep(.32,.78,.58*spray.r+.42*current.r);
      float mist=smoothstep(.12,.93,t);
      float width=.5+mist*(.26*spray.r-.15);
-     float strand=1.-smoothstep(width-.065-.19*mist,width,abs(x));
+     float feather=.0325+.095*mist;
+     float blur=max(feather,min(.22,span*.55));
+     float strand=1.-smoothstep(-blur,blur,abs(x)-width+feather);
+     // Shallow ridges at the copper sill break the sheet into rivulets.
+     // Use the unwarped width for filtering to avoid crawling highlights.
+     float ribs=1.-smoothstep(.085,.30,span);
+     float channel=sin(18.*x+cord.w+1.75*current.r+2.04*t);
+     float split=smoothstep(.08,.56,t)*ribs;
+     float veil=mix(1.,.97+.29*channel,split);
      float tail=1.-smoothstep(.37,.99,t);
-     float alpha=strand*tail*mix(.47+.41*suds,.12+.69*suds,mist);
+     float alpha=strand*tail*mix(.47+.40*suds,.17+.61*suds,mist)*veil;
      float crest=smoothstep(.015,.16,t)*(1.-smoothstep(.16,.37,t));
-     vec3 c=mix(vec3(.25,.66,.79),vec3(1.),min(1.,suds+.24*crest+.22*mist));
+     vec3 c=mix(vec3(.22,.62,.78),vec3(1.),clamp(suds+.28*crest+.32*mist+.105*channel*ribs,0.,1.));
      c+=.39*smoothstep(.67,.98,spray.g)*suds;
-     gl_FragColor=vec4(light*c,alpha);
+     gl_FragColor=vec4(light*c,min(1.,alpha));
      #include <colorspace_fragment>
    }`,
   });
@@ -163,7 +192,10 @@ export function spillways(
     "Skyship falls",
     (geometry, pose) => {
       const box = geometry.boundingBox!.clone().applyMatrix4(pose);
-      box.max.z += downwind;
+      // The forward component is always positive, even in a headwind.
+      box.min.x -= gustReach;
+      box.max.x += gustReach;
+      box.max.z += downwind + gustReach;
       return [box];
     },
   );

@@ -66,6 +66,7 @@ import { cloudSea } from "./cloud-sea";
 import { cloudWhale } from "./cloud-whale";
 import { skyway } from "./skyway";
 import type { Tour } from "./tour";
+import { Crosswind } from "./crosswind";
 import { springWater } from "./spring-water";
 import { reflectingPool } from "./well";
 import { fallenPetals } from "./petals";
@@ -142,7 +143,8 @@ export function plaza(
   const stone = scenery?.stone ?? limestone();
   const screen = islandScreen();
   const hull = flightHull(scene, sky.uniforms, sea.journey, stone);
-  const springs = springWater(sky.uniforms, sea.journey);
+  const air = new Crosswind();
+  const springs = springWater(sky.uniforms, sea.journey, air.force);
   const floor = deck(land, stone, springs, load);
   floor.addEventListener("dispose", () => stone.dispose());
   const { material: inlay, clip: clipLandings } = thresholds(scene);
@@ -154,6 +156,7 @@ export function plaza(
     orange,
     load,
     scenery?.bark,
+    air,
   );
   const brass = metal(0xe8a55c, 0.68, 0.28);
   const white = lit(0xfff4bf);
@@ -177,6 +180,7 @@ export function plaza(
     stone,
     land,
     palette,
+    air.force,
   );
   promenadeEdge(land, palette);
   const { gallery, lookout } = windows();
@@ -184,7 +188,7 @@ export function plaza(
   const transit = skyway(scene, land, palette, sky.uniforms);
   const pool = reflectingPool(scene, land);
   const gates = portals(scene, { ink, brass, ivory, orange, white, grey });
-  const petals = fallenPetals(scene, breeze.air.force);
+  const petals = fallenPetals(scene, air.force);
   const pane = glazing(sky.uniforms);
   const motor = archiveWell(scene, land, palette, pane);
   const { box, drum, ring } = rigidTools();
@@ -421,10 +425,10 @@ export function plaza(
   const woodland = forest(scene, wake, undefined, {
     leaf,
     bark: bark.map!,
-    crosswind: breeze.air.force,
+    crosswind: air.force,
   });
   for (const { mesh } of stories)
-    meadowWind(mesh.material, woodland.wind, breeze.air.force);
+    meadowWind(mesh.material, woodland.wind, air.force);
   const sunlight = plazaSun(renderer, land, floor, sun.position, coarse, {
     leaf,
     cast: woodland.cast,
@@ -440,7 +444,7 @@ export function plaza(
   const showPath = guide(directions);
   const showBeacon = beacon(directions);
   const traveller = group(subject);
-  const update = visitor(traveller, sun.position, floor.map, wake, breeze.air);
+  const update = visitor(traveller, sun.position, floor.map, wake, air);
   if (reading)
     update.moments.article = () =>
       reading.journal()?.entry ?? reading.entries()[0];

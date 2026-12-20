@@ -176,7 +176,7 @@ test("the spine follows the tangent through the crest and the paired jets leave 
   assert.ok(passage(0).y < -16 && passage(1).y < -16);
 });
 
-function fallsFixture(h) {
+function fallsFixture(h, wind) {
   const land = new T.Group();
   h.scene.add(land);
   const stone = new T.DataTexture();
@@ -193,6 +193,7 @@ function fallsFixture(h) {
     stone,
     land,
     finish,
+    wind,
   );
   const water = h.scene.getObjectByName("Skyship falls");
   return { water, clip, stone, land };
@@ -621,7 +622,9 @@ test("hull panels decode whole end seams, constant finish codes per triangle and
 test("the six spillways meet their outlets and follow a shared gravity curve on both deck levels", (t) => {
   const h = horizon();
   t.after(() => disposeScene(h.scene));
-  const { water, clip, land, stone } = fallsFixture(h);
+  const air = new (require("./.compiled/crosswind").Crosswind)();
+  const { water, clip, land, stone } = fallsFixture(h, air.force);
+  assert.equal(water.material.uniforms.crosswind, air.force);
   t.after(() => stone.dispose());
   assert.ok(water.isInstancedMesh);
   assert.equal(water.material.uniforms.strata.value, stone);
@@ -659,8 +662,21 @@ test("the six spillways meet their outlets and follow a shared gravity curve on 
       }
       const age = Math.max(0, f) * Math.sqrt((2 * depth) / 9.81);
       assert.ok(Math.abs(p.y - gate.position.y + 4.905 * age * age) < 1e-5);
-      p.z += 3.5 * Math.max(0, f) ** 3;
-      assert.ok(bounds[i].containsPoint(p));
+      const t = Math.max(0, f);
+      for (const sx of [-1, 1])
+        for (const sz of [-1, 1]) {
+          // Test both extrema of the local flutter and the world-space
+          // gust together, including combinations larger than a unit wind.
+          p.fromBufferAttribute(position, j);
+          p.x += sx * 0.079 * t * t;
+          p.z += sz * 0.15 * t;
+          p.applyMatrix4(m);
+          p.x += sx * 0.76 * t ** 3;
+          p.z += (3.5 + sz * 0.76) * t ** 3;
+          assert.ok(bounds[i].containsPoint(p));
+          if (f === 0 && uv.getX(j) === 0)
+            assert.ok(p.distanceTo(gate.position) < 1e-5);
+        }
     }
     assert.ok(lip);
   }

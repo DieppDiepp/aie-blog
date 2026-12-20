@@ -162,14 +162,49 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
     [1.13, moss],
     [1.07, trail],
     [waterline, "#76cbb7"],
-    [0.94, "#38b7ae"],
-    [0.78, "#238a98"],
-    [0.54, "#216b83"],
   ] as const) {
     contour(f);
     c.fillStyle = col;
     c.fill();
   }
+  // Keep the same contact contour, fading from an off-centre basin to
+  // the sand shelf. The gradient lives in local pool units so every cove
+  // keeps its own shape. Paint all submerged details before the wet mask.
+  c.save();
+  c.clip();
+  c.scale(pool.rx, pool.rz);
+  const [deep, mid, rim] = {
+    desk: ["#23496e", "#398c9c", "#a0dba9"],
+    lab: ["#165374", "#19939e", "#90e3c5"],
+    plaza: ["#194d5b", "#268e82", "#b6d986"],
+    sky: ["#253e75", "#3a94c2", "#c0f3ff"],
+  }[id];
+  const depth = c.createRadialGradient(-0.14, 0.08, 0.12, 0, 0, 1.06);
+  depth.addColorStop(0, deep);
+  depth.addColorStop(0.52, mid);
+  depth.addColorStop(0.84, rim);
+  depth.addColorStop(1, trail);
+  c.fillStyle = depth;
+  c.fillRect(-1.1, -1.1, 2.2, 2.2);
+  c.scale(1 / pool.rx, 1 / pool.rz);
+  // Repeat the seed for the sunlit faces. Each bank only needs two fills.
+  for (const lit of [false, true]) {
+    const shingle = scatter(1846 + id.charCodeAt(0));
+    c.beginPath();
+    for (let j = 0; j < 34; j++) {
+      const a = (j % 3) * 2.1 + shingle() * 0.84;
+      const r = shoreRadius(a) * (0.73 + 0.225 * shingle());
+      const w = 0.07 + 0.14 * shingle();
+      const x = pool.rx * r * Math.cos(a) - (lit ? w * 0.28 : 0);
+      const z = pool.rz * r * Math.sin(a) - (lit ? w * 0.25 : 0);
+      const rx = lit ? w : w * 1.28;
+      c.moveTo(x + rx * Math.cos(a), z + rx * Math.sin(a));
+      c.ellipse(x, z, rx, w * (lit ? 0.7 : 0.88), a, 0, tau);
+    }
+    c.fillStyle = lit ? "#e1f4d87a" : "#1036566b";
+    c.fill();
+  }
+  c.restore();
   // Opaque paving already uses half alpha for voids. Water at 245/255 stays
   // above the contact shadow's .95 cutoff.
   // Painting the pads afterwards restores full alpha under each leaf.
@@ -188,6 +223,7 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
     if (id === "sky" || i % 3 === 0) {
       oval(u, v, 0.27 + random() * 0.66, 0.055, 0.06, "#ccffff84");
     } else {
+      oval(u + 0.04, v + 0.07, 0.3, 0.18, a, "#173c4677");
       oval(u, v, 0.26, 0.16, a, "#598748");
       oval(u + 0.07, v - 0.05, 0.19, 0.11, a, "#aacc67");
       if (i % 4 === 0) oval(u, v, 0.12, 0.1, a, "#ffdac7");
