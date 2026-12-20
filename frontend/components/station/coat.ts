@@ -30,6 +30,7 @@ export function coatMaterial(wake?: () => void) {
     vertexColors: true,
     uniforms: {
       gather: { value: 0 },
+      temple: { value: 0 },
       guideLids: { value: 0 },
       hands: { value: hands },
       fingers: { value: fingers },
@@ -54,7 +55,7 @@ export function coatMaterial(wake?: () => void) {
        return mat2(c,s,-s,c);
      }
      uniform vec3 stride;
-     uniform float gather;
+     uniform float gather,temple;
      attribute vec4 tailoring;
      #ifdef OUTFIT_PARTS
        attribute float stitch;
@@ -212,6 +213,15 @@ export function coatMaterial(wake?: () => void) {
            p+=2.*blend*cross(q,cross(q,r)+tieRotation.w*r);
            normalLocal+=2.*blend*cross(q,cross(q,normalLocal)+tieRotation.w*normalLocal);
          }
+       }
+       if(temple!=0. && tailoring.z==1. && strand.y>0.){
+         // Pin only the short strands underneath the hand. The roots,
+         // crown loop and the opposite fringe keep their own motion.
+         float side=sign(temple);
+         vec3 zone=(position-vec3(.154*side,.169,.111))*vec3(13.,10.,11.);
+         float hold=abs(temple)*(1.-smoothstep(.16,1.,dot(zone,zone)));
+         p=mix(p,position+vec3(-.008*side,.004,-.009),hold);
+         normalLocal=mix(normalLocal,normal,hold);
        }
        if(tailoring.z==2.||tailoring.z==3.){
          bool lock=tailoring.z==2.;

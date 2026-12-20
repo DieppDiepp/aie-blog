@@ -135,7 +135,7 @@ export function animateVisitor(
       spin = dance.spin;
 
     const shift =
-      0.043 * idle.hip * (1 - crouch) * (1 - rise) -
+      0.043 * idle.hip * (1 - crouch) * (1 - rise) * (1 - moments.quiet.lean) -
       0.033 * rise -
       0.027 * point;
     const transfer = -0.126 * crouch;
@@ -415,7 +415,14 @@ export function animateVisitor(
         crouch
       )
         moments.whale.reset();
-      else moments.whale.follow(rig, walker, dt, still && !walker.goal);
+      else
+        moments.whale.follow(
+          rig,
+          walker,
+          dt,
+          still && !walker.goal,
+          moments.quiet.hair,
+        );
     }
     // Drive the cloth from the dancer's waist, independently of camera yaw.
     const twist = torso.rotation.y * dance.weight;
@@ -473,6 +480,7 @@ export function animateVisitor(
     );
     rig.skirt.scale.y = T.MathUtils.lerp(standingLength, 1, crouch);
     rig.fabric.uniforms.gather.value = crouch;
+    rig.fabric.uniforms.temple.value = moments.quiet.temple;
     if (!bot.visible) return;
     const salute = reduce ? 0 : dance.salute;
     rig.fabric.uniforms.guideLids.value = Math.max(look.pulse, salute);

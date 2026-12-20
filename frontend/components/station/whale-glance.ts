@@ -30,12 +30,15 @@ export class WhaleGlance {
     walker: Walker,
     dt: number,
     still: boolean,
+    holdingHair = 0,
   ) {
     this.cue = undefined;
     const sight = this.sighting;
     if (!sight && !this.chin && !this.eyes) return;
     const { head, torso, gaze, mood } = rig;
-    const { x, z, heading } = walker.pose;
+    const { x, z } = walker.pose;
+    // She can turn towards the railing without steering the walker.
+    const heading = rig.body.rotation.y;
     let focus = 0;
     if (sight && still) {
       const dx = sight.position.x - x,
@@ -73,10 +76,12 @@ export class WhaleGlance {
     // before lowering the chin. Preserve blinks, lips, wrists and book.
     const target = 0.62 * this.yaw - torso.rotation.y;
     const lift = -0.76 * this.pitch - torso.rotation.x;
+    // Keep the eyes tracking a breach while the palm rests at the temple.
+    const turn = this.chin * (1 - holdingHair);
     head.rotation.set(
-      lerp(head.rotation.x, lift, this.chin),
-      lerp(head.rotation.y, target, this.chin),
-      lerp(head.rotation.z, -0.053, this.chin),
+      lerp(head.rotation.x, lift, turn),
+      lerp(head.rotation.y, target, turn),
+      lerp(head.rotation.z, -0.053, turn),
     );
     gaze.x = lerp(
       gaze.x,

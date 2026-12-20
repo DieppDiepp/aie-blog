@@ -129,9 +129,14 @@ export class CompanionMoments {
     // Bring both hands up together. The cover appears at 6% of the
     // reach, eight seconds into a quiet spell, including at the rail.
     const page = smooth(t, 7.75, 8.95) * (1 - smooth(t, 20, 21.25));
-    const sky = smooth(t, 4.1, 5.4) * (1 - smooth(t, 6.55, 7.75));
+    // The inner end of a bridge also belongs to the cloud lookout.
+    // Keep both arms with the rail until the last fingertip lifts.
+    const sky =
+      edge && !this.quiet.lean
+        ? smooth(t, 4.1, 5.4) * (1 - smooth(t, 6.55, 7.55))
+        : 0;
     this.reading = Math.max(this.reading - release, page);
-    this.clouds = Math.max(this.clouds - release, edge ? sky : 0);
+    this.clouds = Math.max(this.clouds - release, sky);
     this.pet = Math.max(this.pet - release, pet);
     this.stroke = this.pet * Math.sin(this.clock * 4.8);
   }

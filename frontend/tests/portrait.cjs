@@ -12,6 +12,183 @@ const { CompanionMoments } = require("./.compiled/companion-moments");
 const { RailContact } = require("./.compiled/rail-contact");
 const { bridges } = require("./.compiled/archipelago");
 
+// Probe the same finger rings and weighted cuff as coat.ts. A point
+// along the forearm misses penetration by a curled finger or thumb.
+function sampleHand(rig, i, visit) {
+  const { finger, thumb } = require("./.compiled/hand-profile");
+  const { forearm, s } = rig.limbs[i];
+  forearm.updateWorldMatrix(true, false);
+  const { position, tailoring } = forearm.children[0].geometry.attributes;
+  const pose = rig.hands[i],
+    p = new T.Vector3();
+  function hinge(a, b, u, v, angle) {
+    const x = p[a] - u,
+      y = p[b] - v,
+      cos = Math.cos(angle),
+      sin = Math.sin(angle);
+    p[a] = u + x * cos - y * sin;
+    p[b] = v + x * sin + y * cos;
+  }
+  for (let n = 0; n < position.count; n++) {
+    if (tailoring.getZ(n) !== 5) continue;
+    const digit = tailoring.getY(n),
+      weight = tailoring.getW(n) * 0.01;
+    p.fromBufferAttribute(position, n);
+    if (digit > 0) {
+      const curl = rig.fingers[i].getComponent(digit - 1);
+      const length = 0.034 * [0.77, 0.96, 1, 0.89][digit - 1];
+      const crease = finger.baseY - Math.cos(0.27) * length;
+      if (p.y < crease)
+        hinge("x", "y", -s * Math.sin(0.27) * length, crease, -s * curl * 0.79);
+      hinge("x", "y", 0, finger.baseY, -s * curl * 0.73);
+      hinge(
+        "y",
+        "z",
+        finger.baseY,
+        finger.spacing * (digit - 1) + finger.outerZ,
+        (2.5 - digit) * pose.z,
+      );
+    } else if (digit < 0) {
+      hinge("y", "z", thumb.baseY, thumb.baseZ, 0.55 * pose.x - 0.72 * pose.z);
+      hinge(
+        "x",
+        "z",
+        -s * thumb.offset,
+        thumb.baseZ,
+        s * (0.9 * pose.x - 1.15 * pose.z),
+      );
+    }
+    hinge("y", "z", -0.31, 0, pose.y * weight);
+    hinge("x", "y", 0, -0.31, s * pose.w * weight);
+    visit(p.applyMatrix4(forearm.matrixWorld), digit);
+  }
+}
+
+function checkRail(rig, b, side, settled) {
+  const { gripOffset, gripRadius, gripY } = require("./.compiled/rail-contact");
+  for (let i = 0; i < 2; i++) {
+    let closest = Infinity,
+      palm = Infinity;
+    sampleHand(rig, i, (p, digit) => {
+      const across = p.x * b.z - p.z * b.x - side * (b.half + gripOffset);
+      const clearance = Math.hypot(p.y - gripY, across) - gripRadius;
+      closest = Math.min(closest, clearance);
+      if (!digit) palm = Math.min(palm, clearance);
+    });
+    assert.ok(closest >= -0.002, "fingers below rail surface " + closest);
+    if (settled) assert.ok(palm < 0.006, "detached palm " + palm);
+  }
+}
+
+test("the hand sweeps over the rail before the inner lookout releases both wrists", () => {
+  const rig = explorer(new T.Scene()),
+    m = new CompanionMoments(),
+    pose = animateVisitor(rig, m);
+  m.enabled = true;
+  const b = bridges[0],
+    along = b.start + 12.7;
+  for (const turn of [-0.77, 0, 0.77]) {
+    const w = new Walker({
+      ...spawn,
+      x: b.x * along + b.z * b.half,
+      z: b.z * along - b.x * b.half,
+      heading: Math.atan2(b.z, -b.x) + turn,
+    });
+    let settled = 0;
+    for (let n = 0; n <= 8 * 24; n++) {
+      pose(w, (1000 * n) / 24, n ? 1 / 24 : 0, false);
+      if (n === 48 && turn > 0) {
+        // The body is facing the rail now. A spout 0.76 radians to
+        // the left would be behind the original walking direction.
+        const angle = Math.atan2(b.z, -b.x) - 0.76;
+        m.whale.sighting = {
+          position: new T.Vector3(
+            w.pose.x + 20 * Math.sin(angle),
+            9,
+            w.pose.z + 20 * Math.cos(angle),
+          ),
+          since: 0.5,
+          breath: true,
+        };
+      }
+      if (n === 49 && turn > 0) {
+        assert.equal(m.whale.cue, "breath");
+        m.whale.sighting = undefined;
+      }
+      if (!m.quiet.lean) continue;
+      assert.equal(m.clouds, 0);
+      checkRail(rig, b, 1, m.quiet.lean === 1);
+      if (m.quiet.lean === 1) settled++;
+    }
+    assert.ok(settled > 100 && m.volume.visible);
+  }
+});
+
+test("the index knuckle tracks the closed lid without cutting through the face when the camera turns", () => {
+  const rig = explorer(new T.Scene()),
+    m = new CompanionMoments(),
+    pose = animateVisitor(rig, m);
+  m.enabled = true;
+  const w = new Walker({ ...spawn, x: 0, z: 0, heading: 0, yaw: Math.PI });
+  const face = rig.face.clone();
+  face.matrixWorld.identity();
+  const ray = new T.Raycaster();
+  ray.ray.direction.set(0, 0, -1);
+  const inverse = new T.Matrix4();
+  let rubs = 0;
+  for (let k = 0; k <= 20 * 24; k++) {
+    const t = k / 24;
+    w.pose.yaw = 3.1 * Math.sin(t * 4);
+    pose(w, 1000 * t, k ? 1 / 24 : 0, false);
+    if (t < 18.1) continue;
+    rig.head.updateWorldMatrix(true, false);
+    inverse.copy(rig.head.matrixWorld).invert();
+    let knuckle = Infinity;
+    sampleHand(rig, 0, (p, digit) => {
+      p.applyMatrix4(inverse);
+      if (p.z > 0.23 || Math.abs(p.x) > 0.126 || p.y < 0.032) return;
+      ray.ray.origin.set(p.x, p.y, 0.5);
+      const hit = ray.intersectObject(face, false)[0];
+      if (!hit) return;
+      const gap = p.z - hit.point.z;
+      assert.ok(gap >= 0, "hand penetrates face " + t + " " + gap);
+      if (digit === 4 && p.y > 0.104 && p.y < 0.15 && p.x < -0.04)
+        knuckle = Math.min(knuckle, gap);
+    });
+    if (t >= 19.07 && t <= 19.6) {
+      assert.ok(knuckle < 0.009, "lost eyelid contact " + knuckle);
+      rubs++;
+    }
+  }
+  assert.ok(rubs >= 12);
+});
+
+test("a passing whale draws the eyes while the hand keeps the fringe pinned", () => {
+  const rig = explorer(new T.Scene()),
+    m = new CompanionMoments(),
+    pose = animateVisitor(rig, m);
+  m.enabled = true;
+  const w = new Walker({ ...spawn, x: 0, z: 0, heading: 0, yaw: Math.PI });
+  const sight = {
+    position: new T.Vector3(-18, 13, 20),
+    since: 0.6,
+    breath: false,
+  };
+  for (let i = 0; i <= 90; i++) {
+    if (i === 51) m.whale.sighting = sight;
+    pose(w, (1000 * i) / 60, i ? 1 / 60 : 0, false);
+  }
+  assert.equal(rig.fabric.uniforms.temple.value, 1);
+  assert.ok(rig.gaze.x < -0.8 && rig.gaze.y > 0.6);
+  const p = rig.head.worldToLocal(
+    rig.limbs[1].forearm.localToWorld(new T.Vector3(0, -0.365, 0)),
+  );
+  assert.ok(Math.abs(p.x - 0.177) < 0.001 && Math.abs(p.z - 0.162) < 0.001);
+  pose(w, 1500, 0, true);
+  assert.equal(rig.fabric.uniforms.temple.value, 0);
+  assert.equal(m.whale.active, false);
+});
+
 test("wind catches either temple, then a long read leaves one hand supporting the journal through the yawn and rub", () => {
   for (const hz of [24, 60, 144]) {
     const rig = explorer(new T.Scene()),
@@ -30,6 +207,7 @@ test("wind catches either temple, then a long read leaves one hand supporting th
       if (t === 1.5) {
         assert.ok(m.quiet.hair > 0.95);
         const side = hz === 60 ? -1 : 1;
+        assert.equal(rig.fabric.uniforms.temple.value, side);
         const p = rig.head.worldToLocal(palm(side > 0 ? 1 : 0, 0.365));
         assert.ok(
           Math.abs(p.x - side * 0.172) < 0.01 && p.y > 0.13 && p.y < 0.2,
@@ -38,6 +216,7 @@ test("wind catches either temple, then a long read leaves one hand supporting th
       if (t === 8 || t === 20.5) {
         assert.ok(m.volume.visible);
         assert.equal(m.quiet.tired, 0);
+        assert.equal(rig.fabric.uniforms.temple.value, 0);
       }
       if (t > 18.3 && t < 19.6) {
         assert.ok(m.volume.visible);
@@ -94,13 +273,7 @@ test("palms settle on the bridge rail on both edges, avoiding posts and releasin
         for (let i = 0; i <= 60; i++)
           pose(w, (1000 * i) / 24, i ? 1 / 24 : 0, false);
         assert.equal(m.quiet.lean, 1);
-        for (const l of rig.limbs) {
-          const p = l.forearm.localToWorld(new T.Vector3(0, -0.37, 0));
-          assert.ok(Math.abs(p.y - 0.703) < 0.001);
-          assert.ok(
-            Math.abs(p.x * b.z - p.z * b.x - side * (b.half + 0.3)) < 0.001,
-          );
-        }
+        checkRail(rig, b, side, true);
         assert.deepEqual(w.pose, start);
         w.stick.x = 1;
         for (let i = 61; i <= 67; i++) pose(w, (1000 * i) / 24, 1 / 24, false);
