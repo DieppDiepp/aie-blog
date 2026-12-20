@@ -1,4 +1,5 @@
 import { archivePage } from "./archive-page";
+import { shelfRanges, tierHeight, lid, rimOffset } from "./archive-lid";
 import { alloy } from "./metalwork";
 import { lockStrokeTeeth } from "./book-locks";
 import { tambour } from "./tambour";
@@ -97,7 +98,8 @@ export function* assembleArchive(
     if (!projection.equals(previous)) {
       previous.copy(projection);
       frustum.setFromProjectionMatrix(projection);
-      clipSuspension(frustum);
+      const plumbingHidden = clipRack(lens, frustum);
+      clipSuspension(frustum, plumbingHidden);
       clipShaft(frustum);
       clipGallery(frustum);
     }
@@ -107,16 +109,18 @@ export function* assembleArchive(
   yield;
   const rack = group(scene);
   const { m, weld } = alloy();
-  const levels = [-2.42, 0, 2.42];
+  rack.name = "Archive carousel";
+  const levels = [-tierHeight, 0, tierHeight];
+  const topFirst = levels.slice().reverse();
   {
     // The frame below the rack gets individual paint attributes.
     // Share templates only across the static shelves and gates.
     const { box, ring, drum } = rigidTools();
     const tag = new T.PlaneGeometry(0.36, 0.042);
-    for (const tier of levels) {
+    for (const tier of topFirst) {
       for (const s of [-1, 1]) {
-        const y = tier + s * 1.05;
-        drum(rack, steel, 0, y, 0, 4.45, 0.21, 80);
+        const y = tier + s * rimOffset;
+        drum(rack, steel, 0, y, 0, lid.radius, lid.height, lid.sides);
         ring(rack, copper, 4.44, y, 0.065);
         ring(rack, strip, 4.43, y + s * 0.1, 0.018);
       }
@@ -145,6 +149,7 @@ export function* assembleArchive(
     bake(rack, "compact");
     complete?.(rack);
   }
+  const frameMeshes = rack.children.slice();
   yield;
   {
     const g = new T.Group();
@@ -188,14 +193,15 @@ export function* assembleArchive(
     fitting(m.void, 0, -0.543, 4.53, 0.16, 0.121, 0.04);
     part(g, new T.PlaneGeometry(0.064, 0.024), m.fire, 0, -0.53, 4.561);
     fitting(m.red, 0, -0.53, 4.43, 0.26, 0.305, 0.15);
-    repeatAround(rack, bays, g, levels, reserved, weld);
+    repeatAround(rack, bays, g, topFirst, reserved, weld);
   }
   yield;
   const shutters = tambour(rack);
   yield;
   spineFaces(rack, levels);
   yield;
-  const power = powerColumns(rack, levels);
+  const power = powerColumns(rack, topFirst);
+  const clipRack = shelfRanges(frameMeshes, rack);
   complete?.(rack);
   const frame = group(scene);
   for (const x of [-0.41, 0.41])

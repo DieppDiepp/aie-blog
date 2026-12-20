@@ -757,6 +757,106 @@ test("arm batches keep their finishes and track the keyed bearings through camer
   room.dispose();
 });
 
+test("the opaque carousel lid only skips parts fully behind its metal cap, including on the return flight", (t) => {
+  const { room, state, renderer } = setup(t);
+  room.skip();
+  room.render(0, 0, false);
+  t.after(() => room.dispose());
+  const hall = state.hall,
+    rack = hall.getObjectByName("Archive carousel");
+  const plumbing = [
+    ...hall.getObjectByName("Cryostat").children,
+    ...hall.children.filter(
+      (m) => m.isInstancedMesh && m.instanceMatrix.count === 10,
+    ),
+  ];
+  const lens = new T.PerspectiveCamera(88, 1, 0.1, 200);
+  function draw(camera, x, y) {
+    camera.position.set(x, y, 0);
+    camera.lookAt(0, 0, 0);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    hall.onBeforeRender(renderer, hall, camera);
+  }
+  const meshes = [...rack.children.filter((m) => m.isMesh), ...plumbing];
+  const snapshot = () =>
+    meshes.map((m) => [
+      m.visible ? (m.count ?? 1) : 0,
+      m.geometry.drawRange.start,
+      Math.min(m.geometry.index.count, m.geometry.drawRange.count),
+    ]);
+  // A broad side view sees all axial sections.
+  draw(lens, 18, 0);
+  const full = snapshot();
+  draw(lens, 2.3, 20.6);
+  const narrow = snapshot();
+  let omitted = 0;
+  const vertex = new T.Vector3(),
+    matrix = new T.Matrix4();
+  for (const [i, mesh] of meshes.entries()) {
+    const { index, attributes } = mesh.geometry;
+    const [instances, start, size] = narrow[i];
+    for (let j = 0; j < full[i][0]; j++) {
+      if (mesh.isInstancedMesh) mesh.getMatrixAt(j, matrix);
+      else matrix.identity();
+      matrix.premultiply(mesh.matrixWorld);
+      for (let k = 0; k < index.count; k++) {
+        if (j < instances && k >= start && k < start + size) continue;
+        omitted++;
+        vertex
+          .fromBufferAttribute(attributes.position, index.getX(k))
+          .applyMatrix4(matrix);
+        const r = Math.hypot(vertex.x, vertex.z);
+        if (plumbing.includes(mesh)) {
+          assert.ok(vertex.y < 0 && r < 4.44, "lower suspension inside cap");
+        } else {
+          assert.ok(
+            vertex.y <= 1.21 && r <= (mesh.isInstancedMesh ? 4.6 : 4.51),
+            "lower rack within projected envelope",
+          );
+        }
+      }
+    }
+  }
+  assert.ok(omitted / 3 > 30000);
+  // Check actual opaque top faces along the rim and at the shaft axis.
+  const ray = new T.Raycaster();
+  for (let i = 0; i < 81; i++) {
+    const a = (i * Math.PI) / 40,
+      r = i === 80 ? 0.03 : 4.441;
+    ray.set(
+      new T.Vector3(Math.sin(a) * r, 20, Math.cos(a) * r),
+      new T.Vector3(0, -1, 0),
+    );
+    assert.ok(
+      ray
+        .intersectObject(rack)
+        .some(
+          (hit) =>
+            Math.abs(hit.point.y - 3.575) < 0.0001 &&
+            hit.object.material.depthWrite &&
+            !hit.object.material.transparent,
+        ),
+    );
+  }
+  const ortho = new T.OrthographicCamera(-12, 12, 12, -12, 0.1, 200);
+  draw(ortho, 2.3, 20.6);
+  assert.deepEqual(snapshot(), full);
+  draw(lens, 2.3, 20.6);
+  assert.deepEqual(snapshot(), narrow);
+  lens.near = 17.5;
+  draw(lens, 2.3, 20.6);
+  assert.deepEqual(
+    snapshot().slice(0, -plumbing.length),
+    full.slice(0, -plumbing.length),
+  );
+  lens.near = 0.1;
+  draw(lens, 2.3, 20.6);
+  assert.deepEqual(snapshot(), narrow);
+  draw(lens, 18, 0);
+  assert.deepEqual(snapshot(), full);
+});
+
 test("a stationary archive lens reuses the hall bounds while the extraction arm keeps moving", (t) => {
   const { room, state, renderer } = setup(t);
   room.skip();

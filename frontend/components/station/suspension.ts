@@ -79,8 +79,8 @@ function axialRange(mesh: T.Mesh) {
   }
   const low = section(0, split),
     high = section(split, index.count);
-  return (view: T.Frustum) => {
-    const start = low(view) ? 0 : split;
+  return (view: T.Frustum, covered: boolean) => {
+    const start = !covered && low(view) ? 0 : split;
     const end = high(view) ? index.count : split;
     mesh.visible = end > start;
     g.setDrawRange(start, end - start);
@@ -388,7 +388,7 @@ export function* assembleSuspension(scene: T.Scene) {
   const clip = [...body.children, ...bundles].map((mesh) =>
     axialRange(mesh as T.Mesh),
   );
-  return (view: T.Frustum) => {
-    for (const update of clip) update(view);
+  return (view: T.Frustum, covered = false) => {
+    for (const update of clip) update(view, covered);
   };
 }
