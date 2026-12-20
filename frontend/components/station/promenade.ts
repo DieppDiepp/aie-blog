@@ -22,9 +22,10 @@ export function promenade(
   scene: T.Scene,
   slope = new T.Vector2(16 / 24, 9 / 24),
   deck?: T.Texture | null,
+  sunStrength?: T.Uniform<number>,
 ) {
   const count = hosts.length + offsets.length;
-  const model = crewModel(scene, count, slope, deck);
+  const model = crewModel(scene, count, slope, deck, sunStrength);
   const actors = Array.from({ length: count }, (_, i) => ({
     x: 0,
     z: 0,

@@ -117,9 +117,10 @@ export function crewModel(
   count: number,
   slope?: T.Vector2,
   deck?: T.Texture | null,
+  sunStrength?: T.Uniform<number>,
 ) {
   const fabric = new T.MeshStandardMaterial({ roughness: 0.82 });
-  const shade = crewShadow(count, slope, deck),
+  const shade = crewShadow(count, slope, deck, sunStrength),
     patch = shade.geometry;
   // Soft shoulders, full through the upper sleeve and narrower at the wrist.
   function sleeve(sides: number) {

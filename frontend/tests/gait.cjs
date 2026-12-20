@@ -1679,6 +1679,149 @@ test("projected shadows skip flat spans and clear the old slope on returning to 
   }
 });
 
+test("the folded journal casts from the actual covers while opening, yawning and rubbing an eye", () => {
+  const scene = new T.Scene(),
+    sun = new T.Vector3(-16, 24, -9);
+  scene.position.y = 0.18;
+  scene.updateMatrixWorld();
+  const actor = require("./.compiled/visitor").visitor(scene, sun);
+  const w = new Walker({ ...spawn });
+  actor.moments.enabled = true;
+  const patch = scene.children.at(-1),
+    { bookSpine, boards, shadowBounds, shadowAxis } = patch.material.uniforms;
+  let opening = false,
+    tired = false;
+  for (let n = 0; n <= 21 * 30; n++) {
+    const t = n / 30;
+    actor(w, t * 1000, n ? 1 / 30 : 0, false);
+    const book = actor.moments.volume,
+      spine = bookSpine.value;
+    if (!book?.visible) {
+      assert.equal(spine.lengthSq(), 0);
+      continue;
+    }
+    opening ||= book.scale.x < 0.8;
+    tired ||= actor.moments.quiet.tired > 0.95;
+    const { position: p } = book.geometry.attributes;
+    const B = shadowBounds.value,
+      A = shadowAxis.value;
+    for (const side of [-1, 1]) {
+      const k = side < 0 ? 0 : 2;
+      const a = boards.value.getComponent(k),
+        b = boards.value.getComponent(k + 1);
+      // First rectangle of each half is its outer cover. Project the
+      // actual vertices, including the nonuniform opening animation.
+      for (let j = 0; j < 6; j++) {
+        const i = (side < 0 ? 0 : p.count / 2) + j;
+        const q = new T.Vector3()
+          .fromBufferAttribute(p, i)
+          .applyMatrix4(book.matrixWorld);
+        q.y -= scene.position.y;
+        q.addScaledVector(sun, -(q.y - patch.position.y) / sun.y);
+        const end = Math.sign(p.getZ(i)),
+          edge = +(p.getX(i) !== 0);
+        assert.ok(
+          Math.abs(
+            q.x - patch.position.x - spine.x - end * spine.z - edge * a,
+          ) < 1e-6,
+        );
+        assert.ok(
+          Math.abs(
+            q.z - patch.position.z - spine.y - end * spine.w - edge * b,
+          ) < 1e-6,
+        );
+      }
+      for (const x of [-0.24, 1.24])
+        for (const y of [-1.48, 1.48]) {
+          const q = new T.Vector2(
+            spine.x + x * a + y * spine.z,
+            spine.y + x * b + y * spine.w,
+          );
+          assert.ok(
+            A.dot(q) >= B.x &&
+              A.dot(q) <= B.z &&
+              A.cross(q) >= B.y &&
+              A.cross(q) <= B.w,
+          );
+        }
+    }
+  }
+  assert.ok(opening && tired);
+  actor(w, 21100, 0.1, true);
+  assert.ok(!actor.moments.volume.visible);
+  assert.equal(bookSpine.value.lengthSq(), 0);
+  require("./.compiled/parts").disposeScene(scene);
+});
+
+test("wind and seating move the cast with the actual locks and pleats, with no new vertex uploads", () => {
+  const scene = new T.Scene(),
+    rig = explorer(scene);
+  const walk = new Walker({ ...spawn }),
+    pose = animateVisitor(rig);
+  const sun = new T.Vector3(-16, 24, -9);
+  const cast = require("./.compiled/visitor-shadow").visitorShadow(
+    scene,
+    rig,
+    sun,
+  );
+  const patch = scene.children.at(-1),
+    { trails, contact } = patch.material.uniforms;
+  const version = patch.geometry.attributes.position.version;
+  const anchors = [];
+  for (const node of [rig.pony, rig.skirt]) {
+    const { position, tailoring: t } = node.children[0].geometry.attributes;
+    for (const side of [-1, 1]) {
+      // Find the authored cross sections in the actual mesh. Do not
+      // assume a particular packing order after baking accessories.
+      const k = Array.from({ length: t.count }, (_, i) => i).find(
+        (i) =>
+          Math.sign(position.getX(i)) === side &&
+          (node === rig.pony
+            ? t.getZ(i) === 2 &&
+              t.getY(i) === 81 &&
+              t.getX(i) === 0 &&
+              position.getY(i) > -0.76
+            : t.getZ(i) === 4 && t.getY(i) === -87 && t.getX(i) === 51),
+      );
+      assert.notEqual(k, undefined);
+      anchors.push([node, new T.Vector3().fromBufferAttribute(position, k)]);
+    }
+  }
+  function check() {
+    cast();
+    for (const [i, [node, local]] of anchors.entries()) {
+      const p = local.clone().applyMatrix4(node.matrixWorld);
+      p.addScaledVector(sun, -(p.y - patch.position.y) / sun.y);
+      const q = trails.value[i];
+      assert.ok(
+        Math.hypot(q.x + patch.position.x - p.x, q.y + patch.position.z - p.z) <
+          0.0015,
+      );
+    }
+  }
+  for (let i = 0; i < 28; i++) {
+    walk.pose.heading = walk.pose.yaw = i * 0.23;
+    pose(walk, 0, 0, true);
+    check();
+  }
+  // The recital folds the hem and angles the lengths away from the bench.
+  rig.pony.rotation.set(-0.12, 0, 0.036);
+  rig.skirt.scale.y = 0.691;
+  rig.skirt.rotation.set(-0.38, 0, 0);
+  check();
+  const rest = trails.value.map((p) => p.clone()),
+    pressure = contact.value.clone();
+  rig.flow.x = 0.83;
+  cast();
+  for (const [i, q] of trails.value.entries())
+    assert.ok(q.distanceTo(rest[i]) > 0.01);
+  assert.ok(contact.value.equals(pressure));
+  rig.flow.x = 0;
+  check();
+  assert.equal(patch.geometry.attributes.position.version, version);
+  require("./.compiled/parts").disposeScene(scene);
+});
+
 test("shadow regions cover the moving penumbra while skipping distant limbs through the full waltz", () => {
   const scene = new T.Scene(),
     rig = explorer(scene);
@@ -1689,16 +1832,17 @@ test("shadow regions cover the moving penumbra while skipping distant limbs thro
     rig,
     new T.Vector3(-16, 24, -9),
   );
-  const { joints, regions, shadowBounds, shadowAxis } =
+  const { joints, trails, regions, shadowBounds, shadowAxis } =
     scene.children.at(-1).material.uniforms;
   const groups = [
     [
       [0, 1, 2, 3, 4, 5, 9, 10, 11],
-      [0.368, 0.368, 0.335, 0.172, 0.172, 0.14, 0.172, 0.172, 0.14],
+      [0.278, 0.289, 0.289, 0.162, 0.162, 0.136, 0.162, 0.162, 0.136],
       6,
     ],
-    [[0, 6, 7, 12, 13], [0.185, 0.185, 0.138, 0.185, 0.138], 4],
-    [[7, 8, 13, 14], [0.137, 0.137, 0.137, 0.137], 2],
+    [[0, 6, 7, 12, 13], [0.173, 0.173, 0.121, 0.173, 0.121], 4],
+    [[7, 8, 13, 14], [0.12, 0.12, 0.12, 0.12], 2],
+    [[0, 2, 16, 17, 18, 19], [0.166, 0.196, 0.196, 0.196, 0.166, 0.166], 4],
   ];
   let work = 0,
     full = 0;
@@ -1716,10 +1860,18 @@ test("shadow regions cover the moving penumbra while skipping distant limbs thro
     for (const [i, [ids, radius, segments]] of groups.entries()) {
       const [cx, cy, hx, hy] = regions.value[i].toArray().map(Math.fround);
       for (const [index, id] of ids.entries()) {
-        const p = joints.value[id],
+        const p = id < 16 ? joints.value[id] : trails.value[id - 16],
           reach = radius[index];
         assert.ok(Math.abs(Math.fround(p.x) - cx) + reach <= hx);
         assert.ok(Math.abs(Math.fround(p.y) - cy) + reach <= hy);
+        const u = axis.dot(p),
+          v = axis.cross(p);
+        assert.ok(
+          b.x <= u - reach &&
+            b.z >= u + reach &&
+            b.y <= v - reach &&
+            b.w >= v + reach,
+        );
       }
       // Estimate segment distances per fragment on the actual rotated patch.
       for (let y = 0; y < 12; y++)
@@ -1795,8 +1947,8 @@ test("the dancer casts a compact shadow during sprint, jump and dash transitions
     const sphere = patch.geometry.boundingSphere;
     assert.ok(Math.abs(axis.length() - 1) < 1e-7);
     const radii = [
-      0.368, 0.368, 0.335, 0.172, 0.172, 0.14, 0.185, 0.138, 0.137, 0.172,
-      0.172, 0.14, 0.185, 0.138, 0.137, 0.35,
+      0.278, 0.289, 0.289, 0.162, 0.162, 0.136, 0.173, 0.121, 0.12, 0.162,
+      0.162, 0.136, 0.173, 0.121, 0.12, 0.35,
     ];
     for (const [j, p] of joints.entries()) {
       const u = axis.dot(p),

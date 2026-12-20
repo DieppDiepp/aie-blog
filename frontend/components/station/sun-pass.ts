@@ -283,6 +283,7 @@ export function plazaSun(
   }
   return {
     receive,
+    strength,
     slope,
     prepare,
     invalidate() {

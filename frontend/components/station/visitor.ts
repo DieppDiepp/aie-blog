@@ -527,12 +527,13 @@ export function visitor(
   deck?: T.Texture | null,
   wake?: () => void,
   air?: Crosswind,
+  sunStrength?: T.Uniform<number>,
 ) {
   const rig = explorer(scene, wake);
   const outfit = batchOutfit(scene, rig.body, rig.fabric);
   const moments = new CompanionMoments();
   const pose = animateVisitor(rig, moments, air);
-  const shadow = visitorShadow(scene, rig, sun, deck);
+  const shadow = visitorShadow(scene, rig, sun, deck, sunStrength);
   function advance(
     walker: Walker,
     now: number,
@@ -543,7 +544,7 @@ export function visitor(
   ) {
     pose(walker, now, dt, reduce, undefined, steps);
     perform?.();
-    shadow();
+    shadow(moments.volume);
   }
   // Slightly warmer bounce on the visitor keeps dark fabrics readable
   // against the cool deck without adding lights to every plaza material.

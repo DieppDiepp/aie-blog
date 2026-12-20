@@ -390,7 +390,28 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   assert.ok(tiles);
   for (const patch of shadows) {
     assert.equal(patch.material.uniforms.paving.value, tiles);
-    assert.ok(patch.material.fragmentShader.includes("alpha*onDeck()"));
+    const { fragmentShader, uniforms } = patch.material;
+    assert.ok(fragmentShader.includes("alpha*onDeck(alpha)"));
+    assert.ok(fragmentShader.includes("textureGrad(paving,pavingUV,dx,dy)"));
+    assert.equal(uniforms.sunStrength, city.sunlight.strength);
+  }
+  // Lighting changes are shared across both patches, including
+  // stationary crew whose instance data can stay asleep.
+  const crewPatch = shadows.find((m) => m.geometry.attributes.shadowBounds);
+  const poses = crewPatch.geometry.attributes.shadowBounds.data;
+  const previous = poses.version;
+  for (const [period, strength] of [
+    ["dusk", 0.89],
+    ["night", 0.07],
+    ["day", 1],
+  ]) {
+    city.daylight.choose(period);
+    city.daylight.advance(1, true);
+    for (const m of shadows)
+      assert.ok(
+        Math.abs(m.material.uniforms.sunStrength.value - strength) < 1e-6,
+      );
+    assert.equal(poses.version, previous);
   }
   await t.test(
     "a camera turn leaves baked island transforms alone and explicit parent updates still reach them",

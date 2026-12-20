@@ -43,7 +43,13 @@ export class ShadowFootprint {
 // coordinates for the capsule, contact and screen-door coverage calculations.
 export const shadowVertex = `
   uniform vec2 shadowAxis;
-  varying vec2 pavingUV;
+  varying vec2 pavingUV,ground;
+  // Project once at the corners, then interpolate across the ground.
+  // This is affine in ground space until the clamp at the endpoints.
+  float projectLine(vec2 a,vec2 b){
+    vec2 d=b-a;
+    return dot(ground-a,d)/max(.00001,dot(d,d));
+  }
   vec2 fitShadow(vec4 bounds, vec2 origin){
     vec2 uv=mix(bounds.xy,bounds.zw,position.xz+.5);
     vec2 p=mat2(shadowAxis,vec2(-shadowAxis.y,shadowAxis.x))*uv;
@@ -55,11 +61,35 @@ export const shadowVertex = `
 // Match the main deck UV, including the worker canvas Y flip. Isolated
 // rigs and non-plaza portraits have no floor atlas.
 export function receiver(deck?: T.Texture | null) {
-  return deck
+  const mask = deck
     ? `
     uniform sampler2D paving;
     varying vec2 pavingUV;
-    float onDeck(){ return smoothstep(.55,.95,texture2D(paving,pavingUV).a); }
+    // Measure the footprint before discarding transparent pixels.
+    // The remaining lanes still pick the correct mip across the edge.
+    float onDeck(float alpha){
+      vec2 dx=dFdx(pavingUV), dy=dFdy(pavingUV);
+      if(alpha<=0.)discard;
+      return smoothstep(.55,.95,textureGrad(paving,pavingUV,dx,dy).a);
+    }
   `
-    : "float onDeck(){return 1.;}";
+    : "float onDeck(float alpha){return 1.;}";
+  return `
+    ${mask}
+    uniform float sunStrength;
+    varying vec2 ground;
+    float line2(vec2 a,vec2 b,float t){
+      vec2 q=ground-a-(b-a)*clamp(t,0.,1.);
+      return dot(q,q);
+    }
+    // Combine matching left and right segments before softening them.
+    float edge(float d2,float radius,float blur){
+      return 1.-smoothstep(radius-blur,radius+blur,sqrt(d2));
+    }
+    // Keep a trace of moonlight, but let heel pressure stay local.
+    float castOpacity(float shadow,float contact){
+      float alpha=shadow*(.22+.78*sunStrength);
+      return alpha+contact*(1.-alpha);
+    }
+  `;
 }

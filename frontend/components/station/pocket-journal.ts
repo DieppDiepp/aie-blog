@@ -89,11 +89,19 @@ export function printIssue(c: CanvasRenderingContext2D, entry?: Entry) {
   column(entry?.summary || "aiengineerblog.com", 279, 20, 12);
 }
 
+// Metres in the book's local frame, shared with the folded shadow.
+export const journalCover = {
+  width: 0.156,
+  halfHeight: 0.116,
+  slope: 0.27,
+} as const;
+
 export function journal() {
   const pos: number[] = [],
     rgb: number[] = [],
     uv: number[] = [];
   const ink = new T.Color();
+  const { width, halfHeight: h, slope } = journalCover;
   // z runs from the foot of each page to its head. The reader sees
   // positive x on the left; the camera facing the cover sees it on the right.
   for (const s of [-1, 1]) {
@@ -111,7 +119,7 @@ export function journal() {
         const i = k % 2,
           j = k >> 1,
           u = x + i * w;
-        pos.push(s * u, y + 0.27 * u, z + j * h);
+        pos.push(s * u, y + slope * u, z + j * h);
         rgb.push(ink.r, ink.g, ink.b);
         if (cover === undefined) uv.push(0.1, 0.01);
         else
@@ -121,8 +129,8 @@ export function journal() {
           );
       }
     }
-    strip(0, -0.116, 0.156, 0.232, 0, 0xffffff, true);
-    strip(0, -0.116, 0.156, 0.232, 0.002, 0xbe8432);
+    strip(0, -h, width, 2 * h, 0, 0xffffff, true);
+    strip(0, -h, width, 2 * h, 0.002, 0xbe8432);
     strip(0, -0.11, 0.149, 0.22, 0.012, 0xffffff, false);
     // Bind the fore-edge and both ends of the page block.
     for (const edge of [-1, 0, 1]) {
@@ -130,7 +138,7 @@ export function journal() {
         const u = edge ? (k % 2) * 0.149 : 0.149;
         pos.push(
           s * u,
-          0.002 + 0.01 * (k >> 1) + 0.27 * u,
+          0.002 + 0.01 * (k >> 1) + slope * u,
           edge ? edge * 0.11 : ((k % 2) - 0.5) * 0.22,
         );
         rgb.push(1, 0.76, 0.42);

@@ -445,13 +445,20 @@ export function plaza(
   const showPath = guide(directions);
   const showBeacon = beacon(directions);
   const traveller = group(subject);
-  const update = visitor(traveller, sun.position, floor.map, wake, air);
+  const update = visitor(
+    traveller,
+    sun.position,
+    floor.map,
+    wake,
+    air,
+    sunlight.strength,
+  );
   if (reading)
     update.moments.article = () =>
       reading.journal()?.entry ?? reading.entries()[0];
   sunlight.receive(update.fabric, "coat");
   sunlight.receive(update.portrait, "person");
-  const people = promenade(scene, sunlight.slope, floor.map);
+  const people = promenade(scene, sunlight.slope, floor.map, sunlight.strength);
   for (const material of people.paints) sunlight.receive(material, "person");
   const glow = lanterns(scene);
   const daylight = new Daylight(

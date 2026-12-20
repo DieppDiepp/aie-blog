@@ -1,3 +1,4 @@
+import { journalCover as cover } from "./pocket-journal";
 import { deckY } from "./deck-bounds";
 import { mayTouchHills, terrainHeight, terrainProbe } from "./terrain";
 import * as T from "three";
@@ -11,6 +12,7 @@ export function visitorShadow(
   rig: ReturnType<typeof explorer>,
   sun: T.Vector3,
   deck?: T.Texture | null,
+  sunStrength?: T.Uniform<number>,
 ) {
   const joints = Array.from({ length: 16 }, () => new T.Vector2());
   const contact = new T.Vector4();
@@ -19,11 +21,116 @@ export function visitorShadow(
   const deckOffset = 0.063;
   const footprint = new ShadowFootprint(-sun.x, -sun.z);
   // Largest radius + blur touching each joint, in the order used below.
-  const side = [0.172, 0.172, 0.14, 0.185, 0.138, 0.137];
-  const radii = [0.368, 0.368, 0.335, ...side, ...side, 0.35];
+  const side = [0.162, 0.162, 0.136, 0.173, 0.121, 0.12];
+  const radii = [0.278, 0.289, 0.289, ...side, ...side, 0.35];
+  // Two mass centres per side, in the same local frames as hairstyle
+  // and eveningSkirt. Sample the outer lock at 81% and the long pleat at
+  // 86%, before the tips narrow. The rest of the cloth still runs on GPU.
+  const { pony, skirt, bend, flow, stride } = rig;
+  const trails = Array.from({ length: 4 }, () => new T.Vector2());
+  const points = [...joints, ...trails];
+  function project(i: number, node: T.Group, reach: number) {
+    sample.applyMatrix4(node.matrixWorld);
+    const h =
+      (sample.y - scene.matrixWorld.elements[13] - patch.position.y) / sun.y;
+    const p = points[i].set(
+      sample.x - patch.position.x - sun.x * h,
+      sample.z - patch.position.z - sun.z * h,
+    );
+    footprint.include(p.x, p.y, reach);
+  }
+  function drape() {
+    const tuck = T.MathUtils.smoothstep(
+      rig.fabric.uniforms.gather.value,
+      0,
+      0.85,
+    );
+    const drive = stride.z,
+      gust = Math.abs(flow.y);
+    // Sample the squared weights from coat.ts. Average fine ripples
+    // over each bundle rather than projecting individual flyaways.
+    const lock = 0.81 ** 2,
+      panel = 0.86 ** 2;
+    const pitch = lock * bend.x,
+      roll = lock * bend.y;
+    const cx = 1 - 0.5 * pitch * pitch,
+      cy = 1 - 0.5 * roll * roll;
+    const drift = lock * (0.046 * flow.x + 0.075 * flow.y);
+    const z = -0.177 - lock * 0.043 * gust,
+      y = -0.739 * cx - pitch * z;
+    const sail = panel * (0.125 * flow.x + 0.14 * flow.y),
+      flare = panel * gust;
+    const dy =
+      panel * (0.126 * drive + 0.055 * Math.abs(bend.w)) +
+      0.117 * flare +
+      0.14 * Math.abs(sail);
+    const dz =
+      -(0.085 * panel + 0.86 * (0.19 + 0.125 * 0.86)) * drive - 0.073 * flare;
+    for (let i = 0; i < 2; i++) {
+      const s = i * 2 - 1;
+      const x = 0.344 * s + drift;
+      sample.set(x * cy - roll * y, y * cy + roll * x, z * cx - 0.739 * pitch);
+      project(16 + i, pony, 0.196);
+
+      // Lower side pleats take the same rearward pull as the slit and
+      // ease back against the knees while crouching or sitting.
+      const dx =
+        panel * (0.077 * drive * s + 0.135 * bend.w) +
+        s * (Math.max(s * sail, -0.103) + 0.136 * flare + 0.08 * 0.86 * drive);
+      sample.set(
+        0.403 * s + T.MathUtils.lerp(dx, 0.0806 * s, tuck),
+        -0.636 + T.MathUtils.lerp(dy, 0.05724, tuck),
+        -0.146 + T.MathUtils.lerp(dz, 0.004, tuck),
+      );
+      project(18 + i, skirt, 0.166);
+    }
+  }
+  // The journal loads on demand and rests in one palm during the yawn.
+  // Project its local axes only while it is open. Each fore-edge shares
+  // the same spine, including the crease when a cover turns edge-on.
+  const bookSpine = new T.Vector4(0, 0, 0, 0),
+    boards = new T.Vector4(0, 0, 0, 0);
+  function read(book?: T.Mesh) {
+    if (!book?.visible) {
+      bookSpine.set(0, 0, 0, 0);
+      return;
+    }
+    book.updateWorldMatrix(false, false);
+    const m = book.matrixWorld.elements,
+      u = sun.x / sun.y,
+      v = sun.z / sun.y;
+    const h = m[13] - scene.matrixWorld.elements[13] - patch.position.y;
+    const x = m[12] - patch.position.x - u * h,
+      z = m[14] - patch.position.z - v * h;
+    const dx = (m[8] - u * m[9]) * cover.halfHeight,
+      dz = (m[10] - v * m[9]) * cover.halfHeight;
+    bookSpine.set(x, z, dx, dz);
+    for (let i = 0; i < 2; i++) {
+      const s = i * 2 - 1;
+      const a =
+        cover.width * ((m[0] - u * m[1]) * s + (m[4] - u * m[5]) * cover.slope);
+      const b =
+        cover.width * ((m[2] - v * m[1]) * s + (m[6] - v * m[5]) * cover.slope);
+      boards.setComponent(2 * i, a);
+      boards.setComponent(2 * i + 1, b);
+      // Support of the softened rectangle below, in page coordinates.
+      for (let j = -1; j <= 1; j += 2) {
+        footprint.include(
+          x - 0.24 * a + j * 1.48 * dx,
+          z - 0.24 * b + j * 1.48 * dz,
+          0,
+        );
+        footprint.include(
+          x + 1.24 * a + j * 1.48 * dx,
+          z + 1.24 * b + j * 1.48 * dz,
+          0,
+        );
+      }
+    }
+  }
   // Skip groups of capsule tests outside their penumbra. The guide
   // can stretch the patch well beyond the visitor's arms and feet.
-  const regions = [new T.Vector4(), new T.Vector4(), new T.Vector4()];
+  const regions = Array.from({ length: 4 }, () => new T.Vector4());
   // Bounds are in the fragment's deck coordinates, independent of
   // the light-aligned patch. Include the blur at each endpoint.
   function fit(box: T.Vector4, ids: number[], reaches: number[]) {
@@ -32,7 +139,7 @@ export function visitorShadow(
       near = Infinity,
       far = -Infinity;
     for (let i = 0; i < ids.length; i++) {
-      const q = joints[ids[i]],
+      const q = points[ids[i]],
         r = reaches[i];
       left = Math.min(left, q.x - r);
       right = Math.max(right, q.x + r);
@@ -66,14 +173,20 @@ export function visitorShadow(
     legs = [0, 6, 7, 12, 13],
     soles = [7, 8, 13, 14];
   const upperReach = upper.map((i) => radii[i]),
-    legReach = [0.185, 0.185, 0.138, 0.185, 0.138],
+    legReach = [0.173, 0.173, 0.121, 0.173, 0.121],
     soleReach = soles.map((i) => radii[i]);
+  const cloth = [0, 2, 16, 17, 18, 19],
+    clothReach = [0.166, 0.196, 0.196, 0.196, 0.166, 0.166];
   const material = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     uniforms: {
       paving: { value: deck },
       joints: { value: joints },
+      trails: { value: trails },
+      bookSpine: { value: bookSpine },
+      boards: { value: boards },
+      sunStrength: sunStrength ?? new T.Uniform(1),
       regions: { value: regions },
       contact: { value: contact },
       pads: { value: pads },
@@ -83,58 +196,106 @@ export function visitorShadow(
     vertexShader: `
       ${shadowVertex}
       uniform vec4 shadowBounds;
-      varying vec2 deck;
+      uniform vec2 joints[16], trails[4];
+      varying vec4 trunk, sleeves, legs, trains;
+      varying vec3 pleat;
+      varying vec2 tread;
+      uniform vec4 bookSpine,boards,pads[2];
+      varying vec3 leftPage,rightPage;
+      float cross2(vec2 a,vec2 b){ return a.x*b.y-a.y*b.x; }
+      vec3 page(vec2 side){
+        vec2 q=ground-bookSpine.xy;
+        float area=cross2(side,bookSpine.zw);
+        float inv=sign(area)/max(.00001,abs(area));
+        return vec3(2.*cross2(q,bookSpine.zw)*inv-1.,cross2(side,q)*inv,
+                    smoothstep(.001,.016,abs(area)));
+      }
+      float facingEdge(vec2 a,vec2 b){
+        vec2 d=b-a;
+        return cross2(d,ground-a)*inversesqrt(max(.00001,dot(d,d)));
+      }
       void main(){
-        deck=fitShadow(shadowBounds,modelMatrix[3].xz);
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(deck.x,position.y,deck.y,1.);
+        ground=fitShadow(shadowBounds,modelMatrix[3].xz);
+        if(dot(bookSpine.zw,bookSpine.zw)>0.){
+          leftPage=page(boards.xy);
+          rightPage=page(boards.zw);
+        }else leftPage=rightPage=vec3(0.);
+        trunk=vec4(projectLine(joints[0],joints[1]),projectLine(joints[1],joints[2]),
+                   projectLine(joints[7],joints[8]),projectLine(joints[13],joints[14]));
+        sleeves=vec4(projectLine(joints[3],joints[4]),projectLine(joints[4],joints[5]),
+                     projectLine(joints[9],joints[10]),projectLine(joints[10],joints[11]));
+        legs=vec4(projectLine(joints[0],joints[6]),projectLine(joints[6],joints[7]),
+                  projectLine(joints[0],joints[12]),projectLine(joints[12],joints[13]));
+        trains=vec4(projectLine(joints[2],trails[0]),projectLine(joints[2],trails[1]),
+                    projectLine(joints[0],trails[2]),projectLine(joints[0],trails[3]));
+        // Fill the fabric between the two outer pleats. Either panel can
+        // face the light after a turn. A grazing triangle fades out.
+        vec2 a=joints[0], b=trails[2], c=trails[3];
+        pleat=sign(cross2(b-a,c-a))*vec3(facingEdge(a,b),facingEdge(b,c),facingEdge(c,a));
+        tread=vec2(projectLine(pads[0].xy,pads[0].zw),projectLine(pads[1].xy,pads[1].zw));
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(ground.x,position.y,ground.y,1.);
       }`,
     fragmentShader: `
       ${receiver(deck)}
-      varying vec2 deck;
-      uniform vec2 joints[16];
+      uniform vec2 joints[16], trails[4];
+      varying vec4 trunk, sleeves, legs, trains;
+      varying vec3 pleat;
+      varying vec2 tread;
+      uniform vec4 bookSpine;
+      varying vec3 leftPage,rightPage;
       uniform vec4 contact, pads[2];
-      uniform vec4 regions[3];
+      uniform vec4 regions[4];
+      float sheet(vec3 uv){
+        vec2 corner=max(abs(uv.xy)-.50,vec2(0.));
+        return uv.z*(1.-smoothstep(.02,.98,length(corner)));
+      }
       bool insideRegion(vec4 box){
-        return all(lessThanEqual(abs(deck-box.xy),box.zw));
-      }
-      float distanceToSegment(vec2 a,vec2 b) {
-        vec2 d=b-a, q=deck-a;
-        float k=clamp(dot(q,d)/max(0.00001,dot(d,d)),0.0,1.0);
-        return length(q-d*k);
-      }
-      float capsule(vec2 a,vec2 b,float r,float blur) {
-        return 1.0-smoothstep(r-blur,r+blur,distanceToSegment(a,b));
+        return all(lessThanEqual(abs(ground-box.xy),box.zw));
       }
       void main(){
         float body=0., feet=0., ambient=0.;
         if(insideRegion(regions[0])){
-          body=capsule(joints[0],joints[1],0.25,0.118);
-          body=max(body,capsule(joints[1],joints[2],0.195,0.14));
-          for(int i=3;i<=9;i+=6){
-            body=max(body,capsule(joints[i],joints[i+1],0.104,0.068));
-            body=max(body,capsule(joints[i+1],joints[i+2],0.082,0.058));
-          }
+          body=edge(line2(joints[0],joints[1],trunk.x),.178,.10);
+          body=max(body,edge(line2(joints[1],joints[2],trunk.y),.169,.12));
+          float upper=min(line2(joints[3],joints[4],sleeves.x),line2(joints[9],joints[10],sleeves.z));
+          float lower=min(line2(joints[4],joints[5],sleeves.y),line2(joints[10],joints[11],sleeves.w));
+          body=max(body,max(edge(upper,.089,.073),edge(lower,.074,.062)));
         }
         if(insideRegion(regions[1])){
-          for(int i=6;i<=12;i+=6){
-            body=max(body,capsule(joints[0],joints[i],0.116,0.069));
-            body=max(body,capsule(joints[i],joints[i+1],0.092,0.046));
-          }
+          float thigh=min(line2(joints[0],joints[6],legs.x),line2(joints[0],joints[12],legs.z));
+          float shin=min(line2(joints[6],joints[7],legs.y),line2(joints[12],joints[13],legs.w));
+          body=max(body,max(edge(thigh,.104,.069),edge(shin,.075,.046)));
+        }
+        if(insideRegion(regions[3])){
+          float hair=min(line2(joints[2],trails[0],trains.x),line2(joints[2],trails[1],trains.y));
+          float hem=min(line2(joints[0],trails[2],trains.z),line2(joints[0],trails[3],trains.w));
+          // Stay strictly inside the triangle at acute corners. The
+          // two capsule edges already supply their own penumbra.
+          float inner=smoothstep(.0,.049,min(pleat.x,min(pleat.y,pleat.z)));
+          body=max(body,max(.81*edge(hair,.091,.105),max(inner,edge(hem,.106,.06))));
         }
         if(insideRegion(regions[2])){
-          for(int i=7;i<=13;i+=6){
-            feet=max(feet,capsule(joints[i],joints[i+1],.097,.04));
-            vec2 pressure=i==7?contact.xz:contact.yw;
-            vec4 delta=deck.xyxy-pads[(i-7)/6];
+          feet=edge(min(line2(joints[7],joints[8],trunk.z),line2(joints[13],joints[14],trunk.w)),.08,.04);
+          for(int i=0;i<2;i++){
+            vec2 pressure=i==0?contact.xz:contact.yw;
+            vec4 delta=ground.xyxy-pads[i];
             vec2 d2=vec2(dot(delta.xy,delta.xy),dot(delta.zw,delta.zw));
-            vec2 shade=pressure*(1.-smoothstep(.0025,${(padRadius * padRadius).toFixed(6)},d2));
-            ambient=max(ambient,max(shade.x,shade.y));
+            vec2 rim=1.-smoothstep(.0,${(padRadius * padRadius).toFixed(6)},d2);
+            vec2 shade=pressure*rim*rim;
+            // Retain the separate heel and ball when rolling off or
+            // pedalling. Only a planted sole darkens under the arch.
+            float arch=line2(pads[i].xy,pads[i].zw,tread[i]);
+            float sole=.78*min(pressure.x,pressure.y)*(1.-smoothstep(.0,.015,arch));
+            ambient=max(ambient,max(sole,max(shade.x,shade.y)));
           }
         }
-        float drone=1.0-smoothstep(0.05,0.35,length(deck-joints[15]));
-        float alpha=max(.42*body,max(.47*feet,.22*drone));
-        alpha+=.52*ambient*(1.-alpha);
-        gl_FragColor=vec4(0.016,0.035,0.085,alpha*onDeck());
+        if(dot(bookSpine.zw,bookSpine.zw)>0.){
+          float paper=1.-(1.-sheet(leftPage))*(1.-sheet(rightPage));
+          body=max(body,paper);
+        }
+        float drone=1.0-smoothstep(0.05,0.35,length(ground-joints[15]));
+        float alpha=castOpacity(max(.42*body,max(.47*feet,.22*drone)),.52*ambient);
+        gl_FragColor=vec4(0.016,0.035,0.085,alpha*onDeck(alpha));
         #include <colorspace_fragment>
       }`,
   });
@@ -180,14 +341,8 @@ export function visitorShadow(
   scene.add(patch);
   const sample = new T.Vector3();
   function joint(index: number, node: T.Group, y = 0, z = 0) {
-    sample.set(0, y, z).applyMatrix4(node.matrixWorld);
-    sample.y -= scene.matrixWorld.elements[13];
-    const t = (sample.y - patch.position.y) / sun.y;
-    joints[index].set(
-      sample.x - patch.position.x - sun.x * t,
-      sample.z - patch.position.z - sun.z * t,
-    );
-    footprint.include(joints[index].x, joints[index].y, radii[index]);
+    sample.set(0, y, z);
+    project(index, node, radii[index]);
   }
   // Direct light projects along the sun. Contact darkening stays directly
   // below the tread, including when the heel rolls onto the toe or the
@@ -219,10 +374,12 @@ export function visitorShadow(
     body,
     torso,
     head,
+    pony,
+    skirt,
     bot,
     ...limbs.flatMap((l) => [l.arm, l.forearm, l.thigh, l.calf, l.boot]),
   ];
-  return () => {
+  return (book?: T.Mesh) => {
     patch.position.set(
       body.position.x + 0.52,
       terrainHeight(body.position.x, body.position.z) - deckOffset,
@@ -247,6 +404,9 @@ export function visitorShadow(
       pad(boot, i, true);
     }
     joint(15, bot);
+    drape();
+    read(book);
+    fit(regions[3], cloth, clothReach);
     fit(regions[0], upper, upperReach);
     fit(regions[1], legs, legReach);
     fit(regions[2], soles, soleReach);
