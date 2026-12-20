@@ -140,7 +140,7 @@ Sau khi sửa điều khiển, chạy `npm run test:walk` trong frontend. Chạy
 - `water-garden.ts` tính bóng lá khi dựng cảnh. Cánh hoa và nhụy nổi theo cùng một gợn sóng. Tọa độ cục bộ có dấu và loại cánh dùng ba byte mỗi đỉnh. Ba byte màu lưu căn bậc hai của cường độ để giữ cả gân tối và đầu cánh sáng. Tổng các bộ đệm hình học và ma trận của hồ giảm từ 127.904 xuống 74.848 byte, chưa tính ảnh bóng lá. Hồ vẫn dùng ba lượt vẽ cho đáy và hoa, đàn cá và mặt nước. Kính lan can được vẽ sau cùng.
 - `well.ts` ước tính phần mặt nước ứng với một điểm ảnh. Ở góc thấp hoặc từ xa, các vệt sáng mảnh hòa vào ánh sáng nền, phản chiếu lan can dịu dần và sóng lớn vẫn chuyển động. Khi tới gần, các vảy cá và gân cánh hoa hiện rõ. `tests/pond.cjs` kiểm tra đường bơi, chuyển góc nhìn, nhụy hoa và dung lượng bộ đệm.
 - `plaza-sky.ts` giữ nguyên dải mây từ −30° đến 30° và giảm số tam giác ở phần trời đồng màu.
-- portals dùng một texture canvas chung cho ba tranh nội thất do alcoves vẽ, biển hiệu và cánh cửa. Bốn cánh mỗi phòng chạy trên hai ray. Chúng mở theo vùng tương tác của Walker rồi đóng khi rời vùng. Chỉ cập nhật ma trận instance trong lúc cửa chuyển động. Không thay đổi vùng va chạm. Dùng F hoặc chạm lựa chọn để vào phòng.
+- `portals.ts` chỉ vẽ biển hiệu và khung cửa trên ảnh dùng chung. Ô giữa mỗi cánh để trống, nhìn thẳng vào phòng 3D và giảm khoảng 28% diện tích phải tô trên cánh cửa khi nhìn chính diện. Mỗi lối vào có bốn cánh chạy trên hai ray. Kiểm tra cả hành trình cửa trong khung hình trước khi vẽ. Gộp các thay đổi ma trận khi trượt hoặc đổi thứ tự nhóm cửa, giữ độ mở kể cả lúc quay đi rồi quay lại.
 
 ## Tổng quan và thư viện
 
@@ -301,6 +301,8 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 ## Qua lớp kính của các phòng
 
 - `windows.ts` dựng sàn, vách, trần và đèn treo phía sau cửa kính. Mỗi tiệm dùng chung một ảnh ghép do `atelier-atlas.ts` vẽ lúc khởi tạo. Các chi tiết nhỏ trên bàn nằm trên một mặt phẳng tách khỏi giá sách để tạo chiều sâu khi người xem đi ngang. Hai khoang sát cửa chỉ rộng một nửa để chừa chỗ cho ray trượt.
+- `paneGrid` ghi hướng, độ nghiêng và kiểu hoa văn của kính vào hai byte mỗi đỉnh trước khi gộp hình học. Nẹp đồng và đường khắc bám theo cánh vòm khi mở. Shader giảm dần chi tiết nhỏ hơn một điểm ảnh để tránh nhấp nháy từ xa.
+- `glassRange` giữ thứ tự vẽ kính trong suốt. Kiểm tra vùng nhìn theo nhóm tối đa 16 khối, mỗi khối 12 tam giác. Tách nhóm khi khoảng cách vượt 16 m để tránh gộp cả khoảng trống giữa các đảo.
 - `glazing.ts` lấy màu của bầu trời đang hiển thị theo hướng phản xạ của mái vòm, kính chắn và thấu kính. Phần phản chiếu không bao gồm nhân vật hoặc tòa nhà đối diện. Chỉ `plaza-sky.ts` quản lý vòng đời của ảnh bầu trời.
 - Sau khi chia vùng hiển thị và tính bóng, `plaza-batches.ts` tìm lại đỉnh trùng nhau trên đáy trụ, đường nối và các chi tiết tĩnh. Trạm chỉ dùng chung đỉnh khi tọa độ, pháp tuyến và màu đã đóng gói đều khớp, bỏ qua lưới có UV hoặc thuộc tính riêng. Tam giác giữ nguyên thứ tự để mở đúng cửa và loại các vùng ngoài khung hình. Bài kiểm tra so từng thuộc tính trước và sau khi gộp.
 

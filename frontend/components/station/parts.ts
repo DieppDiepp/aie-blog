@@ -11,6 +11,10 @@ export function fixLocal(node: T.Object3D) {
   node.matrixAutoUpdate = false;
 }
 
+// Opt in only for surfaces that use modelMatrix to decode a uniformly
+// scaled position, accept normalized Int16 normals and keep authored UVs.
+export class RigidShaderMaterial extends T.ShaderMaterial {}
+
 export type Paint = T.Material;
 export const metal = (color: number, metalness = 0.45, roughness = 0.42) =>
   new T.MeshStandardMaterial({ color, metalness, roughness });
@@ -207,10 +211,15 @@ function* joinRigid(
   const sources: T.BufferGeometry[] = items.map((o) => o.geometry);
   const basic = paint instanceof T.MeshBasicMaterial;
   const compact =
-    layout === "compact" && (basic || paint instanceof T.MeshStandardMaterial);
+    layout === "compact" &&
+    (basic ||
+      paint instanceof T.MeshStandardMaterial ||
+      paint instanceof RigidShaderMaterial);
   const skipUV =
     layout === "painted" ||
-    (compact && !Object.values(paint).some((v) => v instanceof T.Texture));
+    (compact &&
+      !(paint instanceof RigidShaderMaterial) &&
+      !Object.values(paint).some((v) => v instanceof T.Texture));
   const skipNormal = compact && basic && !paint.envMap;
   const out = new T.BufferGeometry();
   const attrs = sources[0].attributes;

@@ -38,6 +38,42 @@ function build(near = true) {
   if (near) pose(0);
   return { root, land, gate, pose, gateDrive: set, pane };
 }
+test("the scored glass follows the sliding frames and meets the observatory grid at the closed seam", () => {
+  const { root, gate, pose, pane, land } = build();
+  const doors = gate.getObjectsByProperty("material", pane);
+  const [left, right] = doors.map((d) => d.geometry.attributes.uv);
+  const shell = land
+    .getObjectsByProperty("material", pane)
+    .map((o) => o.geometry.attributes.uv);
+  const [crown, wall] = shell;
+  assert.equal(crown.getY(crown.count - 1), wall.getY(0));
+  assert.equal(wall.getY(wall.count - 1), 192);
+  assert.equal(wall.getX(0), right.getX(6));
+  assert.equal(wall.getX(wall.count - 1) - 192, left.getX(0));
+  for (let i = 0; i < left.count; i += 7) {
+    assert.equal(left.getX(i + 6), right.getX(i));
+    assert.equal(left.getY(i + 6), right.getY(i));
+  }
+  const ticks = doors.map((d) => d.geometry.attributes.uv.array.slice());
+  const point = (d) =>
+    d.localToWorld(
+      new T.Vector3().fromBufferAttribute(d.geometry.attributes.position, 3),
+    );
+  const closed = doors.map(point);
+  for (const progress of [0.48, 1, 0.69, 0]) {
+    pose(progress);
+    for (const [i, door] of doors.entries()) {
+      const uv = door.geometry.attributes.uv;
+      assert.ok(uv.array instanceof Uint8Array && !uv.normalized);
+      assert.deepEqual(uv.array, ticks[i]);
+      assert.equal(uv.version, 0);
+      const travel = point(door).distanceTo(closed[i]);
+      assert.ok(progress ? travel > 0.05 : travel < 1e-5);
+    }
+  }
+  disposeScene(root);
+});
+
 test("the far meridian keeps both panes, switches the whole drive atomically and frees it on a U-turn", () => {
   const { root, gate, pose, gateDrive, pane } = build(false);
   const outline = gate.getObjectByName("Meridian outline");

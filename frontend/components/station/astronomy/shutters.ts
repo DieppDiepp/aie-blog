@@ -3,6 +3,7 @@ import { alloy, type Metals } from "../metalwork";
 import { assembly } from "../assembly";
 import { box, drum, group, part, radial, disposeScene } from "../parts";
 import { rigidCopies } from "../rig";
+import { paneGrid } from "../glazing";
 import { roomFloor } from "../pavilion-size";
 import { arc, halfGap, horizontal, mullion, type DomePaint } from "./shell";
 
@@ -309,14 +310,16 @@ export function domeShutters(
     const start = Math.acos((top - roomFloor) / radius);
     part(
       panel,
-      new T.SphereGeometry(
-        radius,
-        6,
-        12,
-        Math.PI / 2 + (side < 0 ? -halfGap : 0),
-        halfGap,
-        start,
-        Math.acos((foot - roomFloor) / radius) - start,
+      paneGrid(
+        new T.SphereGeometry(
+          radius,
+          6,
+          12,
+          Math.PI / 2 + (side < 0 ? -halfGap : 0),
+          halfGap,
+          start,
+          Math.acos((foot - roomFloor) / radius) - start,
+        ),
       ),
       pane,
       0,

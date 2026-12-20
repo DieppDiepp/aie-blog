@@ -511,6 +511,74 @@ test("clustered static geometry shares immutable buffers, packs within 2mm and s
   disposeScene(scene);
   assert.equal(new Set(disposed).size, 2);
 });
+test("a sight line between distant panels skips the entire glass batch even across a partial index block", () => {
+  const { glazing, paneGrid, skyLighting } = require("./.compiled/glazing");
+  const atlas = new T.Texture(),
+    light = skyLighting(atlas, new T.Vector3(1, 0, 0));
+  const mat = glazing(light),
+    root = new T.Group();
+  // Neither glass strip ends on the old 48-triangle boundary.
+  for (const x of [-40, 40]) {
+    const g = paneGrid(
+      new T.SphereGeometry(
+        5,
+        42,
+        10,
+        Math.PI / 2 + Math.PI / 8,
+        Math.PI * 1.75,
+        0,
+        Math.PI / 2,
+      ),
+    );
+    const object = new T.Mesh(g, mat);
+    object.position.set(x, 0, -32);
+    root.add(object);
+  }
+  bake(root, "compact");
+  const pane = root.children[0],
+    g = pane.geometry;
+  const order = g.index.array.slice(),
+    uv = g.attributes.uv.array.slice();
+  const cull = plazaBatches(root);
+  root.updateMatrixWorld(true);
+  const p = new T.Vector3(),
+    a = new T.Vector3(),
+    b = new T.Vector3();
+  const boxes = [];
+  for (let i = 0; i < order.length; i += 3) {
+    const corner = (point, j) =>
+      point
+        .fromBufferAttribute(g.attributes.position, order[i + j])
+        .applyMatrix4(pane.matrixWorld);
+    boxes.push(
+      new T.Box3().setFromPoints([corner(p, 0), corner(a, 1), corner(b, 2)]),
+    );
+  }
+  const lens = new T.Frustum(),
+    vp = new T.Matrix4();
+  for (const aspect of [16 / 9, 390 / 844]) {
+    const eye = new T.PerspectiveCamera(42, aspect, 0.04, 160);
+    for (let i = 0; i < 90; i++) {
+      eye.rotation.y = (2 * Math.PI * i) / 90;
+      eye.updateMatrixWorld();
+      cull(eye);
+      lens.setFromProjectionMatrix(
+        vp.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse),
+      );
+      const { start, count } = g.drawRange;
+      if (i === 0) assert.equal(count, 0);
+      for (let k = 0; k < boxes.length; k++)
+        if (lens.intersectsBox(boxes[k]))
+          assert.ok(k * 3 >= start && k * 3 + 3 <= start + count);
+    }
+  }
+  assert.deepEqual(g.index.array, order);
+  assert.deepEqual(g.attributes.uv.array, uv);
+  assert.equal(g.groups.length, 0);
+  disposeScene(root);
+  atlas.dispose();
+});
+
 test("packed shade cells preserve both sides of a word boundary and long spans crossing the grid", () => {
   const { bakeOcclusion } = require("./.compiled/occlusion");
   function shade(x, vertices, indexed) {

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { instanceUpdates } from "./instance-updates";
 import { scatter } from "./plaza-deck";
 import { box, part } from "./parts";
 import { symbols } from "./landmarks";
@@ -165,8 +166,10 @@ function prints() {
 // Stepped edges and recessed bronze threshold on a single instanced
 // surface. Keep both tracks clear even when two leaves fully overlap.
 export function slidingLeaf() {
-  const xs = [0, 7, 16, 144, 153, 160],
-    ys = [0, 30, 45, 288, 300, 423, 438, 494];
+  // Bring the inner bevel to the clear inset. Leave three texels of
+  // padding by the jamb and five above the waist rail for filtering.
+  const xs = [0, 7, 24, 136, 153, 160],
+    ys = [0, 30, 45, 246, 300, 423, 438, 494];
   const edge = [0, 0.009, 0.005, 0.005, 0.009, 0],
     ridge = [0, 0, -0.009, -0.009, 0, 0, 0.009, 0.009];
   const g = new T.PlaneGeometry(1, 1, xs.length - 1, ys.length - 1);
@@ -182,7 +185,13 @@ export function slidingLeaf() {
     );
     uv.setXY(i, (850 + xs[u]) / 1024, 1 - (6 + ys[v]) / 512);
   }
-  g.computeVertexNormals();
+  // Leave a real opening instead of shading and discarding the clear
+  // centre of every leaf. Both brass rails remain in the alpha-tested rim.
+  const indices = g.index!.array;
+  const windowCell = 6 * (2 * (xs.length - 1) + 2);
+  indices.copyWithin(windowCell, windowCell + 6);
+  g.setIndex(new T.BufferAttribute(indices.subarray(0, indices.length - 6), 1));
+  g.deleteAttribute("normal");
   return g;
 }
 
@@ -227,13 +236,18 @@ export function portals(scene: T.Scene, trim: Trim) {
   slides.instanceMatrix.setUsage(T.DynamicDrawUsage);
   slides.matrixAutoUpdate = false;
   scene.add(slides);
-  const frames: { id: Entrance; base: T.Matrix4; travel: number }[] = [];
+  const frames: {
+    id: Entrance;
+    base: T.Matrix4;
+    travel: number;
+    track: T.Box3;
+  }[] = [];
+  const mark = instanceUpdates(slides.instanceMatrix);
   const transform = new T.Matrix4();
   // The aggregate instance sphere spans three distant islands. Each leaf
   // slides linearly between its two stops, even during a reversal.
   // A cached instance sphere may only enclose the closed position.
   slides.frustumCulled = false;
-  const tracks: T.Box3[] = [];
   slides.geometry.computeBoundingBox();
   const leaf = new T.Box3();
   function position(i: number, track?: T.Box3) {
@@ -256,13 +270,13 @@ export function portals(scene: T.Scene, trim: Trim) {
     const x = entrances.indexOf(id) * 280 + 4;
     p.updateWorldMatrix(true, false);
     const index = frames.length;
-    const frame = { id, base: p.matrixWorld.clone(), travel: 1 };
-    frames.push(frame);
     const track = new T.Box3();
+    const frame = { id, base: p.matrixWorld.clone(), travel: 1, track };
+    frames.push(frame);
     position(index, track);
     frame.travel = 0;
     position(index, track);
-    tracks.push(track.expandByScalar(0.002));
+    track.expandByScalar(0.002);
 
     // Shadowed reveal and side pockets. The lit sill is below the moving panels.
     for (const side of [-1, 1]) {
@@ -285,16 +299,14 @@ export function portals(scene: T.Scene, trim: Trim) {
   }
 
   function update(current: Room | undefined, dt: number, reduce: boolean) {
-    let dirty = false;
     for (let i = 0; i < frames.length; i++) {
       const frame = frames[i];
       const next = gateTravel(frame.travel, current === frame.id, dt, reduce);
       if (next === frame.travel) continue;
       frame.travel = next;
       position(i);
-      dirty = true;
+      mark(4 * i, 4 * i + 3);
     }
-    if (dirty) slides.instanceMatrix.needsUpdate = true;
   }
   // Match the walk clock in both directions. The panels must be in
   // their pockets by the time the traveller crosses the threshold.
@@ -305,11 +317,28 @@ export function portals(scene: T.Scene, trim: Trim) {
       if (frame.travel === next) continue;
       frame.travel = next;
       position(i);
-      slides.instanceMatrix.needsUpdate = true;
+      mark(4 * i, 4 * i + 3);
     }
   }
   function clip(lens: T.Frustum) {
-    slides.visible = tracks.some(lens.intersectsBox, lens);
+    // Keep all four leaves of an entrance together. Swap only when
+    // a newly visible track sits behind a hidden one. Position() reads
+    // the current aperture, including on a mid-slide camera reversal.
+    let visible = 0;
+    for (let i = 0; i < frames.length; i++) {
+      const frame = frames[i];
+      if (!lens.intersectsBox(frame.track)) continue;
+      if (i !== visible) {
+        frames[i] = frames[visible];
+        frames[visible] = frame;
+        position(visible);
+        position(i);
+        mark(4 * visible, 4 * i + 3);
+      }
+      visible++;
+    }
+    slides.count = 4 * visible;
+    slides.visible = visible > 0;
   }
   return { mount, update, seek, clip };
 }

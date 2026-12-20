@@ -1,4 +1,5 @@
 import * as T from "three";
+import { RigidShaderMaterial } from "./parts";
 
 // The sky sheet already follows the camera. Reuse its linear-light samples
 // instead of drawing a cube map from six separate cameras on every frame.
@@ -19,55 +20,146 @@ export function skyLighting(map: T.Texture, weights: T.Vector3) {
   return { skyAtlas: { value: map }, skyWeights: { value: weights } };
 }
 
-export function glazing(uniforms: ReturnType<typeof skyLighting>) {
-  const mat = new T.MeshStandardMaterial({
-    color: 0x88bdc9,
-    roughness: 0.17,
-    metalness: 0.16,
-    transparent: true,
-    opacity: 0.32,
-    depthWrite: false,
-  });
-  mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
-    shader.fragmentShader =
-      sampleSky +
-      shader.fragmentShader.replace(
-        "#include <opaque_fragment>",
-        /* glsl */ `
-    // Keep some of the flat facet normal. Reflections stay on an
-    // individual pane, with a small step as the eye passes a mullion.
-    vec3 faceNormal=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));
-    vec3 n=normalize(mix(normal,faceNormal,.54));
-    vec3 eye=normalize(vViewPosition);
-    vec3 ray=inverseTransformDirection(reflect(-eye,n),viewMatrix);
-    vec2 skyCoord=vec2(atan(ray.z,-ray.x+.000001)*.15915494,.5+.95492966*asin(clamp(ray.y,-1.,1.)));
-    vec3 sheen=skyColor(skyCoord);
-    float horizon=smoothstep(-.23,.13,ray.y);
-    float fresnel=pow(1.-clamp(dot(n,eye),0.,1.),4.);
-    vec3 bounce=vec3(.31,.245,.177)*skyWeights.x+vec3(.25,.104,.043)*skyWeights.y+vec3(.012,.025,.067)*skyWeights.z;
-    vec3 reflection=mix(bounce,sheen,.19+.81*horizon);
-    vec3 sunWard=normalize(vec3(-16.,24.,-9.));
-    float sun=pow(max(0.,dot(ray,sunWard)),270.);
-    outgoingLight=mix(outgoingLight,reflection,.52+.41*fresnel);
-    outgoingLight+=vec3(1.,.79,.49)*sun*2.3*(1.-skyWeights.z);
-    diffuseColor.a=clamp(opacity*(.39+.39*horizon)+.52*fresnel+.34*sun,.065,.87);
+// A turn has 192 ticks, exactly divisible by the 48 roof sectors,
+// 32 glazing bars and 24 gallery bays. Tag the two cylindrical profiles
+// in spare latitude codes above the equator. Coordinates follow each
+// door when it slides and survive the plaza's world-space bake.
+export function paneGrid(
+  g: T.SphereGeometry | T.CylinderGeometry,
+  guard = false,
+) {
+  const dome = g instanceof T.SphereGeometry;
+  const { uv } = g.attributes;
+  const ticks = new Uint8Array(uv.count * 2);
+  const start = dome ? g.parameters.phiStart : g.parameters.thetaStart;
+  const arc = dome ? g.parameters.phiLength : g.parameters.thetaLength;
+  const cols = dome ? g.parameters.widthSegments : g.parameters.radialSegments;
+  for (let i = 0; i < uv.count; i++) {
+    // Sphere UVs shift at the pole. Count columns to preserve the seam.
+    const u = (i % (cols + 1)) / cols,
+      v = uv.getY(i);
+    ticks[i * 2] = Math.round(((start + u * arc) * 96) / Math.PI);
+    ticks[i * 2 + 1] = Math.round(
+      dome
+        ? ((g.parameters.thetaStart + (1 - v) * g.parameters.thetaLength) *
+            384) /
+            Math.PI
+        : (guard ? 224 : 200) + 16 * v,
+    );
+  }
+  g.setAttribute("uv", new T.Uint8BufferAttribute(ticks, 2));
+  return g;
+}
 
-    // Extra glazing bars lie on the hemispheres only, not the shopfront
-    // or the cylindrical guard around the archive. Fade subpixel bars.
-    vec3 globe=inverseTransformDirection(normal,viewMatrix);
-    vec2 grid=vec2(atan(globe.z,globe.x+.00001)*5.092958,asin(clamp(globe.y,-1.,1.))*5.092958);
-    vec2 width=clamp(fwidth(grid),vec2(.003),vec2(1.));
-    vec2 dist=abs(fract(grid+.5)-.5);
-    vec2 bar=(1.-smoothstep(vec2(.003),vec2(.011)+.71*width,dist))*min(vec2(1.),.034/width);
-    float lead=max(bar.x,bar.y)*smoothstep(.006,.06,globe.y)*(1.-smoothstep(.96,1.,globe.y));
-    outgoingLight=mix(outgoingLight,vec3(.074,.046,.032)+.095*reflection,lead);
-    diffuseColor.a=mix(diffuseColor.a,.92,lead);
-    #include <opaque_fragment>
-   `,
-      );
-  };
-  return mat;
+export function glazing(uniforms: ReturnType<typeof skyLighting>) {
+  return new RigidShaderMaterial({
+    name: "Station glazing",
+    transparent: true,
+    depthWrite: false,
+    fog: true,
+    uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), ...uniforms },
+    vertexShader: /* glsl */ `
+     #include <fog_pars_vertex>
+     varying vec3 eyeVector,axis,grid;
+     void main(){
+       vec4 world=modelMatrix*vec4(position,1.);
+       eyeVector=cameraPosition-world.xyz;
+       axis=normalize(mat3(modelMatrix)*normal);
+       // +1 dome, 0 gallery, -1 archive guard.
+       float shape=1.-step(200.,uv.y)-step(224.,uv.y);
+       grid=shape>0.?vec3(uv/vec2(6.,24.),shape):
+            vec3(uv.x/8.,(uv.y-200.+24.*shape)/16.,shape);
+       vec4 mvPosition=viewMatrix*world;
+       gl_Position=projectionMatrix*mvPosition;
+       #include <fog_vertex>
+     }`,
+    fragmentShader:
+      sampleSky +
+      /* glsl */ `
+     #include <fog_pars_fragment>
+     varying vec3 eyeVector,axis,grid;
+     // Average a narrow strip across the pixel, keeping its total coverage
+     // as the camera pulls away. Fade decoration below a single bay.
+     float strip(float distanceToLine,float radius,float footprint){
+       float halfPixel=max(.0001,.5*footprint);
+       return clamp((radius+halfPixel-distanceToLine)/(2.*halfPixel),0.,min(1.,radius/halfPixel));
+     }
+     // Interpolate opacity and premultiplied light together. Multiplying
+     // both by coverage again would erase the foil in a distant view.
+     void plate(inout vec3 color,inout float alpha,vec3 metal,float opacity,float cover){
+       alpha=mix(alpha,opacity,cover);
+       color=mix(color,metal,opacity*cover/alpha);
+     }
+     void main(){
+       vec3 face=cross(dFdx(eyeVector),dFdy(eyeVector));
+       face*=inversesqrt(max(dot(face,face),1.e-24));
+       vec3 n=normalize(mix(normalize(axis),face,.54));
+       vec3 eye=normalize(eyeVector);
+       vec3 ray=reflect(-eye,n);
+       vec2 skyCoord=vec2(atan(ray.z,-ray.x+.000001)*.15915494,.5+.95492966*asin(clamp(ray.y,-1.,1.)));
+       vec3 sheen=skyColor(skyCoord);
+       float horizon=smoothstep(-.23,.13,ray.y);
+       float fresnel=1.-clamp(dot(n,eye),0.,1.);
+       fresnel*=fresnel;
+       fresnel*=fresnel;
+       float sun=pow(max(0.,dot(ray,normalize(vec3(-16.,24.,-9.)))),270.);
+       vec3 floorLight=vec3(.31,.245,.177)*skyWeights.x+vec3(.25,.104,.043)*skyWeights.y+vec3(.012,.025,.067)*skyWeights.z;
+       vec3 reflection=mix(floorLight,sheen,.19+.81*horizon);
+       vec3 tint=vec3(.093,.194,.245)*skyWeights.x+vec3(.29,.144,.082)*skyWeights.y+vec3(.018,.056,.126)*skyWeights.z;
+       vec3 color=mix(tint,reflection,.54+.4*fresnel);
+       color+=vec3(1.,.79,.49)*sun*2.3*(1.-skyWeights.z);
+       float opacity=dot(skyWeights,vec3(.275,.32,.215));
+       float alpha=clamp(opacity*(.36+.36*horizon)+.52*fresnel+.34*sun,.065,.87);
+       vec2 span=fwidth(grid.xy);
+       vec2 cell=fract(grid.xy+.5)-.5;
+       vec2 edge=abs(cell);
+       float night=skyWeights.z;
+       vec3 brass=mix(vec3(.93,.62,.29),vec3(.47,.27,.12),night);
+       if(grid.z>.5){
+         float upright=strip(edge.x,.009,span.x);
+         float hoop=strip(edge.y,.009,span.y);
+         float ridge=strip(abs(cell.y+.006),.003,span.y);
+         float radiusFade=smoothstep(.19,.78,grid.y);
+         float lead=max(upright,hoop)*radiusFade;
+         vec3 bronze=vec3(.066,.041,.029)+.095*reflection;
+         plate(color,alpha,bronze,.91,lead);
+         color+=brass*ridge*(.44*radiusFade);
+         // Capped intersections catch a pinprick of warm light. At long
+         // range the metal strips carry the silhouette by themselves.
+         float detail=radiusFade*(1.-smoothstep(.038,.136,span.x+span.y));
+         if(detail>0.){
+           float joint=edge.x+edge.y;
+           float cap=strip(joint,.045,span.x+span.y)*detail;
+           float pin=strip(joint,.014,span.x+span.y);
+           plate(color,alpha,brass*(.45+.83*pin),.94,cap);
+         }
+       }else{
+         // Fine etched lines along the guard and the gallery sill. Keep
+         // the centre clear for the book stacks, author and lab bench.
+         float guard=step(.5,-grid.z);
+         float y=grid.y-mix(.164,.736,guard);
+         float line=strip(abs(y),mix(.0016,.006,guard),span.y);
+         float echo=strip(abs(y+.012+.025*guard),mix(.0007,.002,guard),span.y);
+         float trim=max(line,echo*.64);
+         // The same compass cut is wider on the low archive guard.
+         // Measure along each bay first so the etching keeps its shape.
+         float ratio=mix(3.6,.87,guard);
+         float blur=span.x+span.y*ratio;
+         float detail=1.-smoothstep(.034,.112,blur);
+         if(detail>0.){
+           float lozenge=(.5-edge.x)+abs(y)*ratio;
+           float bezel=strip(abs(lozenge-.059),.005,blur);
+           float core=strip(lozenge,.024,blur);
+           trim=mix(trim,max(trim*smoothstep(.051,.068,lozenge),max(bezel,core)),detail);
+         }
+         plate(color,alpha,mix(color,brass,.72),.73,trim);
+       }
+       gl_FragColor=vec4(color,alpha);
+       #include <tonemapping_fragment>
+       #include <colorspace_fragment>
+       #include <fog_fragment>
+     }`,
+  });
 }
 
 // Convex crown glass over a deep aperture. The sky glint follows the

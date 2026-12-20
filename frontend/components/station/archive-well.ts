@@ -11,6 +11,7 @@ import {
   ring,
   rigidTools,
 } from "./parts";
+import { paneGrid } from "./glazing";
 import { packPosition } from "./plaza-batches";
 import { clutchOpen } from "./shaft-flight";
 
@@ -130,7 +131,7 @@ function railing(land: T.Group, m: Finish, glass: T.Material) {
   part(land, curb, m.ivory, 0, 0, 0);
   part(
     land,
-    new T.CylinderGeometry(rim, rim, 1.06, 96, 1, true),
+    paneGrid(new T.CylinderGeometry(rim, rim, 1.06, 96, 1, true), true),
     glass,
     0,
     0.655,

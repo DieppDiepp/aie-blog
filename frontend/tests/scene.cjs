@@ -1899,6 +1899,21 @@ test("raised brass reveals on adjacent sliding doors do not intersect when stack
   assert.ok(3.145 + max.z < 3.18);
   assert.ok(Math.abs(max.x - min.x - 0.505) < 1e-6);
   assert.ok(Math.abs(max.y - min.y - 2.52) < 1e-6);
+  const mesh = new T.Mesh(g, new T.MeshBasicMaterial({ side: T.DoubleSide }));
+  const probe = (x, y) =>
+    new T.Raycaster(
+      new T.Vector3(0.505 * (x / 160 - 0.5), 2.52 * (0.5 - y / 494), 1),
+      new T.Vector3(0, 0, -1),
+    ).intersectObject(mesh).length;
+  assert.equal(probe(80, 136), 0);
+  for (const [x, y] of [
+    [80, 253],
+    [8, 130],
+    [80, 16],
+    [80, 437],
+  ])
+    assert.ok(probe(x, y));
+  mesh.material.dispose();
   const uv = g.attributes.uv;
   for (let i = 0; i < uv.count; i++) {
     assert.ok(uv.getX(i) * 1024 >= 850 && uv.getX(i) * 1024 <= 1010);
@@ -1913,14 +1928,15 @@ test("glass and telescope sample the same sky and preserve the optical centre th
   const light = skyLighting(map, weights);
   const pane = glazing(light),
     lens = objective(light);
-  const shader = {
-    uniforms: {},
-    fragmentShader: T.ShaderLib.standard.fragmentShader,
-  };
-  pane.onBeforeCompile(shader);
-  assert.ok(shader.fragmentShader.includes("skyColor(skyCoord)"));
+  assert.ok(pane.fragmentShader.includes("skyColor(skyCoord)"));
+  assert.ok(pane.fog && pane.uniforms.fogDensity && pane.uniforms.fogColor);
+  assert.ok(pane.transparent && !pane.depthWrite && !pane.lights);
+  assert.doesNotMatch(
+    pane.fragmentShader,
+    /lights_fragment_begin|envMap|roomLamp/,
+  );
   weights.set(0.25, 0.6, 0.15);
-  for (const uniforms of [shader.uniforms, lens.material.uniforms]) {
+  for (const uniforms of [pane.uniforms, lens.material.uniforms]) {
     assert.equal(uniforms.skyAtlas.value, map);
     assert.equal(uniforms.skyWeights.value, weights);
   }

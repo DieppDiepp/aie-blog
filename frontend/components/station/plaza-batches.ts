@@ -1,4 +1,5 @@
 import * as T from "three";
+import { RigidShaderMaterial } from "./parts";
 import { floatXYZ, positionBox } from "./float-xyz";
 import type { roomShells } from "./room-shell";
 import { deckRadius, deckOpening, deckY } from "./deck-bounds";
@@ -490,27 +491,68 @@ export function sharePackedVertices(geo: T.BufferGeometry) {
 // off-screen runs from either end without touching indices or splitting
 // one translucent material into several sorting groups.
 function glassRange(geo: T.BufferGeometry) {
-  const stride = 3 * 48;
   const p = geo.attributes.position;
   const index = geo.index?.array;
   const count = index?.length ?? p.count;
-  const blocks: T.Box3[] = [];
-  const point = new T.Vector3();
-  for (let i = 0; i < count; i += stride) {
-    const box = new T.Box3();
-    for (let j = i; j < Math.min(count, i + stride); j++)
-      box.expandByPoint(point.fromBufferAttribute(p, index ? index[j] : j));
-    blocks.push(box.expandByScalar(0.004));
+  const blockSize = 3 * 12,
+    runSize = 16 * blockSize;
+  type Block = { box: T.Box3; start: number };
+  const blocks: Block[] = [];
+  const runs: { box: T.Box3; first: number; end: number }[] = [];
+  const point = new T.Vector3(),
+    last = new T.Vector3();
+  // A block straddling the gap between islands would appear in almost
+  // every narrow view. Split at long jumps without reordering indices.
+  let run: (typeof runs)[number] | undefined, block: Block | undefined;
+  for (let i = 0; i < count; i += 3) {
+    point.fromBufferAttribute(p, index ? index[i] : i);
+    if (!run || i % runSize === 0 || point.distanceToSquared(last) > 16 * 16) {
+      run = { box: new T.Box3(), first: blocks.length, end: blocks.length };
+      runs.push(run);
+      block = undefined;
+    }
+    if (!block || i - block.start >= blockSize) {
+      block = { box: new T.Box3(), start: i };
+      blocks.push(block);
+      run.end++;
+    }
+    block.box.expandByPoint(point);
+    block.box.expandByPoint(
+      point.fromBufferAttribute(p, index ? index[i + 1] : i + 1),
+    );
+    block.box.expandByPoint(
+      last.fromBufferAttribute(p, index ? index[i + 2] : i + 2),
+    );
+  }
+  for (const { box, first, end } of runs)
+    for (let j = first; j < end; j++)
+      box.union(blocks[j].box.expandByScalar(0.004));
+
+  // Only visit the outermost visible blocks at each end. All intervening
+  // glass must stay in the single transparent draw anyway.
+  function edge(view: T.Frustum, dir: 1 | -1) {
+    for (
+      let i = dir === 1 ? 0 : runs.length - 1;
+      i >= 0 && i < runs.length;
+      i += dir
+    ) {
+      const run = runs[i];
+      if (!view.intersectsBox(run.box)) continue;
+      for (
+        let j = dir === 1 ? run.first : run.end - 1;
+        j >= run.first && j < run.end;
+        j += dir
+      )
+        if (view.intersectsBox(blocks[j].box)) return j;
+    }
+    return -1;
   }
   return (view: T.Frustum) => {
-    let a = 0,
-      b = blocks.length;
-    while (a < b && !view.intersectsBox(blocks[a])) a++;
-    while (b > a && !view.intersectsBox(blocks[b - 1])) b--;
-    geo.setDrawRange(
-      a * stride,
-      Math.max(0, Math.min(count, b * stride) - a * stride),
-    );
+    const left = edge(view, 1);
+    if (left < 0) return geo.setDrawRange(0, 0);
+    const start = blocks[left].start,
+      end = blocks[edge(view, -1) + 1]?.start ?? count;
+    geo.setDrawRange(start, end - start);
   };
 }
 
@@ -546,7 +588,8 @@ export function plazaBatches(
     shells?.sorted(geo);
     if (
       mat instanceof T.MeshBasicMaterial ||
-      mat instanceof T.MeshStandardMaterial
+      mat instanceof T.MeshStandardMaterial ||
+      mat instanceof RigidShaderMaterial
     )
       packPosition(mesh);
     if (

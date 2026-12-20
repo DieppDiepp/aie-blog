@@ -1,6 +1,6 @@
 import * as T from "three";
 import { rigidTools, group, part, radial } from "../parts";
-import { objective, type skyLighting } from "../glazing";
+import { paneGrid, objective, type skyLighting } from "../glazing";
 import { roomFloor } from "../pavilion-size";
 import { barrelAngle, barrelOrigin } from "../entry-lens";
 
@@ -117,7 +117,7 @@ function roof(root: T.Group, m: DomePaint, pane: T.Material) {
         v.z / radius,
       );
     }
-  part(crown, geo, pane, 0, 0, 0);
+  part(crown, paneGrid(geo), pane, 0, 0, 0);
   for (let i = 0; i < 48; i += 3) {
     const path = new T.CatmullRomCurve3(
       Array.from({ length: 9 }, (_, j) => point(i, j)),
@@ -209,14 +209,16 @@ export function domeShell(
   tube.add(lens);
   part(
     root,
-    new T.SphereGeometry(
-      radius,
-      42,
-      10,
-      Math.PI / 2 + halfGap,
-      tau - 2 * halfGap,
-      shoulder,
-      Math.PI / 2 - shoulder,
+    paneGrid(
+      new T.SphereGeometry(
+        radius,
+        42,
+        10,
+        Math.PI / 2 + halfGap,
+        tau - 2 * halfGap,
+        shoulder,
+        Math.PI / 2 - shoulder,
+      ),
     ),
     pane,
     0,

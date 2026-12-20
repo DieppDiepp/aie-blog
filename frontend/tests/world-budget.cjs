@@ -288,6 +288,44 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     );
   }
   assert.ok(scene.getObjectByName("Skyship falls").material.transparent);
+  await t.test(
+    "one packed glazing draw keeps the gallery, dome and rail separate in the shared atlas",
+    () => {
+      const panes = scene
+        .getObjectsByProperty("isMesh", true)
+        .filter((m) => m.material?.name === "Station glazing");
+      assert.equal(panes.length, 3);
+      const fixed = panes.find((m) => m.parent === floor.parent);
+      const { uv, normal, position } = fixed.geometry.attributes;
+      assert.ok(normal.array instanceof Int16Array && normal.normalized);
+      assert.ok(position.array instanceof Int16Array && position.normalized);
+      const profiles = new Set();
+      let bytes = 0;
+      for (const mesh of panes) {
+        assert.equal(mesh.material, fixed.material);
+        assert.equal(
+          mesh.material.uniforms.skyAtlas,
+          sky.material.uniforms.skyAtlas,
+        );
+        assert.equal(
+          mesh.material.uniforms.skyWeights,
+          sky.material.uniforms.skyWeights,
+        );
+        const g = mesh.geometry;
+        assert.ok(g.attributes.uv.array instanceof Uint8Array);
+        assert.equal(g.attributes.uv.normalized, false);
+        for (const a of [g.index, ...Object.values(g.attributes)])
+          bytes += a.array.byteLength;
+      }
+      for (let i = 0; i < uv.count; i++) {
+        const v = uv.getY(i);
+        assert.ok(v <= 192 || [200, 216, 224, 240].includes(v));
+        profiles.add(v <= 192 ? "roof" : v < 224 ? "gallery" : "guard");
+      }
+      assert.equal(profiles.size, 3);
+      assert.ok(bytes < 44000);
+    },
+  );
   const tiles = surface.map;
   assert.ok(tiles);
   for (const patch of shadows) {
@@ -1918,6 +1956,54 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     },
   );
   await t.test(
+    "reversing a hidden door slide preserves the opening when the camera returns",
+    () => {
+      const node = new T.Scene(),
+        m = new T.MeshBasicMaterial();
+      const drive = lib("portals").portals(node, {
+        ink: m,
+        brass: m,
+        ivory: m,
+        orange: m,
+        white: m,
+        grey: m,
+      });
+      for (const [id, x] of [
+        ["plaza", -40],
+        ["desk", 0],
+        ["lab", 40],
+      ]) {
+        const base = new T.Group();
+        base.position.x = x;
+        node.add(base);
+        drive.mount(base, id);
+      }
+      const mesh = node.getObjectByName("Pavilion doors"),
+        transform = new T.Matrix4();
+      function select(x, offset) {
+        drive.clip({ intersectsBox: (b) => b.min.x <= x && x <= b.max.x });
+        assert.equal(mesh.count, 4);
+        mesh.getMatrixAt(0, transform);
+        assert.ok(Math.abs(transform.elements[12] - (x - offset)) < 0.00001);
+      }
+      drive.seek("lab", 0.25);
+      select(40, 0.745);
+      mesh.instanceMatrix.clearUpdateRanges();
+      drive.seek("lab", 1);
+      select(40, 1.24);
+      assert.deepEqual(mesh.instanceMatrix.updateRanges, [
+        { start: 0, count: 64 },
+      ]);
+      select(-40, 0.25);
+      drive.seek("lab", 0.25);
+      select(0, 0.25);
+      select(40, 0.745);
+      drive.seek("lab", 0);
+      select(40, 0.25);
+      lib("parts").disposeScene(node);
+    },
+  );
+  await t.test(
     "narrow views recover every entrance and strip of bridge plating after looking away",
     () => {
       const doors = scene.getObjectByName("Pavilion doors");
@@ -1932,10 +2018,31 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
         scene.onBeforeRender(null, scene, lens);
         assert.ok(mesh.visible, mesh.name + " " + x + " " + z);
       };
-      for (let i = 0; i < doors.count; i++) {
+      const wide = new T.OrthographicCamera(-110, 110, 110, -110, 0.1, 300);
+      wide.position.set(0, 100, 0);
+      wide.lookAt(0, 0, 0);
+      wide.updateMatrixWorld();
+      scene.onBeforeRender(null, scene, wide);
+      assert.equal(doors.count, 12);
+      const anchors = Array.from({ length: 12 }, (_, i) => {
         doors.getMatrixAt(i, transform);
-        point.setFromMatrixPosition(transform);
-        inspect(point.x, point.y, point.z, doors);
+        return new T.Vector3().setFromMatrixPosition(transform);
+      });
+      for (const p of anchors) {
+        inspect(p.x, p.y, p.z, doors);
+        assert.equal(doors.count, 4);
+        let nearest = Infinity;
+        for (let j = 0; j < 4; j++) {
+          doors.getMatrixAt(j, transform);
+          nearest = Math.min(
+            nearest,
+            point.setFromMatrixPosition(transform).distanceTo(p),
+          );
+        }
+        assert.ok(nearest < 0.001);
+        const version = doors.instanceMatrix.version;
+        inspect(p.x, p.y, p.z, doors);
+        assert.equal(doors.instanceMatrix.version, version);
       }
       for (const { x, z, start, length } of lib("archipelago").bridges)
         for (let i = 0; i <= 6; i++) {

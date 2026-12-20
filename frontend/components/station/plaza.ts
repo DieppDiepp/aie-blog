@@ -71,7 +71,7 @@ import { springWater } from "./spring-water";
 import { reflectingPool } from "./well";
 import { fallenPetals } from "./petals";
 import { Lens, walkFocus, walkReach, walkMaxZoom } from "./lens";
-import { glazing } from "./glazing";
+import { glazing, paneGrid } from "./glazing";
 import { addSky } from "./plaza-sky";
 import { dashEffects } from "./dash-fx";
 import { guide } from "./wayfinding";
@@ -203,15 +203,8 @@ export function plaza(
   // use this same section, oriented by the island's local frame.
   const opening = Math.PI / 8;
   const sweep = 2 * (Math.PI - opening);
-  const glazingBand = new T.CylinderGeometry(
-    3.18,
-    3.18,
-    3,
-    21,
-    1,
-    true,
-    opening,
-    sweep,
+  const glazingBand = paneGrid(
+    new T.CylinderGeometry(3.18, 3.18, 3, 21, 1, true, opening, sweep),
   );
   // Flat metal window bands sit flush against the dark glass.
   const rail = new T.CylinderGeometry(
@@ -288,7 +281,9 @@ export function plaza(
       tree(bonsai, 1);
       part(
         roof,
-        new T.SphereGeometry(2.95, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+        paneGrid(
+          new T.SphereGeometry(2.95, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+        ),
         pane,
         0,
         0,
@@ -462,7 +457,6 @@ export function plaza(
       fill,
       source,
       floor,
-      pane,
       glass,
       inlay,
       foliage,

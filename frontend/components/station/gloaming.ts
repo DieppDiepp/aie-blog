@@ -164,7 +164,6 @@ export function plazaLighting(s: {
   floor: T.MeshStandardMaterial;
   lamp: T.MeshStandardMaterial;
   foliage: T.MeshBasicMaterial[];
-  pane: T.MeshStandardMaterial;
   glass: T.MeshStandardMaterial;
   inlay: T.MeshBasicMaterial;
   sky: (d: number, n: number) => void;
@@ -195,7 +194,6 @@ export function plazaLighting(s: {
   tint(ambient.groundColor, 0xa05855, 0x5f5c96);
   tint(s.inlay.color, 0xffcca6, 0xcba582);
   tint(s.floor.color, 0xffddc8, 0x879fce);
-  tint(s.pane.color, 0xfebc93, 0x457cbd);
   tint(s.glass.emissive, 0x6f391d, 0x124573);
   tint(s.lamp.emissive, 0xffa445, 0xffbf72);
   for (const leaf of s.foliage) tint(leaf.color, 0xffb479, 0x637bb0);
@@ -215,7 +213,6 @@ export function plazaLighting(s: {
     fog.density = day * 0.00645 + d * 0.00715 + n * 0.0082;
     s.floor.emissiveIntensity = d * 0.26 + n * 0.81;
     s.lamp.emissiveIntensity = d * 1.6 + n * 2.15;
-    s.pane.opacity = 0.275 * day + 0.32 * d + 0.215 * n;
     s.sky(d, n);
     s.lanterns(d, n);
     s.water(d, n);
