@@ -92,10 +92,14 @@ test("the ship's terraces, vaults and sails stay outside the playable surface an
 
 test("the four planted terraces have room for a full circuit and unobstructed approaches", () => {
   const land = new T.Group();
-  lib("island-gardens").islandGardens(land);
+  lib("island-gardens").islandGardens(
+    land,
+    new T.Texture(),
+    new (lib("crosswind").Crosswind)(),
+  );
   assert.equal(land.children.length, 1);
   const { geometry: g } = land.children[0];
-  assert.ok(g.index.count / 3 <= 13000);
+  assert.ok(g.index.count / 3 <= 10100);
   const p = g.attributes.position;
   for (const { site, radius, x, z, half } of bridges) {
     assert.ok(radius - site.radius > 4.8);
@@ -131,12 +135,91 @@ test("the four planted terraces have room for a full circuit and unobstructed ap
   }
 });
 
+test("terrace spray shares the wind and leaf sheet while fixtures cast solid shadows", () => {
+  const land = new T.Group(),
+    leaf = new T.Texture(),
+    air = new (lib("crosswind").Crosswind)();
+  lib("island-gardens").islandGardens(land, leaf, air);
+  const mesh = land.children[0],
+    { geometry: g, material } = mesh;
+  assert.equal(material.map, leaf);
+  const { uv, normal, position } = g.attributes;
+  assert.ok(uv.normalized && uv.array instanceof Uint8Array);
+  assert.ok(normal.normalized && normal.array instanceof Int8Array);
+  const foliage = new Set();
+  let rigid = 0;
+  for (let i = 0; i < g.index.count; i += 3) {
+    const k = g.index.getX(i),
+      spray = uv.getX(k) > 0;
+    for (let j = 1; j < 3; j++)
+      assert.equal(
+        uv.getX(g.index.getX(i + j)) > 0,
+        spray,
+        "mixed mask on one triangle",
+      );
+    if (!spray) {
+      rigid++;
+      continue;
+    }
+    const b = bridges.find(
+      ({ site, radius }) =>
+        Math.hypot(position.getX(k) - site.x, position.getZ(k) - site.z) <
+        radius + 5,
+    );
+    foliage.add(b.site.id);
+  }
+  assert.ok(rigid > 0);
+  assert.deepEqual(foliage, new Set(["desk", "sky", "plaza"]));
+  lib("plaza-batches").plazaBatches(land);
+  const bytes = Object.values(g.attributes).reduce(
+    (sum, a) => sum + a.array.byteLength,
+    g.index.array.byteLength,
+  );
+  assert.ok(bytes < 200000, bytes);
+  const floor = new T.MeshBasicMaterial();
+  const { sunPass, plazaSun } = lib("sun-pass");
+  const pass = sunPass(land, floor, new T.Vector2());
+  assert.equal(pass.scene.children.length, 1);
+  const caster = pass.scene.children[0];
+  assert.equal(caster.geometry, g);
+  assert.equal(caster.material.uniforms.leaf.value, leaf);
+  assert.match(caster.material.fragmentShader, /maskUv\.x>0\./);
+  pass.release();
+  const sun = plazaSun(
+    { getContextAttributes: () => ({ antialias: true }) },
+    land,
+    floor,
+    new T.Vector3(-16, 24, -9),
+    false,
+  );
+  const shader = { ...T.ShaderLib.lambert, uniforms: {} };
+  material.onBeforeCompile(shader, {});
+  assert.equal(shader.uniforms.gardenTime, air.clock);
+  assert.equal(shader.uniforms.crosswind, air.force);
+  assert.match(shader.vertexShader, /if\(spray\)/);
+  assert.match(shader.fragmentShader, /leafWidth/);
+  assert.match(shader.fragmentShader, /gardenFocus/);
+  air.advance(0.4, false);
+  assert.ok(shader.uniforms.crosswind.value.length() > 0);
+  air.advance(1, true);
+  assert.equal(shader.uniforms.gardenTime.value, 0.4);
+  sun.shadeMap.dispose();
+  g.dispose();
+  material.dispose();
+  leaf.dispose();
+  floor.dispose();
+});
+
 test("garden occlusion follows the current camera without moving the character", () => {
   const land = new T.Group();
-  const frame = lib("island-gardens").islandGardens(land);
+  const frame = lib("island-gardens").islandGardens(
+    land,
+    new T.Texture(),
+    new (lib("crosswind").Crosswind)(),
+  );
   const shader = {
+    ...T.ShaderLib.lambert,
     uniforms: {},
-    fragmentShader: T.ShaderLib.standard.fragmentShader,
   };
   land.children[0].material.onBeforeCompile(shader);
   assert.ok(shader.fragmentShader.includes("vViewPosition.z < gardenFocus.z"));

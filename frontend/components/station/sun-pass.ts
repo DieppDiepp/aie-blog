@@ -68,7 +68,9 @@ export function sunPass(
        varying vec2 maskUv;
        uniform sampler2D leaf;
        void main(){
-         ${cut ? "if(texture2D(leaf,maskUv).a<.60)discard;" : ""}
+         // The terrace batch shares this fern sheet with the grove.
+         // Its sockets, arches and boughs use u=0 to cast solid shadows.
+         ${cut ? "if(maskUv.x>0. && texture2D(leaf,maskUv).a<.60)discard;" : ""}
          gl_FragColor=vec4(0.);
        }`,
       });

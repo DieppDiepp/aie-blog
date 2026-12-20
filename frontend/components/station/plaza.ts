@@ -8,7 +8,7 @@ import { meadowStream } from "./meadow-stream";
 import { meadowWind } from "./branch-light";
 import { islandStory } from "./island-stories";
 import { forest } from "./forest";
-import { gardenSight } from "./island-gardens";
+import { gardenSight, islandGardens } from "./island-gardens";
 import { limestone, patina } from "./limestone";
 import { pavilionLight } from "./pavilion-light";
 import { plazaSun } from "./sun-pass";
@@ -28,7 +28,6 @@ import type { roomSource } from "./room-loader";
 import { plantedLeg } from "./gait";
 import { floorRadius } from "./room-layout";
 import { roomFloor, scaleShell } from "./pavilion-size";
-import { islandGardens } from "./island-gardens";
 import { indoorWalk } from "./room-walk";
 import { archiveWell } from "./archive-well";
 import { canopies } from "./canopies";
@@ -344,9 +343,12 @@ export function plaza(
     palette,
     bark,
   );
-  const gardenView = islandGardens(land);
   const towers = skyline(scene, hull.paint, land, crown);
   bake(land, "compact", shells.merged);
+  // Already a single indexed batch in land space. Keep its packed
+  // normals and do not recopy the whole rim through the plaza bake.
+  const leaf = foliage[0].map!;
+  const gardenView = islandGardens(land, leaf, air);
   const whenShaded = shadeStructure(
     land,
     [lampGlass, glass],
@@ -422,7 +424,6 @@ export function plaza(
     lamp.view(view);
   };
 
-  const leaf = foliage[0].map!;
   const woodland = forest(scene, wake, undefined, {
     leaf,
     bark: bark.map!,

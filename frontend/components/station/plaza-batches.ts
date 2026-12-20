@@ -589,6 +589,7 @@ export function plazaBatches(
     if (
       mat instanceof T.MeshBasicMaterial ||
       mat instanceof T.MeshStandardMaterial ||
+      mat instanceof T.MeshLambertMaterial ||
       mat instanceof RigidShaderMaterial
     )
       packPosition(mesh);

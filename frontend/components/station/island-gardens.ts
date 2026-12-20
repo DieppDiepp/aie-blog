@@ -2,6 +2,7 @@ import * as T from "three";
 import { surfaceNormals } from "./float-xyz";
 import { bridges } from "./archipelago";
 import { deckY } from "./deck-bounds";
+import type { Crosswind } from "./crosswind";
 import { scatter } from "./scatter";
 
 const tau = Math.PI * 2;
@@ -10,12 +11,17 @@ type XYZ = [number, number, number];
 
 // The large silhouettes read across a bridge. Smaller leaf clusters
 // follow the curb. Keep the aisle open and all supporting stems outboard.
-export function islandGardens(land: T.Group) {
+export function islandGardens(land: T.Group, leaf: T.Texture, air: Crosswind) {
+  // Reserve u=0 for solid fixtures. Cutout sprays use the inner 90% of
+  // the existing fern sheet. All triangles stay on one side of this seam.
+  // On solid vertices v controls the agave sheen, ice or lamp light.
+  const coords: number[] = [];
   const positions: number[] = [],
     indices: number[] = [],
     colors: number[] = [];
   const pigments = new Map<number, T.Color>();
   const rand = scatter(1729);
+  const lanternGlass = 0xffefb3;
   const bronze = 0xa05e37,
     brass = 0xf9bf61,
     slate = 0x374256,
@@ -33,7 +39,16 @@ export function islandGardens(land: T.Group) {
     ox = bridge.site.x + r * dx;
     oz = bridge.site.z + r * dz;
   }
-  function point(x: number, y: number, z: number, color: number, shade = 1) {
+  function point(
+    x: number,
+    y: number,
+    z: number,
+    color: number,
+    shade = 1,
+    u = 0,
+    v = 0,
+  ) {
+    coords.push(u, v);
     const i = positions.length / 3;
     positions.push(ox + x * dz + z * dx, y, oz - x * dx + z * dz);
     let c = pigments.get(color);
@@ -78,7 +93,16 @@ export function islandGardens(land: T.Group) {
     for (const [y, r, c] of profile) {
       const next = loop(
         n,
-        (s, t, i) => point(s * r, y, t * r * scale, c, i % 2 ? 1 : 0.84),
+        (s, t, i) =>
+          point(
+            s * r,
+            y,
+            t * r * scale,
+            c,
+            i % 2 ? 1 : 0.84,
+            0,
+            c === lanternGlass ? 255 : 0,
+          ),
         Math.PI / n,
       );
       if (last) join(last, next);
@@ -126,31 +150,57 @@ export function islandGardens(land: T.Group) {
     }
     join(section(start, base), section(end, tip));
   }
-  function blossom(x: number, y: number, z: number, w: number, light: number) {
-    const rim = loop(8, (s, c) =>
-      point(
-        x + s * w * (0.82 + rand() * 0.3),
-        y + (rand() - 0.5) * 0.32 * w,
-        z + c * w * 0.82,
-        0xf18590,
-        0.64 + rand() * 0.38,
-      ),
-    );
-    const upper = loop(
-      8,
-      (s, c) =>
+  // Pitch each spray around an actual branch. The diagonal also tilts
+  // sideways, breaking the outline from both the path and aerial lenses.
+  function spray(
+    center: XYZ,
+    angle: number,
+    w: number,
+    h: number,
+    lean: number,
+    base: number,
+    tip: number,
+  ) {
+    const [x, y, z] = center,
+      sn = Math.sin(angle),
+      cs = Math.cos(angle);
+    const skew = Math.sin(3 * angle) * h * 0.17;
+    const first = positions.length / 3;
+    for (const t of [-1, 1])
+      for (const s of [-1, 1]) {
+        const across = s * w * (0.5 - 0.08 * t);
+        const up = y + 0.5 * t * h + skew * s;
+        const depth = z + 0.5 * t * lean * cs - across * sn;
         point(
-          x + s * w * 0.71,
-          y + (0.19 + 0.25 * rand()) * w,
-          z + c * w * 0.61,
-          light,
-          0.73 + rand() * 0.3,
-        ),
-      0.21,
-    );
-    fan(rim, point(x, y - 0.48 * w, z, 0x903757), true);
-    join(rim, upper);
-    fan(upper, point(x + 0.1 * w, y + w * 0.56, z, 0xffebde));
+          x + across * cs + 0.5 * t * lean * sn,
+          up,
+          up < 2.32 ? Math.max(-0.39, depth) : depth,
+          t > 0 ? tip : base,
+          t > 0 ? 1 : 0.84,
+          s > 0 ? 243 : 12,
+          t > 0 ? 243 : 12,
+        );
+      }
+    indices.push(first, first + 1, first + 2, first + 2, first + 1, first + 3);
+  }
+  function blossom(x: number, y: number, z: number, w: number, light: number) {
+    const phase = rand() * tau;
+    for (let j = 0; j < 3; j++) {
+      const a = phase + j * 2.4;
+      spray(
+        [
+          x + 0.22 * w * Math.sin(a),
+          y + (0.16 * j - 0.24) * w,
+          z + 0.21 * w * Math.cos(a),
+        ],
+        a,
+        w * 1.69,
+        w * (j === 2 ? 0.93 : 1.27),
+        w * (0.82 * j - 0.63),
+        j === 0 ? 0x7b2252 : j === 1 ? 0xc33770 : 0xf57290,
+        j === 2 ? 0xffe7d5 : light,
+      );
+    }
   }
   function cherry(h: number, hand: number) {
     socket(0.89, 0x84585c, 0xf0a86a);
@@ -167,7 +217,7 @@ export function islandGardens(land: T.Group) {
       // Even the lowest canopy reaches over the walk above head height.
       const high = h * (0.845 + i * 0.048);
       bough(fork, elbow, 0.123, 0.066, 0x6e3842);
-      bough(elbow, [x, high, z], 0.073, 0.024, 0x80464d);
+      bough(elbow, [x, high, z], 0.069, 0.014, 0x80464d);
       blossom(x, high, z, 0.85 + rand() * 0.48, i % 2 ? 0xffc7c0 : 0xff9db1);
       if (i % 2 === 0) blossom(x * 0.72, high - 0.31, z + 0.38, 0.63, 0xffb4ae);
     }
@@ -182,7 +232,9 @@ export function islandGardens(land: T.Group) {
         [0.94, 0.13, 0xc4ab8e],
         [1.02, 0.39, slate],
         [1.1, 0.25, brass],
-        [1.54, 0.24, 0xfffacf],
+        [1.13, 0.23, lanternGlass],
+        [1.51, 0.23, lanternGlass],
+        [1.54, 0.24, brass],
         [1.56, 0.59, basalt],
         [1.84, 0.14, slate],
         [2.04, 0.045, brass],
@@ -196,29 +248,25 @@ export function islandGardens(land: T.Group) {
   }
   function cypress(h: number) {
     socket(0.63, 0x9e765b, brass);
-    bough([0, 0.17, 0], [0, h * 0.64, 0], 0.127, 0.046, 0x563624);
-    let last: number[] | undefined;
-    for (const [level, w, color] of [
-      [0.14, 0.06, 0x653829],
-      [0.28, 0.128, 0xb55323],
-      [0.51, 0.142, 0xe58120],
-      [0.76, 0.082, 0xffbc26],
-      [0.92, 0.043, 0xfbc447],
-    ]) {
-      const ring = loop(9, (s, c) =>
-        point(
-          h * (s * w * (rand() * 0.38 + 0.8) + level * 0.04),
-          h * (level + rand() * 0.069),
-          0.04 + c * Math.min(0.49, h * w * 0.72),
-          color,
-          0.54 + rand() * 0.51,
-        ),
+    bough([0, 0.17, 0], [h * 0.034, h * 0.74, 0], 0.101, 0.016, 0x563624);
+    for (let j = 0; j < 9; j++) {
+      const f = j / 8,
+        a = j * 2.4;
+      const width = h * (0.23 + 0.16 * Math.sin(0.35 + f * 3));
+      spray(
+        [
+          0.09 * Math.sin(a) + f * h * 0.042,
+          h * (0.31 + 0.59 * f),
+          0.08 * Math.cos(a),
+        ],
+        a,
+        width,
+        h * (0.42 - 0.12 * f),
+        h * 0.1,
+        f < 0.45 ? 0x8d391c : 0xe98115,
+        f < 0.45 ? 0xf7941e : 0xffda4b,
       );
-      if (last) join(last, ring);
-      else fan(ring, point(0, h * 0.095, 0, 0x844424), true);
-      last = ring;
     }
-    fan(last!, point(h * 0.042, h * 1.07, 0, 0xffdf73));
   }
   function cloister(
     bridge: (typeof bridges)[number],
@@ -295,11 +343,15 @@ export function islandGardens(land: T.Group) {
           0.15 + y * h,
           (r * c - x * s) * 0.34,
           color,
+          0.65 + 0.35 * t,
+          0,
+          t > 0.5 ? 56 : 12,
         );
       }
       const far = leaf(1, 1, 0, 0xf6b45f);
       const root = leaf(0, 0, 0, 0x174441);
-      const ridge = leaf(0.57, 0.42, 0, 0x5ac1a5);
+      const ridge = leaf(0.53, 0.41, 0, 0x297c73);
+      const vein = leaf(0.8, 0.73, 0.15 * width, 0xa3dc79);
       const left = leaf(0.53, 0.65, width, 0xbfe898);
       const right = leaf(0.53, 0.65, -width, 0x7bafa2);
       indices.push(
@@ -308,11 +360,17 @@ export function islandGardens(land: T.Group) {
         ridge,
         ridge,
         left,
+        vein,
+        vein,
+        left,
         far,
         root,
         ridge,
         right,
         ridge,
+        vein,
+        right,
+        vein,
         far,
         right,
       );
@@ -363,34 +421,27 @@ export function islandGardens(land: T.Group) {
   }
   function fir(h: number) {
     socket(0.86, 0x4e6682, 0x8fd3d9);
-    bough([0, 0.11, 0], [0, h * 0.94, 0], 0.148, 0.05, 0x66453a);
+    bough([0, 0.11, 0], [0, h * 0.875, 0], 0.144, 0.024, 0x66453a);
     for (let j = 0; j < 5; j++) {
-      const span = (0.243 - j * 0.033) * h,
-        base = (0.17 + j * 0.16) * h;
-      const rim = loop(
-        14,
-        (s, c, i) => {
-          const r = span * (i % 2 ? 0.72 : 1) * (0.88 + rand() * 0.17);
-          return point(
-            s * r,
-            base + span * (rand() * 0.23 + (i % 2 ? 0.15 : 0)),
-            c * Math.min(base < 2.36 ? 0.45 : 1.25, r * 0.78),
-            i % 2 ? 0x0b4e58 : 0x2f8589,
-            0.65 + rand() * 0.34,
-          );
-        },
-        j * 0.32,
-      );
-      fan(rim, point(0, base + 0.08 * h, 0, 0x10314b), true);
-      fan(
-        rim,
-        point(
-          0.07,
-          base + (j === 4 ? 0.28 : 0.34) * h,
-          0,
-          j === 4 ? 0xc2f1f9 : 0x7bbebe,
-        ),
-      );
+      const span = (0.24 - j * 0.033) * h;
+      const count = j > 2 ? 4 : 5;
+      for (let i = 0; i < count; i++) {
+        const a = (i * tau) / count + j * 2.42;
+        const curl = Math.sin(17 * h + 4.17 * i + j);
+        spray(
+          [
+            Math.sin(a) * span * (0.27 + curl * 0.06),
+            h * (0.32 + j * 0.15 + curl * 0.016),
+            Math.cos(a) * span * 0.22,
+          ],
+          a,
+          span * 1.33 + 0.22,
+          h * (0.337 + 0.018 * curl),
+          -span * (1.12 + 0.16 * curl),
+          j < 3 ? 0x133355 : 0x23577b,
+          j === 4 ? 0xf2feff : 0xa6e3f1,
+        );
+      }
     }
   }
   function geode(scale: number) {
@@ -412,13 +463,15 @@ export function islandGardens(land: T.Group) {
             w * Math.cos(a),
             top ? cap : tint,
             i % 2 ? 0.61 : 1,
+            0,
+            top ? 170 : 100,
           );
         };
         const a = edge(i, false),
           b = edge(i + 1, false),
           c = edge(i, true),
           d = edge(i + 1, true);
-        const peak = point(side * 0.84, h, 0, 0xe4ffff);
+        const peak = point(side * 0.84, h, 0, 0xe4ffff, 1, 0, 185);
         indices.push(a, b, c, b, d, c, c, d, peak);
       }
     }
@@ -430,12 +483,12 @@ export function islandGardens(land: T.Group) {
       const a = 0.31 + ((tau - 0.62) * (i + rand())) / 36;
       site(bridge, a, -0.13 - rand() * 0.68);
       const skew = rand() - 0.5;
+      let edge = point(-0.38, deckY, 0, base);
       for (let j = 0; j < 6; j++) {
         const x = j * 0.12 + rand() * 0.07 - 0.35;
         const z = rand() * 0.22;
         const y = 0.025 + rand() * 0.135;
-        const a = point(x - 0.044, deckY, z, base),
-          b = point(x + 0.044, deckY, z - 0.05, base);
+        const b = point(x + 0.044, deckY, z - 0.05, base);
         const c = point(
           x + skew * 0.19,
           y,
@@ -443,7 +496,8 @@ export function islandGardens(land: T.Group) {
           tip,
           0.66 + rand() * 0.34,
         );
-        indices.push(a, b, c);
+        indices.push(edge, b, c);
+        edge = b;
       }
     }
   }
@@ -501,18 +555,103 @@ export function islandGardens(land: T.Group) {
   const geo = new T.BufferGeometry();
   geo.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
   geo.setAttribute("color", new T.Uint8BufferAttribute(colors, 3, true));
+  geo.setAttribute("uv", new T.Uint8BufferAttribute(coords, 2, true));
   geo.setIndex(indices);
-  surfaceNormals(geo, 16);
-  const material = new T.MeshStandardMaterial({
+  surfaceNormals(geo, 8);
+  const material = new T.MeshLambertMaterial({
     vertexColors: true,
     side: T.DoubleSide,
-    roughness: 0.72,
-    metalness: 0.08,
+    map: leaf,
+    alphaTest: 0.36,
   });
   material.name = "Island gardens";
   land.add(new T.Mesh(geo, material));
-  return gardenSight(material);
+  const sight = gardenSight(material);
+  terraceLight(material, air);
+  return sight;
 }
+function terraceLight(material: T.MeshLambertMaterial, air: Crosswind) {
+  const sight = material.onBeforeCompile;
+  material.onBeforeCompile = function (shader, renderer) {
+    sight.call(this, shader, renderer);
+    shader.uniforms.gardenTime = air.clock;
+    shader.uniforms.crosswind = air.force;
+    // All planters are outside the well lamp's range. Evaluate the sky
+    // and both directional lights once per vertex, including the cool
+    // light transmitted by the petals when seen against the sun.
+    shader.vertexShader =
+      "uniform float gardenTime; uniform vec2 crosswind; varying float terraceEdge;\n" +
+      shader.vertexShader
+        .replace(
+          "#include <common>",
+          "#include <common>\n#include <lights_pars_begin>",
+        )
+        .replace(
+          "#include <project_vertex>",
+          `
+      vec4 terraceWorld=modelMatrix*vec4(transformed,1.);
+      bool spray=uv.x>0.;
+      if(spray){
+        vec3 w=terraceWorld.xyz;
+        float rustle=sin(dot(w,vec3(1.21,.63,.76))+1.85*gardenTime);
+        float flex=.053*uv.y;
+        terraceWorld.xz+=flex*(.68*crosswind+.32*vec2(.86,.48)*rustle);
+        terraceWorld.y+=.24*flex*rustle;
+      }
+      vec4 mvPosition=viewMatrix*terraceWorld;
+      vec3 eye=normalize(-mvPosition.xyz);
+      float facing=dot(vNormal,eye);
+      terraceEdge=spray?smoothstep(.072,.38,abs(facing)):1.;
+      vec3 n=vNormal;
+      vec3 light=ambientLightColor;
+      #if NUM_HEMI_LIGHTS > 0
+        light+=getHemisphereLightIrradiance(hemisphereLights[0],n);
+      #endif
+      #if NUM_DIR_LIGHTS > 0
+        vec3 sun=directionalLights[0].direction;
+        float rim=max(0.,-dot(eye,sun));
+        float lit=spray ? .39+.34*uv.y+.22*abs(dot(n,sun))+.55*rim*rim : max(0.,dot(n,sun));
+        light+=lit*directionalLights[0].color;
+      #endif
+      #if NUM_DIR_LIGHTS > 1
+        light+=max(0.,dot(n,directionalLights[1].direction))*directionalLights[1].color;
+      #endif
+      vColor.rgb*=light*RECIPROCAL_PI;
+      if(!spray && uv.y>0.){
+        float edge=max(0.,1.-abs(facing));
+        if(uv.y>.9) vColor.rgb+=vec3(1.3,.64,.14);
+        else if(uv.y>.32){
+          vec3 reflection=reflect(-eye,n);
+          float sky=dot(reflection,viewMatrix[1].xyz);
+          float facet=smoothstep(.16,.6,sky)*smoothstep(.15,.63,uv.y);
+          vColor.rgb+=vec3(.19,.54,.86)*(.12+edge*edge)+vec3(.38,.54,.63)*facet;
+        }else vColor.rgb+=vec3(.55,.83,.55)*uv.y*(.25+edge*edge);
+      }
+      gl_Position=projectionMatrix*mvPosition;
+    `,
+        );
+    shader.fragmentShader =
+      "varying float terraceEdge;\n" +
+      shader.fragmentShader
+        .replace(
+          "#include <map_fragment>",
+          `
+      if(vMapUv.x>0.){
+        vec4 fern=texture2D(map,vMapUv);
+        diffuseColor.a*=fern.a*smoothstep(.012,.069,fern.g)*terraceEdge;
+        diffuseColor.rgb*=.43+min(1.31,fern.g*3.7);
+      }
+    `,
+        )
+        .replace(
+          "#include <lights_fragment_begin>",
+          "reflectedLight.directDiffuse=diffuseColor.rgb;",
+        )
+        .replace("#include <lights_fragment_maps>", "")
+        .replace("#include <lights_fragment_end>", "");
+  };
+}
+
 export function gardenSight(
   material: T.MeshStandardMaterial | T.MeshLambertMaterial,
 ) {
