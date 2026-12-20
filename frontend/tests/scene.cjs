@@ -581,6 +581,17 @@ test("turning between the elder and outer gardens keeps the full flight of every
   const mesh = scene.getObjectByName("Plaza petals"),
     g = mesh.geometry;
   const { position, flight } = g.attributes;
+  const cycle = g.index.count / 2;
+  assert.deepEqual(
+    g.index.array.subarray(0, cycle),
+    g.index.array.subarray(cycle),
+  );
+  assert.equal(g.drawRange.count, cycle);
+  const bytes = Object.values(g.attributes).reduce(
+    (sum, a) => sum + a.array.byteLength,
+    g.index.array.byteLength,
+  );
+  assert.ok(bytes < 35000);
   const focus = new T.Vector3(),
     eye = new T.PerspectiveCamera(12, 390 / 844, 0.04, 200);
   const lens = new T.Frustum(),
@@ -605,11 +616,12 @@ test("turning between the elder and outer gardens keeps the full flight of every
       z = position.getZ(i),
       radius = Math.hypot(x, z);
     for (const age of [0.03, 0.5, 0.97]) {
-      const phase = flight.getW(i) + age * 16;
-      const radial = 1 - (flight.getZ(i) * age * (0.65 + 0.35 * age)) / radius;
+      const phase = flight.getW(i) * 0.0001 + age * 16;
+      const radial =
+        1 - ((flight.getZ(i) / 4096) * age * (0.65 + 0.35 * age)) / radius;
       const across = (0.56 * Math.sin(phase) + age * 1.25) / radius;
       focus.set(
-        x * radial + z * across,
+        x * radial + z * across + age * (1 - age),
         0.045 +
           (1 - age) * position.getY(i) +
           Math.sin(age * Math.PI) * 0.14 * Math.cos(phase),
@@ -617,15 +629,14 @@ test("turning between the elder and outer gardens keeps the full flight of every
       );
       aim();
       assert.ok(mesh.visible);
-      const start = (i / 7) * 18,
-        range = g.drawRange;
-      assert.ok(
-        range.start <= start && range.start + range.count >= start + 18,
-      );
+      const range = g.drawRange,
+        start = (i / 7) * 18,
+        slot = start < range.start ? start + cycle : start;
+      assert.ok(range.start <= slot && range.start + range.count >= slot + 18);
       peak = Math.max(peak, range.count);
     }
   }
-  assert.ok(peak < g.index.count);
+  assert.ok(peak < cycle);
   const before = clock.value;
   advance(0.1, true);
   aim();
@@ -633,6 +644,48 @@ test("turning between the elder and outer gardens keeps the full flight of every
   assert.equal(clock.value, before);
   advance(0.1, false);
   assert.ok(mesh.visible);
+  require("./.compiled/parts").disposeScene(scene);
+});
+
+test("a full turn at the plaza entrance drops the unseen arc without re-uploading leaves", () => {
+  const scene = new T.Scene(),
+    air = new (require("./.compiled/crosswind").Crosswind)(),
+    advance = fallenPetals(scene, air.force);
+  const leaves = scene.getObjectByName("Plaza petals"),
+    g = leaves.geometry,
+    cycle = g.index.count / 2;
+  assert.equal(leaves.material.uniforms.crosswind, air.force);
+  const matrix = new T.Matrix4(),
+    lens = new T.Frustum();
+  for (const [aspect, budget] of [
+    [16 / 9, 240],
+    [390 / 844, 100],
+  ]) {
+    const eye = new T.PerspectiveCamera(53, aspect, 0.04, 230);
+    let submitted = 0,
+      wraps = 0;
+    for (let i = 0; i < 360; i++) {
+      const a = (i * Math.PI) / 180;
+      eye.position.set(6.5 * Math.sin(a), 2, 11 + 6.5 * Math.cos(a));
+      eye.lookAt(0, 1.4, 11);
+      eye.updateMatrixWorld();
+      lens.setFromProjectionMatrix(
+        matrix.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse),
+      );
+      air.advance(1 / 60, false);
+      advance(1 / 60, false);
+      advance.clip(lens);
+      assert.ok(leaves.visible);
+      const { start, count } = g.drawRange;
+      assert.ok(start < cycle && count <= cycle);
+      if (start + count > cycle) wraps++;
+      submitted += count / 3;
+    }
+    assert.ok(wraps > 0);
+    assert.ok(submitted / 360 < budget);
+  }
+  for (const a of [g.index, ...Object.values(g.attributes)])
+    assert.equal(a.version, 0);
   require("./.compiled/parts").disposeScene(scene);
 });
 
@@ -709,6 +762,7 @@ test("the whole outer canopy leaves room for the overhead camera", (t) => {
     const shader = { uniforms: {}, vertexShader: "#include <project_vertex>" };
     leaf.onBeforeCompile(shader);
     assert.ok(shader.vertexShader.includes("canopyWorld"));
+    assert.equal(shader.uniforms.crosswind, breeze.air.force);
     return shader.uniforms.breeze;
   });
   breeze(0.125, false);

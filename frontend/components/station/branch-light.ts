@@ -7,13 +7,15 @@ export const meadowReach = 0.065;
 export function meadowWind(
   paint: T.MeshStandardMaterial,
   wind: T.Uniform<number>,
+  crosswind = new T.Uniform(new T.Vector2()),
 ) {
   const sight = paint.onBeforeCompile;
   paint.onBeforeCompile = function (shader, renderer) {
     sight.call(this, shader, renderer);
     shader.uniforms.groveWind = wind;
+    shader.uniforms.crosswind = crosswind;
     shader.vertexShader =
-      "uniform float groveWind;\n" +
+      "uniform float groveWind;\nuniform vec2 crosswind;\n" +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
         `
@@ -24,7 +26,8 @@ export function meadowWind(
           float swell=sin(dot(world.xz,vec2(.27,.19))+.91*groveWind);
           float ripple=sin(dot(world.xz,vec2(1.21,.76))+1.85*groveWind);
           float gust=${meadowReach}*(1.-vColor.a)*(.72*swell+.28*ripple);
-          transformed+=vec3(.86,-.07,.48)*(gust/modelMatrix[0].x);
+          vec2 lean=vec2(.86,.48)*(.48*gust)+crosswind*(.51*${meadowReach}*(1.-vColor.a));
+          transformed+=vec3(lean.x,-.07*gust,lean.y)/modelMatrix[0].x;
           vColor.a=1.;
         }
       #endif
@@ -33,7 +36,11 @@ export function meadowWind(
   };
 }
 
-export type GroveMaps = { bark: T.Texture; leaf: T.Texture };
+export type GroveMaps = {
+  bark: T.Texture;
+  leaf: T.Texture;
+  crosswind?: T.Uniform<T.Vector2>;
+};
 
 // The detailed prototypes use the plaza's existing foliage and bark atlases.
 // Each distant crown projects that same sheet over its low polygon hull.
@@ -42,16 +49,19 @@ export function branchLight(
   maps: GroveMaps,
   wind: T.Uniform<number>,
 ) {
+  const crosswind = maps.crosswind ?? new T.Uniform(new T.Vector2());
   const sight = paint.onBeforeCompile;
   paint.onBeforeCompile = function (shader, renderer) {
     sight.call(this, shader, renderer);
     shader.uniforms.groveBark = { value: maps.bark };
     shader.uniforms.groveLeaf = { value: maps.leaf };
     shader.uniforms.groveWind = wind;
+    shader.uniforms.crosswind = crosswind;
     shader.vertexShader =
       `
       attribute vec3 twig;
       uniform float groveWind;
+      uniform vec2 crosswind;
       varying vec3 vTwig;
       varying vec3 vLocal;
     ` +
@@ -74,8 +84,8 @@ export function branchLight(
       // shaded lower boughs receive cooler light from the cloud deck.
       float crown=smoothstep(.8,8.4,position.y);
       vColor.rgb*=mix(vec3(.68,.76,.86),vec3(1.16,1.09,.94),crown);
-      float shift=flex*.071*sway+reed*.057*rustle;
-      transformed+=vec3(.86*shift,reed*.029*rustle,.48*shift)*mat3(instanceMatrix)/dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz);
+      vec2 shift=vec2(.86,.48)*(flex*.032*sway+reed*.057*rustle)+crosswind*(flex*.038);
+      transformed+=vec3(shift.x,reed*.029*rustle,shift.y)*mat3(instanceMatrix)/dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz);
     `,
       );
     shader.fragmentShader =

@@ -20,6 +20,7 @@ export class QuietGestures {
   private pageTime = 0;
   lean = 0;
   hair = 0;
+  hairCue = false;
   tired = 0;
   // Signed pressure reaches the temple only in the last part of
   // the approach, then lifts before the wrist swings back down.
@@ -27,6 +28,7 @@ export class QuietGestures {
     return this.hair > 0.78 ? this.side * smooth(this.hair, 0.78, 1) : 0;
   }
   clear() {
+    this.hairCue = false;
     this.pageTime =
       this.gust =
       this.side =
@@ -62,6 +64,9 @@ export class QuietGestures {
       free && this.side
         ? smooth(this.gust, 0, 0.91) * (1 - smooth(this.gust, 1.44, 2.41))
         : 0;
+    // One frame as the wrist reaches the temple. Never replay a missed
+    // cue when speech, photo mode or a competing gesture ends.
+    this.hairCue = dt > 0 && !speaking && this.hair < 0.78 && hold >= 0.78;
     this.hair = Math.max(this.hair - release, hold);
     if (active) this.pageTime = t;
     const tired =

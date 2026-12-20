@@ -4,6 +4,7 @@ import * as T from "three";
 import { Reactions } from "./visitor-expression";
 import { RestPose } from "./visitor-rest";
 import { Glance } from "./visitor-glance";
+import type { Crosswind } from "./crosswind";
 import { Drape } from "./drape";
 import { visitorShadow } from "./visitor-shadow";
 import { RUN, SPRINT, type Walker } from "./movement";
@@ -22,6 +23,7 @@ export type Footwork = Pick<Walker, "pose" | "speed" | "stride" | "striding">;
 export function animateVisitor(
   rig: ReturnType<typeof explorer>,
   moments = new CompanionMoments(),
+  air?: Crosswind,
 ) {
   const { body, torso, head, sash, limbs, bot } = rig;
   const standingLength = rig.skirt.scale.y;
@@ -442,6 +444,7 @@ export function animateVisitor(
       look.yaw - lastLook,
       body.rotation.y,
       dance.pivot,
+      moments.enabled ? air : undefined,
     );
     rig.bend.set(drape.curl, drape.sway, drape.lift, drape.twist);
     rig.flow.copy(drape.flow);
@@ -523,11 +526,12 @@ export function visitor(
   sun: T.Vector3,
   deck?: T.Texture | null,
   wake?: () => void,
+  air?: Crosswind,
 ) {
   const rig = explorer(scene, wake);
   const outfit = batchOutfit(scene, rig.body, rig.fabric);
   const moments = new CompanionMoments();
-  const pose = animateVisitor(rig, moments);
+  const pose = animateVisitor(rig, moments, air);
   const shadow = visitorShadow(scene, rig, sun, deck);
   function advance(
     walker: Walker,

@@ -184,7 +184,7 @@ export function plaza(
   const transit = skyway(scene, land, palette, sky.uniforms);
   const pool = reflectingPool(scene, land);
   const gates = portals(scene, { ink, brass, ivory, orange, white, grey });
-  const petals = fallenPetals(scene);
+  const petals = fallenPetals(scene, breeze.air.force);
   const pane = glazing(sky.uniforms);
   const motor = archiveWell(scene, land, palette, pane);
   const { box, drum, ring } = rigidTools();
@@ -418,8 +418,13 @@ export function plaza(
   };
 
   const leaf = foliage[0].map!;
-  const woodland = forest(scene, wake, undefined, { leaf, bark: bark.map! });
-  for (const { mesh } of stories) meadowWind(mesh.material, woodland.wind);
+  const woodland = forest(scene, wake, undefined, {
+    leaf,
+    bark: bark.map!,
+    crosswind: breeze.air.force,
+  });
+  for (const { mesh } of stories)
+    meadowWind(mesh.material, woodland.wind, breeze.air.force);
   const sunlight = plazaSun(renderer, land, floor, sun.position, coarse, {
     leaf,
     cast: woodland.cast,
@@ -435,7 +440,7 @@ export function plaza(
   const showPath = guide(directions);
   const showBeacon = beacon(directions);
   const traveller = group(subject);
-  const update = visitor(traveller, sun.position, floor.map, wake);
+  const update = visitor(traveller, sun.position, floor.map, wake, breeze.air);
   if (reading)
     update.moments.article = () =>
       reading.journal()?.entry ?? reading.entries()[0];

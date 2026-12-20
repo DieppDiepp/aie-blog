@@ -662,6 +662,12 @@ test("self-talk loads one local clip, follows speech energy and cancels even dur
   assert.equal(aside.phrase, undefined);
   assert.equal(count, 1);
   assert.equal(stops, 1);
+  ctx.currentTime += 20;
+  assert.ok(aside.speak("wind", 75));
+  ctx.currentTime += 0.8;
+  await tick();
+  assert.equal(decodes, 2, "the wrist has already left the temple");
+  assert.equal(aside.caption, "");
   for (const key of Object.keys(lines)) {
     const path = "public/station/voice/" + key + ".mp3";
     assert.ok(fs.statSync(path).size < 26000 && fs.statSync(path).size > 5000);
@@ -869,6 +875,33 @@ test("a remark follows its subject, with independent lips and no transfer into a
       action.brow < 0.03,
   );
   assert.deepEqual(walker.pose, pose);
+});
+
+test("wind speech belongs to a gust at the temple and yields to arrivals and whale breath", () => {
+  const w = new Walker({ ...spawn });
+  const narration = () => {
+    const heard = [],
+      thoughts = new Thoughts();
+    const step = (gust = false, whale, target = null) =>
+      thoughts.step(w, 0.05, target, (key) => !!heard.push(key), whale, gust);
+    for (let i = 0; i < 1000; i++) step();
+    return { heard, step };
+  };
+  const normal = narration();
+  normal.step(true);
+  for (let i = 0; i < 500; i++) normal.step();
+  assert.deepEqual(normal.heard, ["signal", "wind"]);
+  const calm = narration();
+  for (let i = 0; i < 600; i++) calm.step();
+  assert.deepEqual(calm.heard, ["signal", "orbit"]);
+  const watch = narration();
+  watch.step(true, "rising");
+  watch.step(true, "breath");
+  assert.deepEqual(watch.heard, ["signal", "whale"]);
+  const visit = narration();
+  visit.step(true, undefined, "piano");
+  for (let i = 0; i < 18; i++) visit.step(false, undefined, "piano");
+  assert.deepEqual(visit.heard, ["signal", "piano"]);
 });
 
 test("a single remark on arrival, with mouth closure in silence and reduced motion", () => {

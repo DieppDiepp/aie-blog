@@ -1797,6 +1797,7 @@ function MountedWorld({
             typeof target === "string" ? target : null,
             say,
             city.moments.whale.cue,
+            city.moments.quiet.hairCue,
           );
         if (guiding !== !!city.walker.goal) {
           guiding = !!city.walker.goal;

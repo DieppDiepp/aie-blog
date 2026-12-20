@@ -1,4 +1,5 @@
 import * as T from "three";
+import { Crosswind } from "./crosswind";
 import { scatter } from "./scatter";
 import { localSheet, type LoadSheet } from "./scenery";
 import { part } from "./parts";
@@ -7,7 +8,7 @@ import { part } from "./parts";
 // and the daylight multiplier survive merging with the rest of the grove.
 export function foliageCanopy(load: LoadSheet = localSheet) {
   const rand = scatter(81234);
-  const time = new T.Uniform(0);
+  const air = new Crosswind();
   const foliage = (["fern", "flame", "olive"] as const).map((id) => {
     const mat = new T.MeshBasicMaterial({
       map: load(id),
@@ -16,9 +17,10 @@ export function foliageCanopy(load: LoadSheet = localSheet) {
       vertexColors: true,
     });
     mat.onBeforeCompile = (shader) => {
-      shader.uniforms.breeze = time;
+      shader.uniforms.breeze = air.clock;
+      shader.uniforms.crosswind = air.force;
       shader.vertexShader =
-        "uniform float breeze;\n" +
+        "uniform float breeze;\nuniform vec2 crosswind;\n" +
         shader.vertexShader.replace(
           "#include <project_vertex>",
           `
@@ -27,7 +29,7 @@ export function foliageCanopy(load: LoadSheet = localSheet) {
       float wave=sin(w.x*.87+w.z*.54+.87*breeze)*sin(breeze*1.45-.91*w.z);
       float lift=smoothstep(.2,3.7,w.y);
       float flex=(.012+.045*lift)*uv.y;
-      canopyWorld.x+=wave*flex;
+      canopyWorld.xz+=flex*(.56*crosswind+.44*vec2(wave,0.));
       canopyWorld.y+=.44*flex*sin(breeze*2.3+.94*w.y+w.x);
       vec4 mvPosition=viewMatrix*canopyWorld;
       gl_Position=projectionMatrix*mvPosition;
@@ -112,7 +114,7 @@ export function foliageCanopy(load: LoadSheet = localSheet) {
     part(p, geo, foliage[i], x, y, z).rotation.y = yaw;
   }
   function breeze(dt: number, reduce: boolean) {
-    if (!reduce) time.value += dt;
+    air.advance(dt, reduce);
   }
-  return { crown, foliage, breeze };
+  return { crown, foliage, breeze: Object.assign(breeze, { air }) };
 }

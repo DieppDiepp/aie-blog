@@ -1,4 +1,5 @@
 import { MathUtils, Vector4 } from "three";
+import { type Crosswind, windStrength, windBearing } from "./crosswind";
 const { clamp } = MathUtils;
 
 // Exact underdamped oscillator for a piecewise constant load. Each pair
@@ -75,6 +76,7 @@ export class Drape {
     headTurn = 0,
     facing?: number,
     pivot = 0,
+    air?: Crosswind,
   ) {
     if (reduce) {
       if (this.ready) this.clear();
@@ -90,9 +92,8 @@ export class Drape {
       // simulated time so pausing, tab switches and photos freeze the gust.
       this.clock += Math.min(dt, 0.1);
       const t = this.clock;
-      const wind =
-        0.55 + 0.26 * Math.sin(t * 1.37) + 0.19 * Math.sin(t * 2.51 + 0.63);
-      const angle = facing + 0.94 + 0.74 * Math.sin(t * 0.83);
+      const wind = air?.strength ?? windStrength(t);
+      const angle = facing + (air?.bearing ?? windBearing(t));
       this.breeze.step(wind * Math.sin(angle), wind * Math.cos(angle), dt);
       this.flutter.step(
         clamp(spin * 0.08, -1, 1),

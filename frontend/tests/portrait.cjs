@@ -189,6 +189,31 @@ test("a passing whale draws the eyes while the hand keeps the fringe pinned", ()
   assert.equal(m.whale.active, false);
 });
 
+test("the outdoor rig follows the passing wind even when the local drape clock restarts", () => {
+  const { Crosswind } = require("./.compiled/crosswind");
+  const air = new Crosswind();
+  const rig = explorer(new T.Scene()),
+    m = new CompanionMoments(),
+    pose = animateVisitor(rig, m, air);
+  m.enabled = true;
+  const w = new Walker({ ...spawn, heading: 0 });
+  // A new visitor facing the usual opening direction during a lull.
+  air.advance(2.5, false);
+  const baseline = air.force.value.clone();
+  air.advance(2, true);
+  air.advance(0, false);
+  assert.ok(air.force.value.equals(baseline));
+  for (let i = 0; i <= 90; i++) {
+    const dt = i ? 1 / 60 : 0;
+    air.advance(dt, false);
+    pose(w, (i * 1000) / 60, dt, false);
+    assert.equal(m.quiet.hair, 0);
+    assert.ok(air.force.value.length() <= 1);
+    assert.ok(Math.abs(air.force.value.length() - air.strength) < 1e-12);
+  }
+  assert.ok(rig.flow.x !== 0);
+});
+
 test("wind catches either temple, then a long read leaves one hand supporting the journal through the yawn and rub", () => {
   for (const hz of [24, 60, 144]) {
     const rig = explorer(new T.Scene()),
@@ -200,10 +225,15 @@ test("wind catches either temple, then a long read leaves one hand supporting th
     const palm = (i, d) =>
       rig.limbs[i].forearm.localToWorld(new T.Vector3(0, -d, 0));
     let min = Infinity,
-      max = -Infinity;
+      max = -Infinity,
+      touches = 0;
     for (let i = 0; i <= hz * 21; i++) {
       const t = i / hz;
       pose(w, t * 1000, i ? 1 / hz : 0, false);
+      if (m.quiet.hairCue) {
+        touches++;
+        assert.ok(t < 1.5 && m.quiet.hair >= 0.78);
+      }
       if (t === 1.5) {
         assert.ok(m.quiet.hair > 0.95);
         const side = hz === 60 ? -1 : 1;
@@ -238,6 +268,7 @@ test("wind catches either temple, then a long read leaves one hand supporting th
         }
       }
     }
+    assert.equal(touches, 1);
     assert.ok(max - min > 0.01);
     assert.deepEqual(w.pose, start);
   }

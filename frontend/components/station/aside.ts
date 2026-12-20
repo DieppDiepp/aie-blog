@@ -105,7 +105,7 @@ export class Aside {
       return false;
     this.readyAt = now + 14;
     this.heard.set(line, now + 120);
-    this.until = now + 3;
+    this.until = now + (line === "wind" ? 0.72 : 3);
     void this.load(line, volume, ++this.generation);
     return true;
   }
@@ -199,6 +199,7 @@ export class Thoughts {
     target: string | null,
     say: (line: Line) => boolean,
     whale?: WhaleCue,
+    gust = false,
   ) {
     this.age += dt;
     if (target !== this.last) {
@@ -217,13 +218,25 @@ export class Thoughts {
       return;
     }
     if (!quiet) return;
+    // Allow the short wind gesture to lead the next idle remark by up to
+    // 30 seconds. Arrival and whale lines still take precedence.
+    if (
+      gust &&
+      !whale &&
+      !target &&
+      this.age >= Math.max(15, this.next - 30) &&
+      say("wind")
+    ) {
+      this.next = this.age + 67;
+      return;
+    }
     if (target && Object.hasOwn(lines, target)) {
       if (this.here < 0.75 && this.here + dt >= 0.75 && say(target as Line))
         this.next = this.age + 48;
       this.here += dt;
     }
     if (!whale && this.age >= this.next && this.idle > 2.5) {
-      const key = this.turn === 0 ? "signal" : this.turn % 2 ? "wind" : "orbit";
+      const key = this.turn % 2 ? "orbit" : "signal";
       if (say(key)) {
         this.turn++;
         this.next = this.age + 67;
