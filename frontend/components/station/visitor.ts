@@ -28,6 +28,9 @@ export function animateVisitor(
   const drape = new Drape();
   const terrain = new SlopeContact();
   const look = new Glance();
+  // Three.js rebuilds the quaternion on every assignment to a live Euler.
+  // Combine the gaze, idle and voice offsets before committing the head.
+  const headAngles = new T.Euler(0, 0, 0, head.rotation.order);
   const idle = new RestPose();
   const reaction = new Reactions(rig.mood);
   const legs = limbs.map((limb) => ({ ...limb, foot: new Footstep(limb.s) }));
@@ -160,6 +163,8 @@ export function animateVisitor(
       height,
       transfer,
     );
+    const curve = lean * (1 - dash) * (1 - airborne);
+    const rest = (1 - run) * (1 - dash) * (1 - airborne);
     torso.rotation.set(
       0.035 +
         0.77 * crouch +
@@ -171,49 +176,31 @@ export function animateVisitor(
         0.01 * breath +
         0.18 * settle +
         0.11 * airborne,
-      shoulder + 0.104 * idle.shoulder,
+      shoulder + 0.104 * idle.shoulder - 0.43 * curve - rest * 0.085,
       -0.022 * swing - lean + 0.036 * idle.shoulder - 0.012 * idle.breath,
     );
-    head.rotation.set(
+    headAngles.set(
       -torso.rotation.x * 0.74,
       -0.84 * shoulder + 0.88 * lean + 0.064 * breath,
       lean * 0.42 - 0.009 * swing,
     );
-    // The attachment points follow the torso. The tips bend in the
-    // vertex shader in local space, without streaming new vertex data.
-    rig.tails.rotation.set(
-      0.1 + 0.21 * run + 0.19 * dash + 0.14 * airborne,
-      reduce ? 0 : -0.14 * swing,
-      reduce ? 0 : 0.05 * swing - lean * 0.4 - 0.036 * idle.wrist,
-    );
-    sash.rotation.x = -0.079 - 0.116 * dash - 0.13 * airborne;
     // Carry momentum into a turn. The eyes lead the running line, the
     // outside elbow opens, and the shoulder unwinds behind the hips.
-    const curve = lean * (1 - dash) * (1 - airborne);
-    torso.rotation.y -= 0.43 * curve;
-    head.rotation.y += 0.58 * curve;
-    const rest = (1 - run) * (1 - dash) * (1 - airborne);
-    head.rotation.z -= rest * (0.036 + 0.013 * breath) + 0.086 * idle.wrist;
-    head.rotation.x += 0.029 * idle.breath;
-    torso.rotation.y -= rest * 0.085;
-    head.rotation.y += rest * 0.126;
+    headAngles.y += 0.58 * curve;
+    headAngles.z -= rest * (0.036 + 0.013 * breath) + 0.086 * idle.wrist;
+    headAngles.x += 0.029 * idle.breath;
+    headAngles.y += rest * 0.126;
     const lastLook = look.yaw;
     look.step(dt, (previewAngle ?? yaw) - heading, atRest, bot.visible, reduce);
-    head.rotation.y += look.yaw - 0.072 * idle.shoulder * (1 - look.reply);
-    head.rotation.x += look.pitch;
+    headAngles.y += look.yaw - 0.072 * idle.shoulder * (1 - look.reply);
+    headAngles.x += look.pitch;
     rig.gaze.copy(look.eyes);
     rig.gaze.x = T.MathUtils.clamp(rig.gaze.x + 1.76 * curve, -1, 1);
-    reaction.step(
-      walker,
-      dt,
-      reduce,
-      rig.gaze,
-      head.rotation,
-      look.reply,
-      idle,
-    );
+    reaction.step(walker, dt, reduce, rig.gaze, headAngles, look.reply, idle);
+    head.rotation.copy(headAngles);
     if (walker.dance.busy || walker.dashing) rig.gaze.z = 0;
-    for (const { s, thigh, calf, boot, arm, forearm, foot } of legs) {
+    for (let i = 0; i < legs.length; i++) {
+      const { s, thigh, calf, boot, arm, forearm, foot } = legs[i];
       const t = (phase + (s === 1 ? 0 : 0.5)) % 1;
       foot.step(t, pace, steps.striding, travel, dt, spring);
       // Slide the support ankle backward by the distance travelled,
@@ -285,34 +272,32 @@ export function animateVisitor(
         hipHeight,
         transfer,
       );
-      thigh.rotation.x = -Math.atan2(forward, drop) - knee * 0.5;
-      thigh.rotation.z =
-        s * T.MathUtils.lerp(-0.023 + 0.009 * run, -0.033, gather);
+      const hipPitch = -Math.atan2(forward, drop) - knee * 0.5;
+      let hipRoll = s * T.MathUtils.lerp(-0.023 + 0.009 * run, -0.033, gather);
       // The bow points the free foot past the planted toes. A slight
       // turnout keeps the ankles clear as the knees bend.
-      thigh.rotation.z += s < 0 ? 0.007 * rise : 0.048 * rise + 0.008 * point;
+      hipRoll += s < 0 ? 0.007 * rise : 0.048 * rise + 0.008 * point;
       // The two 45 cm links project onto the thigh's lateral axis.
       // Cancel the hip translation at the ankle instead of moving the feet.
       const level = Math.max(0.25, reach * reach);
       const tilt = shift / (0.9 * level);
       // The parallel knees shorten the sideways projection of the two
       // links by cos²(knee / 2). Preserve the gathered ankle spacing.
-      thigh.rotation.z -= tilt;
+      hipRoll -= tilt;
       if (dance.clasp)
-        thigh.rotation.z -= s * 0.033 * gather * dance.clasp * (1 / level - 1);
-      boot.rotation.z =
-        tilt * thigh.scale.x * calf.scale.x +
-        (terrain.active ? terrain.roll : 0);
+        hipRoll -= s * 0.033 * gather * dance.clasp * (1 / level - 1);
+      thigh.rotation.set(hipPitch, thigh.rotation.y, hipRoll);
       calf.rotation.x = knee;
-      boot.rotation.x = pitch - thigh.rotation.x - knee;
-      boot.rotation.y =
+      boot.rotation.set(
+        pitch - hipPitch - knee,
         (s > 0 ? 0.26 * rise + 0.23 * point : 0) +
-        (0.065 - 0.03 * gather) * s * (1 - run);
+          (0.065 - 0.03 * gather) * s * (1 - run),
+        tilt * thigh.scale.x * calf.scale.x +
+          (terrain.active ? terrain.roll : 0),
+      );
       arm.scale.y = forearm.scale.y = 1;
-      // Wrist follow-through and the journal add rotations to this frame.
-      arm.rotation.y = forearm.rotation.y = forearm.rotation.z = 0;
       const pump = s * swing;
-      arm.rotation.z =
+      let opening =
         s *
         (0.118 +
           0.111 * run +
@@ -320,14 +305,14 @@ export function animateVisitor(
           0.17 * settle +
           0.152 * rest +
           0.006 * breath);
-      arm.rotation.x = T.MathUtils.lerp(
+      let reachAngle = T.MathUtils.lerp(
         (0.073 - 0.045 * rest + 0.168 * run + (0.595 + 0.092 * sprint) * pump) *
           (1 - dash) +
           dash * (0.58 + s * 0.67),
         0.16 + 0.79 * s,
         airborne,
       );
-      forearm.rotation.x = T.MathUtils.lerp(
+      let fold = T.MathUtils.lerp(
         -0.174 -
           0.824 * run +
           0.067 * pump +
@@ -336,30 +321,68 @@ export function animateVisitor(
         -0.72,
         airborne,
       );
-      arm.rotation.z -= 0.38 * curve;
-      forearm.rotation.x += s * curve * 0.31;
+      opening -= 0.38 * curve;
+      fold += s * curve * 0.31;
       // Let the weighted arm hang lower. The opposite sleeve follows
       // the rib cage before the forearm and fingers catch up.
-      arm.rotation.z += s * 0.008 * idle.breath - 0.011 * idle.shoulder;
-      arm.rotation.x += 0.022 * s * idle.wrist - 0.016 * idle.breath;
-      forearm.rotation.x += 0.043 * s * idle.wrist;
+      opening += s * 0.008 * idle.breath - 0.011 * idle.shoulder;
+      reachAngle += 0.022 * s * idle.wrist - 0.016 * idle.breath;
+      fold += 0.043 * s * idle.wrist;
       // Start at the shoulder. The elbow follows by a fraction of a
       // breath, with a longer, softer arc on the free side.
       const cycle = idle.phase * 1.64 + (s > 0 ? 0.8 : 3.45);
       const drift = idle.amount;
-      arm.rotation.x += drift * 0.055 * Math.sin(cycle);
+      reachAngle += drift * 0.055 * Math.sin(cycle);
       // Leave the wrist behind the advancing elbow, then sweep it in as
       // the hand passes the waist. Keep the running line clear of the hip.
-      arm.rotation.z +=
+      opening +=
         s * carry * (0.03 - 0.042 * pump) + s * spring * (0.105 + 0.078 * pump);
-      forearm.rotation.x +=
+      fold +=
         carry * (0.304 - 0.425 * drive + 0.178 * s * follow + 0.12 * pump);
-      forearm.rotation.x += spring * (0.155 + 0.16 * pump);
-      forearm.rotation.z -= s * carry * (0.125 + 0.04 * pump);
-      arm.rotation.z += s * drift * 0.012 * Math.sin(0.67 * cycle);
-      forearm.rotation.x -= drift * 0.08 * Math.sin(cycle - 0.86);
+      fold += spring * (0.155 + 0.16 * pump);
+      let wristTilt = -s * carry * (0.125 + 0.04 * pump);
+      opening += s * drift * 0.012 * Math.sin(0.67 * cycle);
+      fold -= drift * 0.08 * Math.sin(cycle - 0.86);
+      arm.rotation.set(reachAngle, 0, opening);
+      const wave = s * idle.wrist + 0.46 * idle.breath;
+      const curl =
+        0.18 + 0.07 * run + 0.1 * dash - 0.18 * spring + 0.052 * wave;
+      // Unfurl from the index to the little finger. The wrist lags the
+      // elbow, then rolls back as the small fingers fold into the palm.
+      const ripple = drift * Math.sin(cycle - 1.4);
+      const flex = s * carry * follow;
+      const wristTurn =
+        s *
+        (0.234 * ripple +
+          0.13 * flex +
+          0.105 * drift +
+          0.38 * run * (1 - dash));
+      // Keep a small gap between the inside of the wrist and the skirt.
+      wristTilt -= s * (0.098 * rest + 0.012 * ripple);
+      // Keep both mirrored hands at positive zero in the neutral pose.
+      forearm.rotation.set(fold, wristTurn + 0, wristTilt);
+      rig.hands[i].set(
+        curl + 0.17 * ripple + 0.09 * flex,
+        0.085 * wave + 0.11 * s * swing + 0.165 * ripple - 0.14 * flex,
+        0.056 +
+          0.055 * airborne -
+          0.021 * run +
+          0.035 * ripple +
+          0.049 * carry +
+          0.068 * spring,
+        0.045 * wave -
+          0.085 * s * swing +
+          0.13 * flex +
+          0.125 * spring +
+          0.125 * drift * Math.sin(cycle - 1.9),
+      );
+      rig.fingers[i].set(
+        curl + 0.19 + 0.19 * drift * Math.sin(cycle - 2.48) + 0.08 * flex,
+        curl + 0.085 + 0.17 * drift * Math.sin(cycle - 2.16) + 0.05 * flex,
+        curl - 0.026 + 0.15 * drift * Math.sin(cycle - 1.84) - 0.015 * flex,
+        curl - 0.13 + 0.13 * drift * Math.sin(cycle - 1.52) - 0.04 * flex,
+      );
     }
-
     rig.stride.set(
       -Math.sin(legs[0].thigh.rotation.x),
       -Math.sin(legs[1].thigh.rotation.x),
@@ -369,47 +392,6 @@ export function animateVisitor(
     if (reduce && walker.dance.busy) {
       rig.mood.set(0, 0, 0, 0);
       rig.gaze.set(0, 0, 0);
-    }
-    for (let i = 0; i < 2; i++) {
-      const side = limbs[i].s;
-      const wave = side * idle.wrist + 0.46 * idle.breath;
-      const curl =
-        0.18 + 0.07 * run + 0.1 * dash - 0.18 * spring + 0.052 * wave;
-      // Unfurl from the index to the little finger. The wrist lags the
-      // elbow, then rolls back as the small fingers fold into the palm.
-      const phase = idle.phase * 1.64 + (side > 0 ? 0.8 : 3.45);
-      const float = idle.amount;
-      const ripple = float * Math.sin(phase - 1.4);
-      const flex = side * carry * follow;
-      limbs[i].forearm.rotation.y +=
-        side *
-        (0.234 * ripple +
-          0.13 * flex +
-          0.105 * float +
-          0.38 * run * (1 - dash));
-      // Keep a small gap between the inside of the wrist and the skirt.
-      limbs[i].forearm.rotation.z -= side * (0.098 * rest + 0.012 * ripple);
-      rig.hands[i].set(
-        curl + 0.17 * ripple + 0.09 * flex,
-        0.085 * wave + 0.11 * side * swing + 0.165 * ripple - 0.14 * flex,
-        0.056 +
-          0.055 * airborne -
-          0.021 * run +
-          0.035 * ripple +
-          0.049 * carry +
-          0.068 * spring,
-        0.045 * wave -
-          0.085 * side * swing +
-          0.13 * flex +
-          0.125 * spring +
-          0.125 * float * Math.sin(phase - 1.9),
-      );
-      rig.fingers[i].set(
-        curl + 0.19 + 0.19 * float * Math.sin(phase - 2.48) + 0.08 * flex,
-        curl + 0.085 + 0.17 * float * Math.sin(phase - 2.16) + 0.05 * flex,
-        curl - 0.026 + 0.15 * float * Math.sin(phase - 1.84) - 0.015 * flex,
-        curl - 0.13 + 0.13 * float * Math.sin(phase - 1.52) - 0.04 * flex,
-      );
     }
     moments.pose(rig);
     // Drive the cloth from the dancer's waist, independently of camera yaw.
@@ -449,8 +431,18 @@ export function animateVisitor(
       -drape.sway * 0.21 - 0.76 * dance.weight * head.rotation.y,
       drape.roll * 0.76,
     );
-    rig.tails.rotation.x -= 0.56 * crouch;
-    sash.rotation.z = 0.064 * swing + 0.24 * drape.twist;
+    // The attachment points follow the torso. The tips bend in the
+    // vertex shader in local space, without streaming new vertex data.
+    rig.tails.rotation.set(
+      0.1 + 0.21 * run + 0.19 * dash + 0.14 * airborne - 0.56 * crouch,
+      reduce ? 0 : -0.14 * swing,
+      reduce ? 0 : 0.05 * swing - lean * 0.4 - 0.036 * idle.wrist,
+    );
+    sash.rotation.set(
+      -0.079 - 0.116 * dash - 0.13 * airborne,
+      sash.rotation.y,
+      0.064 * swing + 0.24 * drape.twist,
+    );
     rig.skirt.rotation.set(
       -0.61 * torso.rotation.x - 0.46 * crouch,
       0.04 * swing - 0.25 * drape.twist,

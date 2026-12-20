@@ -24,6 +24,44 @@ function sole(boot) {
   return y + 0.078;
 }
 
+test("the base walk commits each joint rotation once after blending the pose", (t) => {
+  const rig = explorer(new T.Scene()),
+    pose = animateVisitor(rig),
+    walker = new Walker({ ...spawn });
+  const joints = [
+    rig.head,
+    rig.torso,
+    rig.sash,
+    rig.tails,
+    ...rig.limbs.flatMap(({ thigh, calf, boot, arm, forearm }) => [
+      thigh,
+      calf,
+      boot,
+      arm,
+      forearm,
+    ]),
+  ];
+  const writes = joints.map(({ quaternion }) =>
+    t.mock.method(quaternion, "setFromEuler"),
+  );
+  for (let i = 0; i < 24; i++) {
+    if (i === 6) walker.keys.add("d");
+    if (i === 17) walker.keys.clear();
+    walker.step(1 / 60);
+    pose(walker, (i * 1000) / 60, 1 / 60, false);
+    for (const [j, write] of writes.entries()) {
+      assert.ok(write.mock.callCount() <= 1, "intermediate pose on joint " + j);
+      write.mock.resetCalls();
+      const joint = joints[j];
+      assert.ok(
+        joint.quaternion.angleTo(
+          new T.Quaternion().setFromEuler(joint.rotation),
+        ) < 1e-6,
+      );
+    }
+  }
+});
+
 test("walking outfit sends one set of rigid transforms for the actual lens and retains the unscaled pose at each joint", () => {
   const { batchOutfit } = require("./.compiled/outfit.js");
   const scene = new T.Scene(),
