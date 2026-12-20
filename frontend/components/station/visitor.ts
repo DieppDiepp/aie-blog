@@ -217,12 +217,17 @@ export function animateVisitor(
     head.rotation.x += look.pitch;
     rig.gaze.copy(look.eyes);
     rig.gaze.x = T.MathUtils.clamp(rig.gaze.x + 1.76 * curve, -1, 1);
-    reaction.step(walker, dt, reduce, rig.gaze, head.rotation, look.reply);
+    reaction.step(
+      walker,
+      dt,
+      reduce,
+      rig.gaze,
+      head.rotation,
+      look.reply,
+      idle,
+      free,
+    );
     if (walker.dance.busy || walker.dashing) rig.gaze.z = 0;
-    if (clasp) {
-      rig.gaze.y = T.MathUtils.lerp(rig.gaze.y, -0.36, dip);
-      rig.mood.x = T.MathUtils.lerp(rig.mood.x, 0.46 + 0.2 * dip, clasp);
-    }
     for (const { s, thigh, calf, boot, arm, forearm, foot } of legs) {
       const t = (phase + (s === 1 ? 0 : 0.5)) % 1;
       foot.step(t, pace, steps.striding, travel, dt, spring);

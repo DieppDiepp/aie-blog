@@ -1,4 +1,6 @@
 import { MathUtils, Vector4, Vector3, type Euler } from "three";
+import { lidFrame } from "./visitor-glance";
+import type { RestPose } from "./visitor-rest";
 import type { Line, Phrase } from "./aside";
 import type { Position, Walker } from "./movement";
 import { piano } from "./piano-place";
@@ -46,7 +48,9 @@ export class Reactions {
   private sight = 0;
   private chin = 0;
   private lean = 0;
-  private rest = 0;
+  // Layered poses write to mood.x after this pass. Keep the underlying
+  // smile independent of how many frames the pose was sampled for.
+  private smile = 0;
   private person = false;
   private elevation = 0;
   private age = 0;
@@ -82,7 +86,7 @@ export class Reactions {
   }
   clear() {
     this.sight = this.chin = this.lean = 0;
-    this.rest = 0;
+    this.smile = 0;
     this.age = 0;
     this.attention =
       this.bearing =
@@ -100,6 +104,8 @@ export class Reactions {
     eyes: Vector3,
     head: Euler,
     reply: number,
+    rest?: RestPose,
+    free = 1,
   ) {
     if (reduced) {
       this.clear();
@@ -140,19 +146,18 @@ export class Reactions {
     eyes.x = lerp(eyes.x, clamp(1.62 * (this.bearing - this.turn), -1, 1), cue);
     eyes.y = lerp(eyes.y, this.tilt, cue);
     const focus = w.dashing ? 0.88 : Math.min(0.35, w.speed * 0.046);
-    // Smile just after catching the viewer's eye. On the second breath
-    // soften the eyelids and look up before the wrist begins to rise.
-    this.rest = canLook && w.speed < 0.1 ? this.rest + Math.min(0.1, dt) : 0;
-    const t = this.rest % 17.4;
+    // A tap can interrupt the hands for a fraction of a second. Read
+    // their phase directly so the expression resumes with the gesture.
+    const t = rest?.cycle ?? 0;
     const easeIn = smoothstep(t, 0.65, 1.8) * (1 - smoothstep(t, 2.35, 3.65));
-    const lift = smoothstep(t, 8.15, 9.35) * (1 - smoothstep(t, 10.3, 11.8));
     // The audio clock drives the two clauses, never the frame counter.
     // Filter the head separately so it won't bob to every syllable.
     const voice = this.voice;
     let look = 0,
       lean = 0,
       smile = 0,
-      brow = 0;
+      brow = 0,
+      speaking = 0;
     if (voice && canLook) {
       const p = voice.progress,
         d = readings[voice.line];
@@ -160,6 +165,7 @@ export class Reactions {
         (1 - smoothstep(w.speed, 0.1, 3)) *
         smoothstep(p, 0, 0.09) *
         (1 - smoothstep(p, 0.84, 1));
+      speaking = weight;
       const answer = smoothstep(p, d.turn - 0.07, d.turn + 0.09);
       look = weight * lerp(d.from, d.to, answer);
       lean = weight * d.tilt * answer;
@@ -181,10 +187,22 @@ export class Reactions {
       head.z += this.lean;
     }
     const alone = (1 - cue) * (1 - focus);
+    // Break eye contact before the knees bend. Meet the lens again on
+    // the way up while the hands are still clasped behind the waist.
+    const shy = (rest?.clasp ?? 0) * free * alone * (1 - speaking);
+    const dip = rest?.dip ?? 0;
+    if (shy > 0) {
+      const away =
+        smoothstep(t, 8.68, 9.11) * (1 - smoothstep(t, 10.04, 10.49));
+      eyes.x = lerp(eyes.x, -0.52, shy * away);
+      eyes.y = lerp(eyes.y, -0.47 - 0.15 * dip, shy * away);
+      eyes.z = Math.max(eyes.z, Math.round(shy * lidFrame(t - 9.79)));
+    }
     const delight =
       (1 - focus) *
       Math.max(
-        alone * (0.46 * easeIn + 0.52 * lift),
+        alone * 0.46 * easeIn,
+        shy * (0.46 + 0.25 * dip),
         smile,
         greeting,
         0.76 * reply,
@@ -194,7 +212,6 @@ export class Reactions {
     const surprise = Math.max(
       wonder * (1 - smoothstep(this.age, 0.48, 1.44)),
       w.airborne ? 0.52 : 0,
-      0.39 * alone * lift,
       brow,
     );
     const opening = clamp(
@@ -202,17 +219,17 @@ export class Reactions {
       0,
       1,
     );
-    head.x += 0.021 * alone * (easeIn - lift);
+    head.x += 0.021 * alone * easeIn;
     head.z -= 0.035 * alone * easeIn;
     eyes.y = clamp(
-      (eyes.y + alone * lift * 0.25) * (1 - Math.abs(this.sight)) +
-        0.8 * this.sight,
+      eyes.y * (1 - Math.abs(this.sight)) + 0.8 * this.sight,
       -1,
       1,
     );
     const k = ease(12);
+    this.smile = lerp(this.smile, delight, k);
     m.set(
-      lerp(m.x, delight, k),
+      this.smile,
       lerp(m.y, focus, k),
       lerp(m.z, surprise, k),
       lerp(

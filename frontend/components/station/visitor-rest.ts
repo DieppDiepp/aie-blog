@@ -31,6 +31,9 @@ export class RestPose {
   get phase() {
     return this.age;
   }
+  get cycle() {
+    return this.age % 17.4;
+  }
   reset() {
     this.age = this.blend = this.amount = 0;
     this.hip = this.shoulder = this.wrist = 0;
@@ -57,7 +60,7 @@ export class RestPose {
       this.reset();
       return;
     }
-    const t = this.age % 17.4;
+    const t = this.cycle;
     const strength = smooth(this.blend, 0, 1);
     this.amount = strength;
     this.breath =

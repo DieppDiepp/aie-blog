@@ -3,7 +3,7 @@ import { MathUtils, Vector3 } from "three";
 const smooth = MathUtils.smootherstep;
 // Quicker on the way down. Leave the lids closed long enough for a
 // complete blink to be visible even at the plaza's 24 Hz idle cadence.
-function lidFrame(age: number) {
+export function lidFrame(age: number) {
   if (age <= 0 || age >= 0.224) return 0;
   return Math.round(4 * Math.min(1, age / 0.078, (0.224 - age) / 0.099));
 }

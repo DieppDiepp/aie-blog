@@ -50,6 +50,69 @@ test("eyes lead the head, give up fixation behind the player and reset on reduce
   assert.equal(g.yaw, 0);
 });
 
+test("the shy dip breaks eye contact before bending and looks back up before releasing both hands", () => {
+  for (const fps of [12, 24, 60, 144]) {
+    const rig = explorer(new T.Scene());
+    const pose = animateVisitor(rig);
+    const w = new Walker({ ...spawn, yaw: 0, heading: 0 });
+    let closed = 0,
+      standing;
+    for (let i = 1; i <= fps * 12; i++) {
+      const t = i / fps;
+      pose(w, 1000 * t, 1 / fps, false);
+      if (i === fps * 9) standing = rig.torso.position.y;
+      if (i === 9.25 * fps) {
+        assert.ok(rig.gaze.x < -0.42 && rig.gaze.y < -0.4);
+        assert.ok(Math.abs(rig.torso.position.y - standing) < 0.009);
+      }
+      if (t > 9.5 && t < 10.4 && rig.gaze.z === 4) closed++;
+      if (i === fps * 10) {
+        assert.ok(rig.torso.position.y < standing - 0.03);
+        assert.ok(rig.mood.x > 0.65 && rig.mood.w < 0.01 && rig.mood.z < 0.01);
+      }
+      if (i === 10.5 * fps) {
+        assert.ok(
+          Math.abs(rig.gaze.x) < 0.02 && rig.gaze.y > 0.08 && rig.gaze.z === 0,
+        );
+        assert.ok(rig.mood.x > 0.53);
+        assert.ok(
+          rig.limbs.every(({ forearm }) => Math.abs(forearm.rotation.z) > 0.75),
+        );
+      }
+      if (i === 8.75 * fps || i === 11 * fps) {
+        const gaze = rig.gaze.clone(),
+          mood = rig.mood.clone();
+        for (let k = 0; k < 10; k++) pose(w, 1000 * t, 0, false);
+        assert.deepEqual(rig.gaze, gaze);
+        assert.deepEqual(rig.mood, mood);
+      }
+    }
+    assert.ok(closed / fps > 0.04 && closed / fps < 0.11);
+    assert.ok(rig.mood.x < 0.05);
+  }
+});
+
+test("a spoken remark or a nearby greeting takes priority over the shy glance", () => {
+  for (const speak of [true, false]) {
+    const rig = explorer(new T.Scene()),
+      pose = animateVisitor(rig);
+    const w = new Walker({ ...spawn, yaw: 0, heading: 0 });
+    for (let i = 1; i <= 596; i++) {
+      if (i === 555) {
+        if (speak)
+          pose.reaction.voice = { line: "whale", progress: 0.2, mouth: 0.7 };
+        else pose.notice({ x: w.pose.x + 1, z: w.pose.z + 1 });
+      }
+      pose(w, (1000 * i) / 60, 1 / 60, false);
+    }
+    assert.equal(rig.gaze.z, 0);
+    if (speak) assert.ok(rig.gaze.y > 0.5 && rig.mood.w > 0.6);
+    else assert.ok(rig.gaze.x > 0.56 && rig.mood.x > 0.85);
+    pose(w, 10000, 0, true);
+    assert.equal(rig.mood.length() + rig.gaze.length(), 0);
+  }
+});
+
 test("a glance cues the guide without moving the walker or stepping the hem, and dancing cancels it", () => {
   const rig = explorer(new T.Scene()),
     animate = animateVisitor(rig),
