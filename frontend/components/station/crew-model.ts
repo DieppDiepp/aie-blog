@@ -29,6 +29,13 @@ function joint(parent: T.Object3D, x: number, y: number, z: number) {
   return node;
 }
 
+// Detached knee, ankle and free elbow joints have only a pitch.
+// Write the local matrix once and let the parent propagate its world pose.
+function hinge(node: T.Object3D, angle: number) {
+  node.matrixAutoUpdate = false;
+  node.matrix.makeRotationX(angle).setPosition(node.position);
+}
+
 // Rigid accessories have an affine local transform. Most use only
 // translation and scale. Write the result directly into the visible
 // instance slot, including the homogeneous row of each matrix.
@@ -42,22 +49,30 @@ export function placePart(
   const a = parent.elements,
     b = local.elements,
     i = slot * 16;
-  for (let k = 0; k < 3; k++) {
-    const x = a[k],
-      y = a[k + 4],
-      z = a[k + 8];
-    if (aligned) {
-      // Keep zeroes unsigned, matching the full dot product byte for byte.
-      out[i + k] = x * b[0] + 0;
-      out[i + 4 + k] = y * b[5] + 0;
-      out[i + 8 + k] = z * b[10] + 0;
-    } else {
+  if (aligned) {
+    // Keep zeroes unsigned, matching the full dot product byte for byte.
+    out[i] = a[0] * b[0] + 0;
+    out[i + 1] = a[1] * b[0] + 0;
+    out[i + 2] = a[2] * b[0] + 0;
+    out[i + 4] = a[4] * b[5] + 0;
+    out[i + 5] = a[5] * b[5] + 0;
+    out[i + 6] = a[6] * b[5] + 0;
+    out[i + 8] = a[8] * b[10] + 0;
+    out[i + 9] = a[9] * b[10] + 0;
+    out[i + 10] = a[10] * b[10] + 0;
+  } else {
+    for (let k = 0; k < 3; k++) {
+      const x = a[k],
+        y = a[k + 4],
+        z = a[k + 8];
       out[i + k] = x * b[0] + y * b[1] + z * b[2];
       out[i + 4 + k] = x * b[4] + y * b[5] + z * b[6];
       out[i + 8 + k] = x * b[8] + y * b[9] + z * b[10];
     }
-    out[i + 12 + k] = x * b[12] + y * b[13] + z * b[14] + a[k + 12];
   }
+  out[i + 12] = a[0] * b[12] + a[4] * b[13] + a[8] * b[14] + a[12];
+  out[i + 13] = a[1] * b[12] + a[5] * b[13] + a[9] * b[14] + a[13];
+  out[i + 14] = a[2] * b[12] + a[6] * b[13] + a[10] * b[14] + a[14];
   out[i + 3] = out[i + 7] = out[i + 11] = 0;
   out[i + 15] = 1;
 }
@@ -666,7 +681,12 @@ export function crewModel(
     person.attention = attention;
     posed |= layers;
     const breath = Math.sin(time * 2.12 + index * 4);
-    const swing = Math.cos(stride) * walk;
+    // Opposite legs share a stride. The recovery arc and toe clearance
+    // use the same cosine and squared sine as the shoulder swing.
+    const cosine = walk ? Math.cos(stride) : 1;
+    const swing = cosine * walk;
+    const sine = walk ? Math.sin(stride) : 0;
+    const step = walk ? Math.atan2(sine, cosine) / Math.PI : 0;
     if (!planted) {
       root.position.set(x, -0.052, z);
       root.rotation.y = yaw;
@@ -692,17 +712,16 @@ export function crewModel(
       if (!planted) {
         // A planted sole travels back by half a stride. Recover over a
         // smooth arc, solving the two equal leg segments for each ankle.
-        const phase =
-          Math.atan2(s * Math.sin(stride), s * Math.cos(stride)) / Math.PI;
-        const forward = phase >= 0 ? 1 - 2 * phase : Math.cos(Math.PI * phase);
+        const phase = s > 0 ? step : step >= 0 ? step - 1 : step + 1;
+        const forward = phase >= 0 ? 1 - 2 * phase : s * cosine;
         const reach = (0.355 * walk * forward) / size + s * 0.044 * (1 - walk);
-        const lift =
-          phase < 0 ? 0.134 * walk * Math.sin(Math.PI * phase) ** 2 : 0;
+        const lift = phase < 0 ? 0.134 * walk * sine * sine : 0;
         const drop = hips.position.y - 0.1 - lift;
         const bend = Math.acos(Math.min(1, Math.hypot(drop, reach) / 0.85));
-        thigh.rotation.x = -Math.atan2(reach, drop) - bend;
-        calf.rotation.x = 2 * bend;
-        shoe.rotation.x = -thigh.rotation.x - calf.rotation.x + lift * 1.8;
+        const pitch = -Math.atan2(reach, drop) - bend;
+        hinge(thigh, pitch);
+        hinge(calf, 2 * bend);
+        hinge(shoe, -pitch - 2 * bend + lift * 1.8);
       }
       if (!held) {
         arm.rotation.set(
@@ -710,7 +729,7 @@ export function crewModel(
           0,
           s * (0.102 + 0.024 * breath),
         );
-        elbow.rotation.x = -0.29 - 0.21 * walk - 0.04 * breath;
+        hinge(elbow, -0.29 - 0.21 * walk - 0.04 * breath);
       }
     }
     // A stationary guide can breathe and look towards the visitor

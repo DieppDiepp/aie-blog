@@ -195,6 +195,30 @@ test("walking closes after one stride and yaw rotates the whole figure about its
   });
 });
 
+test("the two leg hinges keep their foot and shadow positions across stride wraps in either direction", () => {
+  const scene = new T.Scene(),
+    crew = crewModel(scene, 7);
+  const shadow = scene.children.find((m) => m.geometry.attributes.shadowBounds);
+  function sample(phase, walk) {
+    crew.pose(5, 0, 0, 0.32, phase, walk, 0, 2);
+    crew.commit();
+    return [
+      ...visible(scene).flatMap((m) => m.elements),
+      ...shadow.geometry.attributes.shadowBounds.data.array.slice(0, 32),
+    ];
+  }
+  for (const walk of [1, 0.55]) {
+    for (let j = 0; j <= 32; j++) {
+      const phase = (j * Math.PI) / 16;
+      const expected = sample(phase, walk);
+      const actual = sample(phase - 200 * Math.PI, walk);
+      assert.equal(actual.length, expected.length);
+      for (let i = 0; i < actual.length; i++)
+        assert.ok(Math.abs(actual[i] - expected[i]) < 1e-6);
+    }
+  }
+});
+
 test("only visible crew reach the GPU, with stable colours and bounded matrix writes", () => {
   const scene = new T.Scene();
   const crew = crewModel(scene, 7);
