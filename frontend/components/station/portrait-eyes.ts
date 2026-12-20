@@ -52,9 +52,13 @@ export function installEyes(
   paper.x+=lipX*mouth*(.17*mood.y-.21*mood.x+.33*mood.z);
   paper.y+=mouth*(corner*corner*(9.*mood.x-6.*mood.y)-mood.w*3.);
   vec2 pixel=vec2(1./512.,-1./768.);
-  vec2 dx=dFdx(paper)*pixel, dy=dFdy(paper)*pixel;
-  vec4 skin=texture2D(map,vec2(0.,1.)+min(paper,vec2(512.,496.))*pixel);
-  float footprint=length(fwidth(paper));
+  vec2 px=dFdx(paper),py=dFdy(paper);
+  float footprint=length(abs(px)+abs(py));
+  // Match lash, lid and iris filtering. Return to the ordinary mip
+  // footprint when the head is small or viewed almost edge-on.
+  float pen=mix(.74,1.,smoothstep(3.,12.,footprint));
+  vec2 dx=px*pixel*pen, dy=py*pixel*pen;
+  vec4 skin=textureGrad(map,vec2(0.,1.)+min(paper,vec2(512.,496.))*pixel,dx,dy);
   float nearEye=1.-smoothstep(50.,62.,max(abs(cell.x)-15.,abs(cell.y)));
   if(nearEye>0.){
     float side=sign(paper.x-256.);

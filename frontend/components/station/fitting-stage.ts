@@ -7,6 +7,7 @@ import {
 } from "./model-stand";
 import { FrameQueue, PreviewClock } from "./cadence";
 import { disposeScene } from "./parts";
+import { portraitRatio } from "./walk-options";
 
 // One static, square engraving. Its edges extend into the deep blue
 // background on landscape displays without stretching the graduations.
@@ -166,7 +167,7 @@ function ownDisplay(canvas: HTMLCanvasElement) {
     if (draw) frames.defer(now, draw(gl, now));
   }, window);
   function fit(w: number, h: number) {
-    const scale = Math.min(1.6, devicePixelRatio, Math.sqrt(1800000 / (w * h)));
+    const scale = portraitRatio(w, h, devicePixelRatio);
     if (
       canvas.width !== Math.floor(w * scale) ||
       canvas.height !== Math.floor(h * scale)

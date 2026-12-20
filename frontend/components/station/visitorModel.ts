@@ -72,7 +72,10 @@ export function explorer(
   }
   // The final signed byte selects a rigid finish. Animated parts use
   // that byte for their strand or finger weights instead.
-  function finish(mesh: T.Mesh, kind: 94 | 95 | 96 | 100 | 101 | 102) {
+  function finish(
+    mesh: T.Mesh,
+    kind: 94 | 95 | 96 | 100 | 101 | 102 | 104 | 105 | 106,
+  ) {
     const g = mesh.geometry;
     const flags = new T.BufferAttribute(
       new Int8Array(g.attributes.position.count * 4),
@@ -205,7 +208,7 @@ export function explorer(
     24,
   );
   finish(bodice, 96);
-  cut(
+  const collar = cut(
     torso,
     shell,
     [
@@ -220,6 +223,7 @@ export function explorer(
     0.9,
     18,
   );
+  finish(collar, 106);
   cut(
     torso,
     skin,
@@ -231,7 +235,7 @@ export function explorer(
     1,
     12,
   );
-  cut(
+  const collarStone = cut(
     torso,
     0x1e1d3d,
     [
@@ -242,6 +246,7 @@ export function explorer(
     1,
     6,
   );
+  finish(collarStone, 104);
   // A pearl collar with an alternating scalloped edge.
   for (let i = -4; i <= 4; i++) {
     const a = i * 0.305;
@@ -253,9 +258,10 @@ export function explorer(
       0.568 + 0.021 * Math.abs(Math.sin(a)),
       0.114 * Math.cos(a) + 0.015,
     );
+    finish(bead, 105);
     bead.scale.set(0.92, i % 2 ? 0.76 : 1.05, 0.74);
   }
-  cut(
+  const brooch = cut(
     torso,
     0x191433,
     [
@@ -266,6 +272,7 @@ export function explorer(
     0.83,
     8,
   );
+  finish(brooch, 104);
   // Folded satin in front of the stays, pale at the neck and sapphire at the waist.
   cut(
     torso,

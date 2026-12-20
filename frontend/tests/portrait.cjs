@@ -700,6 +700,35 @@ test("the fitting preview sleeps between poses and wakes immediately for input a
   window.dispatchEvent(new Event("focus"));
   assert.equal(paint, null);
 });
+test("the portrait scales its design sheet once across asynchronous iris and lid repaints", (t) => {
+  const { images } = portraitCanvas(t);
+  const scales = [];
+  const make = document.createElement;
+  document.createElement = () => {
+    const sheet = make();
+    const brush = sheet.getContext();
+    let depth = 0;
+    brush.save = () => depth++;
+    brush.restore = () => depth--;
+    brush.scale = (x, y) => {
+      if (!depth) scales.push([x, y]);
+    };
+    return sheet;
+  };
+  const { face, express } = require("./.compiled/portrait-face").portraitFace(
+    "female",
+  );
+  const map = face.material.map;
+  express("wink");
+  images[0].onload();
+  express("smile");
+  express("calm");
+  assert.deepEqual(scales, [[2, 2]]);
+  assert.equal(map.image.getContext().imageSmoothingQuality, "high");
+  assert.equal(face.material.map, map);
+  require("./.compiled/parts").disposeScene(face);
+});
+
 test("the iris sheet can arrive during a wink and a closed preview releases both art textures", (t) => {
   const { images, tiles } = portraitCanvas(t);
   let wakes = 0;
@@ -710,6 +739,8 @@ test("the iris sheet can arrive during a wink and a closed preview releases both
   assert.equal(rig.fabric.uniforms.printed.value, false);
   rig.express("wink");
   const map = rig.face.material.map;
+  assert.deepEqual([map.image.width, map.image.height], [1024, 1536]);
+  assert.equal(map.anisotropy, 4);
   const version = map.version;
   eye.onload();
   assert.equal(map.version, version + 1);

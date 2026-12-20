@@ -581,6 +581,9 @@ test("each triangle in the walking and portrait batches shares one surface type"
       if (k === 0 && tailoring.getW(i) === 100) return "cuff";
       if (k === 0 && tailoring.getW(i) === 101) return "display";
       if (k === 0 && tailoring.getW(i) === 102) return "jet";
+      if (k === 0 && tailoring.getW(i) === 104) return "sapphire";
+      if (k === 0 && tailoring.getW(i) === 105) return "pearls";
+      if (k === 0 && tailoring.getW(i) === 106) return "collar";
       if (k === 1 || k === 2) return "hair";
       if (k === 4 && tailoring.getY(i) < 0) return "panel";
       return "weave";
@@ -600,6 +603,9 @@ test("each triangle in the walking and portrait batches shares one surface type"
       "braid",
       "bevel",
       "bodice",
+      "sapphire",
+      "pearls",
+      "collar",
     ]);
     if (mode === "walk") {
       expected.add("display");

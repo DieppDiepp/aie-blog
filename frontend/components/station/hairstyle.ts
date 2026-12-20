@@ -17,7 +17,9 @@ const napeSection = [
   section[4],
   section[5],
 ];
-const napeTaper = [0.28, 0.62, 0.88, 0.97, 1, 1, 0.85, 0.54, 0.22, 0.008];
+// Spend more of the same ten sections on the turn over the crown.
+const napeStops = [0, 0.08, 0.167, 0.26, 0.373, 0.51, 0.66, 0.79, 0.91, 1];
+const napeTaper = [0.28, 0.53, 0.76, 0.92, 0.99, 1, 0.85, 0.54, 0.22, 0.008];
 // Radius, height and turn at the tip, then radius and height just above it.
 const napeEnds = [
   [154, 51, -0.068, 152, 108],
@@ -122,9 +124,11 @@ export function hairstyle(tail = false) {
         left = Math.floor(j),
         right = Math.min(left + 1, stops.length - 1);
       const first = pos.length / 3;
-      const t = turns.length
-        ? j / 8
-        : T.MathUtils.lerp(stops[left], stops[right], j - left);
+      const t = nape
+        ? napeStops[row]
+        : turns.length
+          ? j / 8
+          : T.MathUtils.lerp(stops[left], stops[right], j - left);
       curve.getPoint(t, p);
       // Match Three's centred tangent sample without two fresh vectors
       // per row. v is free until the section is swept below.

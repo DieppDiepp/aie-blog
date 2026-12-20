@@ -7,6 +7,7 @@ const {
   loadOptions,
   saveOptions,
   displayLimit,
+  portraitRatio,
   composeWalk,
   WalkMeter,
 } = require("./.compiled/walk-options");
@@ -18,6 +19,31 @@ const {
   PreviewClock,
   previewRate,
 } = require("./.compiled/cadence.js");
+test("portrait resolution supersamples low-density screens within one QHD buffer and leaves motion history alone", () => {
+  const budget = new RenderBudget();
+  for (let i = 0; i < 50; ++i) budget.sample(44, true);
+  assert.equal(budget.limited, true);
+  const walk = () => budget.ratio(1920, 1080, 1, 1.35, 2304000);
+  const moving = walk();
+  for (const [w, h, dpr] of [
+    [1920, 1080, 1],
+    [390, 844, 3],
+    [844, 390, 3],
+    [1536, 864, 2],
+    [2560, 1440, 1],
+    [3840, 2160, 2],
+  ]) {
+    const ratio = portraitRatio(w, h, dpr);
+    const pixels = Math.floor(w * ratio) * Math.floor(h * ratio);
+    assert.ok(pixels <= 3686400);
+    assert.ok(pixels > Math.min(w * h * Math.min(1.6, dpr) ** 2, 1800000));
+  }
+  assert.equal(portraitRatio(390, 844, 3), 2.5);
+  assert.equal(portraitRatio(1920, 1080, 1), 1.25);
+  assert.equal(portraitRatio(3840, 2160, 2), 2 / 3);
+  assert.equal(walk(), moving);
+});
+
 test("the live plaza keeps the same cadence through a ten-second camera stop, then parks on blur", () => {
   for (const hz of [60, 90, 120, 144, 240])
     for (const mode of ["auto", "light", "sharp"]) {

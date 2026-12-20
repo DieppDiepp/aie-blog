@@ -293,8 +293,23 @@ export function paintFace(
       ctx.fillRect(-32, -32, 64, 38);
       fill("#1c205dc9", "M0 -22 Q2 -6 5 0 Q2 6 0 16 Q-2 6 -5 0 Q-2 -6 0 -22");
       fill("#aefbff", "M0 -5L2 0L0 4L-2 0Z");
+      // A broken ring follows the lower iris. Leave the upper half
+      // in shadow so the bright accents stay below the lashes.
+      fill(
+        "#26317385",
+        "M-31 0 Q-24 32 0 33 Q25 31 31 0 Q24 28 0 30 Q-23 29 -31 0Z",
+      );
+      fill(
+        "#e1fcffb8",
+        "M-24 12 Q-16 25 -4 26 Q-17 27 -24 12ZM4 26 Q14 24 23 15 Q15 26 4 26Z",
+      );
       oval("#fff", -16, -10, 4.1, 3.45);
+      oval("#ebffffec", -20, -5.9, 1.15);
       oval("#fff", 13, 9, 1.8);
+      fill(
+        "#f3ffff",
+        "M-9 11 Q-8.5 15 -5.6 15.5 Q-8.5 16 -9 20 Q-9.5 16 -12.4 15.5 Q-9.5 15 -9 11Z",
+      );
       ctx.restore();
       return;
     }
@@ -528,12 +543,19 @@ export function portraitFace(avatar: Avatar, wake?: () => void) {
   const mood = new T.Vector4(0, 0, 0, 0);
   if (typeof document !== "undefined") {
     const canvas = document.createElement("canvas");
-    canvas.width = 512;
-    canvas.height = avatar === "female" ? 768 : 512;
-    paintFace(canvas.getContext("2d")!, avatar, current);
+    // Keep the shader's design coordinates, including the lid tiles, at
+    // 512 x 768. Scale once so asynchronous iris and expression repaints
+    // inherit exactly the same transform without compounding it.
+    const density = avatar === "female" ? 2 : 1;
+    canvas.width = 512 * density;
+    canvas.height = (avatar === "female" ? 768 : 512) * density;
+    const brush = canvas.getContext("2d")!;
+    brush.scale(density, density);
+    brush.imageSmoothingQuality = "high";
+    paintFace(brush, avatar, current);
     texture = new T.CanvasTexture(canvas);
     texture.colorSpace = T.SRGBColorSpace;
-    texture.anisotropy = 2;
+    texture.anisotropy = avatar === "female" ? 4 : 2;
   }
   function express(next: Expression) {
     gaze.set(0, 0, 0);

@@ -7,6 +7,7 @@ import {
   loadOptions,
   saveOptions,
   displayLimit,
+  portraitRatio,
   composeWalk,
   WalkMeter,
   type WalkOptions,
@@ -724,19 +725,24 @@ function MountedWorld({
     let queuedPhoto = false;
     let shutter: ((blob: Blob | null) => void) | null = null;
     function resizeBuffer() {
-      const ratio = photo
-        ? Math.min(
-            1.75,
-            devicePixelRatio,
-            Math.sqrt(2200000 / (width * height)),
-          )
-        : budget.ratio(
-            width,
-            height,
-            devicePixelRatio,
-            walking ? limits.cap : low ? 1 : 1.5,
-            walking ? limits.pixels : 2400000,
-          );
+      const portrait =
+        fitting || (photo && "subject" in photo.view && photo.view.portrait);
+      const ratio =
+        portrait && prefs.quality !== "light"
+          ? portraitRatio(width, height, devicePixelRatio)
+          : photo
+            ? Math.min(
+                1.75,
+                devicePixelRatio,
+                Math.sqrt(2200000 / (width * height)),
+              )
+            : budget.ratio(
+                width,
+                height,
+                devicePixelRatio,
+                walking ? limits.cap : low ? 1 : 1.5,
+                walking ? limits.pixels : 2400000,
+              );
       // Resizing clears the drawing buffer, even when the size is unchanged.
       if (
         el.width !== Math.floor(width * ratio) ||
@@ -2474,7 +2480,11 @@ function MountedWorld({
       sound.silence();
       const session: PhotoSession = {
         view,
-        refresh: wake,
+        refresh() {
+          // V switches lenses without reopening the camera.
+          resizeBuffer();
+          wake();
+        },
         capture(done) {
           if (photo !== session || shutter) return;
           shutter = done;
@@ -2733,8 +2743,10 @@ function MountedWorld({
         preview: apply,
         exhibit(paint) {
           if (!tuning) return;
+          const changed = !!paint !== !!fitting;
           if (!paint || !fitting) last = 0;
           fitting = paint;
+          if (changed) resizeBuffer();
           wake();
         },
         close(value, scenic) {
@@ -2752,7 +2764,10 @@ function MountedWorld({
           sound.play(value ? "confirm" : "retract");
           setAdjust(null);
           tuning = false;
-          fitting = null;
+          if (fitting) {
+            fitting = null;
+            resizeBuffer();
+          }
           labelsDirty = true;
           last = 0;
           if (prefs.autoScenic !== current.autoScenic)

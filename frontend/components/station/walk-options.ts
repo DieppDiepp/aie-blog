@@ -84,6 +84,15 @@ export function displayLimit(quality: WalkOptions["quality"], coarse: boolean) {
     return { cap: 2, pixels: coarse ? 2450000 : 3686400 };
   return { cap: coarse ? 1.5 : 1.35, pixels: coarse ? 1536000 : 2304000 };
 }
+// The stand renders just one character. Portrait photos are demand-driven.
+// Keep the walking budget independent, including its learned motion level.
+export function portraitRatio(width: number, height: number, device: number) {
+  return Math.min(
+    2.5,
+    Math.max(1.25, device),
+    Math.sqrt(3686400 / Math.max(1, width * height)),
+  );
+}
 // Use an off-axis frustum. The collision boom, yaw, floor picking and
 // avatar heading still use the same world coordinates.
 export function composeWalk(

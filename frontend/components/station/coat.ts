@@ -4,7 +4,7 @@ import { finger, thumb, pianoScale } from "./hand-profile";
 const surfaceVaryings = `
      varying vec3 pigment, n, eye, strand;
      // Constant across each triangle: view-space sun and surface kind
-     // (-3 sleeve braid, -2 gilt leaf, -1 bodice, 0 woven, 1 hair, 2 painted silk, 3 star sleeves, 4 glass display, 5 jet, 6 hands).
+     // (-3 sleeve braid, -2 gilt leaf, -1 bodice, 0 woven, 1 hair, 2 painted silk, 3 star sleeves, 4 glass display, 5 jet, 6 hands, 7 sapphire, 8 pearls, 9 collar).
      flat varying vec4 surface;
 `;
 
@@ -421,10 +421,25 @@ export function coatMaterial(wake?: () => void) {
            float feather=max(.009,texel.y);
            float glint=(1.-smoothstep(crest-feather,crest+feather,delta))
                     *(1.-smoothstep(.35,.89,abs(wave)));
-           float mid=1.-smoothstep(.0,.105,stroke);
+           float inkAA=min(.24,1.5*width);
+           float mid=(1.-smoothstep(.025-inkAA,.09+inkAA,stroke))
+                       *(1.-smoothstep(.06,.19,width));
            float outline=smoothstep(.93-min(.2,texel.x),.985,abs(u));
            col=mix(col,vec3(.059,.078,.17),outline*detail*.88);
            col*=1.-detail*(.12*mid+.043*smoothstep(.3,.42,stroke));
+           // A long, tapered split and its lit lip follow the painted
+           // lock. At a distance collapse the pair to the broad wash.
+           float fine=1.-smoothstep(.026,.088,width);
+           if(fine>0.){
+             float endFade=smoothstep(.08,.38,t)*(1.-smoothstep(.78,.99,t));
+             float line=wave-.44+.22*phase+.32*t*(1.-t);
+             float soft=max(.004,.58*width);
+             float split=1.-smoothstep(.012-soft,.012+soft,abs(line));
+             float lip=1.-smoothstep(.021-soft,.021+soft,abs(line+.038));
+             float cover=fine*ink*endFade;
+             col=mix(col,col*vec3(.46,.57,.79),split*cover);
+             col+=vec3(.16,.22,.24)*lip*cover;
+           }
            // An ice-blue reflection tapers into the shadow at the tips.
            float comb=1.-smoothstep(.036,.105,width);
            float streak=abs(u+.25-.18*phase-.25*t*t);
@@ -468,7 +483,8 @@ export function coatMaterial(wake?: () => void) {
            1.-smoothstep(.002-aa,.007+aa,abs(join-.007)));
          vec3 cloth=pigment;
          if(printed && strand.z>0.){
-           vec2 scale=vec2(.43,.86);
+           float lod=mix(.72,1.,smoothstep(.003,.016,width));
+           vec2 scale=vec2(.5,1.)*lod;
            cloth=textureGrad(silkMap,uv,dx*scale,dy*scale).rgb;
            // Pick out the warm threads against the icy satin.
            float thread=smoothstep(.023,.16,cloth.r-cloth.b+.045);
@@ -489,10 +505,47 @@ export function coatMaterial(wake?: () => void) {
          vec2 gloss=(q-vec2(-.34,.07))*vec2(4.7,2.1);
          rose=mix(rose,vec3(1.,.88,.82),tip)+.28*exp(-dot(gloss,gloss));
          col=mix(col,rose*light,polish);
+       }else if(surface.w==7.){
+         // Two small sapphires on the collar. Cut the facets in torso
+         // coordinates so a turn moves the glint, never the setting.
+         bool high=strand.y>.58;
+         vec2 size=high?vec2(.015,.038):vec2(.034,.034);
+         vec2 q=vec2(strand.x,strand.y-(high?.625:.537))/size;
+         float aa=clamp(.52*dot(texel,1./size),.027,.42);
+         float rim=abs(q.x)+abs(q.y)*(high?.76:(q.y<.24?.72:1.32));
+         float facet=smoothstep(-aa,aa,q.x-.44*q.y);
+         float plane=smoothstep(-aa,aa,q.y+.46*q.x+.27);
+         vec3 cut=mix(vec3(.035,.12,.37),vec3(.18,.52,.83),facet);
+         cut=mix(cut,mix(vec3(.017,.022,.089),vec3(.06,.061,.19),facet),plane);
+         vec2 spark=abs(q-vec2(-.32,.19));
+         float gleam=1.-smoothstep(.17-aa,.17+aa,spark.x+spark.y*.72);
+         float frame=smoothstep(.79-aa,.82+aa,rim);
+         col=mix(cut,vec3(.83,.51,.19),frame)*light;
+         col+=gleam*(.34+.62*facing)*(1.-smoothstep(.19,.41,aa));
+       }else if(surface.w==8.){
+         float glint=smoothstep(.82,.99,d);
+         col=mix(vec3(.44,.52,.77),pigment,.3+.7*facing)*light+glint*.32;
+       }else if(surface.w==9.){
+         // Twin rolled edges and an embroidered arc on each shoulder.
+         // Fade the inlay before the fine strokes merge during a walk.
+         float x=abs(strand.x), y=strand.y;
+         float aa=clamp(.52*(texel.x+texel.y),.00055,.014);
+         float hem=abs(y-.652);
+         float yoke=abs(y-.531-1.24*x*x);
+         float arc=abs(y-.521-1.24*x*x);
+         float leaf=abs(x-.129)+.65*abs(y-.552);
+         float edge=min(hem,min(yoke,leaf));
+         float lightLine=1.-smoothstep(.0014-aa,.0014+aa,edge);
+         float trim=1.-smoothstep(.003-aa,.003+aa,min(arc,abs(hem-.006)));
+         float fine=1.-smoothstep(.002,.008,aa);
+         col=mix(col,vec3(.39,.5,.81)*light,trim*fine*.64);
+         col=mix(col,vec3(.9,.62,.29)*light,lightLine*fine*.83);
        }else if(surface.w==0.){
          // Fine woven lines follow each piece of cloth, fading before
          // the threads become smaller than a pixel on a moving traveller.
-         float closeUp=1.-smoothstep(.0012,.004,max(fibre.x,max(fibre.y,fibre.z)));
+         // Fade before the projected weave reaches half a cycle per pixel.
+         float phaseWidth=1090.*(fibre.x+fibre.z)+1690.*fibre.y;
+         float closeUp=1.-smoothstep(1.35,3.14,phaseWidth);
          vec3 local=strand;
          float thread=sin((local.x+local.z)*1090.+local.y*1690.)*(1.-smoothstep(.4,.61,pigment.r-pigment.b));
          col*=1.+.047*thread*closeUp;
