@@ -26,10 +26,10 @@ function support(
     : finger.tipZ * Math.abs(z);
   return Math.max(a, b, (a + b) * Math.SQRT1_2);
 }
-// Store the interpolated key row in the cue. Exact contact depth on a
-// white key depends on the final wrist pose, including rotation and roll.
-const whiteRow = -0.63,
-  blackRow = -0.584;
+// Anchor a held pad to one spot on its rotating key, even while the
+// wrist follows another finger. Mixed chords sit farther up the naturals.
+const whiteRow = [-0.638, -0.63, -0.626, -0.632, -0.653];
+const blackRow = -0.584;
 const restingExtension = [0.043, 0.052, 0.056, 0.05, 0.04];
 const pickup = [0.006, 0.004, 0.008, 0.009, 0.004];
 const relaxedSpread = [0.036, 0.018, 0, -0.018, -0.051];
@@ -50,6 +50,7 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
   const pose = {
     x: 0,
     black: 0,
+    approach: 0,
     arc: 0,
     pressure: 0,
     tilt: 0,
@@ -89,10 +90,9 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
     }
     const depth = reduced ? amount : (cue.depth?.[p.key - 21] ?? 0);
     const slope = Math.tan(keyAngle(dark, depth));
-    const z = dark ? blackRow : whiteRow;
     const y = lerp(
       0.831 + 0.003 * Math.abs(2 - d) + pickup[d] * prepare,
-      topY(dark) - slope * (z - hingeZ),
+      topY(dark),
       amount,
     );
     // Curl back between strikes. Keep room on both sides of the
@@ -107,7 +107,14 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
       -Math.max(0, inner) * 0.46,
       Math.max(0, outer) * (d === 4 ? 0.82 : 0.46),
     );
-    out.set(p.x + side * gather * free, y, lerp(z, whiteRow, free), slope);
+    // Signed contact weight: positive on sharps, negative on naturals,
+    // zero during free travel. Keep the spring slope separate from it.
+    out.set(
+      p.x + side * gather * free,
+      y,
+      dark ? amount : -amount,
+      slope * amount,
+    );
   }
   function score(cue: RecitalCue, reduced: boolean) {
     const grips = cue.fingering![i],
@@ -161,13 +168,13 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
     fromArc = 0;
   function relax() {
     pose.x = home;
-    pose.arc = pose.sweep = pose.black = 0;
+    pose.arc = pose.sweep = pose.black = pose.approach = 0;
     pose.reach = pose.lateral = pose.pressure = pose.tilt = 0;
     for (let d = 0; d < 5; d++) {
       positions[d].set(
         home + side * relaxedSpread[d],
         0.831 + 0.003 * Math.abs(2 - d),
-        whiteRow,
+        0,
         0,
       );
     }
@@ -227,18 +234,15 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
     }
     // Carry the whole wrist towards whichever finger is taking a sharp.
     // The pad's continuous trajectory also covers releases and score changes.
+    pose.approach = Math.min(1, pose.black * 4);
     pose.reach = 0;
     let heldWhite = 0;
     for (let d = 0; d < 5; d++) {
       const p = positions[d];
-      const depth = (p.z - whiteRow) / (blackRow - whiteRow);
-      heldWhite = Math.max(
-        heldWhite,
-        (1 - depth) * (1 - smoothstep(p.y, 0.804, 0.829)),
-      );
+      heldWhite = Math.max(heldWhite, -p.z);
       // A short thumb can bring the hand farther up the keyboard unless
       // a neighbouring finger must stay out in front on a white key.
-      pose.reach = Math.max(pose.reach, depth * (d === 4 ? 1.42 : 1));
+      pose.reach = Math.max(pose.reach, p.z * (d === 4 ? 1.42 : 1));
     }
     pose.reach = Math.min(pose.reach, 1.42 - 0.61 * heldWhite);
     // Let the wrist lead an isolated outer note. A simultaneous octave
@@ -315,7 +319,6 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
       const p = positions[d];
       const height = support(frame, p.w, side, d === 4);
       const pad = pads[5 * i + d];
-      const free = smoothstep(p.y, 0.819, 0.831);
       const rootZ =
         e[14] +
         (d === 4
@@ -323,13 +326,12 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
             thumbProfile.baseY * e[6] +
             thumbProfile.baseZ * e[10]
           : finger.baseY * e[6] + (finger.spacing * d + finger.outerZ) * e[10]);
-      // A resting digit travels with its knuckle. Slide a white contact
-      // along the key within the exposed area, correcting for key tilt.
       const rest = rootZ - originZ + restingExtension[d];
-      const white = T.MathUtils.clamp(rest, -0.656, -0.607);
-      const dark = (p.z - whiteRow) / (blackRow - whiteRow);
-      const reach = lerp(lerp(white, blackRow, dark), rest, free);
-      const y = p.y - p.w * (reach - p.z);
+      const anchor = p.z > 0 ? blackRow : whiteRow[d] + 0.012 * pose.approach;
+      // Project the local contact through the same hinge as the key.
+      const z = hingeZ + (anchor - hingeZ) / Math.sqrt(1 + p.w * p.w);
+      const reach = lerp(rest, z, Math.abs(p.z));
+      const y = p.y - p.w * (reach - hingeZ);
       pad
         .set(originX + p.x, originY + y + height, originZ + reach, 1)
         .applyMatrix4(inverse);

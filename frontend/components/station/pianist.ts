@@ -315,7 +315,13 @@ export function pianist(rig: Rig, x: number, z: number) {
         hand.sweep += (grip.sweep - hand.sweep) * ease(32);
         height =
           0.845 + 0.006 * grip.reach + 0.019 * grip.arc - 0.005 * hand.load;
-        forward = 0.348 + 0.006 * grip.black + 0.038 * grip.reach;
+        // Approach mixed groups a little farther up the keyboard, so a
+        // held natural can stay anchored as its neighbour reaches a sharp.
+        forward =
+          0.348 +
+          0.006 * grip.black +
+          0.038 * grip.reach +
+          0.009 * grip.approach * Math.max(0, 1 - grip.reach);
       } else {
         hand.black += (Number(active && sharp(note)) - hand.black) * ease(24);
         const lift = Math.min(0.061, Math.abs(aim - hand.x) * 0.33);

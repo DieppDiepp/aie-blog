@@ -760,7 +760,7 @@ function contactProbe(board, rig) {
       };
     });
   });
-  function check(note, used) {
+  function check(note, used, anchors) {
     keys.getMatrixAt(note - 21, transform);
     transform.premultiply(keys.matrixWorld);
     scale.setFromMatrixScale(transform);
@@ -795,6 +795,20 @@ function contactProbe(board, rig) {
         .applyMatrix4(frame)
         .distanceTo(base.clone().applyMatrix4(frame));
       assert.ok(length < 0.115, "finger reach " + length + " on " + note);
+      if (anchors) {
+        // Compare pad centres in the moving key's coordinates. A small
+        // amount of roll at the fingertip is natural during the downstroke.
+        p.applyMatrix4(transform);
+        const z = p.z * scale.z,
+          start = anchors.get(note);
+        if (!start || start.digit !== which)
+          anchors.set(note, { digit: which, z });
+        else
+          assert.ok(
+            Math.abs(z - start.z) < 0.0006,
+            "sliding on key " + note + " by " + Math.abs(z - start.z),
+          );
+      }
     }
     return nearest;
   }
@@ -1017,6 +1031,7 @@ for (const hz of [24, 30, 60, 120]) {
         const sit = require("./.compiled/pianist").pianist(rig, 0, 0);
         const last = [0, 0];
         let held = new Set();
+        const anchors = new Map();
         player.start(i);
         for (let tick = 0; tick < hz * pieces[i].duration; tick++) {
           advance(
@@ -1035,8 +1050,11 @@ for (const hz of [24, 30, 60, 120]) {
           }
           used.clear();
           for (const note of keys) {
-            if (!held.has(note)) strokes++;
-            const gap = probe(note, used);
+            if (!held.has(note)) {
+              strokes++;
+              anchors.delete(note);
+            }
+            const gap = probe(note, used, anchors);
             samples++;
             if (gap > worst) {
               worst = gap;
