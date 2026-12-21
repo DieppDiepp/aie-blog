@@ -475,21 +475,60 @@
   border: 1px solid #163341;
   box-shadow: 0 2px 9px #10293375;
 }
+.st-sight {
+  position: absolute;
+  inset: 1px;
+  border-radius: 50%;
+  overflow: hidden;
+  pointer-events: none;
+}
 .st-compass span {
   position: absolute;
-  top: 17px;
-  left: 23px;
+  /* The walking lens sets the actual chart scale on its first frame. */
+  scale: 0;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+}
+.st-compass span::before {
+  content: "";
+  position: absolute;
+  inset: -147px;
+  background: conic-gradient(
+    from -90deg,
+    transparent var(--sight-left),
+    #fffae5 calc(var(--sight-left) + 2deg),
+    #86fff584 calc(var(--sight-left) + 5deg),
+    #64ffe699 calc(var(--sight-right) - 5deg),
+    #fffae5 calc(var(--sight-right) - 2deg),
+    transparent var(--sight-right)
+  );
+  mask-image: radial-gradient(
+    closest-side,
+    transparent 9%,
+    #000 26%,
+    #0009 68%,
+    #000c 71%,
+    #000c 74%,
+    #0006 76%,
+    transparent
+  );
+}
+.st-compass span i {
+  position: absolute;
+  top: -33px;
+  left: -27px;
   width: 54px;
   height: 66px;
   clip-path: polygon(50% 0, 100% 100%, 50% 77%, 0 100%);
-  background: #fff;
-  pointer-events: none;
+  background: #061a30;
 }
-.st-compass span:after {
+.st-compass span i::after {
   content: "";
   position: absolute;
   inset: 9px 6px;
-  background: #fa5912;
+  background: #ff6f1e;
   clip-path: inherit;
 }
 .st-reset {

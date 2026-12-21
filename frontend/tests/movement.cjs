@@ -396,7 +396,7 @@ test("idle rendering is capped and input wakes the next frame at native cadence"
 
 const { Scene, Matrix4 } = require("three");
 const { dashEffects } = require("./.compiled/dash-fx.js");
-const { guide, radarTrail } = require("./.compiled/wayfinding.js");
+const { guide, radarTrail, radarScale } = require("./.compiled/wayfinding.js");
 
 test("dash ribbons follow the actual run and clear on expiry, reduced motion and relocation", () => {
   const scene = new Scene();
@@ -518,6 +518,62 @@ test("route arrows update only changed matrices through island turns, reroutes a
   assert.ok(marks.count < count && !mat.updateRanges.length);
 });
 
+test("the compass fan follows actual screen rays through shoulder offsets, pitch and lens changes without repainting on yaw", () => {
+  const T = require("three");
+  const { projectedLabels } = require("./.compiled/projected-labels");
+  const { composeWalk } = require("./.compiled/walk-options");
+  const camera = new T.PerspectiveCamera(53, 1, 0.1, 200);
+  let writes = 0;
+  const edges = new Map();
+  const radar = {
+    style: {
+      setProperty(name, value) {
+        assert.match(value, /deg$/);
+        edges.set(name, parseFloat(value));
+        writes++;
+      },
+    },
+  };
+  const hud = projectedLabels(camera, [], [], radar);
+  for (const [width, height] of [
+    [390, 844],
+    [1440, 900],
+    [2560, 1080],
+  ]) {
+    for (const frame of ["left", "center", "right"]) {
+      for (const fov of [53, 63]) {
+        camera.fov = fov;
+        composeWalk(camera, frame, width, height);
+        for (const pitch of [-0.15, 0.2, 0.97]) {
+          const start = writes;
+          for (const yaw of [0, 0.6, Math.PI, 6.2, -4.5, Math.PI * 8]) {
+            camera.rotation.set(-pitch, yaw, 0, "YXZ");
+            camera.updateMatrixWorld();
+            hud.update({ ...spawn, yaw }, 0, null, false, false);
+            for (const [side, x] of [
+              ["left", -1],
+              ["right", 1],
+            ]) {
+              const ray = new T.Vector3(x, 0, 0)
+                .unproject(camera)
+                .sub(camera.position);
+              const actual =
+                T.MathUtils.degToRad(edges.get("--sight-" + side) - 90) - yaw;
+              const expected = Math.atan2(ray.x, -ray.z);
+              const delta = expected - actual;
+              assert.ok(
+                Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta))) <=
+                  T.MathUtils.degToRad(0.501),
+              );
+            }
+          }
+          assert.ok(writes - start <= 2);
+        }
+      }
+    }
+  }
+});
+
 test("the compass keeps subpixel accuracy and redraws on a turn, retarget or cancel", () => {
   let path,
     writes = 0;
@@ -546,14 +602,17 @@ test("the compass keeps subpixel accuracy and redraws on a turn, retarget or can
     update(line, w);
     const [start, ...legs] = path.split(" ");
     const [u, v] = start.split(",").map(Number);
-    assert.ok(Math.hypot(u - 50 - 2 * w.pose.x, v - 50 - 2 * w.pose.z) < 0.5);
+    assert.ok(
+      radarScale * Math.hypot(u - 50 - 2 * w.pose.x, v - 50 - 2 * w.pose.z) <
+        0.4,
+    );
     assert.deepEqual(
       legs,
       w.waypoints.map((p) => [50 + p.x * 2, 50 + p.z * 2].join(",")),
     );
     w.step(1 / 60);
   }
-  assert.ok(frames > 60 && frames < 600 && writes < frames / 2);
+  assert.ok(frames > 60 && frames < 600 && writes < frames / 5);
   w.approach("desk");
   update(line, w);
   w.cancelRoute();

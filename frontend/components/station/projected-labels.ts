@@ -29,6 +29,36 @@ export function projectedLabels(
   let radarX = NaN,
     radarZ = NaN,
     heading = NaN;
+  // The walk camera has no roll. At screen mid-height the two side rays
+  // have local X = (NDC.x + projection[8]) / projection[0], Z = -1.
+  // Pitch foreshortens the forward component on the map. A shoulder
+  // offset shifts the two edges independently of the heading arrow.
+  let previousScale = NaN,
+    previousShift = NaN;
+  let leftEdge = NaN,
+    rightEdge = NaN;
+  function sight(style: CSSStyleDeclaration) {
+    const p = camera.projectionMatrix.elements;
+    const scale = p[0] * camera.matrixWorld.elements[5];
+    const shift = p[8];
+    if (scale === previousScale && shift === previousShift) return;
+    previousScale = scale;
+    previousShift = shift;
+    // One degree moves the rim by half a CSS pixel. The gradient starts
+    // at west, so both limits stay on the same side of the 360° seam.
+    const left =
+      90 + Math.round(Math.atan2(shift - 1, scale) * T.MathUtils.RAD2DEG);
+    const right =
+      90 + Math.round(Math.atan2(shift + 1, scale) * T.MathUtils.RAD2DEG);
+    if (left !== leftEdge) {
+      style.setProperty("--sight-left", left + "deg");
+      leftEdge = left;
+    }
+    if (right !== rightEdge) {
+      style.setProperty("--sight-right", right + "deg");
+      rightEdge = right;
+    }
+  }
   function overlaps(x: number, y: number, bubble: boolean) {
     for (let j = 0; j < used; j += 2) {
       const dx = Math.abs(x - occupied[j]);
@@ -53,6 +83,7 @@ export function projectedLabels(
     guiding: boolean,
     enabled: boolean,
   ) {
+    if (radar) sight(radar.style);
     if (radar && (x !== radarX || z !== radarZ || yaw !== heading)) {
       radarX = x;
       radarZ = z;

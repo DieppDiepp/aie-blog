@@ -15,9 +15,10 @@ export function routeBearing(pose: Pose, next: Position) {
   return ((Math.round((a * 180) / Math.PI) % 360) + 360) % 360;
 }
 
-// The compass is 100 CSS pixels across. Its arrow tracks every frame,
-// but the end of the route underneath it can move up to half a pixel
-// before the browser needs to parse and paint a new SVG polyline.
+// Measure the trail in displayed pixels after the SVG group's scale.
+// Its moving end sits under the live arrow. Leave turns and the arrow
+// itself exact, but avoid repainting the chart for subpixel advances.
+const trailStep = 0.4 / (radarUnit * radarScale);
 export function radarTrail() {
   let route: readonly Position[] | undefined,
     legs = 0;
@@ -40,7 +41,10 @@ export function radarTrail() {
       suffix = "";
       for (const pt of points)
         suffix += " " + (50 + pt.x * radarUnit) + "," + (50 + pt.z * radarUnit);
-    } else if ((x - walker.pose.x) ** 2 + (z - walker.pose.z) ** 2 < 0.25 ** 2)
+    } else if (
+      (x - walker.pose.x) ** 2 + (z - walker.pose.z) ** 2 <
+      trailStep ** 2
+    )
       return;
     x = walker.pose.x;
     z = walker.pose.z;

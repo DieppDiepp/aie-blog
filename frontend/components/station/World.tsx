@@ -3238,7 +3238,11 @@ function MountedWorld({
               path={radarPath}
               mapOpen={!!map}
             />
-            <span ref={marker} />
+            <i className="st-sight" aria-hidden="true">
+              <span ref={marker}>
+                <i />
+              </span>
+            </i>
           </button>
           <button className="st-reset" onClick={() => reset.current()}>
             Về điểm đầu

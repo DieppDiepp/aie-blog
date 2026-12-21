@@ -2140,6 +2140,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       const buttons = () => ({
         hidden: false,
         style: {
+          setProperty() {},
           set transform(v) {
             this.writes++;
           },
