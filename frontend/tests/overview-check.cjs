@@ -82,6 +82,8 @@ module.exports = async function overview(t, browser, base) {
   };
   await check(p);
   await capture(p, "desktop");
+  await require("./overview-lens.cjs")(p);
+  assert.equal(await p.evaluate(() => window.webgl), 0);
   const latest = await p.locator(".ov-latest").getAttribute("href");
   const drawer = p.locator(".st-overlay[open]");
   await p.locator(".st-menu").click();

@@ -60,8 +60,133 @@
 .ov-scene picture img {
   object-fit: cover;
 }
-.ov-pins {
+
+/* Only the active lens samples the existing cover. Keep it in the same
+   image plane so resizing never needs a pointer handler or layout read. */
+.ov-optics,
+.ov-optics > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+  fill: none;
+  stroke-linecap: round;
+}
+.ov-optics {
   z-index: 2;
+  --r: min(7vw, 9svh, 110px);
+  --dx: 0;
+  --dy: 1.18;
+}
+.ov-optics[data-target="desk"] {
+  --dx: 1.14;
+  --dy: 0.84;
+}
+.ov-optics[data-target="lab"] {
+  --dx: -1.14;
+  --dy: 0.84;
+}
+.ov-optics[data-target="plaza"],
+.ov-optics[data-target="sky"] {
+  --dx: -1.12;
+  --dy: 0.89;
+}
+.ov-loupe {
+  position: absolute;
+  width: calc(2 * var(--r));
+  aspect-ratio: 1;
+  margin-left: calc((var(--dx) - 1) * var(--r));
+  margin-top: calc((var(--dy) - 1) * var(--r));
+  transform-origin: calc((1 - var(--dx)) * var(--r))
+    calc((1 - var(--dy)) * var(--r));
+  background: #102533 url("/station/1-1672.webp") no-repeat;
+  background-size: calc(2 * var(--width)) calc(2 * var(--height));
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 2px #152532,
+    inset 0 0 20px #061423b3,
+    0 0 0 1px #ffe6b8,
+    0 0 0 7px #102432ee,
+    0 0 0 8px #fff5dbaa,
+    0 10px 28px #07162399;
+}
+.ov-loupe::before,
+.ov-loupe::after {
+  content: "";
+  position: absolute;
+  border-radius: inherit;
+}
+.ov-loupe::before {
+  inset: -6px;
+  background: repeating-conic-gradient(#ffdfad 0 1deg, transparent 1deg 6deg);
+  mask-image: radial-gradient(
+    closest-side,
+    transparent calc(100% - 4px),
+    black calc(100% - 3px)
+  );
+}
+.ov-loupe::after {
+  inset: 0;
+  background: linear-gradient(
+    142deg,
+    #fff7dc66,
+    transparent 36%,
+    transparent 67%,
+    #ffc57548
+  );
+  border: 1px solid #fff2d9;
+}
+.ov-loupe span {
+  position: absolute;
+  bottom: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 1px solid #ffc98c;
+  border-radius: 4px;
+  background: #142331;
+  padding: 2px 8px;
+  font: 600 12px/1.2 var(--mono);
+  color: #ffe1b6;
+  z-index: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ov-optics path {
+    stroke-dasharray: 1;
+    animation: ov-trace 0.42s ease-out both;
+  }
+  .ov-loupe {
+    animation: ov-open 0.28s 0.08s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  }
+  .ov-loupe::before {
+    animation: ov-turn 0.65s ease-out both;
+  }
+  @keyframes ov-open {
+    from {
+      opacity: 0;
+      transform: scale(0.5);
+    }
+  }
+  @keyframes ov-turn {
+    from {
+      transform: rotate(-44deg);
+    }
+  }
+  @keyframes ov-trace {
+    from {
+      stroke-dashoffset: 1;
+    }
+  }
+}
+@media (max-width: 700px), (max-height: 500px), (max-aspect-ratio: 10/11) {
+  .ov-loupe {
+    display: none;
+  }
+}
+
+.ov-pins {
+  z-index: 3;
 }
 .ov-sky .station-airship {
   top: 15%;

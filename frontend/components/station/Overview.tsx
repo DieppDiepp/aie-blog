@@ -20,6 +20,50 @@ const markers: readonly [Site, number, number][] = [
   ["lab", 81, 50],
 ];
 
+// The artwork is a 960 × 540 composition. A route follows the lit walkways
+// rather than interpolating across the open shaft or the water.
+const sightLines: Record<Site, string> = {
+  desk: "M480 227 Q431 245 358 230 C326 223 296 243 267 238 Q224 235 202 259",
+  lab: "M480 227 Q523 238 573 220 C628 201 670 214 716 247 Q743 268 778 270",
+  sky: "M480 227 Q566 234 596 206 C617 184 662 169 703 166 Q732 163 739 130",
+  plaza: "M480 227 C428 245 334 235 344 195 Q347 161 422 151",
+  core: "M480 227 m-67 0 a67 21 0 1 0 134 0 a67 21 0 1 0 -134 0",
+};
+
+function StationLens({ site }: { site: Site }) {
+  const [, x, y] = markers.find(([id]) => id === site)!;
+  // The two side pins sit on the roofs. Centre the lens on the lit
+  // windows and the exposed drive just below them.
+  const focusX = site === "desk" ? 18.45 : site === "lab" ? 83.4 : x;
+  const focusY = site === "lab" ? 54.2 : y;
+  const d = sightLines[site];
+  return (
+    <div className="ov-optics" data-target={site} aria-hidden="true">
+      <svg viewBox="0 0 960 540" preserveAspectRatio="none" focusable="false">
+        <path
+          d={d}
+          pathLength="1"
+          stroke="#552c16"
+          strokeWidth="4"
+          opacity=".56"
+        />
+        <path d={d} pathLength="1" stroke="#ff8a30" strokeWidth="2.7" />
+        <path d={d} pathLength="1" stroke="#fff7ce" strokeWidth="1.3" />
+      </svg>
+      <div
+        className="ov-loupe"
+        style={{
+          left: x + "%",
+          top: y + "%",
+          backgroundPosition: `calc(var(--r) - var(--width) * ${focusX / 50}) calc(var(--r) - var(--height) * ${focusY / 50})`,
+        }}
+      >
+        <span>2×</span>
+      </div>
+    </div>
+  );
+}
+
 type Props = {
   articles: Entry[];
   projectCount: number;
@@ -91,6 +135,7 @@ export default function Overview({
             <img alt="" src="/station/1-1672.webp" fetchPriority="high" />
           </picture>
           <SkyTraffic />
+          {hover && !chart && <StationLens key={hover} site={hover} />}
           <nav aria-label="Các khu trên trạm" className="ov-pins">
             {markers.map(([id, x, y], i) => (
               <button
