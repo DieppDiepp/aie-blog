@@ -1956,6 +1956,17 @@ test("glass and telescope sample the same sky and preserve the optical centre th
   const pane = glazing(light),
     lens = objective(light);
   assert.ok(pane.fragmentShader.includes("skyColor(skyCoord)"));
+  for (const glass of [pane, lens.material]) {
+    assert.match(glass.fragmentShader, /skyProjection\(ray\)/);
+    assert.doesNotMatch(
+      glass.fragmentShader,
+      /\b(?:atan|asin)\(\s*(?:ray|clamp)/,
+    );
+  }
+  // The windbreak uses one normal for both windings. An unsigned
+  // incidence keeps it equally transparent from either side.
+  assert.match(pane.fragmentShader, /abs\(dot\(n,eye\)\)/);
+  assert.doesNotMatch(pane.fragmentShader, /dFd[xy]\(eyeVector\)/);
   assert.ok(pane.fog && pane.uniforms.fogDensity && pane.uniforms.fogColor);
   assert.ok(pane.transparent && !pane.depthWrite && !pane.lights);
   assert.doesNotMatch(

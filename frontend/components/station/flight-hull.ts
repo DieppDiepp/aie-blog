@@ -265,7 +265,7 @@ export function flightHull(
    room*=1.-.83*max(post,rail);
    room+=gold*.27*shelf;
    float rim=1.-clamp(dot(n,view),0.,1.);
-   vec2 coord=vec2(atan(ray.z,-ray.x+.00001)*.15915494,.5+.95492966*asin(clamp(ray.y,-1.,1.)));
+   vec2 coord=skyProjection(ray);
    vec3 glass=skyColor(coord)*vec3(.28,.55,.74)*(.16+.66*rim*rim);
    float bar=repeatLine(fract(p.x+.5)-.5,.031,3.*aa.x);
    float edge=min(p.y,1.-p.y);
@@ -349,7 +349,7 @@ export function flightHull(
     shell=mix(shell,vec3(.94,.126,.017),logo*stripe);
     glow=gold*strip(margin-.09,.009,aa.y)*(.29+skyWeights.z)+light*.24*bevel;
   }else if(kind==8.){
-    vec2 coord=vec2(atan(ray.z,-ray.x+.00001)*.15915494,.5+.95492966*asin(clamp(ray.y,-1.,1.)));
+    vec2 coord=skyProjection(ray);
     vec3 reflection=skyColor(coord);
     float spine=repeatLine(dx,.032,aa.x);
     float course=repeatLine(fract(6.*v+.5)-.5,.034,6.*aa.y);

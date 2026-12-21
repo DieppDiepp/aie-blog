@@ -153,8 +153,7 @@ function carriageGlass(sky: ReturnType<typeof skyLighting>) {
       void main(){
         vec3 n=normalize(axis), v=normalize(eye);
         vec3 ray=reflect(-v,n);
-        vec2 skyUV=vec2(atan(ray.z,-ray.x+.00001)*.15915494,
-          .5+.95492966*asin(clamp(ray.y,-1.,1.)));
+        vec2 skyUV=skyProjection(ray);
         float rim=pow(1.-clamp(dot(n,v),0.,1.),3.);
         vec3 tint=skyColor(skyUV)*vec3(.32,.68,.79);
         vec2 slope=localEye.xy/max(abs(localEye.z),.38*length(eye));

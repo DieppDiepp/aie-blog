@@ -193,7 +193,7 @@ export function cloudWhale(
  float veil=smoothstep(.5,6.5,world.y+fog);
  if(veil<=.001)discard;
  if(veil<1.){
-    vec2 horizon=vec2(atan(-v.z,v.x+.000001)*.15915494,.5-.95492966*asin(clamp(v.y,-1.,1.)));
+    vec2 horizon=skyProjection(-v);
     col=mix(skyColor(horizon),col,veil);
  }
  gl_FragColor=vec4(col,1.);

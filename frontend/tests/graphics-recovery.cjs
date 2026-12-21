@@ -27,6 +27,17 @@ module.exports = async function checkRecovery(browser, base) {
       window.compact = false;
       window.packedMaps = 0;
       const gl = WebGL2RenderingContext.prototype;
+      // Capture the exact projection shared by the production materials.
+      const source = gl.shaderSource;
+      gl.shaderSource = function (shader, code) {
+        const start = code.indexOf("vec2 skyProjection(");
+        if (start !== -1 && !window.skyProjectionGLSL)
+          window.skyProjectionGLSL = code.slice(
+            start,
+            code.indexOf("vec3 skyColor(", start),
+          );
+        return source.apply(this, arguments);
+      };
       const extension = gl.getExtension;
       gl.getExtension = function (name) {
         if (window.compact && /color_buffer_(half_)?float/i.test(name))
@@ -93,6 +104,7 @@ module.exports = async function checkRecovery(browser, base) {
     await page.waitForFunction(() => window.packedMaps > 0, null, {
       timeout: 15000,
     });
+    await page.evaluate(require("./sky-projection.cjs"));
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

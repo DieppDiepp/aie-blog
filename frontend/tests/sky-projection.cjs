@@ -1,0 +1,60 @@
+// Run the plaza's actual GLSL in isolation so no screenshot, display
+// colour profile or choice of sky painting can mask a projection error.
+module.exports = function checkSkyProjection() {
+  const size = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const gl = canvas.getContext("webgl2", { antialias: false });
+  const program = gl.createProgram();
+  function add(type, source) {
+    const stage = gl.createShader(type);
+    gl.shaderSource(
+      stage,
+      "#version 300 es\nprecision highp float;\n" + source,
+    );
+    gl.compileShader(stage);
+    if (!gl.getShaderParameter(stage, gl.COMPILE_STATUS))
+      throw Error(gl.getShaderInfoLog(stage));
+    gl.attachShader(program, stage);
+  }
+  if (!window.skyProjectionGLSL) throw Error("Missing station sky shader");
+  add(
+    gl.VERTEX_SHADER,
+    `
+    void main(){
+      gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
+    }`,
+  );
+  add(
+    gl.FRAGMENT_SHADER,
+    window.skyProjectionGLSL +
+      `
+    out vec4 verdict;
+    void main(){
+      // A full turn, including the seam, all octants and both poles.
+      vec2 uv=floor(gl_FragCoord.xy)/256.;
+      float a=6.28318530718*uv.x;
+      float h=3.14159265359*(uv.y-.5);
+      vec3 ray=vec3(-cos(a)*cos(h),sin(h),sin(a)*cos(h));
+      if (uv.y==0.) ray=vec3(0.,uv.x<.5?-1.:1.,0.);
+      vec2 p=skyProjection(ray);
+      float dx=abs(fract(p.x-uv.x+.5)-.5)*3072.;
+      float dy=abs(p.y-clamp(.5+3.*(uv.y-.5),0.,1.))*512.;
+      if(uv.y==0.)dy=abs(p.y-(uv.x<.5?0.:1.))*512.;
+      bool ok=(dx<.03 || uv.y==0.) && dy<.03 && !any(isnan(p));
+      verdict=vec4(ok ? 0. : 1.,0.,0.,1.);
+    }`,
+  );
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+    throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const buf = new Uint8Array(size * size * 4);
+  gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+  if (gl.getError() !== gl.NO_ERROR) throw Error("Sky check failed to render");
+  for (let i = 0; i < buf.length; i += 4) {
+    if (buf[i] || !buf[i + 3])
+      throw Error("Sky projection drift at sample " + i / 4);
+  }
+};

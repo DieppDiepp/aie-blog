@@ -125,8 +125,7 @@ export const shoals = /* glsl */ `
     tilt+=.092*foot.xy;
     vec3 n=normalize(vec3(tilt.x,1.,tilt.y));
     vec3 reflected=reflect(-eye,n);
-    vec2 coord=vec2(atan(reflected.z,-reflected.x+.000001)*.15915494,
-      .5+.95492966*asin(clamp(reflected.y,-1.,1.)));
+    vec2 coord=skyProjection(reflected);
     vec3 skyLight=skyColor(coord);
     float fresnel=pow(clamp(1.-dot(eye,n),0.,1.),4.);
     // Broaden subpixel filaments before fading them out. spread was

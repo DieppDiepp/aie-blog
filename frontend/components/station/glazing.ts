@@ -6,6 +6,21 @@ import { RigidShaderMaterial } from "./parts";
 export const sampleSky = /* glsl */ `
   uniform sampler2D skyAtlas;
   uniform vec3 skyWeights;
+  // The atlas covers only +/-30 degrees. Map a unit ray onto it in
+  // turns, folding longitude into one octant. The odd polynomials fit
+  // atan(t)/(2*pi) and 3*asin(y)/pi in the squared coordinates.
+  // At 3072 x 512 the error is below .012 texel on either axis.
+  vec2 skyProjection(vec3 ray) {
+    vec2 a=abs(ray.xz);
+    float t=min(a.x,a.y)/max(max(a.x,a.y),1.e-12);
+    float q=t*t;
+    float u=t*(.15914516+q*(-.05264296+q*(.02876257+q*(-.01351465+q*.003249873))));
+    if(a.y>a.x) u=.25-u;
+    if(ray.x>0.) u=.5-u;
+    float y=clamp(ray.y,-.5,.5);
+    float v=y*(.95498747+y*y*(.15619004+y*y*.09544058));
+    return vec2(ray.z<0. ? -u : u,.5+v);
+  }
   vec3 skyColor(vec2 p) {
     float h=clamp(p.y,0.002,0.998);
     vec3 color=vec3(0.);
@@ -106,32 +121,47 @@ export function glazing(uniforms: ReturnType<typeof skyLighting>) {
        color=mix(color,metal,opacity*cover/alpha);
      }
      void main(){
-       vec3 face=cross(dFdx(eyeVector),dFdy(eyeVector));
-       face*=inversesqrt(max(dot(face,face),1.e-24));
-       // On a flat windbreak the screen derivatives face the viewer
-       // on both sides, including from a camera over the clouds.
        bool bridge=grid.z< -1.5;
-       vec3 n=bridge?face:normalize(mix(normalize(axis),face,.54));
+       vec2 span=fwidth(grid.xy);
+       // Bend each sheet a little less than the enclosing dome. The
+       // reflected image breaks at the metalwork, never at a triangle
+       // diagonal. Fade to the smooth shell below a few pixels per bay.
+       vec2 panel=(fract(grid.xy)-.5)*clamp(1.-span*5.,0.,1.);
+       vec3 normalRay=axis;
+       if(!bridge){
+         normalRay.xz+=vec2(-axis.z,axis.x)*panel.x*(grid.z>.5 ? .046 : .063);
+         if(grid.z>.5) normalRay.y+=.042*panel.y;
+       }
+       vec3 n=normalize(normalRay);
        vec3 eye=normalize(eyeVector);
        vec3 ray=reflect(-eye,n);
-       vec2 skyCoord=vec2(atan(ray.z,-ray.x+.000001)*.15915494,.5+.95492966*asin(clamp(ray.y,-1.,1.)));
+       vec2 skyCoord=skyProjection(ray);
        vec3 sheen=skyColor(skyCoord);
        float horizon=smoothstep(-.23,.13,ray.y);
-       float fresnel=1.-clamp(dot(n,eye),0.,1.);
+       // Both windings of a bridge sheet share one normal. Reflection
+       // is sign invariant and Fresnel uses the absolute incidence.
+       float fresnel=1.-min(1.,abs(dot(n,eye)));
        fresnel*=fresnel;
        fresnel*=fresnel;
-       float sun=pow(max(0.,dot(ray,normalize(vec3(-16.,24.,-9.)))),270.);
+       float glow=exp2(100.*(dot(ray,normalize(vec3(-16.,24.,-9.)))-1.));
+       float disc=glow*glow;
+       float sun=(disc*disc+.076*glow)*(1.-skyWeights.z);
        vec3 floorLight=vec3(.31,.245,.177)*skyWeights.x+vec3(.25,.104,.043)*skyWeights.y+vec3(.012,.025,.067)*skyWeights.z;
        vec3 reflection=mix(floorLight,sheen,.19+.81*horizon);
        vec3 tint=vec3(.093,.194,.245)*skyWeights.x+vec3(.29,.144,.082)*skyWeights.y+vec3(.018,.056,.126)*skyWeights.z;
        vec3 color=mix(tint,reflection,.54+.4*fresnel);
-       color+=vec3(1.,.79,.49)*sun*2.3*(1.-skyWeights.z);
+       color+=vec3(1.,.79,.49)*sun*2.3;
        float opacity=dot(skyWeights,vec3(.275,.32,.215));
        float alpha=clamp(opacity*(.36+.36*horizon)+.52*fresnel+.34*sun,.065,.87);
-       vec2 span=fwidth(grid.xy);
        vec2 cell=fract(grid.xy+.5)-.5;
        vec2 edge=abs(cell);
        float night=skyWeights.z;
+       // A cool polished edge lies under the bronze seals. The low
+       // windbreak already has a separate cut with brass keys.
+       vec2 bevel=clamp((.032-edge)*43.,0.,1.)*clamp(1.-span*10.,0.,1.);
+       float lip=bridge ? 0. : max(bevel.x,bevel.y);
+       color+=vec3(.036,.155,.21)*lip;
+       alpha+=.12*lip;
        vec3 brass=mix(vec3(.93,.62,.29),vec3(.47,.27,.12),night);
        if(grid.z>.5){
          float upright=strip(edge.x,.009,span.x);
@@ -141,7 +171,7 @@ export function glazing(uniforms: ReturnType<typeof skyLighting>) {
          float lead=max(upright,hoop)*radiusFade;
          vec3 bronze=vec3(.066,.041,.029)+.095*reflection;
          plate(color,alpha,bronze,.91,lead);
-         color+=brass*ridge*(.44*radiusFade);
+         color+=brass*ridge*(.82*radiusFade);
          // Capped intersections catch a pinprick of warm light. At long
          // range the metal strips carry the silhouette by themselves.
          float detail=radiusFade*(1.-smoothstep(.038,.136,span.x+span.y));
@@ -220,7 +250,7 @@ export function objective(uniforms: ReturnType<typeof skyLighting>) {
    varying vec2 aperture;
    void main(){
      vec3 ray=reflect(normalize(incident),normalize(axis));
-     vec2 p=vec2(atan(ray.z,-ray.x+.00001)*.15915494,.5+.95492966*asin(clamp(ray.y,-1.,1.)));
+     vec2 p=skyProjection(ray);
      float r=length(aperture);
      float rim=smoothstep(.39,.94,r);
      vec3 coat=mix(vec3(.028,.071,.174),vec3(.018,.492,.57),rim);
