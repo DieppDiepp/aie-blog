@@ -83,6 +83,9 @@ module.exports = async function overview(t, browser, base) {
   await check(p);
   await capture(p, "desktop");
   await require("./overview-lens.cjs")(p);
+  await p.setViewportSize({ width: 900, height: 501 });
+  await require("./overview-lens.cjs")(p);
+  await p.setViewportSize({ width: 1440, height: 900 });
   assert.equal(await p.evaluate(() => window.webgl), 0);
   const latest = await p.locator(".ov-latest").getAttribute("href");
   const drawer = p.locator(".st-overlay[open]");
@@ -167,6 +170,8 @@ module.exports = async function overview(t, browser, base) {
     [568, 320],
     [844, 390],
     [768, 1024],
+    [800, 600],
+    [1280, 501],
     [1920, 720],
   ]) {
     await phone.setViewportSize({ width, height });
@@ -185,6 +190,7 @@ module.exports = async function overview(t, browser, base) {
     );
     await phone.evaluate(() => document.fonts.ready);
     await check(phone);
+    await require("./overview-lens.cjs")(phone);
     await capture(phone, width + "x" + height);
   }
   await phone.setViewportSize({ width: 390, height: 844 });

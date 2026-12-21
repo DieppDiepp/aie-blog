@@ -23,19 +23,19 @@ const markers: readonly [Site, number, number][] = [
 // The artwork is a 960 × 540 composition. A route follows the lit walkways
 // rather than interpolating across the open shaft or the water.
 const sightLines: Record<Site, string> = {
-  desk: "M480 227 Q431 245 358 230 C326 223 296 243 267 238 Q224 235 202 259",
-  lab: "M480 227 Q523 238 573 220 C628 201 670 214 716 247 Q743 268 778 270",
-  sky: "M480 227 Q566 234 596 206 C617 184 662 169 703 166 Q732 163 739 130",
-  plaza: "M480 227 C428 245 334 235 344 195 Q347 161 422 151",
-  core: "M480 227 m-67 0 a67 21 0 1 0 134 0 a67 21 0 1 0 -134 0",
+  desk: "M480 226.8 Q431 245 358 230 C326 223 296 243 267 238 Q224 235 201.6 259.2",
+  lab: "M480 226.8 Q523 238 573 220 C628 201 670 214 716 247 Q743 268 777.6 270",
+  sky: "M480 226.8 Q566 234 596 206 C617 184 662 169 703 166 Q732 163 739.2 129.6",
+  plaza: "M480 226.8 C428 245 334 235 344 195 Q347 161 422.4 151.2",
+  core: "M480 226.8 m-67 0 a67 21 0 1 0 134 0 a67 21 0 1 0 -134 0",
 };
 
 function StationLens({ site }: { site: Site }) {
   const [, x, y] = markers.find(([id]) => id === site)!;
   // The two side pins sit on the roofs. Centre the lens on the lit
-  // windows and the exposed drive just below them.
-  const focusX = site === "desk" ? 18.45 : site === "lab" ? 83.4 : x;
-  const focusY = site === "lab" ? 54.2 : y;
+  // windows and the open hangar bay just below them.
+  const focusX = site === "desk" ? 18.45 : site === "lab" ? 87.5 : x;
+  const focusY = site === "lab" ? 54.4 : y;
   const d = sightLines[site];
   return (
     <div className="ov-optics" data-target={site} aria-hidden="true">
@@ -130,10 +130,22 @@ export default function Overview({
     <>
       <div className="ov-sky">
         <div className="ov-scene">
-          <picture>
-            <source media="(max-width: 600px)" srcSet="/station/1-900.webp" />
-            <img alt="" src="/station/1-1672.webp" fetchPriority="high" />
-          </picture>
+          {/* Discover only the matching cover before the stylesheet paints. */}
+          <link
+            rel="preload"
+            as="image"
+            fetchPriority="high"
+            href="/station/1-900.webp"
+            media="(max-width: 600px)"
+          />
+          <link
+            rel="preload"
+            as="image"
+            fetchPriority="high"
+            href="/station/1-1672.webp"
+            media="(width > 600px)"
+          />
+          <div className="ov-art" aria-hidden="true" />
           <SkyTraffic />
           {hover && !chart && <StationLens key={hover} site={hover} />}
           <nav aria-label="Các khu trên trạm" className="ov-pins">
