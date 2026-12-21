@@ -18,7 +18,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     const ctx = new Proxy(
       {
         canvas,
-        transferFromImageBitmap: (image) => (canvas.sourceBitmap = image),
+        drawImage: (image) => (canvas.sourceBitmap = image),
         measureText: (s) => ({ width: String(s).length * 7 }),
         createLinearGradient: gradient,
         createRadialGradient: gradient,

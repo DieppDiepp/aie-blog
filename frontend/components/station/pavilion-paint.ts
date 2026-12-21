@@ -45,7 +45,7 @@ export function requestSheet(
       if (!live) return;
       if (image?.width === 1024 && image.height === 1024) {
         // The study keeps drawing new attention rows into this exact canvas.
-        sheet = roomTexture(take(image, id === "desk"));
+        sheet = roomTexture(take(image));
         if (id === "sky" && Array.isArray(data.maps)) acceptGlobes(data.maps);
       }
     } catch {

@@ -128,7 +128,7 @@ class Paper {
     this.commands = 0;
   }
   getContext(kind) {
-    if (kind === "bitmaprenderer") return null;
+    assert.equal(kind, "2d", "the texture must survive painter termination");
     const stroke = () => {
       this.commands++;
     };
@@ -445,43 +445,31 @@ test("the scenery worker sends full-resolution sheets before raw stone channels 
     sheets,
   );
   assert.ok(sheets.includes("deck"));
-  class Receiver extends Paper {
-    getContext(kind) {
-      if (kind === "bitmaprenderer")
-        return {
-          transferFromImageBitmap: (image) => {
-            this.copied = image;
-          },
-        };
-      return super.getContext(kind);
-    }
-  }
-  for (const Canvas of [Receiver, Paper]) {
-    global.document = { createElement: () => new Canvas() };
-    const { job, worker, maps, verify } = harness(t);
-    assert.ok(job.wait() && job.wait());
-    assert.equal(job.load("sky"), maps[0]);
-    const data = packet.map(({ image }) => ({ ...image }));
-    data.forEach((image, i) => {
-      worker.onmessage({ data: { id: sheets[i], image } });
-      assert.ok(job.wait());
-    });
-    worker.onmessage({ data: bark });
+  global.document = { createElement: () => new Paper() };
+  const { job, worker, maps, verify } = harness(t);
+  assert.ok(job.wait() && job.wait());
+  assert.equal(job.load("sky"), maps[0]);
+  const data = packet.map(({ image }) => ({ ...image }));
+  data.forEach((image, i) => {
+    worker.onmessage({ data: { id: sheets[i], image } });
     assert.ok(job.wait());
-    assert.equal(job.bark.image.data, bark.pixels);
-    worker.onmessage({ data: stone });
-    assert.equal(job.stone.image.data, stone.pixels);
-    assert.equal(job.bark.image.data, bark.pixels);
-    assert.equal(job.bark.colorSpace, T.SRGBColorSpace);
-    verify();
-    for (const [i, key] of sheets.entries()) {
-      const plain = localSheet(key);
-      assert.equal(data[i].commands, plain.image.commands);
-      assert.ok(data[i].commands > 500);
-      assert.ok(data[i].closed);
-      assert.equal(maps[i].image.copied, data[i]);
-      plain.dispose();
-    }
+  });
+  worker.onmessage({ data: bark });
+  assert.ok(job.wait());
+  assert.equal(job.bark.image.data, bark.pixels);
+  worker.onmessage({ data: stone });
+  assert.equal(job.stone.image.data, stone.pixels);
+  assert.equal(job.bark.image.data, bark.pixels);
+  assert.equal(job.bark.colorSpace, T.SRGBColorSpace);
+  verify();
+  for (const [i, key] of sheets.entries()) {
+    const plain = localSheet(key);
+    assert.equal(data[i].commands, plain.image.commands);
+    assert.ok(data[i].commands > 500);
+    assert.ok(data[i].closed);
+    assert.equal(maps[i].image.copied, data[i]);
+    assert.equal(maps[i].image.commands, 1);
+    plain.dispose();
   }
 });
 test("a moving scenery stream can span the original timeout without repainting on the main thread", (t) => {
@@ -789,16 +777,7 @@ test("island workers only paint their destination, transfer full precision and l
     },
   });
   require("./.compiled/pavilion.worker.js");
-  class Receiver extends Paper {
-    getContext(k) {
-      if (k === "bitmaprenderer") {
-        this.locked = true;
-        return { transferFromImageBitmap: (image) => (this.copied = image) };
-      }
-      return this.locked ? null : super.getContext(k);
-    }
-  }
-  install(t, "document", { createElement: () => new Receiver() });
+  install(t, "document", { createElement: () => new Paper() });
   let skyReady = false;
   for (const id of ["desk", "lab", "plaza", "sky", "sky"]) {
     let worker = {
@@ -844,7 +823,7 @@ test("island workers only paint their destination, transfer full precision and l
       writeStudy(map, 2);
       assert.equal(map.version, before + 1);
       assert.ok(map.image.commands > 1);
-    } else assert.ok(map.image.locked);
+    } else assert.equal(map.image.commands, 1);
     if (id === "sky") {
       skyReady = true;
       const { createGlobe } = require("./.compiled/astronomy/globes");

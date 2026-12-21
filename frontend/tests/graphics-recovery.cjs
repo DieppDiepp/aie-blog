@@ -9,8 +9,10 @@ module.exports = async function checkRecovery(browser, base) {
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (msg) => {
       if (
-        msg.type() === "error" &&
-        /WebGLProgram|program not valid|Shader Error/.test(msg.text())
+        (msg.type() === "error" || msg.type() === "warning") &&
+        /WebGLProgram|program not valid|Shader Error|invalid mailbox|WebGL: INVALID_(VALUE|OPERATION)|not a shared image/i.test(
+          msg.text(),
+        )
       )
         errors.push(msg.text());
     });

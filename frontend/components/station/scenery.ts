@@ -24,16 +24,15 @@ export type Scenery = {
   shade?: (surfaces: Surface[], receive: ReceiveShade) => boolean;
 };
 
-// WebGL ignores UNPACK_FLIP_Y_WEBGL on a raw ImageBitmap. Transfer its
-// backing store to a canvas instead so UV orientation, colour space and
-// context restoration match the synchronous path.
-export function take(image: ImageBitmap, mutable = false) {
+// Keep a canvas for WebGL's Y flip and context recovery. A bitmaprenderer
+// can retain a shared GPU image owned by the painter. Once the worker exits,
+// ANGLE may reject that image during the first upload. Draw once into a
+// main-thread canvas while the worker's bitmap is still alive.
+export function take(image: ImageBitmap) {
   const canvas = document.createElement("canvas");
   canvas.width = image.width;
   canvas.height = image.height;
-  const receiver = !mutable && canvas.getContext("bitmaprenderer");
-  if (receiver) receiver.transferFromImageBitmap(image);
-  else canvas.getContext("2d")!.drawImage(image, 0, 0);
+  canvas.getContext("2d")!.drawImage(image, 0, 0);
   return canvas;
 }
 
