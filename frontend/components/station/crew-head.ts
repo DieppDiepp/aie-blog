@@ -1,4 +1,5 @@
 import * as T from "three";
+import { atlasOptions } from "./paint-paper";
 import { crewProfiles } from "./crew-profiles";
 import { mapPanel, panelIndex } from "./crew-sheet";
 import { faceSurface, paintFace, type FaceColors } from "./portrait-face";
@@ -46,7 +47,7 @@ function portraitSheet() {
   const paper = document.createElement("canvas");
   paper.width = 1024;
   paper.height = 512;
-  const ctx = paper.getContext("2d")!;
+  const ctx = paper.getContext("2d", atlasOptions)!;
   looks.forEach((item, i) => {
     ctx.save();
     ctx.translate(256 * (i % 4), 256 * Math.floor(i / 4));

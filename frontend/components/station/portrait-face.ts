@@ -1,4 +1,5 @@
 import * as T from "three";
+import { atlasOptions } from "./paint-paper";
 import { atelierPrint } from "./atelier-print";
 import { installEyes, portraitTiles } from "./portrait-eyes";
 import type { Avatar } from "./walk-options";
@@ -571,7 +572,7 @@ function faceCanvas(avatar: Avatar) {
   const density = avatar === "female" ? 2 : 1;
   canvas.width = 512 * density;
   canvas.height = (avatar === "female" ? 768 : 512) * density;
-  const brush = canvas.getContext("2d")!;
+  const brush = canvas.getContext("2d", atlasOptions)!;
   brush.scale(density, density);
   brush.imageSmoothingQuality = "high";
   paintFace(brush, avatar, "calm");

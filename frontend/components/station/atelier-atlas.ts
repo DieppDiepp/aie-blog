@@ -1,4 +1,5 @@
 import * as T from "three";
+import { atlasOptions } from "./paint-paper";
 import { scatter } from "./plaza-deck";
 
 // Six paired wall and furnishing tiles. A clear strip above the furniture
@@ -8,7 +9,7 @@ export function atelierAtlas() {
   const canvas = document.createElement("canvas");
   canvas.width = 1536;
   canvas.height = 1024;
-  const c = canvas.getContext("2d")!;
+  const c = canvas.getContext("2d", atlasOptions)!;
   const rand = scatter(928);
   type Paint = string | CanvasGradient;
   const rect = (v: Paint, x: number, y: number, w: number, h: number) => {

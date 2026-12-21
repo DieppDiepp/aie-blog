@@ -1,4 +1,5 @@
 import * as T from "three";
+import { atlasOptions } from "./paint-paper";
 import { mapPanel, panelIndex } from "./crew-sheet";
 
 // The seam of every lathed panel runs down the back. Across the front,
@@ -213,7 +214,7 @@ function coatSheet(uniforms: number[][]) {
   const canvas = document.createElement("canvas");
   canvas.width = 1024;
   canvas.height = 512;
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d", atlasOptions)!;
   ctx.fillStyle = "white";
   ctx.fillRect(0, 0, 1024, 512);
   for (let tile = 0; tile < 7; tile++) {

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { atlasOptions } from "./paint-paper";
 import { instanceUpdates } from "./instance-updates";
 import { scatter } from "./plaza-deck";
 import { box, part } from "./parts";
@@ -18,7 +19,7 @@ function prints() {
   const canvas = document.createElement("canvas");
   canvas.width = 1024;
   canvas.height = 512;
-  const c = canvas.getContext("2d")!;
+  const c = canvas.getContext("2d", atlasOptions)!;
   c.fillStyle = "#0e2430";
   c.fillRect(0, 0, 1024, 512);
   for (const [i, id] of entrances.entries()) {

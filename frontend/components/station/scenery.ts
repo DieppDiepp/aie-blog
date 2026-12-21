@@ -1,4 +1,5 @@
 import * as T from "three";
+import { atlasOptions } from "./paint-paper";
 import { closeSheet, type LaunchScenery } from "./scenery-start";
 import type { SceneryPacket } from "./scenery.worker";
 import type { Surface } from "./occlusion";
@@ -32,7 +33,7 @@ export function take(image: ImageBitmap) {
   const canvas = document.createElement("canvas");
   canvas.width = image.width;
   canvas.height = image.height;
-  canvas.getContext("2d")!.drawImage(image, 0, 0);
+  canvas.getContext("2d", atlasOptions)!.drawImage(image, 0, 0);
   return canvas;
 }
 
@@ -56,16 +57,26 @@ export function prepareScenery(launch: LaunchScenery, wake: () => void) {
   const stallMs = 200;
   let deadline = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  // A full deck can still be painting after earlier sheets have arrived.
+  const maps = new Map<Sheet, T.CanvasTexture>();
+  // The last 2048px sheet includes four islands and their shadows. A
+  // software painter can spend an entire stall interval on this sheet
+  // alone. Grant one extra interval only once all the other requested
+  // sheets have arrived, even if sceneryStart held them before wait().
+  function grace() {
+    const deck = maps.get("deck");
+    if (!deck || deck.image || maps.size < 2) return stallMs;
+    for (const map of maps.values())
+      if (map !== deck && !map.image) return stallMs;
+    return 2 * stallMs;
+  }
   // Only newly usable work extends the grace period, never past the cap.
   function progress() {
     if (timer === undefined) return;
     const remaining = deadline - performance.now();
     if (remaining <= 0) return;
     clearTimeout(timer);
-    timer = setTimeout(finish, Math.min(stallMs, remaining));
+    timer = setTimeout(finish, Math.min(grace(), remaining));
   }
-  const maps = new Map<Sheet, T.CanvasTexture>();
   const stone = limestone(null);
   const bark = barkTexture(null);
   function dispose() {
@@ -188,7 +199,7 @@ export function prepareScenery(launch: LaunchScenery, wake: () => void) {
     wait() {
       if (pending && timer === undefined) {
         deadline = performance.now() + 3 * stallMs;
-        timer = setTimeout(finish, stallMs);
+        timer = setTimeout(finish, grace());
       }
       return pending;
     },

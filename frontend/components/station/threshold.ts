@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { atlasOptions } from "./paint-paper";
 import { landing, type Site } from "./atlas";
 import { bridgePlates, stripWidth } from "./bridge-plates";
 import { deckY } from "./deck-bounds";
@@ -172,7 +173,7 @@ export function thresholds(
   const pads = [...zones, grove];
   canvas.width = tile * pads.length + stripWidth;
   canvas.height = tile;
-  const c = canvas.getContext("2d")!;
+  const c = canvas.getContext("2d", atlasOptions)!;
   const positions: number[] = [];
   const uv: number[] = [];
   const indices: number[] = [];

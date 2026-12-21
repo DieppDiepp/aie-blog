@@ -129,7 +129,8 @@ class Paper {
     this.height = height;
     this.commands = 0;
   }
-  getContext(kind) {
+  getContext(kind, options) {
+    this.readback ??= options?.willReadFrequently;
     assert.equal(kind, "2d", "the texture must survive painter termination");
     const stroke = () => {
       this.commands++;
@@ -153,6 +154,7 @@ class Paper {
       width: this.width,
       height: this.height,
       commands: this.commands,
+      readback: this.readback,
       closed: false,
       close() {
         this.closed = true;
@@ -466,6 +468,9 @@ test("the scenery worker sends full-resolution sheets before raw stone channels 
   verify();
   for (const [i, key] of sheets.entries()) {
     const plain = localSheet(key);
+    assert.equal(data[i].readback, true);
+    assert.equal(plain.image.readback, true);
+    assert.equal(maps[i].image.readback, true);
     assert.equal(data[i].commands, plain.image.commands);
     assert.ok(data[i].commands > 500);
     assert.ok(data[i].closed);
@@ -509,6 +514,53 @@ test("a moving scenery stream can span the original timeout without repainting o
   assert.equal(job.bark.image.data, pixels);
   t.mock.timers.tick(800);
   verify();
+});
+
+test("only a complete set of preceding sheets grants the last deck an extra interval", (t) => {
+  paths(t);
+  install(t, "document", { createElement: () => new Paper() });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  function tick(ms) {
+    now += ms;
+    t.mock.timers.tick(ms);
+  }
+  for (const mode of ["early", "stream", "incomplete", "stuck"]) {
+    const { job, worker, maps, verify } = harness(t);
+    const send = (id) => {
+      const image = new Paper(...sizes[id]).transferToImageBitmap();
+      worker.onmessage({ data: { id, image } });
+      assert.ok(image.closed);
+      return image;
+    };
+    if (mode !== "early") assert.ok(job.wait());
+    for (const id of sheets) {
+      if (id === "deck" || (id === "fern" && mode === "incomplete")) continue;
+      if (mode === "stream") tick(38);
+      send(id);
+    }
+    assert.ok(job.wait());
+    if (mode === "incomplete" || mode === "stuck") {
+      tick(199);
+      send("vines"); // duplicate packets must not extend either deadline
+      tick(mode === "stuck" ? 200 : 0);
+      assert.ok(job.wait());
+      tick(1);
+      verify();
+      assert.ok(maps[sheets.indexOf("deck")].image.commands > 500);
+    } else {
+      tick(305);
+      assert.ok(job.wait());
+      const image = send("deck");
+      assert.equal(maps[sheets.indexOf("deck")].image.copied, image);
+      tick(72);
+      worker.onmessage({
+        data: { id: "stone", pixels: new Uint8Array(256 * 256 * 4) },
+      });
+      verify();
+    }
+  }
 });
 
 test("duplicates, corrupt sheets and a trickle of work cannot hold the first frame indefinitely", (t) => {
@@ -819,6 +871,9 @@ test("island workers only paint their destination, transfer full precision and l
     assert.equal(map.anisotropy, 4);
     assert.equal(map.flipY, true);
     const direct = roomSheet(id);
+    assert.equal(packet.image.readback, true);
+    assert.equal(direct.image.readback, true);
+    assert.equal(map.image.readback, true);
     assert.equal(direct.image.commands, packet.image.commands);
     if (id === "desk") {
       const before = map.version;

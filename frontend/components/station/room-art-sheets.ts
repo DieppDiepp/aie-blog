@@ -1,4 +1,5 @@
 import type * as T from "three";
+import { atlasOptions } from "./paint-paper";
 import { roomTexture } from "./room-texture";
 import type { Surface } from "./attention-desk";
 import { paintRoom, paintStudy, tiles, type Interior } from "./room-paint";
@@ -17,7 +18,7 @@ export function roomSheet(id: Interior, detail?: Surface, row = 0) {
   const scale = 1024 / width;
   canvas.width = 1024;
   canvas.height = height * scale;
-  const c = canvas.getContext("2d")!;
+  const c = canvas.getContext("2d", atlasOptions)!;
   paintRoom(c, id, detail, row);
   const texture = roomTexture(canvas);
   if (!detail) return texture;

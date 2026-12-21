@@ -116,6 +116,62 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     );
   }
   await t.test(
+    "restoring a doorway starts one painter before the first frame and cancels on return",
+    () => {
+      const doors = lib("zones").zones;
+      const desk = doors.find((z) => z.id === "desk");
+      const requests = [];
+      let stopped = 0;
+      const worker = {
+        postMessage({ id }) {
+          requests.push(id);
+        },
+        terminate() {
+          stopped++;
+        },
+      };
+      const inside = new T.Scene();
+      const kits = [];
+      const stub = {
+        current: () => undefined,
+        load(id) {
+          kits.push(id);
+          return new Promise(() => {});
+        },
+      };
+      const restored = lib("plaza").plaza(
+        inside,
+        new T.PerspectiveCamera(56, 1.6, 0.1, 200),
+        lib("atlas").landing(desk),
+        "day",
+        preferences,
+        {},
+        false,
+        noop,
+        noop,
+        6,
+        undefined,
+        () => worker,
+        undefined,
+        stub,
+      );
+      try {
+        assert.deepEqual(requests, ["desk"]);
+        restored.render(0, 0, false);
+        assert.deepEqual(requests, ["desk"]);
+        assert.deepEqual(kits, ["desk"]);
+        assert.equal(stopped, 0);
+        restored.reset();
+        assert.equal(stopped, 1);
+        assert.equal(worker.onmessage, null);
+      } finally {
+        restored.disposeRooms();
+        lib("parts").disposeScene(inside);
+      }
+      assert.equal(stopped, 1);
+    },
+  );
+  await t.test(
     "the first bridge loads only its device alongside the shared room code",
     async () => {
       const equipment = {

@@ -1,4 +1,5 @@
 import { paintRoom, type Interior } from "./room-paint";
+import { atlasOptions } from "./paint-paper";
 import { etchGlass } from "./lab-glass";
 import { paintPlanet, globeCount } from "./astronomy/planet-paint";
 
@@ -13,7 +14,7 @@ export type PaintResult = {
 // this worker and transfer the pixels without cloning them on the UI thread.
 self.onmessage = ({ data: { id, planets } }: MessageEvent<PaintRequest>) => {
   const canvas = new OffscreenCanvas(1024, 1024);
-  paintRoom(canvas.getContext("2d")!, id);
+  paintRoom(canvas.getContext("2d", atlasOptions)!, id);
   const maps =
     id === "sky" && planets
       ? Array.from({ length: globeCount }, (_, i) => paintPlanet(i))

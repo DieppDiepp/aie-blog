@@ -511,6 +511,10 @@ export function plaza(
     },
   );
   lamp.bind(scene);
+  // A saved position can already be at a door. Start the matching painter
+  // before the first shadow and shader passes monopolise the UI thread.
+  // The usual central spawn is outside all four streaming regions.
+  rooms.approach(walker.pose);
   const target = new T.Vector3();
   const marker = part(
     directions,
