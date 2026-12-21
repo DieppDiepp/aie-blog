@@ -8,7 +8,7 @@ const surfaceVaryings = `
      varying vec3 pigment, n, eye, strand;
      // Constant across each triangle: view-space sun and surface kind
      // (-3 sleeve braid, -2 gilt leaf, -1 bodice, 0 woven, 1 hair, 2 painted silk, 3 star sleeves, 4 glass display, 5 jet, 6 hands, 7 sapphire, 8 pearls, 9 collar, 10 bow, 11 tails,
-     // 12 crystal, 14 pearl stud, 15 epaulet).
+     // 12 crystal, 14 pearl stud, 15 epaulet, 16 wrist clasp).
      flat varying vec4 surface;
 `;
 
@@ -20,6 +20,19 @@ export function coatMaterial(wake?: () => void) {
   const fingers = [new T.Vector4(0, 0, 0, 0), new T.Vector4(0, 0, 0, 0)];
   const pianoPalm = [new T.Matrix4(), new T.Matrix4()];
   const pianoPads = Array.from({ length: 10 }, () => new T.Vector4(0, 0, 0, 0));
+  // Three uploads uniform arrays on every draw. While walking send only
+  // the cached switch, including the first frame away from the bench.
+  function onKeys() {
+    return pianoPads[0].w > 0 || pianoPads[5].w > 0;
+  }
+  function keyboardOnly<T>(value: T[]) {
+    return {
+      value,
+      get needsUpdate() {
+        return onKeys();
+      },
+    };
+  }
   const bend = new T.Vector4();
   const stride = new T.Vector3();
   const flow = new T.Vector4(0, 0, 0, 0);
@@ -34,8 +47,14 @@ export function coatMaterial(wake?: () => void) {
       guideLids: { value: 0 },
       hands: { value: hands },
       fingers: { value: fingers },
-      pianoPalm: { value: pianoPalm },
-      pianoPads: { value: pianoPads },
+      pianoPalm: keyboardOnly(pianoPalm),
+      pianoNormal: keyboardOnly([new T.Matrix3(), new T.Matrix3()]),
+      pianoPads: keyboardOnly(pianoPads),
+      onKeys: {
+        get value() {
+          return onKeys();
+        },
+      },
       bend: { value: bend },
       flow: { value: flow },
       silkMap: { value: null },
@@ -48,8 +67,10 @@ export function coatMaterial(wake?: () => void) {
     vertexShader: `
      uniform vec4 bend,flow,hands[2],fingers[2],tieRotation;
      uniform vec3 tieOrigin;
+     uniform bool onKeys;
      uniform vec4 pianoPads[10];
      uniform mat4 pianoPalm[2];
+     uniform mat3 pianoNormal[2];
      mat2 hinge(float a){
        float c=cos(a),s=sin(a);
        return mat2(c,s,-s,c);
@@ -73,7 +94,7 @@ export function coatMaterial(wake?: () => void) {
        vec3 p=position, normalLocal=normal;
        strand=vec3(tailoring.xy,tailoring.w)*.01;
        surface.w=(tailoring.z==1.||tailoring.z==2.)?1.:0.;
-       if(tailoring.z==5.){
+       if(tailoring.z==5. || tailoring.z==6.){
          float side=tailoring.x, digit=tailoring.y;
          int hand=side<0.?0:1;
          vec4 pose=hands[hand];
@@ -83,7 +104,7 @@ export function coatMaterial(wake?: () => void) {
          vec3 axis=isThumb?vec3(0.,-cos(.53),sin(.53)):vec3(-side*sin(.27),-cos(.27),0.);
          float size=digit==1.?.77:digit==2.?.96:digit==3.?1.:.89;
          float len=isThumb?${thumb.length}:${finger.length}*size;
-         float influence=pianoPads[5*hand].w*strand.z;
+         float influence=onKeys?pianoPads[5*hand].w*strand.z:0.;
          // The seated grip replaces the walking curl on each digit. Keep
          // both poses for the weighted wrist seam and the seating blend.
          if(influence<1.){
@@ -159,13 +180,18 @@ export function coatMaterial(wake?: () => void) {
              posedN=mix(N,vec3(side,0.,0.),.57*join);
            }
            p=mix(p,(pianoPalm[hand]*vec4(posed,1.)).xyz,influence);
-           normalLocal=normalize(mix(normalLocal,transpose(inverse(mat3(pianoPalm[hand])))*posedN,influence));
+           normalLocal=normalize(mix(normalLocal,pianoNormal[hand]*posedN,influence));
          }
          // Keep the manicure in rest coordinates so the crescents track
          // every digit through the wrist hinge, hand poses and piano IK.
          surface.w=6.;
          strand=vec3(0.,-2.,0.);
-         if(digit!=0.){
+         if(tailoring.z==6.){
+           // The setting follows the wrist, but its inlay is measured
+           // along the original tapered hem in forearm metres.
+           surface.w=16.;
+           strand=vec3(position.x*side,position.y,position.z-.002);
+         }else if(digit!=0.){
            vec3 delta=position-root;
            float along=dot(delta,axis);
            float across=isThumb?dot(delta.yz,vec2(sin(.53),cos(.53))):delta.z;
@@ -533,6 +559,22 @@ export function coatMaterial(wake?: () => void) {
          }
          cloth=mix(cloth,vec3(.94,.64,.29),twin*(1.-smoothstep(.003,.014,aa)));
          col=mix(cloth,piping,trim)*light;
+       }else if(surface.w==16.){
+         float hem=strand.y+.324+1.74*strand.z*strand.z;
+         float aa=clamp(.62*(texel.y+.32*fibre.z),.0004,.006);
+         float welt=1.-smoothstep(.0013-aa,.0013+aa,abs(hem-.004));
+         vec2 q=vec2(strand.z,strand.y+.311);
+         float lozenge=abs(q.x)+1.52*abs(q.y);
+         float blur=clamp(.6*(fibre.z+1.52*texel.y),.0005,.012);
+         float resolve=(1.-smoothstep(.003,.012,blur))*smoothstep(.014,.036,strand.x);
+         float setting=1.-smoothstep(.017-blur,.017+blur,lozenge);
+         float stone=1.-smoothstep(.012-blur,.012+blur,lozenge);
+         float facet=smoothstep(-blur,blur,q.x+.54*q.y);
+         vec3 ice=mix(vec3(.035,.22,.69),vec3(.29,.88,1.),facet);
+         ice+=vec3(.6,.71,.8)*(1.-smoothstep(.001,.005+blur,abs(q.y-.42*q.x)));
+         vec3 thread=vec3(.96,.67,.29)*light;
+         col=mix(col,thread,welt*(1.-smoothstep(.002,.006,aa)));
+         col=mix(col,mix(thread,ice,stone),setting*resolve);
        }else if(surface.w==6.){
          // Warm skin has no woven threads. Keep this small highlight
          // only while the nail covers several pixels.

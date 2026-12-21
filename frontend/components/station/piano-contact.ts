@@ -34,7 +34,12 @@ const blackRow = -0.584;
 const restingExtension = [0.043, 0.052, 0.056, 0.05, 0.04];
 const pickup = [0.006, 0.004, 0.008, 0.009, 0.004];
 const relaxedSpread = [0.036, 0.018, 0, -0.018, -0.051];
-export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
+export function pianoContact(
+  i: number,
+  pads: T.Vector4[],
+  palms: T.Matrix4[],
+  normal: T.Matrix3,
+) {
   const side = i === 0 ? -1 : 1;
   const frame = new T.Matrix4();
   const tip = new T.Vector3();
@@ -320,6 +325,9 @@ export function pianoContact(i: number, pads: T.Vector4[], palms: T.Matrix4[]) {
       wrist.z + 0.31 * e[6],
     );
     palms[i].copy(forearm.matrixWorld).invert().multiply(frame);
+    // The palm has a nonuniform physical scale. Transform normals once
+    // per hand instead of inverting this matrix at every finger vertex.
+    normal.getNormalMatrix(palms[i]);
     inverse.copy(frame).invert();
     for (let d = 0; d < 5; d++) {
       const p = positions[d];

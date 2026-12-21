@@ -44,6 +44,62 @@ test("two piano hands share the current torso transform while seating, playing a
   disposeScene(scene);
 });
 
+test("only active keyboard poses stream the ten contacts and wrist matrices", () => {
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    sit = pianist(rig, 0, 0);
+  const { onKeys, pianoPads, pianoPalm, pianoNormal } = rig.fabric.uniforms;
+  const check = (enabled) => {
+    assert.equal(onKeys.value, enabled);
+    for (const u of [pianoPads, pianoPalm, pianoNormal])
+      assert.equal(u.needsUpdate, enabled);
+    if (!enabled) return;
+    for (let i = 0; i < 2; i++)
+      assert.deepEqual(
+        pianoNormal.value[i],
+        new T.Matrix3().getNormalMatrix(pianoPalm.value[i]),
+      );
+  };
+  check(false);
+  for (const seated of [0.2, 0.5, 0.52, 0.85, 1, 0.7, 0, 1]) {
+    sit.step([], 1 / 60, false, seated);
+    check(seated > 0.5);
+  }
+  sit.step([60], 1 / 60, false);
+  check(false);
+  sit.step([], 1 / 60, true);
+  check(true);
+  sit.leave();
+  check(false);
+  disposeScene(scene);
+});
+
+test("the cuff follows a partial wrist roll with the top sewn to the sleeve", () => {
+  const scene = new T.Scene(),
+    rig = explorer(scene);
+  for (const { forearm, s } of rig.limbs) {
+    const { position, tailoring } = forearm.children[0].geometry.attributes;
+    let fixed = 0,
+      moving = 0;
+    for (let i = 0; i < position.count; i++) {
+      if (tailoring.getZ(i) !== 6) continue;
+      assert.equal(tailoring.getX(i), s);
+      assert.equal(tailoring.getY(i), 0);
+      const weight = tailoring.getW(i);
+      if (position.getY(i) > -0.308) {
+        assert.equal(weight, 0);
+        fixed++;
+      } else {
+        assert.ok(weight >= 18 && weight <= 30);
+        moving++;
+      }
+    }
+    assert.equal(fixed, 20);
+    assert.equal(moving, 10);
+  }
+  disposeScene(scene);
+});
+
 test("the grand fits its plinth and plays 88 individually hinged keys in one instanced draw", () => {
   const scene = new T.Scene();
   const piano = grandPiano(scene, 5, 13);

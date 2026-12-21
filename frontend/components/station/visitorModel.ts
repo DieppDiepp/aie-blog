@@ -684,29 +684,39 @@ export function explorer(
       [0.046, 0.019, 0.02],
     ]);
     finish(sleeve, 100);
-    cut(
+    const cuff = cut(
       forearm,
       0x344382,
       [
-        [-0.323, 0.046, 0.055, 0.002, 0, 0.009, 0x405794],
-        [-0.299, 0.05, 0.056, 0, 0, 0.011, 0x364778],
-        [-0.287, 0.052, 0.058, 0, 0, 0, 0x41538e],
+        [-0.324, 0.043, 0.048, 0.002, 0, 0.004, 0x405794],
+        [-0.304, 0.052, 0.055, 0, 0, 0.003, 0x364778],
+        [-0.292, 0.049, 0.051, 0, 0, 0, 0x41538e],
       ],
       1,
       10,
     );
     // Carry the digit index through the existing signed byte stream.
     // Zero is the palm, -1 the thumb. Weight fades to zero at the cuff.
-    function markHand(mesh: T.Mesh, digit: number) {
+    function markHand(mesh: T.Mesh, digit: number, kind: 5 | 6 = 5) {
       const pos = mesh.geometry.attributes.position;
       const flags = new T.BufferAttribute(new Int8Array(pos.count * 4), 4);
       for (let j = 0; j < pos.count; j++) {
         const weight =
           digit === 0 ? T.MathUtils.smoothstep(-pos.getY(j), 0.308, 0.347) : 1;
-        flags.setXYZW(j, s, digit, 5, Math.round(100 * weight));
+        // The stiffer satin follows just over half of the wrist bend.
+        // A full fold can pinch the outer rim on a wide bass interval.
+        flags.setXYZW(
+          j,
+          s,
+          digit,
+          kind,
+          Math.round((kind === 6 ? 55 : 100) * weight),
+        );
       }
       mesh.geometry.setAttribute("tailoring", flags);
     }
+    // Pin the upper band to the sleeve and flex only its bottom seam.
+    markHand(cuff, 0, 6);
     markHand(
       cut(
         forearm,
@@ -716,7 +726,7 @@ export function explorer(
           [-0.389, 0.022, 0.0495, 0.008, 0, -0.004, 0xffdfd8],
           [-0.37, 0.027, 0.05, 0.007, 0, 0, 0xffeae5],
           [-0.353, 0.0295, 0.044, 0.006, 0, 0, 0xffe6e1],
-          [-0.332, 0.03, 0.037, 0.003, 0, 0, 0xffdcd1],
+          [-0.332, 0.03, 0.037, 0.003, 0, 0, 0xf3c4bc],
           [-0.302, 0.036, 0.039],
         ],
         0.83,
@@ -748,7 +758,7 @@ export function explorer(
           [-0.057, 0.0125, 0.0102, 0, 0, 0, 0xffdfd9],
           [-0.041, 0.0135, 0.011, 0, 0, 0, 0xf9cec6],
           [-0.022, 0.015, 0.013, 0, 0, 0, 0xffe6de],
-          [-0.004, 0.018, 0.016, -0.004],
+          [-0.004, 0.018, 0.016, -0.004, 0, 0, 0xf8c8c1],
           [0.013, 0.012, 0.011, -0.013],
         ],
         1,
@@ -784,8 +794,8 @@ export function explorer(
             [-0.053, 0.012, 0.008, 0, 0, 0, 0xfbd4cd],
             [-0.038, 0.0138, 0.0088, 0, 0, 0, 0xffe6de],
             [-0.031, 0.0148, 0.009, 0, 0, 0, 0xf9d3cb],
-            [-0.014, 0.016, 0.0106, 0, 0, 0, 0xffe3de],
-            [0.009, 0.014, 0.012],
+            [-0.014, 0.016, 0.0106, 0, 0, 0, 0xffdbd5],
+            [0.009, 0.014, 0.012, 0, 0, 0, 0xe9b6b0],
           ],
           1,
           8,

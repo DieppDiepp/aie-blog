@@ -673,7 +673,7 @@ test("strand and hem weights survive rigid batching, leaving the face and plain 
     assert.equal(a.count, o.geometry.getAttribute("position").count);
     for (let i = 0; i < a.count; i++) flags.add(a.getZ(i));
   });
-  assert.deepEqual([...flags].sort(), [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual([...flags].sort(), [0, 1, 2, 3, 4, 5, 6]);
   assert.equal(rig.face.geometry.getAttribute("tailoring"), undefined);
   assert.equal(rig.fabric.uniforms.bend.value, rig.bend);
 });
@@ -914,6 +914,8 @@ test("each triangle in the walking and portrait batches shares one surface type"
           "pearl stud",
           "epaulet",
         ][tailoring.getW(i) - 107];
+      if (k === 5) return "hand";
+      if (k === 6) return "wrist clasp";
       if (k === 1 || k === 2) return "hair";
       if (k === 4 && tailoring.getY(i) < 0) return "panel";
       return "weave";
@@ -929,6 +931,8 @@ test("each triangle in the walking and portrait batches shares one surface type"
       "weave",
       "hair",
       "panel",
+      "hand",
+      "wrist clasp",
       "cuff",
       "braid",
       "bevel",

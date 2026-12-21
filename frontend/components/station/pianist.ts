@@ -115,6 +115,7 @@ export function pianist(rig: Rig, x: number, z: number, touch?: KeyContact) {
       i,
       rig.pianoPads,
       rig.fabric.uniforms.pianoPalm.value,
+      rig.fabric.uniforms.pianoNormal.value[i],
     );
     return {
       contact,
