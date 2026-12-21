@@ -71,7 +71,7 @@ export type GroveMaps = {
 };
 
 // The detailed prototypes use the plaza's existing foliage and bark atlases.
-// Each distant crown projects that same sheet over its low polygon hull.
+// Distant crowns carry their own UVs into the same sheet, including shadows.
 export function branchLight(
   paint: T.MeshLambertMaterial,
   maps: GroveMaps,
@@ -91,14 +91,13 @@ export function branchLight(
       uniform float groveWind;
       uniform vec2 crosswind;
       varying vec3 vTwig;
-      varying vec3 vLocal;
     ` +
-      shader.vertexShader.replace(
-        "#include <begin_vertex>",
-        `
+      shader.vertexShader
+        .replace(
+          "#include <begin_vertex>",
+          `
       #include <begin_vertex>
       vTwig=vec3(twig.xy/255.,twig.z);
-      vLocal=position;
       // Bend the whole stem first. The same height law holds at every fork.
       vec3 sw=(instanceMatrix*vec4(position,1.)).xyz;
       float sway=sin(dot(instanceMatrix[3].xz,vec2(.27,.19))+groveWind*.91);
@@ -113,13 +112,19 @@ export function branchLight(
       float crown=smoothstep(.8,8.4,position.y);
       vColor.rgb*=mix(vec3(.68,.76,.86),vec3(1.16,1.09,.94),crown);
       vec2 shift=vec2(.86,.48)*(flex*.032*sway+reed*.057*rustle)+crosswind*(flex*.038);
-      transformed+=vec3(shift.x,reed*.029*rustle,shift.y)*mat3(instanceMatrix)/dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz);
+      // Sway is already in the parent frame. Project this point directly
+      // instead of undoing the instance transform and applying it again.
+      sw+=vec3(shift.x,reed*.029*rustle,shift.y);
     `,
-      );
+        )
+        .replace(
+          "#include <project_vertex>",
+          `vec4 mvPosition=modelViewMatrix*vec4(sw,1.);
+      gl_Position=projectionMatrix*mvPosition;`,
+        );
     shader.fragmentShader =
       `
       varying vec3 vTwig;
-      varying vec3 vLocal;
       uniform sampler2D groveBark,groveLeaf;
     ` +
       shader.fragmentShader
@@ -132,23 +137,19 @@ export function branchLight(
       if(vTwig.z>.5 && vTwig.z<1.5){
         vec3 bark=texture2D(groveBark,vTwig.xy*vec2(2.,8.)).rgb;
         diffuseColor.rgb*=min(vec3(1.95),vec3(.19)+bark*vec3(4.35,8.1,13.));
-      }else if(vTwig.z>1.5 && vTwig.z<2.5){
-        vec2 patchUV=vLocal.xz*.31+vLocal.y*vec2(.27,.34);
-        // Address the folded tile with the continuous gradients. A 2x2
-        // pixel quad straddling a fold must not select an unrelated mip.
-        vec4 leaves=textureGrad(groveLeaf,.16+.68*abs(fract(patchUV)*2.-1.),1.36*dFdx(patchUV),1.36*dFdy(patchUV));
-        if(leaves.a<.29)discard;
-        diffuseColor.rgb*=.56+leaves.g*1.68;
-      }else if(vTwig.z>2.5 && vTwig.z<3.5){
+      }else if(vTwig.z>1.5 && vTwig.z<3.5){
         vec4 leaves=texture2D(groveLeaf,vTwig.xy);
         // Thin edge-on sprays leave space for the limbs behind them.
         float angle=abs(dot(normalize(vNormal),normalize(vViewPosition)));
-        float coverage=leaves.a*smoothstep(.01,.065,leaves.g)*smoothstep(.012,.19,angle);
-        // Mips average small gaps into the distant sprays. Retain those
-        // edges from the aerial lens instead of clipping entire branches.
-        if(coverage < mix(.54,.32,smoothstep(24.,96.,vViewPosition.z)))discard;
-        float light=clamp(leaves.g*3.87,.0,1.38);
-        diffuseColor.rgb*=.51+light;
+        if(vTwig.z<2.5){
+          if(leaves.a*smoothstep(.005,.13,angle)<.35) discard;
+          diffuseColor.rgb*=.58+leaves.g*2.35;
+        }else{
+          float coverage=leaves.a*smoothstep(.01,.065,leaves.g)*smoothstep(.012,.19,angle);
+          // Mips average small gaps into distant sprays. Retain their edges.
+          if(coverage < mix(.54,.32,smoothstep(24.,96.,vViewPosition.z)))discard;
+          diffuseColor.rgb*=.51+min(leaves.g*3.87,1.38);
+        }
       }else if(vTwig.z>3.5){
         // Pairs of pinnae leave light between the leaflets of a palm.
         float reach=abs(vTwig.y*2.-1.)/max(.11,min(1.,3.8*min(vTwig.x,1.-vTwig.x)));
@@ -162,18 +163,33 @@ export function branchLight(
     `,
         )
         .replace(
-          "#include <opaque_fragment>",
+          "#include <lights_fragment_begin>",
           `
-      // Thin leaf edges pick up skylight from behind, without emissive
-      // colour at night. The key light is the same one lighting the deck.
+      // Only the sun, fill and skylight reach the outer islands.
+      // Keep per-pixel normals on both sides of thin leaf sprays.
+      vec3 daylight=ambientLightColor;
+      #if NUM_HEMI_LIGHTS > 0
+        daylight+=getHemisphereLightIrradiance(hemisphereLights[0],normal);
+      #endif
+      #if NUM_DIR_LIGHTS > 0
+        vec3 sun=directionalLights[0].direction;
+        float nl=dot(normal,sun);
+        daylight+=max(0.,nl)*directionalLights[0].color;
+      #endif
+      #if NUM_DIR_LIGHTS > 1
+        daylight+=max(0.,dot(normal,directionalLights[1].direction))*directionalLights[1].color;
+      #endif
+      vec3 light=daylight*RECIPROCAL_PI;
       #if NUM_DIR_LIGHTS > 0
       if(vTwig.z>1.5){
-        float facing=clamp(dot(normalize(vViewPosition),-directionalLights[0].direction),0.,1.);
-        outgoingLight+=diffuseColor.rgb*directionalLights[0].color*(vec3(.068,.075,.087)+vec3(.21,.205,.11)*facing*facing);
+        float facing=max(0.,dot(normalize(vViewPosition),-sun));
+        light+=directionalLights[0].color*(vec3(.055,.072,.096)+vec3(.21,.205,.11)*facing*facing+vec3(.041,.031,.016)*max(0.,-nl));
       }
       #endif
-      #include <opaque_fragment>
-    `,
-        );
+      reflectedLight.directDiffuse=diffuseColor.rgb*light;
+      `,
+        )
+        .replace("#include <lights_fragment_maps>", "")
+        .replace("#include <lights_fragment_end>", "");
   };
 }

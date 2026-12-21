@@ -1452,6 +1452,10 @@ test("the sun pass borrows all 312 trees even before the first view and leaves l
   let removed = 0,
     released = 0;
   assert.equal(proxies.length, 12);
+  assert.match(
+    proxies[0].material.vertexShader,
+    /twig\.z==4\. .*: twig\.xy\/255\./,
+  );
   for (const [index, m] of proxies.entries()) {
     assert.ok(m.geometry === source[index].geometry);
     assert.ok(m.instanceMatrix !== source[index].instanceMatrix);
@@ -1473,6 +1477,13 @@ test("the sun pass borrows all 312 trees even before the first view and leaves l
   );
   assert.match(shader.fragmentShader, /gardenFocus/);
   assert.match(shader.vertexShader, /groveWind/);
+  assert.doesNotMatch(shader.fragmentShader, /vLocal|<lights_fragment_begin>/);
+  assert.match(shader.fragmentShader, /texture2D\(groveLeaf,vTwig\.xy\)/);
+  // No tree can reach either of the archive's point lights, even
+  // on the inner shore with its widest crown bent into the wind.
+  for (const { trees } of woods)
+    for (const { x, z, scale } of trees)
+      assert.ok(Math.hypot(x, z) - 4.6 * scale > 12);
   const at = woods[0].trees[0];
   grove.advance(at, 0.1, false);
   const initial = groveWind.value;
@@ -1544,7 +1555,7 @@ test("walk, aerial and distant tree resolutions fit their walking cull even in a
   assert.ok(bytes <= 18798);
 });
 
-test("walking silhouettes keep a solid core and articulated tips within the distant forest budget", () => {
+test("walking silhouettes map every core triangle into the foliage atlas within the distant forest budget", () => {
   const { forestTree } = lib("forest-art");
   let triangles = 0,
     bytes = 0;
@@ -1563,7 +1574,19 @@ test("walking silhouettes keep a solid core and articulated tips within the dist
         edges = 0;
       for (let j = 0; j < index.count; j += 3) {
         const kind = twig.getZ(index.getX(j));
-        if (kind === 2) core++;
+        if (kind === 2) {
+          // A zero-area UV triangle reads a stripe or a single transparent
+          // corner on the entire branch, including in the sun pass.
+          const a = index.getX(j),
+            b = index.getX(j + 1),
+            c = index.getX(j + 2);
+          const ux = twig.getX(b) - twig.getX(a),
+            uy = twig.getY(b) - twig.getY(a);
+          const vx = twig.getX(c) - twig.getX(a),
+            vy = twig.getY(c) - twig.getY(a);
+          assert.ok(Math.abs(ux * vy - uy * vx) > 8000, id + " canopy UVs");
+          core++;
+        }
         if (kind !== (palm ? 4 : 3)) continue;
         edges++;
         for (let k = j; k < j + 3; k++) {
@@ -1582,7 +1605,7 @@ test("walking silhouettes keep a solid core and articulated tips within the dist
       g.dispose();
     }
   }
-  assert.ok(triangles > 0 && triangles <= 12500);
+  assert.ok(triangles > 0 && triangles <= 11600);
   assert.ok(bytes <= 16600);
 });
 

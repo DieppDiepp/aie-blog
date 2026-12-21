@@ -96,8 +96,8 @@ export function sunPass(
     scene.add(proxy);
   }
   // The same once-per-station pass also projects the 312 island trees.
-  // Dense centres share a sun-space cutout. Sample the outer sprays
-  // in their own UVs so empty corners cannot cast rectangular shadows.
+  // Crowns and sprays cast the same leaf cutouts they show the lens.
+  // Only the lower palm fronds still need a sun-space pattern.
   const canopy =
     trees &&
     new T.ShaderMaterial({
@@ -112,14 +112,14 @@ export function sunPass(
       void main(){
         vec3 p=(instanceMatrix*vec4(position,1.)).xyz;
         vec3 at=projectPlaza(p);
-        sprig=vec3(twig.z==3. ? twig.xy/255. : at.xy*18.7,twig.z);
+        sprig=vec3(twig.z==4. ? at.xy*18.7 : twig.xy/255.,twig.z);
         gl_Position=vec4(2.*at-1.,1.);
       }`,
       fragmentShader: `
       uniform sampler2D leaf;
       varying vec3 sprig;
       void main(){
-        vec2 uv=abs(sprig.z-3.)<.5 ? sprig.xy : .17+.66*abs(fract(sprig.xy)*2.-1.);
+        vec2 uv=sprig.z<3.5 ? sprig.xy : .17+.66*abs(fract(sprig.xy)*2.-1.);
         if(texture2D(leaf,uv).a<.31 && sprig.z>1.5)discard;
         gl_FragColor=vec4(0.);
       }`,

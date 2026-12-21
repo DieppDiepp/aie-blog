@@ -71,7 +71,7 @@ function install(t, name, value) {
     else delete global[name];
   });
 }
-test("close forest cards skip only empty pixels of the actual fern sheet", (t) => {
+test("walking close-ups and aerial forest cards skip only empty pixels of the fern sheet", (t) => {
   // A quadratic path stays in the convex hull of its control points.
   // Reserve two additional pixels for antialiasing and stroke width.
   let margin = Infinity;
@@ -103,22 +103,24 @@ test("close forest cards skip only empty pixels of the actual fern sheet", (t) =
   paint("fern");
   assert.ok(Number.isFinite(margin));
   const { forestTree } = require("./.compiled/forest-art");
-  let checked = 0;
-  for (const id of ["lab", "desk", "plaza", "sky"])
-    for (const v of [0, 1, 2]) {
-      const g = forestTree(id, v, true);
-      const twig = g.attributes.twig;
-      for (let i = 0; i < twig.count; i++) {
-        if (twig.getZ(i) !== 3) continue;
-        for (const uv of [twig.getX(i), twig.getY(i)]) {
-          const gap = (Math.min(uv, 255 - uv) * 512) / 255;
-          assert.ok(gap >= 24 && gap + 2 < margin);
-          checked++;
+  for (const detail of [true, "aerial"]) {
+    let checked = 0;
+    for (const id of ["lab", "desk", "plaza", "sky"])
+      for (const v of [0, 1, 2]) {
+        const g = forestTree(id, v, detail);
+        const twig = g.attributes.twig;
+        for (let i = 0; i < twig.count; i++) {
+          if (twig.getZ(i) !== 3) continue;
+          for (const uv of [twig.getX(i), twig.getY(i)]) {
+            const gap = (Math.min(uv, 255 - uv) * 512) / 255;
+            assert.ok(gap >= 24 && gap + 2 < margin);
+            checked++;
+          }
         }
+        g.dispose();
       }
-      g.dispose();
-    }
-  assert.ok(checked > 1000);
+    assert.ok(checked > 1000);
+  }
 });
 
 class Paper {
