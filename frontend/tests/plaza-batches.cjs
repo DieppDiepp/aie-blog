@@ -597,7 +597,7 @@ test("packed shade cells preserve both sides of a word boundary and long spans c
   const left = [-0.125, 1.61, 0.125],
     right = [0.125, 1.61, 0.125];
   const span = [-33, 1.61, 0.125, 33, 1.61, 0.125, 33, 1.61, 0.25];
-  // Adjacent cells 127 and 128 occupy bit 31 and bit 0 of different words.
+  // Adjacent cells 287 and 288 occupy bit 31 and bit 0 of different words.
   for (const indexed of [false, true]) {
     assert.deepEqual(
       shade(-0.125, [...left, ...left, ...left], indexed),
@@ -619,6 +619,51 @@ test("packed shade cells preserve both sides of a word boundary and long spans c
     const below = span.map((x, i) => (i % 3 === 1 ? -5 : x));
     assert.deepEqual(shade(0.125, below, indexed), [255, 255, 255]);
   }
+});
+test("shade preserves occupied and empty cells when the strip buffer grows twice", () => {
+  const { bakeOcclusion } = require("./.compiled/occlusion");
+  const receivers = [],
+    blockers = [];
+  // Cross two growth boundaries. Use isolated vertices so no faces can
+  // accidentally fill a hole or mask an incorrectly copied strip.
+  for (let z = -71.875; z < 72; z += 0.25) {
+    for (let x = -71.875; x < 72; x += 8) blockers.push(x, 1.61, z);
+  }
+  const points = (vertices) => ({
+    position: new Float32Array(vertices),
+    index: new Uint16Array(0),
+  });
+  const normals = [];
+  for (const z of [-71.625, 0.125, 71.625]) {
+    for (const x of [-63.875, 0.125, 64.125]) {
+      receivers.push(x, 1.21, z, x + 1, 1.21, z);
+      normals.push(0, 1, 0, 0, 1, 0);
+    }
+  }
+  const receiver = { ...points(receivers), normal: new Float32Array(normals) };
+  const [tint] = bakeOcclusion([points(blockers), receiver]);
+  for (let i = 0; i < tint.length; i += 6)
+    assert.deepEqual(
+      Array.from(tint.subarray(i, i + 6)),
+      [195, 200, 212, 255, 255, 255],
+    );
+  assert.ok(bakeOcclusion([receiver])[0].every((c) => c === 255));
+  assert.deepEqual(bakeOcclusion([points(blockers)]), []);
+});
+test("an empty strip still receives shade from the next Z row", () => {
+  const { bakeOcclusion } = require("./.compiled/occlusion");
+  const receiver = {
+    position: new Float32Array([0.125, 1.61, -0.265]),
+    index: new Uint16Array(0),
+    normal: new Float32Array([0, 0, 1]),
+  };
+  // The near probe falls on an empty Z row, two rows ahead of the receiver.
+  const blocker = {
+    position: new Float32Array([0.125, 1.61, 0.375]),
+    index: new Uint16Array(0),
+  };
+  const [tint] = bakeOcclusion([receiver, blocker]);
+  assert.deepEqual(Array.from(tint), [231, 233, 238]);
 });
 test("cooler shadows in recesses preserve unshadowed paint, luminous materials and the moving palette", () => {
   const root = new T.Group();

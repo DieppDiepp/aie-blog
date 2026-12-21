@@ -10,21 +10,37 @@ export type Surface = {
 // eaves. No lightmaps are uploaded and moving objects never enter this grid.
 const half = 72,
   row = 8 * half,
-  slice = row * row;
+  stride = row / 32,
+  height = 64;
 export function bakeOcclusion(surfaces: Surface[]) {
-  // One occupancy bit per cell. The quarter-metre grid covers all four
-  // pavilions with 2.53 MiB of temporary bits, independent of the far sky.
-  const field = new Uint32Array((slice * 64) / 32);
-  function occupied(cell: number) {
-    return (field[cell >>> 5] >>> (cell & 31)) & 1;
+  if (!surfaces.some((surface) => surface.normal)) return [];
+  // Each allocated strip stores one 32-bit X mask per height at a fixed Z.
+  // Strip zero is permanently empty, so probes never allocate in open air.
+  const offsets = new Uint32Array(stride * row);
+  // 4,096 strips cover the current plaza in 1 MiB. Grow for denser scenes.
+  let masks = new Uint32Array(4096 * height);
+  let next = height;
+  function allocate(strip: number) {
+    if (next === masks.length) {
+      const larger = new Uint32Array(
+        Math.min(next * 2, (offsets.length + 1) * height),
+      );
+      larger.set(masks);
+      masks = larger;
+    }
+    offsets[strip] = next;
+    next += height;
+    return offsets[strip];
   }
   function stamp(x: number, y: number, z: number) {
     const u = Math.floor(x * 4) + row / 2,
       v = Math.floor(z * 4) + row / 2,
       h = Math.floor(y * 4) + 4;
-    if (u >= 0 && u < row && v >= 0 && v < row && h >= 0 && h < 64) {
-      const cell = u + v * row + h * slice;
-      field[cell >>> 5] |= 1 << (cell & 31);
+    if (u >= 0 && u < row && v >= 0 && v < row && h >= 0 && h < height) {
+      const strip = (u + v * row) >>> 5;
+      let base = offsets[strip];
+      if (base === 0) base = allocate(strip);
+      masks[base + h] |= 1 << (u & 31);
     }
   }
   function face(p: Float32Array, a: number, b: number, c: number) {
@@ -83,17 +99,30 @@ export function bakeOcclusion(surfaces: Surface[]) {
     const u = Math.floor(x * 4) + row / 2,
       v = Math.floor(z * 4) + row / 2,
       h = Math.floor(y * 4) + 4;
-    if (u < 1 || u >= row - 1 || v < 1 || v >= row - 1 || h < 1 || h >= 63)
+    if (
+      u < 1 ||
+      u >= row - 1 ||
+      v < 1 ||
+      v >= row - 1 ||
+      h < 1 ||
+      h >= height - 1
+    )
       return 0;
-    const k = u + v * row + h * slice;
+    const strip = (u + v * row) >>> 5;
+    const k = offsets[strip] + h;
+    const word = masks[k];
+    const bit = u & 31;
+    // Only the first and last cells need another strip along X.
+    const left = bit === 0 ? masks[offsets[strip - 1] + h] : word;
+    const right = bit === 31 ? masks[offsets[strip + 1] + h] : word;
     return (
-      (occupied(k) * 2 +
-        occupied(k - 1) +
-        occupied(k + 1) +
-        occupied(k - row) +
-        occupied(k + row) +
-        occupied(k - slice) +
-        occupied(k + slice)) *
+      (2 * ((word >>> bit) & 1) +
+        ((left >>> ((bit + 31) & 31)) & 1) +
+        ((right >>> ((bit + 1) & 31)) & 1) +
+        ((masks[k - 1] >>> bit) & 1) +
+        ((masks[k + 1] >>> bit) & 1) +
+        ((masks[offsets[strip - stride] + h] >>> bit) & 1) +
+        ((masks[offsets[strip + stride] + h] >>> bit) & 1)) *
       0.125
     );
   }
