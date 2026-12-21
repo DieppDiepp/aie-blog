@@ -10,7 +10,7 @@ module.exports = async function checkRecovery(browser, base) {
     page.on("console", (msg) => {
       if (
         (msg.type() === "error" || msg.type() === "warning") &&
-        /WebGLProgram|program not valid|Shader Error|invalid mailbox|WebGL: INVALID_(VALUE|OPERATION)|not a shared image/i.test(
+        /WebGLProgram|program not valid|Shader Error|invalid mailbox|INVALID_(VALUE|OPERATION|FRAMEBUFFER_OPERATION)|Framebuffer is incomplete|not a shared image/i.test(
           msg.text(),
         )
       )
@@ -22,6 +22,28 @@ module.exports = async function checkRecovery(browser, base) {
       });
       const get = HTMLCanvasElement.prototype.getContext;
       window.requests = [];
+      // WebGL 2 can be available without renderable floating-point colours.
+      // Exercise the second recovery in that configuration.
+      window.compact = false;
+      window.packedMaps = 0;
+      const gl = WebGL2RenderingContext.prototype;
+      const extension = gl.getExtension;
+      gl.getExtension = function (name) {
+        if (window.compact && /color_buffer_(half_)?float/i.test(name))
+          return null;
+        return extension.call(this, name);
+      };
+      const storage = gl.texStorage2D;
+      gl.texStorage2D = function (target, levels, format, width, height) {
+        if (
+          window.compact &&
+          format === this.RGB9_E5 &&
+          width === 336 &&
+          height === 128
+        )
+          window.packedMaps++;
+        return storage.apply(this, arguments);
+      };
       window.block = true;
       HTMLCanvasElement.prototype.getContext = function (name, opts) {
         if (name === "webgl2" && this.closest(".st-world") && opts) {
@@ -66,7 +88,11 @@ module.exports = async function checkRecovery(browser, base) {
       /ngắt phiên/,
     );
     assert.equal(await page.locator('.ov-intro a[href="/blog"]').count(), 1);
+    await page.evaluate(() => (window.compact = true));
     await resume();
+    await page.waitForFunction(() => window.packedMaps > 0, null, {
+      timeout: 15000,
+    });
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

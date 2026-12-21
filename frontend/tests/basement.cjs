@@ -62,6 +62,7 @@ function setup(
   }));
   const sound = { play() {}, silence() {} };
   const renderer = {
+    extensions: { has: (name) => name === "EXT_color_buffer_float" },
     toneMapping: T.NoToneMapping,
     toneMappingExposure: 1,
     autoClear: true,
@@ -648,6 +649,7 @@ test("idle light and programs pass to the descent once and release on departure"
     (sound, entries, wake, state) => {
       const jobs = [];
       const renderer = {
+        extensions: { has: (name) => name === "EXT_color_buffer_float" },
         toneMapping: T.NoToneMapping,
         compile() {},
         initTexture() {

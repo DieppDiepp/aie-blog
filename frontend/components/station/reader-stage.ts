@@ -1,4 +1,5 @@
 import * as T from "three";
+import { stationLight } from "./station-light";
 import { foundryProbe } from "./foundry-light";
 import type { CutawayModel } from "./cutaway-model";
 
@@ -15,7 +16,7 @@ export function readerStage(canvas: HTMLCanvasElement, lost: () => void) {
   const renderer = new T.WebGLRenderer({ canvas, context });
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.18;
-  let light: T.WebGLRenderTarget | null = null;
+  let light: ReturnType<typeof stationLight> | null = null;
   let source: CutawayModel | null = null;
   let frame = 0,
     previous = 0,
@@ -71,21 +72,12 @@ export function readerStage(canvas: HTMLCanvasElement, lost: () => void) {
     if (!context!.isContextLost()) renderer.forceContextLoss();
   }
   try {
-    if (context.getExtension("EXT_color_buffer_float")) {
-      const gen = new T.PMREMGenerator(renderer);
-      const env = foundryProbe();
-      try {
-        light = gen.fromEquirectangular(env);
-      } finally {
-        env.dispose();
-        gen.dispose();
-      }
-    }
+    light = stationLight(renderer, foundryProbe());
     canvas.addEventListener("webglcontextlost", lost);
     document.addEventListener("visibilitychange", visible);
     motion.addEventListener("change", wake);
     return {
-      environment: light?.texture ?? null,
+      environment: light.texture,
       wake,
       attach(model: CutawayModel) {
         source = model;

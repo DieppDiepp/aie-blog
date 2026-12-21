@@ -7,11 +7,104 @@ const {
   recallPeriod,
   rememberPeriod,
 } = require("./.compiled/daylight.js");
+const { stationLight } = require("./.compiled/station-light");
+const { plazaProbe } = require("./.compiled/gloaming");
+const { foundryProbe } = require("./.compiled/foundry-light");
 const { lanterns } = require("./.compiled/lanterns.js");
 const { disposeScene } = require("./.compiled/parts.js");
 
+test("a failed HDR filter releases its source and temporary targets", (t) => {
+  let disposed = 0;
+  const source = plazaProbe();
+  source.addEventListener("dispose", () => disposed++);
+  t.mock.method(T.PMREMGenerator.prototype, "fromEquirectangular", () => {
+    throw new Error("filter failed");
+  });
+  const release = t.mock.method(
+    T.PMREMGenerator.prototype,
+    "dispose",
+    () => {},
+  );
+  assert.throws(
+    () =>
+      stationLight({ compile() {}, extensions: { has: () => true } }, source),
+    /filter failed/,
+  );
+  assert.equal(disposed, 1);
+  assert.equal(release.mock.callCount(), 1);
+});
+
+for (const probe of [plazaProbe, foundryProbe]) {
+  test(
+    probe.name + " retains highlights on WebGL2 without floating-point targets",
+    (t) => {
+      t.mock.method(T.PMREMGenerator.prototype, "fromEquirectangular", () =>
+        assert.fail("requires floating-point targets"),
+      );
+      const input = probe();
+      let sources = 0,
+        outputs = 0;
+      input.addEventListener("dispose", () => sources++);
+      const light = stationLight({ extensions: { has: () => false } }, input);
+      const { texture } = light;
+      texture.addEventListener("dispose", () => outputs++);
+      assert.equal(sources, 1);
+      assert.equal(texture.mapping, T.CubeUVReflectionMapping);
+      assert.equal(texture.format, T.RGBFormat);
+      assert.equal(texture.type, T.UnsignedInt5999Type);
+      assert.equal(texture.minFilter, T.LinearFilter);
+      assert.equal(texture.magFilter, T.LinearFilter);
+      const { data, width, height } = texture.image;
+      assert.deepEqual([width, height, data.byteLength], [336, 128, 172032]);
+      function sample(x, y) {
+        const v = data[y * width + x];
+        return [0, 9, 18].map(
+          (shift) => ((v >>> shift) & 511) * 2 ** ((v >>> 27) - 24),
+        );
+      }
+      if (probe === plazaProbe) {
+        const sky = sample(48, 16),
+          floor = sample(48, 48);
+        assert.ok(sky[2] > sky[0] && floor[0] > floor[2]);
+      }
+      // Average linear radiance per bank from the full floating-point filter.
+      // Compare interiors only, but require every gutter to contain light too.
+      const reference =
+        probe === plazaProbe
+          ? [0.681, 0.684, 0.689, 0.697, 0.71, 0.715, 0.716, 0.721]
+          : [0.636, 0.636, 0.639, 0.633, 0.617, 0.607, 0.604, 0.601];
+      let peak = Infinity;
+      for (let bank = 0; bank < 8; bank++) {
+        const size = bank ? 16 : 32;
+        let sum = 0,
+          high = 0;
+        for (let face = 0; face < 6; face++) {
+          const left = (bank ? 48 * (bank - 1) : 0) + (face % 3) * size;
+          const top = (bank ? 64 : 0) + (face < 3 ? 0 : size);
+          for (let y = 0; y < size; y++)
+            for (let x = 0; x < size; x++) {
+              const rgb = sample(left + x, top + y);
+              assert.ok(rgb.every((k) => k > 0 && k < 64));
+              if (!x || !y || x === size - 1 || y === size - 1) continue;
+              sum += rgb[0] + rgb[1] + rgb[2];
+              high = Math.max(high, ...rgb);
+            }
+        }
+        assert.ok(
+          Math.abs(sum / (18 * (size - 2) ** 2) - reference[bank]) < 0.025,
+        );
+        assert.ok(high < peak);
+        if (!bank) assert.ok(high > (probe === plazaProbe ? 30 : 4));
+        peak = high;
+      }
+      assert.equal(outputs, 0);
+      light.dispose();
+      assert.equal(outputs, 1);
+    },
+  );
+}
+
 test("the plaza filters a compact outdoor probe with warm ground and a bright sky", () => {
-  const { plazaProbe } = require("./.compiled/gloaming");
   const probe = plazaProbe();
   const { width, height, data } = probe.image;
   assert.equal(data.byteLength, 256 * 128 * 8);

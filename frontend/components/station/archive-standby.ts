@@ -1,5 +1,6 @@
 import * as T from "three";
 import { rigidSphere } from "./float-xyz";
+import { stationLight } from "./station-light";
 import { foundryProbe } from "./foundry-light";
 import {
   archiveSource,
@@ -120,18 +121,11 @@ export function archivePlan(
     programs.collect(hall);
   }
   let work: ReturnType<typeof build> | undefined;
-  let map: T.WebGLRenderTarget | undefined;
+  let map: ReturnType<typeof stationLight> | undefined;
   const programs = preparePrograms(hall, camera, () => selection !== undefined);
   function light(renderer: T.WebGLRenderer) {
     if (map) return;
-    const gen = new T.PMREMGenerator(renderer),
-      probe = foundryProbe();
-    try {
-      map = gen.fromEquirectangular(probe);
-    } finally {
-      probe.dispose();
-      gen.dispose();
-    }
+    map = stationLight(renderer, foundryProbe());
     hall.environment = map.texture;
     hall.environmentIntensity = 1.05;
     hall.add(new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.55));

@@ -62,6 +62,7 @@ import {
 } from "./atlas";
 import type { Pose } from "./movement";
 
+import { stationLight } from "./station-light";
 import { plazaProbe } from "./gloaming";
 import { disposeScene } from "./parts";
 import type { StationSound } from "./sound";
@@ -452,13 +453,9 @@ function MountedWorld({
     // reflection probe and mesh bake. No worker is started on the home
     // page or for the separate machine view.
     const scenery = walking ? prepareScenery(launchScenery, wake) : undefined;
-    const gen = new T.PMREMGenerator(renderer);
-    const env = walking ? plazaProbe() : foundryProbe();
-    const light = gen.fromEquirectangular(env);
+    const light = stationLight(renderer, walking ? plazaProbe() : foundryProbe());
     scene.environment = light.texture;
     scene.environmentIntensity = walking ? 0.52 : 1.05;
-    env.dispose();
-    gen.dispose();
     if (!walking) scene.add(new T.HemisphereLight(0xfff7ef, 0x8597ac, 0.55));
     const thoughts = new Thoughts();
     const say = (key: Line) => sound.speak(key, prefs.voice);
