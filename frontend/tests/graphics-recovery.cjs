@@ -56,6 +56,12 @@ module.exports = async function checkRecovery(browser, base) {
           else if (comparison[1] === "shadeMap") window.petShadows++;
         }
         if (code.includes("guide=courtFinish(map,")) {
+          const shore = code.indexOf("float coveDepth(");
+          const axis = code.indexOf("vec2 walkwayAxis(");
+          if (shore !== -1 && axis !== -1)
+            window.shoreGLSL =
+              code.slice(shore, code.indexOf("float washCove(", shore)) +
+              code.slice(axis, code.indexOf("vec2 walkwayFinish(", axis));
           const rail = code.indexOf("float postAlignment(");
           if (rail !== -1)
             window.railGLSL = code.slice(rail, code.indexOf("vec3 galleryBounce(", rail));

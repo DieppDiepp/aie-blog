@@ -116,6 +116,22 @@ export function deck(
       // resolvable. Include the warp in the gradients before branching.
       vec2 grainUV=mat2(.72,.68,-.68,.72)*slab*vec2(.18,.53)+sampleStone.r*.063;
       vec2 dx=dFdx(grainUV),dy=dFdy(grainUV);
+      vec2 shoreAxis=vec2(0.),islandUV=vec2(0.);
+      float bank=2.,wetSand=0.;
+      if(meadow>0. && spread<.25){
+        shoreAxis=walkwayAxis(eastSouth);
+        islandUV=toIsland(nearestWall.xy,shoreAxis);
+        if(radius2<841. && radius2>196. && spread<.21){
+          bank=coveDepth(islandUV,2.*eastSouth.y-1.);
+          if(abs(bank)<.61){
+            float blend=1.-smoothstep(.075,.21,spread);
+            float edge=.007+.51*spread;
+            float lip=1.-smoothstep(-edge,edge,bank);
+            spring=mix(spring,lip,blend*(1.-smoothstep(.16,.36,abs(bank))));
+            wetSand=washCove(bank,sampleStone,blend,diffuseColor.rgb);
+          }
+        }
+      }
       float closeUp=(1.-smoothstep(.095,.25,spread))*(1.-spring);
       vec4 sediment=vec4(${stoneMean.join(",")});
       if(closeUp>.001)sediment=mix(sediment,textureGrad(strata,grainUV,dx,dy),closeUp);
@@ -155,7 +171,7 @@ export function deck(
           "#include <roughnessmap_fragment>",
           `
      #include <roughnessmap_fragment>
-     roughnessFactor=mix(clamp(.43+.13*chalk+.19*flecks+.19*wear+.39*meadow,.31,.92),.19,spring);
+     roughnessFactor=mix(clamp(.43+.13*chalk+.19*flecks+.19*wear+.39*meadow-.37*wetSand,.31,.92),.19,spring);
     `,
         )
         .replace(
@@ -173,7 +189,7 @@ export function deck(
      if(spread<.15 && radius<16.)
        guide=courtFinish(map,slab,radius,turn,slopeX,slopeY,spread,diffuseColor.rgb,roughnessFactor,incline);
      if(meadow>0. && closeUp>.001 && spring<.5)
-       incline+=walkwayFinish(nearestWall.xy,eastSouth,slopeX,slopeY,chalk,closeUp,diffuseColor.rgb,roughnessFactor);
+       incline+=walkwayFinish(islandUV,shoreAxis,eastSouth,slopeX,slopeY,chalk,closeUp,diffuseColor.rgb,roughnessFactor);
      normal=normalize(normal+mat3(viewMatrix)*vec3(incline.x,0.,incline.y));
     `,
         )
@@ -217,7 +233,11 @@ export function deck(
         outgoingLight+=vec3(.13,.22,.33)*sky*power*(1.-emissive.r);
         outgoingLight+=vec3(1.,.54,.15)*gold*power*(.35+.25*emissive.r);
       }
-      if(spring>.001) outgoingLight=mix(outgoingLight,springLight(outgoingLight,slab,eye,spread),spring);
+      if(spring>.001){
+        int island=int(eastSouth.x+2.*eastSouth.y);
+        vec3 water=springLight(outgoingLight,slab,eye,spread,bank,flecks,island);
+        outgoingLight=mix(outgoingLight,water,spring);
+      }
       #include <opaque_fragment>
       `,
         );

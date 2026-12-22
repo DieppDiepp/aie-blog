@@ -1735,6 +1735,67 @@ test("spring contacts follow the scalloped shores on every rotated island", () =
   }
 });
 
+test("the four nearest real trunks on each bank share one compact reflection table", () => {
+  const { springStands, bankReflection } = lib("spring-reflection");
+  const { terrainHeight, tarn } = lib("terrain");
+  const stands = springStands();
+  assert.ok(stands instanceof Float32Array);
+  assert.equal(stands.byteLength, 256);
+  assert.doesNotMatch(bankReflection, /sampler|texture\w*\(|\bfor\s*\(/);
+  const visited = new Set();
+  for (const { bridge, trees } of woods) {
+    const { x, z } = tarn(bridge);
+    const center = onIsland(bridge, x, z);
+    const closest = [...trees]
+      .sort((a, b) => dist(center, a) - dist(center, b))
+      .slice(0, 4);
+    const index = (center.x > 0 ? 1 : 0) + (center.z > 0 ? 2 : 0);
+    visited.add(index);
+    for (const [i, tree] of closest.entries()) {
+      const start = index * 16 + i;
+      assert.equal(stands[start], Math.fround(tree.x));
+      assert.equal(stands[start + 4], Math.fround(tree.z));
+      assert.equal(stands[start + 8], Math.fround(terrainHeight(tree.x, tree.z)));
+      assert.equal(stands[start + 12], Math.fround(1 / tree.scale));
+    }
+  }
+  assert.equal(visited.size, 4);
+});
+
+test("the close wet shelf stays inside its cheap culling band and clear of all painted pads", () => {
+  const { springEdge } = lib("spring-water");
+  const { shoreRadius, tarn, waterline } = lib("terrain");
+  const { springBlooms } = lib("reed-beds");
+  assert.doesNotMatch(springEdge, /sampler|\b(?:sin|cos|atan|texture\w*|dFdx|dFdy|fwidth)\(/);
+  for (const { bridge } of woods) {
+    const pool = tarn(bridge);
+    const scale = (pool.rx + pool.rz) / 2;
+    const pads = Array.from(springBlooms(bridge)).flatMap((bed) => bed.pads);
+    for (let i = 0; i < 256; i++) {
+      const a = (i * Math.PI) / 128;
+      const dx = Math.cos(a),
+        dz = Math.sin(a);
+      for (const offset of [-0.61, 0.61]) {
+        const r = waterline * shoreRadius(a) + offset / scale;
+        const p = onIsland(
+          bridge,
+          pool.x + dx * r * pool.rx,
+          pool.z + dz * r * pool.rz,
+        );
+        const radius = dist(p, bridge.site);
+        assert.ok(radius > 14 && radius < 29);
+        assert.ok(r * r > 0.36 && r * r < 1.63);
+      }
+      for (const pad of pads) {
+        const u = (pad.u + pad.radius * dx - pool.x) / pool.rx;
+        const v = (pad.v + pad.radius * dz - pool.z) / pool.rz;
+        const edge = waterline * shoreRadius(Math.atan2(v, u));
+        assert.ok((edge - Math.hypot(u, v)) * scale > 0.61);
+      }
+    }
+  }
+});
+
 test("spring waves follow planted boots, fade and reset on dry land, warp and reduced motion", () => {
   const { springWater } = lib("spring-water");
   const sky = lib("glazing").skyLighting(

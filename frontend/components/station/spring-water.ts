@@ -1,7 +1,8 @@
 import * as T from "three";
 import { plantedLeg } from "./gait";
 import { bridges } from "./archipelago";
-import { tarn, shoreRadius, waterline } from "./terrain";
+import { cove, tarn, shoreRadius, waterline } from "./terrain";
+import { bankReflection, springStands } from "./spring-reflection";
 import { sampleSky, type skyLighting } from "./glazing";
 import { waveField } from "./pool-waves";
 import type { Walker } from "./movement";
@@ -37,6 +38,7 @@ export function springWater(
   const foot = new T.Vector3();
   const uniforms = {
     ...sky,
+    springStand: { value: springStands() },
     journey,
     crosswind,
     strike: { value: strike },
@@ -94,18 +96,57 @@ export function springWater(
   };
 }
 
-// Read the wetness painted in the deck's existing alpha channel. Only the
-// interior of an island can contain water. Keep the half-alpha cliff edges
-// and their mip transitions out of this band.
+// The atlas is deliberately coarse. Keep it for distant ponds and for
+// the dry lily pads inside each pool. At arm's length reconstruct the
+// same shoreline as the heel test and filter it in metres, not texels.
+const reference = pools.find(({ bridge }) => bridge.site.id === "lab")!.pool;
+export const springEdge = /* glsl */ `
+  float springMask(float radius2,float coverage){
+    return step(radius2,841.)*step(.95,coverage)*smoothstep(.005,.035,1.-coverage);
+  }
+
+  // Local x points across the bridge, y from the building to the
+  // landing. Heights on both banks share the same four cove harmonics.
+  float coveDepth(vec2 local,float side){
+    vec2 center=vec2(${reference.x}*side,${reference.z});
+    vec2 q=(local-center)*vec2(${(1 / reference.rx).toFixed(9)},${(1 / reference.rz).toFixed(9)});
+    float r2=dot(q,q);
+    if(r2>1.63)return 2.;
+    if(r2<.36)return -2.;
+    float inv=inversesqrt(r2);
+    float s=q.y*inv;
+    float t=s*s;
+    float four=1.-8.*t*(1.-t);
+    float three=s*(3.-4.*t);
+    float radius=${waterline}*(${cove.round}+${cove.lobe}*four+${cove.inlet}*three);
+    // Positive on dry land. Use the mean radius for the shelf width.
+    return ${(reference.rx + reference.rz) * 0.5}*(r2*inv-radius);
+  }
+
+  // Narrow wet sand, pale submerged gravel and a broken meniscus.
+  // Erode and light the edge with the existing strata sample.
+  float washCove(float bank,vec4 rock,float blend,inout vec3 bed){
+    float s=rock.r-.52;
+    float grit=rock.a-.5;
+    float wet=1.-smoothstep(.013,.24,abs(bank-.052*s));
+    float shallow=1.-smoothstep(.03,.53,abs(bank+.07));
+    float glint=smoothstep(.12,.34,s*.77+grit);
+    vec3 sand=mix(bed*vec3(.70,.79,.79),vec3(.69,.61,.43),glint*.44);
+    vec3 clear=mix(bed,vec3(.18,.63,.49),.22)*(.95+.35*glint+.38*s);
+    vec3 shelf=mix(sand,clear,1.-smoothstep(-.038,.065,bank));
+    bed=mix(bed,shelf,blend*shallow);
+    return wet*blend;
+  }
+`;
+
 export const shoals = /* glsl */ `
   ${sampleSky}
   ${waveField}
+  ${springEdge}
+  ${bankReflection}
   uniform float journey;
-  float springMask(float radius2, float coverage){
-    return step(radius2,841.)*step(.95,coverage)*smoothstep(.005,.035,1.-coverage);
-  }
   uniform vec2 crosswind;
-  vec3 springLight(vec3 bed,vec2 p,vec3 eye,float spread){
+  vec3 springLight(vec3 bed,vec2 p,vec3 eye,float spread,float bank,float grit,int island){
     // One ship clock. Change the pressure on two fixed wave trains instead
     // of rotating the wave field around the world origin on a wind shift.
     float phase=journey*3.14159265;
@@ -127,7 +168,10 @@ export const shoals = /* glsl */ `
     vec3 reflected=reflect(-eye,n);
     vec2 coord=skyProjection(reflected);
     vec3 skyLight=skyColor(coord);
-    float fresnel=pow(clamp(1.-dot(eye,n),0.,1.),4.);
+    float grove=bankReflection(p,reflected,island,spread);
+    float grazing=clamp(1.-dot(eye,n),0.,1.);
+    float fresnel=grazing*grazing;
+    fresnel*=fresnel;
     // Broaden subpixel filaments before fading them out. spread was
     // measured on both sides of the shoreline, before the water branch.
     float net=0.;
@@ -140,9 +184,23 @@ export const shoals = /* glsl */ `
     }
     float gleam=pow(max(0.,dot(reflected,normalize(vec3(-16.,24.,-9.)))),185.);
     float day=skyWeights.x+.58*skyWeights.y;
+    // The submerged shelf shows through the branches. Ripple normals
+    // displace the trunks and the canopy together with the reflected sky.
     vec3 surface=mix(bed*vec3(.73,.9,.94),skyLight,.12+.61*fresnel);
-    surface+=vec3(1.,.83,.52)*gleam*day;
+    surface*=1.-grove*vec3(.54,.405,.33);
+    surface+=vec3(1.,.83,.52)*gleam*day*(1.-grove);
     surface+=vec3(.25,.73,.71)*(.06+day)*(.145*net+.29*max(0.,foot.z));
+    if(abs(bank)<.44 && spread<.125){
+      // The first line stays on the boot boundary. A broken, fainter
+      // second ripple laps up the shelf without displacing that line.
+      float width=.018+.53*spread;
+      float edge=1.-smoothstep(.002,width,abs(bank+.016));
+      float line=bank+.161+.038*roll.x+.039*roll.y+.05*grit;
+      float echo=1.-smoothstep(.001,width*.90,abs(line));
+      float breakUp=smoothstep(-.11,.52,grit+.48*roll.y+.18*roll.x);
+      float foam=(.014/width)*((.44+.69*breakUp)*edge+.69*echo*breakUp);
+      surface+=vec3(.75,1.,.94)*foam*(.062+.83*day)*chop;
+    }
     return surface;
   }
 `;

@@ -17,6 +17,7 @@ module.exports = function checkSkyProjection() {
       throw Error(gl.getShaderInfoLog(stage));
     gl.attachShader(program, stage);
   }
+  if (!window.shoreGLSL) throw Error("Missing spring projection");
   if (!window.skyProjectionGLSL) throw Error("Missing station sky shader");
   add(
     gl.VERTEX_SHADER,
@@ -27,7 +28,7 @@ module.exports = function checkSkyProjection() {
   );
   add(
     gl.FRAGMENT_SHADER,
-    window.skyProjectionGLSL +
+    window.skyProjectionGLSL + window.shoreGLSL +
       `
     out vec4 verdict;
     void main(){
@@ -42,7 +43,19 @@ module.exports = function checkSkyProjection() {
       float dy=abs(p.y-clamp(.5+3.*(uv.y-.5),0.,1.))*512.;
       if(uv.y==0.)dy=abs(p.y-(uv.x<.5?0.:1.))*512.;
       bool ok=(dx<.03 || uv.y==0.) && dy<.03 && !any(isnan(p));
-      verdict=vec4(ok ? 0. : 1.,0.,0.,1.);
+      // Project a band either side of the heel boundary into all four
+      // island frames. Compare the real shader with the terrain formula.
+      float row=floor(gl_FragCoord.y);
+      vec2 quadrant=vec2(mod(row,2.),mod(floor(row*.5),2.));
+      vec2 dir=2.*quadrant-1.;
+      vec2 axis=normalize(vec2(53.,36.)*dir);
+      float offset=(floor(row*.25)-31.5)*.002;
+      float r=1.01*(.93+.06*cos(4.*a)+.07*sin(3.*a))+offset;
+      vec2 at=vec2(-7.6*dir.y,19.8)+r*vec2(4.35*cos(a),6.15*sin(a));
+      vec2 delta=at.y*axis+at.x*vec2(axis.y,-axis.x);
+      float bank=coveDepth(toIsland(delta,walkwayAxis(quadrant)),dir.y);
+      bool matchBank=abs(bank-5.25*offset)<.003 && bank*offset>0.;
+      verdict=vec4(ok ? 0. : 1.,matchBank ? 0. : 1.,0.,1.);
     }`,
   );
   gl.linkProgram(program);
@@ -54,6 +67,7 @@ module.exports = function checkSkyProjection() {
   gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, buf);
   if (gl.getError() !== gl.NO_ERROR) throw Error("Sky check failed to render");
   for (let i = 0; i < buf.length; i += 4) {
+    if (buf[i + 1]) throw Error("Shoreline drift at sample " + i / 4);
     if (buf[i] || !buf[i + 3])
       throw Error("Sky projection drift at sample " + i / 4);
   }

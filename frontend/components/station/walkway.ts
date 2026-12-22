@@ -16,12 +16,17 @@ const reference = bridges.find(({ site }) => site.id === "lab")!;
 const stone = walkwayLayout(reference);
 const cedar = walkwayLayout(bridges.find(({ site }) => site.id === "desk")!);
 export const walkwayFinish = /* glsl */ `
-  vec2 walkwayFinish(vec2 delta,vec2 quadrant,vec2 dx,vec2 dy,float grain,float proximity,
+  vec2 walkwayAxis(vec2 quadrant){
+    return (quadrant*2.-1.)*vec2(${reference.x.toFixed(8)},${reference.z.toFixed(8)});
+  }
+  vec2 toIsland(vec2 delta,vec2 axis){
+    return vec2(dot(delta,vec2(axis.y,-axis.x)),dot(delta,axis));
+  }
+  vec2 walkwayFinish(vec2 nearPath,vec2 along,vec2 quadrant,vec2 dx,vec2 dy,float grain,float proximity,
                      inout vec3 albedo,inout float roughness){
-    vec2 along=(quadrant*2.-1.)*vec2(${reference.x.toFixed(8)},${reference.z.toFixed(8)});
     vec2 across=vec2(-along.y,along.x);
-    float u=dot(delta,across);
-    float v=dot(delta,along)-${reference.site.radius.toFixed(4)};
+    float u=-nearPath.x;
+    float v=nearPath.y-${reference.site.radius.toFixed(4)};
     float bank=abs(u);
     if(bank>=${reference.half} || v<=.25 || v>=${stone.length.toFixed(4)})return vec2(0.);
 
