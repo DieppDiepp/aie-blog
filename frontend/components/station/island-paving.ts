@@ -10,6 +10,7 @@ import type { Brush } from "./paint-paper";
 import type { bridges } from "./archipelago";
 import { scatter } from "./scatter";
 import { walkwayLayout } from "./walkway";
+import { paintVerge } from "./verge";
 
 const tau = 2 * Math.PI;
 const finishes = {
@@ -340,6 +341,7 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
     wash(spot.x + 1.18, spot.z + 0.59, spot.radius * 1.34, "#2a293a");
     wash(spot.x, spot.z, spot.radius * 0.9, "#192436");
   }
+  paintVerge(c, bridge, moss);
   // Scattered accents on the sunlit banks follow the same seed as
   // the terrain colours. Keep the crossing and the pond clear.
   for (let i = 0; i < 154; i++) {
@@ -352,7 +354,7 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
       Math.hypot((u - pool.x) / pool.rx, (v - pool.z) / pool.rz) < 1.13
     )
       continue;
-    for (let j = 0; j < 5; j++) {
+    for (let j = 0; j < 3; j++) {
       const t = random() * tau;
       oval(
         u + Math.sin(t) * random(),

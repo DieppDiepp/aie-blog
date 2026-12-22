@@ -6,7 +6,10 @@ import { fixLocal } from "./parts";
 import { deckY } from "./deck-bounds";
 import { woods } from "./woodland";
 import { scatter } from "./scatter";
-import { terrainHeight, tarn } from "./terrain";
+import { terrainProbe, tarn } from "./terrain";
+import { vergeBeds } from "./verge";
+
+export const vergeReach = 0.066;
 
 const colors = {
   desk: [0x497545, 0xc1d866, 0xff6f9f, 0xffebcf, 0xf74a54],
@@ -23,7 +26,11 @@ type Ring = [y: number, radius: number, color: number];
 
 // Local +Z looks back at the bridge. Seat each plant separately on the
 // triangulated ground, while keeping the parts of a prop level together.
-export function* woodlandDecor(bridge: (typeof bridges)[number]) {
+export function* woodlandDecor(
+  bridge: (typeof bridges)[number],
+  wind = new T.Uniform(0),
+  force = new T.Uniform(new T.Vector2()),
+) {
   const id = bridge.site.id,
     pond = tarn(bridge);
   const [leaf, tip, bloom, light, accent] = colors[id];
@@ -37,7 +44,7 @@ export function* woodlandDecor(bridge: (typeof bridges)[number]) {
   let start = 0,
     pointStart = 0;
   const vertex = new T.Vector3();
-  function finishBed(depth: number) {
+  function finishBed(depth: number, flexible = false) {
     if (start === indices.length) return;
     const box = new T.Box3();
     for (; pointStart < positions.length; pointStart += 3)
@@ -45,7 +52,7 @@ export function* woodlandDecor(bridge: (typeof bridges)[number]) {
     // The entire patch is less than 32 m wide. One millimetre covers
     // the Float32 conversion and the half-step of its packed position.
     beds.push({
-      box: box.expandByScalar(0.001),
+      box: box.expandByScalar(0.001 + (flexible ? vergeReach : 0)),
       depth,
       start,
       end: indices.length,
@@ -56,12 +63,20 @@ export function* woodlandDecor(bridge: (typeof bridges)[number]) {
   let ox = 0,
     oy = 0,
     oz = 0;
+  const ground = terrainProbe();
   function anchor(x: number, z: number) {
     ox = bridge.site.x - x * bridge.z - z * bridge.x;
     oz = bridge.site.z + x * bridge.x - z * bridge.z;
-    oy = deckY + terrainHeight(ox, oz);
+    oy = deckY + ground(ox, oz);
   }
-  function point(x: number, y: number, z: number, c: number, shade = 1) {
+  function point(
+    x: number,
+    y: number,
+    z: number,
+    c: number,
+    shade = 1,
+    bend = 0,
+  ) {
     const index = positions.length / 3;
     positions.push(
       ox - x * bridge.z - z * bridge.x,
@@ -75,9 +90,10 @@ export function* woodlandDecor(bridge: (typeof bridges)[number]) {
     }
     const k = 255 * shade;
     pigments.push(
-      Math.round(paint.r * k),
-      Math.round(paint.g * k),
-      Math.round(paint.b * k),
+      Math.min(255, Math.round(paint.r * k)),
+      Math.min(255, Math.round(paint.g * k)),
+      Math.min(255, Math.round(paint.b * k)),
+      Math.round(255 * (1 - Math.min(1, bend))),
     );
     return index;
   }
@@ -321,69 +337,103 @@ export function* woodlandDecor(bridge: (typeof bridges)[number]) {
   yield;
   function fern(scale: number) {
     const phase = random() * tau;
-    const base = point(0, -0.018, 0, leaf, 0.46);
-    for (let i = 0; i < 6; i++) {
-      const a = phase + (i * tau) / 6;
-      const r = scale * (0.62 + 0.4 * random());
+    const base = point(0, -0.018, 0, leaf, 0.42);
+    // A pinched root, two staggered shoulders and a rolled lip.
+    // The sheltered, taller plants carry one extra frond.
+    const count = scale < 0.34 ? 3 : 4;
+    for (let i = 0; i < count; i++) {
+      const a = phase + (i * tau) / count + 0.13 * (i % 2);
+      const r = scale * (0.64 + 0.4 * random());
       const dx = Math.sin(a) * r,
         dz = Math.cos(a) * r;
-      const mid = r * (0.55 + random() * 0.3);
-      const l = point(0.5 * dx - 0.14 * dz, mid, 0.5 * dz + 0.14 * dx, leaf);
-      const t = point(dx, r * 0.47, dz, tip);
-      const b = point(0.5 * dx + 0.14 * dz, mid, 0.5 * dz - 0.14 * dx, leaf);
-      indices.push(base, l, t, base, t, b);
+      const curl = i % 2 ? 0.22 : -0.19;
+      const x = dx + curl * dz,
+        z = dz - curl * dx;
+      // An uphill blade must clear the slope even at full crosswind.
+      // Sample once during assembly, in the same triangle as the player.
+      const rise =
+        deckY +
+        ground(
+          ox - x * bridge.z - z * bridge.x,
+          oz + x * bridge.x - z * bridge.z,
+        ) -
+        oy;
+      const arch = Math.max(r * (0.54 + 0.38 * random()), rise + 0.22 * r);
+      const l = point(
+        0.32 * dx - 0.15 * dz,
+        0.73 * arch,
+        0.32 * dz + 0.15 * dx,
+        leaf,
+        0.85,
+        scale * 0.24,
+      );
+      const b = point(
+        0.51 * dx + 0.21 * dz,
+        0.91 * arch,
+        0.51 * dz - 0.21 * dx,
+        leaf,
+        1.42,
+        scale * 0.51,
+      );
+      const ridge = point(
+        0.72 * dx - 0.12 * dz,
+        arch,
+        0.72 * dz + 0.12 * dx,
+        tip,
+        0.65,
+        scale * 0.9,
+      );
+      const t = point(
+        x,
+        Math.max(0.55 * arch, rise + 0.13 * r),
+        z,
+        tip,
+        1,
+        scale * 1.39,
+      );
+      indices.push(base, l, b, l, ridge, b, b, ridge, t);
     }
   }
   function wildflower(h: number, c: number) {
-    const r = h * (0.3 + random() * 0.13),
-      tilt = random() - 0.5;
-    const stem = point(-0.011, -0.018, 0, leaf, 0.5);
-    point(0.011, -0.018, 0, leaf, 0.5);
-    point(0.019, h + 0.004, 0, tip);
-    point(0.031, h + 0.004, 0, tip);
-    indices.push(stem, stem + 1, stem + 2, stem + 1, stem + 3, stem + 2);
-    const center = point(0.025, h + 0.004, 0, honey);
-    for (let j = 0; j < 10; j++) {
-      const a = (tau * j) / 10;
-      const s = (j % 2 ? 0.47 : 1) * r;
+    const r = h * (0.32 + random() * 0.13);
+    const tilt = random() - 0.5;
+    const phase = random() * tau;
+    const x = h * tilt * 0.43,
+      z = h * 0.14;
+    const stem = point(-0.013, -0.018, 0, leaf, 0.48);
+    point(0.013, -0.018, 0, leaf, 0.48);
+    const center = point(x, h, z, honey, 1, h * 1.58);
+    indices.push(stem, stem + 1, center);
+    // The smaller three-lobed flowers nest among the larger four-lobed
+    // cups. Drop the notches below the sunlit edges of each petal.
+    const ring = h < 0.211 ? 9 : 12;
+    for (let j = 0; j < ring; j++) {
+      const a = phase + (tau * j) / ring;
+      const notch = j % 3 === 0;
+      const s = (notch ? 0.43 : 1) * r;
       const dx = s * Math.sin(a),
         dz = s * Math.cos(a);
-      point(0.025 + dx, h + s * 0.29 + tilt * dx - 0.46 * dz, dz, c);
-      indices.push(center, center + j + 1, center + ((j + 1) % 10) + 1);
+      point(
+        x + dx,
+        h + (notch ? 0.13 : 0.44) * r + tilt * dx - 0.48 * dz,
+        z + dz,
+        c,
+        notch ? 0.65 : j % 3 === 1 ? 1 : 1.24,
+        h * 1.58,
+      );
+      indices.push(center, center + j + 1, center + ((j + 1) % ring) + 1);
     }
   }
-  // Keep plants low by the animal runs and taller in the
-  // sheltered space behind them. Leave room around the irregular bank.
-  function patch(x: number, z: number, tall: boolean) {
+  let step = 0;
+  for (const { plants, depth } of vergeBeds(bridge)) {
     const tone = random() < 0.5 ? bloom : light;
-    for (let i = 0; i < 11; i++) {
-      const a = i * 2.4;
-      const u = x + Math.sin(a) * 0.16 * Math.sqrt(i);
-      const v = z + Math.cos(a) * 0.33 * Math.sqrt(i);
-      if (Math.hypot((u - pond.x) / pond.rx, (v - pond.z) / pond.rz) < 1.22)
-        continue;
+    for (const { u, v, size, flower } of plants) {
       anchor(u, v);
-      if (i % 2 === 0)
-        wildflower(
-          (tall ? 0.3 : 0.112) * (1 + random() * 0.42),
-          i === 6 ? light : tone,
-        );
-      else fern((tall ? 0.32 : 0.156) * (1 + random() * 0.48));
+      if (flower) wildflower(size, random() < 0.28 ? light : tone);
+      else fern(size);
     }
-    finishBed(z);
-  }
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < 10; i++) {
-      const x = s * (3.1 + random() * 1.53);
-      const z = 8.65 + i * 1.94 + random() * 0.7;
-      patch(x, z, false);
-      if (i === 5) yield;
-    }
-    patch(s * 5.13, 29.17, true);
-    patch(s * 6.35, 11.73, true);
-    patch(s * 6.38, 15.61, true);
-    patch(s * 6.35, 23.51, true);
-    yield;
+    finishBed(depth, true);
+    if (++step % 7 === 0) yield;
   }
   for (const [x, z] of [
     [-dry * 3.7, 29.44],
@@ -411,9 +461,9 @@ export function* woodlandDecor(bridge: (typeof bridges)[number]) {
   yield;
   const geometry = new T.BufferGeometry();
   geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("color", new T.Uint8BufferAttribute(pigments, 3, true));
+  geometry.setAttribute("color", new T.Uint8BufferAttribute(pigments, 4, true));
   geometry.setIndex(new T.BufferAttribute(sorted, 1));
-  surfaceNormals(geometry, 16);
+  surfaceNormals(geometry, 8);
   yield;
   const mesh = new T.Mesh(
     geometry,
@@ -425,6 +475,30 @@ export function* woodlandDecor(bridge: (typeof bridges)[number]) {
   );
   mesh.name = "woodland-decor-" + id;
   packPosition(mesh);
+  // The alpha byte is a bend weight only. All flowers share the forest's
+  // live clock and wind, including the reduced-motion freeze.
+  mesh.material.onBeforeCompile = (shader) => {
+    shader.uniforms.vergeTime = wind;
+    shader.uniforms.vergeForce = force;
+    shader.vertexShader =
+      "uniform float vergeTime; uniform vec2 vergeForce;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        `
+        #include <begin_vertex>
+        #ifdef USE_COLOR_ALPHA
+          if(vColor.a<1.){
+            float scale=modelMatrix[0].x;
+            vec2 anchor=position.xz*scale+modelMatrix[3].xz;
+            float pulse=sin(dot(anchor,vec2(1.31,.72))+1.82*vergeTime);
+            transformed.xz+=vergeForce*((.72+.28*pulse)*(1.-vColor.a)*${vergeReach}/scale);
+            vColor.a=1.;
+          }
+        #endif
+      `,
+      );
+  };
+  mesh.geometry.boundingSphere!.radius += vergeReach / mesh.scale.x;
   fixLocal(mesh);
   return scenery(mesh, beds);
 }

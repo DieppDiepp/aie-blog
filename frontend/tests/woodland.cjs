@@ -307,6 +307,101 @@ function petJoints(mesh) {
   return matrices;
 }
 
+test("streamed verge roots meet the painted contact marks and stay outside water and the walk under gusts", () => {
+  const { assembly } = lib("assembly");
+  const { woodlandDecor, vergeReach } = lib("woodland-decor");
+  const { paintVerge } = lib("verge");
+  const { deckY } = lib("deck-bounds");
+  const { terrainHeight } = lib("terrain");
+  const { inSpring } = lib("spring-water");
+  const { Crosswind } = lib("crosswind");
+  const air = new Crosswind();
+  let bytes = 0,
+    triangles = 0;
+  for (const { bridge } of woods) {
+    const { mesh } = assembly(
+      woodlandDecor(bridge, air.clock, air.force),
+    ).finish();
+    mesh.updateMatrixWorld();
+    const g = mesh.geometry;
+    const { position, color, normal } = g.attributes;
+    const sphere = g.boundingSphere.clone().applyMatrix4(mesh.matrixWorld);
+    const shader = { ...T.ShaderLib.standard, uniforms: {} };
+    mesh.material.onBeforeCompile(shader);
+    assert.equal(shader.uniforms.vergeForce, air.force);
+    assert.equal(shader.uniforms.vergeTime, air.clock);
+    assert.match(shader.vertexShader, /vColor\.a=1\./);
+    assert.doesNotMatch(shader.vertexShader, /sampler\w+Shadow/);
+    assert.ok(
+      color.normalized &&
+        color.itemSize === 4 &&
+        normal.array instanceof Int8Array,
+    );
+    triangles += g.index.count / 3;
+    for (const a of [g.index, ...Object.values(g.attributes)])
+      bytes += a.array.byteLength;
+
+    const roots = [],
+      p = new T.Vector3();
+    let moving = 0;
+    for (let i = 0; i < position.count; i++) {
+      p.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+      const reach = (1 - color.getW(i)) * vergeReach;
+      if (!reach) {
+        if (p.y < deckY + terrainHeight(p.x, p.z)) roots.push(p.clone());
+        continue;
+      }
+      moving++;
+      for (let j = 0; j < 8; j++) {
+        const a = (j * Math.PI) / 4;
+        const x = p.x + reach * Math.cos(a),
+          z = p.z + reach * Math.sin(a);
+        const side =
+          (x - bridge.site.x) * bridge.z - (z - bridge.site.z) * bridge.x;
+        assert.ok(Math.abs(side) > bridge.half);
+        assert.ok(
+          !inSpring(x, z) && p.y > deckY + terrainHeight(x, z),
+          "submerged petal or frond",
+        );
+        assert.ok(sphere.containsPoint(new T.Vector3(x, p.y, z)));
+      }
+    }
+    assert.ok(moving > 2600);
+    let circles,
+      fills = 0;
+    paintVerge(
+      {
+        beginPath() {
+          circles = [];
+        },
+        moveTo() {},
+        ellipse(u, v) {
+          circles.push(onIsland(bridge, u, v));
+        },
+        fill() {
+          fills++;
+        },
+      },
+      bridge,
+      "#375232",
+    );
+    assert.equal(fills, 2);
+    assert.ok(circles.length > 200);
+    for (const mark of circles) {
+      // The two stem corners straddle the planting point on a slope.
+      const y = deckY + terrainHeight(mark.x, mark.z) - 0.018;
+      assert.ok(
+        roots.some(
+          (root) => Math.abs(root.y - y) < 0.001 && dist(root, mark) < 0.015,
+        ),
+        "missing planted root under the contact shadow",
+      );
+    }
+    disposeScene(mesh);
+  }
+  assert.ok(bytes < 290000 && triangles < 14000);
+});
+
 test("the walking lens keeps every visible pet and flower, including the first frame after a turn", () => {
   const { assembly } = lib("assembly"),
     kit = lib("wildlife");

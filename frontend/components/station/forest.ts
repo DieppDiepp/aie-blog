@@ -290,7 +290,7 @@ export function forest(
     if (!ready) return;
     const index = current,
       { bridge } = woods[index];
-    job.build(module.woodlandDecor(bridge), (detail) => {
+    job.build(module.woodlandDecor(bridge, wind, maps?.crosswind), (detail) => {
       decor = detail;
       lastX = NaN;
       scene.add(decor.mesh);
