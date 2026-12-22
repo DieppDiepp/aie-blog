@@ -1,19 +1,10 @@
 import * as T from "three";
 import { crownAssembly, type Finish } from "./crown";
-import {
-  bake,
-  box,
-  drum,
-  fixLocal,
-  group,
-  part,
-  radial,
-  ring,
-  rigidTools,
-} from "./parts";
+import { bake, box, drum, part, radial, rigidTools } from "./parts";
 import { wellRail } from "./well-rail";
 import { paneGrid } from "./glazing";
-import { packPosition } from "./plaza-batches";
+import { miniatureSun } from "./archive-sun";
+import { races } from "./archive-races";
 import { clutchOpen } from "./shaft-flight";
 
 const tau = 2 * Math.PI;
@@ -244,50 +235,6 @@ function generator(land: T.Group, m: Finish) {
   });
 }
 
-function miniatureSun(scene: T.Scene) {
-  const phase = { value: 0 },
-    charge = { value: 0 };
-  const plasma = new T.ShaderMaterial({
-    uniforms: { phase, charge },
-    vertexShader: /* glsl */ `
-      varying vec3 local;
-      varying vec3 gaze;
-      void main(){
-        local=position;
-        gaze=cameraPosition-(modelMatrix*vec4(position,1.)).xyz;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      varying vec3 local;
-      varying vec3 gaze;
-      uniform float phase;
-      uniform float charge;
-      void main(){
-        vec3 n=normalize(local);
-        float z=max(0.,dot(n,normalize(gaze)));
-        // Braided streams convect across the sphere, continuous at the poles.
-        vec3 arc=sin(n.yzx*4.+vec3(phase,-phase,phase*2.));
-        vec3 f=n*8.+arc*1.8;
-        vec3 cells=sin(f + 1.17*sin(f.zxy*1.6-phase));
-        float value=dot(cells,vec3(.44,.28,.28));
-        float ridge=1.-smoothstep(.016,.102+fwidth(value),abs(value));
-        float flow=clamp(.22+.44*value+.16*arc.x+.46*ridge,0.,1.);
-        float heat=clamp(flow+.64*z*z*z+.145*charge,0.,1.);
-        vec3 c=mix(vec3(1.,.082,.002),vec3(1.85,.56,.015),heat);
-        c+=vec3(.68,.72,.28)*smoothstep(.58,1.,heat);
-        c+=vec3(1.,.78,.32)*(1.-smoothstep(.09,.39,z));
-        gl_FragColor=vec4(c,1.);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }
-    `,
-  });
-  const sun = part(scene, new T.SphereGeometry(0.72, 36, 20), plasma, 0, 0, 0);
-  sun.name = "Archive sun";
-  return { sun, phase, charge, front: { value: 6 } };
-}
-
 function plate(geometry: T.BufferGeometry, color: number) {
   const count = geometry.attributes.position.count;
   const c = new T.Color(color);
@@ -361,101 +308,6 @@ function clutch(scene: T.Scene) {
   };
 }
 
-// Copper, graphite and enamel share a single shaded batch on each axis.
-// The luminous tracks are separate so they remain lit through dusk.
-function gimbal(scene: T.Scene, r: number, m: Finish) {
-  const axis = group(scene);
-  axis.name = r < 1.4 ? "Archive inner race" : "Archive outer race";
-  const alloy = new T.MeshStandardMaterial({
-    vertexColors: true,
-    metalness: 0.53,
-    roughness: 0.31,
-  });
-  plate(ring(axis, alloy, r, 0, 0.067).geometry, 0xd79853);
-  ring(axis, m.white, r - 0.083, 0, 0.018);
-  // The eight saddles reuse two enamel finishes and one shared clamp.
-  // Four sections keep chord error below 3 mm on the outer race.
-  const arc = new T.LatheGeometry(
-    [
-      [r - 0.035, 0.081],
-      [r + 0.052, 0.081],
-      [r + 0.093, 0.04],
-      [r + 0.093, -0.04],
-      [r + 0.052, -0.081],
-      [r - 0.035, -0.081],
-    ]
-      .reverse()
-      .map(([x, y]) => new T.Vector2(x, y)),
-    4,
-    -0.235,
-    0.47,
-  );
-  const orange = arc.clone(),
-    clip = new T.BoxGeometry(0.196, 0.209, 0.112),
-    lamp = new T.BoxGeometry(0.114, 0.06, 0.021);
-  plate(arc, 0xfff3d7);
-  plate(orange, 0xfd5e17);
-  plate(clip, 0x213246);
-  radial(axis, 8, (a, i) => {
-    part(a, i % 4 ? arc : orange, alloy, 0, 0, 0);
-    part(a, clip, alloy, 0, 0, r + 0.079);
-    part(a, lamp, m.white, 0, 0, r + 0.142);
-    a.rotation.y += Math.PI / 8;
-  });
-  bake(axis, "compact");
-  for (const mesh of axis.children) {
-    if (mesh instanceof T.Mesh) packPosition(mesh);
-    fixLocal(mesh);
-  }
-  return axis;
-}
-
-function lightColumn(scene: T.Scene, clock: ReturnType<typeof miniatureSun>) {
-  const mat = new T.ShaderMaterial({
-    uniforms: {
-      phase: clock.phase,
-      height: { value: 0 },
-      front: clock.front,
-      charge: clock.charge,
-    },
-    transparent: true,
-    depthWrite: false,
-    blending: T.AdditiveBlending,
-    vertexShader: /* glsl */ `
-      varying vec2 p;
-      void main(){
-        vec2 axis=normalize(cameraPosition.xz+vec2(.00001));
-        p=position.xy+modelMatrix[3].xy;
-        vec2 xz=vec2(axis.y,-axis.x)*p.x+axis*.22;
-        gl_Position=projectionMatrix*viewMatrix*vec4(xz.x,p.y,xz.y,1.);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      varying vec2 p;
-      uniform float phase;
-      uniform float height,front;
-      uniform float charge;
-      void main(){
-        float x=abs(p.x);
-        float r=length(p-vec2(0.,height));
-        float glow=max(0.,1.-r*.52);
-        float beam=(1.-smoothstep(height-.6,height,p.y))*smoothstep(.42,.71,p.y);
-        float t=phase*3.;
-        float veins=.5+.5*sin(97.*p.x+2.*sin(p.y*4.-t));
-        float strands=exp2(-10.*x)*(.6+.66*veins);
-        float flare=exp2(-34.*x)*.85 + exp2(-4.*x)*.25;
-        vec3 light=vec3(1.,.52,.12)*(1.55*glow*glow+beam*(strands+flare));
-        light+=vec3(.4,.39,.22)*beam*exp2(-19.*x);
-        float spark=1.-smoothstep(.03,.53,abs(p.y-front));
-        light+=vec3(.29,.84,1.)*beam*spark*exp2(-7.*x);
-        gl_FragColor=vec4(light,.75+.19*charge);
-      }
-    `,
-  });
-  fixLocal(part(scene, new T.PlaneGeometry(4, 5), mat, 0, 2.9, 0));
-  return mat.uniforms.height;
-}
-
 export function archiveWell(
   scene: T.Scene,
   land: T.Group,
@@ -468,9 +320,7 @@ export function archiveWell(
   generator(land, m);
   crownAssembly(land, m);
   winding(land, clock);
-  const height = lightColumn(scene, clock);
-  const inner = gimbal(scene, 1.13, m),
-    outer = gimbal(scene, 1.58, m);
+  const { inner, outer, engagement } = races(scene, clock.charge);
   const clutchStep = clutch(scene);
   function advance(dt: number, reduce: boolean, near: boolean, stroke = 0) {
     if (!reduce) clock.phase.value = (clock.phase.value + dt * 0.37) % tau;
@@ -484,10 +334,11 @@ export function archiveWell(
     // along the spindle. Seeking or reversing uses the same cam profile.
     const travel = reduce ? 0 : stroke;
     const levelled = T.MathUtils.smootherstep(travel, 0.036, 0.24);
+    engagement.value = levelled;
     const tilt = 1 - levelled;
     const parting = T.MathUtils.smootherstep(travel, 0.24, 0.346);
     const level = 2.29 + energy * 0.78 + 0.08 * Math.sin(spin * 3);
-    height.value = clock.sun.position.y = level + 0.37 * parting;
+    clock.height.value = clock.sun.position.y = level + 0.37 * parting;
     inner.position.y = level - 0.67 * parting;
     outer.position.y = level + 0.46 * parting;
     clock.sun.scale.setScalar(1 + 0.14 * energy);

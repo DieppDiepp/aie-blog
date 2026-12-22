@@ -1048,6 +1048,183 @@ test("the archive levels its races, parts the two sets of jaws and sends one pul
   assert.ok(waves[0].value > 5);
 });
 
+test("plasma and both rotating races are closed with outward normals after packing", () => {
+  const { scene, sun } = wellFixture();
+  const a = new T.Vector3(),
+    b = new T.Vector3(),
+    c = new T.Vector3();
+  const cross = new T.Vector3(),
+    n = new T.Vector3();
+  for (const mesh of [
+    sun,
+    scene.getObjectByName("Archive inner race").children[0],
+    scene.getObjectByName("Archive outer race").children[0],
+  ]) {
+    const { index, attributes } = mesh.geometry;
+    const { position, normal } = attributes;
+    assert.ok(position.normalized && position.array instanceof Int16Array);
+    const edges = new Map();
+    // The meridian and the cut between adjacent enamel bands may have
+    // different attributes. Weld by the exact three packed coordinates.
+    const ids = Array.from({ length: position.count }, (_, i) =>
+      position.array.subarray(3 * i, 3 * i + 3).join(","),
+    );
+    for (let i = 0; i < index.count; i += 3) {
+      const at = (j) => index.getX(i + (j % 3));
+      a.fromBufferAttribute(position, at(0));
+      b.fromBufferAttribute(position, at(1));
+      c.fromBufferAttribute(position, at(2));
+      cross.crossVectors(b.sub(a), c.sub(a));
+      assert.ok(cross.lengthSq() > 1e-14);
+      cross.normalize();
+      if (mesh === sun) assert.ok(cross.dot(a) > 0.715, "solar silhouette");
+      for (let j = 0; j < 3; j++) {
+        const x = ids[at(j)],
+          y = ids[at(j + 1)];
+        const edge = x < y ? x + "/" + y : y + "/" + x;
+        const direction = x < y ? 1 : -1;
+        if (edges.has(edge)) {
+          assert.equal(edges.get(edge), -direction);
+          edges.set(edge, 0);
+        } else edges.set(edge, direction);
+        if (normal)
+          assert.ok(cross.dot(n.fromBufferAttribute(normal, at(j))) > 0);
+      }
+    }
+    assert.ok([...edges.values()].every((edge) => edge === 0));
+  }
+});
+
+test("the paired shutters stay captive, clear the sun and retrace the entry stroke", () => {
+  const { scene, step, sun } = wellFixture();
+  const inner = scene.getObjectByName("Archive inner race").children[0];
+  const outer = scene.getObjectByName("Archive outer race").children[0];
+  assert.equal(inner.material, outer.material);
+  const shader = {
+    uniforms: {},
+    vertexShader: T.ShaderLib.standard.vertexShader,
+    fragmentShader: T.ShaderLib.standard.fragmentShader,
+  };
+  inner.material.onBeforeCompile(shader);
+  const { coupling, proximity } = shader.uniforms;
+  assert.equal(proximity, sun.material.uniforms.charge);
+  const p = new T.Vector3(),
+    delta = new T.Vector3();
+  for (const [wheel, radius] of [
+    [inner, 1.13],
+    [outer, 1.58],
+  ]) {
+    const g = wheel.geometry;
+    const { position, dial } = g.attributes;
+    const slides = [];
+    for (let i = 0; i < dial.count; i++) {
+      if (dial.getZ(i) < 8) continue;
+      delta.set(dial.getX(i) - 128, 0, dial.getY(i) - 128).divideScalar(2048);
+      assert.ok(Math.abs(delta.length() - radius * 0.034) < 0.0004);
+      // No gap opens between a sliding cover and its seat.
+      for (const progress of [0, 0.5, 1]) {
+        p.fromBufferAttribute(position, i).addScaledVector(
+          delta,
+          progress / wheel.scale.x,
+        );
+        assert.ok(g.boundingSphere.containsPoint(p));
+        assert.ok(g.boundingBox.containsPoint(p));
+        p.applyMatrix4(wheel.matrix);
+        const raised = dial.getZ(i) === 9;
+        assert.ok(
+          raised ? p.length() > radius + 0.15 : p.length() < radius + 0.13,
+        );
+        assert.ok(p.length() < radius + 0.173);
+      }
+      if (slides.length % 16 >= 8)
+        assert.equal(delta.dot(slides[slides.length - 8]), -delta.lengthSq());
+      slides.push(delta.clone());
+    }
+    assert.equal(slides.length, 8 * 2 * 8);
+  }
+  step(0, true, true);
+  assert.equal(coupling.value, 0);
+  const opening = [];
+  for (let i = 0; i <= 40; i++) {
+    step(0, false, true, i / 100);
+    opening.push(coupling.value);
+    if (i) assert.ok(opening[i] >= opening[i - 1]);
+  }
+  assert.equal(opening[24], 1);
+  assert.ok(opening[15] > 0 && opening[15] < 1);
+  for (let i = 40; i >= 0; i--) {
+    step(0, false, true, i / 100);
+    assert.equal(coupling.value, opening[i]);
+  }
+  step(1, true, true, 0.31);
+  assert.equal(coupling.value, 0);
+  assert.equal(inner.geometry.attributes.dial.version, 0);
+});
+
+test("the corona keeps one clock with the emitter and bounds the glow even from above", () => {
+  const { scene, step, sun } = wellFixture();
+  const column = scene.getObjectByName("Archive corona");
+  const glow = column.material.uniforms;
+  assert.equal(glow.charge, sun.material.uniforms.charge);
+  assert.equal(glow.phase, sun.material.uniforms.phase);
+  assert.equal(column.material.depthWrite, false);
+  const g = column.geometry;
+  const p = g.attributes.position;
+  const center = column.position.y,
+    radius = g.boundingSphere.radius;
+  let area = 0;
+  const points = [new T.Vector3(), new T.Vector3(), new T.Vector3()];
+  for (let i = 0; i < g.index.count; i += 3) {
+    const [a, b, c] = points.map((v, j) =>
+      v.fromBufferAttribute(p, g.index.getX(i + j)),
+    );
+    assert.equal(a.z, b.z);
+    assert.equal(b.z, c.z);
+    const scale = a.z === 0 ? (0.72 * 1.14) ** 2 : 3.52 - 0.532;
+    area += b.sub(a).cross(c.sub(a)).length() * 0.5 * scale;
+  }
+  // The old billboard always covered 20 square metres.
+  assert.ok(area < 11);
+  for (let i = 0; i <= 160; i++) {
+    step(0.06, false, i >= 20, i / 160);
+    assert.equal(glow.height.value, sun.position.y);
+    for (let j = 0; j < p.count; j++) {
+      const r = Math.hypot(p.getX(j), p.getY(j));
+      if (p.getZ(j) === 0) {
+        assert.ok(r > 0.9);
+        assert.ok(
+          Math.abs(sun.position.y - center) + r * 0.72 * sun.scale.x < radius,
+        );
+      } else {
+        const h = T.MathUtils.lerp(0.532, sun.position.y, p.getY(j));
+        assert.ok(Math.hypot(p.getX(j), h - center) < radius);
+      }
+    }
+  }
+});
+
+test("two bearings, thirty-two shutters, plasma and beam need only four draws", () => {
+  const { scene, land } = wellFixture();
+  let faces = 0,
+    bytes = 0,
+    draws = 0;
+  for (const item of scene.children) {
+    if (item === land || item.name === "Archive clutch") continue;
+    item.traverse((mesh) => {
+      if (!mesh.isMesh) return;
+      draws++;
+      const g = mesh.geometry;
+      faces += g.index.count / 3;
+      bytes += g.index.array.byteLength;
+      for (const attr of Object.values(g.attributes))
+        bytes += attr.array.byteLength;
+    });
+  }
+  assert.equal(draws, 4);
+  assert.ok(faces <= 3900, faces);
+  assert.ok(bytes <= 61440, bytes);
+});
+
 test("entrance cameras start on the walk lens and frame the extended instrument without moving the player", () => {
   const { entryLens } = require("./.compiled/entry-lens.js");
   const { entranceYaw } = require("./.compiled/atlas.js");
