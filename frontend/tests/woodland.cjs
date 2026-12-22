@@ -1479,6 +1479,10 @@ test("the sun pass borrows all 312 trees even before the first view and leaves l
   assert.match(shader.vertexShader, /groveWind/);
   assert.doesNotMatch(shader.fragmentShader, /vLocal|<lights_fragment_begin>/);
   assert.match(shader.fragmentShader, /texture2D\(groveLeaf,vTwig\.xy\)/);
+  assert.equal(shader.fragmentShader.match(/texture2D\(groveLeaf,/g).length, 1);
+  assert.match(shader.vertexShader, /vBlade=dot\(vNormal,/);
+  assert.match(shader.vertexShader, /vNormal=normalMatrix\*radial/);
+  assert.match(shader.fragmentShader, /normal\*=faceDirection/);
   // No tree can reach either of the archive's point lights, even
   // on the inner shore with its widest crown bent into the wind.
   for (const { trees } of woods)
@@ -1553,6 +1557,52 @@ test("walk, aerial and distant tree resolutions fit their walking cull even in a
     }
   }
   assert.ok(bytes <= 18798);
+});
+
+test("spruce and cypress have overlapping boughs above a short distant trunk", () => {
+  const { forestTree } = lib("forest-art");
+  for (const [id, v] of [
+    ["sky", 0],
+    ["sky", 1],
+    ["sky", 2],
+    ["plaza", 2],
+  ]) {
+    const g = forestTree(id, v, false);
+    const { position, twig } = g.attributes;
+    const tiers = [];
+    let stem = -Infinity;
+    for (let i = 0; i < twig.count; i++) {
+      const kind = twig.getZ(i);
+      if (kind === 0) stem = Math.max(stem, position.getY(i));
+      if (kind !== 2) continue;
+      if (twig.getX(i) === 128 && twig.getY(i) === 128) continue;
+      const tier = Math.floor(tiers.length / 4);
+      const radial = Math.hypot(position.getX(i), position.getZ(i));
+      tiers.push({
+        tier,
+        radial,
+        y: position.getY(i),
+        upper: twig.getY(i) > 128,
+      });
+    }
+    assert.equal(tiers.length, 20);
+    let roof = -Infinity;
+    for (let k = 0; k < 5; k++) {
+      const layer = tiers.filter((t) => t.tier === k);
+      const low = layer.filter((t) => !t.upper);
+      const high = layer.filter((t) => t.upper);
+      const bottom = Math.max(...low.map((t) => t.y));
+      if (k === 0) assert.ok(bottom < stem);
+      else assert.ok(bottom < roof);
+      roof = Math.min(...high.map((t) => t.y));
+      assert.ok(
+        Math.max(...high.map((t) => t.radial)) <
+          Math.min(...low.map((t) => t.radial)),
+      );
+      if (k === 0) assert.ok(stem < roof);
+    }
+    g.dispose();
+  }
 });
 
 test("walking silhouettes map every core triangle into the foliage atlas within the distant forest budget", () => {

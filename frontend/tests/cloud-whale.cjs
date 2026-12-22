@@ -956,6 +956,38 @@ test("spray ranges include every live emitter across both sides of each time bou
   assert.equal(g.instanceCount, banks);
 });
 
+test("bank highlights point at each painted halo, blend at dusk and leave moonlight alone", (t) => {
+  const h = horizon();
+  t.after(() => disposeScene(h.scene));
+  const u = h.clouds.material.uniforms;
+  const renderer = {
+    outputColorSpace: T.SRGBColorSpace,
+    getCurrentViewport: (v) => v.set(0, 0, 1024, 768),
+    getRenderTarget: () => null,
+  };
+  function bias(day, dusk, night) {
+    u.skyWeights.value.set(day, dusk, night);
+    h.clouds.onBeforeRender(renderer);
+    return u.bankSun.value.clone();
+  }
+  const day = bias(1, 0, 0),
+    dusk = bias(0, 1, 0);
+  for (const [sun, pixel] of [
+    [day, 2620],
+    [dusk, 2490],
+  ]) {
+    const longitude = Math.atan2(sun.y, -sun.x) / (2 * Math.PI);
+    assert.ok(Math.abs((longitude + 1) * 3072 - pixel) < 1e-6);
+    const amplitude = Math.hypot(sun.x, sun.y);
+    assert.ok(amplitude > 0.04 && sun.z > 0);
+    // Keep both sides of the light curve in reach at the extreme corners.
+    assert.ok(Math.hypot(1, 0.85 / 2) * amplitude + sun.z / 2 < 0.13);
+  }
+  const blend = day.clone().multiplyScalar(0.35).addScaledVector(dusk, 0.55);
+  assert.ok(bias(0.35, 0.55, 0.1).distanceTo(blend) < 1e-8);
+  assert.equal(bias(0, 0, 1).lengthSq(), 0);
+});
+
 test("the cloud light curve tracks sky changes on screen and remains linear in the archive target", (t) => {
   const h = horizon();
   t.after(() => disposeScene(h.scene));

@@ -202,8 +202,9 @@ const vertexShader = `
  uniform vec4 bankViewport;
  uniform float drift,journey;
  uniform vec4 breach;
+ uniform vec3 bankSun;
  varying vec2 tex;
- varying float opacity,jet;
+ varying float opacity,jet,sunBias;
  void main(){
  vec3 p=origin.xyz;
  vec2 size=sizeTile.xy;
@@ -258,6 +259,16 @@ const vertexShader = `
     vec2 rim=.01*(tileOrigin.x<.5?pair.xy:pair.zw);
     corner=scale>=-144.*eye.z?rim:mix(rim,corner,.75);
  }
+ // Follow the painted sun as the banks drift. Their camera-facing X axis
+ // is the first row of viewMatrix. Grade the lit flank and crown in tile
+ // space so switching between the fan and the square keeps the same light.
+ sunBias=0.;
+ if(origin.w<0.){
+    vec3 ray=p-cameraPosition;
+    float toward=dot(ray.xz,bankSun.xy)*inversesqrt(max(dot(ray,ray),1.));
+    float flank=dot(vec2(viewMatrix[0].x,viewMatrix[2].x),bankSun.xy);
+    sunBias=toward+corner.y*bankSun.z+.85*corner.x*flank;
+ }
  tex=.5*(tileOrigin+.5+corner*.985);
  eye.xy+=corner*size;
  gl_Position=projectionMatrix*eye;
@@ -267,13 +278,27 @@ const fragmentShader = `
  uniform sampler2D bank;
  uniform vec3 shade,lit,glow,wash;
  varying vec2 tex;
- varying float opacity,jet;
+ varying float opacity,jet,sunBias;
  void main(){
  vec4 data=texture2D(bank,tex);
- float l=mix(smoothstep(.19,1.,data.r),1.,.72*jet);
+ float l=mix(smoothstep(.19,1.,data.r+sunBias),1.,.72*jet);
  vec3 rgb=shade+l*(lit+l*(glow+l*wash));
  gl_FragColor=vec4(rgb,data.a*opacity);
  }`;
+
+// SkyShell maps longitude u to (-cos(2πu), sin(2πu)) in world XZ.
+// Use the sunset and daylight halo centres in the 3072px sky-paint strips.
+// The third component controls the top-to-bottom light across each bank.
+function halo(x: number, strength: number, crown: number) {
+  const angle = (2 * Math.PI * x) / 3072;
+  return new T.Vector3(
+    -strength * Math.cos(angle),
+    strength * Math.sin(angle),
+    crown,
+  );
+}
+const dayHalo = halo(2620, 0.048, 0.066);
+const duskHalo = halo(2490, 0.073, 0.086);
 
 // A bank covers many more pixels than vertices. Fit the entire sunlight
 // response once per change of sky colour or output target. In linear
@@ -282,11 +307,13 @@ const fragmentShader = `
 function cloudLight(weights: T.Vector3) {
   const previous = new T.Vector3(-1, -1, -1);
   let encoded = false;
-  const shade = new T.Vector3(),
+  const bankSun = new T.Vector3(),
+    shade = new T.Vector3(),
     lit = new T.Vector3(),
     glow = new T.Vector3(),
     wash = new T.Vector3();
   const uniforms = {
+    bankSun: { value: bankSun },
     shade: { value: shade },
     lit: { value: lit },
     glow: { value: glow },
@@ -319,6 +346,7 @@ function cloudLight(weights: T.Vector3) {
     encoded = srgb;
     previous.copy(weights);
     const { x: day, y: dusk, z: night } = weights;
+    bankSun.copy(dayHalo).multiplyScalar(day).addScaledVector(duskHalo, dusk);
     channel(
       0,
       0.241 * day + 0.202 * dusk + 0.011 * night,

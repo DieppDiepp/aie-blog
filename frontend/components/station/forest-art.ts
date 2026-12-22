@@ -191,6 +191,7 @@ export function forestTree(
     exposure = 1,
     kind: 2 | 3 = 3,
   ) {
+    const tapered = !close && (pine || cypress);
     const corner = (edge: number, tip: number) => {
       // Crop transparent atlas margins on the far cards. Keep the UV
       // scale and leaf size through the cut to the detailed branches.
@@ -207,7 +208,9 @@ export function forestTree(
         offset(
           anchor,
           a + Math.PI / 2,
-          (u - 0.5) * w * (hang ? 1.16 - 0.51 * t : 1),
+          (u - 0.5) *
+            w *
+            (hang ? 1.16 - 0.51 * t : tapered ? 1.21 - 0.67 * t : 1),
           h * 0.44 * (u - 0.5) * Math.sin(a * 3),
         ),
         palette[tip ? 2 : 1],
@@ -323,7 +326,10 @@ export function forestTree(
   const flower = id === "desk";
   const leaf = forest[id][v];
   const foot: Point = [0, -0.56, 0];
-  const bend: Point = [0.12, 3.14, -0.07];
+  const bend: Point =
+    pine || cypress
+      ? [0.12, 3.14, -0.07]
+      : [0.36 * Math.cos(v * 2.4), 3.04 + v * 0.16, 0.31 * Math.sin(v * 2.4)];
   const head: Point = palm
     ? [v ? -0.52 : 0.56, 7.65, 0.12]
     : [0, acacia ? 8.46 : 8.12, 0];
@@ -358,8 +364,10 @@ export function forestTree(
       fan(root, vertex(offset(foot, a, 1.35, 0.52), bark[0]), true);
     }
   } else if (palm)
-    trunk([foot, [-0.21, 5.35, 0.08], head], [0.46, 0.31, 0.22], 3);
-  else if (pine || cypress) trunk([foot, head], [0.42, 0.21], 3);
+    trunk([foot, [-0.24, 4.41, 0.02], head], [0.41, 0.28, 0.2], 3);
+  else if (pine || cypress)
+    // Don't let the coarse stem pierce the thin upper tiers.
+    trunk([foot, [0, 4.68, 0]], [0.41, 0.14], 3);
   else trunk([foot, bend, head], [0.42, 0.31, 0.21], 3);
 
   if (palm) {
@@ -382,7 +390,7 @@ export function forestTree(
       const radius =
         (upper ? 2.2 : 3.08) * (close ? 1 + 0.1 * Math.cos(i * 7.91) : 1);
       const lift = upper
-        ? 2.52 + (close ? 0.37 * Math.sin(i * 5) : 0)
+        ? 2.52 + 0.37 * Math.sin(i * 5)
         : 1.36 + Math.sin(i * 4) * 0.4;
       const point = (t: number, w: number, dy: number) =>
         offset(
@@ -406,7 +414,7 @@ export function forestTree(
             ? [0.22, 0.43, 0.65, 0.84]
             : [0.26, 0.53, 0.79]
           : [0.55]) {
-        const w = Math.sin(Math.PI * t) * 0.66;
+        const w = Math.sin(Math.PI * t) * (upper && !close ? 0.48 : 0.66);
         const next = close
           ? [
               vertex(point(t, -w, -0.29), leaf[1], 1, 4, t, 0),
@@ -458,36 +466,50 @@ export function forestTree(
         : (2.94 - v * 0.25) * (1 - 0.169 * k);
       const top = offset([0, y, 0], a, 0.26, 2.47);
       if (!close) {
-        // Spread one sheet over the entire tier. Its shaded skirt covers
-        // the trunk while a separate spray crosses the next whorl.
+        // A folded spray across the stem, crossed by one taller shoot.
+        // Broaden the skirt with low boughs, but keep both sprays close
+        // to the stem at mid-height to avoid gaps between whorls.
+        const base: Point = [0, y, 0];
         const hem = ring(4, (i) => {
-          const turn = (tau * i) / 4;
+          const high = i > 1;
+          const side = i === 0 || i === 3 ? -1 : 1;
+          const tilt = Math.sin(a * 2.3 + i) * 0.21;
+          const span = (high ? 0.57 : 1.13) * r;
+          const p = offset(
+            base,
+            a + Math.PI / 2,
+            side * span,
+            high ? 2.61 + tilt : -0.43 + tilt,
+          );
           return vertex(
-            offset(
-              [0, y, 0],
-              a + turn,
-              r * (i % 2 ? 0.79 : 0.91),
-              i % 2 ? 0.03 : -0.23 + 0.14 * Math.sin(i + k + v),
-            ),
-            pine ? (i % 2 ? leaf[1] : 0x164568) : leaf[i % 2 ? 0 : 1],
-            0.89 + k * 0.05,
+            offset(p, a, r * (high ? -0.24 : 0.34)),
+            high ? tips[2] : leaf[1],
+            high ? 1 : 0.87,
             2,
-            0.5 + 0.49 * Math.sin(turn),
-            0.5 + 0.49 * Math.cos(turn),
+            side < 0 ? 0.08 : 0.92,
+            high ? 0.92 : 0.08,
           );
         });
-        const apex = k === 4 ? top : offset(top, 0, 0, -0.34);
         fan(
           hem,
-          vertex(apex, pine ? 0xb4e5ff : leaf[2], pine ? 1 : 1.14, 2, 0.5, 0.5),
+          vertex(
+            offset(base, a, 0.28 * r, 1.03),
+            pine ? snowTint[v] : leaf[1],
+            1,
+            2,
+            0.5,
+            0.5,
+          ),
         );
         leafSpray(
-          offset([0, y, 0], a, 0.07 * r, 1.01),
-          a + 0.56,
-          r * 2.31 + 0.18,
-          2.36,
-          0.63 * r,
+          offset(base, a, -0.02 * r, 1.02),
+          a + 1.47,
+          r * 2.24 + 0.14,
+          2.76,
+          0.81 * r,
           tips,
+          false,
+          1.09,
         );
         continue;
       }
@@ -588,11 +610,11 @@ export function forestTree(
       );
     }
     for (let i = 0; i < 4; i++) {
-      const angle = (i * tau) / 4 + v * 0.73;
+      const angle = (i * tau) / 4 + v * 0.73 + 0.16 * Math.cos(4 * i + v);
       const branch = offset(
         head,
         angle,
-        width * (close ? 0.82 : 1.02),
+        width * (close ? 0.82 : 0.92 + 0.08 * Math.sin(3 * i + v)),
         (acacia ? -0.82 : -1.12) + Math.sin(i * 5 + v) * (acacia ? 0.27 : 0.68),
       );
       if (!close) {

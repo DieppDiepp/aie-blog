@@ -91,6 +91,7 @@ export function branchLight(
       uniform float groveWind;
       uniform vec2 crosswind;
       varying vec3 vTwig;
+      varying float vBlade;
     ` +
       shader.vertexShader
         .replace(
@@ -110,7 +111,7 @@ export function branchLight(
       // Preserve the same top light across canopy LODs. Trunks and
       // shaded lower boughs receive cooler light from the cloud deck.
       float crown=smoothstep(.8,8.4,position.y);
-      vColor.rgb*=mix(vec3(.68,.76,.86),vec3(1.16,1.09,.94),crown);
+      vColor.rgb*=mix(vec3(.66,.79,.98),vec3(1.14,1.1,1.),crown);
       vec2 shift=vec2(.86,.48)*(flex*.032*sway+reed*.057*rustle)+crosswind*(flex*.038);
       // Sway is already in the parent frame. Project this point directly
       // instead of undoing the instance transform and applying it again.
@@ -120,11 +121,21 @@ export function branchLight(
         .replace(
           "#include <project_vertex>",
           `vec4 mvPosition=modelViewMatrix*vec4(sw,1.);
-      gl_Position=projectionMatrix*mvPosition;`,
+      gl_Position=projectionMatrix*mvPosition;
+      vBlade=1.;
+      if(twig.z>1.5 && twig.z<3.5){
+        // Keep the geometric grazing angle for cutouts. Light overlapping
+        // sprays as one rounded canopy, even on back faces.
+        vBlade=dot(vNormal,normalize(mvPosition.xyz));
+        vec3 radial=sw-instanceMatrix[3].xyz;
+        radial.y=instanceMatrix[1].y*(.64+.71*(position.y-6.4)+.84*(vTwig.y-.5));
+        vNormal=normalMatrix*radial;
+      }`,
         );
     shader.fragmentShader =
       `
       varying vec3 vTwig;
+      varying float vBlade;
       uniform sampler2D groveBark,groveLeaf;
     ` +
       shader.fragmentShader
@@ -140,15 +151,15 @@ export function branchLight(
       }else if(vTwig.z>1.5 && vTwig.z<3.5){
         vec4 leaves=texture2D(groveLeaf,vTwig.xy);
         // Thin edge-on sprays leave space for the limbs behind them.
-        float angle=abs(dot(normalize(vNormal),normalize(vViewPosition)));
+        float angle=abs(vBlade);
         if(vTwig.z<2.5){
           if(leaves.a*smoothstep(.005,.13,angle)<.35) discard;
-          diffuseColor.rgb*=.58+leaves.g*2.35;
+          diffuseColor.rgb*=.55+leaves.g*2.94;
         }else{
           float coverage=leaves.a*smoothstep(.01,.065,leaves.g)*smoothstep(.012,.19,angle);
           // Mips average small gaps into distant sprays. Retain their edges.
           if(coverage < mix(.54,.32,smoothstep(24.,96.,vViewPosition.z)))discard;
-          diffuseColor.rgb*=.51+min(leaves.g*3.87,1.38);
+          diffuseColor.rgb*=.45+min(leaves.g*4.6,1.72);
         }
       }else if(vTwig.z>3.5){
         // Pairs of pinnae leave light between the leaflets of a palm.
@@ -166,7 +177,11 @@ export function branchLight(
           "#include <lights_fragment_begin>",
           `
       // Only the sun, fill and skylight reach the outer islands.
-      // Keep per-pixel normals on both sides of thin leaf sprays.
+      // Both sides of a spray share the outward crown normal. Undo
+      // Three's back-face flip only on these double-sided leaves.
+      #ifdef DOUBLE_SIDED
+        if(vTwig.z>1.5 && vTwig.z<3.5) normal*=faceDirection;
+      #endif
       vec3 daylight=ambientLightColor;
       #if NUM_HEMI_LIGHTS > 0
         daylight+=getHemisphereLightIrradiance(hemisphereLights[0],normal);
