@@ -55,6 +55,13 @@ module.exports = async function checkRecovery(browser, base) {
             window.vertexComparisons.push(comparison[1]);
           else if (comparison[1] === "shadeMap") window.petShadows++;
         }
+        if (!window.dockGLSL) {
+          const start = code.indexOf("float fitting(");
+          const pose = code.indexOf("void dockPose(", start);
+          const end = code.indexOf("void main()", pose);
+          if (start >= 0 && pose > start && end > pose)
+            window.dockGLSL = code.slice(start, end);
+        }
         if (!window.panelGLSL) {
           const start = code.indexOf("vec2 panelCoordinates(");
           const end = code.indexOf("}", start);

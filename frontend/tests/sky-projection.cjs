@@ -17,6 +17,7 @@ module.exports = function checkSkyProjection() {
       throw Error(gl.getShaderInfoLog(stage));
     gl.attachShader(program, stage);
   }
+  if (!window.dockGLSL) throw Error("Missing dock motion");
   if (!window.panelGLSL) throw Error("Missing hull panel decoder");
   if (!window.hillGLSL) throw Error("Missing atlas, petal or dial motion");
   if (!window.wallSunGLSL) throw Error("Missing sun and fill on the plaza walls");
@@ -34,7 +35,7 @@ module.exports = function checkSkyProjection() {
   add(
     gl.FRAGMENT_SHADER,
     window.skyProjectionGLSL + window.shoreGLSL +
-      window.gardenGLSL + window.trunkGLSL + window.hillGLSL + window.panelGLSL +
+      window.gardenGLSL + window.trunkGLSL + window.hillGLSL + window.panelGLSL + window.dockGLSL +
       `
     // An opaque blocker shades the key only. For the back side of a
     // plate, neither light should even sample the depth texture.
@@ -138,7 +139,24 @@ module.exports = function checkSkyProjection() {
       vec2 legacy=panelCoordinates(vec2(36.,23.));
       bool packedOK=distance(panel,vec2(station/6.,2.*code+local/4095.))<.00002 &&
         distance(legacy,vec2(6.,23.))<.00002;
-      verdict=vec4(!packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!orbit ? .5 : matchBank ? 0. : 1.,
+      // Sample all six sweeps, both leaves, their normals and the wrap.
+      float journey = row >= 254. ? 48. : 8.*(uv.x+mod(floor(row/2.),6.));
+      float signZ = mod(row,2.)<1. ? 1. : -1.;
+      vec3 gate=vec3(18.17,.08,signZ*.136), rod=vec3(-1.,0.,0.);
+      vec3 blade=vec3(19.2,1.46,1.), axisN=vec3(0.,0.,1.);
+      vec3 steady=gate;
+      dockPose(gate,rod,vec2(12.5,18.5),journey);
+      dockPose(blade,axisN,vec2(15.33,18.25),journey);
+      dockPose(steady,rod,vec2(12.5,20.),journey);
+      float shift=gate.z*signZ-.136;
+      vec3 spun=blade-vec3(19.2,1.46,0.);
+      float sweep=mod(journey,8.);
+      bool dockOK=shift>=-.001 && shift<=2.041 &&
+        (sweep!=0. || abs(shift-2.04)<.001) && (sweep!=4. || abs(shift)<.001) &&
+        distance(spun,axisN)<.0002 && abs(length(spun)-1.)<.0015 &&
+        distance(spun.yz,row<254. ? vec2(-sin(3.*a),cos(3.*a)) : vec2(0.,1.))<.003 &&
+        steady==vec3(18.17,.08,signZ*.136) && rod==vec3(-1.,0.,0.);
+      verdict=vec4(!packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!dockOK ? .25 : !orbit ? .5 : matchBank ? 0. : 1.,
         !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
     }`,
   );
@@ -153,6 +171,7 @@ module.exports = function checkSkyProjection() {
   for (let i = 0; i < buf.length; i += 4) {
     if (buf[i + 2] && buf[i + 2] < 200) throw Error("Petal flight drift at sample " + i / 4);
     if (buf[i + 2]) throw Error("Foliage visibility drift at sample " + i / 4);
+    if (buf[i + 1] && buf[i + 1] < 90) throw Error("Dock drift at sample " + i / 4);
     if (buf[i + 1] && buf[i + 1] < 200) throw Error("Dial drift at sample " + i / 4);
     if (buf[i + 1]) throw Error("Shoreline drift at sample " + i / 4);
     if (!buf[i + 3]) throw Error("Wall shadow leaked at sample " + i / 4);

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { serviceDock } from "./dock-hangar";
 import { skylineUV } from "./skyline-panels";
 import { winterGarden } from "./winter-garden";
 import { pocketGarden } from "./pocket-garden";
@@ -27,7 +28,6 @@ const steel = 0,
   ivory = 6,
   sail = 7,
   vault = 8,
-  orange = 9,
   turf = 10,
   engineBay = 11,
   atrium = 12,
@@ -89,8 +89,7 @@ export function skyline(
       }
     }
   }
-  // An elliptical cross-section with optional squared shoulders. Each
-  // station in the profile gives height, relative radius and facing.
+  // Each elliptical station gives height, relative radius and facing.
   function deck(
     x: number,
     z: number,
@@ -98,11 +97,7 @@ export function skyline(
     rz: number,
     rows: [number, number, number][],
     n = 16,
-    square = false,
   ) {
-    function curve(t: number) {
-      return square ? Math.sign(t) * Math.pow(Math.abs(t), 0.56) : t;
-    }
     for (let j = 1; j < rows.length; j++) {
       if (!rows[j][1]) {
         const center = xyz.length / 3;
@@ -112,9 +107,9 @@ export function skyline(
           const a = (tau * i) / n,
             r = rows[j - 1][1];
           xyz.push(
-            x + curve(Math.sin(a)) * rx * r,
+            x + Math.sin(a) * rx * r,
             rows[j - 1][0],
-            z + curve(Math.cos(a)) * rz * r,
+            z + Math.cos(a) * rz * r,
           );
           uv.push(6 * i, rows[j][2] * 2 + 1);
           indices.push(center, center + 1 + i, center + 1 + ((i + 1) % n));
@@ -124,9 +119,9 @@ export function skyline(
       sweep(rows[j][2], n, Math.round(rx + rz), (t, k) => {
         const [y, r] = rows[j - 1 + k];
         return [
-          x + curve(Math.sin(tau * t)) * rx * r,
+          x + Math.sin(tau * t) * rx * r,
           y,
-          z + curve(Math.cos(tau * t)) * rz * r,
+          z + Math.cos(tau * t) * rz * r,
         ];
       });
     }
@@ -426,63 +421,21 @@ export function skyline(
     span(east.x, 0, 12, side * 13, -side * 2.3);
     finish();
   }
-  deck(
-    east.x,
-    0,
-    6.32,
-    6.14,
-    [
-      [-9.2, 0.37, steel],
-      [-5.4, 0.66, engineBay],
-      [-4.31, 0.87, grille],
-      [-2.46, 1, service],
-      [-2.14, 1, light],
-      [-0.51, 0.97, pane],
-      [0.28, 1, ivory],
-      [0.4, 0.9, bronze],
-      [2.43, 0.91, pane],
-      [3.17, 0.96, service],
-      [3.24, 0, ivory],
-    ],
-    12,
-    true,
-  );
-  finish();
-  deck(
-    east.x + 0.82,
-    -0.38,
-    4.71,
-    4.36,
-    [
-      [3.2, 1, steel],
-      [3.6, 1, orange],
-      [5.81, 0.74, pane],
-      [6.2, 0.72, ivory],
-      [6.3, 0.58, bronze],
-      [6.38, 0, steel],
-    ],
-    12,
-    true,
-  );
-  for (const s of [-1, 1]) {
-    deck(
-      east.x + 0.82 + 2.04 * s,
-      -0.38,
-      1.14,
-      1.64,
-      [
-        [5.74, 1, steel],
-        [6.39, 0.95, grille],
-        [6.78, 1, orange],
-        [7.19, 0.89, steel],
-        [7.43, 0.81, light],
-        [7.53, 0, steel],
-      ],
-      8,
-    );
+  serviceDock({ xyz, uv, indices, finish });
+  // Keep the planted edge away from the control room windows.
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 3; i++)
+      crown(
+        land,
+        east.x - 4.96,
+        3.82,
+        side * (0.92 + i * 1.13),
+        0.66 + 0.16 * i,
+        i === 1 ? 1 : 0,
+      );
   }
-  hedge(east.x, 3.51, 0, 5.37, 5.14, 9, 0.4);
-  finish();
+  for (let i = -1; i <= 1; i++)
+    crown(land, east.x + 0.5 + i * 1.24, 3.8, 6.21, 0.73, i ? 0 : 2);
 
   const g = new T.BufferGeometry();
   g.setAttribute("position", new T.Float32BufferAttribute(xyz, 3));

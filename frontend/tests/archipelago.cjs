@@ -52,7 +52,7 @@ test("the ship's terraces, vaults and sails stay outside the playable surface an
     [g.index, ...Object.values(g.attributes)].reduce(
       (bytes, attr) => bytes + attr.array.byteLength,
       0,
-    ) <= 46000,
+    ) <= 45000,
     "packed skyline exceeds its mesh budget",
   );
   assert.ok(plants.length >= 65);
@@ -251,6 +251,76 @@ test("the three glazed halls meet the roof, close at each end and keep the balco
     assert.ok(calls <= (aspect > 1 ? 76 : 61), calls);
     assert.equal(g.index.version, 0);
   }
+});
+
+test("service shutters, impeller and rim share a sealed, collision-free swept volume", (t) => {
+  const scene = new T.Scene(), land = new T.Group();
+  const paint = new T.ShaderMaterial();
+  const { channel, trim, aperture } = lib("dock-finish");
+  const { dock } = lib("ship-layout").superstructure;
+  t.after(() => {
+    lib("parts").disposeScene(scene);
+    lib("parts").disposeScene(land);
+  });
+  lib("skyline").skyline(scene, paint, land, () => {},
+    new T.MeshBasicMaterial(), new T.MeshBasicMaterial());
+  const mesh = scene.children[0], g = mesh.geometry;
+  const { position, uv } = g.attributes;
+  const pose = new T.Matrix4();
+  mesh.getMatrixAt(0, pose);
+  const surfaces = Object.values(trim).map(() => []);
+  const parts = Array.from({ length: position.count }, (_, i) => {
+    if (uv.getY(i) >> 12 !== channel.id) return -1;
+    const u = (uv.getX(i) - 256) / 2880;
+    const kind = Math.floor((u + 0.25) / channel.width);
+    const point = new T.Vector3().fromBufferAttribute(position, i).applyMatrix4(pose);
+    surfaces[kind].push(point);
+    return kind;
+  });
+  assert.ok(surfaces.every((points) => points.length));
+  for (let k = 0; k < g.index.count; k += 3) {
+    const first = parts[g.index.getX(k)];
+    if (first < 0) continue;
+    assert.equal(parts[g.index.getX(k + 1)], first);
+    assert.equal(parts[g.index.getX(k + 2)], first);
+  }
+  const back = new T.Box3().setFromPoints(surfaces[trim.bulkhead]);
+  const rotor = [...surfaces[trim.blade], ...surfaces[trim.hub]];
+  const reach = (p) => Math.hypot(p.y - aperture.y, p.z);
+  const radius = Math.max(...rotor.map(reach));
+  const sleeve = Math.min(...surfaces[trim.throat].map(reach));
+  // The shortest distance is at the middle of each of the 16 flats.
+  assert.ok(radius > 1 && radius < sleeve * Math.cos(Math.PI / 16));
+  assert.equal(surfaces[trim.blade].length, 8 * 6);
+  assert.ok(aperture.y - radius > back.min.y && aperture.y + radius < back.max.y);
+  const nose = Math.min(...rotor.map((p) => p.x));
+  const leaves = [...surfaces[trim.gate], ...surfaces[trim.guide]];
+  for (const sign of [-1, 1]) {
+    const half = leaves.filter((p) => sign * p.z > 0);
+    assert.equal(half.length * 2, leaves.length);
+    const seam = Math.min(...half.map((p) => Math.abs(p.z)));
+    assert.ok(seam > 0 && seam < 0.03);
+    assert.ok(seam + aperture.travel > radius);
+    for (const p of half) {
+      const extent = Math.abs(p.z) + aperture.travel;
+      assert.ok(p.x < nose && extent < back.max.z);
+      assert.ok(p.y > back.min.y && p.y < back.max.y);
+      assert.ok(Math.hypot(p.x - dock.x, extent) < dock.radius);
+    }
+  }
+});
+
+test("the dock uses a bounded, mipmapped finish and releases it with the hull", () => {
+  const scene = new T.Scene();
+  const { paint } = lib("flight-hull").flightHull(scene, {}, { value: 0 }, null);
+  const sheet = paint.uniforms.dockSheet.value;
+  assert.ok(sheet.image.data.byteLength <= 144 * 1024);
+  assert.ok(sheet.generateMipmaps);
+  assert.equal(sheet.minFilter, T.LinearMipmapLinearFilter);
+  let releases = 0;
+  sheet.addEventListener("dispose", () => releases++);
+  lib("parts").disposeScene(scene);
+  assert.equal(releases, 1);
 });
 
 test("island banks follow the last walking ring and stop inside the ledge above the windows", (t) => {

@@ -389,6 +389,8 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 
 ## Quần đảo và cầu nối
 
+Xưởng bảo trì giữa hai cầu phía đông nằm ngoài đường đi. Cửa trượt và tám cánh tua-bin dùng chung lưới với thân tàu. Mã bề mặt 9 dành cho xưởng. Mỗi loại chi tiết chiếm một đơn vị U và cách loại kế tiếp nửa đơn vị. Bản đồ vật liệu 192 × 192 được vẽ một lần, kênh alpha lưu độ sáng của đèn. Hai cánh cửa chạy trên trục Z, tua-bin và pháp tuyến cùng quay quanh trục X. Mỗi vòng đồng hồ `journey` có sáu lần đóng mở cửa và mười tám vòng quay. Khi giảm chuyển động, đồng hồ dừng cùng biển mây. Vách trong và bốn mặt hốc bao trọn hành trình nên không cần tính lại vùng hiển thị theo từng khung hình.
+
 Nhà kính giữa hai cầu phía tây là cảnh quan ngoài đường đi. Ba mái vòm có hai đầu kính khép kín. Hàng cây và đèn sau kính dùng thị sai, còn các dải hoa trên ba ban công dùng chung vật liệu và gió của dây leo ở giếng. `skyline-panels.ts` lưu tọa độ trong hai số nguyên 16 bit. U từ 256 trở lên dành cho kiến trúc phía trên, V dành 4 bit cho loại bề mặt và 12 bit cho vị trí trong tấm. Thân tàu vẫn dùng cặp byte ban đầu. Kiểm tra cả hai cách giải mã bằng shader thật trong `tests/sky-projection.cjs`.
 
 Giếng nằm trên đảo giữa. Thư viện, phòng tác giả, phòng thí nghiệm và đài quan sát nằm ở bốn đảo bên. Bốn cây cầu rộng 2,72 m trong phạm vi nhân vật có thể chạy. Bàn cờ ở sân phía tây nam và cây cổ thụ ở đầu bắc. Vành vườn bên ngoài là cảnh nền.

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { dockMotion, dockTools, dockPaint, dockSheet } from "./dock-finish";
 import { panelCoordinates } from "./skyline-panels";
 import { gardenGlass, winterTerraces } from "./garden-glass";
 import { instanceUpdates } from "./instance-updates";
@@ -254,22 +255,27 @@ export function flightHull(
   stone: T.DataTexture,
   leaves: T.Texture | null = null,
 ) {
+  const sheet = dockSheet();
   const paint = new T.ShaderMaterial({
     uniforms: {
       ...sky,
       journey,
       strata: { value: stone },
       orchard: { value: leaves },
+      dockSheet: { value: sheet },
     },
     vertexShader: /* glsl */ `
  varying vec3 world,N;
  varying vec2 panel;
+ uniform float journey;
  ${panelCoordinates}
+ ${dockMotion}
  void main(){
   panel=panelCoordinates(uv);
   world=(instanceMatrix*vec4(position,1.)).xyz;
   mat3 axes=mat3(instanceMatrix);
   N=axes*(normal/vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2])));
+  dockPose(world,N,panel,journey);
   gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
  }`,
     fragmentShader:
@@ -294,6 +300,7 @@ export function flightHull(
  }
 
  ${gardenGlass}
+ ${dockTools}
  vec3 gallery(vec2 pane,vec2 aa,vec3 n,vec3 view,vec3 ray){
    vec2 p=vec2(3.*pane.x,1.-pane.y);
    vec2 offset=vec2(dot(view,vec3(n.z,0.,-n.x)),view.y)/max(.3,dot(n,view));
@@ -445,7 +452,9 @@ export function flightHull(
     glow=gold*strip(margin-.09,.009,aa.y)*(.29+skyWeights.z)+light*.24*bevel;
   }else if(kind==8.||kind>=12.){
     ${winterTerraces}
-  }else if(kind==9.)shell=vec3(.93,.143,.024);
+  }else if(kind==9.){
+    ${dockPaint}
+  }
   float ambient=.44+.21*n.y;
   vec3 c=(shell*(ambient+.66*sun)+.46*glint)*light+glow;
   c*=(1.-.66*groove)*(.71+.29*frame);
@@ -454,6 +463,7 @@ export function flightHull(
   #include <colorspace_fragment>
  }`,
   });
+  paint.addEventListener("dispose", () => sheet.dispose());
   const rings: T.Matrix4[] = [],
     arms: T.Matrix4[] = [],
     engines: T.Matrix4[] = [];
