@@ -19,7 +19,7 @@ self.onmessage = ({ data }: MessageEvent<Surface[]>) => {
 };
 
 // Publish each sheet as soon as it is painted. If a device runs out of
-// time on the last sheet, the first five are still usable. The stone
+// time on the last sheet, earlier sheets remain usable. The stone
 // buffer ends the texture stream and preserves all four data channels.
 for (const id of sheets) {
   const source = paint(id);

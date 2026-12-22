@@ -236,3 +236,70 @@ export function trailingFlowers(c: Brush) {
     c.restore();
   }
 }
+
+// A whorl seen from the end of a branch. The same pointed silhouette
+// reads as a whole tier at the bridge and a hanging shoot up close.
+// Green stores needle light, red the ridges that catch a dusting of snow.
+// Leave a 13 px gutter on the 256 px sheet for the cropped, packed UVs.
+export function evergreen(c: Brush) {
+  const rand = scatter(811);
+  function tuft(
+    x: number,
+    y: number,
+    dx: number,
+    dy: number,
+    width: number,
+    color: string,
+  ) {
+    c.fillStyle = color;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.quadraticCurveTo(
+      x + dx * 0.74 - width,
+      y + dy * 0.41,
+      x + dx,
+      y + dy,
+    );
+    c.quadraticCurveTo(x + dx * 0.6 + width, y + dy * 0.28, x, y);
+    c.fill();
+  }
+
+  // Stagger the boughs, building up from the darker skirts. Each
+  // limb arcs outward with a lifted tip and trailing sprays underneath.
+  for (let k = 0; k < 5; k++) {
+    const x = 128 + Math.sin(k * 3.7) * 5;
+    const y = 129 - k * 27;
+    for (const side of [-1, 1]) {
+      const span = (91 - k * 16 + 5 * Math.sin(k * 3.7) + rand() * 9) * side;
+      const drop = 34 + rand() * 29;
+      const dip = 11 + rand() * 15;
+      tuft(x, y, span * 0.75, drop + 34, 26, "#125164");
+      tuft(x, y, span * 0.18, drop + 41, 33, "#1c6572");
+      for (let j = 8; j >= 0; j--) {
+        const t = j / 9;
+        const u = x + t * span;
+        const v = y + drop * t + dip * Math.sin(Math.PI * t + k * 0.27);
+        const flake = (j * 3 + k) % 4;
+        if (flake > 1 && j > 3)
+          tuft(u, v + 5, side * (23 - 2 * k), 3 - 4 * flake, 6, "#a9cad9");
+        const length = (1 - t * 0.69) * (55 + 26 * rand());
+        const lean = side * (0.16 + 0.4 * rand());
+        tuft(u, v, length * lean, length, 14, "#124965");
+        for (let i = -2; i <= 2; i++) {
+          const reach = length * (0.69 - 0.08 * Math.abs(i) + 0.46 * rand());
+          const dx = reach * (lean + side * i * 0.33) * (1 - k * 0.13);
+          const ink = i === 2 ? "#abced0" : i >= 0 ? "#488ca2" : "#246877";
+          tuft(u, v, dx, reach, 4 + 3 * rand(), ink);
+          const snow = i > 0 ? "#e3d9dd" : "#92b6bf";
+          tuft(u, v, dx * 0.72, reach * (0.3 + rand() * 0.46), 5, snow);
+        }
+      }
+    }
+    tuft(x, y, 5, 103, 23, "#307a8f");
+    for (let j = -3; j <= 3; j++) {
+      const h = 74 - 12 * Math.abs(j) + 24 * rand();
+      tuft(x, y, j * (10 - k), h, 8, "#5491b2");
+      tuft(x, y, j * (8 - k), h * 0.58, 7, "#ffece7");
+    }
+  }
+}

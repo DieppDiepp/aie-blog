@@ -74,12 +74,13 @@ export function meadowWind(
 
 export type GroveMaps = {
   bark: T.Texture;
+  needles: T.Texture;
   leaf: T.Texture;
   crosswind?: T.Uniform<T.Vector2>;
 };
 
-// The detailed prototypes use the plaza's existing foliage and bark atlases.
-// Distant crowns carry their own UVs into the same sheet, including shadows.
+// Spruce and cypress share one needle cutout at all distances. Trunks,
+// ferns and broadleaf crowns reuse the plaza's bark and foliage atlases.
 export function branchLight(
   paint: T.MeshLambertMaterial,
   maps: GroveMaps,
@@ -91,6 +92,7 @@ export function branchLight(
     sight.call(this, shader, renderer);
     shader.uniforms.groveBark = { value: maps.bark };
     shader.uniforms.groveLeaf = { value: maps.leaf };
+    shader.uniforms.groveNeedles = { value: maps.needles };
     shader.uniforms.groveWind = wind;
     shader.uniforms.crosswind = crosswind;
     shader.vertexShader =
@@ -111,7 +113,10 @@ export function branchLight(
       vec3 sw=(instanceMatrix*vec4(position,1.)).xyz;
       float sway=sin(dot(instanceMatrix[3].xz,vec2(.27,.19))+groveWind*.91);
       float flex=smoothstep(.65,10.,position.y);
-      float reed=twig.z>2.5 ? (twig.z>3.5?vTwig.x:vTwig.y):0.;
+      // Evergreen tags alternate between the fixed core and free spray.
+      // Keep the fork pinned. Flexible evergreen tips hang below the stem.
+      float reed=twig.z>5.5 ? mod(twig.z,2.)*(1.-vTwig.y) :
+        (twig.z>2.5 ? (twig.z>3.5?vTwig.x:vTwig.y):0.);
       float rustle=sin(dot(sw.xz,vec2(1.21,.76))+groveWind*1.85+.63*sw.y);
       // Offset neighbouring trees within a cultivar, stable across LOD.
       float seed=fract(dot(instanceMatrix[3].xz,vec2(.5147,.7781)));
@@ -133,13 +138,15 @@ export function branchLight(
       // Reuse the canopy interpolant to locate the base of a tree
       // in its own frame. World height would misplace moss on hills.
       vBlade=twig.z==1. ? 1.-smoothstep(.12,2.1,position.y) : 1.;
-      if(twig.z>1.5 && twig.z<3.5){
+      if((twig.z>1.5 && twig.z<3.5) || twig.z>5.5){
         // Keep the geometric grazing angle for cutouts. Light overlapping
         // sprays as one rounded canopy, even on back faces.
         vBlade=dot(vNormal,normalize(mvPosition.xyz));
         vec3 radial=sw-instanceMatrix[3].xyz;
-        radial.y=instanceMatrix[1].y*(.64+.71*(position.y-6.4)+.84*(vTwig.y-.5));
-        if(position.y<1.3)radial.y=.9;
+        // Even the lowest evergreen tiers catch skylight on their tips.
+        if(twig.z>5.5) radial.y=instanceMatrix[1].y*(.18*(position.y-6.4)+1.28*vTwig.y);
+        else if(position.y<1.3) radial.y=.9;
+        else radial.y=instanceMatrix[1].y*(.64+.71*(position.y-6.4)+.84*(vTwig.y-.5));
         vNormal=normalMatrix*radial;
       }`,
         );
@@ -147,7 +154,7 @@ export function branchLight(
       `
       varying vec3 vTwig;
       varying float vBlade;
-      uniform sampler2D groveBark,groveLeaf;
+      uniform sampler2D groveBark,groveLeaf,groveNeedles;
     ` +
       shader.fragmentShader
         .replace(
@@ -176,6 +183,17 @@ export function branchLight(
           if(coverage < mix(.54,.32,smoothstep(24.,96.,vViewPosition.z)))discard;
           diffuseColor.rgb*=.45+min(leaves.g*4.6,1.72);
         }
+      }else if(vTwig.z>5.5){
+        vec4 fir=texture2D(groveNeedles,vTwig.xy);
+        float coverage=fir.a*smoothstep(.012,.16,abs(vBlade));
+        if(coverage<mix(.46,.26,smoothstep(19.,80.,vViewPosition.z)))discard;
+        // The same needles grow on the library's green cypresses. Only
+        // the blue spruce carries snow on the exposed ridges.
+        diffuseColor.rgb*=.35+fir.g*1.66;
+        if(vTwig.z>7.5){
+          vec3 ice=mix(vec3(.19,.48,.69),vec3(.93,.97,1.),fir.r);
+          diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.52,.83,1.09),ice,fir.r*.92);
+        }
       }else if(vTwig.z>3.5){
         // Feathered ferns have a shorter spine than the palm overhead.
         bool fern=vTwig.z>4.5;
@@ -200,7 +218,7 @@ export function branchLight(
       // Both sides of a spray share the outward crown normal. Undo
       // Three's back-face flip only on these double-sided leaves.
       #ifdef DOUBLE_SIDED
-        if(vTwig.z>1.5 && vTwig.z<3.5) normal*=faceDirection;
+        if((vTwig.z>1.5 && vTwig.z<3.5) || vTwig.z>5.5) normal*=faceDirection;
       #endif
       vec3 daylight=ambientLightColor;
       #if NUM_HEMI_LIGHTS > 0

@@ -26,6 +26,7 @@ export { project as sunProjection };
 // packed vertex and index buffers. No copies of geometry, no readback.
 type ForestShade = {
   leaf: T.Texture;
+  needles: T.Texture;
   cast: (material: T.ShaderMaterial) => T.InstancedMesh[];
 };
 export function sunPass(
@@ -102,7 +103,11 @@ export function sunPass(
   const canopy =
     trees &&
     new T.ShaderMaterial({
-      uniforms: { shadowSlope: { value: slope }, leaf: { value: trees.leaf } },
+      uniforms: {
+        shadowSlope: { value: slope },
+        leaf: { value: trees.leaf },
+        needles: { value: trees.needles },
+      },
       side: T.DoubleSide,
       colorWrite: false,
       vertexShader:
@@ -117,11 +122,15 @@ export function sunPass(
         gl_Position=vec4(2.*at-1.,1.);
       }`,
       fragmentShader: `
-      uniform sampler2D leaf;
+      uniform sampler2D leaf, needles;
       varying vec3 sprig;
       void main(){
-        vec2 uv=sprig.z<3.5 ? sprig.xy : .17+.66*abs(fract(sprig.xy)*2.-1.);
-        if(texture2D(leaf,uv).a<.31 && sprig.z>1.5)discard;
+        if(sprig.z>5.5){
+          if(texture2D(needles,sprig.xy).a<.31)discard;
+        }else if(sprig.z>1.5){
+          vec2 uv=sprig.z<3.5 ? sprig.xy : .17+.66*abs(fract(sprig.xy)*2.-1.);
+          if(texture2D(leaf,uv).a<.31)discard;
+        }
         gl_FragColor=vec4(0.);
       }`,
     });

@@ -123,6 +123,66 @@ test("walking close-ups and aerial forest cards skip only empty pixels of the fe
   }
 });
 
+test("the evergreen tile preserves its tapered crown and drooping tips through packed UV trimming", (t) => {
+  // Bounds on all Bezier control points include the curves themselves.
+  // Both the walking and shadow passes should have at least a two pixel
+  // transparent border left after geometry is trimmed for overdraw.
+  const points2d = [];
+  let tufts = 0;
+  install(
+    t,
+    "OffscreenCanvas",
+    class {
+      getContext() {
+        return {
+          beginPath() {},
+          moveTo(x, y) {
+            points2d.push([x, y]);
+          },
+          quadraticCurveTo(a, b, x, y) {
+            points2d.push([a, b], [x, y]);
+          },
+          fill() {
+            tufts++;
+          },
+        };
+      }
+    },
+  );
+  const { paint } = require("./.compiled/paint-sheets");
+  assert.deepEqual(sizes.needles, [256, 256]);
+  paint("needles");
+  assert.ok(tufts > 500 && tufts <= 1200);
+  const width = (points) => {
+    const x = points.map(([u]) => u);
+    return Math.max(...x) - Math.min(...x);
+  };
+  assert.ok(width(points2d.filter(([, y]) => y > 160)) > 200);
+  assert.ok(width(points2d.filter(([, y]) => y < 55)) < 90);
+  const margin = Math.min(...points2d.flat().map((x) => Math.min(x, 256 - x)));
+  const { forestTree } = require("./.compiled/forest-art");
+  for (const id of ["sky", "plaza"])
+    for (const v of [0, 1, 2])
+      for (const detail of [true, false, "aerial"]) {
+        const g = forestTree(id, v, detail);
+        const { twig, position } = g.attributes;
+        let shoots = 0;
+        for (let i = 0; i < twig.count; i++) {
+          if (twig.getZ(i) < 6) continue;
+          shoots++;
+          assert.ok(position.getY(i) > 1.3, "floor ferns keep their own sheet");
+          for (const uv of [twig.getX(i), twig.getY(i)]) {
+            const gap = (Math.min(uv, 255 - uv) * 256) / 255;
+            assert.ok(gap >= 12 && gap + 2 < margin);
+          }
+        }
+        if (id === "plaza" && v < 2) assert.equal(shoots, 0);
+        else if (detail) assert.ok(shoots > 200);
+        else assert.equal(shoots, 40);
+        g.dispose();
+      }
+});
+
 class Paper {
   constructor(width = 1, height = 1) {
     this.width = width;
@@ -652,7 +712,8 @@ test("a moving scenery stream can span the original timeout without repainting o
     assert.ok(job.wait(), "premature fallback at " + elapsed + "ms");
   }
   for (const [i, id] of sheets.entries()) {
-    advance(45);
+    // Keep the same 270 ms transfer window across sheet counts.
+    advance(Math.round((270 * (i + 1)) / sheets.length) - elapsed);
     const image = new Paper(...sizes[id]).transferToImageBitmap();
     worker.onmessage({ data: { id, image } });
     assert.equal(maps[i].image.copied, image);
@@ -691,9 +752,14 @@ test("only a complete set of preceding sheets grants the last deck an extra inte
       return image;
     };
     if (mode !== "early") assert.ok(job.wait());
+    const start = now;
+    let sent = 0;
     for (const id of sheets) {
       if (id === "deck" || (id === "fern" && mode === "incomplete")) continue;
-      if (mode === "stream") tick(38);
+      if (mode === "stream") {
+        sent++;
+        tick(Math.round((190 * sent) / (sheets.length - 1)) - (now - start));
+      }
       send(id);
     }
     assert.ok(job.wait());
@@ -732,8 +798,15 @@ test("duplicates, corrupt sheets and a trickle of work cannot hold the first fra
   for (const mode of ["duplicate", "broken", "slow"]) {
     const { job, worker, verify } = harness(t);
     assert.ok(job.wait());
+    const start = elapsed;
     for (const [i, id] of sheets.entries()) {
-      advance(95);
+      // Duplicates and invalid replies still arrive 95 ms apart. The
+      // slow stream delivers all valid sheets by 570 ms, then stalls.
+      advance(
+        mode === "slow"
+          ? Math.round((570 * (i + 1)) / sheets.length) - (elapsed - start)
+          : 95,
+      );
       assert.ok(job.wait());
       const key = mode === "duplicate" ? "sky" : id;
       const bitmap = new Paper(

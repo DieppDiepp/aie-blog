@@ -1747,9 +1747,11 @@ test("the sun pass borrows all 312 trees even before the first view and leaves l
   const scene = new T.Scene(),
     idle = slots(),
     leaf = new T.Texture(),
+    needles = new T.Texture(),
     bark = new T.Texture();
   const grove = lib("forest").forest(scene, () => {}, idle.defer, {
     leaf,
+    needles,
     bark,
   });
   const source = scene.children.slice();
@@ -1758,7 +1760,7 @@ test("the sun pass borrows all 312 trees even before the first view and leaves l
     new T.Group(),
     new T.MeshBasicMaterial(),
     new T.Vector2(2 / 3, 3 / 8),
-    { cast: grove.cast, leaf },
+    { cast: grove.cast, leaf, needles },
   );
   const proxies = pass.scene.children;
   const xs = proxies.flatMap((m) =>
@@ -1785,6 +1787,7 @@ test("the sun pass borrows all 312 trees even before the first view and leaves l
     assert.equal(source[index].instanceMatrix.version, 0);
     assert.ok(!m.frustumCulled);
     assert.ok(m.material.uniforms.leaf.value === leaf);
+    assert.equal(m.material.uniforms.needles.value, needles);
     m.addEventListener("dispose", () => removed++);
     m.geometry.addEventListener("dispose", () => released++);
   }
@@ -1797,6 +1800,11 @@ test("the sun pass borrows all 312 trees even before the first view and leaves l
   const { groveLeaf, groveBark, groveWind, gardenFocus } = shader.uniforms;
   assert.ok(
     groveLeaf.value === leaf && groveBark.value === bark && gardenFocus,
+  );
+  assert.equal(shader.uniforms.groveNeedles.value, needles);
+  assert.equal(
+    shader.fragmentShader.match(/texture2D\(groveNeedles,/g).length,
+    1,
   );
   assert.match(shader.fragmentShader, /gardenFocus/);
   assert.match(shader.vertexShader, /groveWind/);
@@ -1926,9 +1934,10 @@ test("walk, aerial and distant tree resolutions fit their walking cull even in a
           for (let k = j; k < j + 3; k++)
             assert.equal(twig.getZ(g.index.getX(k)), kind);
         }
-        assert.ok(
-          close ? tags.has(1) && (tags.has(3) || tags.has(4)) : tags.has(2),
-        );
+        const { id } = bridge.site;
+        const core = id === "sky" ? 8 : id === "plaza" && v === 2 ? 6 : 2;
+        const spray = id === "lab" && v !== 2 ? 4 : core + 1;
+        assert.ok(tags.has(spray) && tags.has(close ? 1 : core));
         for (let i = 0; i < position.count; i++) {
           p.fromBufferAttribute(position, i);
           // Conservative allowance for the strongest breeze on the smallest tree.
@@ -1976,8 +1985,7 @@ test("spruce and cypress have overlapping boughs above a short distant trunk", (
     for (let i = 0; i < twig.count; i++) {
       const kind = twig.getZ(i);
       if (kind === 0) stem = Math.max(stem, position.getY(i));
-      if (kind !== 2) continue;
-      if (twig.getX(i) === 128 && twig.getY(i) === 128) continue;
+      if (kind !== (id === "sky" ? 8 : 6)) continue;
       const tier = Math.floor(tiers.length / 4);
       const radial = Math.hypot(position.getX(i), position.getZ(i));
       tiers.push({
@@ -2007,6 +2015,41 @@ test("spruce and cypress have overlapping boughs above a short distant trunk", (
   }
 });
 
+test("the 104 distant evergreens reduce cutout area with two intact sprays per tier", () => {
+  const { forestTree } = lib("forest-art");
+  const triangle = new T.Triangle();
+  let area = 0;
+  let count = 0;
+  for (const { bridge, trees } of woods) {
+    const { id } = bridge.site;
+    const variants = id === "sky" ? [0, 1, 2] : id === "plaza" ? [2] : [];
+    for (const variant of variants) {
+      const g = forestTree(id, variant, false);
+      const { position, twig } = g.attributes;
+      const instances = trees.filter((tree) => tree.variant === variant).length;
+      count += instances;
+      let shoots = 0;
+      for (let t = 0; t < g.index.count; t += 3) {
+        if (twig.getZ(g.index.getX(t)) < 6) continue;
+        const { a, b, c } = triangle;
+        a.fromBufferAttribute(position, g.index.getX(t));
+        b.fromBufferAttribute(position, g.index.getX(t + 1));
+        c.fromBufferAttribute(position, g.index.getX(t + 2));
+        const face = triangle.getArea();
+        assert.ok(face > 0.5);
+        area += face * instances;
+        shoots++;
+      }
+      assert.equal(shoots, 5 * 2 * 2);
+      g.dispose();
+    }
+  }
+  assert.equal(count, 104);
+  // Unscaled triangle area, a proxy for potential overdraw. The folded
+  // tiers covered 8,785 square metres at the same prototype scale.
+  assert.ok(area < 8350);
+});
+
 test("walking silhouettes map every core triangle into the foliage atlas within the distant forest budget", () => {
   const { forestTree } = lib("forest-art");
   let triangles = 0,
@@ -2016,6 +2059,7 @@ test("walking silhouettes map every core triangle into the foliage atlas within 
     for (const v of [0, 1, 2]) {
       const palm = id === "lab" && v !== 2;
       const conifer = id === "sky" || (id === "plaza" && v === 2);
+      const coreTag = id === "sky" ? 8 : conifer ? 6 : 2;
       const g = forestTree(id, v, false);
       const { position, twig } = g.attributes;
       const index = g.index;
@@ -2026,7 +2070,7 @@ test("walking silhouettes map every core triangle into the foliage atlas within 
         edges = 0;
       for (let j = 0; j < index.count; j += 3) {
         const kind = twig.getZ(index.getX(j));
-        if (kind === 2) {
+        if (kind === coreTag) {
           // A zero-area UV triangle reads a stripe or a single transparent
           // corner on the entire branch, including in the sun pass.
           const a = index.getX(j),
@@ -2039,7 +2083,7 @@ test("walking silhouettes map every core triangle into the foliage atlas within 
           assert.ok(Math.abs(ux * vy - uy * vx) > 8000, id + " canopy UVs");
           core++;
         }
-        if (kind !== (palm ? 4 : 3)) continue;
+        if (kind !== (palm ? 4 : coreTag + 1)) continue;
         edges++;
         for (let k = j; k < j + 3; k++) {
           u.push(twig.getX(index.getX(k)));
@@ -2057,8 +2101,8 @@ test("walking silhouettes map every core triangle into the foliage atlas within 
       g.dispose();
     }
   }
-  assert.ok(triangles > 0 && triangles <= 11600);
-  assert.ok(bytes <= 16600);
+  assert.ok(triangles > 0 && triangles <= 10504);
+  assert.ok(bytes <= 15948);
 });
 
 test("island culling matches testing all 312 crowns on fast turns and distant views", () => {

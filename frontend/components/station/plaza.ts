@@ -1,7 +1,7 @@
 import type { StationSound } from "./sound";
 import type { WalkOptions } from "./walk-options";
 import { terraces } from "./plaza-vines";
-import type { Scenery } from "./scenery";
+import { localSheet, type Scenery } from "./scenery";
 import { plazaBatches, packPosition } from "./plaza-batches";
 import { bridges } from "./archipelago";
 import { meadowStream } from "./meadow-stream";
@@ -424,8 +424,12 @@ export function plaza(
     lamp.view(view);
   };
 
+  const needles = (load ?? localSheet)("needles");
+  // Both passes borrow the same cutout. It lives as long as the plaza.
+  floor.addEventListener("dispose", () => needles.dispose());
   const woodland = forest(scene, wake, undefined, {
     leaf,
+    needles,
     bark: bark.map!,
     crosswind: air.force,
   });
@@ -433,6 +437,7 @@ export function plaza(
     meadowWind(mesh.material, air, frame, leaf);
   const sunlight = plazaSun(renderer, land, floor, sun.position, coarse, {
     leaf,
+    needles,
     cast: woodland.cast,
   });
   woodland.light(sunlight);

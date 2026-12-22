@@ -53,8 +53,8 @@ function offset([x, y, z]: Point, angle: number, r: number, rise = 0): Point {
   return [x + Math.sin(angle) * r, y + rise, z + Math.cos(angle) * r];
 }
 
-// The 512 px fern has at least 28 transparent pixels on each edge.
-// Inset 12 packed UV steps (~24 px), retaining a filtering margin.
+// Both fern (512 px) and evergreen (256 px) have a transparent border.
+// Inset 12 packed UV steps (24 or 12 px), retaining a filtering margin.
 // The other two corners lie on the original shared diagonal. Interpolate
 // on each triangle so even tapered, wind-bent sprays keep their mapping.
 const inset = 12;
@@ -95,19 +95,20 @@ export function forestTree(
     indices: number[] = [];
   const color = new T.Color();
   // Packed (u,v,kind) for the local and distant prototypes. Kinds are constant
-  // per triangle so the shader can distinguish wood, crowns, sprays and palms.
+  // per triangle. 0 solid, 1 bark, 2/3 broadleaf core/spray, 4/5 palm/fern,
+  // 6/7 cypress core/spray, 8/9 spruce core/spray with snow ridges.
   const twig: number[] = [];
   function vertex(p: Point, tint: number, light = 1, kind = 0, u = 0, v = 0) {
     twig.push(
       Math.round(255 * u),
       Math.round(255 * v),
-      !close && kind === 1 ? 0 : kind,
+      !close && kind === 1 ? 0 : pine && kind >= 6 ? kind + 2 : kind,
     );
     // Constrain only the outer tips, leaving room for wind on small trees.
     if (kind === 3) p[1] = Math.max(-0.4, p[1]);
     const y = p[1] - 5.1;
     const r2 = p[0] * p[0] + y * y + p[2] * p[2];
-    if (kind === 3 && r2 > 6.73 ** 2) {
+    if ((kind === 3 || kind === 7) && r2 > 6.73 ** 2) {
       const s = 6.73 / Math.sqrt(r2);
       positions.push(p[0] * s, 5.1 + y * s, p[2] * s);
     } else positions.push(...p);
@@ -212,15 +213,16 @@ export function forestTree(
     palette: Palette,
     hang = false,
     exposure = 1,
-    kind: 2 | 3 = 3,
+    kind: 2 | 3 | 7 = pine || cypress ? 7 : 3,
   ) {
-    const tapered = !close && (pine || cypress);
+    const tapered = !close && kind === 7;
     const corner = (edge: number, tip: number) => {
       // Crop transparent atlas margins on the far cards. Keep the UV
       // scale and leaf size through the cut to the detailed branches.
-      // The two core cards use the denser middle of the same sheet.
-      const u = close ? edge : 0.083 + 0.834 * edge;
-      const t = close ? tip : 0.083 + 0.834 * tip;
+      // Broadleaf cores use the denser middle of the fern sheet.
+      const margin = close ? 0 : tapered ? inset / 255 : 0.083;
+      const u = margin + (1 - 2 * margin) * edge;
+      const t = margin + (1 - 2 * margin) * tip;
       const anchor = offset(
         p,
         a,
@@ -233,14 +235,15 @@ export function forestTree(
           a + Math.PI / 2,
           (u - 0.5) *
             w *
-            (hang ? 1.16 - 0.51 * t : tapered ? 1.21 - 0.67 * t : 1),
+            (hang ? 1.16 - 0.51 * t : tapered ? 1.17 - 0.55 * t : 1),
           h * 0.44 * (u - 0.5) * Math.sin(a * 3),
         ),
         palette[tip ? 2 : 1],
         exposure * (tip ? 1.09 : 0.79),
         kind,
         kind === 2 ? 0.5 + 0.88 * (u - 0.5) : u,
-        kind === 2 ? 0.5 + 0.88 * (t - 0.5) : t,
+        // Evergreen crests always point up, including drooping boughs.
+        kind === 2 ? 0.5 + 0.88 * (t - 0.5) : kind === 7 && hang ? 1 - t : t,
       );
     };
     const first = corner(0, 0),
@@ -480,11 +483,11 @@ export function forestTree(
           5,
         );
   } else if (pine || cypress) {
-    const snowcap = 0xfffaf2;
+    const snowcap = 0xe3f6ff;
     // Blend a stripe of blue needles into the distant snow line. Near
     // the lens there is a separate branch of needles underneath each cap.
     const tips: Palette = pine
-      ? [leaf[0], close ? snowTint[v] : 0x568db4, snowcap]
+      ? [leaf[0], close ? snowTint[v] : 0x3e83aa, snowcap]
       : leaf;
     for (let k = 0; k < 5; k++) {
       const a = k * 1.7 + v;
@@ -494,47 +497,37 @@ export function forestTree(
         : (2.94 - v * 0.25) * (1 - 0.169 * k);
       const top = offset([0, y, 0], a, 0.26, 2.47);
       if (!close) {
-        // A folded spray across the stem, crossed by one taller shoot.
-        // Broaden the skirt with low boughs, but keep both sprays close
-        // to the stem at mid-height to avoid gaps between whorls.
+        // The painted skirt carries the individual lobes and snow line.
+        // Cross two gently pitched whorls, with no central fold that
+        // could split the highlights into sharp triangles on a turn.
         const base: Point = [0, y, 0];
         const hem = ring(4, (i) => {
           const high = i > 1;
           const side = i === 0 || i === 3 ? -1 : 1;
-          const tilt = Math.sin(a * 2.3 + i) * 0.21;
-          const span = (high ? 0.57 : 1.13) * r;
+          const tilt = Math.sin(a * 2.3 + i) * 0.14;
+          const span = (high ? 0.68 : 1.17) * r;
           const p = offset(
             base,
             a + Math.PI / 2,
             side * span,
-            high ? 2.61 + tilt : -0.43 + tilt,
+            high ? 2.37 + tilt : -0.32 + tilt,
           );
           return vertex(
-            offset(p, a, r * (high ? -0.24 : 0.34)),
+            offset(p, a, r * (high ? -0.18 : 0.22)),
             high ? tips[2] : leaf[1],
-            high ? 1 : 0.87,
-            2,
-            side < 0 ? 0.08 : 0.92,
-            high ? 0.92 : 0.08,
+            high ? 1 : 0.92,
+            6,
+            side < 0 ? inset / 255 : 1 - inset / 255,
+            high ? 1 - inset / 255 : inset / 255,
           );
         });
-        fan(
-          hem,
-          vertex(
-            offset(base, a, 0.28 * r, 1.03),
-            pine ? snowTint[v] : leaf[1],
-            1,
-            2,
-            0.5,
-            0.5,
-          ),
-        );
+        indices.push(hem[0], hem[1], hem[3], hem[3], hem[1], hem[2]);
         leafSpray(
           offset(base, a, -0.02 * r, 1.02),
           a + 1.47,
-          r * 2.24 + 0.14,
-          2.76,
-          0.81 * r,
+          r * 2.13 + 0.14,
+          2.54,
+          0.57 * r,
           tips,
           false,
           1.09,
@@ -761,6 +754,7 @@ export function forestTree(
           green,
           false,
           0.81,
+          3,
         );
       }
       const root = vertex(p, green[0], 1, 5, 0, 0.5);
