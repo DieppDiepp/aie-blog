@@ -13,6 +13,45 @@ const { foundryProbe } = require("./.compiled/foundry-light");
 const { lanterns } = require("./.compiled/lanterns.js");
 const { disposeScene } = require("./.compiled/parts.js");
 
+test("station solids share the filtered probe without changing cutouts or shadow programs", () => {
+  const { stationProbe } = require("./.compiled/probe-sampling");
+  const { plazaSun } = require("./.compiled/sun-pass");
+  const { railBounce, wellRail } = require("./.compiled/well-rail");
+  const { deck } = require("./.compiled/plaza-deck");
+  const land = new T.Group();
+  const map = new T.Texture();
+  const stone = new T.DataTexture();
+  const ground = deck(land, stone, { uniforms: {} }, () => map);
+  const wall = new T.MeshStandardMaterial();
+  const sign = new T.MeshBasicMaterial();
+  const sun = plazaSun({}, land, ground, new T.Vector3(-16, 24, -9), false);
+  sun.receive(ground, "ground");
+  sun.receive(wall, "wall");
+  sun.receive(sign, "leaf");
+  function compile(material, src) {
+    const shader = { ...src, uniforms: {} };
+    material.onBeforeCompile(shader, {});
+    assert.equal(shader.uniforms.plazaDepth.value, sun.shadeMap);
+    assert.ok(!shader.vertexShader.includes("probeTap("));
+    return shader.fragmentShader;
+  }
+  const tile = compile(ground, T.ShaderLib.standard);
+  const facade = compile(wall, T.ShaderLib.standard);
+  for (const shader of [tile, facade]) {
+    assert.ok(shader.includes(stationProbe));
+    assert.equal(shader.match(/vec2 probeFace\(/g)?.length, 1);
+    assert.ok(shader.indexOf("#include <cube_uv_reflection_fragment>") < shader.indexOf(stationProbe));
+  }
+  assert.ok(!compile(sign, T.ShaderLib.basic).includes(stationProbe));
+  assert.ok(tile.includes(railBounce) && !facade.includes(railBounce));
+  assert.doesNotMatch(railBounce, /uniform\s+sampler|\btexture\w*\(/);
+  assert.equal(wellRail.posts, 24);
+  assert.ok(wellRail.radius < wellRail.lamp && wellRail.lamp < 5);
+  assert.ok(tile.indexOf("outgoingLight+=railBounce(") < tile.indexOf("blocked=plazaLight()"));
+  for (const mesh of land.children) mesh.geometry.dispose();
+  for (const item of [map, stone, ground, wall, sign]) item.dispose();
+});
+
 test("a failed HDR filter releases its source and temporary targets", (t) => {
   let disposed = 0;
   const source = plazaProbe();

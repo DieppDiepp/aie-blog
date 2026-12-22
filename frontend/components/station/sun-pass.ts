@@ -1,4 +1,5 @@
 import * as T from "three";
+import { stationProbe } from "./probe-sampling";
 import { deckRadius, deckY } from "./deck-bounds";
 
 // Oblique orthographic projection. A point on the deck and any point
@@ -201,6 +202,11 @@ export function plazaSun(
       (coarse ? 1.6 : 1);
     material.onBeforeCompile = function (shader, renderer) {
       original.call(this, shader, renderer);
+      if (material instanceof T.MeshStandardMaterial)
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <envmap_physical_pars_fragment>",
+          stationProbe,
+        );
       // Centre subpixel coverage on the original cut. Three's one-sided
       // ramp would thin out fine leaves as their mip level changes.
       if (kind === "leaf" && coverage)

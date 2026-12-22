@@ -1,7 +1,8 @@
 import { shoals, type springWater } from "./spring-water";
 import { stoneMean } from "./stone-paint";
 import { islandDeck } from "./island-deck";
-import { outerDrain } from "./court-paint";
+import { railBounce } from "./well-rail";
+import { innerDrain, outerDrain } from "./court-paint";
 import { courtFinish } from "./court-finish";
 import { walkwayFinish } from "./walkway";
 import { deckRadius, deckY, islandRadius } from "./deck-bounds";
@@ -74,6 +75,7 @@ export function deck(
     shader.fragmentShader =
       "uniform sampler2D strata;\n" +
       shoals +
+      railBounce +
       polishedStone +
       walkwayFinish +
       courtFinish +
@@ -191,7 +193,8 @@ export function deck(
         float streak=abs(dot(deckPoint,vec2(ray.z,-ray.x))+slope*6.);
         float glint=1.-smoothstep(.03,.75+grain*.64,streak);
         float height=radius*ray.y;
-        float face=smoothstep(.35,1.4,-dot(deckPoint,ray.xz));
+        float toward=-dot(deckPoint,ray.xz);
+        float face=smoothstep(.35,1.4,toward);
         float gold=glint*face*(1.-smoothstep(1.,5.5,abs(height-2.65)));
         float grazing=1.-clamp(ray.y+slope,0.,1.);
         float sky=grazing*grazing*grazing;
@@ -199,6 +202,12 @@ export function deck(
         if(radius2<=${(110 * pavilionScale ** 2).toFixed(4)}){
           vec2 scatterLight=vec2(.55*chalk+1.14*flecks,sediment.a-.5+chalk);
           outgoingLight+=galleryBounce(nearestWall,ray,scatterLight,emissive.r,outgoingLight)*gloss;
+        }
+        if(radius<11.2 && spread<.15){
+          float channel=abs(radius-(radius<7.?${innerDrain}:${outerDrain}));
+          float polish=mix(.24,1.,smoothstep(.145,.22,channel));
+          polish*=1.-smoothstep(.48,.74,roughnessFactor);
+          outgoingLight+=railBounce(deckPoint,ray,toward,spread,slope,emissive.r,outgoingLight)*power*polish;
         }
         outgoingLight+=vec3(1.,.41,.09)*guide*(.33+1.65*emissive.r);
         // Light from the west clerestory grazes the polished floor.

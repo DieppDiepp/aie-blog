@@ -11,6 +11,7 @@ import {
   ring,
   rigidTools,
 } from "./parts";
+import { wellRail } from "./well-rail";
 import { paneGrid } from "./glazing";
 import { packPosition } from "./plaza-batches";
 import { clutchOpen } from "./shaft-flight";
@@ -18,7 +19,7 @@ import { clutchOpen } from "./shaft-flight";
 const tau = 2 * Math.PI;
 const depth = 6.12;
 const throat = 3.02;
-const rim = 4.74;
+const rim = wellRail.radius;
 
 // A cutaway with a continuous wall behind the projecting galleries. The
 // pattern is periodic around the cylinder, including the last window bay.
@@ -137,16 +138,16 @@ function railing(land: T.Group, m: Finish, glass: T.Material) {
     0.655,
     0,
   );
-  ring(land, m.brass, rim, 1.18, 0.043);
-  ring(land, m.ink, rim, 1.09, 0.023);
+  ring(land, m.brass, rim, wellRail.height, 0.043);
+  ring(land, m.ink, rim, wellRail.trim, 0.023);
   ring(land, m.copper, 4.83, 0.08, 0.024);
-  radial(land, 24, (post, i) => {
+  radial(land, wellRail.posts, (post, i) => {
     box(post, m.ink, 0, 0.62, rim, 0.075, 1.1, 0.1);
     box(post, m.grey, 0, 0.205, rim, 0.146, 0.24, 0.164);
     box(post, m.brass, 0, 1.044, rim, 0.119, 0.2, 0.145);
     box(post, i % 3 ? m.copper : m.orange, 0, 1.04, 4.824, 0.077, 0.134, 0.026);
     box(post, m.ink, 0, 0.074, 4.84, 0.395, 0.14, 0.07);
-    box(post, m.white, 0, 0.072, 4.88, 0.28, 0.044, 0.017);
+    box(post, m.white, 0, wellRail.lampY, wellRail.lamp, 0.28, 0.044, 0.017);
   });
 }
 

@@ -55,6 +55,14 @@ module.exports = async function checkRecovery(browser, base) {
             window.vertexComparisons.push(comparison[1]);
           else if (comparison[1] === "shadeMap") window.petShadows++;
         }
+        if (code.includes("guide=courtFinish(map,")) {
+          const rail = code.indexOf("float postAlignment(");
+          if (rail !== -1)
+            window.railGLSL = code.slice(rail, code.indexOf("vec3 galleryBounce(", rail));
+          const probe = code.indexOf("vec2 probeFace(");
+          if (probe !== -1)
+            window.probeGLSL = code.slice(probe, code.indexOf("#else", probe));
+        }
         const start = code.indexOf("vec2 skyProjection(");
         if (start !== -1 && !window.skyProjectionGLSL)
           window.skyProjectionGLSL = code.slice(
@@ -184,6 +192,10 @@ module.exports = async function checkRecovery(browser, base) {
       timeout: 15000,
     });
     await page.evaluate(require("./sky-projection.cjs"));
+    await page.evaluate(
+      require("./probe-sampling.cjs"),
+      require("three").ShaderChunk.cube_uv_reflection_fragment,
+    );
     assert.deepEqual(await page.evaluate(() => window.vertexComparisons), []);
     // Detached contexts should not occupy GPU slots. Leaving the walk
     // during a pending retry must cancel the request altogether.

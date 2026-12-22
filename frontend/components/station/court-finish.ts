@@ -58,6 +58,7 @@ export const courtFinish = /* glsl */ `
       float aa=max(.001,spread*.6);
       float ink=(1.-smoothstep(-aa,aa,edge))*fade;
       color=mix(color,vec3(.84,.127,.012),ink);
+      roughness=mix(roughness,.62,ink);
       return 0.;
     }
 
