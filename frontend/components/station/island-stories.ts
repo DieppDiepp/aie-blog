@@ -631,63 +631,131 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
     indices = far;
   }
 
+  // Wind-eroded sandstone shelves, confined to the lab hill's solid
+  // footprint. Adjacent strata share the same fractures. The bottom
+  // row is buried rather than drawing a separate base on each boulder.
+  function sandstone(radius: number) {
+    const n = 20;
+    const first = positions.length / 3;
+    const rim = Array.from({ length: n }, (_, i) => {
+      const a = (tau * (i + 0.4 * rand())) / n;
+      const cut = 0.76 + 0.13 * Math.sin(3 * a) + 0.09 * Math.cos(7 * a);
+      return {
+        dx: Math.sin(a),
+        dz: Math.cos(a),
+        shade: 0.58 + rand() * 0.48,
+        lift: (cut - 0.6) * 0.72,
+        reach: radius * (0.79 + 0.19 * cut),
+      };
+    });
+    const belts: Stop[] = [
+      [-0.63, 1.0, 0x633543],
+      [0.02, 0.907, 0x963d29],
+      [0.14, 0.975, 0xe7944a],
+      [0.25, 0.935, 0xbd5d35],
+      [0.47, 0.69, 0xffda88],
+    ];
+    for (const [h, scale, tint] of belts) {
+      const start = positions.length / 3;
+      for (const { dx, dz, lift, reach, shade } of rim) {
+        const r = scale * reach;
+        const y = h < 0 ? h : h + (h > 0.4 ? 0.28 : 1) * lift;
+        vertex([dx * r, y, dz * r], tint, shade);
+      }
+      if (start !== first) join(start - n, start, n);
+    }
+    cap(first + (belts.length - 1) * n, n, vertex([0, 0.47, 0], 0xca7a3c));
+  }
+
   function palm(p: Point, h: number) {
     const high = add(p, [0.26, h, 0]);
-    beam(p, high, 0.29, 0.14, 0x864130, 6, gold);
+    beam(p, high, 0.24, 0.112, 0x58312a, 5, 0xc58944);
+    // A pair of shoulders gives a real arch even in silhouette. The
+    // five gardens share the same cut and wind as the forest palms.
+    const root = vertex(high, 0x154035, 1, part.palm);
     for (let i = 0; i < 11; i++) {
-      const a = (i * tau) / 11;
-      const extent = 1.53 + rand() * 0.91;
-      const tip = add(high, radial(a, extent, rand() * 0.84 - 0.65));
-      const middle = add(high, radial(a, 0.57 * extent, 0.51 + rand() * 0.8));
-      const w = radial(a + 1.57, 0.39, 0);
-      for (const sign of [-1, 1]) {
-        const leaf = add(add(middle, w, sign), [0, -0.19, 0]);
-        face(
-          high,
-          leaf,
-          tip,
-          middle,
-          i % 2 ? 0x196463 : 0x2f8465,
-          sign === 1 ? 0x80cd6e : 0x51ad76,
+      const upper = i >= 7;
+      const a = (upper ? (i - 6.82) / 4 : i / 7) * tau + h * 0.58;
+      const extent = (upper ? 1.49 : 1.89) + rand() * 0.46;
+      const lift = (upper ? 1.42 : 1.12) + rand() * 0.46;
+      const curl = rand() - 0.5;
+      function sprig(t: number, side: number, code: number, tint: number) {
+        const span = 4 * t * (1 - t);
+        const bend =
+          lift * Math.sin(2.57 * t) + (upper ? 0.33 : -1.45) * t * t;
+        const axis = add(high, radial(a, extent * t, bend));
+        const edge = radial(
+          a + Math.PI / 2,
+          span * (0.42 * side + 0.19 * curl),
+          span * (0.27 * curl * side - 0.13),
         );
+        return vertex(add(axis, edge), tint, 1, part.palm + code);
       }
+      const l = sprig(1 / 3, -1, 1, 0x21624a);
+      const r = sprig(1 / 3, 1, 2, 0x367c4f);
+      const s = sprig(2 / 3, -1, 3, 0x589446);
+      const t = sprig(2 / 3, 1, 4, 0x7ca844);
+      const tip = sprig(1, 0, 5, upper ? 0xc2d960 : 0x4f9a4f);
+      indices.push(root, r, l, l, r, s, s, r, t, s, t, tip);
     }
   }
+
   function sailMill() {
-    turn(
-      [0, 0, 0],
-      [
-        [-0.33, 2.66, bronze],
-        [0.63, 2.52, stone],
-        [1.05, 2.49, 0xffb769],
-        [6.92, 1.62, 0xffe4a8],
-        [7.06, 1.96, bronze],
-        [7.36, 1.96, gold],
-        [7.5, 1.57, 0xa65732],
-        [10.1, 1.54, bronze],
-        [10.41, 2.24, 0x346972],
-        [10.63, 2.16, 0x36aba8],
-        [12.54, 0.22, 0x204752],
-        [13.41, 0.04, gold],
-      ],
-      12,
-    );
-    for (let j = 0; j < 12; j++) {
-      const a = (tau * j) / 12;
-      beam(radial(a, 2.55, 0.53), radial(a, 1.55, 7.12), 0.12, 0.11, bronze);
-      indices = near;
-      const t = radial(a + 1.57, 0.26, 0);
-      const b = radial(a, 1.94, 5.08),
-        c = radial(a, 1.81, 6.15);
-      face(
-        add(b, t, -1),
-        add(b, t),
-        add(c, t),
-        add(c, t, -1),
-        0x4f261e,
-        0xffb14a,
+    // Mirrored coordinates on each of the twelve bays keep the join
+    // closed at the back. The flared eaves shade the clerestory below.
+    const tower: Stop[] = [
+      [0.06, 2.63, night],
+      [0.66, 2.64, bronze],
+      [0.86, 2.49, gold],
+      [1.12, 2.45, 0xf3d7ae],
+      [6.23, 1.69, 0xfff3cf],
+      [6.36, 1.98, night],
+      [6.74, 2.06, 0xe5ab5e],
+      [6.82, 2.06, light],
+      [7.03, 1.68, 0xfdedce],
+      [7.21, 1.59, 0x184355],
+      [9.86, 1.58, 0x2e6173],
+      [10.08, 1.98, bronze],
+      [10.32, 2.11, 0xffedcc],
+      [10.43, 2.13, gold],
+      [10.72, 1.86, 0x20979a],
+      [11.14, 1.24, 0x195978],
+      [11.88, 0.68, 0x226f81],
+      [12.35, 0.35, 0x2fa4a1],
+      [12.48, 0.34, gold],
+    ];
+    let last = -1;
+    for (const [y, radius, tint] of tower) {
+      const start = positions.length / 3;
+      for (let j = 0; j < 12; j++) {
+        const a = ((j + 0.5) * tau) / 12;
+        vertex([radius * Math.sin(a), y, radius * Math.cos(a)], tint, 1, part.tower + (j % 2));
+      }
+      if (last >= 0) join(last, start, 12);
+      last = start;
+    }
+    // The base enters the cairn. Continue the finial from the top rim.
+    cap(last, 12, vertex([0, 13.51, 0], light, 1, part.tower));
+    for (const side of [-1, 1]) {
+      const y = side === 1 ? 5.74 : 8.91;
+      // A forked cantilever and a copper supply line tie the upper
+      // troughs to the tower. Stay behind the wheel's swept plane.
+      beam(
+        [side * 1.35, y - 2.82, -0.61],
+        [side * 4.43, y - 1.11, -1.24],
+        0.28, 0.19, night, 5,
       );
-      beam(radial(a, 1.6, 7.4), radial(a, 1.61, 10.36), 0.1, 0.1, gold);
+      beam(
+        [side * 1.31, y - 0.74, -0.89],
+        [side * 4.43, y - 0.74, -1.24],
+        0.21, 0.15, bronze, 5, gold,
+      );
+      indices = near;
+      beam(
+        [side * 1.26, y - 1.06, -0.87],
+        [side * 3.86, y - 1.06, -1.24],
+        0.078, 0.078, gold, 4,
+      );
       indices = far;
     }
     const hub: Point = [0, millHub.height, millHub.depth];
@@ -719,36 +787,50 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       rim = first;
     }
     cap(rim, 12, vertex(add(hub, [0, 0, 0.47]), 0xf3ffff));
-    // The old irregular hub consumed three samples per facet.
-    for (let i = 0; i < 27; i++) rand();
     for (let j = 0; j < 4; j++) {
       const a = (tau * j) / 4 + 0.53;
-      function sail(d: number, w: number): Point {
+      function sail(d: number, w: number, lift = 0): Point {
         return add(hub, [
           d * Math.cos(a) - w * Math.sin(a),
           d * Math.sin(a) + w * Math.cos(a),
-          w * 0.25,
+          lift - w * 0.21,
         ]);
       }
-      beam(sail(0.24, 0), sail(6.76, 0), 0.19, 0.094, bronze, 6);
-      for (let i = 0; i < 6; i++) {
-        const d = 1.28 + 0.86 * i,
-          w = 1.58 - i * 0.125;
-        face(
-          sail(d, 0.03),
-          sail(d, w),
-          sail(d + 0.84, w - 0.13),
-          sail(d + 0.84, 0.03),
-          i === 4 ? 0xef562b : 0xfae4a7,
-          i === 4 ? 0xe0522a : 0xfff3cb,
-          i % 2 ? 0.92 : 0.81,
-        );
+      beam(sail(0.27, 0), sail(6.78, 0), 0.156, 0.069, bronze, 5, gold);
+      let prev = -1;
+      for (let i = 0; i < 8; i++) {
+        // Tension is highest at the head and foot. Three vertices span
+        // the bowed cloth. Ribs and binding follow the same camber.
+        const t = i / 7;
+        const d = 1.03 + 5.61 * t;
+        const width = 0.46 + 1.06 * Math.sin(Math.PI * (0.93 * t + 0.03));
+        const bow = width * 0.205;
+        const first = positions.length / 3;
+        const rib = [
+          sail(d, 0.018),
+          sail(d - 0.04, width * 0.45, bow),
+          sail(d - 0.36 * t, width),
+        ];
+        for (let k = 0; k < 3; k++)
+          vertex(rib[k], 0xfff8de, k === 1 ? 1.1 : 0.9, part.sail + 3 * i + k);
+        if (prev >= 0) {
+          edge(prev, first, prev + 1, first + 1);
+          edge(prev + 1, first + 1, prev + 2, first + 2);
+        }
+        prev = first;
+        if (i === 0 || i === 7) continue;
         indices = near;
-        beam(sail(d, -0.15), sail(d, w + 0.16), 0.055, 0.055, gold, 4);
+        // A folded, raised strap, with its feet seated in the cloth.
+        const band = positions.length / 3;
+        for (const p of rib) {
+          vertex(p, bronze);
+          vertex(add(p, [0.038 * Math.cos(a), 0.038 * Math.sin(a), 0.036]), gold);
+        }
+        edge(band, band + 1, band + 2, band + 3);
+        edge(band + 2, band + 3, band + 4, band + 5);
         indices = far;
       }
-      beam(sail(1.26, 1.57), sail(6.44, 0.84), 0.054, 0.048, bronze, 4);
-      stoneBud(sail(6.72, 0), 0.18, 0.32, 0xf36516, light, 4);
+      stoneBud(sail(6.72, 0), 0.149, 0.165, 0xf36516, light, 4);
     }
     tag = part.fixed;
     // Suspended aquifers, each with a small garden and a spillway.
@@ -758,54 +840,70 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       turn(
         p,
         [
-          [-2.59, 0.12, bronze],
-          [-1.08, 1.27, 0xb16135],
-          [-0.47, 1.62, 0xeaa55d],
-          [-0.21, 1.63, gold],
-          [0, 1.44, jade],
+          [-1.68, 0.31, 0x24bada],
+          [-1.54, 0.46, gold],
+          [-0.91, 1.23, night],
+          [-0.74, 1.54, 0x284260],
+          [-0.59, 1.54, 0x98e9ef],
+          [-0.25, 1.63, 0xfff4d8],
+          [-0.12, 1.63, gold],
+          [0, 1.44, 0x207964],
         ],
         8,
-        1,
-        0.16,
       );
       palm(p, 2.67);
-      // Follow the lip, then narrow into the receiving basin. The
-      // lower vertices finish below its waterline on both banks.
+      // A shallow flume bridges the gap from the planted shelf to a
+      // brass lip. The falls clear both the wall and its supply pipe.
+      const basin: Point = [side * 3.11, 0, 0.76];
+      for (const x of [3.27, 4.05])
+        beam([side * x, y, -0.78], [side * x, y, 0.41], 0.084, 0.073, gold, 4);
+      face(
+        [side * 3.27, y - 0.043, -0.67],
+        [side * 3.27, y - 0.043, 0.41],
+        [side * 4.05, y - 0.043, 0.41],
+        [side * 4.05, y - 0.043, -0.67],
+        bronze,
+      );
       tag = part.cascade;
       for (let i = 0; i < 4; i++) {
-        const x = side * (3.27 + i * 0.16),
-          dx = side * 0.143;
-        const catchX = side * (2.59 + i * 0.147);
-        const h = y - 0.51;
-        const tint = i % 2 ? 0x159abf : 0x78e8de;
-        face(
-          [x, y - 0.1, -0.55],
-          [x + dx, y - 0.1, -0.55],
-          [x + dx - side * 0.23, h, -0.24],
-          [x - side * 0.23, h, -0.24],
-          0xcffeff,
-          tint,
-        );
-        face(
-          [x - side * 0.23, h, -0.24],
-          [x + dx - side * 0.23, h, -0.24],
-          [catchX + dx, 0.934, -0.08],
-          [catchX, 0.934, -0.08],
-          tint,
-          0xbbf9ff,
-        );
+        const x = 3.33 + i * 0.168;
+        const start = positions.length / 3;
+        const shade = i % 2 ? 0x2589bd : 0x50b8bc;
+        // Horizontal distance initially increases as the square root
+        // of the fall, then the streams turn in towards the pool.
+        for (const [left, h, z, width, tint] of [
+          [x, y + 0.024, -0.74, 0.161, shade],
+          [x, y + 0.018, 0.39, 0.161, 0xd9ffff],
+          [x - 0.112, y - 0.24, 0.584, 0.155, shade],
+          [x - 0.29, y - 1.45, 0.688, 0.139, 0x83d7ed],
+          [2.85 + i * 0.133, 0.924, 0.76, 0.124, 0xc1fafa],
+        ]) {
+          const j = vertex([side * left, h, z], tint);
+          vertex([side * (left + width), h, z], tint, 0.83);
+          if (j > start) edge(j - 2, j - 1, j, j + 1);
+        }
       }
       tag = part.fixed;
       turn(
-        [side * 2.86, 0, -0.12],
+        basin,
         [
-          [0, 0.76, stone],
-          [0.86, 0.87, bronze],
-          [0.92, 0.87, gold],
-          [0.97, 0.8, 0x43e4c3],
+          [0.09, 0.69, night],
+          [0.78, 0.88, 0xfff5d2],
+          [0.94, 0.88, gold],
+          [1.01, 0.81, 0x5a372a],
         ],
         8,
       );
+      // Independent vertices keep the lip dry. Only the water surface
+      // shares the moving foam of the stream above it.
+      tag = part.cascade;
+      const pool = positions.length / 3;
+      for (let i = 0; i < 8; i++) {
+        const a = (tau * (i + 0.5)) / 8;
+        vertex(add(basin, [0.74 * Math.sin(a), 1.019, 0.74 * Math.cos(a)]), 0x217f8b);
+      }
+      cap(pool, 8, vertex(add(basin, [0, 1.024, 0]), 0x91fff5));
+      tag = part.fixed;
     }
   }
 
@@ -1016,7 +1114,8 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
             : 0.34);
       outX = Math.sin(a);
       outZ = Math.cos(a);
-      cairn(radius, theme[0], theme[1]);
+      if (id === "lab") sandstone(radius);
+      else cairn(radius, theme[0], theme[1]);
       if (!i) {
         frame = {
           origin: new T.Vector3(ox, oy, oz),
@@ -1105,7 +1204,8 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
             new T.Vector3(10.6, 9.8, 10.6),
           ),
         );
-      if (!i || id === "desk") bounds.expandByScalar(0.27);
+      if (!i || id === "desk" || (id === "lab" && i === 1))
+        bounds.expandByScalar(0.27);
       hills.push({
         bounds: bounds.expandByScalar(0.004),
         first,
@@ -1421,27 +1521,46 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
     geometry.setIndex(meadow.sortedIndex());
     yield;
   } else {
-    // Keep all moving silhouettes at the front of hill zero. Bake
-    // only solid structures into the fixed sun map, never a frozen sail.
+    // The mill and orrery keep close detail on the first hill. Flip
+    // those far ranges by triangles so the sails touch their raised
+    // ribs, keeping both other hills out of close shots of the tower.
+    // Other islands still run from hill zero to their last detailed hill.
+    const reverse = hills[0].detail > 0 && !hills[1].detail && !hills[2].detail;
     const index = new Uint16Array(far.length + near.length);
     function moves(i: number) {
       const tag = colors[far[i] * 4 + 3];
+      // The tower and the anchored palm canopy cast from their rest
+      // pose like the forest. Sails, splashes and spokes stay live.
+      if (tag >= part.palm && tag < part.sail) return false;
       return tag !== part.fixed && tag !== part.globe && tag !== part.crown;
     }
     let start = 0,
       end = hills[0].last;
     for (let i = 0; i < hills[0].last; i += 3) {
       const moving = moves(i) || moves(i + 1) || moves(i + 2);
-      const offset = moving ? start : (end -= 3);
+      const pos = moving ? start : (end -= 3);
+      const offset = reverse ? far.length - pos - 3 : pos;
       if (moving) start += 3;
       index[offset] = far[i];
       index[offset + 1] = far[i + 1];
       index[offset + 2] = far[i + 2];
     }
-    for (let i = hills[0].last; i < far.length; i++) index[i] = far[i];
+    if (reverse) {
+      for (const hill of hills) {
+        const { first, last } = hill;
+        if (first) {
+          let j = far.length - last;
+          for (let i = first; i < last; i++) index[j++] = far[i];
+        }
+        hill.first = far.length - last;
+        hill.last = far.length - first;
+      }
+    } else {
+      for (let i = hills[0].last; i < far.length; i++) index[i] = far[i];
+    }
     index.set(near, far.length);
     geometry.setIndex(new T.BufferAttribute(index, 1));
-    geometry.userData.shadowStart = start;
+    geometry.userData.shadowStart = reverse ? 0 : start;
     geometry.userData.shadowCount = far.length - start;
   }
   geometry.userData.farCount = far.length;

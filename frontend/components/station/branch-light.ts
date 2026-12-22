@@ -1,3 +1,4 @@
+import { millFinish } from "./mill-finish";
 import * as T from "three";
 import { palmLeaflet, palmSpan } from "./palm-leaf";
 import type { Crosswind } from "./crosswind";
@@ -53,6 +54,8 @@ export function meadowWind(
         );
     shader.fragmentShader =
       `varying vec2 vTuft;
+       ${palmLeaflet}
+       ${millFinish}
        uniform sampler2D hillLeaf;
        uniform vec3 hillOrigin;
        uniform vec2 hillFace;

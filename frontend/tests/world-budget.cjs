@@ -605,11 +605,15 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
           const p = point.vista.anchor;
           const mesh = scene.getObjectByName("Island story " + p.site);
           const g = mesh.geometry;
-          assert.ok(mesh.visible && g.drawRange.start === 0);
-          assert.ok(
-            g.drawRange.count > g.userData.farCount &&
-              g.drawRange.count <= g.index.count,
-          );
+          assert.ok(mesh.visible);
+          const end = g.drawRange.start + g.drawRange.count;
+          if (p.site === "lab" || p.site === "sky") {
+            // Both the rotor and the structure must stay in range after
+            // dropping the other hills in front of the detail suffix.
+            assert.ok(g.drawRange.start < g.userData.shadowCount);
+            assert.equal(end, g.index.count);
+          } else assert.equal(g.drawRange.start, 0);
+          assert.ok(end > g.userData.farCount && end <= g.index.count);
           // The full scene ratio, including the separately loaded
           // ground cover, is checked in woodland.cjs.
           assert.ok(

@@ -1,13 +1,16 @@
 import type * as T from "three";
 
-// Packed colour alpha. [0,192] is stiffness, [193,216] maps eight bend
-// weights to calyx and signed petal corners. [217,232]
-// identifies four grass patterns with four corners each. The remaining
-// values are reserved for landmarks, including 255 for fixed structures.
+// The colour alpha byte carries stiffness, then eight sets of three
+// petal tags and four sets of four grass corners. The mill reuses this
+// channel for six frond stations, two bay edges and eight ribs of three
+// points each. The fixed tag remains 255, also on unpainted geometry.
 export const hillPart = {
-  flower: 193,
-  blade: 217,
-  grass: 232,
+  flower: 161,
+  blade: 185,
+  grass: 200,
+  palm: 201,
+  tower: 207,
+  sail: 209,
   cascade: 233,
   globe: 234,
   trail: 235,
@@ -98,14 +101,39 @@ export const hillPose = /* glsl */ `
           }
           hillOffset=vec3(lean.x,lift,lean.y);
         }
-      }else if(part>=${k.stars}.){
+      }else if(part<${k.tower}.){
+        // Across the two shoulders, let the tips follow the same wind
+        // as the grove. Keep the stem and the root of every frond pinned.
+        float code=part-${k.palm}.;
+        float tLeaf=floor((code+1.)*.5)/3.;
+        float span=4.*tLeaf*(1.-tLeaf);
+        float wing=span*(1.-2.*mod(code,2.));
+        vTuft=vec2(tLeaf,(128.+127.*wing)/255.);
+        vColor.a=.69+.21*span;
+        float ripple=sin(dot(world.xz,vec2(1.21,.76))+1.85*t+.63*world.y);
+        hillOffset.xz=tLeaf*(.12*crosswind+.04*vec2(.86,.48)*ripple);
+        hillOffset.y=tLeaf*.028*ripple;
+      }else if(part<${k.sail}.){
+        vTuft=vec2(part-${k.tower}.,world.y-hillOrigin.y);
+        vColor.a=.4;
+      }else if(part>=${k.stars}. || part<${k.cascade}.){
         vec3 pivot=hillOrigin;
         vec3 axis=vec3(0.,1.,0.);
         vec2 spin;
-        if(part==${k.rotor}.){
+        if(part==${k.rotor}. || part<${k.cascade}.){
           axis=vec3(hillFace.x,0.,hillFace.y);
           pivot+=axis*${millHub.depth}+vec3(0.,${millHub.height},0.);
           spin=millTurn;
+          if(part<${k.cascade}.){
+            float station=part-${k.sail}.;
+            float row=floor(station/3.);
+            vTuft=vec2((station-3.*row)*.5,row);
+            vColor.a=.5;
+          }else{
+            vec3 p=world-pivot;
+            vTuft=vec2(dot(p.xz,vec2(hillFace.y,-hillFace.x)),p.y);
+            vColor.a=.6;
+          }
         }else{
           pivot.y+=${skyHeight};
           float speed=part==${k.equator}. ? .17 : part==${k.ecliptic}. ? -.26 :
@@ -207,6 +235,22 @@ export const hillPigment = /* glsl */ `
       float tip=smoothstep(.61,1.,lengthRatio);
       diffuseColor.rgb*=.76+seed*.33+.19*t+fine*(.42*vein+.64*mid);
       diffuseColor.rgb*=1.+vec3(.39,.31,.14)*tip*fine;
+    }else if(vColor.a>.35 && vColor.a<.95){
+      if(vColor.a<.45){
+        if(!gl_FrontFacing)discard;
+        millTower(vTuft,diffuseColor.rgb,totalEmissiveRadiance);
+      }else if(vColor.a<.55){
+        millCloth(vTuft,diffuseColor.rgb,totalEmissiveRadiance);
+      }else if(vColor.a<.65){
+        float r=length(vTuft);
+        float lens=1.-smoothstep(.23,.34,r);
+        float rim=1.-smoothstep(.014,.034+fwidth(r),abs(r-.48));
+        totalEmissiveRadiance+=vec3(.13,1.26,1.7)*(lens*1.6+.39*rim);
+      }else{
+        vec2 fan=palmLeaflet(vTuft,(vColor.a-.69)/.21);
+        if(fan.x<0.)discard;
+        diffuseColor.rgb*=fan.y*mix(vec3(.71,.89,.95),vec3(1.32,1.23,.92),vTuft.x);
+      }
     }else if(vTuft.y<0.){
       // The pollen and folds follow the turning flower rather than the
       // screen. Fade the ridges when a head spans only a few pixels.
@@ -226,10 +270,24 @@ export const hillPigment = /* glsl */ `
     }else if(vColor.a<-1.5){
       vec3 flow=cameraPosition-vViewPosition*mat3(viewMatrix)-hillOrigin;
       float stream=dot(flow.xz,vec2(hillFace.y,-hillFace.x));
-      float drop=sqrt(max(.04,(stream>0.?5.74:8.91)-flow.y));
-      float foam=sin(drop*13.-groveWind*12.+stream*18.);
-      float fade=1.-smoothstep(.48,2.,fwidth(drop)*13.+fwidth(stream)*18.);
-      totalEmissiveRadiance+=vec3(.17,.58,.71)*(.51+.26*foam*fade+.72*(1.-smoothstep(.96,1.31,flow.y)));
+      float side=abs(stream);
+      float z=dot(flow.xz,hillFace);
+      float fall=max(0.,(stream>0.?5.74:8.91)-flow.y);
+      float band=sqrt(fall+.015);
+      float height=band*17.-groveWind*12.;
+      float foam=sin(height+stream*24.);
+      float vein=sin(side*78.+foam*1.63);
+      float fade=1.-smoothstep(.74,3.2,fwidth(band)*17.+fwidth(stream)*28.);
+      vec2 pool=vec2(side-3.11,z-.76);
+      float r=length(pool);
+      float ripple=sin(28.*r-groveWind*6.);
+      float shore=1.-smoothstep(1.03,1.16,flow.y);
+      float spray=(1.-smoothstep(.11,.56,r))*(1.-smoothstep(1.,1.42,flow.y));
+      float white=max(0.,foam*.53+vein*.47);
+      diffuseColor.rgb*=.58+.28*fade*vein;
+      totalEmissiveRadiance+=vec3(.09,.41,.58)*(.49+.18*foam*fade);
+      totalEmissiveRadiance+=vec3(.48,.85,1.)*
+        (.51*white*white*fade+.55*spray+shore*(.19+.14*ripple));
     }else if(vColor.a<-.5){
       vec3 local=cameraPosition-vViewPosition*mat3(viewMatrix)-hillOrigin-vec3(0.,${skyHeight},0.);
       vec3 sphere=normalize(local);

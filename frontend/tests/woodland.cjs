@@ -954,7 +954,201 @@ test("the four silhouette buffers stay light and returning reproduces every flow
   }
   assert.ok(bytes <= 245000, "opening bytes " + bytes);
   // Includes the four water gardens in the same streamed buffers.
-  assert.equal(total, 26731 * 3);
+  assert.equal(total, 26495 * 3);
+});
+
+function windmill() {
+  const bridge = woods.find((w) => w.bridge.site.id === "lab").bridge;
+  const { mesh, frame } = lib("island-stories").islandStory(bridge);
+  lib("plaza-batches").packPosition(mesh);
+  mesh.updateMatrixWorld();
+  const g = mesh.geometry;
+  const { color, position } = g.attributes;
+  const tag = (i) => color.array[4 * i + 3];
+  const point = (i) => new T.Vector3()
+    .fromBufferAttribute(position, i)
+    .applyMatrix4(mesh.matrixWorld);
+  const at = (i) => {
+    const p = point(i).sub(frame.origin);
+    const { x, y: z } = frame.face;
+    return new T.Vector3(p.x * z - p.z * x, p.y, p.x * x + p.z * z);
+  };
+  return { bridge, mesh, g, tag, point, at };
+}
+
+test("bowed cloth stays on the axle and every painted bay or vane has continuous coordinates", (t) => {
+  const { mesh, g, tag, at } = windmill();
+  t.after(() => disposeScene(mesh));
+  const { hillPart: k, millHub } = lib("hill-motion");
+  const { farCount, shadowCount } = g.userData;
+  assert.equal(g.userData.shadowStart, 0);
+  const stations = new Map();
+  let cloth = 0, tower = 0;
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const id = tag(i);
+    if (id < k.sail || id >= k.cascade) continue;
+    const p = at(i);
+    const code = id - k.sail;
+    const row = Math.floor(code / 3);
+    const across = code % 3;
+    stations.set(code, (stations.get(code) ?? 0) + 1);
+    const z = p.z - millHub.depth;
+    // The hem stays inside the spar, the middle billows forward,
+    // and the trailing edge sweeps back, clear of the widest eave.
+    if (across === 0) {
+      assert.ok(Math.abs(z) < 0.01);
+      assert.ok(Math.abs(Math.hypot(p.x, p.y - millHub.height) -
+        (1.03 + 5.61 * row / 7)) < 0.004);
+    } else if (across === 1) assert.ok(z > 0.04);
+    else assert.ok(z < -0.09);
+    assert.ok(p.z > 2.68);
+  }
+  assert.equal(stations.size, 24);
+  for (const count of stations.values()) assert.equal(count, 4);
+  for (let j = 0; j < g.index.count; j += 3) {
+    const ids = Array.from(g.index.array.subarray(j, j + 3));
+    const tags = ids.map(tag);
+    if (tags[0] < k.tower || tags[0] >= k.cascade) continue;
+    const face = new T.Triangle(...ids.map(at));
+    assert.ok(face.getArea() > 0.002);
+    if (tags[0] < k.sail) {
+      assert.ok(tags.every((v) => v >= k.tower && v < k.sail));
+      assert.ok(j < shadowCount);
+      const n = face.getNormal(new T.Vector3());
+      const c = face.getMidpoint(new T.Vector3());
+      assert.ok(n.x * c.x + n.z * c.z > 0);
+      tower++;
+    } else {
+      assert.ok(tags.every((v) => v >= k.sail && v < k.cascade));
+      assert.ok(j >= shadowCount && j < farCount);
+      const u = tags.map((v) => (v - k.sail) % 3);
+      const v = tags.map((v) => Math.floor((v - k.sail) / 3));
+      assert.equal(Math.max(...u) - Math.min(...u), 1);
+      assert.equal(Math.max(...v) - Math.min(...v), 1);
+      assert.ok(face.getNormal(new T.Vector3()).z > 0.65);
+      cloth++;
+    }
+  }
+  assert.equal(cloth, 4 * 7 * 4);
+  assert.equal(tower, 12 * 37);
+});
+
+test("all eight streams reach their own pool and clear the tower and turning wheel", (t) => {
+  const { mesh, g, tag, at } = windmill();
+  t.after(() => disposeScene(mesh));
+  const { hillPart: k } = lib("hill-motion");
+  const hits = [0, 0], lips = [0, 0], wet = [0, 0];
+  const close = (a, b) => Math.abs(a - b) < 0.004;
+  const vertices = new Set();
+  for (let i = 0; i < g.index.count; i++) {
+    const id = g.index.getX(i);
+    if (tag(id) !== k.cascade) continue;
+    assert.ok(i >= g.userData.shadowCount && i < g.userData.farCount);
+    vertices.add(id);
+  }
+  for (const id of vertices) {
+    const p = at(id);
+    const side = p.x > 0 ? 1 : 0;
+    const top = side ? 5.74 : 8.91;
+    const x = Math.abs(p.x);
+    assert.ok(p.z < 1.54);
+    if (close(p.y, 0.924)) {
+      assert.ok(Math.hypot(x - 3.11, p.z - 0.76) < 0.29);
+      assert.ok(x > 2.49);
+      hits[side]++;
+    } else if (close(p.y, top + 0.018)) {
+      assert.ok(x > 3.27 && x < 4.05 && close(p.z, 0.39));
+      lips[side]++;
+    } else if (p.y < 1.1) {
+      assert.ok(p.y > 1.01);
+      assert.ok(Math.hypot(x - 3.11, p.z - 0.76) < 0.745);
+      wet[side]++;
+    }
+  }
+  assert.deepEqual(hits, [8, 8]);
+  assert.deepEqual(lips, [8, 8]);
+  assert.deepEqual(wet, [9, 9]);
+});
+
+test("all five hill palms keep two ranks of leaves and a fixed base in the same landmark draw", (t) => {
+  const { mesh, g, tag, point } = windmill();
+  t.after(() => disposeScene(mesh));
+  const k = lib("hill-motion").hillPart;
+  const bytes = [g.index, ...Object.values(g.attributes)].reduce(
+    (n, a) => n + a.array.byteLength, 0,
+  );
+  assert.ok(bytes < 40000 && g.index.count <= 2600 * 3);
+  assert.ok(g.userData.farCount <= 2466 * 3);
+  assert.ok(g.userData.shadowCount <= 2062 * 3);
+  const blades = new Map();
+  const palm = (id) => tag(id) >= k.palm && tag(id) < k.tower;
+  for (let i = 0; i < g.attributes.position.count; i++) {
+    if (!palm(i)) continue;
+    const stage = tag(i) - k.palm;
+    if (stage === 0) {
+      blades.set(i, [0, 0]);
+      continue;
+    }
+    const root = [...blades.keys()].at(-1);
+    assert.notEqual(root, undefined);
+    const height = point(i).y - point(root).y;
+    if (stage === 5) {
+      assert.ok(Math.abs(height) > 0.54);
+      blades.get(root)[height > 0 ? 1 : 0]++;
+    } else assert.ok(height > 0.05);
+  }
+  assert.equal(blades.size, 5);
+  for (const pair of blades.values()) assert.deepEqual(pair, [7, 4]);
+  let faces = 0;
+  for (let i = 0; i < g.index.count; i += 3) {
+    const tri = Array.from(g.index.array.subarray(i, i + 3));
+    if (!tri.some(palm)) continue;
+    assert.ok(tri.every(palm));
+    assert.ok(i < g.userData.shadowCount);
+    const n = new T.Triangle(...tri.map(point)).getNormal(new T.Vector3());
+    assert.ok(n.y > 0);
+    faces++;
+  }
+  assert.equal(faces, 5 * 11 * 4);
+});
+
+test("circling either wind-driven landmark skips distant hills without losing the active mechanism", (t) => {
+  const camera = new T.PerspectiveCamera(53, 1, 0.04, 300);
+  const frustum = new T.Frustum(), projection = new T.Matrix4();
+  for (const { bridge } of woods) {
+    const { id } = bridge.site;
+    if (id !== "sky" && id !== "lab") continue;
+    const { mesh, frame, clip } = lib("island-stories").islandStory(bridge);
+    t.after(() => disposeScene(mesh));
+    const g = mesh.geometry;
+    const target = frame.origin.clone();
+    target.y += 6;
+    for (const aspect of [16 / 9, 390 / 844]) {
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+      let total = 0;
+      for (let i = 0; i < 72; i++) {
+        const a = (Math.PI * i) / 36;
+        camera.position.set(
+          target.x + 12 * Math.sin(a), 5, target.z + 12 * Math.cos(a),
+        );
+        camera.lookAt(target);
+        camera.updateMatrixWorld();
+        frustum.setFromProjectionMatrix(
+          projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+        );
+        clip(camera.position, frustum);
+        const { start, count } = g.drawRange;
+        assert.ok(mesh.visible && start < g.userData.shadowCount);
+        assert.equal(start + count, g.index.count);
+        total += count;
+      }
+      const ratio = total / (72 * g.index.count);
+      assert.ok(ratio < (aspect > 1 ? 0.84 : 0.77), id + " " + ratio);
+    }
+    assert.equal(g.index.version, 0);
+  }
 });
 
 test("the mill integrates wind without reversing at a lull or moving in reduced motion", () => {
@@ -984,7 +1178,7 @@ test("the mill integrates wind without reversing at a lull or moving in reduced 
 test("hill mechanisms move as one at both resolutions and leave only fixed silhouettes in the sun map", () => {
   const { hillPart: k, millHub, skyHeight } = lib("hill-motion");
   const expected = {
-    lab: [k.rotor, k.cascade],
+    lab: [k.rotor, k.cascade, k.palm, k.tower, k.sail],
     sky: [k.globe, k.equator, k.ecliptic, k.meridian, k.aurora, k.stars],
     desk: [k.crown, k.trail, k.trail + 3, k.lantern, k.lantern + 4],
     plaza: [k.folio, k.books, k.books + 2, k.lantern],
@@ -1015,7 +1209,8 @@ test("hill mechanisms move as one at both resolutions and leave only fixed silho
       (i < farCount ? far : close).add(id);
       if (i >= shadowStart && i < shadowStart + shadowCount) {
         assert.ok(
-          id === k.fixed || id === k.crown || id === k.globe,
+          id === k.fixed || id === k.crown || id === k.globe ||
+            (id >= k.palm && id < k.sail),
           bridge.site.id + " casts a moving part",
         );
       }
@@ -1026,9 +1221,10 @@ test("hill mechanisms move as one at both resolutions and leave only fixed silho
       if (ids.has(id)) assert.ok(close.has(id) && far.has(id));
     }
     assert.ok(
-      shadowStart > 0 &&
-        shadowCount > 0 &&
-        shadowStart + shadowCount === farCount,
+      shadowCount > 0 && shadowCount < farCount &&
+        (bridge.site.id === "lab" || bridge.site.id === "sky"
+          ? shadowStart === 0
+          : shadowStart + shadowCount === farCount),
     );
     g.setDrawRange(0, 0);
     const pass = sunPass(land, floor, new T.Vector2());
@@ -1045,9 +1241,10 @@ test("hill mechanisms move as one at both resolutions and leave only fixed silho
     center.y += millHub.height;
     for (let i = 0; i < position.count; i++) {
       const id = tag(i);
-      if (id < k.stars || id === k.fixed) continue;
+      const canvas = id >= k.sail && id < k.cascade;
+      if ((!canvas && id < k.stars) || id === k.fixed) continue;
       v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
-      if (id === k.rotor) {
+      if (id === k.rotor || canvas) {
         v.sub(center);
         const depth = v.dot(axis);
         assert.ok(Math.abs(depth) < 0.8);
