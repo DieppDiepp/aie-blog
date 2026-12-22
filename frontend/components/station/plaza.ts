@@ -1,6 +1,6 @@
 import type { StationSound } from "./sound";
 import type { WalkOptions } from "./walk-options";
-import { terraces } from "./plaza-vines";
+import { hangingGardens, terraces } from "./plaza-vines";
 import { localSheet, type Scenery } from "./scenery";
 import { plazaBatches, packPosition } from "./plaza-batches";
 import { bridges } from "./archipelago";
@@ -60,6 +60,7 @@ import { thresholds } from "./threshold";
 import { portals } from "./portals";
 import { skyline } from "./skyline";
 import { flightHull, islandScreen } from "./flight-hull";
+import { floatingCrags } from "./floating-crags";
 import { spillways } from "./spillways";
 import { cloudSea } from "./cloud-sea";
 import { cloudWhale } from "./cloud-whale";
@@ -192,6 +193,7 @@ export function plaza(
   const easternDome = group(land);
   const pane = glazing(sky.uniforms);
   islandEdges(land, palette, pane);
+  floatingCrags(land, stone);
   const transit = skyway(scene, land, palette, sky.uniforms);
   const pool = reflectingPool(scene, land);
   const gates = portals(scene, { ink, brass, ivory, orange, white, grey });
@@ -345,6 +347,7 @@ export function plaza(
     bark,
   );
   const towers = skyline(scene, hull.paint, land, crown, bark, eaves.material);
+  hangingGardens(land, eaves.material, crown);
   bake(land, "compact", shells.merged);
   // Already a single indexed batch in land space. Keep its packed
   // normals and do not recopy the whole rim through the plaza bake.

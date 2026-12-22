@@ -10,7 +10,6 @@ import {
   spans,
 } from "./rail-contact";
 import { islandRelief } from "./terrain";
-import { floatingCrags } from "./floating-crags";
 import { bridges, coastline, shore } from "./archipelago";
 import {
   deckOpening,
@@ -230,7 +229,6 @@ export function islandEdges(land: T.Group, m: Finish, pane: Paint) {
   trim(land, m.grey, 0.43, -0.314, 0.23, -0.62, rims);
   trim(land, m.ink, 0.23, -0.62, -0.3, -2.3, rims);
   trim(land, m.copper, -0.3, -2.3, -0.38, -2.44, rims);
-  floatingCrags(land);
   // The core is enclosed below the plaza, including from the new gaps.
   part(
     land,

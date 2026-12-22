@@ -121,6 +121,36 @@ test("the ship's terraces, vaults and sails stay outside the playable surface an
   const vertices = Array.from({ length: p.count }, (_, i) =>
     new T.Vector3().fromBufferAttribute(p, i).applyMatrix4(pose),
   );
+  // The orange maintenance stacks must grow out of the roof. Looking
+  // up from either end of the lab bridge used to reveal open sky under
+  // the west stack, which was centred on the lower, wider hangar.
+  const ray = new T.Ray(new T.Vector3(), new T.Vector3(0, 1, 0));
+  const contact = new T.Vector3();
+  const sockets = new Set();
+  for (const foot of vertices) {
+    if (
+      Math.abs(foot.y - 5.74) > 0.001 ||
+      Math.abs(foot.x - superstructure.dock.x) > 5
+    )
+      continue;
+    sockets.add(foot.x < superstructure.dock.x ? "port" : "starboard");
+    ray.origin.copy(foot);
+    let sealed = false;
+    for (let j = 0; j < g.index.count; j += 3) {
+      const a = vertices[g.index.getX(j)],
+        b = vertices[g.index.getX(j + 1)],
+        c = vertices[g.index.getX(j + 2)];
+      // Exclude the stacks themselves and the lower deck.
+      if (Math.min(a.y, b.y, c.y) < 3.59 || Math.max(a.y, b.y, c.y) > 6.385)
+        continue;
+      if (ray.intersectTriangle(a, b, c, false, contact)) {
+        sealed = true;
+        break;
+      }
+    }
+    assert.ok(sealed, "exposed stack at " + foot.toArray());
+  }
+  assert.equal(sockets.size, 2);
   for (const aspect of [16 / 9, 390 / 844]) {
     cam.aspect = aspect;
     cam.updateProjectionMatrix();
@@ -144,6 +174,92 @@ test("the ship's terraces, vaults and sails stay outside the playable surface an
   g.dispose();
   paint.dispose();
   lib("parts").disposeScene(land);
+});
+
+test("island banks follow the last walking ring and stop inside the ledge above the windows", (t) => {
+  const land = new T.Group();
+  const stone = new T.DataTexture();
+  t.after(() => {
+    stone.dispose();
+    lib("parts").disposeScene(land);
+  });
+  lib("floating-crags").floatingCrags(land, stone);
+  const [rim] = land.children;
+  const { position, normal } = rim.geometry.attributes;
+  const { deckY } = lib("deck-bounds");
+  let i = 0;
+  for (const bridge of bridges) {
+    for (const column of lib("terrain").islandRelief(bridge).profile) {
+      const edge = column.at(-1);
+      assert.equal(position.getX(i), Math.fround(edge.x));
+      assert.equal(position.getZ(i), Math.fround(edge.z));
+      assert.equal(position.getY(i), Math.fround(deckY));
+      for (let k = 0; k < 4; k++, i++) {
+        const x = position.getX(i),
+          z = position.getZ(i),
+          y = position.getY(i);
+        const n = new T.Vector3().fromBufferAttribute(normal, i);
+        assert.ok(n.lengthSq() > 0.99);
+        if (k === 3) {
+          const r = Math.hypot(x - bridge.site.x, z - bridge.site.z);
+          assert.ok(r > 31 && r < 35 && y < -0.68 && y > -1);
+        } else assert.ok(y > -0.68 && y < 1.3);
+      }
+    }
+  }
+  assert.equal(position.count, i);
+  assert.ok(rim.geometry.index.count / 3 <= 1800);
+  const shader = { ...T.ShaderLib.standard, uniforms: {} };
+  rim.material.onBeforeCompile(shader);
+  assert.equal(shader.uniforms.strata.value, stone);
+});
+
+test("hanging flowers leave each spillway open, with fixed roots and windblown tips", (t) => {
+  const land = new T.Group();
+  const { terraces, hangingGardens } = lib("plaza-vines");
+  const { material, plant } = terraces(() => new T.Texture());
+  t.after(() => lib("parts").disposeScene(land));
+  const shrubs = [];
+  hangingGardens(land, material, (_, x, y, z) => shrubs.push({ x, y, z }));
+  assert.equal(shrubs.length, 16);
+  assert.ok(shrubs.every(({ x, z }) => !onLand(x, z)));
+  const [patches] = land.children;
+  assert.equal(patches.material, material);
+  const { position, color, uv } = patches.geometry.attributes;
+  const { index } = patches.geometry;
+  for (let i = 0; i < index.count; i += 3) {
+    const row = (k) => uv.getY(index.getX(i + k)) < 0.5;
+    assert.ok(row(0) === row(1) && row(0) === row(2));
+  }
+  for (const { site, x, z } of bridges) {
+    const gate = Math.atan2(-x, -z) + 0.57 * Math.sign(x * z);
+    let roots = 0,
+      tips = 0;
+    for (let i = 0; i < position.count; i++) {
+      const dx = position.getX(i) - site.x,
+        dz = position.getZ(i) - site.z;
+      const r = Math.hypot(dx, dz);
+      if (r > 36) continue;
+      const height = position.getY(i);
+      const gap = Math.hypot(
+        dx - 35.84 * Math.sin(gate),
+        dz - 35.84 * Math.cos(gate),
+      );
+      assert.ok(r > 33 && gap > 1.55);
+      if (height < -1) {
+        tips++;
+        assert.ok(r > 35.52 && color.getW(i) === 1);
+      } else {
+        assert.equal(color.getW(i), 0);
+        if (r < 34 && height < 0) roots++;
+      }
+    }
+    assert.ok(tips >= 30 && roots === tips);
+  }
+  assert.ok(index.count / 3 <= 800);
+  plant(land, "desk");
+  lib("parts").bake(land, "compact");
+  assert.equal(land.children.length, 1);
 });
 
 test("the two archive gardens stay rooted off the walkway and reuse the plaza foliage", (t) => {
@@ -210,7 +326,7 @@ test("the two archive gardens stay rooted off the walkway and reuse the plaza fo
   assert.ok(color.normalized && color.array instanceof Uint8Array);
   assert.equal(color.count, uv.count);
   assert.equal(color.itemSize, 4);
-  const shader = { vertexShader: T.ShaderLib.basic.vertexShader, uniforms: {} };
+  const shader = { ...T.ShaderLib.basic, uniforms: {} };
   flowers.onBeforeCompile(shader);
   assert.equal(shader.uniforms.breeze, wind.clock);
   assert.equal(shader.uniforms.crosswind, wind.force);

@@ -6,78 +6,56 @@ import { deckY } from "./deck-bounds";
 import { scatter } from "./scatter";
 
 const colors = {
-  desk: [0x94af62, 0x4b774c, 0xd0a691, 0x886458, 0x4a4352, 0x292f44],
-  lab: [0xe3aa5b, 0xb57149, 0xd89155, 0x98513b, 0x603f3e, 0x3c3139],
-  plaza: [0xb5ae5b, 0x728440, 0xcfac76, 0x856552, 0x56514f, 0x303341],
-  sky: [0x88c0b5, 0x376971, 0x8fa5c5, 0x586888, 0x394361, 0x222e46],
+  desk: [0x96b761, 0x49753b, 0xb88674, 0x5b4141],
+  lab: [0xe3aa5b, 0xa06434, 0xd88c53, 0x75392c],
+  plaza: [0xb4b64a, 0x707e37, 0xc69862, 0x60473e],
+  sky: [0x80b4a6, 0x386771, 0xc9deea, 0x556684],
 };
 
-// The top seam follows the exact last ring of the height field. Each
-// outcrop then fans into shelves, fractured strata and a suspended root.
-export function floatingCrags(land: T.Group) {
+// The two middle rows roll back from the path into the planted shoulder.
+// The last row sinks just through the ivory ledge. The shell and its drive
+// close the underside, with no long rock triangles cutting across the vents.
+export function floatingCrags(land: T.Group, stone: T.DataTexture) {
   const random = scatter(11729);
   const xyz: number[] = [],
     tints: number[] = [],
     indices: number[] = [];
-  function point(
-    x: number,
-    y: number,
-    z: number,
-    tint: T.Color,
-    light: number,
-  ) {
-    const intensity = 255 * light;
-    tints.push(
-      Math.min(255, tint.r * intensity),
-      Math.min(255, tint.g * intensity),
-      Math.min(255, tint.b * intensity),
-    );
-    xyz.push(x, y, z);
-    return xyz.length / 3 - 1;
-  }
+  const layers = 4;
   for (const bridge of bridges) {
     const { site } = bridge;
     const palette = colors[site.id].map((t) => new T.Color(t));
     const columns = islandRelief(bridge).profile;
-    const tip = point(site.x, -24, site.z, palette[5], 0.74);
     const first = xyz.length / 3;
     const phase = random() * 6;
-    const layers = 7;
     for (let i = 0; i < columns.length; i++) {
       const p = columns[i].at(-1)!;
       const dx = p.x - site.x,
         dz = p.z - site.z;
       const d = Math.hypot(dx, dz);
-      const a = (i * 2 * Math.PI) / columns.length;
-      const strength = Math.min(1, i * 0.33, (columns.length - 1 - i) * 0.33);
-      const cliff =
-        0.48 +
+      const a = (i * 2 * Math.PI) / (columns.length - 1);
+      const strength = Math.min(1, i * 0.4, (columns.length - 1 - i) * 0.4);
+      const ridge =
+        0.49 +
         0.24 * Math.sin(a * 6 + phase) +
-        0.21 * Math.cos(a * 13 + phase) +
-        0.07 * random();
-      const spread = strength * (0.74 + cliff * 1.57);
-      const ridge = strength * (0.18 + cliff * cliff * 2.2);
-      const brightness = 0.65 + random() * 0.43;
+        0.18 * Math.cos(a * 13 + phase) +
+        0.18 * (random() - 0.5);
+      const width = strength * (1.2 + 0.75 * ridge);
+      const rise = strength * (0.24 + 0.94 * ridge * ridge);
+      const brightness = 0.71 + random() * 0.33;
       function layer(y: number, w: number, id: number, light = 1) {
-        point(
-          site.x + dx * (1 + w / d),
-          y,
-          site.z + dz * (1 + w / d),
-          palette[id],
-          brightness * light,
+        const tint = palette[id];
+        const intensity = 255 * brightness * light;
+        tints.push(
+          Math.min(255, tint.r * intensity),
+          Math.min(255, tint.g * intensity),
+          Math.min(255, tint.b * intensity),
         );
+        xyz.push(p.x + dx * (w / d), y, p.z + dz * (w / d));
       }
-      layer(deckY, 0, 0, 1.13);
-      layer(deckY - 0.04 + ridge * 0.66, spread * 0.54, cliff < 0.5 ? 0 : 2);
-      layer(deckY + ridge * 0.82 - 0.26, spread, cliff < 0.5 ? 1 : 2);
-      layer(-0.59 - random() * 1.06, spread * 0.81, random() < 0.46 ? 1 : 3);
-      layer(
-        -2.61 - random() * 1.83,
-        spread * (0.5 + 0.41 * random()) - 0.38,
-        2,
-      );
-      layer(-4.82 - random() * 3.11, -1.18 - random() * 2.66, 3);
-      layer(-9.3 - cliff * 5.85 - random() * 6.22, -3.74 - random() * 8.43, 4);
+      layer(deckY, 0, 0, 1.16);
+      layer(deckY - 0.05 + rise, width * (0.34 + 0.31 * random()), 0);
+      layer(deckY - 0.21 + rise * 0.83, width, ridge < 0.56 ? 1 : 2);
+      layer(-0.81, width * (0.79 + 0.2 * random()), 3, 0.62);
       const left = first + i * layers,
         right = first + ((i + 1) % columns.length) * layers;
       for (let k = 0; k < layers - 1; k++) {
@@ -85,7 +63,6 @@ export function floatingCrags(land: T.Group) {
           r = right + k;
         indices.push(l, r, l + 1, l + 1, r, r + 1);
       }
-      indices.push(left + layers - 1, right + layers - 1, tip);
     }
   }
   const geometry = new T.BufferGeometry();
@@ -98,5 +75,39 @@ export function floatingCrags(land: T.Group) {
     roughness: 0.89,
   });
   material.name = "Floating crags";
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.strata = { value: stone };
+    shader.vertexShader =
+      "varying vec3 bank;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nbank=(modelMatrix*vec4(position,1.)).xyz;",
+      );
+    shader.fragmentShader =
+      "uniform sampler2D strata; varying vec3 bank;\n" +
+      shader.fragmentShader
+        .replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
+          // A slanted cut through the same aggregate as the deck. Shift
+          // the beds of sediment with the long wave, not with the camera.
+          vec2 rockUV=bank.xz*.26+bank.y*vec2(.18,.52);
+          vec4 rock=texture2D(strata,rockUV);
+          float h=bank.y+.16*rock.r+dot(bank.xz,vec2(.047,-.019));
+          float f=1.-smoothstep(.04,.23,fwidth(h));
+          float strataLine=smoothstep(.63,.96,sin(24.*h))*f;
+          float fleck=smoothstep(.57,.89,rock.r+.22*(rock.a-.53));
+          diffuseColor.rgb*=.67+.59*fleck+.33*(rock.r-.52)-.17*strataLine;
+          `,
+        )
+        .replace(
+          "#include <normal_fragment_maps>",
+          `#include <normal_fragment_maps>
+          vec2 slope=(rock.gb-vec2(128./255.))*.48;
+          vec3 chip=mat3(viewMatrix)*vec3(slope.x,dot(slope,vec2(.69,2.)),slope.y);
+          normal=normalize(normal-(chip-normal*dot(chip,normal)));
+          `,
+        );
+  };
   land.add(new T.Mesh(geometry, material));
 }

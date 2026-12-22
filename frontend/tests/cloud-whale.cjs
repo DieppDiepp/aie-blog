@@ -245,7 +245,12 @@ test("clouds, hull and falls share one pausable journey and cull unchanged secto
   t.after(() => stone.dispose());
   const hull = h.scene.getObjectByName("Skyship hull"),
     spars = h.scene.getObjectByName("Bridge spars");
-  for (const mesh of [hull, spars, h.scene.getObjectByName("Skyship falls")]) {
+  for (const mesh of [
+    hull,
+    spars,
+    h.scene.getObjectByName("Island drives"),
+    h.scene.getObjectByName("Skyship falls"),
+  ]) {
     assert.ok(mesh.material.uniforms.journey === journey);
   }
   const camera = new T.OrthographicCamera(-130, 130, 50, -50, 0.01, 300);
@@ -347,7 +352,7 @@ test("every cladding triangle stays in a single culling box when turning past th
   const m = new T.Matrix4(),
     v = new T.Vector3();
   let first = 0;
-  for (const name of ["Skyship hull", "Bridge spars"]) {
+  for (const name of ["Skyship hull", "Bridge spars", "Island drives"]) {
     const mesh = h.scene.getObjectByName(name);
     const {
       index,
@@ -496,6 +501,7 @@ test("turning over the islands skips buried ship sectors without extra uploads a
   const meshes = [
     h.scene.getObjectByName("Skyship hull"),
     h.scene.getObjectByName("Bridge spars"),
+    h.scene.getObjectByName("Island drives"),
     water,
   ];
   const lens = new T.Frustum(),
@@ -553,6 +559,7 @@ test("narrow turning views avoid drawing the empty corners beside the diagonal b
     matrix = new T.Matrix4();
   const spar = h.scene.getObjectByName("Bridge spars");
   const hull = h.scene.getObjectByName("Skyship hull");
+  const drives = h.scene.getObjectByName("Island drives");
   let drawn = 0;
   for (const { x, z } of require("./.compiled/archipelago").bridges) {
     camera.position.set(x * 22, 2.1, z * 22);
@@ -568,13 +575,69 @@ test("narrow turning views avoid drawing the empty corners beside the diagonal b
       clip(view);
       drawn +=
         (spar.count * spar.geometry.index.count) / 3 +
-        (hull.count * hull.geometry.index.count) / 3;
+        (hull.count * hull.geometry.index.count) / 3 +
+        (drives.count * drives.geometry.index.count) / 3;
     }
   }
   assert.ok(
     drawn > 0 && drawn / 144 < 1650,
     "ship triangles per portrait view " + drawn / 144,
   );
+});
+
+test("the four drives close against the gallery skirt without crossing the archive", (t) => {
+  const h = horizon();
+  const stone = new T.DataTexture();
+  t.after(() => {
+    stone.dispose();
+    disposeScene(h.scene);
+  });
+  const clip = require("./.compiled/flight-hull").flightHull(
+    h.scene,
+    h.sky,
+    h.clouds.material.uniforms.journey,
+    stone,
+  );
+  const drive = h.scene.getObjectByName("Island drives");
+  const hull = h.scene.getObjectByName("Skyship hull");
+  assert.equal(drive.material, hull.material);
+  assert.equal(drive.material, clip.paint);
+  assert.equal(drive.visible, false);
+  const all = { intersectsBox: () => true };
+  clip(all);
+  assert.equal(drive.count, 16);
+  const { position: p } = drive.geometry.attributes;
+  const shell = hull.geometry.attributes.position;
+  const lip = new T.Vector3().fromBufferAttribute(shell, shell.count - 1);
+  const radius = Math.hypot(lip.x, lip.z);
+  const top = new T.Vector3().fromBufferAttribute(p, 0);
+  const bottom = new T.Vector3().fromBufferAttribute(p, 1);
+  const tLip = (lip.y - top.y) / (bottom.y - top.y);
+  assert.ok(tLip > 0 && tLip < 1);
+  // A chord of the coarser collar must emerge outside even the most
+  // distant corner of the 48-sided shell by the lower edge of its lip.
+  const r = top.z + (bottom.z - top.z) * tLip;
+  assert.ok(r * Math.cos(Math.PI / 24) > radius + 0.05);
+  assert.ok(top.z < radius - 0.05);
+  const { bridges } = require("./.compiled/archipelago");
+  const m = new T.Matrix4();
+  const point = new T.Vector3();
+  for (let i = 0; i < drive.count; i++) {
+    drive.getMatrixAt(i, m);
+    const { site } = bridges[i >> 2];
+    const tip = point.fromBufferAttribute(p, p.count - 2).applyMatrix4(m);
+    assert.deepEqual(tip.toArray(), [site.x, -24, site.z]);
+    for (let j = 0; j < p.count; j++) {
+      point.fromBufferAttribute(p, j).applyMatrix4(m);
+      assert.ok(point.y < -11 && Math.hypot(point.x, point.z) > 38);
+    }
+  }
+  const version = drive.instanceMatrix.version;
+  clip(all, (box) => box.max.y > -10);
+  assert.equal(drive.visible, false);
+  clip(all);
+  assert.equal(drive.instanceMatrix.version, version);
+  assert.ok(drive.count * drive.geometry.index.count / 3 <= 1100);
 });
 
 test("hull panels decode whole end seams, constant finish codes per triangle and unit lighting normals", (t) => {
@@ -593,6 +656,7 @@ test("hull panels decode whole end seams, constant finish codes per triangle and
   for (const [name, panels] of [
     ["Skyship hull", 6],
     ["Bridge spars", 5],
+    ["Island drives", 6],
   ]) {
     const mesh = h.scene.getObjectByName(name);
     assert.equal(mesh.material.uniforms.skyAtlas, sky.skyAtlas);
@@ -618,7 +682,13 @@ test("hull panels decode whole end seams, constant finish codes per triangle and
       assert.equal(code(0), code(1));
       assert.equal(code(0), code(2));
     }
-    assert.deepEqual(codes, new Set([0, 1, 2, 3, 4, 5, 6]));
+    const expected =
+      name === "Island drives"
+        ? [2, 3, 5, 11]
+        : name === "Bridge spars"
+          ? [1, 2, 3, 4, 5, 6, 11]
+          : [0, 1, 2, 3, 4, 5, 6, 11];
+    assert.deepEqual(codes, new Set(expected));
   }
 });
 

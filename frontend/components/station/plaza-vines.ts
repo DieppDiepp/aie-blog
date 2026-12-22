@@ -1,5 +1,8 @@
 import * as T from "three";
+import { bridges } from "./archipelago";
+import { scatter } from "./scatter";
 import { Crosswind } from "./crosswind";
+import type { foliageCanopy } from "./foliage";
 import { part } from "./parts";
 import { localSheet, type LoadSheet } from "./scenery";
 
@@ -57,6 +60,17 @@ export function terraces(
       gl_Position=projectionMatrix*mvPosition;
       `,
       );
+    // A hanging strand seen along a ledge should taper away before a
+    // collapsed mip stretches its colour into a solid diagonal streak.
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <map_fragment>",
+      `#include <map_fragment>
+      vec2 du=dFdx(vMapUv),dv=dFdy(vMapUv);
+      float footprint=max(1.e-12,dot(du,du)+dot(dv,dv));
+      float area=abs(du.x*dv.y-du.y*dv.x);
+      diffuseColor.a*=smoothstep(.022*footprint,.078*footprint,area);
+      `,
+    );
   };
   function bed(
     parent: T.Group,
@@ -121,4 +135,83 @@ export function terraces(
       }
     },
   };
+}
+
+// A planted bank wraps from the soil over the lamp rail. Its roots
+// remain in the rock, while only the free shoot ends travel in the wind.
+// Angular distances are measured from each bridge, leaving a clear bay
+// around both possible spillway bearings (±0.57 radians).
+export function hangingGardens(
+  land: T.Group,
+  flowers: T.Material,
+  crown: ReturnType<typeof foliageCanopy>["crown"],
+) {
+  const rand = scatter(7951);
+  const positions: number[] = [],
+    colors: number[] = [],
+    uv: number[] = [],
+    faces: number[] = [];
+  for (const { x, z, site } of bridges) {
+    const heading = Math.atan2(-x, -z);
+    const cold = site.id === "sky";
+    const bloom = site.id === "lab" || site.id === "plaza" ? 1 : 0;
+    for (const side of [-1, 1]) {
+      for (const [i, offset] of [0.17, 0.41, 0.775, 1.87].entries()) {
+        const bearing = heading + side * (offset + (rand() - 0.5) * 0.07);
+        const width = (i < 2 ? 3.85 : 5.26) + 1.68 * rand();
+        const h = 1.94 + 1.98 * rand();
+        const row = i === 1 && side > 0 ? 1 - bloom : bloom;
+        // Fold a second, leafy crown over the soil at the two bridge
+        // shoulders. Use the same packed sprays as the plaza shrubs.
+        if (i < 2) {
+          const b = bearing + 0.038 * side * (i ? 1 : -1);
+          crown(
+            land,
+            site.x + 34.79 * Math.sin(b),
+            0.12,
+            site.z + 34.79 * Math.cos(b),
+            0.96 + 0.48 * rand(),
+            i === 1 && !cold ? 2 : 0,
+          );
+        }
+        const flip = (side > 0) !== (i % 2 === 1);
+        for (let j = 0; j <= 4; j++) {
+          const u = j / 4;
+          const a = bearing + ((u - 0.5) * width) / 35.6;
+          const sn = Math.sin(a),
+            cs = Math.cos(a);
+          const edge = 4 * (u - 0.5) ** 2;
+          const rise = 0.22 + 0.51 * rand() - 0.54 * edge;
+          const light = (0.78 - 0.16 * sn - 0.09 * cs) * (1 - 0.37 * edge);
+          // The end columns tuck back against the bank. The middle
+          // columns droop independently, keeping the strands unequal.
+          const length = h * (0.91 + 0.22 * rand() - 0.37 * edge);
+          const peak = 35.07 - 0.39 * edge + 0.16 * rand();
+          const tip = 35.65 + 0.27 * rand();
+          function leaf(r: number, y: number, v: number, k: number) {
+            const p = positions.length / 3;
+            positions.push(site.x + r * sn, y, site.z + r * cs);
+            uv.push(flip ? u : 1 - u, 1 - (row + 0.022 + 0.956 * v) / 2);
+            const tint = light * (1 - v * 0.55);
+            colors.push(
+              tint * (cold ? 0.31 : 0.83),
+              tint * (cold ? 0.96 : 1),
+              tint * (cold ? 1.37 : 0.95) + 0.042,
+              k === 3 ? 1 : 0,
+            );
+            if (j && k) faces.push(p - 5, p - 4, p, p - 5, p, p - 1);
+          }
+          leaf(33.82, -0.45, 0.68, 0);
+          leaf(peak, rise, 0.055 + 0.081 * rand(), 1);
+          leaf(35.57 + 0.15 * rand(), -0.55, 0.39 + 0.11 * rand(), 2);
+          leaf(tip, -length, 1, 3);
+        }
+      }
+    }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  vineAttributes(g, uv, colors);
+  g.setIndex(faces);
+  part(land, g, flowers, 0, 0, 0);
 }

@@ -263,6 +263,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       );
       for (const name of [
         "Skyship hull",
+        "Island drives",
         "Bridge spars",
         "Skyship falls",
         "Station superstructure",
@@ -335,7 +336,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     ? floor.material[0]
     : floor.material;
   assert.ok(sky && surface.depthWrite && !surface.transparent);
-  for (const name of ["Skyship hull", "Bridge spars"]) {
+  for (const name of ["Skyship hull", "Bridge spars", "Island drives"]) {
     const ship = scene.getObjectByName(name);
     assert.ok(!ship.material.transparent && ship.material.depthTest);
     assert.ok(

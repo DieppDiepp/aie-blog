@@ -16,7 +16,6 @@ const plating = [
   [35.12, -0.68, 2],
   [35.42, -0.82, 6],
   [35.24, -1.36, 3],
-  [35.02, -1.44, 0],
   [34.86, -1.59, 4],
   [34.77, -2.9, 3],
   [35.21, -2.98, 6],
@@ -24,30 +23,55 @@ const plating = [
   [34.13, -4.55, 0],
   [33.88, -4.66, 5],
   [33.1, -5.56, 2],
-  [32.9, -5.72, 0],
+  [32.9, -5.72, 11],
   [29, -8.4, 3],
-  [28.68, -8.58, 0],
+  [28.68, -8.58, 11],
   [23.8, -12, 0],
 ] as const;
 // The narrow spars need one warm reveal rather than the three belts on
 // the full ship. Preserve the six longitudinal stations and outline.
-const sparProfile = [0, 1, 2, 3, 5, 6, 8, 10, 12, 15].map((i) => plating[i]);
+const sparProfile = [0, 1, 2, 3, 4, 5, 7, 9, 11, 14].map((i) => plating[i]);
+// The collar flares through the last row of the 48-sided shell. The
+// smaller engine needs only 24 bearings and closes at the old rock tip.
+// Keep these pieces off the central collars surrounding the archive shaft.
+const driveProfile = [
+  [23.6, -11.44, 2],
+  [24.54, -12.24, 5],
+  [22.95, -13.87, 11],
+  [16.1, -17.15, 3],
+  [15.92, -17.94, 11],
+  [7.18, -22.65, 2],
+  [0, -24, 0],
+] as const;
 const tau = 2 * Math.PI;
 const steps = 6;
 // Each sector has independent vertices at the creases but shares them
 // along the arc. A secondary sweep forms both fairings of each bridge.
-function section(bridge = false) {
+function section(part: "shell" | "spar" | "drive") {
+  const bridge = part === "spar",
+    drive = part === "drive";
   const points: number[] = [],
     texture: number[] = [],
+    normals: number[] = [],
     indices: number[] = [];
-  const profile = bridge ? sparProfile : plating;
+  const profile = bridge ? sparProfile : drive ? driveProfile : plating;
   for (let j = 0; j < profile.length - 1; j++) {
+    // Use the slope of the lathed profile on both sides of a sector
+    // seam. Face averages there would break the reflected sky every 45°.
+    const run = profile[j + 1][0] - profile[j][0];
+    const drop = profile[j][1] - profile[j + 1][1];
+    const scale = 127 / Math.hypot(run, drop);
     for (let i = 0; i <= steps; i++) {
       const u = i / steps;
-      const a = (u * tau) / 8;
+      const a = (u * tau) / (drive ? 4 : 8);
+      const sn = Math.sin(a),
+        cs = Math.cos(a);
       const start = points.length / 3;
       for (let k = 0; k < 2; k++) {
         const [r, y] = profile[j + k];
+        // A single triangle per terminal bay. The final endpoint has
+        // no following triangle, so it needs no copy of the apex.
+        if (r === 0 && i === steps) break;
         if (bridge) {
           const curve = Math.sin(Math.PI * u);
           const half = 1.5 + 0.16 * (r - 32) + 2.7 * (1 - curve) ** 2;
@@ -56,19 +80,30 @@ function section(bridge = false) {
             -1.86 + 0.48 * y - 2.68 * (1 - curve) ** 2,
             34 - 27 * u,
           );
-        } else points.push(r * Math.sin(a), y, r * Math.cos(a));
+        } else {
+          points.push(r * sn, y, r * cs);
+          normals.push(
+            Math.round(scale * drop * sn),
+            Math.round(scale * run),
+            Math.round(scale * drop * cs),
+          );
+        }
         // Exact sixths of a panel and a strip code fit in two bytes.
         texture.push(i * (bridge ? 5 : 6), profile[j][2] * 2 + k);
       }
-      if (i)
-        indices.push(start - 2, start - 1, start, start, start - 1, start + 1);
+      if (i) {
+        indices.push(start - 2, start - 1, start);
+        if (profile[j + 1][0] !== 0)
+          indices.push(start, start - 1, start + 1);
+      }
     }
   }
   const g = new T.BufferGeometry();
   g.setAttribute("position", new T.Float32BufferAttribute(points, 3));
   g.setAttribute("uv", new T.Uint8BufferAttribute(texture, 2));
   g.setIndex(indices);
-  surfaceNormals(g, 8);
+  if (bridge) surfaceNormals(g, 8);
+  else g.setAttribute("normal", new T.Int8BufferAttribute(normals, 3, true));
   g.computeBoundingBox();
   return g;
 }
@@ -356,6 +391,29 @@ export function flightHull(
     float pulse=pow(.5+.5*cos(world.z*.81-journey*6.2831853),4.);
     float fin=repeatLine(fract(5.*v)-.5,.28,5.*aa.y);
     glow=gold*vent*frame*(.1+1.16*pulse)*(.13+.87*fin);
+  }else if(kind==11.){
+    // Recessed graphite engine bays. Low raking light catches the
+    // champagne ribs and the cables running between banks of radiators.
+    float bay=abs(dx);
+    float flange=strip(bay,.116,aa.x);
+    float rim=strip(bay-.084,.011,aa.x);
+    float sleeve=strip(bay,.052,aa.x)*strip(v-.49,.29,aa.y);
+    float ribs=repeatLine(fract(v*7.)-.5,.14,7.*aa.y);
+    float vent=strip(v-.48,.322,aa.y)*strip(bay-.295,.136,aa.x);
+    float brace=strip(v-.835,.035,aa.y);
+    float pipe=strip(bay-.158,.018,aa.x);
+    float seam=strip(v-.123,.014,aa.y);
+    vec3 brass=vec3(.57,.284,.105);
+    vec3 steel=mix(vec3(.027,.04,.064),vec3(.176,.192,.219),flange);
+    shell=mix(steel,brass,.57*max(pipe,brace));
+    shell*=1.-.73*max(sleeve,vent);
+    shell+=brass*(.94*rim+.19*ribs*vent);
+    // A slow amber pulse moves aft with the ship. Follow the existing
+    // travel clock, which also freezes the water in reduced motion.
+    float passing=.5+.5*cos(world.z*.47-6.2831853*journey);
+    float heat=passing*passing;
+    glow=gold*((.10+.62*heat)*ribs*vent+.17*rim+.55*seam*(1.-flange));
+    glow+=gold*.74*strip(bay,.03,aa.x)*strip(v-.6,.084,aa.y);
   }else if(kind==7.){
     // Flow lines on the tall vanes. u runs from the foot to the tip.
     float margin=min(v,1.-v);
@@ -400,7 +458,8 @@ export function flightHull(
  }`,
   });
   const rings: T.Matrix4[] = [],
-    arms: T.Matrix4[] = [];
+    arms: T.Matrix4[] = [],
+    engines: T.Matrix4[] = [];
   function wrap(x: number, z: number, r: number, h: number, y: number) {
     for (let j = 0; j < 8; j++)
       rings.push(
@@ -412,6 +471,9 @@ export function flightHull(
   }
   for (const { site, x, z } of bridges) {
     wrap(site.x, site.z, 1, 1, 0);
+    // Every second hull pose also orients a quarter of the engine.
+    for (let i = rings.length - 8; i < rings.length; i += 2)
+      engines.push(rings[i]);
     const az = Math.atan2(x, z);
     arms.push(new T.Matrix4().makeRotationY(az));
     arms.push(
@@ -423,12 +485,26 @@ export function flightHull(
   // Two stepped collars below the well, outside the shaft camera.
   wrap(0, 0, 0.31, 0.68, -1);
   wrap(0, 0, 0.235, 0.65, -6);
-  const decks = shipSections(scene, section(), paint, rings, "Skyship hull");
-  const beams = shipSections(scene, section(true), paint, arms, "Bridge spars");
+  const decks = shipSections(
+    scene,
+    section("shell"),
+    paint,
+    rings,
+    "Skyship hull",
+  );
+  const beams = shipSections(scene, section("spar"), paint, arms, "Bridge spars");
+  const drives = shipSections(
+    scene,
+    section("drive"),
+    paint,
+    engines,
+    "Island drives",
+  );
   return Object.assign(
     (lens: T.Frustum, exposed?: (box: T.Box3) => boolean) => {
       decks(lens, exposed);
       beams(lens, exposed);
+      drives(lens, exposed);
     },
     { paint },
   );

@@ -21,7 +21,8 @@ const steel = 0,
   sail = 7,
   vault = 8,
   orange = 9,
-  turf = 10;
+  turf = 10,
+  engineBay = 11;
 
 export function skyline(
   scene: T.Scene,
@@ -211,7 +212,7 @@ export function skyline(
     7.65,
     [
       [-10, 0.23, steel],
-      [-5.1, 0.77, steel],
+      [-5.1, 0.77, engineBay],
       [-4.2, 0.89, grille],
       [-2.6, 0.98, service],
       [-2.25, 1, light],
@@ -285,7 +286,7 @@ export function skyline(
     9.4,
     [
       [-10, 0.4, steel],
-      [-5.1, 0.73, steel],
+      [-5.1, 0.73, engineBay],
       [-4.4, 0.81, light],
       [-1.8, 0.985, service],
       [-1.48, 1, bronze],
@@ -300,7 +301,7 @@ export function skyline(
     18,
   );
   finish();
-  hedge(0, 1.48, hub.z, 12.3, 8.75, 16, 0.71);
+  hedge(0, 1.72, hub.z, 12.07, 8.59, 16, 0.71);
   hedge(0, 4.26, hub.z, 10.79, 7.45, 12, 0.21);
   for (const [j, height] of sailHeights.entries()) {
     const cx = (j - 1) * 5.72;
@@ -349,7 +350,7 @@ export function skyline(
     6.14,
     [
       [-9.2, 0.37, steel],
-      [-5.4, 0.66, steel],
+      [-5.4, 0.66, engineBay],
       [-4.31, 0.87, grille],
       [-2.46, 1, service],
       [-2.14, 1, light],
@@ -382,8 +383,8 @@ export function skyline(
   );
   for (const s of [-1, 1]) {
     deck(
-      east.x + 2.81 * s,
-      0.34,
+      east.x + 0.82 + 2.04 * s,
+      -0.38,
       1.14,
       1.64,
       [
@@ -397,7 +398,7 @@ export function skyline(
       8,
     );
   }
-  hedge(east.x, 3.32, 0, 5.63, 5.41, 9, 0.4);
+  hedge(east.x, 3.51, 0, 5.37, 5.14, 9, 0.4);
   finish();
 
   const g = new T.BufferGeometry();
