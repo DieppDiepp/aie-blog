@@ -69,6 +69,9 @@ module.exports = async function checkRecovery(browser, base) {
           if (probe !== -1)
             window.probeGLSL = code.slice(probe, code.indexOf("#else", probe));
         }
+        const trunk = code.indexOf("float trunkCoverage(");
+        if (trunk !== -1 && !window.trunkGLSL)
+          window.trunkGLSL = code.slice(trunk, code.indexOf("attribute vec3 twig;", trunk));
         const garden = code.indexOf("float gardenVisibility(");
         if (garden !== -1 && !window.gardenGLSL)
           window.gardenGLSL = code.slice(

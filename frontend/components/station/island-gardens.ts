@@ -680,6 +680,10 @@ uniform vec3 gardenFocus;
       shader.fragmentShader.replace(
         "#include <clipping_planes_fragment>",
         `#include <clipping_planes_fragment>
+      float gardenAlpha=1.;
+      #ifdef AIE_TREE_FADE
+        gardenAlpha=1.-vTrunkCover;
+      #endif
       if (vViewPosition.z < gardenFocus.z && gardenFocus.z > 0.1 && gardenFocus.z < 12.) {
         float t = vViewPosition.z / gardenFocus.z;
         vec2 d = vViewPosition.xy - gardenFocus.xy * t;
@@ -687,11 +691,11 @@ uniform vec3 gardenFocus;
           // Grass should part around the hem without clearing an entire bed.
           if (AIE_GRASS_FAN) d*=vec2(1.12,1.);
         #endif
-        float visibility=gardenVisibility(d,t);
-        if (visibility < 1.) {
-          float noise = fract(52.982 * fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
-          if (visibility <= noise) discard;
-        }
+        gardenAlpha=min(gardenAlpha,gardenVisibility(d,t));
+      }
+      if (gardenAlpha < 1.) {
+        float noise = fract(52.982 * fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+        if (gardenAlpha <= noise) discard;
       }`,
       );
   };

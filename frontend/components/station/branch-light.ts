@@ -98,6 +98,24 @@ export function branchLight(
     shader.uniforms.crosswind = crosswind;
     shader.vertexShader =
       `
+      uniform vec3 gardenFocus;
+      varying float vTrunkCover;
+// A trunk crossing the centre of the frame would be split in two by
+// the per-pixel opening. Fade that instance together from root to tip.
+// Distances are horizontal, so changing the pitch cannot flip the result.
+float trunkCoverage(vec3 eyeFromTree,vec3 eyeFromPlayer,float scale){
+  float span2=dot(eyeFromPlayer.xz,eyeFromPlayer.xz);
+  if(span2<.04 || span2>144.)return 0.;
+  float t=dot(eyeFromTree.xz,eyeFromPlayer.xz)/span2;
+  if(t>=1.)return 0.;
+  vec3 offset=eyeFromTree-max(0.,t)*eyeFromPlayer;
+  float d2=dot(offset.xz,offset.xz);
+  if(d2>1. || offset.y<0.)return 0.;
+  float r=.21+.28*scale;
+  float around=1.-smoothstep(r*r,(r+.19)*(r+.19),d2);
+  float above=1.-smoothstep(6.1*scale,8.3*scale,offset.y);
+  return around*above*(1.-smoothstep(.92,1.,t));
+}
       attribute vec3 twig;
       uniform float groveWind;
       uniform vec2 crosswind;
@@ -147,6 +165,11 @@ export function branchLight(
           "#include <project_vertex>",
           `vec4 mvPosition=modelViewMatrix*vec4(sw,1.);
       gl_Position=projectionMatrix*mvPosition;
+      vTrunkCover=0.;
+      if(gardenFocus.z>.1 && gardenFocus.z<12.){
+        vec3 ray=gardenFocus*mat3(viewMatrix);
+        vTrunkCover=trunkCoverage(cameraPosition-instanceMatrix[3].xyz,ray,instanceMatrix[1].y);
+      }
       // Reuse the canopy interpolant to locate the base of a tree
       // in its own frame. World height would misplace moss on hills.
       vBlade=twig.z==4. ? palmSpan(vTwig.x) : position.y;
@@ -171,6 +194,8 @@ export function branchLight(
       `
       varying vec3 vTwig;
       varying float vBlade;
+      #define AIE_TREE_FADE
+      varying float vTrunkCover;
       uniform sampler2D groveBark,groveLeaf,groveNeedles;
       ${palmLeaflet}
     ` +

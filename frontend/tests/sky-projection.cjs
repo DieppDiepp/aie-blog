@@ -17,6 +17,7 @@ module.exports = function checkSkyProjection() {
       throw Error(gl.getShaderInfoLog(stage));
     gl.attachShader(program, stage);
   }
+  if (!window.trunkGLSL) throw Error("Missing tree projection");
   if (!window.gardenGLSL) throw Error("Missing garden projection");
   if (!window.shoreGLSL) throw Error("Missing spring projection");
   if (!window.skyProjectionGLSL) throw Error("Missing station sky shader");
@@ -29,7 +30,8 @@ module.exports = function checkSkyProjection() {
   );
   add(
     gl.FRAGMENT_SHADER,
-    window.skyProjectionGLSL + window.shoreGLSL + window.gardenGLSL +
+    window.skyProjectionGLSL + window.shoreGLSL +
+      window.gardenGLSL + window.trunkGLSL +
       `
     out vec4 verdict;
     void main(){
@@ -67,7 +69,16 @@ module.exports = function checkSkyProjection() {
       vec2 side=vec2(1.11*t,torso.y);
       float keep=gardenVisibility(side,t);
       bool clearSight=body==0. && (t<.4 || keep==1.);
-      verdict=vec4(ok ? 0. : 1.,matchBank ? 0. : 1.,clearSight ? 0. : 1.,1.);
+      // A tree across the ray must vanish as one object. Trees behind
+      // the traveller, off to the side or under a flyover stay intact.
+      vec3 boom=vec3(6.*dir.x,1.3,3.*dir.y);
+      vec3 trunk=mix(.11,.91,t)*boom+vec3(0.,1.8,0.);
+      float scale=.8+.76*uv.y;
+      bool intact=trunkCoverage(trunk,boom,scale)>.999 &&
+        trunkCoverage(trunk+vec3(0.,0.,1.4),boom,scale)==0. &&
+        trunkCoverage(boom*1.3,boom,scale)==0. &&
+        trunkCoverage(trunk+vec3(0.,14.,0.),boom,scale)==0.;
+      verdict=vec4(ok ? 0. : 1.,matchBank ? 0. : 1.,clearSight && intact ? 0. : 1.,1.);
     }`,
   );
   gl.linkProgram(program);
