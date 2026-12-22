@@ -142,7 +142,6 @@ export function plaza(
   // Daylight animates colour and power, keeping every light in place.
   for (const light of [sun, fill, source, ambient]) fixLocal(light);
   const screen = islandScreen();
-  const hull = flightHull(scene, sky.uniforms, sea.journey, stone);
   const air = new Crosswind();
   const springs = springWater(sky.uniforms, sea.journey, air.force);
   const floor = deck(land, stone, springs, load);
@@ -162,6 +161,7 @@ export function plaza(
     scenery?.bark,
     air,
   );
+  const hull = flightHull(scene, sky.uniforms, sea.journey, stone, foliage[0].map);
   const brass = metal(0xe8a55c, 0.68, 0.28);
   const white = lit(0xfff4bf);
   const cyan = lit(0x73f5ff);

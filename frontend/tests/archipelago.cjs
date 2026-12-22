@@ -52,7 +52,7 @@ test("the ship's terraces, vaults and sails stay outside the playable surface an
     [g.index, ...Object.values(g.attributes)].reduce(
       (bytes, attr) => bytes + attr.array.byteLength,
       0,
-    ) <= 55000,
+    ) <= 46000,
     "packed skyline exceeds its mesh budget",
   );
   assert.ok(plants.length >= 65);
@@ -65,20 +65,26 @@ test("the ship's terraces, vaults and sails stay outside the playable surface an
       assert.ok(walls.some((w) => Math.hypot(w.x - a.x, w.z - a.z) < w.radius));
     }
   }
+  assert.ok(uv.array instanceof Uint16Array && !uv.normalized);
   const peaks = new Set();
   const beds = new Set();
   for (let i = 0; i < g.index.count; i += 3) {
     a.fromBufferAttribute(p, g.index.getX(i)).applyMatrix4(pose);
     b.fromBufferAttribute(p, g.index.getX(i + 1)).applyMatrix4(pose);
     c.fromBufferAttribute(p, g.index.getX(i + 2)).applyMatrix4(pose);
-    const kind = Math.floor(uv.getY(g.index.getX(i)) / 2);
+    const kind = uv.getY(g.index.getX(i)) >> 12;
+    for (let j = 0; j < 3; j++) {
+      const k = g.index.getX(i + j);
+      assert.equal(uv.getY(k) >> 12, kind);
+      assert.ok(uv.getX(k) >= 256);
+    }
     if (kind === 10) {
       const bed = planters.find((p) => Math.abs(a.x - p.x) < 0.001);
       beds.add(bed.x);
       for (const [j, point] of [a, b, c].entries()) {
         const vertex = g.index.getX(i + j);
-        const u = uv.getX(vertex) / 3 - 1;
-        const v = (uv.getY(vertex) - 20.5) * 2;
+        const u = (uv.getX(vertex) - 256) / (480 * 3) - 1;
+        const v = ((uv.getY(vertex) & 4095) / 4095 - 0.5) * 2;
         assert.ok(Math.abs(point.x - bed.x - u * 2.62 * 0.91) < 0.001);
         assert.ok(Math.abs(point.z - bed.z - v * 3.91 * 0.91) < 0.001);
       }
@@ -174,6 +180,77 @@ test("the ship's terraces, vaults and sails stay outside the playable surface an
   g.dispose();
   paint.dispose();
   lib("parts").disposeScene(land);
+});
+
+test("the three glazed halls meet the roof, close at each end and keep the balcony blooms on their ledges", (t) => {
+  const scene = new T.Scene(), land = new T.Group();
+  const paint = new T.ShaderMaterial(), bark = new T.MeshBasicMaterial();
+  const flowers = new T.MeshBasicMaterial();
+  const { disposeScene } = lib("parts");
+  t.after(() => { disposeScene(scene); disposeScene(land); });
+  const clip = lib("skyline").skyline(scene, paint, land, () => {}, bark, flowers);
+  const mesh = scene.children[0], g = mesh.geometry;
+  const { position, uv, normal } = g.attributes;
+  const pose = new T.Matrix4();
+  mesh.getMatrixAt(0, pose);
+  const x = lib("ship-layout").superstructure.conservatory.x;
+  const roofs = new Set(), jambs = new Set(), ridges = new Set();
+  const key = (p) => p.toArray().join(",");
+  const seat = 7.65 * 0.76 * Math.cos(Math.PI / 14);
+  for (let i = 0; i < position.count; i++) {
+    const kind = uv.getY(i) >> 12;
+    if (kind !== 8 && kind !== 13) continue;
+    const p = new T.Vector3().fromBufferAttribute(position, i).applyMatrix4(pose);
+    if (p.y < 5.12) assert.ok(Math.hypot(p.x - x, p.z) < seat, "floating sill");
+    if (kind === 8) {
+      roofs.add(key(p));
+      if (normal.getY(i) > 0.95) ridges.add(p.y);
+    } else {
+      assert.ok(normal.getZ(i) * Math.sign(p.z) > 0.99, "inverted window");
+      if (p.y > 5.12 || uv.getX(i) !== 256 + 18 * 480) jambs.add(key(p));
+    }
+  }
+  assert.equal(ridges.size, 3);
+  assert.equal(roofs.size, 60);
+  assert.deepEqual(roofs, jambs);
+  const drape = land.getObjectByName("West garlands");
+  assert.equal(drape.material, flowers);
+  const { position: pos, uv: sheet, color } = drape.geometry.attributes;
+  const levels = new Set();
+  for (let i = 0; i < pos.count; i += 3) {
+    const y = pos.getY(i);
+    levels.add(Math.round(y));
+    assert.equal(color.getW(i), 0);
+    assert.equal(color.getW(i + 2), 1);
+    assert.ok(pos.getY(i + 2) < y - 0.5);
+    assert.equal(sheet.getY(i) < 0.5, sheet.getY(i + 2) < 0.5);
+    for (const k of [i, i + 1, i + 2]) {
+      assert.ok(Math.hypot(pos.getX(k) - x, pos.getZ(k)) + 0.05 < 8.35);
+      assert.ok(!onLand(pos.getX(k), pos.getZ(k)));
+    }
+  }
+  assert.equal(levels.size, 3);
+  // Compare a full turn at the well on the same two lenses. Guard
+  // against merging the opposite arms into one oversized bounding box.
+  const cam = new T.PerspectiveCamera(53, 1, 0.04, 300);
+  const view = new T.Frustum(), pv = new T.Matrix4();
+  cam.position.set(0, 2.3, 4);
+  for (const aspect of [16 / 9, 390 / 844]) {
+    let total = 0, calls = 0;
+    cam.aspect = aspect;
+    cam.updateProjectionMatrix();
+    for (let i = 0; i < 72; i++) {
+      const a = Math.PI * i / 36;
+      cam.lookAt(40 * Math.sin(a), 6, 4 + 40 * Math.cos(a));
+      cam.updateMatrixWorld();
+      clip(view.setFromProjectionMatrix(pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)));
+      calls += g.groups.length;
+      for (const group of g.groups) total += group.count / 3;
+    }
+    assert.ok(total > 0 && total <= (aspect > 1 ? 55000 : 28000), total);
+    assert.ok(calls <= (aspect > 1 ? 76 : 61), calls);
+    assert.equal(g.index.version, 0);
+  }
 });
 
 test("island banks follow the last walking ring and stop inside the ledge above the windows", (t) => {

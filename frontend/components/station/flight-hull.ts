@@ -1,4 +1,6 @@
 import * as T from "three";
+import { panelCoordinates } from "./skyline-panels";
+import { gardenGlass, winterTerraces } from "./garden-glass";
 import { instanceUpdates } from "./instance-updates";
 import { flowerBed } from "./ship-layout";
 import { bridges } from "./archipelago";
@@ -93,8 +95,7 @@ function section(part: "shell" | "spar" | "drive") {
       }
       if (i) {
         indices.push(start - 2, start - 1, start);
-        if (profile[j + 1][0] !== 0)
-          indices.push(start, start - 1, start + 1);
+        if (profile[j + 1][0] !== 0) indices.push(start, start - 1, start + 1);
       }
     }
   }
@@ -251,14 +252,21 @@ export function flightHull(
   sky: ReturnType<typeof skyLighting>,
   journey: { value: number },
   stone: T.DataTexture,
+  leaves: T.Texture | null = null,
 ) {
   const paint = new T.ShaderMaterial({
-    uniforms: { ...sky, journey, strata: { value: stone } },
+    uniforms: {
+      ...sky,
+      journey,
+      strata: { value: stone },
+      orchard: { value: leaves },
+    },
     vertexShader: /* glsl */ `
  varying vec3 world,N;
  varying vec2 panel;
+ ${panelCoordinates}
  void main(){
-  panel=vec2(uv.x/6.,uv.y);
+  panel=panelCoordinates(uv);
   world=(instanceMatrix*vec4(position,1.)).xyz;
   mat3 axes=mat3(instanceMatrix);
   N=axes*(normal/vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2])));
@@ -285,6 +293,7 @@ export function flightHull(
    return (overlap+max(0.,w+r+abs(d)-1.))*(.5/r);
  }
 
+ ${gardenGlass}
  vec3 gallery(vec2 pane,vec2 aa,vec3 n,vec3 view,vec3 ray){
    vec2 p=vec2(3.*pane.x,1.-pane.y);
    vec2 offset=vec2(dot(view,vec3(n.z,0.,-n.x)),view.y)/max(.3,dot(n,view));
@@ -434,20 +443,8 @@ export function flightHull(
     float logo=strip(mark-.75,.25,width)*strip(u-.27778,.0475,aa.x);
     shell=mix(shell,vec3(.94,.126,.017),logo*stripe);
     glow=gold*strip(margin-.09,.009,aa.y)*(.29+skyWeights.z)+light*.24*bevel;
-  }else if(kind==8.){
-    vec2 coord=skyProjection(ray);
-    vec3 reflection=skyColor(coord);
-    float spine=repeatLine(dx,.032,aa.x);
-    float course=repeatLine(fract(6.*v+.5)-.5,.034,6.*aa.y);
-    float ribs=max(spine,course);
-    // Bronze framing catches the sky along the crown of the glass.
-    float rim=1.-clamp(dot(n,view),0.,1.);
-    float garden=smoothstep(.26,.71,texture2D(strata,world.xy*.087+world.z*.14).r);
-    float canopy=clamp(garden+.4*v-.19,0.,1.);
-    vec3 leaves=mix(vec3(.012,.053,.053),vec3(.135,.25,.052),canopy);
-    shell=mix(leaves,vec3(.154,.082,.031),ribs);
-    glow=(reflection*vec3(.16,.32,.42)*(.46+.83*rim)+gold*(.052+.17*canopy))*(1.-ribs);
-    glow+=gold*(.13*spine+.41*course*spine);
+  }else if(kind==8.||kind>=12.){
+    ${winterTerraces}
   }else if(kind==9.)shell=vec3(.93,.143,.024);
   float ambient=.44+.21*n.y;
   vec3 c=(shell*(ambient+.66*sun)+.46*glint)*light+glow;
@@ -492,7 +489,13 @@ export function flightHull(
     rings,
     "Skyship hull",
   );
-  const beams = shipSections(scene, section("spar"), paint, arms, "Bridge spars");
+  const beams = shipSections(
+    scene,
+    section("spar"),
+    paint,
+    arms,
+    "Bridge spars",
+  );
   const drives = shipSections(
     scene,
     section("drive"),

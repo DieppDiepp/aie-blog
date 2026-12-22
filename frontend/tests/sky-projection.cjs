@@ -17,6 +17,7 @@ module.exports = function checkSkyProjection() {
       throw Error(gl.getShaderInfoLog(stage));
     gl.attachShader(program, stage);
   }
+  if (!window.panelGLSL) throw Error("Missing hull panel decoder");
   if (!window.hillGLSL) throw Error("Missing atlas, petal or dial motion");
   if (!window.wallSunGLSL) throw Error("Missing sun and fill on the plaza walls");
   if (!window.trunkGLSL) throw Error("Missing tree projection");
@@ -33,7 +34,7 @@ module.exports = function checkSkyProjection() {
   add(
     gl.FRAGMENT_SHADER,
     window.skyProjectionGLSL + window.shoreGLSL +
-      window.gardenGLSL + window.trunkGLSL + window.hillGLSL +
+      window.gardenGLSL + window.trunkGLSL + window.hillGLSL + window.panelGLSL +
       `
     // An opaque blocker shades the key only. For the back side of a
     // plate, neither light should even sample the depth texture.
@@ -129,7 +130,15 @@ module.exports = function checkSkyProjection() {
       // ray already change its radius, even with zero rotation.
       bool orbit=distance(dial,projected)<.0002 &&
         abs(length(dial)-length(arm))<.0015;
-      verdict=vec4(!fold ? .5 : ok ? 0. : 1.,!orbit ? .5 : matchBank ? 0. : 1.,
+      // All 16 finish tags, both borders and the old byte-scale hull.
+      float code=mod(row,16.);
+      float station=floor(uv.x*132.);
+      float local=floor(floor(row/16.)*4095./15.);
+      vec2 panel=panelCoordinates(vec2(256.+station*480.,4096.*code+local));
+      vec2 legacy=panelCoordinates(vec2(36.,23.));
+      bool packedOK=distance(panel,vec2(station/6.,2.*code+local/4095.))<.00002 &&
+        distance(legacy,vec2(6.,23.))<.00002;
+      verdict=vec4(!packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!orbit ? .5 : matchBank ? 0. : 1.,
         !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
     }`,
   );
@@ -147,6 +156,7 @@ module.exports = function checkSkyProjection() {
     if (buf[i + 1] && buf[i + 1] < 200) throw Error("Dial drift at sample " + i / 4);
     if (buf[i + 1]) throw Error("Shoreline drift at sample " + i / 4);
     if (!buf[i + 3]) throw Error("Wall shadow leaked at sample " + i / 4);
+    if (buf[i] && buf[i] < 90) throw Error("District panel drift at sample " + i / 4);
     if (buf[i] && buf[i] < 200) throw Error("Atlas hinge drift at sample " + i / 4);
     if (buf[i])
       throw Error("Sky projection drift at sample " + i / 4);

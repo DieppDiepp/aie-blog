@@ -55,6 +55,11 @@ module.exports = async function checkRecovery(browser, base) {
             window.vertexComparisons.push(comparison[1]);
           else if (comparison[1] === "shadeMap") window.petShadows++;
         }
+        if (!window.panelGLSL) {
+          const start = code.indexOf("vec2 panelCoordinates(");
+          const end = code.indexOf("}", start);
+          if (start >= 0 && end > start) window.panelGLSL = code.slice(start, end + 1);
+        }
         // Capture the page, petals and the pivot used by the rotating dials.
         if (!window.hillGLSL) {
           const start = code.indexOf("float pageTurn(");

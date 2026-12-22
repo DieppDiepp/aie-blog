@@ -389,6 +389,8 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 
 ## Quần đảo và cầu nối
 
+Nhà kính giữa hai cầu phía tây là cảnh quan ngoài đường đi. Ba mái vòm có hai đầu kính khép kín. Hàng cây và đèn sau kính dùng thị sai, còn các dải hoa trên ba ban công dùng chung vật liệu và gió của dây leo ở giếng. `skyline-panels.ts` lưu tọa độ trong hai số nguyên 16 bit. U từ 256 trở lên dành cho kiến trúc phía trên, V dành 4 bit cho loại bề mặt và 12 bit cho vị trí trong tấm. Thân tàu vẫn dùng cặp byte ban đầu. Kiểm tra cả hai cách giải mã bằng shader thật trong `tests/sky-projection.cjs`.
+
 Giếng nằm trên đảo giữa. Thư viện, phòng tác giả, phòng thí nghiệm và đài quan sát nằm ở bốn đảo bên. Bốn cây cầu rộng 2,72 m trong phạm vi nhân vật có thể chạy. Bàn cờ ở sân phía tây nam và cây cổ thụ ở đầu bắc. Vành vườn bên ngoài là cảnh nền.
 
 - Bên dưới mỗi đảo có sáu dãy cửa sổ, dùng chung ảnh với các phòng phía trên. Dãy cửa thay hẳn các mặt tường cũ. Mặt sàn, trần và đèn ở diềm mái đã bỏ các mặt khuất bên trong bệ. `tests/archipelago.cjs` kiểm tra độ kín của vỏ đảo và hướng mặt sàn, trần, đèn bằng tia nhìn.

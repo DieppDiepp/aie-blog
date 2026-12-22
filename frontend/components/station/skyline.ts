@@ -1,8 +1,15 @@
 import * as T from "three";
+import { skylineUV } from "./skyline-panels";
+import { winterGarden } from "./winter-garden";
 import { pocketGarden } from "./pocket-garden";
 import { surfaceNormals } from "./float-xyz";
 import { clipRanges } from "./plaza-batches";
-import { flowerBed, planters, sailHeights, superstructure } from "./ship-layout";
+import {
+  flowerBed,
+  planters,
+  sailHeights,
+  superstructure,
+} from "./ship-layout";
 import type { foliageCanopy } from "./foliage";
 
 // These districts share the hull's cladding, reflections and night lights.
@@ -22,7 +29,11 @@ const steel = 0,
   vault = 8,
   orange = 9,
   turf = 10,
-  engineBay = 11;
+  engineBay = 11,
+  atrium = 12,
+  gable = 13,
+  lip = 14,
+  soil = 15;
 
 export function skyline(
   scene: T.Scene,
@@ -136,7 +147,7 @@ export function skyline(
       [1.05, -0.62, ivory],
     ];
     for (let i = 1; i < ribs.length; i++) {
-      sweep(ribs[i][2], 4, 3, (u, k) => {
+      sweep(ribs[i][2], 3, 3, (u, k) => {
         const t = 0.31 + 0.69 * u;
         const [side, y] = ribs[i - 1 + k];
         const arc = Math.sin(Math.PI * t);
@@ -167,44 +178,63 @@ export function skyline(
       );
     }
   }
-  // To port, three barrel vaults step down towards the bay. Vertical
-  // end panes close the ends while the skylights turn over the ridges.
-  function greenhouse(
-    x: number,
-    y: number,
-    z: number,
-    width: number,
-    rise: number,
-    length: number,
-  ) {
-    function rib(t: number, k: number): Point {
-      const a = Math.PI * t;
-      return [
-        x + (k - 0.5) * length,
-        y + rise * Math.sin(a),
-        z + width * Math.cos(a),
-      ];
+  // Three adjacent conservatory halls. The rounded shoulders are tangent
+  // to tall side lights and a shallow crown. A separate end fan keeps
+  // the window grid vertical. Both sills penetrate the planted roof.
+  const west = superstructure.conservatory;
+  function greenhouse(cx: number, half: number, depth: number, height: number) {
+    const profile = [
+      [-1, 0],
+      [-1, 0.54],
+      [-0.94, 0.75],
+      [-0.72, 0.92],
+      [-0.43, 0.992],
+      [0.43, 0.992],
+      [0.72, 0.92],
+      [0.94, 0.75],
+      [1, 0.54],
+      [1, 0],
+    ];
+    const row = profile.length - 1;
+    const base = 5.07;
+    // Walk the arch from west to east. The outward face on the roof
+    // follows +Z crossed with the local tangent to the arch.
+    const rib = (j: number, k: number): Point => [
+      west.x + cx + half * profile[j][0],
+      base + height * profile[j][1],
+      (2 * k - 1) * depth,
+    ];
+    let last = -1;
+    const arc = [0, 0.22, 0.304, 0.394, 0.44, 0.56, 0.606, 0.696, 0.78, 1];
+    for (let j = 0; j <= row; j++) {
+      const p = xyz.length / 3;
+      for (let k = 0; k < 2; k++) {
+        xyz.push(...rib(j, k));
+        uv.push(6 * 10 * arc[j], vault * 2 + k);
+      }
+      if (j) indices.push(last, last + 1, p, p, last + 1, p + 1);
+      last = p;
     }
-    sweep(vault, 8, 8, rib, true);
-    for (const side of [0, 1]) {
-      // Fan out from the sill centre. Duplicating the first and last
-      // samples as a strip would give two zero-area end panes.
-      const hub = xyz.length / 3;
-      xyz.push(x + (side - 0.5) * length, y, z);
-      uv.push(24, 2 * vault + 1);
-      for (let j = 0; j <= 8; j++) {
-        const t = side ? 1 - j / 8 : j / 8;
-        const p = rib(t, side);
-        xyz.push(...p);
-        uv.push(
-          24 * (1 + (p[2] - z) / width),
-          2 * vault + 1 - (p[1] - y) / rise,
-        );
-        if (j) indices.push(hub, hub + j, hub + j + 1);
+    for (let k = 0; k < 2; k++) {
+      const center = xyz.length / 3;
+      xyz.push(west.x + cx, base, (2 * k - 1) * depth);
+      uv.push(18, 2 * gable + 1);
+      for (let j = 0; j <= row; j++) {
+        const i = k ? row - j : j;
+        xyz.push(...rib(i, k));
+        uv.push(18 * (1 + profile[i][0]), 2 * gable + 1 - profile[i][1]);
+        if (j) indices.push(center, center + j, center + j + 1);
       }
     }
   }
-  const west = superstructure.conservatory;
+  // Keep each spar at the outer end of the visible index range. Sharing
+  // a box with its opposite would include the whole gap between islands.
+  for (const side of [-1, 1]) {
+    span(west.x, 0, -12, side * 13, side * 2.3);
+    finish();
+  }
+  // The lower engine and its wraps can disappear when the camera looks
+  // up at the planted balconies. Use the same seam in both sweeps.
   deck(
     west.x,
     0,
@@ -217,29 +247,77 @@ export function skyline(
       [-2.6, 0.98, service],
       [-2.25, 1, light],
       [-0.44, 0.96, pane],
-      [0.19, 1, ivory],
-      [0.26, 0.82, ivory],
-      [2.21, 0.82, pane],
-      [2.52, 0.87, light],
-      [2.94, 0.89, ivory],
-      [3, 0.72, ivory],
-      [4.71, 0.71, pane],
-      [5.1, 0.76, ivory],
-      [5.12, 0, steel],
     ],
     14,
   );
-  hedge(west.x, 0.27, 0, 7.15, 7.15, 13, 0.3);
-  hedge(west.x, 3.12, 0, 6, 6, 10, 0.68);
-  // An eye at deck level can see a glazed roof but miss its base.
   finish();
-  greenhouse(west.x - 1.36, 5.09, -1.84, 2.83, 6.95, 6.7);
-  greenhouse(west.x + 0.13, 5.09, 1.71, 2.46, 4.44, 8.15);
-  greenhouse(west.x + 0.69, 5.09, 3.88, 1.21, 2.25, 5.53);
+  deck(
+    west.x,
+    0,
+    7.65,
+    7.65,
+    [
+      [-0.44, 0.96, pane],
+      [0.19, 1, lip],
+      [0.26, 0.811, soil],
+      [2.21, 0.79, atrium],
+      [2.94, 0.89, lip],
+      [3, 0.675, soil],
+      [4.61, 0.67, atrium],
+      [5.1, 0.76, lip],
+      [5.12, 0, soil],
+    ],
+    14,
+  );
+  finish();
+  // Pair of cantilever ribs. A narrow sill turns up from the first
+  // balcony, skims the second and curves back into the roof planter.
+  // Each cross section is radial, measured in bays of the 14-gon.
+  const brace = [
+    [0.12, 7.23, 2.68, 0.31],
+    [0.33, 7.21, 2.37, 0.25],
+    [1.07, 6.97, 1.955, 0.208],
+    [2.35, 6.91, 1.74, 0.189],
+    [3.13, 6.82, 1.61, 0.18],
+    [4.23, 6.39, 1.34, 0.198],
+    [4.82, 5.96, 1.07, 0.206],
+    [5.06, 5.46, 0.64, 0.31],
+  ];
+  for (const sign of [-1, 1]) {
+    const shape = [
+      [-1, -0.31],
+      [1, -0.31],
+      [1, 0],
+      [-1, 0],
+      [-1, -0.31],
+    ];
+    for (let i = 0; i < 4; i++) {
+      sweep(
+        [steel, bronze, ivory, bronze][i],
+        brace.length - 1,
+        4,
+        (t, k) => {
+          const [y, r, b, w] = brace[Math.round(t * (brace.length - 1))];
+          const [side, depth] = shape[i + 1 - k];
+          const a =
+            Math.PI / 2 + (sign * (b - 3.5) * Math.PI) / 7 + (side * w) / r;
+          return [
+            west.x + Math.sin(a) * (r + depth),
+            y,
+            Math.cos(a) * (r + depth),
+          ];
+        },
+        true,
+      );
+    }
+  }
+  winterGarden(land, west.x, crown, vines);
+  finish();
+  greenhouse(3.08, 1.09, 3.49, 2.18);
+  greenhouse(0.41, 1.47, 4.29, 3.45);
+  greenhouse(-2.74, 1.62, 3.38, 4.94);
   finish();
 
-  for (const side of [-1, 1]) span(west.x, 0, -12, side * 13, side * 2.3);
-  finish();
   // Two cantilevered beds bridge the gap between the paving and the first
   // collar. Leave the four walkable bridge mouths open on either side.
   for (const bed of planters) {
@@ -278,7 +356,10 @@ export function skyline(
   // The three fins flare into the upper concourse, sweep aft and narrow
   // to a bronze leading edge. Separate front, back and recessed side skins.
   const hub = superstructure.sails;
-  for (const side of [-1, 1]) span(8 * side, hub.z, 14 * side, 3, side * 1.73);
+  for (const side of [-1, 1]) {
+    span(8 * side, hub.z, 14 * side, 3, side * 1.73);
+    finish();
+  }
   deck(
     0,
     hub.z,
@@ -341,8 +422,10 @@ export function skyline(
   // A low, swept maintenance hangar, with copper drive vanes at the
   // waterline and long panoramic windows instead of another dome.
   const east = superstructure.dock;
-  for (const side of [-1, 1]) span(east.x, 0, 12, side * 13, -side * 2.3);
-  finish();
+  for (const side of [-1, 1]) {
+    span(east.x, 0, 12, side * 13, -side * 2.3);
+    finish();
+  }
   deck(
     east.x,
     0,
@@ -403,7 +486,7 @@ export function skyline(
 
   const g = new T.BufferGeometry();
   g.setAttribute("position", new T.Float32BufferAttribute(xyz, 3));
-  g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  g.setAttribute("uv", skylineUV(uv));
   g.setIndex(indices);
   surfaceNormals(g, 8);
   // Use the same instance transform as the hull to decode fixed-point
