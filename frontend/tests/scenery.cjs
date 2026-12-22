@@ -468,6 +468,39 @@ test("the plaza samples the same deck in the fragment stage using continuous wor
   stone.dispose();
 });
 
+test("submerged pixels skip the ceramic highlights and keep one diffuse environment sample", () => {
+  const { deck } = require("./.compiled/plaza-deck");
+  const group = new T.Group();
+  const stone = new T.DataTexture();
+  const atlas = new T.Texture();
+  const material = deck(group, stone, { uniforms: {} }, () => atlas);
+  const shader = { ...T.ShaderLib.standard, uniforms: {} };
+  material.onBeforeCompile(shader);
+  const source = shader.fragmentShader;
+  const branch = source.indexOf("if(spring<1.)");
+  const water = source.indexOf("if(spring>.001)");
+  const physical = source.indexOf("#include <lights_physical_fragment>");
+  assert.ok(physical >= 0 && physical < branch && water > branch);
+  for (const chunk of [
+    "lights_fragment_begin",
+    "lights_fragment_maps",
+    "lights_fragment_end",
+    "aomap_fragment",
+  ]) {
+    const i = source.indexOf("#include <" + chunk + ">");
+    assert.ok(i > branch && i < water, chunk);
+  }
+  const bed = source.slice(water);
+  assert.equal(bed.match(/getIBLIrradiance\(normal\)/g)?.length, 1);
+  assert.doesNotMatch(bed, /getIBLRadiance|textureGrad|pointLights/);
+  assert.match(bed, /springLight\(bed,slab,/);
+  assert.match(bed, /mix\(outgoingLight,water,spring\)/);
+  for (const mesh of group.children) mesh.geometry.dispose();
+  material.dispose();
+  atlas.dispose();
+  stone.dispose();
+});
+
 test("a direct walk shares its early painter with the arriving plaza and waits for the actual light bake", async (t) => {
   install(t, "document", { createElement: () => new Paper() });
   const { sceneryStart } = require("./.compiled/scenery-start");

@@ -194,6 +194,24 @@ export function deck(
     `,
         )
         .replace(
+          "#include <lights_fragment_begin>",
+          /* glsl */ `
+      // The water already reflects the live sky and sun. Shade its bed
+      // with diffuse light only. The well lamp never reaches the islands.
+      // Keep Three's derivatives above the branch and the full ceramic
+      // response under partially covered waterline and lily pixels.
+      if(spring<1.){
+        #include <lights_fragment_begin>
+      `,
+        )
+        .replace(
+          "#include <aomap_fragment>",
+          /* glsl */ `
+        #include <aomap_fragment>
+      }
+      `,
+        )
+        .replace(
           "#include <opaque_fragment>",
           /* glsl */ `
       vec2 deckPoint=slab;
@@ -235,7 +253,21 @@ export function deck(
       }
       if(spring>.001){
         int island=int(eastSouth.x+2.*eastSouth.y);
-        vec3 water=springLight(outgoingLight,slab,eye,spread,bank,flecks,island);
+        vec3 light=ambientLightColor;
+        #if NUM_HEMI_LIGHTS > 0
+          light+=getHemisphereLightIrradiance(hemisphereLights[0],normal);
+        #endif
+        #if NUM_DIR_LIGHTS > 0
+          light+=directionalLights[0].color*max(0.,dot(normal,directionalLights[0].direction));
+        #endif
+        #if NUM_DIR_LIGHTS > 1
+          light+=directionalLights[1].color*max(0.,dot(normal,directionalLights[1].direction));
+        #endif
+        #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
+          light+=getIBLIrradiance(normal);
+        #endif
+        vec3 bed=diffuseColor.rgb*(RECIPROCAL_PI*light)+totalEmissiveRadiance;
+        vec3 water=springLight(bed,slab,eye,spread,bank,flecks,island);
         outgoingLight=mix(outgoingLight,water,spring);
       }
       #include <opaque_fragment>
