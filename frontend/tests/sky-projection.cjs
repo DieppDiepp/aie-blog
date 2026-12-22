@@ -17,6 +17,7 @@ module.exports = function checkSkyProjection() {
       throw Error(gl.getShaderInfoLog(stage));
     gl.attachShader(program, stage);
   }
+  if (!window.pageGLSL) throw Error("Missing atlas motion");
   if (!window.wallSunGLSL) throw Error("Missing sun and fill on the plaza walls");
   if (!window.trunkGLSL) throw Error("Missing tree projection");
   if (!window.gardenGLSL) throw Error("Missing garden projection");
@@ -32,7 +33,7 @@ module.exports = function checkSkyProjection() {
   add(
     gl.FRAGMENT_SHADER,
     window.skyProjectionGLSL + window.shoreGLSL +
-      window.gardenGLSL + window.trunkGLSL +
+      window.gardenGLSL + window.trunkGLSL + window.pageGLSL +
       `
     // An opaque blocker shades the key only. For the back side of a
     // plate, neither light should even sample the depth texture.
@@ -95,7 +96,18 @@ module.exports = function checkSkyProjection() {
         trunkCoverage(trunk+vec3(0.,0.,1.4),boom,scale)==0. &&
         trunkCoverage(boom*1.3,boom,scale)==0. &&
         trunkCoverage(trunk+vec3(0.,14.,0.),boom,scale)==0.;
-      verdict=vec4(ok ? 0. : 1.,matchBank ? 0. : 1.,clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
+      // Sweep both edges through a complete turn and return, including
+      // the spine. The loose leaf must stay above the two resting pages.
+      float u=floor(row*.5)/127.;
+      vec2 sheet=vec2(1.92*u,.628*u+.196*sin(3.14159265*u));
+      float turn=pageTurn(uv.x*10.3);
+      vec2 spin=leafSpin(sheet,vec2(u,mod(row,2.)),turn);
+      vec2 lifted=vec2(dot(sheet,vec2(spin.x,-spin.y)),dot(sheet,spin.yx));
+      bool fold=abs(length(lifted)-length(sheet))<.0005 &&
+        lifted.y>=sheet.y-.002 && pageTurn(0.)==0. && pageTurn(5.15)==1. &&
+        (turn!=1. || abs(lifted.x+sheet.x)<.002) &&
+        (turn!=0. || abs(lifted.x-sheet.x)<.002);
+      verdict=vec4(!fold ? .5 : ok ? 0. : 1.,matchBank ? 0. : 1.,clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
     }`,
   );
   gl.linkProgram(program);
@@ -110,6 +122,7 @@ module.exports = function checkSkyProjection() {
     if (buf[i + 2]) throw Error("Foliage visibility drift at sample " + i / 4);
     if (buf[i + 1]) throw Error("Shoreline drift at sample " + i / 4);
     if (!buf[i + 3]) throw Error("Wall shadow leaked at sample " + i / 4);
+    if (buf[i] && buf[i] < 200) throw Error("Atlas hinge drift at sample " + i / 4);
     if (buf[i])
       throw Error("Sky projection drift at sample " + i / 4);
   }

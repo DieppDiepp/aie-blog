@@ -1090,7 +1090,7 @@ test("the four silhouette buffers stay light and returning reproduces every flow
   }
   assert.ok(bytes <= 245000, "opening bytes " + bytes);
   // Includes the four water gardens in the same streamed buffers.
-  assert.equal(total, 26495 * 3);
+  assert.equal(total, 25773 * 3);
 });
 
 function windmill() {
@@ -1249,12 +1249,12 @@ test("all five hill palms keep two ranks of leaves and a fixed base in the same 
   assert.equal(faces, 5 * 11 * 4);
 });
 
-test("circling either wind-driven landmark skips distant hills without losing the active mechanism", (t) => {
+test("circling the mill, orrery and book skips distant hills without losing the active mechanism", (t) => {
   const camera = new T.PerspectiveCamera(53, 1, 0.04, 300);
   const frustum = new T.Frustum(), projection = new T.Matrix4();
   for (const { bridge } of woods) {
     const { id } = bridge.site;
-    if (id !== "sky" && id !== "lab") continue;
+    if (id !== "sky" && id !== "lab" && id !== "plaza") continue;
     const { mesh, frame, clip } = lib("island-stories").islandStory(bridge);
     t.after(() => disposeScene(mesh));
     const g = mesh.geometry;
@@ -1282,6 +1282,7 @@ test("circling either wind-driven landmark skips distant hills without losing th
       }
       const ratio = total / (72 * g.index.count);
       assert.ok(ratio < (aspect > 1 ? 0.84 : 0.77), id + " " + ratio);
+      if (id === "plaza") assert.ok(total / 3 < (aspect > 1 ? 169000 : 143000));
     }
     assert.equal(g.index.version, 0);
   }
@@ -1309,6 +1310,57 @@ test("the mill integrates wind without reversing at a lull or moving in reduced 
   const jump = new Crosswind();
   jump.advance(60, false);
   assert.ok(jump.millTurn.value.distanceTo(turn) < 1e-9);
+});
+
+test("the atlas keeps both page edges on the binding after packing and turns outside the shadow pass", (t) => {
+  const { hillPart: k } = lib("hill-motion");
+  const { codex, tiltSin, tiltCos } = lib("arcade-finish");
+  const { bridge } = woods.find((w) => w.bridge.site.id === "plaza");
+  const { mesh, frame } = lib("island-stories").islandStory(bridge);
+  t.after(() => disposeScene(mesh));
+  lib("plaza-batches").packPosition(mesh);
+  mesh.updateMatrixWorld();
+  const { index, attributes: { position, color }, userData } = mesh.geometry;
+  const tag = (i) => color.array[4 * i + 3];
+  const sheet = (i) => color.array[4 * i + 2];
+  const pages = Array(9).fill(0), pinned = [0, 0, 0];
+  const p = new T.Vector3();
+  for (let i = 0; i < position.count; i++) {
+    if (tag(i) !== k.sheet) continue;
+    const id = sheet(i);
+    pages[id]++;
+    if (id > 2) continue;
+    const u = color.array[4 * i] / 255, v = color.array[4 * i + 1] / 255;
+    if (u === 0) pinned[id]++;
+    p.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld).sub(frame.origin);
+    const x = p.x * frame.face.y - p.z * frame.face.x;
+    const forward = p.x * frame.face.x + p.z * frame.face.y;
+    const height = p.y - codex.height;
+    const y = height * tiltCos + forward * tiltSin;
+    const z = forward * tiltCos - height * tiltSin;
+    const bow = Math.sin(Math.PI * u);
+    assert.ok(Math.abs(x - (id ? 1 : -1) * codex.width * u) < .006);
+    assert.ok(Math.abs(y - (2 * v - 1) * codex.halfHeight - .061 * bow) < .004);
+    assert.ok(Math.abs(z - (id === 2 ? .628 : .59) * u - .196 * bow) < .004);
+  }
+  assert.deepEqual(pages, [14, 14, 26, 6, 6, 6, 6, 6, 6]);
+  assert.deepEqual(pinned, [2, 2, 2]);
+  const { shadowStart, shadowCount, farCount } = userData;
+  let triangles = 0;
+  for (let i = 0; i < index.count; i += 3) {
+    const a = index.getX(i);
+    if (tag(a) !== k.sheet && tag(a) !== k.silk) continue;
+    assert.ok(i < shadowStart || i >= shadowStart + shadowCount);
+    if (tag(a) !== k.sheet) continue;
+    assert.ok(i < farCount);
+    for (let j = 1; j <= 2; j++) {
+      const b = index.getX(i + j);
+      assert.equal(tag(b), k.sheet);
+      assert.equal(sheet(b), sheet(a));
+    }
+    triangles++;
+  }
+  assert.equal(triangles, 72);
 });
 
 test("hill mechanisms move as one at both resolutions and leave only fixed silhouettes in the sun map", () => {
@@ -1346,6 +1398,7 @@ test("hill mechanisms move as one at both resolutions and leave only fixed silho
       if (i >= shadowStart && i < shadowStart + shadowCount) {
         assert.ok(
           id === k.fixed || id === k.crown || id === k.globe ||
+            id === k.vault || (id === k.ivy && color.array[4 * g.index.getX(i) + 2] === 255) ||
             (id >= k.palm && id < k.sail),
           bridge.site.id + " casts a moving part",
         );
@@ -1358,7 +1411,7 @@ test("hill mechanisms move as one at both resolutions and leave only fixed silho
     }
     assert.ok(
       shadowCount > 0 && shadowCount < farCount &&
-        (bridge.site.id === "lab" || bridge.site.id === "sky"
+        (bridge.site.id !== "desk"
           ? shadowStart === 0
           : shadowStart + shadowCount === farCount),
     );

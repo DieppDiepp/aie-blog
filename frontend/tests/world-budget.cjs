@@ -607,8 +607,8 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
           const g = mesh.geometry;
           assert.ok(mesh.visible);
           const end = g.drawRange.start + g.drawRange.count;
-          if (p.site === "lab" || p.site === "sky") {
-            // Both the rotor and the structure must stay in range after
+          if (p.site !== "desk") {
+            // Both the mechanism and the structure must stay in range after
             // dropping the other hills in front of the detail suffix.
             assert.ok(g.drawRange.start < g.userData.shadowCount);
             assert.equal(end, g.index.count);

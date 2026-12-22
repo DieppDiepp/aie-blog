@@ -1,4 +1,5 @@
 import * as T from "three";
+import { openCodex } from "./arcade-book";
 import { surfaceNormals } from "./float-xyz";
 import type { bridges } from "./archipelago";
 import { wildPatches } from "./meadow-patches";
@@ -681,8 +682,7 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       const curl = rand() - 0.5;
       function sprig(t: number, side: number, code: number, tint: number) {
         const span = 4 * t * (1 - t);
-        const bend =
-          lift * Math.sin(2.57 * t) + (upper ? 0.33 : -1.45) * t * t;
+        const bend = lift * Math.sin(2.57 * t) + (upper ? 0.33 : -1.45) * t * t;
         const axis = add(high, radial(a, extent * t, bend));
         const edge = radial(
           a + Math.PI / 2,
@@ -729,7 +729,12 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       const start = positions.length / 3;
       for (let j = 0; j < 12; j++) {
         const a = ((j + 0.5) * tau) / 12;
-        vertex([radius * Math.sin(a), y, radius * Math.cos(a)], tint, 1, part.tower + (j % 2));
+        vertex(
+          [radius * Math.sin(a), y, radius * Math.cos(a)],
+          tint,
+          1,
+          part.tower + (j % 2),
+        );
       }
       if (last >= 0) join(last, start, 12);
       last = start;
@@ -743,18 +748,28 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       beam(
         [side * 1.35, y - 2.82, -0.61],
         [side * 4.43, y - 1.11, -1.24],
-        0.28, 0.19, night, 5,
+        0.28,
+        0.19,
+        night,
+        5,
       );
       beam(
         [side * 1.31, y - 0.74, -0.89],
         [side * 4.43, y - 0.74, -1.24],
-        0.21, 0.15, bronze, 5, gold,
+        0.21,
+        0.15,
+        bronze,
+        5,
+        gold,
       );
       indices = near;
       beam(
         [side * 1.26, y - 1.06, -0.87],
         [side * 3.86, y - 1.06, -1.24],
-        0.078, 0.078, gold, 4,
+        0.078,
+        0.078,
+        gold,
+        4,
       );
       indices = far;
     }
@@ -824,7 +839,10 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
         const band = positions.length / 3;
         for (const p of rib) {
           vertex(p, bronze);
-          vertex(add(p, [0.038 * Math.cos(a), 0.038 * Math.sin(a), 0.036]), gold);
+          vertex(
+            add(p, [0.038 * Math.cos(a), 0.038 * Math.sin(a), 0.036]),
+            gold,
+          );
         }
         edge(band, band + 1, band + 2, band + 3);
         edge(band + 2, band + 3, band + 4, band + 5);
@@ -900,122 +918,202 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       const pool = positions.length / 3;
       for (let i = 0; i < 8; i++) {
         const a = (tau * (i + 0.5)) / 8;
-        vertex(add(basin, [0.74 * Math.sin(a), 1.019, 0.74 * Math.cos(a)]), 0x217f8b);
+        vertex(
+          add(basin, [0.74 * Math.sin(a), 1.019, 0.74 * Math.cos(a)]),
+          0x217f8b,
+        );
       }
       cap(pool, 8, vertex(add(basin, [0, 1.024, 0]), 0x91fff5));
       tag = part.fixed;
     }
   }
 
+  // Store coordinates in the existing pigment bytes. A panel always
+  // has the same material at all corners, even on a shared paper grid.
+  function print(p: Point, kind: number, u: number, v: number, paint: number) {
+    const j = vertex(p, 0xffffff, 1, kind);
+    colors[4 * j] = Math.round(255 * u);
+    colors[4 * j + 1] = Math.round(255 * v);
+    colors[4 * j + 2] = Math.round(255 * paint);
+    return j;
+  }
+  function panel(
+    a: Point,
+    b: Point,
+    c: Point,
+    d: Point,
+    kind: number,
+    paint: number,
+  ) {
+    edge(
+      print(a, kind, 0, 0, paint),
+      print(b, kind, 1, 0, paint),
+      print(c, kind, 0, 1, paint),
+      print(d, kind, 1, 1, paint),
+    );
+  }
   function column(x: number, z: number, h: number) {
+    const center: Point = [x, 0, z];
+    const n = 8;
     turn(
-      [x, 0, z],
+      center,
       [
         [-0.56, 0.88, night],
         [0.39, 0.89, stone],
         [0.64, 0.66, gold],
         [0.81, 0.53, 0xf6b169],
+      ],
+      n,
+    );
+    turn(
+      center,
+      [
         [h - 0.82, 0.48, 0xffe2a3],
         [h - 0.61, 0.61, bronze],
         [h - 0.13, 0.83, 0xeab764],
         [h, 0.79, 0xffeec4],
       ],
-      9,
+      n,
     );
-    indices = near;
-    for (let j = 0; j < 9; j++) {
-      const a = (j * tau) / 9,
-        p: Point = [x, 0, z];
-      beam(
-        add(p, radial(a, 0.51, 0.67)),
-        add(p, radial(a, 0.46, h - 0.64)),
-        0.062,
-        0.055,
-        0xffdd99,
-        4,
-      );
+    // The shaft meets the same two octagons as the foot and capital.
+    // Its recessed channels no longer need nine separate brass rods.
+    function corner(i: number, top: boolean): Point {
+      const a = (tau * (i + 0.5)) / n;
+      const r = top ? 0.48 : 0.53;
+      return [x + Math.sin(a) * r, top ? h - 0.82 : 0.81, z + Math.cos(a) * r];
     }
-    indices = far;
+    for (let i = 0; i < n; i++)
+      panel(
+        corner(i, false),
+        corner(i + 1, false),
+        corner(i, true),
+        corner(i + 1, true),
+        part.vault,
+        1,
+      );
   }
-  function ivy(p: Point, len: number) {
-    let last = p;
-    for (let j = 0; j < 7; j++) {
-      const t = (j + 1) / 7;
-      const q = add(p, [0.28 * Math.sin(5 * t), -len * t, 0.34 * Math.sin(t)]);
-      beam(last, q, 0.045, 0.03, jade, 3);
+  function ivy(p: Point, len: number, pinned = false) {
+    // Continuous bent strip with alternating, folded leaves. Wind only
+    // raises the free edge of a leaf, keeping the petiole on the strip.
+    let prev = -1;
+    for (let j = 0; j <= 7; j++) {
+      const t = j / 7;
+      const q = add(p, [0.21 * Math.sin(5 * t), -len * t, 0.34 * Math.sin(t)]);
+      const width = 0.032 - 0.02 * t;
+      const stem = vertex(add(q, [-width, 0, 0]), jade);
+      vertex(add(q, [width, 0, 0]), 0x8ca442);
+      if (prev >= 0) edge(prev + 1, prev, stem + 1, stem);
+      prev = stem;
+      if (j === 0) continue;
       const d = j % 2 ? 1 : -1;
-      face(
-        q,
-        add(q, [d * 0.43, -0.11, 0.13]),
-        add(q, [d * 0.56, -0.48, 0.19]),
-        add(q, [d * 0.07, -0.35, 0.21]),
-        0x134439,
-        j % 2 ? 0x77ba45 : 0x58b06a,
+      const scale = 0.75 + 0.19 * Math.sin(9.4 * t + len * 3) - 0.14 * t;
+      const blade = (x: number, y: number, z: number) =>
+        add(q, [d * x, y, z], scale);
+      const shade = 0.39 + 0.26 * Math.sin(j * 2.4 + len);
+      panel(
+        blade(-0.16, -0.14, 0.06),
+        blade(0.16, 0.14, 0.06),
+        blade(0.33, -0.86, 0.23),
+        blade(0.78, -0.46, 0.13),
+        part.ivy,
+        pinned ? 1 : shade,
       );
-      last = q;
     }
   }
+
   function tome(p: Point, s: number, tilt: number) {
-    const ink = 0x8c3831;
+    // The orbiting volumes are read at a fraction of the hero's scale.
+    // Fold each leaf once, sharing the crest between both halves.
     for (const d of [-1, 1]) {
       function page(x: number, y: number, lift: number): Point {
-        const a = d * x,
-          b = y + a * tilt;
-        return add(p, [a * s, b * s, (0.42 * x + 0.26 * y + lift) * s]);
+        const a = d * x;
+        return add(p, [
+          a * s,
+          (y + a * tilt) * s,
+          (0.42 * x + 0.26 * y + lift) * s,
+        ]);
       }
-      const left = page(0.01, -0.92, 0),
-        right = page(1.23, -0.88, 0);
+      const left = page(0, -0.9, 0),
+        right = page(1.22, -0.9, 0);
+      face(left, right, page(1.22, 0.9, 0), page(0, 0.9, 0), night, 0xa63f29);
+      const first = positions.length / 3;
+      for (const [x, y, rise] of [
+        [0, 0, 0.035],
+        [0.46, 0.078, 0.22],
+        [1.14, 0, 0.12],
+      ]) {
+        const a = page(x, y - 0.79, rise),
+          b = page(x, y + 0.79, rise);
+        if (tag === part.fixed) {
+          vertex(a, x ? 0xffd383 : bronze);
+          vertex(b, x ? 0xfff7d2 : gold);
+        } else {
+          const code = (3 + 2 * (tag - part.books) + (d > 0 ? 1 : 0)) / 255;
+          print(a, part.sheet, x / 1.14, 0, code);
+          print(b, part.sheet, x / 1.14, 1, code);
+        }
+      }
+      for (let j = first; j < first + 4; j += 2) {
+        if (d > 0) edge(j, j + 2, j + 1, j + 3);
+        else edge(j, j + 1, j + 2, j + 3);
+      }
       face(
         left,
         right,
-        page(1.23, 0.88, 0),
-        page(0.01, 0.92, 0),
-        ink,
-        0xed8142,
-      );
-      face(
-        left,
-        right,
-        page(1.19, -0.75, 0.15),
-        page(0.01, -0.78, 0.06),
-        gold,
+        page(1.14, -0.79, 0.12),
+        page(0, -0.79, 0.035),
+        bronze,
         light,
       );
-      const a = page(0.01, -0.79, 0.08),
-        b = page(0.42, -0.71, 0.22),
-        c = page(1.15, -0.79, 0.16);
-      const u = page(0.01, 0.79, 0.08),
-        v = page(0.42, 0.86, 0.22),
-        w = page(1.15, 0.79, 0.16);
-      face(a, b, v, u, 0xfbd98e, 0xffffe1);
-      face(b, c, w, v, 0xfff4da, 0xffe785);
-      indices = near;
-      if (s > 1) {
-        for (let j = 0; j < 7; j++) {
-          const y = 0.52 - 0.16 * j;
-          const width =
-            j === 6
-              ? 0.72
-              : j === 0
-                ? 0.67
-                : 1.04 - 0.12 * Math.sin(j * 13.48 + d);
-          face(
-            page(j === 0 ? 0.37 : 0.21, y, 0.23),
-            page(width, y - 0.04, 0.23),
-            page(width, y, 0.23),
-            page(j === 0 ? 0.37 : 0.21, y + 0.04, 0.23),
-            j ? 0xa9644b : 0x9c3323,
-          );
-        }
-        face(
-          page(0.51, 0.1, 0.26),
-          page(0.67, 0.11, 0.26),
-          page(0.67, -1.17, 0.39),
-          page(0.51, -1.12, 0.39),
-          0xdc3324,
+    }
+  }
+  // A continuous brass lip follows the edge of the reading dais.
+  // Keep the lower skirt inside the triangulated slope.
+  function plinth(radius: number) {
+    const count = 16;
+    const rings = [
+      [-1.24, 0.87, night],
+      [-0.04, 0.97, bronze],
+      [0.04, 0.97, gold],
+      [0.33, 0.947, bronze],
+      [0.4, 0.965, gold],
+      [0.5, 0.91, 0xb68556],
+    ];
+    const start = positions.length / 3;
+    for (const [y, factor, c] of rings) {
+      const row = positions.length / 3;
+      for (let i = 0; i < count; i++) {
+        const a = ((i + 0.5) * tau) / count;
+        vertex(
+          [Math.sin(a) * radius * factor, y, Math.cos(a) * radius * factor],
+          c,
         );
       }
-      indices = far;
+      if (row !== start) join(row - count, row, count);
+    }
+    cap(positions.length / 3 - count, count, vertex([0, 0.5, 0], 0xffe1a6));
+  }
+  function crownIvy(p: Point) {
+    // Fan out from a knot nestled inside the stone. A lifted shoulder
+    // accentuates the profile while the blades overhang the arch.
+    for (let i = 0; i < 8; i++) {
+      const a = i * 2.4;
+      const tip = i % 3 === 0;
+      const spread = tip ? 0.49 : 0.82;
+      const blade = (x: number, y: number, r: number) =>
+        add(p, [
+          x * Math.cos(a) + r * Math.sin(a),
+          y,
+          r * Math.cos(a) - x * Math.sin(a),
+        ]);
+      panel(
+        blade(-0.22, 0.064, -0.06),
+        blade(0.22, 0.064, -0.06),
+        blade(-0.44, tip ? 0.74 : -0.28, spread),
+        blade(0.44, tip ? 0.63 : -0.49, spread),
+        part.ivy,
+        0.24 + 0.54 * rand(),
+      );
     }
   }
   function arcade() {
@@ -1033,13 +1131,15 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
         w = block ? 0.86 : 0.62;
       const tint = block ? gold : j % 2 ? 0xe4b775 : 0xffd899;
       for (const d of [-1, 1]) {
-        face(
-          arch(begin, inner, d * w),
-          arch(end, inner, d * w),
-          arch(end, outer, d * w),
-          arch(begin, outer, d * w),
-          stone,
-          tint,
+        const from = d > 0 ? end : begin,
+          to = d > 0 ? begin : end;
+        panel(
+          arch(from, inner, d * w),
+          arch(to, inner, d * w),
+          arch(from, outer, d * w),
+          arch(to, outer, d * w),
+          part.vault,
+          block ? 0.12 : j % 2 ? 0.42 : 0.76,
         );
         const t = d > 0 ? end : begin;
         face(
@@ -1061,21 +1161,33 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
         );
       if (j < 5 || (j >= 9 && j <= 11)) {
         const p = arch(begin, outer, 0.28);
-        stoneBud(p, 0.75, 0.94, jade, 0xb7ce52, 5);
+        crownIvy(p);
         indices = near;
         ivy(add(p, [0, 0, 0.48]), 1.23 + rand() * 3.88);
         indices = far;
       }
     }
     tag = part.folio;
-    tome([0, 5.48, 0], 1.67, 0.13);
-    for (let j = 0; j < 6; j++) {
-      const a = (tau * j) / 6;
-      tag = part.books + (j % 3);
+    openCodex({
+      vertex,
+      print,
+      edge,
+      face,
+      beam,
+      cap,
+      detail: () => {
+        indices = near;
+      },
+    });
+    indices = far;
+    // Give each floating volume its own bay below the loose ribbons.
+    for (let j = 0; j < 3; j++) {
+      const d = j - 1;
+      tag = part.books + j;
       tome(
-        radial(a, 2.31, 2.48 + Math.sin(a * 2)),
-        0.41 + rand() * 0.26,
-        Math.sin(a + 0.34) * 0.61,
+        [1.53 * d, d ? 1.79 : 2.27, d ? 0.91 : 1.3],
+        d ? 0.425 : 0.51,
+        -0.24 * d,
       );
     }
     for (const d of [-1, 1]) {
@@ -1115,6 +1227,7 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       outX = Math.sin(a);
       outZ = Math.cos(a);
       if (id === "lab") sandstone(radius);
+      else if (!i && id === "plaza") plinth(radius);
       else cairn(radius, theme[0], theme[1]);
       if (!i) {
         frame = {
@@ -1166,7 +1279,7 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       } else {
         column(-1.26, 0, 4.16);
         column(1.18, -0.16, i === 1 ? 6.34 : 3.21);
-        ivy([-1.26, 4.06, 0.58], 2.23);
+        ivy([-1.26, 4.06, 0.58], 2.23, true);
         tome([0.28, 4, 1.02], 0.79, -0.37);
         pine([0.14, 0.14, -1.25], i === 1 ? 4.18 : 7.18, jade, 0xaec847);
       }
@@ -1204,7 +1317,7 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
             new T.Vector3(10.6, 9.8, 10.6),
           ),
         );
-      if (!i || id === "desk" || (id === "lab" && i === 1))
+      if (!i || id === "desk" || id === "plaza" || (id === "lab" && i === 1))
         bounds.expandByScalar(0.27);
       hills.push({
         bounds: bounds.expandByScalar(0.004),
@@ -1252,7 +1365,8 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       // Broad clumps grow lower. Two crossed fans cover the foot and
       // three splay outwards, each with its own rake and lit edge.
       const spread = reed ? 0 : 0.5 + 0.5 * Math.sin(3.72 * i);
-      const height = (0.255 + 0.14 * rand()) * (reed ? 1.71 : 1.08 - 0.23 * spread);
+      const height =
+        (0.255 + 0.14 * rand()) * (reed ? 1.71 : 1.08 - 0.23 * spread);
       for (let j = 0; j < 5; j++) {
         const inner = j < 2;
         const angle =
@@ -1261,7 +1375,8 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
           dz = Math.sin(angle);
         const radius =
           (inner ? 0.067 * rand() : 0.117 + 0.125 * rand()) * (reed ? 0.53 : 1);
-        const width = (0.128 + 0.09 * rand()) * (reed ? 0.61 : 1 + 0.15 * spread);
+        const width =
+          (0.128 + 0.09 * rand()) * (reed ? 0.61 : 1 + 0.15 * spread);
         const lean =
           ((inner ? -0.036 : 0.105) + 0.136 * rand()) * (reed ? 0.47 : 1);
         const skew = (rand() - 0.5) * 0.15;
@@ -1313,7 +1428,15 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
           const bud = part.flower + weight * 3;
           const center = vertex(p, reed ? gold : light, 1, bud);
           if (tall) cap(offset, 3, center);
-          else indices.push(offset, offset + 1, center, offset + 1, offset + 2, center);
+          else
+            indices.push(
+              offset,
+              offset + 1,
+              center,
+              offset + 1,
+              offset + 2,
+              center,
+            );
           const count = tall ? 6 : 4;
           const phase = a + j * 0.76;
           for (let k = 0; k < count; k++) {
@@ -1369,7 +1492,11 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
               ? size * (0.31 + 0.136 * ripple()) + tangent * 0.21
               : -0.12;
             vertex(
-              [tangent * along - across * side, h, tangent * side + across * along],
+              [
+                tangent * along - across * side,
+                h,
+                tangent * side + across * along,
+              ],
               top ? cobble[j === 2 || j === 3 ? 2 : 1] : cobble[0],
               top ? 0.85 + 0.23 * ripple() : 0.52 + 0.17 * ripple(),
             );
@@ -1521,16 +1648,16 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
     geometry.setIndex(meadow.sortedIndex());
     yield;
   } else {
-    // The mill and orrery keep close detail on the first hill. Flip
-    // those far ranges by triangles so the sails touch their raised
-    // ribs, keeping both other hills out of close shots of the tower.
-    // Other islands still run from hill zero to their last detailed hill.
+    // Keep the distant silhouettes ahead of the central mechanism when
+    // only the main hill has a detail pass. Its two ranges then touch
+    // and a tight view can drop both side hills in the same submission.
     const reverse = hills[0].detail > 0 && !hills[1].detail && !hills[2].detail;
     const index = new Uint16Array(far.length + near.length);
     function moves(i: number) {
       const tag = colors[far[i] * 4 + 3];
       // The tower and the anchored palm canopy cast from their rest
       // pose like the forest. Sails, splashes and spokes stay live.
+      if (tag === part.vault) return false;
       if (tag >= part.palm && tag < part.sail) return false;
       return tag !== part.fixed && tag !== part.globe && tag !== part.crown;
     }

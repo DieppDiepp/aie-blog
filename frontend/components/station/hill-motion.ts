@@ -1,13 +1,19 @@
 import type * as T from "three";
+import { codex, tiltCos, tiltSin } from "./arcade-finish";
 
 // The colour alpha byte carries stiffness, then eight sets of three
-// petal tags and four sets of four grass corners. The mill reuses this
+// petal tags and four sets of four grass corners. The next four tags
+// select masonry, ivy, paper and silk at the arcade. The mill reuses this
 // channel for six frond stations, two bay edges and eight ribs of three
 // points each. The fixed tag remains 255, also on unpainted geometry.
 export const hillPart = {
-  flower: 161,
-  blade: 185,
-  grass: 200,
+  flower: 157,
+  blade: 181,
+  grass: 196,
+  vault: 197,
+  ivy: 198,
+  sheet: 199,
+  silk: 200,
   palm: 201,
   tower: 207,
   sail: 209,
@@ -37,6 +43,22 @@ export const hillUniforms = /* glsl */ `
   uniform vec2 hillFace;
   uniform vec2 millTurn;
   uniform vec3 meadowStep;
+  float folioLift(float t){
+    return .115*sin(.94*t+2.09*${k.folio - k.books}.);
+  }
+  float bookLift(float t,float index){
+    return .19*sin(.94*t+2.09*index);
+  }
+  float pageTurn(float t){
+    return smoothstep(-.63,.63,-cos(t*${codex.turnSpeed}));
+  }
+  // Single-axis rotations preserve radius even on the curled upper tip.
+  // All corners arrive together. The skew vanishes at both end stops.
+  vec2 leafSpin(vec2 p,vec2 uv,float progress){
+    float turn=progress*(1.+(1.-progress)*(.31*uv.y-.51*uv.x));
+    float angle=turn*(3.14159265-2.*atan(p.y,max(.0001,p.x)));
+    return vec2(cos(angle),sin(angle));
+  }
   vec3 hillRotate(vec3 v,vec3 axis,vec2 spin){
     return v*spin.x+cross(axis,v)*spin.y+axis*(dot(v,axis)*(1.-spin.x));
   }
@@ -101,6 +123,63 @@ export const hillPose = /* glsl */ `
           }
           hillOffset=vec3(lean.x,lift,lean.y);
         }
+      }else if(part<=${k.silk}.){
+        vTuft=vColor.rg;
+        float panel=vColor.b;
+        if(part==${k.vault}.){
+          bool shaft=panel>.8;
+          if(shaft)vTuft.x+=2.;
+          vColor.rgb=mix(vec3(.53,.293,.121),vec3(1.,.84,.49),panel);
+          vColor.a=-.1;
+        }else if(part==${k.ivy}.){
+          // Secondary vines hug their stone columns in the sun map.
+          if(panel<.95){
+            float flutter=sin(t*1.71+dot(world.xz,vec2(2.4,1.6))+world.y);
+            hillOffset.xz=vTuft.y*(.068*crosswind+.027*vec2(.82,.48)*flutter);
+            hillOffset.y=.025*vTuft.y*flutter;
+          }else panel=.46;
+          vColor.rgb=mix(vec3(.013,.088,.034),vec3(.29,.56,.072),panel);
+          vColor.a=-.2;
+        }else{
+          hillOffset.y=folioLift(t);
+          if(part==${k.sheet}.){
+            float page=floor(panel*255.+.5);
+            bool turning=page==2.;
+            // 0,1 are the bed pages and 2 is the loose sheet.
+            // Subsequent pairs belong to the three smaller volumes.
+            float edition=0.;
+            if(page>=3.){
+              edition=floor((page-3.)*.5)+1.;
+              hillOffset.y=bookLift(t,edition-1.);
+              page=mod(page-3.,2.);
+            }
+            vColor.a=turning ? -.4 : -.3-.01*edition;
+            vColor.rgb=mix(vec3(.95,.68,.33),vec3(1.,.96,.73),vTuft.y);
+            if(turning){
+              // Twist each strip about the spine. The tip lags the root
+              // and the upper corner catches the breeze first. Preserve
+              // radius so that the sheet cannot grow during the turn.
+              vec3 up=vec3(hillFace.x*${tiltSin},${tiltCos},hillFace.y*${tiltSin});
+              vec3 arm=world-hillOrigin-vec3(0.,${codex.height},0.);
+              float x=dot(arm.xz,vec2(hillFace.y,-hillFace.x));
+              float z=dot(arm.xz,hillFace)*${tiltCos}-arm.y*${tiltSin};
+              vec2 spin=leafSpin(vec2(x,z),vTuft,pageTurn(t));
+              if(vTuft.x>0.)hillOffset+=hillRotate(arm,-up,spin)-arm;
+              objectNormal=hillRotate(objectNormal,-up,spin);
+            }else{
+              if(page==0.)vTuft.x*=-1.;
+              // At either stop the overlying leaf fills this side. Park
+              // the hidden copy at the spine until its ink can be seen.
+              if(edition==0. && page+pageTurn(t)==1.)
+                hillOffset+=hillOrigin+vec3(0.,${codex.height},0.)-world;
+            }
+          }else{
+            float drop=vTuft.y*vTuft.y;
+            hillOffset.xz+=drop*(.14*crosswind+hillFace*.088*sin(t*1.55-4.*vTuft.y+panel));
+            vColor.rgb=mix(vec3(.016,.19,.29),vec3(.72,.052,.024),panel);
+            vColor.a=-.5;
+          }
+        }
       }else if(part<${k.tower}.){
         // Across the two shoulders, let the tips follow the same wind
         // as the grove. Keep the stem and the root of every frond pinned.
@@ -150,9 +229,7 @@ export const hillPose = /* glsl */ `
         hillOffset.y=.22*pulse;
         vColor.a+=.72+.24*pulse;
       }else if(part>=${k.books}.){
-        // Covers, pages, lettering and ribbons share a single lift.
-        float lift=sin(.94*t+2.09*(part-${k.books}.));
-        hillOffset.y=lift*(part==${k.folio}. ? .115 : .19);
+        hillOffset.y=part==${k.folio}. ? folioLift(t) : bookLift(t,part-${k.books}.);
         vColor.a+=.17;
       }else if(part==${k.crown}.){
         vColor.a=0.;
@@ -187,6 +264,7 @@ export const hillLight = /* glsl */ `
     vec3 daylight=directionalLights[0].direction;
     float ndl=dot(n,daylight);
     float transmitted=(vColor.a<.5||color.a<.92||vColor.a>1.) ? .43 : .16;
+    if(vColor.a<-.24 && vColor.a>-.45)transmitted=.82;
     hillSky+=max(ndl,-transmitted*ndl)*directionalLights[0].color;
   #endif
   #if NUM_DIR_LIGHTS > 1
@@ -250,6 +328,24 @@ export const hillPigment = /* glsl */ `
         vec2 fan=palmLeaflet(vTuft,(vColor.a-.69)/.21);
         if(fan.x<0.)discard;
         diffuseColor.rgb*=fan.y*mix(vec3(.71,.89,.95),vec3(1.32,1.23,.92),vTuft.x);
+      }
+    }else if(vColor.a<0. && vColor.a>-.61){
+      if(vColor.a>-.15){
+        arcadeStone(vTuft,diffuseColor.rgb,totalEmissiveRadiance);
+      }else if(vColor.a>-.25){
+        arcadeIvy(vTuft,diffuseColor.rgb);
+      }else if(vColor.a>-.45){
+        vec2 uv=vTuft;
+        if(vColor.a<-.35 && !gl_FrontFacing)uv.x=-uv.x;
+        float edition=vColor.a<-.35 ? 0. : (-vColor.a-.3)*100.;
+        atlasInk(uv,edition,diffuseColor.rgb,totalEmissiveRadiance);
+        totalEmissiveRadiance+=.24*diffuseColor.rgb+vec3(.083,.049,.023)*(1.-abs(uv.x-.5));
+      }else{
+        float edge=abs(vTuft.x-.5);
+        float piping=millEdge(edge-.39,.049,max(.004,fwidth(vTuft.x)));
+        float badge=millEdge(edge+.62*abs(7.*(vTuft.y-.81)),.32,.04);
+        diffuseColor.rgb*=.69+.72*edge;
+        totalEmissiveRadiance+=vec3(.98,.49,.081)*(piping+.81*badge);
       }
     }else if(vTuft.y<0.){
       // The pollen and folds follow the turning flower rather than the
