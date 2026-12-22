@@ -720,3 +720,67 @@ test("a fading visitor's coverage follows their body and shadow through repackin
     assert.deepEqual(c.updateRanges, [{ start: 0, count: mesh.count }]);
   });
 });
+
+test("locks end in a shared point and their colour ramps stay clear of the greeting portraits", () => {
+  const scene = new T.Scene();
+  const crew = crewModel(scene, 7);
+  const head = scene.children.find((m) => m.geometry.attributes.haircut);
+  const g = head.geometry;
+  const { uv, lockWeight, position } = g.attributes;
+  for (const far of [false, true]) {
+    crew.distance(far);
+    const { start, count } = g.drawRange;
+    const used = new Set(g.index.array.subarray(start, start + count));
+    const locks = Array.from(used).filter((v) => lockWeight.getX(v));
+    const stride = far ? 7 : 13;
+    assert.equal(locks.length, 20 * stride);
+    const a = new T.Vector3(),
+      b = new T.Vector3(),
+      c = new T.Vector3();
+    for (let j = start; j < start + count; j += 3) {
+      const v = g.index.getX(j);
+      if (!lockWeight.getX(v)) continue;
+      a.fromBufferAttribute(position, v);
+      b.fromBufferAttribute(position, g.index.getX(j + 1));
+      c.fromBufferAttribute(position, g.index.getX(j + 2));
+      assert.ok(b.sub(a).cross(c.sub(a)).lengthSq() > 1e-15);
+    }
+    for (const v of used) {
+      const y = uv.getY(v);
+      if (lockWeight.getX(v)) assert.ok(y > 0.44);
+      else if (y < 0.44) assert.ok(y > 0.01 && y < 0.43);
+    }
+  }
+});
+
+test("a full promenade keeps all seven people and their shadows below the submission budget", () => {
+  const scene = new T.Scene();
+  const crew = crewModel(scene, 7);
+  for (const [level, faces, bytes] of [
+    [0, 13934, 21312],
+    [1, 9546, 21312],
+    [2, 6366, 14912],
+  ]) {
+    for (let i = 0; i < 7; i++)
+      crew.pose(i, 2 * i, 0, 0, i, i > 2 ? 1 : 0, 1, 1, 1, 3, level === 2);
+    crew.distance(level > 0, level === 2);
+    crew.commit();
+    let triangles = 0,
+      matrices = 0;
+    assert.equal(scene.children.length, 5);
+    for (const mesh of scene.children) {
+      const g = mesh.geometry;
+      triangles += mesh.count * Math.min(g.drawRange.count, g.index.count) / 3;
+      matrices += mesh.instanceMatrix.updateRanges.reduce(
+        (sum, r) => sum + 4 * r.count,
+        0,
+      );
+    }
+    assert.ok(triangles <= faces, triangles);
+    assert.ok(matrices <= bytes, matrices);
+    assert.equal(
+      scene.children.find((m) => m.geometry.attributes.haircut).count,
+      7,
+    );
+  }
+});

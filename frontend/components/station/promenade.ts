@@ -32,6 +32,9 @@ export function promenade(
     side: 0,
     yaw: Number(hosts[i]?.yaw ?? 0),
     attention: 0,
+    nearby: false,
+    greeting: 0,
+    arrived: -Infinity,
     outline: false,
     dx: 0,
     dz: 0,
@@ -70,10 +73,21 @@ export function promenade(
         actor.z += actor.dz * distance;
       } else actor.side = 0;
       if (host) {
-        if (d < 3.8) facing = Math.atan2(p.x - actor.x, p.z - actor.z);
+        // Wait until the guide has turned before the nod. Re-arm a
+        // little farther out so circling the boundary never loops it.
+        if (d > 4.4) actor.nearby = false;
+        if (d < 3.8 && !actor.nearby) {
+          actor.arrived = dt > 0 ? time : -Infinity;
+          actor.nearby = true;
+        }
+        if (actor.nearby) facing = Math.atan2(p.x - actor.x, p.z - actor.z);
+        if (reduced || !actor.nearby) actor.arrived = -Infinity;
+        const phase = (time - actor.arrived - 0.19) / 0.72;
+        const dip = phase > 0 && phase < 1 ? 4 * phase * (1 - phase) : 0;
+        actor.greeting = dip * dip;
         const delta = facing - actor.yaw;
         actor.yaw += Math.atan2(Math.sin(delta), Math.cos(delta)) * weight;
-        actor.attention += ((d < 3.8 ? 1 : 0) - actor.attention) * weight;
+        actor.attention += ((actor.nearby ? 1 : 0) - actor.attention) * weight;
       } else actor.yaw = facing;
     }
   }
@@ -131,6 +145,7 @@ export function promenade(
         coverage,
         mask,
         actor.outline,
+        speaker || photo ? 0 : actor.greeting,
       );
     }
     // Keep every visible uniform at full detail if even one person is

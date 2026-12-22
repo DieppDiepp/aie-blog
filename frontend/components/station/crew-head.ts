@@ -5,7 +5,7 @@ import { mapPanel, panelIndex } from "./crew-sheet";
 import { faceSurface, paintFace, type FaceColors } from "./portrait-face";
 
 // The seven people share one head, one draw and one atlas. Each 256 px tile
-// reserves its top 32 px for five swatches sampled by the sculpted hair.
+// reserves its top 32 px for the colour ramp sampled by sculpted hair.
 type Style = FaceColors & { hair: string[]; short: boolean };
 const honey = ["#a4534b", "#dd8963", "#f3ad77", "#e99b6d", "#f4ad7a"];
 const umber = ["#6e383d", "#a2584b", "#bd7358", "#b6664d", "#d58364"];
@@ -48,16 +48,10 @@ function portraitSheet() {
   paper.width = 1024;
   paper.height = 512;
   const ctx = paper.getContext("2d", atlasOptions)!;
-  looks.forEach((item, i) => {
-    ctx.save();
-    ctx.translate(256 * (i % 4), 256 * Math.floor(i / 4));
-    for (let j = 0; j < 5; j++) {
-      ctx.fillStyle = item.hair[j];
-      ctx.fillRect(j * 51, 0, 52, 32);
-    }
+  const face = (item: Style, i: number, smile: boolean) => {
     ctx.translate(0, 32);
     ctx.scale(0.5, 224 / 512);
-    paintFace(ctx, item.short ? "male" : "female", "calm", item);
+    paintFace(ctx, item.short ? "male" : "female", smile ? "smile" : "calm", item);
     if (i === 0 || i === 1) {
       ctx.fillStyle = i === 0 ? "#963a38a1" : "#692736b0";
       for (const side of [-1, 1]) {
@@ -73,7 +67,27 @@ function portraitSheet() {
         }
       }
     }
+  };
+  looks.forEach((item, i) => {
+    ctx.save();
+    ctx.translate(256 * (i % 4), 256 * Math.floor(i / 4));
+    // An interpolated UV crosses every shade between the roots and
+    // the specular ridge. Keep the colour continuous across the lock.
+    const gloss = ctx.createLinearGradient(25, 0, 229, 0);
+    item.hair.forEach((tone, k) => gloss.addColorStop(k / 4, tone));
+    ctx.fillStyle = gloss;
+    ctx.fillRect(0, 0, 256, 32);
+    face(item, i, false);
     ctx.restore();
+    if (i < 3) {
+      // Three 128 px expressions in the unused eighth tile. Only the
+      // face changes during a greeting, never the hair above it.
+      ctx.save();
+      ctx.translate(768 + (i % 2) * 128, 256 + Math.floor(i / 2) * 128);
+      ctx.scale(0.5, 0.5);
+      face(item, i, true);
+      ctx.restore();
+    }
   });
   const texture = new T.CanvasTexture(paper);
   texture.colorSpace = T.SRGBColorSpace;
@@ -110,19 +124,21 @@ function headShape(distant: boolean) {
   const sides = distant ? 8 : 16;
   for (const [j, [r, y]] of [
     [0, 343],
-    [0.7, 320],
-    [1, 245],
-    [1, 150],
-    [0.82, 55],
+    [0.666, 314],
+    [1.012, 239],
+    [0.966, 138],
+    [0.736, 64],
   ].entries()) {
     for (let i = 0; i < sides; i++) {
       const a = (i * Math.PI * 2) / sides;
       const front = T.MathUtils.smoothstep(Math.cos(a), 0.05, 0.92);
+      const neck =
+        j === 4 ? (1 - front) * (9 * Math.cos(5 * a) + 3 * Math.sin(3 * a)) : 0;
       const k = hair(
         Math.sin(a) * 154 * r,
-        y + front * [0, 0, 8, 70, 154][j],
+        y + front * [0, 0, 14, 82, 145][j] + neck,
         Math.cos(a) * 158 * r - 15,
-        j === 0 ? 2 : j === 4 ? 0 : 1,
+        [1.65, 2.23, 1.68, 0.98, 0.26][j],
       );
       if (j) {
         const n = i === sides - 1 ? k + 1 - sides : k + 1;
@@ -152,15 +168,22 @@ function headShape(distant: boolean) {
       const x = at(0),
         y = at(1),
         z = at(2);
-      const span = width * [0.18, 0.97, 1, 0.72, 0.018][j];
-      const first = hair(x - dx * span, y, z - dz * span, j === 2 ? 2 : 1);
+      if (j === 4) {
+        // Both halves converge at the tip. Use the two triangles saved
+        // on every strand for locks that sweep around the nape.
+        const tip = hair(x, y, z, 0.46);
+        indices.push(tip - 3, tip - 2, tip, tip - 2, tip - 1, tip);
+        continue;
+      }
+      const span = width * [0.18, 0.985, 1, 0.66][j];
+      const first = hair(x - dx * span, y, z - dz * span, j === 2 ? 1.81 : 0.86);
       hair(
         x - dz * span * 0.51,
         y + 2,
         z + dx * span * 0.51,
-        j === 2 ? light : j === 1 ? 3 : 2,
+        j === 2 ? light : j === 1 ? 2.76 : 1.96,
       );
-      hair(x + dx * span, y - 3, z + dz * span, j === 2 ? 2 : 0);
+      hair(x + dx * span, y - 3, z + dz * span, j === 2 ? 1.4 : 0.44);
       if (j)
         for (let i = first; i < first + 2; i++)
           indices.push(i - 3, i - 2, i, i, i - 2, i + 1);
@@ -174,6 +197,14 @@ function headShape(distant: boolean) {
   lock([-39, 323, 63], [-23, 253, 174], [-41, 197, 148], 17, -0.07, 3);
   lock([6, 324, 73], [86, 301, 170], [75, 163, 138], 16, 0.37, 4);
   for (const s of [-1, 1]) {
+    lock(
+      [-10 * s, 337, -40],
+      [93 * s, 241, -234],
+      [23 * s, 47 + s * 8, -123],
+      69,
+      s * 2.86,
+      2.78,
+    );
     lock(
       [-18, 337, 13],
       [169 * s, 330, 86],
@@ -200,26 +231,26 @@ function headShape(distant: boolean) {
     );
     lock(
       [-9, 325, -64],
-      [174 * s, 305, -142],
-      [80 * s, 39, -111],
-      56,
+      [181 * s, 294, -175],
+      [68 * s, 44, -112],
+      61,
       s * 2.3,
-      2,
+      2.75,
     );
   }
   for (const s of [-1, 1]) {
     lock(
       [s * 133, 225, 37],
-      [s * 191, 153, 41],
-      [s * 164, 41, 47],
+      [s * 185, 153, 41],
+      [s * 149, 36, 56],
       31,
       s * 1.08,
       3,
     );
     lock(
       [s * 91, 244, 99],
-      [s * 164, 149, 127],
-      [s * 144, 48, 98],
+      [s * 169, 149, 124],
+      [s * 127, 51, 100],
       17,
       s * 0.76,
       4,
@@ -259,10 +290,23 @@ export function crewHeads(count: number) {
     side: T.DoubleSide,
     toneMapped: false,
   });
+  // Address the face by its original atlas column, independent of
+  // visibility compaction. Keep the same single texture fetch.
+  const smile = new T.Vector3();
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.crewSmile = { value: smile };
     shader.vertexShader =
-      "attribute vec4 haircut; attribute float lockWeight;\n" +
-      mapPanel(shader.vertexShader).replace(
+      "attribute vec4 haircut; attribute float lockWeight; uniform vec3 crewSmile;\n" +
+      mapPanel(
+        shader.vertexShader,
+        `
+        if(panel.y==.5 && panel.x<.75 && vMapUv.y<.44 &&
+           (panel.x==0. ? crewSmile.x : (panel.x==.25 ? crewSmile.y : crewSmile.z))>.5) {
+          vec2 corner = vec2(panel.x==.25 ? .875 : .75, panel.x==.5 ? 0. : .25);
+          vMapUv = corner + .5 * vMapUv;
+        } else vMapUv += panel;
+        `,
+      ).replace(
         "#include <begin_vertex>",
         `
         #include <begin_vertex>
@@ -295,5 +339,5 @@ export function crewHeads(count: number) {
     assign(slot, tile);
     style.set(cuts[tile], slot * 4);
   }
-  return { geometry, material, select, distance };
+  return { geometry, material, select, distance, smile };
 }

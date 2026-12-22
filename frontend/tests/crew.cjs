@@ -510,3 +510,89 @@ test("walk, portrait and photo cameras restore Mai independently at the same pla
     assert.equal(heads.count, 0);
   }
 });
+
+function greetingView() {
+  const scene = new T.Scene();
+  const crowd = promenade(scene);
+  const view = new T.PerspectiveCamera(55, 1.8, 0.1, 120);
+  view.position.set(0, 2, 24);
+  view.lookAt(0, 1.2, 0);
+  view.updateMatrixWorld();
+  const head = scene.children.find((m) => m.geometry.attributes.haircut);
+  const shader = {
+    uniforms: {},
+    vertexShader: T.ShaderLib.basic.vertexShader,
+    fragmentShader: T.ShaderLib.basic.fragmentShader,
+  };
+  head.material.onBeforeCompile(shader);
+  const smile = shader.uniforms.crewSmile.value;
+  const show = (photo = false) => {
+    crowd.show(view, undefined, false, undefined, photo);
+    return smile.toArray();
+  };
+  return { scene, crowd, head, smile, show };
+}
+
+test("each guide greets the approaching visitor once, independently of frame rate and boundary jitter", () => {
+  for (const hz of [30, 60, 144]) {
+    for (const [i, host] of hosts.entries()) {
+      const { crowd, head, show } = greetingView();
+      const at = (distance) => ({
+        x: host.x + Math.sin(host.yaw) * distance,
+        z: host.z + Math.cos(host.yaw) * distance,
+      });
+      const visit = (distance) => {
+        crowd.advance(at(distance), 1 / hz, false);
+        const slots = show();
+        assert.ok(slots.every((v, j) => j === i || !v));
+        return slots[i];
+      };
+      assert.equal(visit(5), 0);
+      assert.equal(visit(3.7), 0);
+      const panels = head.geometry.attributes.panel;
+      const before = panels.version;
+      let frames = 0;
+      for (let j = 1; j <= hz * 2; j++) {
+        const active = visit(j % 2 ? 3.83 : 3.77);
+        if (active) {
+          assert.ok(j / hz > 0.35 && j / hz < 0.75);
+          frames++;
+        }
+      }
+      assert.ok(frames / hz > 0.31 && frames / hz < 0.4);
+      assert.equal(panels.version, before);
+      assert.equal(visit(4.5), 0);
+      visit(3.6);
+      for (let j = 0; j < hz / 2; j++) visit(3.6);
+      assert.equal(visit(3.6), 1);
+    }
+  }
+});
+
+test("a greeting survives a portrait repack and yields to photos, conversation and reduced motion", () => {
+  const { crowd, head, smile, show } = greetingView();
+  const host = hosts[2];
+  const point = meeting(host);
+  crowd.advance(point, 1 / 60, false);
+  crowd.advance(point, 0.55, false);
+  assert.deepEqual(show(), [0, 0, 1]);
+  const matrix = new T.Matrix4();
+  head.getMatrixAt(2, matrix);
+  assert.deepEqual(show(true), [0, 0, 0]);
+  const neutral = new T.Matrix4();
+  head.getMatrixAt(2, neutral);
+  assert.ok(matrix.elements[9] < neutral.elements[9] - 0.1);
+  assert.deepEqual(show(), [0, 0, 1]);
+  crowd.frame(host, 16 / 9);
+  assert.equal(head.count, 1);
+  assert.equal(smile.z, 0);
+  assert.deepEqual(show(), [0, 0, 1]);
+  crowd.advance(point, 1 / 60, true);
+  assert.deepEqual(show(), [0, 0, 0]);
+  crowd.advance(point, 0.01, false);
+  assert.deepEqual(show(), [0, 0, 0]);
+  crowd.advance(spawn, 0.3, true);
+  crowd.advance(point, 0.3, true);
+  crowd.advance(point, 0.55, false);
+  assert.deepEqual(show(), [0, 0, 0]);
+});

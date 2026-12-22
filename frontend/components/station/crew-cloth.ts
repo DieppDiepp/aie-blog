@@ -60,8 +60,8 @@ function paintPanel(
     stripe(dye, 145, 23);
     stripe(trim, 162, 4);
     stripe(ink, 168, 5);
-    stripe(ink, 225, 31);
-    stripe(gold, 219, 4);
+    stripe(ink, 204, 52);
+    stripe(gold, 202, 3);
     for (const side of [64, 192]) {
       ctx.save();
       ctx.translate(side, 0);
@@ -168,6 +168,20 @@ function paintTailoring(ctx: CanvasRenderingContext2D, uniforms: number[][]) {
       const trim = dye(i === 2 && !boot ? 0xffb643 : accent);
       const edge = boot ? 39 : 49;
       stripe(dye(base), 0, 64);
+      // Shade the fabric just below each knee or rolled sleeve.
+      const seam = ctx.createLinearGradient(0, 5, 0, edge);
+      seam.addColorStop(0, "#1d1e3d63");
+      seam.addColorStop(0.3, "#26234215");
+      seam.addColorStop(0.75, "#f2effc09");
+      seam.addColorStop(1, "#22143738");
+      ctx.fillStyle = seam;
+      ctx.fillRect(0, 5, 64, edge - 5);
+      for (const x of [18, 46]) {
+        ctx.fillStyle = "#2624444c";
+        ctx.fill(new Path2D(`M${x - 4} 12l9 6 -6 -2 2 18 -4 -17Z`));
+        ctx.fillStyle = "#fff6d22a";
+        ctx.fill(new Path2D(`M${x - 5} 14l3 3 2 14Z`));
+      }
       stripe("#251c4033", edge - 1, 1);
       stripe("#191929", edge, boot ? 25 : 10);
       stripe("#32304a", edge + 1, boot ? 18 : 7);
@@ -176,6 +190,7 @@ function paintTailoring(ctx: CanvasRenderingContext2D, uniforms: number[][]) {
       stripe(trim, edge + (boot ? 17 : 7), 1);
       // Enamel boot clasps are centred at a quarter and three quarters
       // of the circumference, clear of the UV seam down the back.
+      if (!boot && i < 3) stripe(ink, 0, 13);
       if (boot)
         for (const x of [18, 46]) {
           ctx.fillStyle = "#191929";
@@ -192,8 +207,7 @@ function paintTailoring(ctx: CanvasRenderingContext2D, uniforms: number[][]) {
   // This panel is upside down on the flared skirt.
   ctx.save();
   ctx.translate(cellX(pleats), cellY(pleats));
-  stripe("#998aa9", 0, 17);
-  stripe("#483457", 16, 2);
+  stripe("#4c355c", 0, 12);
   for (let i = 0; i < 8; i++) {
     const x = 4 + 7 * i;
     const fold = ctx.createLinearGradient(x, 0, x + 7, 0);
@@ -202,10 +216,19 @@ function paintTailoring(ctx: CanvasRenderingContext2D, uniforms: number[][]) {
     fold.addColorStop(0.8, "#f4eeee");
     fold.addColorStop(1, "#cdc1d0");
     ctx.fillStyle = fold;
-    ctx.fillRect(x, 18, 7, 46);
+    ctx.fillRect(x, 12, 7, 52);
+    // Pairs of ivory chevrons on the pressed edge of each fold.
+    ctx.fillStyle = "#fff6d2";
+    ctx.fill(new Path2D(`M${x + 0.4} 14l3 -3 3 3 -3 2Z`));
   }
-  stripe("#4c355c", 21, 1);
-  stripe("#fff2ce", 22, 1);
+  stripe("#4c355c", 14, 1);
+  stripe("#fff2ce", 15, 0.8);
+  const waist = ctx.createLinearGradient(0, 23, 0, 59);
+  waist.addColorStop(0, "#1a143800");
+  waist.addColorStop(0.72, "#1a143825");
+  waist.addColorStop(1, "#1a14389a");
+  ctx.fillStyle = waist;
+  ctx.fillRect(0, 23, 64, 41);
   ctx.restore();
 }
 
@@ -267,7 +290,24 @@ export function crewCloth(
        }
        vMapUv+=panel;
     `,
-    );
+    )
+      // The three inverted hems share the sleeve mesh. Continue the flare
+      // past its widest ring to meet the brass rim. The top stays inside
+      // the belt and the underside closes just below the edging.
+      .replace(
+        "#include <beginnormal_vertex>",
+        `#include <beginnormal_vertex>
+        bool hem = panel.x == .9375 && panel.y == 0.;
+        if(hem && abs(position.y)<.49) objectNormal=vec3(position.x,-.095,position.z);`,
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+        if(hem) {
+          transformed.xz *= position.y>.4 ? 1.448 : (position.y>0. ? .947 : 1.);
+          if(position.y>.4) transformed.y = position.y>.49 ? .426 : .414;
+        }`,
+      );
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <opaque_fragment>",
       "outgoingLight += diffuseColor.rgb * .18;\n#include <opaque_fragment>",
