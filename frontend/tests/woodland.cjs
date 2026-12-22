@@ -1261,6 +1261,7 @@ test("petals share a moving calyx with a rooted stalk and keep a closed, upward-
         center = at(c);
       const face = new T.Triangle(l, r, center);
       assert.ok(face.getArea() > 0.0001);
+      assert.ok(face.getNormal(new T.Vector3()).y > 0);
       if (tag(a) === fixed) {
         assert.equal(tag(b), fixed);
         assert.ok(l.y < deckY + terrainHeight(l.x, l.z));
@@ -1272,7 +1273,6 @@ test("petals share a moving calyx with a rooted stalk and keep a closed, upward-
         // One signed pair per face, both using the centre's wind weight.
         assert.deepEqual([tag(a), tag(b)].sort(), [bud + 1, bud + 2]);
         assert.ok(l.y > center.y && r.y > center.y);
-        assert.ok(face.getNormal(new T.Vector3()).y > 0);
         assert.ok(!rim.has(a));
         rim.set(a, b);
         if (tag(a) === bud + 1)
@@ -1298,6 +1298,76 @@ test("petals share a moving calyx with a rooted stalk and keep a closed, upward-
     disposeScene(story.mesh);
   }
   assert.deepEqual(counts, { 4: 292, 6: 146 });
+});
+
+test("shore reeds fold towards the water with upward normals and stones stay seated in their shadows", () => {
+  const { islandStory } = lib("island-stories"),
+    { assembly } = lib("assembly"),
+    { packPosition } = lib("plaza-batches"),
+    { reedBeds } = lib("reed-beds"),
+    { fixed, flower } = lib("hill-motion").hillPart;
+  const { deckY } = lib("deck-bounds"),
+    { terrainHeight } = lib("terrain");
+  let shoots = 0, pebbles = 0;
+  for (const { bridge } of woods) {
+    const story = islandStory(bridge);
+    const { geometry: g, beds } = assembly(story.meadow()).finish();
+    const mesh = new T.Mesh(g, story.mesh.material);
+    packPosition(mesh);
+    mesh.updateMatrixWorld();
+    const { position, normal, color } = g.attributes;
+    const tag = (i) => color.array[i * 4 + 3];
+    const at = (i) =>
+      new T.Vector3()
+        .fromBufferAttribute(position, i)
+        .applyMatrix4(mesh.matrixWorld);
+    const ids = g.index.array;
+    const coast = Array.from(reedBeds(bridge));
+    for (const { start, end } of beds) {
+      const faces = (end - start) / 3;
+      if (faces !== 12 && faces !== 13) continue;
+      const rock = faces === 13;
+      const group = Array.from(new Set(ids.subarray(start, end))).sort((a, b) => a - b);
+      const roots = group.slice(0, rock ? 5 : 1);
+      const hub = new T.Vector3();
+      for (const i of roots) {
+        const p = at(i);
+        assert.equal(tag(i), fixed);
+        assert.ok(p.y < deckY + terrainHeight(p.x, p.z));
+        hub.add(p);
+      }
+      hub.divideScalar(roots.length);
+      const spot = coast.findIndex(
+        (s) => s.rock === rock && dist(hub, onIsland(bridge, s.u, s.v)) < 0.06,
+      );
+      assert.ok(spot >= 0, "bank mesh left its painted shadow");
+      coast.splice(spot, 1);
+      if (rock) {
+        pebbles++;
+        assert.ok(group.every((i) => tag(i) === fixed));
+        continue;
+      }
+      shoots++;
+      for (const i of group.slice(1)) {
+        assert.ok(tag(i) < flower);
+        assert.ok(normal.getY(i) > 0, "leaf shaded from below");
+      }
+      let curled = 0;
+      for (let i = start; i < end; i += 6) {
+        const [base, r, l, a, b, tip] = ids.subarray(i, i + 6);
+        assert.equal(base, roots[0]);
+        assert.equal(a, l);
+        assert.equal(b, r);
+        if (at(tip).y < Math.min(at(l).y, at(r).y)) curled++;
+      }
+      assert.equal(curled, 3);
+    }
+    assert.equal(coast.length, 0);
+    g.dispose();
+    disposeScene(story.mesh);
+  }
+  assert.equal(shoots, 60);
+  assert.equal(pebbles, 36);
 });
 
 test("stems stay rooted above the terrain, the reed beds leave the springs clear and gusts fit the same draw ranges", () => {

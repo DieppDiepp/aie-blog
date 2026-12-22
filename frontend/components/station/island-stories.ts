@@ -1205,7 +1205,7 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
           const offset = positions.length / 3;
           for (let k = 0; k < 3; k++)
             vertex(
-              add([p[0], -0.08, p[2]], radial(a + (k * tau) / 3, 0.023, 0)),
+              add([p[0], -0.08, p[2]], radial(a - (k * tau) / 3, 0.023, 0)),
               jade,
               0.71,
             );
@@ -1232,8 +1232,20 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       meadow.record(ox, oz);
     }
     yield;
-    // Soft banks. Leave the stems fixed at deck height and separate
-    // each blade into a dark, broad fold and a lighter edge.
+    // The low leaves turn down towards the spring. Younger shoots grow
+    // upright in the middle. Both halves of each folded leaf face the sky.
+    const rush = {
+      desk: [0x236851, 0x71ba69, 0xd9ee91],
+      plaza: [0x566629, 0xbfc54d, 0xffdc76],
+      lab: [0x52703c, 0x9bba57, 0xffc65b],
+      sky: [0x215664, 0x6fbeb2, 0xc3edec],
+    }[id];
+    const cobble = {
+      desk: [0x504844, 0xb79788, 0x909276],
+      plaza: [0x644232, 0xc79565, 0xaa9b6b],
+      lab: [0x6b3e30, 0xd5986b, 0xb37653],
+      sky: [0x334557, 0x83a2b3, 0xa7c6c3],
+    }[id];
     const ripple = scatter(77 + id.charCodeAt(0) * 113);
     for (const { u, v, size, heading, rock } of reedBeds(bridge)) {
       base(
@@ -1242,21 +1254,24 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       );
       flexible = !rock;
       if (rock) {
+        // Low wet flanks and a tilted, weathered face. The narrow end
+        // of the pebble follows the grain painted on the bank.
         const start = positions.length / 3;
+        const along = Math.cos(heading),
+          side = Math.sin(heading);
         for (const top of [false, true]) {
           for (let j = 0; j < 5; j++) {
             const a = (-tau * j) / 5 + (top ? 0.15 : 0);
-            const r = size * (top ? 0.59 : 0.98) * (0.87 + 0.24 * ripple());
+            const r = size * (top ? 0.61 : 1.04) * (0.9 + 0.19 * ripple());
             const tangent = r * Math.cos(a),
-              across = 0.64 * r * Math.sin(a);
+              across = 0.63 * r * Math.sin(a);
+            const h = top
+              ? size * (0.31 + 0.136 * ripple()) + tangent * 0.21
+              : -0.12;
             vertex(
-              [
-                tangent * Math.cos(heading) - across * Math.sin(heading),
-                top ? size * (0.31 + 0.24 * ripple()) : -0.12,
-                tangent * Math.sin(heading) + across * Math.cos(heading),
-              ],
-              top ? (id === "lab" ? 0xcc9574 : 0xa2a29a) : theme[0],
-              0.76 + 0.24 * ripple(),
+              [tangent * along - across * side, h, tangent * side + across * along],
+              top ? cobble[j === 2 || j === 3 ? 2 : 1] : cobble[0],
+              top ? 0.85 + 0.23 * ripple() : 0.52 + 0.17 * ripple(),
             );
           }
         }
@@ -1268,15 +1283,26 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       }
       const baseIndex = vertex([0, -0.038, 0], 0x233d34);
       for (let j = 0; j < 6; j++) {
+        const outer = j >= 3;
         const a = heading + j * 2.4;
-        const h = size * (0.62 + 0.57 * ripple()),
-          lean = 0.14 + 0.24 * ripple();
-        const middle = radial(a, lean * 0.26, h * 0.71);
-        const edge = radial(a + 1.57, 0.026 + 0.024 * ripple(), 0);
-        const l = vertex(add(middle, edge, -1), jade, 0.82);
-        const r = vertex(add(middle, edge), theme[1]);
-        const tip = vertex(radial(a, lean, h), j % 3 ? 0xb6ca72 : theme[2]);
-        indices.push(baseIndex, l, r, l, tip, r);
+        const h = size * ((outer ? 0.5 : 0.83) + 0.36 * ripple());
+        const lean = (outer ? 0.246 : 0.116) + 0.103 * ripple();
+        const middle = radial(
+          a,
+          lean * (outer ? 0.47 : 0.29),
+          h * (outer ? 0.93 : 0.59),
+        );
+        const width = (outer ? 0.052 : 0.034) + 0.023 * ripple();
+        const edge = radial(a + Math.PI / 2, width, width * 0.27);
+        const l = vertex(add(middle, edge, -1), rush[0], 0.83);
+        const r = vertex(add(middle, edge), rush[1]);
+        const turn = (j % 2 ? 1 : -1) * (outer ? 0.21 : 0.08);
+        const tip = vertex(
+          radial(a + turn, lean, h * (outer ? 0.74 : 1)),
+          rush[2],
+          outer ? 0.89 : 1.06,
+        );
+        indices.push(baseIndex, r, l, l, r, tip);
       }
       meadow.record(ox, oz);
     }
