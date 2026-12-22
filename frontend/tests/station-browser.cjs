@@ -426,7 +426,7 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
       t.after(() => p.close());
       await p.keyboard.press("c");
       await lock(p, true);
-      await p.locator("canvas").dispatchEvent("webglcontextlost");
+      await p.locator(".st-world > canvas").evaluate(require("./block-graphics.cjs"));
       await p.waitForSelector('.st-bottom [role="status"]');
       assert.equal(
         await p.evaluate(() => !!document.pointerLockElement),

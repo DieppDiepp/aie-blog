@@ -209,7 +209,7 @@ module.exports = async function checkLab(t, browser, base) {
   }
   const previous = await read();
   losingContext = true;
-  await p.locator(".st-exhibit canvas").dispatchEvent("webglcontextlost");
+  await p.locator(".st-exhibit canvas").evaluate(require("./block-graphics.cjs"));
   await lab.getByText(/Không có WebGL/).waitFor();
   assert.deepEqual(await read(), previous);
   assert.equal(await lab.locator(".lab-plot").count(), 1);

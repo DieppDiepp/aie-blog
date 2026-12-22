@@ -5,6 +5,9 @@ module.exports = async function checkRecovery(browser, base) {
     reducedMotion: "reduce",
   });
   try {
+    await page.route("**/*", (r) =>
+      r.request().url().startsWith(base) ? r.continue() : r.abort(),
+    );
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (msg) => {
@@ -22,6 +25,12 @@ module.exports = async function checkRecovery(browser, base) {
       });
       const get = HTMLCanvasElement.prototype.getContext;
       window.requests = [];
+      window.deny = 0;
+      window.surfaces = [];
+      sessionStorage.setItem(
+        "aie.pose",
+        JSON.stringify({ x: -38, z: -26, yaw: 0.62, heading: 0.62 }),
+      );
       // WebGL 2 can be available without renderable floating-point colours.
       // Exercise the second recovery in that configuration.
       window.compact = false;
@@ -59,6 +68,11 @@ module.exports = async function checkRecovery(browser, base) {
       HTMLCanvasElement.prototype.getContext = function (name, opts) {
         if (name === "webgl2" && this.closest(".st-world") && opts) {
           window.requests.push([opts.powerPreference, opts.antialias]);
+          window.surfaces.push(this);
+          if (window.deny > 0) {
+            window.deny--;
+            return null;
+          }
           if (window.block || opts.powerPreference === "high-performance")
             return null;
         }
@@ -72,13 +86,18 @@ module.exports = async function checkRecovery(browser, base) {
       await page.locator(".ov-intro [role=status]").innerText(),
       /WebGL 2/,
     );
-    assert.deepEqual(await page.evaluate(() => window.requests.slice(0, 2)), [
+    assert.deepEqual(await page.evaluate(() => window.requests), [
       ["high-performance", true],
       ["default", false],
+      ["default", false],
     ]);
-    await page.evaluate(() => (window.block = false));
-    const resume = async () => {
-      await retry.evaluate((button) => button.click());
+    assert.equal(await page.evaluate(() => new Set(window.surfaces).size), 2);
+    await page.evaluate(() => {
+      window.block = false;
+      // Both options are refused on the first surface only.
+      window.deny = 2;
+    });
+    const ready = async () => {
       await page.waitForFunction(
         () => !!document.querySelector(".st-compass span")?.style.transform,
         null,
@@ -86,12 +105,46 @@ module.exports = async function checkRecovery(browser, base) {
       );
       assert.equal(new URL(page.url()).hash, "#walk");
       assert.equal(await page.locator(".st-world > canvas").count(), 1);
+      return page
+        .locator(".st-compass span")
+        .first()
+        .evaluate((el) => el.style.transform);
     };
-    await resume();
+    const resume = async () => {
+      await retry.evaluate((button) => button.click());
+      return ready();
+    };
+    const heading = await resume();
+    assert.equal(await page.evaluate(() => window.requests.length), 6);
+    // This actually invalidates the context and its GPU resources. Keep
+    // denying WebGL for the first replacement, as during a GPU restart.
+    await page.evaluate(() => {
+      window.deny = 1;
+      window.beforeLoss = document.querySelector(".st-world > canvas");
+      window.beforeLoss
+        .getContext("webgl2")
+        .getExtension("WEBGL_lose_context")
+        .loseContext();
+    });
+    await page.waitForFunction(() => !window.beforeLoss.isConnected);
+    assert.equal(await ready(), heading);
+    assert.deepEqual(await page.evaluate(() => window.requests.slice(6)), [
+      ["default", false],
+      ["default", false],
+    ]);
+    const pose = await page.evaluate(() =>
+      JSON.parse(sessionStorage.getItem("aie.pose")),
+    );
+    assert.equal(pose.yaw, 0.62);
+    assert.equal(pose.x, -38);
+    assert.equal(pose.z, -26);
+    // A second loss in quick succession must not start a retry loop.
     await page.evaluate(() =>
       document
         .querySelector(".st-world > canvas")
-        .dispatchEvent(new Event("webglcontextlost")),
+        .getContext("webgl2")
+        .getExtension("WEBGL_lose_context")
+        .loseContext(),
     );
     await retry.waitFor();
     assert.match(
@@ -105,8 +158,74 @@ module.exports = async function checkRecovery(browser, base) {
       timeout: 15000,
     });
     await page.evaluate(require("./sky-projection.cjs"));
+    // Detached contexts should not occupy GPU slots. Leaving the walk
+    // during a pending retry must cancel the request altogether.
+    await page.evaluate(() => {
+      window.lastGL = document
+        .querySelector(".st-world > canvas")
+        .getContext("webgl2");
+      location.hash = "#home";
+    });
+    await page.waitForFunction(() => window.lastGL.isContextLost());
+    await page.evaluate(() => {
+      window.block = true;
+      location.hash = "#walk";
+    });
+    await page.getByText("Đang kết nối lại đồ họa 3D…").waitFor();
+    const count = await page.evaluate(() => {
+      location.hash = "#home";
+      return window.requests.length;
+    });
+    await page.waitForTimeout(1200);
+    assert.equal(await page.evaluate(() => window.requests.length), count);
+    assert.equal(await page.locator(".st-world > canvas").count(), 0);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
   }
+  await checkSeatedLoss(browser, base);
 };
+
+// Seated interactions dispose the walking controls and compile new shaders.
+// Lose WebGL during the first draw, before the browser delivers the event.
+async function checkSeatedLoss(browser, base) {
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    reducedMotion: "reduce",
+  });
+  const errors = [];
+  try {
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/*", (r) =>
+      r.request().url().startsWith(base) ? r.continue() : r.abort(),
+    );
+    await page.addInitScript(() => {
+      Object.defineProperty(HTMLElement.prototype, "requestPointerLock", {
+        value: undefined,
+      });
+      sessionStorage.setItem(
+        "aie.pose",
+        JSON.stringify({ x: -4.95, z: 15.2, yaw: 0.63, heading: 0.25 }),
+      );
+    });
+    await page.goto(base + "#walk", { waitUntil: "domcontentloaded" });
+    const seat = page.getByRole("button", { name: "Cầm quân trắng" });
+    await seat.evaluate((button) => button.click());
+    await page.locator(".st-world[data-chess] > canvas").evaluate((canvas) => {
+      window.chessCanvas = canvas;
+      canvas
+        .getContext("webgl2")
+        .getExtension("WEBGL_lose_context")
+        .loseContext();
+    });
+    await page.waitForFunction(() => !window.chessCanvas.isConnected);
+    await seat.waitFor({ timeout: 35000 });
+    assert.equal(await page.locator(".st-world > canvas").count(), 1);
+    assert.equal(await page.locator(".st-world[data-chess]").count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}

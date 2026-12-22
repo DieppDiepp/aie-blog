@@ -1,9 +1,15 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import * as T from "three";
-import { createStationRenderer } from "./station-renderer";
+import { createStationRenderer, StationContextError } from "./station-renderer";
 import {
   loadOptions,
   saveOptions,
@@ -156,7 +162,8 @@ type Props = {
   articles: Entry[];
   initial: number;
   trip: Trip | null;
-  onFailure: (reason: "context" | "lost") => void;
+  interruptTrip: () => void;
+  onFailure: (reason: "context" | "lost" | "load") => void;
   onSelect: (index: number) => void;
   vaultMenu: (active: boolean, list?: boolean) => void;
   onVisit: (room: Room | "machine") => void;
@@ -174,9 +181,62 @@ export default function World(props: Props) {
         Đang dựng kho…
       </div>
     );
-  return <MountedWorld {...props} />;
+  return <WorldSession {...props} />;
+}
+
+// Remount on a fresh canvas: a lost renderer also invalidates GPU-only
+// lighting, shadow maps, and the instrument surfaces. Leave the current
+// URL and article selection intact while the old scene is disposed.
+function WorldSession(props: Props) {
+  const { onFailure, interruptTrip } = props;
+  const lastLoss = useRef(-Infinity);
+  const [retry, setRetry] = useState<"context" | "lost" | null>(null);
+  const [delay, setDelay] = useState(0);
+  const recover = useCallback<Props["onFailure"]>(
+    (reason) => {
+      if (reason === "lost") {
+        interruptTrip();
+        const now = performance.now();
+        if (now - lastLoss.current < 30000) return onFailure("lost");
+        lastLoss.current = now;
+        setRetry("lost");
+        setDelay(700);
+      } else if (reason === "context" && retry !== "context") {
+        // A GPU restart may outlive the first attempt on the new canvas.
+        setRetry("context");
+        setDelay(retry === "lost" ? 1600 : 900);
+      } else {
+        onFailure(reason);
+      }
+    },
+    [interruptTrip, onFailure, retry],
+  );
+  useEffect(() => {
+    if (!delay) return;
+    let timer: number | undefined;
+    function schedule() {
+      window.clearTimeout(timer);
+      if (!document.hidden) timer = window.setTimeout(() => setDelay(0), delay);
+    }
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }, [delay]);
+  if (delay)
+    return (
+      <div className="st-loading" role="status">
+        Đang kết nối lại đồ họa 3D…
+      </div>
+    );
+  return (
+    <MountedWorld {...props} basicOnly={retry !== null} onFailure={recover} />
+  );
 }
 function MountedWorld({
+  basicOnly,
   launchScenery,
   sound,
   toggleSound,
@@ -202,7 +262,7 @@ function MountedWorld({
   onFailure,
   onVisit,
   vaultMenu,
-}: Props) {
+}: Props & { basicOnly: boolean }) {
   const [depth, setDepth] = useState<"deck" | "flight" | "slots" | "book">(
     "deck",
   );
@@ -378,10 +438,15 @@ function MountedWorld({
     const el = canvas.current!;
     let renderer: T.WebGLRenderer;
     try {
-      renderer = createStationRenderer(el, walking);
+      renderer = createStationRenderer(el, walking, basicOnly);
     } catch (error) {
-      console.error("Station WebGL initialization failed", error);
-      onFailure("context");
+      if (error instanceof StationContextError) {
+        console.warn("Station WebGL 2 context unavailable", error);
+        onFailure("context");
+      } else {
+        console.error("Station renderer initialization failed", error);
+        onFailure("load");
+      }
       return;
     }
     if (walking) {
@@ -433,7 +498,19 @@ function MountedWorld({
     const stationary = walking ? new WalkMeter() : null;
     let stillFrame: number | undefined;
     let movingFrame: number | undefined;
-    const frames = new FrameQueue(draw, window);
+    const gl = renderer.getContext();
+    const frames = new FrameQueue((now) => {
+      // A driver reset makes shader creation return null immediately, but
+      // webglcontextlost is queued and can arrive after the next frame.
+      if (gl.isContextLost()) return;
+      try {
+        draw(now);
+      } catch (error) {
+        // Let the loss listener handle a reset during a draw. Real shader
+        // and application errors must still reach the caller.
+        if (!gl.isContextLost()) throw error;
+      }
+    }, window);
     let last = 0;
     let dirty = true,
       current: Target | null = null;
@@ -1211,12 +1288,14 @@ function MountedWorld({
       }
       frames.defer(now, preview.wait);
     }
-    function restoreLight() {
-      city?.sunlight.invalidate();
-      exhibit?.layer?.clear();
-      wake();
+    // Piano, chess and the well detach walking controls. The renderer
+    // must still own the loss listener while those controls are absent.
+    function contextLost() {
+      frames.dispose();
+      preserve();
+      onFailure("lost");
     }
-    el.addEventListener("webglcontextrestored", restoreLight);
+    el.addEventListener("webglcontextlost", contextLost, { once: true });
     function scheduleWalk() {
       frames.defer(last, dirty ? 0 : cadence.wait);
     }
@@ -1940,7 +2019,6 @@ function MountedWorld({
         lower ? null : city,
         lower?.camera ?? camera,
         {
-          onFailure: () => onFailure("lost"),
           activity: () => {
             if (frames.sleeping || !frames.pending) wake();
           },
@@ -2919,7 +2997,7 @@ function MountedWorld({
       observer.disconnect();
       window.clearTimeout(hideZoom);
       scenery?.dispose();
-      el.removeEventListener("webglcontextrestored", restoreLight);
+      el.removeEventListener("webglcontextlost", contextLost);
       document.removeEventListener("visibilitychange", visibility);
       instrument.current = null;
       present.current = null;
@@ -2957,13 +3035,19 @@ function MountedWorld({
       // A strict-mode remount can reuse the same canvas and GL context.
       // Texture uploads may have left these flags on, which WebGL rejects
       // when the next renderer initializes its 3D placeholder textures.
-      const gl = renderer.getContext();
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      if (!gl.isContextLost()) {
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      }
       renderer.dispose();
+      // Release a detached surface immediately. A connected canvas can be
+      // reused by Strict Mode or another effect on the same React node.
+      if (!el.isConnected && !gl.isContextLost())
+        gl.getExtension("WEBGL_lose_context")?.loseContext();
     };
   }, [
     walking,
+    basicOnly,
     launchScenery,
     direct,
     vaultMenu,

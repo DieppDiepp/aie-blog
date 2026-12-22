@@ -391,7 +391,8 @@
 .ov-intro .st-main kbd {
   border: 1px solid #0b1521a1;
 }
-.ov-intro .ov-retry {
+.ov-intro .ov-retry,
+.st-bottom .ov-retry {
   color: #ffcb94;
   background: none;
   border: 0;

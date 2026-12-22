@@ -199,7 +199,7 @@ module.exports = async function checkMachine(t, browser, base) {
   await touch.getByRole("button", { name: "Xem lại" }).tap();
   await touch.getByRole("button", { name: "Tạm dừng" }).tap();
   await touch.getByRole("button", { name: "Tiếp tục" }).waitFor();
-  await touch.locator(".st-world canvas").dispatchEvent("webglcontextlost");
+  await touch.locator(".st-world canvas").evaluate(require("./block-graphics.cjs"));
   await shelf.first().waitFor();
   assert.deepEqual(await hrefs(), articles);
   assert.deepEqual(errors, []);

@@ -16,7 +16,6 @@ export function bindInput(
   actions: {
     activity?: () => void;
     zoom: (factor: number) => void;
-    onFailure: () => void;
     study: () => void;
     tune: () => void;
     visit: () => void;
@@ -493,7 +492,6 @@ export function bindInput(
   el.addEventListener("pointerup", up);
   el.addEventListener("pointercancel", lost);
   el.addEventListener("lostpointercapture", lost);
-  el.addEventListener("webglcontextlost", actions.onFailure);
   return {
     pause: blur,
     suspend() {
@@ -527,7 +525,6 @@ export function bindInput(
       el.removeEventListener("pointerup", up);
       el.removeEventListener("pointercancel", lost);
       el.removeEventListener("lostpointercapture", lost);
-      el.removeEventListener("webglcontextlost", actions.onFailure);
       dashButton?.removeEventListener("pointerdown", hold);
       dashPad?.removeEventListener("lostpointercapture", releaseSprint);
       dashPad?.removeEventListener("pointerup", releaseSprint);

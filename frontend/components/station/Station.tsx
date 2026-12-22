@@ -614,6 +614,8 @@ export default function Station({
     },
     [open],
   );
+  // A recovered walk resumes at the saved pose, not the last Atlas destination.
+  const interruptTrip = useCallback(() => startTrip(null), []);
   const unavailable = useCallback(
     (reason: "context" | "lost" | "load" = "load") => {
       setFailure(reason);
@@ -860,6 +862,7 @@ export default function Station({
           onVisit={visit}
           vaultMenu={vaultMenu}
           onFailure={unavailable}
+          interruptTrip={interruptTrip}
         />
       )}
       {mapped && (
@@ -877,7 +880,16 @@ export default function Station({
           {failed && (
             <p role="status">
               Không tải được 3D. Bạn vẫn có thể mở từng khu và đọc bài trực
-              tiếp.
+              tiếp.{" "}
+              {(failure === "lost" || failure === "context") && (
+                <button
+                  type="button"
+                  className="ov-retry"
+                  onClick={() => open(view)}
+                >
+                  Thử lại 3D
+                </button>
+              )}
             </p>
           )}
           {pavilion && (
