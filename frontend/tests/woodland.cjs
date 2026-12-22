@@ -326,7 +326,7 @@ test("streamed verge roots meet the painted contact marks and stay outside water
     const g = mesh.geometry;
     const { position, color, normal } = g.attributes;
     const sphere = g.boundingSphere.clone().applyMatrix4(mesh.matrixWorld);
-    const shader = { ...T.ShaderLib.standard, uniforms: {} };
+    const shader = { ...T.ShaderLib.lambert, uniforms: {} };
     mesh.material.onBeforeCompile(shader);
     assert.equal(shader.uniforms.vergeForce, air.force);
     assert.equal(shader.uniforms.vergeTime, air.clock);
@@ -346,7 +346,8 @@ test("streamed verge roots meet the painted contact marks and stay outside water
     let moving = 0;
     for (let i = 0; i < position.count; i++) {
       p.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
-      const reach = (1 - color.getW(i)) * vergeReach;
+      const stiffness = color.array[i * 4 + 3] >> 3;
+      const reach = (1 - stiffness / 31) * vergeReach;
       if (!reach) {
         if (p.y < deckY + terrainHeight(p.x, p.z)) roots.push(p.clone());
         continue;
@@ -399,7 +400,85 @@ test("streamed verge roots meet the painted contact marks and stay outside water
     }
     disposeScene(mesh);
   }
-  assert.ok(bytes < 290000 && triangles < 14000);
+  assert.ok(bytes <= 276000 && triangles <= 13200);
+});
+
+test("each painted wildflower has one continuous cup with opposite petal edges and an attached stem", () => {
+  const { assembly } = lib("assembly");
+  const { woodlandDecor } = lib("woodland-decor");
+  const { vergeBeds } = lib("verge");
+  const { corner } = lib("verge-light");
+  for (const { bridge } of woods) {
+    const { mesh } = assembly(woodlandDecor(bridge)).finish();
+    mesh.updateMatrixWorld();
+    const { attributes, index } = mesh.geometry;
+    const { color, position } = attributes;
+    const code = (i) => color.array[i * 4 + 3];
+    const kind = (i) => code(i) & 7;
+    const point = (i) =>
+      new T.Vector3().fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+    const cups = new Map();
+    for (let i = 0; i < position.count; i++) {
+      if (kind(i) === corner.heart)
+        cups.set(i, { stems: 0, petals: new Map() });
+    }
+    const flowers = Array.from(vergeBeds(bridge))
+      .flatMap((bed) => bed.plants)
+      .filter((plant) => plant.flower);
+    assert.equal(cups.size, flowers.length);
+    let leaves = 0;
+    for (let j = 0; j < index.count; j += 3) {
+      const ids = Array.from(index.array.subarray(j, j + 3));
+      const tags = ids.map(kind);
+      const hub = ids.find((i) => cups.has(i));
+      if (tags.includes(corner.petalL) || tags.includes(corner.petalR)) {
+        assert.deepEqual(tags.sort(), [corner.heart, corner.petalL, corner.petalR]);
+        assert.ok(new T.Triangle(...ids.map(point)).getArea() > 0.0004);
+        const { petals } = cups.get(hub);
+        for (const i of ids) {
+          if (i === hub) continue;
+          assert.equal(code(i) >> 3, code(hub) >> 3);
+          petals.set(i, (petals.get(i) || 0) + 1);
+        }
+      } else if (hub !== undefined) {
+        assert.equal(tags.filter((tag) => tag === corner.plain).length, 2);
+        cups.get(hub).stems++;
+      } else if (tags.includes(corner.tip)) {
+        leaves++;
+        assert.ok(tags.includes(corner.leafR));
+        assert.ok(tags.includes(corner.ridge) || tags.includes(corner.leafL));
+      }
+    }
+    let i = 0;
+    for (const { stems, petals } of cups.values()) {
+      const { size } = flowers[i++];
+      assert.equal(stems, 2);
+      assert.equal(petals.size, bridge.site.id === "sky" && size >= 0.235 ? 8 : 6);
+      for (const faces of petals.values()) assert.equal(faces, 2);
+    }
+    assert.ok(leaves >= 3 * flowers.length);
+    disposeScene(mesh);
+  }
+});
+
+test("verge lighting keeps the static props, leaf ribs and pollen in one vertex-lit draw without extra maps", () => {
+  const { assembly } = lib("assembly");
+  const { woodlandDecor } = lib("woodland-decor");
+  const { mesh } = assembly(woodlandDecor(woods[0].bridge)).finish();
+  assert.ok(mesh.material.isMeshLambertMaterial);
+  assert.deepEqual(mesh.geometry.groups, []);
+  assert.deepEqual(Object.keys(mesh.geometry.attributes).sort(), [
+    "color", "normal", "position",
+  ]);
+  const shader = { ...T.ShaderLib.lambert, uniforms: {} };
+  mesh.material.onBeforeCompile(shader);
+  assert.deepEqual(Object.keys(shader.uniforms).sort(), ["vergeForce", "vergeTime"]);
+  assert.match(shader.vertexShader, /getHemisphereLightIrradiance/);
+  assert.match(shader.vertexShader, /floor\(packedBud\*\.125\)\/31\./);
+  assert.match(shader.fragmentShader, /pollen/);
+  assert.match(shader.fragmentShader, /rib=along/);
+  assert.doesNotMatch(shader.fragmentShader, /#include <lights_fragment_|sampler2D/);
+  disposeScene(mesh);
 });
 
 test("the walking lens keeps every visible pet and flower, including the first frame after a turn", () => {
