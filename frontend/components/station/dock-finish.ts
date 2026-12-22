@@ -76,17 +76,6 @@ export function dockSheet() {
       bytes[k + 2] = color >>> 8;
       bytes[k + 3] = color;
     }
-    // Partial coverage on diagonal badges avoids stair steps at arm's length.
-    function stroke(start: number, j: number, w: number, color: number) {
-      for (let i = Math.floor(start); i < start + w; i++) {
-        const coverage = Math.min(1, i + 1 - start, start + w - i);
-        const k = ((y + j) * width + x + i) * 4;
-        for (let c = 0; c < 4; c++) {
-          const tone = (color >>> (24 - 8 * c)) & 255;
-          bytes[k + c] += Math.round((tone - bytes[k + c]) * coverage);
-        }
-      }
-    }
     function rect(x: number, y: number, w: number, h: number, color: number) {
       for (let j = y; j < y + h; j++)
         for (let i = x; i < x + w; i++) paint(i, j, color);
@@ -98,11 +87,31 @@ export function dockSheet() {
     function fill(color: number) {
       rect(0, 0, size, size, color);
     }
-    return { paint, rect, pair, fill, stroke };
+    // Baked contact shadows fade out from the inside of each reveal.
+    // Do not dim the lamps: A is emitted light, independent of albedo.
+    function shade(
+      left: number,
+      bottom: number,
+      w: number,
+      h: number,
+      radius: number,
+    ) {
+      for (let j = 0; j < h; j++) {
+        for (let i = 0; i < w; i++) {
+          const d = Math.min(i, w - 1 - i, j, h - 1 - j);
+          if (d >= radius) continue;
+          const factor = 1 - 0.43 * (1 - d / radius) ** 2;
+          const k = ((y + bottom + j) * width + x + left + i) * 4;
+          for (let c = 0; c < 3; c++)
+            bytes[k + c] = Math.round(bytes[k + c] * factor);
+        }
+      }
+    }
+    return { paint, rect, pair, fill, shade };
   }
-  // Two spare tiles carry the unmarked chamfer and the exhaust cap.
-  for (const kind of [trim.ivory, trim.belt, 14, 15]) {
-    const { fill, rect, pair, stroke } = cell(kind);
+  // The cap uses a spare cell, with the same vents as the white belt.
+  for (const kind of [trim.ivory, trim.belt, 15]) {
+    const { fill, rect, pair } = cell(kind);
     fill(kind === 15 ? iron : alloy);
     rect(0, 0, 48, 11, ink);
     rect(0, 43, 48, 2, iron);
@@ -111,22 +120,26 @@ export function dockSheet() {
     for (let i = 4; i < 14; i += 2) pair(i, 11, 1, 12, ink);
     rect(9, 5, 30, 3, light);
     if (kind === trim.belt) rect(0, 27, 48, 4, orange);
-    if (kind === trim.ivory)
-      for (let y = 15; y < 39; y++) {
-        for (let i = 0; i < 3; i++)
-          stroke(15 + i * 5 + (y - 15) * 0.24, y, 3, orange);
-      }
   }
   for (const kind of [trim.glass, trim.cells]) {
-    const { fill, rect, pair } = cell(kind);
+    const { fill, rect, pair, shade } = cell(kind);
     fill(ink);
     pair(0, 3, 3, 42, alloy);
     rect(4, 4, 40, 39, glass);
     if (kind === trim.cells) {
       pair(4, 4, 7, 39, orange);
       pair(5, 11, 4, 26, rust);
-      for (let y = 11; y < 37; y += 5) pair(5, y, 4, 1, ink);
+      for (let y = 11; y < 37; y += 5) {
+        pair(5, y, 4, 1, ink);
+        pair(5, y - 1, 4, 1, 0xdd632300);
+      }
+      pair(4, 5, 1, 37, 0xff985200);
+      pair(5, 8, 4, 1, iron);
+      pair(5, 38, 4, 1, iron);
     }
+    shade(3, 3, 42, 42, 7);
+    pair(0, 6, 3, 2, gold);
+    pair(0, 38, 3, 2, gold);
     rect(9, 43, 30, 2, light);
     for (let i = 13; i < 36; i += 5) rect(i, 7, 2, 4, 0x85401b52);
   }
@@ -144,10 +157,11 @@ export function dockSheet() {
     for (let j = 0; j < 48; j += 12) rect(0, j, 48, 1, iron);
   }
   {
-    const { fill, rect, pair } = cell(trim.bulkhead);
+    const { fill, rect, pair, shade } = cell(trim.bulkhead);
     fill(ink);
     for (let j = 1; j < 48; j += 4) rect(0, j, 48, 2, 0x33435500);
     pair(9, 0, 1, 48, light);
+    shade(0, 0, 48, 48, 12);
   }
   {
     const { fill, rect, pair } = cell(trim.rim);
@@ -158,7 +172,7 @@ export function dockSheet() {
     rect(0, 45, 48, 3, light);
   }
   {
-    const { fill, pair, rect, paint, stroke } = cell(trim.gate);
+    const { fill, pair, rect, paint, shade } = cell(trim.gate);
     fill(orange);
     pair(2, 0, 2, 48, ink);
     for (let y = 5; y < 47; y += 7) pair(5, y, 1, 2, ink);
@@ -180,12 +194,12 @@ export function dockSheet() {
         pair(x, j, 1, 1, rust);
         pair(x + 1, j, 1, 1, 0xff9d4a00);
       }
-      if (d < 7) {
-        stroke(15.5 + d, j, 2, alloy);
-        stroke(30.5 - d, j, 2, alloy);
-      }
     }
     rect(20, 32, 8, 2, ink);
+    rect(20, 31, 8, 1, gold);
+    pair(4, 9, 1, 30, 0xffae6900);
+    shade(0, 0, 48, 48, 8);
+    shade(12, 14, 24, 20, 4);
   }
   {
     const { fill, rect } = cell(trim.guide);
@@ -244,7 +258,7 @@ export const dockPaint = /* glsl */ `
    float repeatU=part<=${trim.exhaust}. ? 8. : part==${trim.rim}. ? 16. : 1.;
    float bay=(u-part*${channel.width})*repeatU;
    float id=part;
-   if(part==${trim.ivory}.)id=world.y>6.?15.:mod(floor(bay),2.)<1.?14.:0.;
+   if(part==${trim.ivory}. && world.y>6.)id=15.;
    vec2 tile=vec2(mod(id,4.),floor(id*.25));
    // Stop at the last mip that still has six texels per tile.
    // Inset by half a texel at the coarser of the two sampled levels.
@@ -256,8 +270,27 @@ export const dockPaint = /* glsl */ `
    bool blue=part==${trim.throat}.||part==${trim.blade}.||part==${trim.hub}.;
    glow=(blue?vec3(.04,1.,1.86):vec3(1.81,.72,.17))*metal.a;
    if(part==${trim.cells}.||part==${trim.glass}.){
-     float pane=1.-smoothstep(.07,.126,metal.r);
+     // Keep the reflective opening fixed as shaded metal changes mip.
+     float halfWidth=part==${trim.cells}. ? 13. : 20.;
+     float pane=strip(fract(bay)-.5,halfWidth/${size}.,aa.x*8.);
+     pane*=strip(v-23.5/${size}.,19.5/${size}.,aa.y);
      glow+=gallery(vec2(bay,1.-v),vec2(aa.x*8.,aa.y),n,view,ray)*vec3(.47,.71,.74)*pane;
+   }else if(id==${trim.ivory}. && mod(floor(bay),2.)>.5){
+     // The fascia is up to ten times wider than it is high. Filter
+     // each stroke across its own slope instead of stretching a decal.
+     float y=v-.545;
+     float x=fract(bay)-.5-.079*y;
+     float pixel=aa.x*8.+aa.y*.079;
+     float bars=strip(x,.016,pixel)+strip(x-.049,.016,pixel)+strip(x+.049,.016,pixel);
+     shell=mix(shell,vec3(.953,.114,.012),min(1.,bars)*strip(y,.257,aa.y));
+   }else if(part==${trim.gate}.){
+     // Apply the seal in panel space so it rides the sliding leaves.
+     float distanceToSeal=abs(bay-.5)+1.41*abs(v-.476)-.186;
+     float pixel=aa.x+1.41*aa.y;
+     float rim=strip(distanceToSeal,.021,pixel);
+     float lip=strip(distanceToSeal+.036,.008,pixel);
+     shell=mix(shell*(.74+.32*v),vec3(.99,.913,.765),rim);
+     shell*=1.-.49*lip;
    }else if(part==${trim.bulkhead}.){
      float r=length(world.yz-vec2(${aperture.y},0.));
      float width=aa.x*8.+aa.y*2.76;

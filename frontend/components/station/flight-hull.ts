@@ -248,34 +248,30 @@ export function shipSections(
   };
 }
 
-export function flightHull(
-  scene: T.Scene,
-  sky: ReturnType<typeof skyLighting>,
-  journey: { value: number },
-  stone: T.DataTexture,
-  leaves: T.Texture | null = null,
+// Both programs use the same panels, sky, slab finish and gallery.
+// Keep the garden's leaf projection and the hangar's moving hardware
+// out of each other's pixel programs, even on a wide cinematic lens.
+export function hullPaint(
+  uniforms: T.ShaderMaterial["uniforms"],
+  district: "gardens" | "dock",
 ) {
-  const sheet = dockSheet();
-  const paint = new T.ShaderMaterial({
-    uniforms: {
-      ...sky,
-      journey,
-      strata: { value: stone },
-      orchard: { value: leaves },
-      dockSheet: { value: sheet },
-    },
+  const gardens = district === "gardens";
+  return new T.ShaderMaterial({
+    name: gardens ? "Winter garden and sails" : "Hull and service dock",
+    uniforms,
+    defines: gardens ? { GARDEN_DECK: 1 } : {},
     vertexShader: /* glsl */ `
  varying vec3 world,N;
  varying vec2 panel;
  uniform float journey;
  ${panelCoordinates}
- ${dockMotion}
+ ${gardens ? "" : dockMotion}
  void main(){
   panel=panelCoordinates(uv);
   world=(instanceMatrix*vec4(position,1.)).xyz;
   mat3 axes=mat3(instanceMatrix);
   N=axes*(normal/vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2])));
-  dockPose(world,N,panel,journey);
+  ${gardens ? "" : "dockPose(world,N,panel,journey);"}
   gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
  }`,
     fragmentShader:
@@ -299,8 +295,7 @@ export function flightHull(
    return (overlap+max(0.,w+r+abs(d)-1.))*(.5/r);
  }
 
- ${gardenGlass}
- ${dockTools}
+ ${gardens ? gardenGlass : dockTools}
  vec3 gallery(vec2 pane,vec2 aa,vec3 n,vec3 view,vec3 ray){
    vec2 p=vec2(3.*pane.x,1.-pane.y);
    vec2 offset=vec2(dot(view,vec3(n.z,0.,-n.x)),view.y)/max(.3,dot(n,view));
@@ -430,6 +425,7 @@ export function flightHull(
     float heat=passing*passing;
     glow=gold*((.10+.62*heat)*ribs*vent+.17*rim+.55*seam*(1.-flange));
     glow+=gold*.74*strip(bay,.03,aa.x)*strip(v-.6,.084,aa.y);
+  #ifdef GARDEN_DECK
   }else if(kind==7.){
     // Flow lines on the tall vanes. u runs from the foot to the tip.
     float margin=min(v,1.-v);
@@ -452,8 +448,10 @@ export function flightHull(
     glow=gold*strip(margin-.09,.009,aa.y)*(.29+skyWeights.z)+light*.24*bevel;
   }else if(kind==8.||kind>=12.){
     ${winterTerraces}
+  #else
   }else if(kind==9.){
     ${dockPaint}
+  #endif
   }
   float ambient=.44+.21*n.y;
   vec3 c=(shell*(ambient+.66*sun)+.46*glint)*light+glow;
@@ -463,6 +461,26 @@ export function flightHull(
   #include <colorspace_fragment>
  }`,
   });
+}
+
+export function flightHull(
+  scene: T.Scene,
+  sky: ReturnType<typeof skyLighting>,
+  journey: { value: number },
+  stone: T.DataTexture,
+  leaves: T.Texture | null = null,
+) {
+  const sheet = dockSheet();
+  const paint = hullPaint(
+    {
+      ...sky,
+      journey,
+      strata: { value: stone },
+      orchard: { value: leaves },
+      dockSheet: { value: sheet },
+    },
+    "dock",
+  );
   paint.addEventListener("dispose", () => sheet.dispose());
   const rings: T.Matrix4[] = [],
     arms: T.Matrix4[] = [],

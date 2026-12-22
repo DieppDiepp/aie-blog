@@ -1,4 +1,5 @@
 import * as T from "three";
+import { hullPaint } from "./flight-hull";
 import { serviceDock } from "./dock-hangar";
 import { skylineUV } from "./skyline-panels";
 import { winterGarden } from "./winter-garden";
@@ -315,7 +316,7 @@ export function skyline(
 
   // Two cantilevered beds bridge the gap between the paving and the first
   // collar. Leave the four walkable bridge mouths open on either side.
-  for (const bed of planters) {
+  function planter(bed: (typeof planters)[number]) {
     const { x, z } = bed;
     const { rimX, rimZ, inset, soilX, soilZ } = flowerBed;
     deck(
@@ -345,9 +346,13 @@ export function skyline(
       uv.push(3 + 3 * u, 2 * turf + 0.5 + 0.5 * v);
       indices.push(hub, hub + i + 1, hub + ((i + 1) % 12) + 1);
     }
-    pocketGarden(land, bed, crown, bark, vines);
     finish();
   }
+  planter(planters[0]);
+  // Keep foliage batching in traversal order even though the eastern
+  // bed now sits next to the dock in the opaque index buffer.
+  for (const bed of planters) pocketGarden(land, bed, crown, bark, vines);
+
   // The three fins flare into the upper concourse, sweep aft and narrow
   // to a bronze leading edge. Separate front, back and recessed side skins.
   const hub = superstructure.sails;
@@ -414,6 +419,11 @@ export function skyline(
     finish();
   }
 
+  // The two beds project onto opposite sides of the well. Keeping the
+  // right bed with its own spars avoids drawing the sails between them.
+  const eastStart = sectors.length;
+  planter(planters[1]);
+
   // A low, swept maintenance hangar, with copper drive vanes at the
   // waterline and long panoramic windows instead of another dome.
   const east = superstructure.dock;
@@ -453,7 +463,8 @@ export function skyline(
     packed[i] = q;
   }
   g.setAttribute("position", new T.BufferAttribute(packed, 3));
-  const mesh = new T.InstancedMesh(g, [paint], 1);
+  const gardens = hullPaint(paint.uniforms, "gardens");
+  const mesh = new T.InstancedMesh(g, [paint, gardens], 1);
   const step = 1 / units;
   mesh.setMatrixAt(0, new T.Matrix4().makeScale(step, step, step));
   mesh.name = "Station superstructure";
@@ -461,5 +472,19 @@ export function skyline(
   mesh.frustumCulled = false;
   mesh.matrixAutoUpdate = false;
   scene.add(mesh);
-  return clipRanges(g, sectors, 320);
+  // A range spanning the two districts would feed incompatible panel
+  // codes to one program. Cull independently but reuse both sets of
+  // spans, the instance and every attribute, including the index.
+  const port: Pick<T.BufferGeometry, "groups"> = { groups: [] };
+  const clipPort = clipRanges(port, sectors.slice(0, eastStart), 320);
+  const clipDock = clipRanges(g, sectors.slice(eastStart), 320);
+  return (lens: T.Frustum, hidden?: number) => {
+    clipDock(lens, hidden);
+    clipPort(lens, hidden);
+    for (let i = 0; i < port.groups.length; i++) {
+      const group = port.groups[i];
+      group.materialIndex = 1;
+      g.groups.push(group);
+    }
+  };
 }

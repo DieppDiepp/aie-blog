@@ -201,7 +201,7 @@ export function partitionBy(
 // A mesh already generated in spatial order can share the clipper
 // without running through the plaza's triangle sort a second time.
 export function clipRanges(
-  geo: T.BufferGeometry,
+  geo: Pick<T.BufferGeometry, "groups">,
   cells: readonly Patch[],
   gapTriangles = 400,
 ) {

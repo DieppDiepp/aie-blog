@@ -20,7 +20,7 @@ const stops = [
   ...hosts.map(meeting),
 ];
 
-test("the ship's terraces, vaults and sails stay outside the playable surface and share a single hull finish", () => {
+test("the ship's terraces, vaults and sails stay outside the playable surface and share one indexed mesh", () => {
   const scene = new T.Scene(),
     paint = new T.ShaderMaterial();
   const { superstructure, planters, sailHeights } = lib("ship-layout");
@@ -178,7 +178,7 @@ test("the ship's terraces, vaults and sails stay outside the playable surface an
   assert.equal(g.index.version, 0);
   mesh.dispose();
   g.dispose();
-  paint.dispose();
+  for (const m of mesh.material) m.dispose();
   lib("parts").disposeScene(land);
 });
 
@@ -247,10 +247,84 @@ test("the three glazed halls meet the roof, close at each end and keep the balco
       calls += g.groups.length;
       for (const group of g.groups) total += group.count / 3;
     }
-    assert.ok(total > 0 && total <= (aspect > 1 ? 55000 : 28000), total);
-    assert.ok(calls <= (aspect > 1 ? 76 : 61), calls);
+    assert.ok(total > 0 && total <= (aspect > 1 ? 52000 : 27000), total);
+    assert.ok(calls <= (aspect > 1 ? 73 : 51), calls);
     assert.equal(g.index.version, 0);
   }
+});
+
+test("sweeping past both districts keeps doors, glazing and sails on the right programs", (t) => {
+  const scene = new T.Scene(), land = new T.Group();
+  const journey = { value: 0 };
+  const { paint } = lib("flight-hull").flightHull(scene, {}, journey, null);
+  t.after(() => {
+    lib("parts").disposeScene(scene);
+    lib("parts").disposeScene(land);
+  });
+  const clip = lib("skyline").skyline(scene, paint, land, () => {},
+    new T.MeshBasicMaterial(), new T.MeshBasicMaterial());
+  const mesh = scene.getObjectByName("Station superstructure");
+  const g = mesh.geometry, index = g.index, uv = g.attributes.uv;
+  const [dock, garden] = mesh.material;
+  assert.equal(dock, paint);
+  assert.equal(garden.uniforms.journey, journey);
+  assert.match(dock.vertexShader, /void dockPose/);
+  assert.doesNotMatch(garden.vertexShader, /void dockPose/);
+  assert.match(garden.fragmentShader, /vec3 winterGlass/);
+  assert.doesNotMatch(dock.fragmentShader, /vec3 winterGlass/);
+  assert.equal(garden.defines.GARDEN_DECK, 1);
+  assert.equal(dock.defines.GARDEN_DECK, undefined);
+  const tags = Array.from({ length: index.count / 3 }, (_, i) =>
+    uv.getY(index.getX(i * 3)) >> 12);
+  const hardware = lib("dock-finish").channel.id;
+  const camera = new T.OrthographicCamera(-75, 75, 60, -60, .1, 200);
+  camera.position.set(0, 2.3, 75);
+  const lens = new T.Frustum(), matrix = new T.Matrix4();
+  function point(x, z, radius) {
+    camera.left = -radius;
+    camera.right = radius;
+    // A tight shot ends before the long spars under the northern sails.
+    camera.far = radius === 6 ? 100 : 200;
+    camera.position.x = x;
+    camera.lookAt(x, 2.3, z);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    clip(lens.setFromProjectionMatrix(matrix.multiplyMatrices(
+      camera.projectionMatrix, camera.matrixWorldInverse)));
+  }
+  function check() {
+    const seen = new Uint8Array(tags.length);
+    const programs = new Set();
+    for (const { start, count, materialIndex } of g.groups) {
+      assert.ok(count > 0 && start % 3 === 0 && count % 3 === 0);
+      programs.add(materialIndex);
+      for (let i = start / 3; i < (start + count) / 3; i++) {
+        assert.equal(seen[i]++, 0, "overlapping index spans");
+        if (tags[i] === hardware) assert.equal(mesh.material[materialIndex], dock);
+        if (tags[i] === 7 || tags[i] === 8 || tags[i] >= 12)
+          assert.equal(mesh.material[materialIndex], garden);
+      }
+    }
+    assert.equal(g.index, index);
+    assert.equal(index.version, 0);
+    return { programs, seen };
+  }
+  // Start with a wide establishing shot, use each single-program range,
+  // turn away, then return. Stale spans must not survive either change.
+  point(0, 0, 75);
+  assert.ok(check().seen.every((v) => v === 1));
+  const full = g.groups.slice();
+  assert.equal(full.length, 2);
+  point(24, 0, 6);
+  assert.deepEqual(check().programs, new Set([0]));
+  point(-24, 0, 6);
+  assert.deepEqual(check().programs, new Set([1]));
+  point(0, 150, 75);
+  assert.equal(g.groups.length, 0);
+  point(0, 0, 75);
+  assert.ok(check().seen.every((v) => v === 1));
+  assert.equal(g.groups[0], full[0]);
+  assert.equal(g.groups[1], full[1]);
 });
 
 test("service shutters, impeller and rim share a sealed, collision-free swept volume", (t) => {
@@ -317,6 +391,16 @@ test("the dock uses a bounded, mipmapped finish and releases it with the hull", 
   assert.ok(sheet.image.data.byteLength <= 144 * 1024);
   assert.ok(sheet.generateMipmaps);
   assert.equal(sheet.minFilter, T.LinearMipmapLinearFilter);
+  // Recesses dim the metal, not the running lights. A lit corner must
+  // survive filtering just like the centre of the same strip.
+  const { trim } = lib("dock-finish");
+  const width = sheet.image.width, size = width / 4;
+  const channel = (part, x, y, c) =>
+    sheet.image.data[4 * ((Math.floor(part / 4) * size + y) * width +
+      (part % 4) * size + x) + c];
+  assert.ok(channel(trim.bulkhead, 0, 20, 0) < channel(trim.bulkhead, 24, 20, 0));
+  assert.ok(channel(trim.bulkhead, 9, 20, 3) > 0);
+  assert.equal(channel(trim.bulkhead, 9, 0, 3), channel(trim.bulkhead, 9, 20, 3));
   let releases = 0;
   sheet.addEventListener("dispose", () => releases++);
   lib("parts").disposeScene(scene);
