@@ -5,6 +5,26 @@ import type { Brush } from "./paint-paper";
 
 type Bridge = (typeof bridges)[number];
 
+// Keep the taller props on the outer shoulder of the approach, away from
+// the low camera looking uphill at a map landing. These are bridge-local
+// metres, shared by the walking grid, streamed geometry and deck painter.
+export function vergeLayout(bridge: Bridge) {
+  const dry = -Math.sign(tarn(bridge).x);
+  return {
+    corner: { u: dry * 6.6, v: 29.8 },
+    clusters: [
+      { u: -dry * 3.7, v: 29.44 },
+      { u: dry * 6.19, v: 18.78 },
+    ],
+  };
+}
+
+export const toadstools = [
+  [0, 0, 0.72],
+  [0.38, 0.18, 0.4],
+  [-0.23, 0.4, 0.3],
+] as const;
+
 // Shared between the deck painter and one streamed verge. A bed's
 // footprint is independent of the random stream used to shape its leaves.
 export function* vergeBeds(bridge: Bridge) {

@@ -481,6 +481,139 @@ test("verge lighting keeps the static props, leaf ribs and pollen in one vertex-
   disposeScene(mesh);
 });
 
+test("map arrivals keep the four roadside props out of the centre and inside their walk colliders", () => {
+  const { assembly } = lib("assembly");
+  const { woodlandDecor } = lib("woodland-decor");
+  const { vistas } = lib("island-paths");
+  const { boomLimit, frameBoom } = lib("boom");
+  const { walkReach, walkFocus } = lib("lens");
+  const { terrainHeight } = lib("terrain");
+  const { deckY } = lib("deck-bounds");
+  const { vergeLayout } = lib("verge");
+  for (const { bridge, prop } of woods) {
+    const { corner } = vergeLayout(bridge);
+    assert.ok(dist(prop, onIsland(bridge, corner.u, corner.v)) < 0.001);
+    const { mesh } = assembly(woodlandDecor(bridge)).finish();
+    mesh.updateMatrixWorld();
+    const { position, color } = mesh.geometry.attributes;
+    const points = [];
+    // The miniature is the first streamed section. Stop before the
+    // first planted bed, independent of the sorted drawing order.
+    for (let i = 0; i < position.count; i++) {
+      const p = new T.Vector3()
+        .fromBufferAttribute(position, i)
+        .applyMatrix4(mesh.matrixWorld);
+      if (dist(p, prop) > 2) break;
+      assert.equal(color.array[4 * i + 3] >> 3, 31);
+      assert.ok(dist(p, prop) < prop.radius, bridge.site.id);
+      points.push(p);
+    }
+    assert.ok(points.length > 100);
+    assert.ok(points.some((p) => p.y < deckY + terrainHeight(p.x, p.z)));
+    const pin = vistas.find((v) => v.vista.anchor.site === bridge.site.id);
+    const ux = Math.sin(pin.vista.yaw),
+      uz = Math.cos(pin.vista.yaw);
+    for (const aspect of [16 / 10, 16 / 9, 390 / 844]) {
+      const camera = new T.PerspectiveCamera(53, aspect, 0.03, 160);
+      const reach = walkReach(aspect, 1);
+      const pitch = -0.235;
+      const length = boomLimit(pin, ux, uz, reach * Math.cos(pitch));
+      const focus = new T.Vector3(
+        pin.x,
+        terrainHeight(pin.x, pin.z) + walkFocus(reach),
+        pin.z,
+      );
+      frameBoom(camera, focus, ux, uz, length, reach, pitch);
+      camera.updateMatrixWorld();
+      const side = Math.sign(corner.u);
+      // Keep the centre clear in landscape. The crate should be entirely
+      // outside a 16:10 shot. No miniature should cover the narrow mobile view.
+      const clearance =
+        aspect < 1 ? 1 : (bridge.site.id === "lab" ? 1.6 : 0.76) / aspect;
+      for (const p of points) {
+        const screen = p.clone().project(camera);
+        assert.ok(side * screen.x > clearance, bridge.site.id + " " + aspect);
+      }
+    }
+    disposeScene(mesh);
+  }
+});
+
+test("the verge reserves rigid paint for whole triangles and keeps each spotted cap over a planted stem", () => {
+  const { assembly } = lib("assembly");
+  const { woodlandDecor } = lib("woodland-decor");
+  const { finish, corner } = lib("verge-light");
+  const { vergeLayout, toadstools } = lib("verge");
+  const { deckY } = lib("deck-bounds");
+  const { terrainHeight } = lib("terrain");
+  for (const { bridge } of woods) {
+    const { mesh } = assembly(woodlandDecor(bridge)).finish();
+    mesh.updateMatrixWorld();
+    const { index, attributes } = mesh.geometry;
+    const { color, position } = attributes;
+    const paint = (i) => color.array[i * 4 + 3];
+    const rigid = (code) => code >= 248 && code < 255;
+    const counts = new Map();
+    const caps = [],
+      roots = [];
+    for (let i = 0; i < index.count; i += 3) {
+      const codes = [0, 1, 2].map((j) => paint(index.array[i + j]));
+      if (!codes.some(rigid)) continue;
+      assert.ok(codes.every((code) => code === codes[0]));
+      const kind = codes[0] & 7;
+      assert.ok(Object.values(finish).includes(kind));
+      counts.set(kind, (counts.get(kind) || 0) + 1);
+    }
+    assert.ok(counts.get(finish.timber) > 0 && counts.get(finish.cap) > 0);
+    assert.equal(counts.has(finish.roof), bridge.site.id === "desk");
+    for (let i = 0; i < position.count; i++) {
+      const code = paint(i);
+      if (code >> 3 !== 31) continue;
+      const p = new T.Vector3()
+        .fromBufferAttribute(position, i)
+        .applyMatrix4(mesh.matrixWorld);
+      if ((code & 7) === finish.cap) caps.push(p);
+      if ((code & 7) === corner.plain && p.y < deckY + terrainHeight(p.x, p.z))
+        roots.push(p);
+    }
+    const shade = [];
+    lib("island-paving").paintIsland(
+      new Proxy(
+        {
+          createRadialGradient() {
+            return { addColorStop() {} };
+          },
+          ellipse(x, z, radius) {
+            shade.push({ ...onIsland(bridge, x, z), radius });
+          },
+        },
+        { get: (obj, key) => (key in obj ? obj[key] : () => {}) },
+      ),
+      bridge,
+    );
+    for (const cluster of vergeLayout(bridge).clusters) {
+      for (const [x, z, h] of toadstools) {
+        const foot = onIsland(bridge, cluster.u + x, cluster.v + z);
+        const y = deckY + terrainHeight(foot.x, foot.z);
+        assert.ok(
+          shade.some((p) => p.radius >= 0.3 * h && dist(foot, p) < 0.12 * h),
+        );
+        assert.ok(
+          roots.some(
+            (p) => dist(foot, p) < 0.24 * h && Math.abs(y - p.y - 0.06) < 0.001,
+          ),
+        );
+        assert.ok(
+          caps.some(
+            (p) => dist(foot, p) < 0.3 * h && Math.abs(y + h - p.y) < 0.001,
+          ),
+        );
+      }
+    }
+    disposeScene(mesh);
+  }
+});
+
 test("the walking lens keeps every visible pet and flower, including the first frame after a turn", () => {
   const { assembly } = lib("assembly"),
     kit = lib("wildlife");
@@ -488,6 +621,7 @@ test("the walking lens keeps every visible pet and flower, including the first f
   const lens = new T.Frustum(),
     matrix = new T.Matrix4(),
     p = new T.Vector3();
+  let vergeTriangles = 0;
   for (const [id, { bridge }] of woods.entries()) {
     const decor = assembly(kit.woodlandDecor(bridge)).finish();
     const pets = assembly(kit.assemblePets(bridge, id)).finish();
@@ -567,6 +701,7 @@ test("the walking lens keeps every visible pet and flower, including the first f
           to = pets.root.visible ? from + body.drawRange.count : from;
         const first = plants.drawRange.start,
           end = decor.mesh.visible ? first + plants.drawRange.count : first;
+        vergeTriangles += (end - first) / 3;
         all += body.index.count + plants.index.count;
         skipped +=
           body.index.count - (to - from) + plants.index.count - (end - first);
@@ -604,6 +739,7 @@ test("the walking lens keeps every visible pet and flower, including the first f
     for (const obj of [decor.mesh, pets.root, reference.root])
       disposeScene(obj);
   }
+  assert.ok(vergeTriangles <= 665000, "verge work over 480 views: " + vergeTriangles);
 });
 
 test("cats and dogs blink independently, hiding their eye highlights until they reopen", () => {

@@ -1,4 +1,5 @@
 import { bridges } from "./archipelago";
+import { vergeLayout } from "./verge";
 import { scatter } from "./scatter";
 import { tarn, traceTrails, trailheads } from "./terrain";
 import type { Position } from "./movement";
@@ -123,7 +124,7 @@ function plant(bridge: Bridge, i: number) {
       variant: trees.length % 3,
     });
   }
-  const corner = { u: -Math.sign(pool.x) * 3.9, v: 29.5 };
+  const { corner } = vergeLayout(bridge);
   const prop = {
     ...onIsland(bridge, corner.u, corner.v),
     radius: 0.93,

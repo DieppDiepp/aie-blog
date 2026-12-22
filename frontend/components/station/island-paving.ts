@@ -10,7 +10,7 @@ import type { Brush } from "./paint-paper";
 import type { bridges } from "./archipelago";
 import { scatter } from "./scatter";
 import { walkwayLayout } from "./walkway";
-import { paintVerge } from "./verge";
+import { paintVerge, toadstools, vergeLayout } from "./verge";
 import { paintPatches } from "./meadow-patches";
 
 const tau = 2 * Math.PI;
@@ -344,6 +344,22 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
   }
   paintPatches(c, bridge, moss);
   paintVerge(c, bridge, moss);
+  // Ground the streamable miniatures in the deck atlas. The spread under
+  // each cap is proportional to its height, not to the size of its bed.
+  const { corner, clusters } = vergeLayout(bridge);
+  wash(corner.u + 0.1, corner.v + 0.06, id === "sky" ? 0.52 : 1.1, "#181f32");
+  for (const { u, v } of clusters) {
+    wash(u + 0.1, v + 0.14, 0.76, moss);
+    for (const [x, z, h] of toadstools)
+      oval(
+        u + x + 0.08 * h,
+        v + z + 0.04 * h,
+        0.39 * h,
+        0.31 * h,
+        0.5,
+        "#20163160",
+      );
+  }
   // Scattered accents on the sunlit banks follow the same seed as
   // the terrain colours. Keep the crossing and the pond clear.
   for (let i = 0; i < 154; i++) {
