@@ -1,4 +1,5 @@
 import type * as T from "three";
+import { rosePaint, rosePose, petalFlight } from "./rose-light";
 import { codex, tiltCos, tiltSin } from "./arcade-finish";
 
 // The colour alpha byte carries stiffness, then eight sets of three
@@ -20,6 +21,9 @@ export const hillPart = {
   cascade: 233,
   globe: 234,
   trail: 235,
+  pendant: 236,
+  wish: 237,
+  drift: 238,
   lantern: 239,
   crown: 244,
   books: 245,
@@ -59,6 +63,7 @@ export const hillUniforms = /* glsl */ `
     float angle=turn*(3.14159265-2.*atan(p.y,max(.0001,p.x)));
     return vec2(cos(angle),sin(angle));
   }
+  ${petalFlight}
   vec3 hillRotate(vec3 v,vec3 axis,vec2 spin){
     return v*spin.x+cross(axis,v)*spin.y+axis*(dot(v,axis)*(1.-spin.x));
   }
@@ -231,22 +236,20 @@ export const hillPose = /* glsl */ `
       }else if(part>=${k.books}.){
         hillOffset.y=part==${k.folio}. ? folioLift(t) : bookLift(t,part-${k.books}.);
         vColor.a+=.17;
-      }else if(part==${k.crown}.){
-        vColor.a=0.;
-      }else if(part>=${k.lantern}.){
+      }else if(part>=${k.lantern}. && part<${k.crown}.){
         float phase=part*2.17;
         hillOffset.xz=.13*crosswind+.11*vec2(sin(1.46*t+phase),.65*sin(1.09*t+phase));
         hillOffset.y=.17*dot(hillOffset.xz,hillOffset.xz);
-        vColor.a+=1.48*vColor.g;
+        if(vColor.b==1.){
+          vTuft=vColor.rg;
+          vColor=vec4(1.,1.,1.,.15);
+        }else vColor.a+=1.48*vColor.g;
       }else if(part==${k.globe}.){
         vColor.a=-1.;
       }else if(part==${k.cascade}.){
         vColor.a=-2.;
       }else{
-        float flex=(part-${k.trail}.)/3.;
-        float w=sin(.87*t+dot(world.xz,vec2(.63,.27)));
-        vColor.a=.25;
-        hillOffset.xz=flex*(.14*crosswind+.11*w*vec2(.86,.48));
+        ${rosePose(k)}
       }
     }
   #endif
@@ -265,7 +268,17 @@ export const hillLight = /* glsl */ `
     float ndl=dot(n,daylight);
     float transmitted=(vColor.a<.5||color.a<.92||vColor.a>1.) ? .43 : .16;
     if(vColor.a<-.24 && vColor.a>-.45)transmitted=.82;
-    hillSky+=max(ndl,-transmitted*ndl)*directionalLights[0].color;
+    float direct=max(ndl,-transmitted*ndl);
+    if(vColor.a>=0. && vColor.a<.35){
+      bool wood=vColor.a>.06 && vColor.a<.13;
+      if(wood)direct=.26+.74*max(0.,ndl);
+      else{
+        vec3 eye=normalize(-mvPosition.xyz);
+        float through=max(0.,-dot(eye,daylight));
+        direct=.58+.34*abs(ndl)+.51*through*through;
+      }
+    }
+    hillSky+=direct*directionalLights[0].color;
   #endif
   #if NUM_DIR_LIGHTS > 1
     hillSky+=max(0.,dot(n,directionalLights[1].direction))*directionalLights[1].color;
@@ -397,15 +410,7 @@ export const hillPigment = /* glsl */ `
       float meridian=arc.x*smoothstep(.01,.26,1.-abs(sphere.y));
       totalEmissiveRadiance+=vec3(.065,.56,.89)*(.19+.75*arc.y+.64*meridian+1.67*rim*rim);
     }else if(vColor.a<.5){
-      // Closed crowns need only their outer skin. The pendant petals
-      // are open strips and keep both faces.
-      if(!gl_FrontFacing && vColor.a<.125)discard;
-      vec3 tree=cameraPosition-vViewPosition*mat3(viewMatrix);
-      vec2 tile=tree.xz*.28+tree.y*vec2(.32,.37);
-      vec4 petals=textureGrad(hillLeaf,.13+.74*abs(fract(tile)*2.-1.),1.48*dFdx(tile),1.48*dFdy(tile));
-      if(petals.a<.36)discard;
-      diffuseColor.rgb*=.54+min(1.3,petals.g*2.9);
-      totalEmissiveRadiance+=.19*diffuseColor.rgb;
+      ${rosePaint}
     }
     diffuseColor.a=opacity;
   #endif

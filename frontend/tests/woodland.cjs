@@ -1090,7 +1090,7 @@ test("the four silhouette buffers stay light and returning reproduces every flow
   }
   assert.ok(bytes <= 245000, "opening bytes " + bytes);
   // Includes the four water gardens in the same streamed buffers.
-  assert.equal(total, 25773 * 3);
+  assert.equal(total, 25197 * 3);
 });
 
 function windmill() {
@@ -1249,17 +1249,25 @@ test("all five hill palms keep two ranks of leaves and a fixed base in the same 
   assert.equal(faces, 5 * 11 * 4);
 });
 
-test("circling the mill, orrery and book skips distant hills without losing the active mechanism", (t) => {
+test("circling the mill, orrery, cherry and book skips distant hills without losing the active mechanism", (t) => {
   const camera = new T.PerspectiveCamera(53, 1, 0.04, 300);
   const frustum = new T.Frustum(), projection = new T.Matrix4();
   for (const { bridge } of woods) {
     const { id } = bridge.site;
-    if (id !== "sky" && id !== "lab" && id !== "plaza") continue;
     const { mesh, frame, clip } = lib("island-stories").islandStory(bridge);
     t.after(() => disposeScene(mesh));
     const g = mesh.geometry;
     const target = frame.origin.clone();
     target.y += 6;
+    // Only the shrine and the smaller cherry have later near ranges.
+    // The last loose petal marks the end of the main tree.
+    let heroEnd = g.index.count;
+    if (id === "desk") {
+      const { drift } = lib("hill-motion").hillPart;
+      const color = g.attributes.color.array;
+      while (heroEnd && color[g.index.getX(heroEnd - 1) * 4 + 3] !== drift) heroEnd--;
+      assert.ok(heroEnd > g.userData.farCount);
+    }
     for (const aspect of [16 / 9, 390 / 844]) {
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
@@ -1277,12 +1285,13 @@ test("circling the mill, orrery and book skips distant hills without losing the 
         clip(camera.position, frustum);
         const { start, count } = g.drawRange;
         assert.ok(mesh.visible && start < g.userData.shadowCount);
-        assert.equal(start + count, g.index.count);
+        assert.ok(start + count >= heroEnd && start + count <= g.index.count);
         total += count;
       }
       const ratio = total / (72 * g.index.count);
       assert.ok(ratio < (aspect > 1 ? 0.84 : 0.77), id + " " + ratio);
       if (id === "plaza") assert.ok(total / 3 < (aspect > 1 ? 169000 : 143000));
+      if (id === "desk") assert.ok(total / 3 < (aspect > 1 ? 237000 : 214000));
     }
     assert.equal(g.index.version, 0);
   }
@@ -1363,12 +1372,76 @@ test("the atlas keeps both page edges on the binding after packing and turns out
   assert.equal(triangles, 72);
 });
 
+test("cherry petals fall from a common origin and the wishes stay tied to all five cords", (t) => {
+  const { hillPart: k } = lib("hill-motion");
+  const { bridge } = woods.find((w) => w.bridge.site.id === "desk");
+  const { mesh, frame } = lib("island-stories").islandStory(bridge);
+  t.after(() => disposeScene(mesh));
+  lib("plaza-batches").packPosition(mesh);
+  mesh.updateMatrixWorld();
+  const { index, attributes: { position, color }, userData } = mesh.geometry;
+  const { shadowStart, shadowCount, farCount } = userData;
+  const tag = (i) => color.array[4 * i + 3];
+  const points = (i) => new T.Vector3().fromBufferAttribute(position, i)
+    .applyMatrix4(mesh.matrixWorld).sub(frame.origin);
+  const seeds = new Map(), roots = new Map();
+  const cords = [], shades = new Set();
+  assert.equal(shadowStart, 0);
+  for (let i = 0; i < position.count; i++) {
+    const id = tag(i);
+    const [u, v, seed] = color.array.subarray(4 * i, 4 * i + 3);
+    if (id === k.drift) {
+      const point = points(i);
+      assert.ok(point.y > 7 && point.y < 14 && Math.hypot(point.x, point.z) < 9.2);
+      if (!seeds.has(seed)) seeds.set(seed, []);
+      seeds.get(seed).push(point.sub(new T.Vector3(
+        .14 * (u / 255 - .5) * frame.face.y, .19 * (v / 255 - .5),
+        -.14 * (u / 255 - .5) * frame.face.x,
+      )));
+    }
+    if (id === k.wish && !v) {
+      if (!roots.has(seed)) roots.set(seed, []);
+      roots.get(seed).push(points(i));
+    }
+    if (id >= k.lantern && id < k.crown && seed === 255) shades.add(id);
+  }
+  assert.equal(seeds.size, 72);
+  assert.equal(shades.size, 5);
+  for (const group of seeds.values()) {
+    assert.equal(group.length, 4);
+    for (const p of group) assert.ok(p.distanceTo(group[0]) < .003);
+  }
+  for (let i = 0; i < index.count; i += 3) {
+    const ids = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+    const parts = ids.map(tag);
+    if (parts.includes(k.fixed) && parts.some((id) => shades.has(id)))
+      for (const j of ids) if (tag(j) === k.fixed) cords.push(points(j));
+    if (parts.some((id) => id >= k.trail && id <= k.drift)) {
+      assert.ok(i >= shadowCount);
+      assert.ok(parts.every((id) => id === parts[0]));
+      if (parts[0] !== k.trail) assert.ok(i >= farCount);
+      const pigment = color.array[4 * ids[0] + 2];
+      assert.ok(ids.every((j) => color.array[4 * j + 2] === pigment));
+    }
+  }
+  assert.equal(roots.size, 10);
+  for (const pair of roots.values()) {
+    assert.equal(pair.length, 2);
+    const knot = pair[0].lerp(pair[1], .5);
+    assert.ok(cords.some((p) => p.distanceTo(knot) < .026));
+  }
+  assert.ok(index.count <= 4230 * 3 && farCount <= 3710 * 3);
+  const bytes = [index, position, color, mesh.geometry.attributes.normal]
+    .reduce((n, a) => n + a.array.byteLength, 0);
+  assert.ok(bytes <= 69307);
+});
+
 test("hill mechanisms move as one at both resolutions and leave only fixed silhouettes in the sun map", () => {
   const { hillPart: k, millHub, skyHeight } = lib("hill-motion");
   const expected = {
     lab: [k.rotor, k.cascade, k.palm, k.tower, k.sail],
     sky: [k.globe, k.equator, k.ecliptic, k.meridian, k.aurora, k.stars],
-    desk: [k.crown, k.trail, k.trail + 3, k.lantern, k.lantern + 4],
+    desk: [k.crown, k.trail, k.pendant, k.wish, k.drift, k.lantern, k.lantern + 4],
     plaza: [k.folio, k.books, k.books + 2, k.lantern],
   };
   const { sunPass } = lib("sun-pass");
@@ -1409,12 +1482,8 @@ test("hill mechanisms move as one at both resolutions and leave only fixed silho
     for (const id of [k.rotor, k.equator, k.ecliptic, k.meridian, k.folio]) {
       if (ids.has(id)) assert.ok(close.has(id) && far.has(id));
     }
-    assert.ok(
-      shadowCount > 0 && shadowCount < farCount &&
-        (bridge.site.id !== "desk"
-          ? shadowStart === 0
-          : shadowStart + shadowCount === farCount),
-    );
+    assert.ok(shadowCount > 0 && shadowCount < farCount);
+    assert.equal(shadowStart, 0);
     g.setDrawRange(0, 0);
     const pass = sunPass(land, floor, new T.Vector2());
     assert.equal(pass.scene.children[0].geometry, g);
@@ -1796,7 +1865,9 @@ test("stems stay rooted above the terrain, the reed beds leave the springs clear
     assert.equal(shader.uniforms.hillLeaf.value, leaf);
     assert.match(shader.vertexShader, /objectNormal=hillRotate/);
     assert.match(shader.vertexShader, /vColor\.a=1\./);
-    assert.match(shader.fragmentShader, /textureGrad\(hillLeaf/);
+    assert.match(shader.fragmentShader, /textureLod\(hillLeaf,uv,pixel/);
+    assert.match(shader.vertexShader, /petalFall\(corner/);
+    assert.match(shader.fragmentShader, /dFdx\(uv\),dy=dFdy\(uv\)/);
     leaf.dispose();
     assert.match(shader.fragmentShader, /fwidth\(strand\)/);
     assert.match(

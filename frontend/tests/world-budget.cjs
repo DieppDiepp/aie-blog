@@ -607,12 +607,17 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
           const g = mesh.geometry;
           assert.ok(mesh.visible);
           const end = g.drawRange.start + g.drawRange.count;
-          if (p.site !== "desk") {
-            // Both the mechanism and the structure must stay in range after
-            // dropping the other hills in front of the detail suffix.
-            assert.ok(g.drawRange.start < g.userData.shadowCount);
-            assert.equal(end, g.index.count);
-          } else assert.equal(g.drawRange.start, 0);
+          // Even with the side hills trimmed, the central structure and
+          // all its moving parts must remain in range.
+          assert.ok(g.drawRange.start < g.userData.shadowCount);
+          if (p.site === "desk") {
+            const { drift } = lib("hill-motion").hillPart;
+            const color = g.attributes.color.array;
+            let petals = 0;
+            for (let i = g.userData.farCount; i < end; i++)
+              if (color[g.index.getX(i) * 4 + 3] === drift) petals++;
+            assert.equal(petals, 72 * 6);
+          } else assert.equal(end, g.index.count);
           assert.ok(end > g.userData.farCount && end <= g.index.count);
           // The full scene ratio, including the separately loaded
           // ground cover, is checked in woodland.cjs.

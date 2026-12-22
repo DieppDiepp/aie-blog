@@ -17,7 +17,7 @@ module.exports = function checkSkyProjection() {
       throw Error(gl.getShaderInfoLog(stage));
     gl.attachShader(program, stage);
   }
-  if (!window.pageGLSL) throw Error("Missing atlas motion");
+  if (!window.hillGLSL) throw Error("Missing atlas or petal motion");
   if (!window.wallSunGLSL) throw Error("Missing sun and fill on the plaza walls");
   if (!window.trunkGLSL) throw Error("Missing tree projection");
   if (!window.gardenGLSL) throw Error("Missing garden projection");
@@ -33,7 +33,7 @@ module.exports = function checkSkyProjection() {
   add(
     gl.FRAGMENT_SHADER,
     window.skyProjectionGLSL + window.shoreGLSL +
-      window.gardenGLSL + window.trunkGLSL + window.pageGLSL +
+      window.gardenGLSL + window.trunkGLSL + window.hillGLSL +
       `
     // An opaque blocker shades the key only. For the back side of a
     // plate, neither light should even sample the depth texture.
@@ -107,7 +107,21 @@ module.exports = function checkSkyProjection() {
         lifted.y>=sheet.y-.002 && pageTurn(0.)==0. && pageTurn(5.15)==1. &&
         (turn!=1. || abs(lifted.x+sheet.x)<.002) &&
         (turn!=0. || abs(lifted.x-sheet.x)<.002);
-      verdict=vec4(!fold ? .5 : ok ? 0. : 1.,matchBank ? 0. : 1.,clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
+      // Visit each petal at 256 ages, including both sides of the
+      // recycle point. A gust must stay inside the swept hill box.
+      float seed=mod(row,72.);
+      float age=uv.x+.5/256.;
+      float seconds=(age+1.-fract(seed*.618034))/(.098+.061*fract(seed*.431));
+      vec2 wind=vec2(cos(a),sin(a));
+      vec3 center=petalFall(vec2(0.),seed,12.,seconds,wind);
+      vec3 edge=petalFall(dir*vec2(.07,.095),seed,12.,seconds,wind);
+      float span=length(edge-center);
+      bool drift=abs(center.y+12.*age)<.111 &&
+        abs(edge.x)<1.61 && abs(edge.z)<1.33 && span<.112 &&
+        (age>.002 && age<.998 || span<.002) &&
+        (age<.1 || age>.85 || span>.055);
+      verdict=vec4(!fold ? .5 : ok ? 0. : 1.,matchBank ? 0. : 1.,
+        !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
     }`,
   );
   gl.linkProgram(program);
@@ -119,6 +133,7 @@ module.exports = function checkSkyProjection() {
   gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, buf);
   if (gl.getError() !== gl.NO_ERROR) throw Error("Sky check failed to render");
   for (let i = 0; i < buf.length; i += 4) {
+    if (buf[i + 2] && buf[i + 2] < 200) throw Error("Petal flight drift at sample " + i / 4);
     if (buf[i + 2]) throw Error("Foliage visibility drift at sample " + i / 4);
     if (buf[i + 1]) throw Error("Shoreline drift at sample " + i / 4);
     if (!buf[i + 3]) throw Error("Wall shadow leaked at sample " + i / 4);

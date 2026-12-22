@@ -1,4 +1,5 @@
 import * as T from "three";
+import { wishingTree } from "./rose-tree";
 import { openCodex } from "./arcade-book";
 import { surfaceNormals } from "./float-xyz";
 import type { bridges } from "./archipelago";
@@ -325,17 +326,27 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
     beam(p, end, 0.023, 0.023, bronze, 3);
     // Keep the upper ring attached to the bough.
     for (let j = 0; j < 3; j++) colors[(string + j * 2) * 4 + 3] = part.fixed;
-    turn(
-      end,
-      [
-        [-0.4, 0.07, bronze],
-        [-0.22, 0.22, 0xe03b25],
-        [0, 0.265, 0xffd766],
-        [0.24, 0.22, 0xf76b44],
-        [0.31, 0.14, gold],
-      ],
-      6,
-    );
+    // Alternate the longitudinal ribs. Mirroring U across the seams
+    // lets the six paper bays share the same ring of six vertices.
+    const radii = [0.147, 0.242, 0.318, 0.242, 0.147];
+    const levels = [0, 0.15, 0.5, 0.85, 1];
+    const hues = [bronze, 0xe03b25, 0xffd766, 0xf76b44, gold];
+    const emit = (point: Point, u: number, j: number) =>
+      tag === part.fixed
+        ? vertex(point, hues[j])
+        : print(point, tag, u, levels[j], 1);
+    const first = positions.length / 3;
+    for (let j = 0; j < radii.length; j++) {
+      const y = 0.81 * (levels[j] - 0.5);
+      for (let i = 0; i < 6; i++) {
+        const a = (tau * i) / 6,
+          r = radii[j];
+        emit(add(end, [r * Math.sin(a), y, r * Math.cos(a)]), i % 2, j);
+      }
+      if (j) join(first + 6 * (j - 1), first + 6 * j, 6);
+    }
+    cap(first, 6, emit(add(end, [0, -0.405, 0]), 0.5, 0), true);
+    cap(first + 24, 6, emit(add(end, [0, 0.405, 0]), 0.5, 4));
     beam(
       add(end, [0, -0.33, 0]),
       add(end, [0, -0.78, 0]),
@@ -347,99 +358,22 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
   }
   const anchors = clearings(bridge);
 
-  // Asymmetric crowns and trailing clusters. The strings of wishes are
-  // suspended from the branches instead of being attached to the canopy.
-  function blossom(p: Point, r: number) {
-    tag = part.crown;
-    turn(
-      p,
-      [
-        [-0.41 * r, 0.48 * r, 0x9e3853],
-        [0, r, 0xe86d94],
-        [r * 0.31, 0.82 * r, 0xffa8b1],
-        [r * 0.55, 0.39 * r, 0xffe6d5],
-      ],
-      7,
-      0.93,
-      0.29,
-    );
-    tag = part.fixed;
-  }
   function cherry(big: boolean) {
-    const s = big ? 1 : 0.54;
-    const pt = (x: number, y: number, z: number): Point => [
-      x * s,
-      y * s,
-      z * s,
-    ];
-    const elbow = pt(-1, 4, 0.34),
-      fork = pt(0.12, 7, -0.25);
-    beam(pt(0, -0.5, 0), elbow, 1.29 * s, 0.77 * s, bark, 8);
-    beam(elbow, fork, 0.84 * s, 0.61 * s, bark, 8, 0x773946);
-    for (let j = 0; j < 8; j++) {
-      const a = (j * tau) / 8;
-      beam(
-        radial(a, 2.85 * s, 0.13),
-        pt(-0.33, 1.66, 0.05),
-        s * 0.17,
-        s * 0.64,
-        bark,
-      );
-    }
-    const count = big ? 10 : 6;
-    for (let i = 0; i < count; i++) {
-      const a = (tau * i) / count + (rand() - 0.5) * 0.28;
-      const y = 8.5 + rand() * 2 + (i % 3);
-      const mid = radial(a, (2 + rand()) * s, (y - 2.2) * s);
-      const tip = radial(a, (3.48 + rand() * 1.29) * s, y * s);
-      beam(i % 3 ? fork : elbow, mid, 0.57 * s, 0.39 * s, bark, 6);
-      beam(mid, tip, 0.42 * s, 0.16 * s, bark, 5, 0x994750);
-      blossom(tip, (1.65 + rand() * 0.84) * s);
-      const high = add(mid, pt(0.34, 3.86, -0.31));
-      beam(mid, high, s * 0.3, s * 0.084, bark);
-      blossom(high, 2.17 * s);
-      if (big && i % 2 === 0) {
-        tag = part.lantern + i / 2;
-        lantern(mid, 1.3 + rand() * 2.3);
+    wishingTree(big, {
+      print,
+      edge,
+      join,
+      cap,
+      lamp(p, len, phase) {
+        tag = part.lantern + phase;
+        lantern(p, len);
         tag = part.fixed;
-      }
-      indices = near;
-      for (let k = 0; k < (big ? 6 : 3); k++) {
-        const b = a + (rand() - 0.5) * 2;
-        const start = add(tip, radial(b, s * (0.8 + rand() * 0.68), 0.13 * s));
-        const size = s * (1.9 + rand() * 3.72);
-        const color = rand() < 0.5 ? 0xffb9c4 : 0xe76591;
-        const l = radial(b + 1.57, 0.21 * s, 0);
-        // Two adjacent segments use the same bent edge. Keep the root
-        // still and give each lower pair more freedom to trail in gusts.
-        const first = positions.length / 3;
-        for (let q = 0; q <= 3; q++) {
-          tag = part.trail + q;
-          const end = add(
-            start,
-            radial(b, 0.28 * s * Math.sin(q * 1.2), (-q * size) / 3),
-          );
-          const w = 1 - q * 0.26,
-            tint = q === 0 ? 0xca4168 : q === 3 ? 0xffe6c5 : color;
-          const v = vertex(add(end, l, -w), tint, 0.88);
-          vertex(add(end, l, w), tint);
-          if (v !== first) edge(v - 2, v - 1, v, v + 1);
-        }
-        tag = part.fixed;
-      }
-      indices = far;
-    }
-    blossom(pt(0.2, 12.65, 0), 3 * s);
-    turn(
-      elbow,
-      [
-        [-0.42 * s, 0.89 * s, gold],
-        [-0.31 * s, 0.92 * s, light],
-        [0.31 * s, 0.92 * s, 0xc93a27],
-        [0.41 * s, 0.87 * s, gold],
-      ],
-      9,
-    );
+      },
+      detail() {
+        indices = near;
+      },
+    });
+    indices = far;
   }
   function shrine() {
     for (const d of [-1, 1]) {
@@ -1309,6 +1243,10 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
           ),
         );
       }
+      // The oldest cherry sheds petals in the lee of its boughs.
+      // Cover the maximum sway, crosswind and fall down to the roots.
+      if (!i && id === "desk")
+        bounds.expandByVector(new T.Vector3(1.34, 0.09, 1.06));
       // Rotating jewels span a horizontal radius of at most 5.1 m.
       if (!i && id === "sky")
         bounds.union(
@@ -1648,10 +1586,9 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
     geometry.setIndex(meadow.sortedIndex());
     yield;
   } else {
-    // Keep the distant silhouettes ahead of the central mechanism when
-    // only the main hill has a detail pass. Its two ranges then touch
-    // and a tight view can drop both side hills in the same submission.
-    const reverse = hills[0].detail > 0 && !hills[1].detail && !hills[2].detail;
+    // Mirror the order of the three far ranges around the start of
+    // the near pass. Even when the outlying hills have close details,
+    // both parts of the central landmark stay contiguous in one draw.
     const index = new Uint16Array(far.length + near.length);
     function moves(i: number) {
       const tag = colors[far[i] * 4 + 3];
@@ -1661,34 +1598,29 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       if (tag >= part.palm && tag < part.sail) return false;
       return tag !== part.fixed && tag !== part.globe && tag !== part.crown;
     }
-    let start = 0,
-      end = hills[0].last;
+    let staticEnd = far.length - hills[0].last,
+      liveStart = far.length;
     for (let i = 0; i < hills[0].last; i += 3) {
       const moving = moves(i) || moves(i + 1) || moves(i + 2);
-      const pos = moving ? start : (end -= 3);
-      const offset = reverse ? far.length - pos - 3 : pos;
-      if (moving) start += 3;
+      const offset = moving ? (liveStart -= 3) : staticEnd;
+      if (!moving) staticEnd += 3;
       index[offset] = far[i];
       index[offset + 1] = far[i + 1];
       index[offset + 2] = far[i + 2];
     }
-    if (reverse) {
-      for (const hill of hills) {
-        const { first, last } = hill;
-        if (first) {
-          let j = far.length - last;
-          for (let i = first; i < last; i++) index[j++] = far[i];
-        }
-        hill.first = far.length - last;
-        hill.last = far.length - first;
+    for (const hill of hills) {
+      const { first, last } = hill;
+      if (first) {
+        let j = far.length - last;
+        for (let i = first; i < last; i++) index[j++] = far[i];
       }
-    } else {
-      for (let i = hills[0].last; i < far.length; i++) index[i] = far[i];
+      hill.first = far.length - last;
+      hill.last = far.length - first;
     }
     index.set(near, far.length);
     geometry.setIndex(new T.BufferAttribute(index, 1));
-    geometry.userData.shadowStart = reverse ? 0 : start;
-    geometry.userData.shadowCount = far.length - start;
+    geometry.userData.shadowStart = 0;
+    geometry.userData.shadowCount = staticEnd;
   }
   geometry.userData.farCount = far.length;
   // Signed bytes leave room for the stiffness and articulation channel.
