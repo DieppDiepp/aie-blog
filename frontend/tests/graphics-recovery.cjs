@@ -55,6 +55,16 @@ module.exports = async function checkRecovery(browser, base) {
             window.vertexComparisons.push(comparison[1]);
           else if (comparison[1] === "shadeMap") window.petShadows++;
         }
+        // Extract the two actual unrolled directional-light blocks.
+        // The lamp and patina must both survive shader composition.
+        if (
+          !window.wallSunGLSL && code.includes("uniform sampler2D strata;") &&
+          code.includes("pointLight.color = roomTint") && code.includes("float plazaLight()")
+        ) {
+          const directions = code.split("getDirectionalLightInfo( directionalLight, directLight );");
+          if (directions.length === 3)
+            window.wallSunGLSL = directions.slice(1).map((s) => s.slice(0, s.indexOf("#endif") + 6));
+        }
         if (code.includes("guide=courtFinish(map,")) {
           const shore = code.indexOf("float coveDepth(");
           const axis = code.indexOf("vec2 walkwayAxis(");

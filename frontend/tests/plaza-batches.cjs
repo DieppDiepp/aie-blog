@@ -877,6 +877,49 @@ test("only a multisampled plaza uses fractional leaf coverage and it keeps the a
     disposeScene(land);
   }
 });
+test("only direct sunlight casts the wall shadow, even with a shared room lamp", () => {
+  const { pavilionLight } = require("./.compiled/pavilion-light");
+  const { plazaSun } = require("./.compiled/sun-pass");
+  for (const coarse of [true, false]) {
+    for (const lampFirst of [true, false]) {
+      const land = new T.Group();
+      const wall = metal(0x777777),
+        floor = metal(0xeeeeee);
+      box(land, wall, 0, 3, 0, 1, 6, 1);
+      box(land, floor, 0, 0, 0, 12, 0.04, 12);
+      const lamp = pavilionLight();
+      if (lampFirst) lamp.bind(land);
+      const sun = plazaSun({}, land, floor, new T.Vector3(-16, 24, -9), coarse);
+      if (!lampFirst) lamp.bind(land);
+      function program(material) {
+        const shader = { ...T.ShaderLib.standard, uniforms: {} };
+        material.onBeforeCompile(shader, {});
+        assert.equal(shader.uniforms.plazaDepth.value, sun.shadeMap);
+        assert.equal(shader.uniforms.sunStrength, sun.strength);
+        assert.doesNotMatch(shader.vertexShader, /sampler2DShadow/);
+        assert.equal(
+          shader.fragmentShader.split("pointLight.color = roomTint").length,
+          2,
+        );
+        return shader.fragmentShader;
+      }
+      const facade = program(wall);
+      assert.equal(facade.split("texture(plazaDepth,").length - 1, 1);
+      assert.match(facade, /if\(border>=\.5\)return 0\.;/);
+      const key = facade.indexOf("getDirectionalLightInfo(");
+      const shade = facade.indexOf("directLight.color*=");
+      assert.ok(key > 0 && shade > key);
+      assert.match(facade.slice(key, shade), /#if UNROLLED_LOOP_INDEX == 0/);
+      assert.ok(shade < facade.indexOf("RE_Direct(", key));
+      assert.doesNotMatch(facade, /blocked=plazaLight|outgoingLight\*=/);
+      const tile = program(floor);
+      assert.match(tile, /blocked=plazaLight/);
+      assert.equal(tile.split("texture(plazaDepth,").length - 1, coarse ? 1 : 4);
+      disposeScene(land);
+    }
+  }
+});
+
 test("the static depth pass is lazy, survives daylight changes, restores the framebuffer and rebuilds after context restore", () => {
   const { plazaSun } = require("./.compiled/sun-pass.js");
   for (const coarse of [true, false]) {

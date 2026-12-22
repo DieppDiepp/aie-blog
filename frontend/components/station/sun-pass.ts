@@ -278,6 +278,7 @@ export function plazaSun(
         vec3 at=plazaCoord;
         at.z-=${(bias / depth).toFixed(6)};
         float border=max(abs(at.x-.5),abs(at.y-.5));
+        ${kind === "wall" ? "if(border>=.5)return 0.;" : ""}
         // Linear sampling compares four neighbours in hardware. A second
         // level of filtering is reserved for the large desktop ground.
         ${
@@ -292,17 +293,41 @@ export function plazaSun(
         }
         return (1.-fraction)*(1.-smoothstep(.47,.5,border));
       }
-    ` +
-        shader.fragmentShader.replace(
-          anchor,
-          `
+    ` + shader.fragmentShader;
+      if (kind === "wall" && material instanceof T.MeshStandardMaterial) {
+        // The first directional light is the sun. Its depth map cannot
+        // occlude the sky, the fill or the lamp inside the well. Applying
+        // it to the final colour printed stair steps across backlit fins.
+        // The room lamp may already have expanded the same Three chunk.
+        const directional =
+          "getDirectionalLightInfo( directionalLight, directLight );";
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            "#include <lights_fragment_begin>",
+            T.ShaderChunk.lights_fragment_begin,
+          )
+          .replace(
+            directional,
+            `${directional}
+          #if UNROLLED_LOOP_INDEX == 0
+            if(dot(geometryNormal,directLight.direction)>0.){
+              directLight.color*=1.-${opacity.toFixed(2)}*sunStrength*plazaLight();
+            }
+          #endif
+          `,
+          );
+        return;
+      }
+      shader.fragmentShader = shader.fragmentShader.replace(
+        anchor,
+        `
       ${receiver}{
         float blocked=plazaLight()*sunStrength*${opacity.toFixed(2)};
         ${target}*=1.-vec3(.70,.61,.44)*blocked;
       }
       ${anchor}
     `,
-        );
+      );
     };
   }
   for (const mesh of land.children) {

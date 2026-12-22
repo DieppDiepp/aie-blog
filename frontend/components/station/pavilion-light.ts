@@ -6,10 +6,17 @@ import * as T from "three";
 // a room's 5.5 m sphere. Select the local source before Three evaluates
 // the existing BRDF, with the same colour, falloff and view-space units.
 const radius = 5.5;
-const lighting = T.ShaderChunk.lights_fragment_begin
-  .replace(
-    "getPointLightInfo( pointLight, geometryPosition, directLight );",
-    `
+
+// The wall shadow can expand Three's loop before the lamp binds.
+function lighting(source: string) {
+  return source
+    .replace(
+      "#include <lights_fragment_begin>",
+      T.ShaderChunk.lights_fragment_begin,
+    )
+    .replace(
+      "getPointLightInfo( pointLight, geometryPosition, directLight );",
+      `
     if (roomLamp.w > 0.0) {
       vec3 delta = roomLamp.xyz - geometryPosition;
       if (dot(delta,delta) < roomLamp.w*roomLamp.w) {
@@ -20,13 +27,15 @@ const lighting = T.ShaderChunk.lights_fragment_begin
       }
     }
     getPointLightInfo( pointLight, geometryPosition, directLight );`,
-  )
-  // Only the first RE_Direct is the point-light loop. Skip specular and
-  // diffuse work on the many fragments outside both finite light volumes.
-  .replace(
-    "RE_Direct( directLight,",
-    "if (directLight.visible) RE_Direct( directLight,",
-  );
+    )
+    // Only the first RE_Direct is the point-light loop. Skip specular and
+    // diffuse work on the many fragments outside both finite light volumes.
+    .replace(
+      "RE_Direct( directLight,",
+      "if (directLight.visible) RE_Direct( directLight,",
+    );
+}
+
 export function pavilionLight() {
   const lamp = new T.Uniform(new T.Vector4(0, 0, 0, 0));
   const color = new T.Color(0xffdea6).multiplyScalar(3.6);
@@ -45,10 +54,7 @@ export function pavilionLight() {
       shader.uniforms.roomTint = tint;
       shader.fragmentShader =
         "uniform vec4 roomLamp; uniform vec3 roomTint;\n" +
-        shader.fragmentShader.replace(
-          "#include <lights_fragment_begin>",
-          lighting,
-        );
+        lighting(shader.fragmentShader);
     };
   }
   function bind(root: T.Object3D) {

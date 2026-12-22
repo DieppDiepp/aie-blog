@@ -17,6 +17,7 @@ module.exports = function checkSkyProjection() {
       throw Error(gl.getShaderInfoLog(stage));
     gl.attachShader(program, stage);
   }
+  if (!window.wallSunGLSL) throw Error("Missing sun and fill on the plaza walls");
   if (!window.trunkGLSL) throw Error("Missing tree projection");
   if (!window.gardenGLSL) throw Error("Missing garden projection");
   if (!window.shoreGLSL) throw Error("Missing spring projection");
@@ -33,6 +34,22 @@ module.exports = function checkSkyProjection() {
     window.skyProjectionGLSL + window.shoreGLSL +
       window.gardenGLSL + window.trunkGLSL +
       `
+    // An opaque blocker shades the key only. For the back side of a
+    // plate, neither light should even sample the depth texture.
+    struct Light { vec3 direction; vec3 color; };
+    const float sunStrength=1.;
+    float reads=0.;
+    float plazaLight(){reads+=1.;return 1.;}
+    bool wallTest(vec3 geometryNormal){
+      Light directLight=Light(vec3(0.,1.,0.),vec3(1.));
+      ${window.wallSunGLSL[0]}
+      float key=directLight.color.r;
+      directLight.color=vec3(1.);
+      ${window.wallSunGLSL[1]}
+      bool front=geometryNormal.y>0.;
+      return abs(key-(front?.13:1.))<.001 && directLight.color.r==1.
+        && reads==(front?1.:0.);
+    }
     out vec4 verdict;
     void main(){
       // A full turn, including the seam, all octants and both poles.
@@ -78,7 +95,7 @@ module.exports = function checkSkyProjection() {
         trunkCoverage(trunk+vec3(0.,0.,1.4),boom,scale)==0. &&
         trunkCoverage(boom*1.3,boom,scale)==0. &&
         trunkCoverage(trunk+vec3(0.,14.,0.),boom,scale)==0.;
-      verdict=vec4(ok ? 0. : 1.,matchBank ? 0. : 1.,clearSight && intact ? 0. : 1.,1.);
+      verdict=vec4(ok ? 0. : 1.,matchBank ? 0. : 1.,clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
     }`,
   );
   gl.linkProgram(program);
@@ -92,7 +109,8 @@ module.exports = function checkSkyProjection() {
   for (let i = 0; i < buf.length; i += 4) {
     if (buf[i + 2]) throw Error("Foliage visibility drift at sample " + i / 4);
     if (buf[i + 1]) throw Error("Shoreline drift at sample " + i / 4);
-    if (buf[i] || !buf[i + 3])
+    if (!buf[i + 3]) throw Error("Wall shadow leaked at sample " + i / 4);
+    if (buf[i])
       throw Error("Sky projection drift at sample " + i / 4);
   }
 };
