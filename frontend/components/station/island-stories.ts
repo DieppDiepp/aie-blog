@@ -2,7 +2,7 @@ import * as T from "three";
 import { surfaceNormals } from "./float-xyz";
 import type { bridges } from "./archipelago";
 import { meadowLayout } from "./meadow-layout";
-import { reedBeds } from "./reed-beds";
+import { reedBeds, springBlooms } from "./reed-beds";
 import {
   hillPart as part,
   millHub,
@@ -253,48 +253,37 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
     n = 6,
     depth = 0.86,
   ) {
-    if (!meadow) {
-      // A tapered stone needs just two outlines and a tip. Vary the
-      // shoulders independently in X and Z, consuming the original
-      // three samples per side to preserve every meadow seed.
-      const first = positions.length / 3;
-      for (let i = 0; i < n; i++) {
-        const a = (tau * (i + 0.5)) / n,
-          w = r * (0.45 + 0.2 * rand());
-        vertex(
-          add(p, [Math.sin(a) * w, -0.62 * h, depth * Math.cos(a) * w]),
-          lo,
-          0.69,
-        );
-      }
-      for (let i = 0; i < n; i++) {
-        const a = (tau * (i + 0.5)) / n;
-        vertex(
-          add(p, [
-            Math.sin(a) * r * (0.82 + 0.36 * rand()),
-            0.1 * h,
-            depth * Math.cos(a) * r * (0.82 + 0.36 * rand()),
-          ]),
-          i % 2 ? lo : hi,
-          0.85,
-        );
-      }
-      join(first, first + n, n);
-      cap(first, n, vertex(add(p, [0, -0.67 * h, 0]), lo, 0.5), true);
-      cap(first + n, n, vertex(add(p, [0.08 * r, 0.64 * h, 0]), hi));
-      return;
+    // A tapered stone needs just two outlines and a tip. Vary the
+    // shoulders independently in X and Z, consuming the original
+    // three samples per side to preserve every meadow seed.
+    const first = positions.length / 3;
+    for (let i = 0; i < n; i++) {
+      const a = (tau * (i + 0.5)) / n,
+        w = r * (0.45 + 0.2 * rand());
+      vertex(
+        add(p, [Math.sin(a) * w, -0.62 * h, depth * Math.cos(a) * w]),
+        lo,
+        0.69,
+      );
     }
-    turn(
-      p,
-      [
-        [-0.62 * h, 0.55 * r, lo],
-        [0, r, lo],
-        [0.64 * h, 0.6 * r, hi],
-      ],
-      n,
-      depth,
-      0.36,
-    );
+    for (let i = 0; i < n; i++) {
+      const a = (tau * (i + 0.5)) / n;
+      vertex(
+        add(p, [
+          Math.sin(a) * r * (0.82 + 0.36 * rand()),
+          0.1 * h,
+          depth * Math.cos(a) * r * (0.82 + 0.36 * rand()),
+        ]),
+        i % 2 ? lo : hi,
+        0.85,
+      );
+    }
+    join(first, first + n, n);
+    // Meadow stones sit in soil. Skip their buried undersides and
+    // spend the saved faces on the floating flowers in the same mesh.
+    if (!meadow)
+      cap(first, n, vertex(add(p, [0, -0.67 * h, 0]), lo, 0.5), true);
+    cap(first + n, n, vertex(add(p, [0.08 * r, 0.64 * h, 0]), hi));
   }
   function cairn(radius: number, base: number, top: number) {
     turn(
@@ -1217,8 +1206,8 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
               jade,
               0.71,
             );
-          cap(baseIndex, 3, vertex(p, jade));
           const center = vertex(p, light);
+          cap(baseIndex, 3, center);
           for (let k = 0; k < 4; k++) {
             const a = (tau * k) / 4;
             indices.push(
@@ -1278,16 +1267,122 @@ function* storyGeometry(bridge: Bridge, meadowSeed?: number) {
       const baseIndex = vertex([0, -0.038, 0], 0x233d34);
       for (let j = 0; j < 6; j++) {
         const a = heading + j * 2.4;
-        const h = size * (0.54 + 0.46 * ripple()),
-          lean = 0.09 + 0.29 * ripple();
+        const h = size * (0.62 + 0.57 * ripple()),
+          lean = 0.14 + 0.24 * ripple();
         const middle = radial(a, lean * 0.26, h * 0.71);
-        const edge = radial(a + 1.57, 0.021 + 0.022 * ripple(), 0);
+        const edge = radial(a + 1.57, 0.026 + 0.024 * ripple(), 0);
         const l = vertex(add(middle, edge, -1), jade, 0.82);
         const r = vertex(add(middle, edge), theme[1]);
         const tip = vertex(radial(a, lean, h), j % 3 ? 0xb6ca72 : theme[2]);
         indices.push(baseIndex, l, r, l, tip, r);
       }
       meadow.record(ox, oz);
+    }
+    yield;
+    // Floating beds share the meadow draw and its wind. The low curled
+    // rims drift only a few millimetres, while the taller petals sway.
+    const [heart, blush, tip] = {
+      plaza: [0xc55532, 0xffad54, 0xfff6c9],
+      desk: [0xa32e61, 0xff799e, 0xfff2fa],
+      sky: [0x314eb5, 0x76daff, 0xeaffff],
+      lab: [0xa33842, 0xff7853, 0xffdb86],
+    }[id];
+    const frost = id === "sky";
+    flexible = true;
+    for (const { pads, size } of springBlooms(bridge)) {
+      const main = pads[0];
+      base(
+        bridge.site.x + main.u * outZ + main.v * outX,
+        bridge.site.z - main.u * outX + main.v * outZ,
+      );
+      // A shallow cup with a narrow slit, yellow-green veins and a
+      // turned-up lip. Leave the last segment open towards the stem.
+      for (const pad of pads) {
+        const center: Point = [pad.u - main.u, 0, pad.v - main.v];
+        const n = pad === main ? 7 : 6;
+        const hub = vertex(
+          add(center, [0, 0.016, 0]),
+          frost ? 0x26477c : 0x1b5543,
+        );
+        for (let j = 0; j <= n; j++) {
+          const a = pad.turn - ((tau - 0.42) * j) / n;
+          const r = pad.radius * (j % 2 ? 0.96 : 1.03);
+          const mid = vertex(
+            add(center, radial(a, r * 0.74, 0.024)),
+            frost ? 0x47aab9 : 0x598746,
+            j % 2 ? 0.78 : 1.08,
+          );
+          const lip = vertex(
+            add(center, radial(a, r, 0.038 + 0.021 * Math.sin(3 * a))),
+            frost ? 0xb9edff : 0xb9d65e,
+          );
+          if (j)
+            indices.push(
+              hub,
+              mid - 2,
+              mid,
+              mid - 2,
+              lip - 2,
+              mid,
+              mid,
+              lip - 2,
+              lip,
+            );
+        }
+      }
+      // Model the fold instead of relying on alpha cards at grazing angles.
+      for (const inner of [false, true]) {
+        const count = inner ? 3 : 5;
+        const offset = main.turn + (inner ? 0.71 : 0);
+        const bottom = vertex([0, inner ? 0.104 : 0.045, 0], heart);
+        for (let j = 0; j < count; j++) {
+          const a = offset - (tau * j) / count;
+          const left = vertex(
+            radial(
+              a + Math.PI / count,
+              size * (inner ? 0.063 : 0.125),
+              inner ? 0.142 : 0.085,
+            ),
+            blush,
+          );
+          const ridge = vertex(
+            radial(a, size * (inner ? 0.078 : 0.135), inner ? 0.165 : 0.116),
+            blush,
+            1.21,
+          );
+          const peak = vertex(
+            radial(
+              a,
+              size * (inner ? 0.128 : 0.255),
+              0.05 + size * (inner ? 0.195 : 0.144),
+            ),
+            tip,
+          );
+          const right = bottom + 1 + 3 * ((j + 1) % count);
+          indices.push(
+            bottom,
+            left,
+            ridge,
+            bottom,
+            ridge,
+            right,
+            left,
+            peak,
+            ridge,
+            ridge,
+            peak,
+            right,
+          );
+        }
+      }
+      const core = vertex([0, 0.192, 0], frost ? 0xeaffff : 0xfff1a5);
+      for (let j = 0; j < 4; j++)
+        vertex(
+          radial(main.turn - (j * tau) / 4, 0.06 * size, 0.152),
+          frost ? 0x87e8ff : 0xf8a134,
+        );
+      cap(core + 1, 4, core);
+      meadow.record(ox, oz, true);
     }
     yield;
   }

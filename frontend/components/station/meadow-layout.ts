@@ -3,13 +3,13 @@ import type { bridges } from "./archipelago";
 import { meadowReach } from "./branch-light";
 import { clipRanges } from "./plaza-batches";
 
-// On the island sweep, splitting gaps smaller than about half a meadow
-// added draws faster than it saved vertices. Keep those clumps together.
+// The heavier clusters around the water make it worth skipping slightly
+// smaller gaps. Keep little tufts together across the island sweep.
 export function clipMeadow(
   geometry: T.BufferGeometry,
   beds: ReturnType<typeof meadowLayout>["beds"],
 ) {
-  return clipRanges(geometry, beds, 1536);
+  return clipRanges(geometry, beds, 1376);
 }
 
 // Record one angular key per tuft. The seam points towards the bridge
@@ -21,6 +21,7 @@ export function meadowLayout(
   indices: number[],
 ) {
   const beds: {
+    floating: boolean;
     bearing: number;
     start: number;
     end: number;
@@ -29,13 +30,14 @@ export function meadowLayout(
   }[] = [];
   let nextVertex = 0;
   const point = new T.Vector3();
-  function record(worldX: number, worldZ: number) {
+  function record(worldX: number, worldZ: number, floating = false) {
     const box = new T.Box3();
     for (; nextVertex < positions.length; nextVertex += 3)
       box.expandByPoint(point.fromArray(positions, nextVertex));
     const x = worldX - bridge.site.x,
       z = worldZ - bridge.site.z;
     beds.push({
+      floating,
       bearing: Math.atan2(
         z * bridge.x - x * bridge.z,
         x * bridge.x + z * bridge.z,

@@ -772,7 +772,8 @@ test("the four silhouette buffers stay light and returning reproduces every flow
     disposeScene(story.mesh);
   }
   assert.ok(bytes <= 245000, "opening bytes " + bytes);
-  assert.equal(total, 26788 * 3);
+  // Includes the four water gardens in the same streamed buffers.
+  assert.equal(total, 26731 * 3);
 });
 
 test("the mill integrates wind without reversing at a lull or moving in reduced motion", () => {
@@ -1011,6 +1012,7 @@ test("stems stay rooted above the terrain, the reed beds leave the springs clear
       bytes += attr.array.byteLength;
     let moving = 0,
       end = 0;
+    assert.equal(beds.filter((bed) => bed.floating).length, 4);
     for (const bed of beds) {
       assert.equal(bed.start, end);
       end = bed.end;
@@ -1019,9 +1021,15 @@ test("stems stay rooted above the terrain, the reed beds leave the springs clear
         const v = g.index.getX(i);
         at.fromBufferAttribute(p, v).applyMatrix4(m.matrixWorld);
         const lift = at.y - deckY - terrainHeight(at.x, at.z);
-        if (lift > 0.001) assert.ok(!inSpring(at.x, at.z));
+        if (bed.floating) {
+          assert.ok(lift > 0.01 && lift < 0.26, "bloom seats on the water");
+          assert.ok(
+            inSpring(at.x, at.z),
+            "floating leaf must stay inside the pool",
+          );
+        } else if (lift > 0.001) assert.ok(!inSpring(at.x, at.z));
         if (g.attributes.color.getW(v) < 0.999) {
-          moving++;
+          if (!bed.floating) moving++;
           assert.ok(lift > 0, "buried tip");
         }
         assert.ok(bed.box.containsPoint(at.addScalar(-meadowReach)));
@@ -1239,7 +1247,8 @@ test("the deck paints just the waterline into the contact atlas, before the lily
   const gradients = new Set();
   assert.doesNotMatch(shoals, /albedo/);
   for (const { bridge } of woods) {
-    let outline, water, alpha, path, shelf;
+    let outline, water, alpha, path, shelf, clipped, lastOval;
+    const pads = [];
     let stones = 0;
     const stack = [];
     const c = new Proxy(
@@ -1288,7 +1297,22 @@ test("the deck paints just the waterline into the contact atlas, before the lily
             water = path;
             alpha = 1 - this.globalAlpha;
           }
-          if (this.fillStyle === "#598748") assert.ok(water);
+          if (
+            this.fillStyle === "#ccffff70" ||
+            this.fillStyle === "#0d233bc4"
+          ) {
+            assert.ok(
+              water && clipped === water,
+              "leaves and glints clipped to the contact mask",
+            );
+            if (this.fillStyle === "#0d233bc4") pads.push(lastOval);
+          }
+        },
+        ellipse(x, z) {
+          lastOval = [x, z];
+        },
+        clip() {
+          clipped = path;
         },
       },
       { get: (target, key) => (key in target ? target[key] : () => {}) },
@@ -1305,11 +1329,54 @@ test("the deck paints just the waterline into the contact atlas, before the lily
     assert.equal(water.length, 65);
     assert.deepEqual(water, outline);
     const pool = lib("terrain").tarn(bridge);
+    const flowers = Array.from(lib("reed-beds").springBlooms(bridge));
+    assert.equal(flowers.length, 4);
+    assert.equal(pads.length, 12);
+    for (const { pads: leaves } of flowers) {
+      for (const { u, v, radius } of leaves) {
+        const [x, z] = pads.shift();
+        assert.ok(Math.abs(x - (u - pool.x + 0.035)) < 1e-6);
+        assert.ok(Math.abs(z - (v - pool.z + 0.042)) < 1e-6);
+        // Check the full circle, including filtering and wind at its edge.
+        for (let i = 0; i < 24; i++) {
+          const a = (i * Math.PI) / 12;
+          const p = onIsland(
+            bridge,
+            u + (radius + 0.15) * Math.cos(a),
+            v + (radius + 0.15) * Math.sin(a),
+          );
+          assert.ok(lib("spring-water").inSpring(p.x, p.z));
+        }
+      }
+    }
     for (const [u, v] of water) {
       assert.ok(Math.hypot(pool.x + u, pool.z + v) < 29);
     }
   }
   assert.equal(gradients.size, 4);
+});
+
+test("the four gardens leave the approach clear and neighbouring blooms separate in gusts", () => {
+  const { springBlooms, reedBeds } = lib("reed-beds");
+  const { meadowReach } = lib("branch-light");
+  const layouts = new Set();
+  for (const { bridge } of woods) {
+    for (const { u } of reedBeds(bridge)) assert.ok(Math.abs(u) >= 4.28);
+    const clumps = Array.from(springBlooms(bridge));
+    layouts.add(JSON.stringify(clumps.map(({ pads }) => pads[0].v)));
+    for (const [i, { pads }] of clumps.entries()) {
+      assert.equal(pads.length, 3);
+      for (const other of clumps.slice(i + 1))
+        for (const a of pads)
+          for (const b of other.pads) {
+            const distance = Math.hypot(a.u - b.u, a.v - b.v);
+            assert.ok(
+              distance > 1.03 * (a.radius + b.radius) + 2 * meadowReach,
+            );
+          }
+    }
+  }
+  assert.equal(layouts.size, 4);
 });
 
 test("spring contacts follow the scalloped shores on every rotated island", () => {

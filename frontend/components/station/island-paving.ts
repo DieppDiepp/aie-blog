@@ -5,7 +5,7 @@ import {
   shoreRadius,
   waterline,
 } from "./terrain";
-import { reedBeds } from "./reed-beds";
+import { reedBeds, springBlooms } from "./reed-beds";
 import type { Brush } from "./paint-paper";
 import type { bridges } from "./archipelago";
 import { scatter } from "./scatter";
@@ -146,27 +146,72 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
   const pool = tarn(bridge);
   c.save();
   c.translate(pool.x, pool.z);
-  function contour(f: number) {
+  // Exposed sand collects in the sheltered coves, while moss reaches
+  // the water around the steeper edges. Only the dry bands wander.
+  const shoreSeed = id.charCodeAt(0) * 41;
+  const grain = scatter(shoreSeed);
+  const bank = Array.from({ length: 64 }, (_, i) => {
+    const a = (i * tau) / 64;
+    const water = waterline * shoreRadius(a);
+    const drift =
+      0.48 +
+      0.24 * Math.cos(a * 3 + shoreSeed) +
+      0.17 * Math.sin(a * 7) +
+      0.11 * Math.cos(a * 11 + shoreSeed);
+    const grit = grain();
+    const sand = water + 0.017 + 0.109 * drift + 0.022 * grit;
+    return {
+      x: pool.rx * Math.cos(a),
+      z: pool.rz * Math.sin(a),
+      moss: sand + 0.014 + 0.075 * grit,
+      sand,
+      wet: water + 0.012 + 0.023 * grit,
+      water,
+    };
+  });
+  function contour(layer: "moss" | "sand" | "wet" | "water") {
     c.beginPath();
-    for (let i = 0; i <= 64; i++) {
-      const a = (i * tau) / 64,
-        r = f * shoreRadius(a);
-      const u = pool.rx * r * Math.cos(a),
-        v = pool.rz * r * Math.sin(a);
+    for (let i = 0; i <= bank.length; i++) {
+      const p = bank[i % bank.length];
+      const u = p.x * p[layer],
+        v = p.z * p[layer];
       if (!i) c.moveTo(u, v);
       else c.lineTo(u, v);
     }
     c.closePath();
   }
-  for (const [f, col] of [
-    [1.13, moss],
-    [1.07, trail],
-    [waterline, "#76cbb7"],
-  ] as const) {
-    contour(f);
-    c.fillStyle = col;
+  contour("moss");
+  c.fillStyle = moss + "ad";
+  c.fill();
+  contour("sand");
+  c.fillStyle = trail + "c9";
+  c.fill();
+  contour("wet");
+  c.fillStyle = joint + "d9";
+  c.fill();
+
+  // Short runs of rounded shingle break the long strip of sand.
+  // Batch the shadow faces and the sunlit caps in just two fills.
+  for (const lit of [false, true]) {
+    const gravel = scatter(shoreSeed + 566);
+    c.beginPath();
+    for (let j = 0; j < 66; j++) {
+      const a = ((j % 11) * tau) / 11 + 0.37 * gravel();
+      const r = waterline * shoreRadius(a) + 0.018 + 0.077 * gravel();
+      const w = 0.065 + 0.16 * gravel() ** 2;
+      const angle = a + Math.PI / 2;
+      const x = pool.rx * r * Math.cos(a) - (lit ? w * 0.23 : 0);
+      const z = pool.rz * r * Math.sin(a) - (lit ? w * 0.28 : 0);
+      const major = lit ? w * 0.84 : w * 1.13;
+      c.moveTo(x + major * Math.cos(angle), z + major * Math.sin(angle));
+      c.ellipse(x, z, major, w * (lit ? 0.54 : 0.79), angle, 0, tau);
+    }
+    c.fillStyle = lit ? slabs[0] + "c9" : "#23242b9a";
     c.fill();
   }
+  contour("water");
+  c.fillStyle = "#76cbb7";
+  c.fill();
   // Keep the same contact contour, fading from an off-centre basin to
   // the sand shelf. The gradient lives in local pool units so every cove
   // keeps its own shape. Paint all submerged details before the wet mask.
@@ -212,23 +257,62 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
   c.globalCompositeOperation = "destination-out";
   c.fillStyle = "#000";
   c.globalAlpha = 10 / 255;
-  contour(waterline);
+  contour("water");
   c.fill();
   c.restore();
+  c.save();
+  c.clip();
+  // Preserve the seeded litter and paving beyond the pond. Only a
+  // handful of highlights remain, all clipped to the actual shoreline.
   for (let i = 0; i < 42; i++) {
     const a = random() * tau,
       r = 0.54 + random() * 0.32;
-    const u = pool.rx * r * Math.cos(a),
-      v = pool.rz * r * Math.sin(a);
     if (id === "sky" || i % 3 === 0) {
-      oval(u, v, 0.27 + random() * 0.66, 0.055, 0.06, "#ccffff84");
-    } else {
-      oval(u + 0.04, v + 0.07, 0.3, 0.18, a, "#173c4677");
-      oval(u, v, 0.26, 0.16, a, "#598748");
-      oval(u + 0.07, v - 0.05, 0.19, 0.11, a, "#aacc67");
-      if (i % 4 === 0) oval(u, v, 0.12, 0.1, a, "#ffdac7");
+      const length = 0.15 + random() * 0.29;
+      if (i % 3 === 0)
+        oval(
+          pool.rx * r * Math.cos(a),
+          pool.rz * r * Math.sin(a),
+          length,
+          0.038,
+          0.06,
+          "#ccffff70",
+        );
     }
   }
+  // Contact and distant colour stay on the existing map when the
+  // detailed petals are out of range or are still streaming in.
+  for (const { pads, size } of springBlooms(bridge)) {
+    for (const { u, v, radius, turn } of pads) {
+      const x = u - pool.x,
+        z = v - pool.z;
+      oval(
+        x + 0.035,
+        z + 0.042,
+        radius * 1.08,
+        radius * 0.99,
+        turn,
+        "#0d233bc4",
+      );
+      oval(
+        x,
+        z,
+        radius * 0.78,
+        radius * 0.74,
+        turn,
+        id === "sky" ? "#479fae" : "#49875a",
+      );
+    }
+    oval(
+      pads[0].u - pool.x,
+      pads[0].v - pool.z,
+      0.114 * size,
+      0.108 * size,
+      0,
+      id === "sky" ? "#d6faff" : "#ffdfb7",
+    );
+  }
+  c.restore();
   c.restore();
   // Seat the rocks in damp sand. The low-frequency stains also keep
   // the edge readable before the nearby meadow finishes streaming.
