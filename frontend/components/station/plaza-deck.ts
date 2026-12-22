@@ -1,6 +1,7 @@
 import { shoals, type springWater } from "./spring-water";
 import { stoneMean } from "./stone-paint";
 import { islandDeck } from "./island-deck";
+import { walkwayFinish } from "./walkway";
 import { deckRadius, deckY, islandRadius } from "./deck-bounds";
 import { localSheet, type LoadSheet } from "./scenery";
 import * as T from "three";
@@ -72,6 +73,7 @@ export function deck(
       "uniform sampler2D strata;\n" +
       shoals +
       polishedStone +
+      walkwayFinish +
       "\n" +
       shader.fragmentShader
         .replace(
@@ -143,7 +145,10 @@ export function deck(
      #include <normal_fragment_maps>
      vec2 bevel=sign(seam)*smoothstep(vec2(.467),vec2(.494),edge)*(1.-meadow);
      vec2 ripple=(sampleStone.gb-.5)*.18+(sediment.gb-.5)*.083;
-     normal=normalize(normal+mat3(viewMatrix)*vec3(bevel.x*.27+ripple.x,0.,bevel.y*.27+ripple.y)*clarity);
+     vec2 incline=(bevel*.27+ripple)*clarity;
+     if(meadow>0. && closeUp>.001 && spring<.5)
+       incline+=walkwayFinish(nearestWall.xy,eastSouth,slopeX,slopeY,chalk,closeUp,diffuseColor.rgb,roughnessFactor);
+     normal=normalize(normal+mat3(viewMatrix)*vec3(incline.x,0.,incline.y));
     `,
         )
         .replace(

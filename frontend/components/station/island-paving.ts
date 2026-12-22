@@ -9,6 +9,7 @@ import { reedBeds, springBlooms } from "./reed-beds";
 import type { Brush } from "./paint-paper";
 import type { bridges } from "./archipelago";
 import { scatter } from "./scatter";
+import { walkwayLayout } from "./walkway";
 
 const tau = 2 * Math.PI;
 const finishes = {
@@ -416,13 +417,12 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
     band(outside - 0.42, 0.043, accent);
     band(outside - 1.45, 0.048, "#d6faff");
   }
-  const aisle = radius - site.radius + 0.16;
+  const { rows, length, pitch, stripe } = walkwayLayout(bridge);
   const path = id === "desk" ? "#815044" : id === "lab" ? "#384551" : joint;
   c.fillStyle = path;
-  c.fillRect(-half, site.radius, 2 * half, aisle);
-  const n = id === "desk" ? 82 : 27;
-  for (let i = 0; i < n; i++) {
-    const start = site.radius + (i * aisle) / n;
+  c.fillRect(-half, site.radius, 2 * half, length);
+  for (let i = 0; i < rows; i++) {
+    const start = site.radius + i * pitch;
     c.fillStyle =
       id === "desk"
         ? ["#b77a5a", "#a86e53", "#c08762"][i % 3]
@@ -431,14 +431,13 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
             ? "#5b6267"
             : "#636566"
           : slabs[i % 3];
-    c.fillRect(0.15 - half, start, half * 2 - 0.3, aisle / n - 0.04);
-    for (const sign of [-1, 1]) {
-      c.fillStyle = id === "lab" ? "#f3a14f" : accent;
-      c.fillRect(sign * (half - 0.22) - 0.04, start, 0.08, aisle / n - 0.04);
-      if (id === "lab" || id === "sky")
-        c.fillRect(sign * (half - 0.37) - 0.06, start + 0.14, 0.12, 0.12);
-    }
+    c.fillRect(0.15 - half, start, half * 2 - 0.3, pitch - 0.04);
   }
+  // Leave sub-texel studs and seams to the close finish. Two strokes
+  // carry the guide rails in the distance, even down the timber walk.
+  c.fillStyle = id === "lab" ? "#f3a14f" : accent;
+  for (const sign of [-1, 1])
+    c.fillRect(sign * stripe - 0.04, site.radius, 0.08, length);
   for (let i = 0; i < 190; i++) {
     const a = random() * tau;
     const r = radius - 0.05 - Math.pow(random(), 2) * 3.5;

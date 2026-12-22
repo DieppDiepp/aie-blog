@@ -1248,6 +1248,61 @@ test("the deck folds four symmetric courts onto the same plinth without mixing w
   assert.equal(signs.size, 4);
 });
 
+test("four island walks register their close bevels on the baked treads with just two continuous guide rails", () => {
+  const { paintIsland } = lib("island-paving");
+  const { walkwayFinish, walkwayLayout } = lib("walkway");
+  const reference = woods.find(({ bridge }) => bridge.site.id === "lab").bridge;
+  assert.doesNotMatch(walkwayFinish, /\b(?:texture\w*|dFdx|dFdy|fwidth)\s*\(/);
+  let fills = 0;
+  for (const { bridge } of woods) {
+    const { site, half } = bridge;
+    const { pitch, length, stripe, rows } = walkwayLayout(bridge);
+    const rects = [];
+    paintIsland(
+      new Proxy(
+        {
+          fillRect(x, y, w, h) {
+            rects.push({ x, y, w, h });
+          },
+          createRadialGradient() {
+            return { addColorStop() {} };
+          },
+        },
+        { get: (target, key) => (key in target ? target[key] : () => {}) },
+      ),
+      bridge,
+    );
+    const start = rects.findIndex(
+      (r) => r.x === -half && r.y === site.radius && r.w === 2 * half,
+    );
+    assert.ok(start >= 0);
+    const run = rects.slice(start + 1);
+    assert.equal(run.length, rows + 2);
+    assert.equal(rows, site.id === "desk" ? 82 : 27);
+    assert.equal(site.radius, reference.site.radius);
+    assert.equal(half, reference.half);
+    assert.ok(Math.abs(length + site.radius - bridge.radius - 0.16) < 1e-8);
+    const axisX = Math.sign(site.x) * Math.abs(reference.x);
+    const axisZ = Math.sign(site.z) * Math.abs(reference.z);
+    for (const [i, rail] of run.slice(-2).entries()) {
+      const center = rail.x + rail.w / 2;
+      assert.ok(Math.abs(center - (2 * i - 1) * stripe) < 1e-8);
+      assert.equal(rail.h, length);
+      for (let j = 0; j < rows; j++) {
+        const at = onIsland(bridge, center, run[j].y);
+        const x = site.x - at.x,
+          z = site.z - at.z;
+        assert.ok(
+          Math.abs(x * axisX + z * axisZ - site.radius - j * pitch) < 1e-6,
+        );
+        assert.ok(Math.abs(Math.abs(z * axisX - x * axisZ) - stripe) < 1e-6);
+      }
+    }
+    fills += run.length;
+  }
+  assert.equal(fills, 171);
+});
+
 test("the deck paints just the waterline into the contact atlas, before the lily pads and independent of day tint", () => {
   const { paintIsland } = lib("island-paving");
   const { shoals } = lib("spring-water");
