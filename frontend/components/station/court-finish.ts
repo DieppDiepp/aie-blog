@@ -1,0 +1,82 @@
+import {
+  courses,
+  depth,
+  drifts,
+  innerDrain,
+  outerDrain,
+  plate,
+} from "./court-paint";
+
+// Work in station metres. Only the two drains and scattered, nearby
+// flower patches need a sample. Neither overlaps the other in the shader.
+export const courtFinish = /* glsl */ `
+  vec2 apronUV(float r,float turn){
+    float row=(r-${innerDrain})/${depth.toFixed(8)};
+    bool middle=row>=1. && row<2.;
+    float count=middle?${courses[1]}.:(row<1.?${courses[0]}.:${courses[2]}.);
+    // The bearing wraps through the middle of a slab. Modulo the tile
+    // coordinate as well, or the grain and reflection jump at due north.
+    return vec2(mod(turn*count+(middle?0.:.5),count),row);
+  }
+
+  float courtFinish(sampler2D atlas,vec2 p,float r,float turn,vec2 dx,vec2 dy,
+                    float spread,inout vec3 color,inout float roughness,inout vec2 slope){
+    bool inner=r<7.;
+    float d=r-(inner?${innerDrain}:${outerDrain});
+    float width=inner?.40:.32;
+    vec2 texel=vec2(1.,-1.)/2048.;
+    float fade=1.-smoothstep(.072,.15,spread);
+
+    if(abs(d)<width*.5+spread){
+      vec2 outward=p/r;
+      vec2 along=vec2(outward.y,-outward.x);
+      float dr=max(.001,abs(dot(outward,dx))+abs(dot(outward,dy)));
+      float cover=(1.-smoothstep(width*.5-.5*dr,width*.5+.5*dr,abs(d)))*fade;
+      // Unwrap 24 bays under the lamp posts, twice as many at the
+      // outer gutter. Differentiate the tangent, never the wrapped UV.
+      float count=inner?24.:48.;
+      float u=fract(turn*count+.5)-.5;
+      vec2 size=vec2(${plate.width}.,${plate.height}.)*texel;
+      vec2 uv=vec2(${plate.x}.,${plate.y}.)*texel+vec2(0.,1.)+size*vec2(u,clamp(d/width,-.5,.5));
+      vec2 scale=size*vec2(count/(6.283185307*r),1./width);
+      vec4 metal=textureGrad(atlas,uv,scale*vec2(dot(dx,along),dot(dx,outward)),
+                                      scale*vec2(dot(dy,along),dot(dy,outward)));
+      float lip=1.-smoothstep(.012,.043+dr,abs(abs(d)-width*.37));
+      slope=mix(slope,outward*sign(d)*.33*lip,cover);
+      color=mix(color,metal.rgb,cover);
+      roughness=mix(roughness,.41-.17*lip,cover);
+      return (1.-metal.a)*cover;
+    }
+
+    if(abs(r-5.97)<.4){
+      // Fold each quarter-turn into a pair of waymarks either side
+      // of the compass. Keep all eight signatures right-handed.
+      vec2 q=abs(p.x)<abs(p.y)?p*sign(p.y):vec2(-p.y,p.x)*sign(p.x);
+      float v=r-5.97;
+      float x=abs(q.x*.8660254-q.y*(q.x<0.?-.5:.5)+.43*v);
+      float edge=max(min(x,abs(x-.144))-.048,abs(v)-.233);
+      float aa=max(.001,spread*.6);
+      float ink=(1.-smoothstep(-aa,aa,edge))*fade;
+      color=mix(color,vec3(.84,.127,.012),ink);
+      return 0.;
+    }
+
+    // Seed whole tiles so no petal straddles a seam. Two reflected
+    // motifs suggest windrows without individual planes or draw calls.
+    if(r<6.5 || spread>=.082) return 0.;
+    vec2 tile=floor(p/1.5);
+    float seed=fract(52.982*fract(dot(tile,vec2(.06711056,.00583715))+.273));
+    if(seed>.54){
+      vec2 flip=step(vec2(.5),fract(seed*vec2(13.,31.)))*2.-1.;
+      vec2 center=vec2(${drifts.x}.,seed>.89?${drifts.dense}.:${drifts.sparse}.);
+      vec2 scale=flip*texel*${drifts.size}.;
+      vec2 uv=vec2(0.,1.)+center*texel+scale*(p/1.5-tile-.5);
+      vec4 petals=textureGrad(atlas,uv,dx*scale/1.5,dy*scale/1.5);
+      float a=max(0.,(petals.a*255.-32.)/223.);
+      a*=smoothstep(.25,.36,abs(d))*smoothstep(6.5,7.,r)*(1.-smoothstep(14.5,16.,r))*(1.-smoothstep(.03,.082,spread));
+      color=mix(color,petals.rgb,a);
+      roughness=mix(roughness,.73,a);
+    }
+    return 0.;
+  }
+`;

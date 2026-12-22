@@ -1,4 +1,6 @@
 import type { Brush } from "./paint-paper";
+import { scatter } from "./scatter";
+
 const tau = Math.PI * 2;
 const shadeColor = "#1d3054";
 
@@ -29,7 +31,10 @@ function reflectedLight(c: Brush) {
 }
 
 // Baked into the deck once. All positions and penumbra widths are in metres.
-export function deckLight(c: Brush, rand: () => number) {
+export function deckLight(c: Brush) {
+  // Pin the original state at the start of the canopy pass so changing
+  // tile counts or leaf detail cannot move the shadows on the approach.
+  const rand = scatter(4159453827);
   c.save();
   const sun = c.createRadialGradient(-1, 9, 0, -1, 9, 8);
   sun.addColorStop(0, "rgba(255,224,169,0.22)");
@@ -51,8 +56,6 @@ export function deckLight(c: Brush, rand: () => number) {
     [3.2, 12.4, 2.1],
     [1.1, 14.2, 1.6],
   ];
-  const colors = ["#cf421c", "#ef7424", "#d89731", "#ad3720"];
-  const litter = colors.map(() => new Path2D());
   for (const [x, z, radius] of patches) {
     const shade = new Path2D();
     for (let i = 0; i < radius * 9; i++) {
@@ -73,10 +76,9 @@ export function deckLight(c: Brush, rand: () => number) {
         shade.quadraticCurveTo(px - dz, pz + dx, px - dx, pz - dz);
         shade.quadraticCurveTo(px + dz, pz - dx, px + dx, pz + dz);
       }
-      const leaf = litter[Math.floor(rand() * colors.length)];
-      const w = 0.038 + rand() * 0.055;
-      leaf.moveTo(u + w * Math.cos(angle), v + w * Math.sin(angle));
-      leaf.ellipse(u, v, w, w * 0.46, angle, 0, tau);
+      // Preserve the former colour and size draws between sprays.
+      rand();
+      rand();
     }
     c.globalAlpha = 0.086;
     for (const [dx, dz] of [
@@ -91,16 +93,5 @@ export function deckLight(c: Brush, rand: () => number) {
       c.restore();
     }
   }
-
-  c.save();
-  c.translate(0.032, 0.02);
-  c.globalAlpha = 0.35;
-  for (const path of litter) c.fill(path);
-  c.restore();
-  c.globalAlpha = 0.95;
-  litter.forEach((path, i) => {
-    c.fillStyle = colors[i];
-    c.fill(path);
-  });
   c.restore();
 }

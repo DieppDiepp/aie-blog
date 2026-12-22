@@ -9,6 +9,7 @@ import {
 } from "./deck-bounds";
 import { paintIsland } from "./island-paving";
 import { bridges, shore } from "./archipelago";
+import { apron, outerDrain, paintCourt } from "./court-paint";
 import { deckLight } from "./deck-light";
 import { woods } from "./woodland";
 import { scatter } from "./scatter";
@@ -16,6 +17,7 @@ import { zones } from "./zones";
 
 export function paintDeck(c: Brush) {
   const rand = scatter(11);
+  c.save();
   c.translate(1024, 1024);
   const scale = 1024 / deckRadius;
   c.scale(scale, scale);
@@ -33,8 +35,8 @@ export function paintDeck(c: Brush) {
       // Distant hills have their own full-coverage painted soil.
       const reach2 = x * x + z * z;
       if (reach2 > 34 * 34 && reach2 < (gardenInner - 2.5) ** 2) continue;
-      // Keep both samples for discarded corners so all visible slabs,
-      // fallen leaves and dappled shadows keep their original seed.
+      // Keep both samples for discarded corners so all visible slabs
+      // keep their original seed.
       const finish = palette[Math.floor(rand() * palette.length)];
       const studs = rand() < 0.28;
       if (reach2 > reachLimit) continue;
@@ -70,7 +72,11 @@ export function paintDeck(c: Brush) {
     c.fillStyle = g;
     c.fillRect(x - r, z - r, 2 * r, 2 * r);
   };
-  for (const r of [9.45, 18.6, 22.1]) {
+  // Flat undercoat for the distant view. The fitted metalwork and
+  // enamel resolve once the camera is close enough to read them.
+  apron(c);
+  orbit(outerDrain, 0.3, "#78624f");
+  for (const r of [18.6, 22.1]) {
     orbit(r, 0.32, "#817773");
     orbit(r, 0.24, "#c9aa81");
     orbit(r, 0.12, "#514e50");
@@ -82,25 +88,28 @@ export function paintDeck(c: Brush) {
   for (const { x, z, radius: r, id } of zones) {
     c.save();
     c.translate(x, z);
-    orbit(r, 0.38, "#55525a");
-    orbit(r, 0.29, "#bd8e59");
-    orbit(r, 0.12, "#ffedb4");
-    orbit(r + 0.38, 0.028, "#686472");
-    for (let i = 0; i < 48; i++) {
-      c.rotate(Math.PI / 24);
-      c.fillStyle = i % 6 ? "#82756c" : "#524e4a";
-      c.fillRect(-0.025, r + 0.2, 0.05, i % 6 ? 0.16 : 0.34);
-      if (i % 6 === 0) {
-        c.transform(1, 0, -0.32, 1, 0, 0);
-        c.fillStyle = "#b95b29";
-        for (let j = 0; j < 3; j++)
-          c.fillRect(
-            (r + 0.91) * 0.32 + j * 0.21 - 0.27,
-            r + 0.78,
-            0.145,
-            0.65,
-          );
-        c.transform(1, 0, 0.32, 1, 0, 0);
+    if (id === "core") orbit(r, 0.38, "#785c3f");
+    else {
+      orbit(r, 0.38, "#55525a");
+      orbit(r, 0.29, "#bd8e59");
+      orbit(r, 0.12, "#ffedb4");
+      orbit(r + 0.38, 0.028, "#686472");
+      for (let i = 0; i < 48; i++) {
+        c.rotate(Math.PI / 24);
+        c.fillStyle = i % 6 ? "#82756c" : "#524e4a";
+        c.fillRect(-0.025, r + 0.2, 0.05, i % 6 ? 0.16 : 0.34);
+        if (i % 6 === 0) {
+          c.transform(1, 0, -0.32, 1, 0, 0);
+          c.fillStyle = "#b95b29";
+          for (let j = 0; j < 3; j++)
+            c.fillRect(
+              (r + 0.91) * 0.32 + j * 0.21 - 0.27,
+              r + 0.78,
+              0.145,
+              0.65,
+            );
+          c.transform(1, 0, 0.32, 1, 0, 0);
+        }
       }
     }
     // A tight contact gradient grounds each plinth independently of
@@ -135,22 +144,6 @@ export function paintDeck(c: Brush) {
       c.fillRect(u - r - 0.4, v - r - 0.4, 2 * r + 0.8, 2 * r + 0.8);
     }
   }
-  for (let j = 0; j < 440; j++) {
-    const a = rand() * 6.28,
-      d = 7 + rand() * 7;
-    c.fillStyle = j % 3 ? "#a2502d" : "#be8039";
-    c.beginPath();
-    c.ellipse(
-      Math.sin(a) * d,
-      Math.cos(a) * d,
-      0.051,
-      0.022,
-      a + j,
-      0,
-      Math.PI * 2,
-    );
-    c.fill();
-  }
   shade(0, -elderRadius, 4.4, 0.6);
   for (const { trees, prop } of woods) {
     shade(prop.x, prop.z, 1.55, 0.38);
@@ -163,8 +156,10 @@ export function paintDeck(c: Brush) {
       shade(x, z, 1.56 * s, 0.68, 0.36);
     }
   }
-  deckLight(c, rand);
+  deckLight(c);
   markGaps(c);
+  c.restore();
+  paintCourt(c);
 }
 
 // The floor is opaque. Reserve half alpha in the unused parts of its

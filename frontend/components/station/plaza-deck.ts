@@ -1,6 +1,8 @@
 import { shoals, type springWater } from "./spring-water";
 import { stoneMean } from "./stone-paint";
 import { islandDeck } from "./island-deck";
+import { outerDrain } from "./court-paint";
+import { courtFinish } from "./court-finish";
 import { walkwayFinish } from "./walkway";
 import { deckRadius, deckY, islandRadius } from "./deck-bounds";
 import { localSheet, type LoadSheet } from "./scenery";
@@ -74,6 +76,7 @@ export function deck(
       shoals +
       polishedStone +
       walkwayFinish +
+      courtFinish +
       "\n" +
       shader.fragmentShader
         .replace(
@@ -89,6 +92,13 @@ export function deck(
       float meadow=smoothstep(52.,72.,radius2)*(1.-smoothstep(${((islandRadius + 0.4) ** 2).toFixed(2)},${((islandRadius + 0.6) ** 2).toFixed(2)},radius2));
       float spring=meadow*springMask(radius2,diffuseColor.a);
       vec2 uv=slab/1.5;
+      float radius=length(slab);
+      float turn=0.;
+      bool roundCourt=radius<${outerDrain};
+      // Share the same turns between the drains and porcelain courses.
+      if(radius<${outerDrain + 0.3})
+        turn=atan(slab.x,slab.y==0.?.000001:slab.y)/6.283185307;
+      if(roundCourt)uv=apronUV(radius,turn);
       vec2 panelId=floor(uv);
       vec2 seam=fract(uv)-.5;
       vec2 edge=abs(seam);
@@ -119,6 +129,13 @@ export function deck(
       float tooth=.29*chalk+.28*flecks+.29*(sediment.r-.5);
       diffuseColor.rgb*=.98+tooth*(1.+.85*meadow-.94*spring);
       diffuseColor.rgb*=1.-.088*fissure-.23*wear*clarity;
+      if(roundCourt){
+        // The baked swatches carry the light, these narrow joints catch
+        // the sun without colouring the whole edge of each curved tile.
+        float foot=max(.001,spread*.36);
+        float grout=1.-smoothstep(.005-foot,.005+foot,.5-joint);
+        diffuseColor.rgb*=1.-.55*grout*min(1.,.01/foot)*closeUp;
+      }
       diffuseColor.rgb+=vec3(.025,.014,.002)*max(0.,chalk);
     `,
         )
@@ -144,8 +161,15 @@ export function deck(
           `
      #include <normal_fragment_maps>
      vec2 bevel=sign(seam)*smoothstep(vec2(.467),vec2(.494),edge)*(1.-meadow);
+     if(roundCourt){
+       vec2 n=slab/max(.01,radius);
+       bevel=mat2(n.y,-n.x,n.x,n.y)*bevel;
+     }
      vec2 ripple=(sampleStone.gb-.5)*.18+(sediment.gb-.5)*.083;
      vec2 incline=(bevel*.27+ripple)*clarity;
+     float guide=0.;
+     if(spread<.15 && radius<16.)
+       guide=courtFinish(map,slab,radius,turn,slopeX,slopeY,spread,diffuseColor.rgb,roughnessFactor,incline);
      if(meadow>0. && closeUp>.001 && spring<.5)
        incline+=walkwayFinish(nearestWall.xy,eastSouth,slopeX,slopeY,chalk,closeUp,diffuseColor.rgb,roughnessFactor);
      normal=normalize(normal+mat3(viewMatrix)*vec3(incline.x,0.,incline.y));
@@ -166,7 +190,7 @@ export function deck(
         float slope=(grain-.5)*.063+detail*pore*.023;
         float streak=abs(dot(deckPoint,vec2(ray.z,-ray.x))+slope*6.);
         float glint=1.-smoothstep(.03,.75+grain*.64,streak);
-        float height=length(deckPoint)*ray.y;
+        float height=radius*ray.y;
         float face=smoothstep(.35,1.4,-dot(deckPoint,ray.xz));
         float gold=glint*face*(1.-smoothstep(1.,5.5,abs(height-2.65)));
         float grazing=1.-clamp(ray.y+slope,0.,1.);
@@ -176,6 +200,7 @@ export function deck(
           vec2 scatterLight=vec2(.55*chalk+1.14*flecks,sediment.a-.5+chalk);
           outgoingLight+=galleryBounce(nearestWall,ray,scatterLight,emissive.r,outgoingLight)*gloss;
         }
+        outgoingLight+=vec3(1.,.41,.09)*guide*(.33+1.65*emissive.r);
         // Light from the west clerestory grazes the polished floor.
         float windowRay=dot(ray,normalize(vec3(-.79,.315,-.51)));
         float shine=smoothstep(.895,1.,windowRay+.021*pore);

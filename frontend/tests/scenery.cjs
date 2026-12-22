@@ -242,7 +242,7 @@ test("contact reaches beyond every flared root within the original gradient area
     }
 });
 
-test("deck painter keeps the seeded paving through the rim and skips the unused atlas corners", (t) => {
+test("deck painter keeps the seeded paving through the rim and skips paving the atlas corners", (t) => {
   paths(t);
   const { deckRadius, gardenInner } = require("./.compiled/deck-bounds");
   const { paintDeck } = require("./.compiled/deck-paint");
@@ -279,6 +279,133 @@ test("deck painter keeps the seeded paving through the rim and skips the unused 
         assert.equal(painted.get([i, j].join()), color);
     }
   assert.ok(painted.size < original * 0.7);
+});
+
+test("the two petal stamps and the lamp port stay outside the padded deck and shadow mask", (t) => {
+  const { paintCourt, plate, drifts } = require("./.compiled/court-paint");
+  const context = new Paper(...sizes.deck).getContext("2d");
+  const [w, h] = sizes.deck;
+  const pad = 16;
+  const stamps = [
+    [plate.x, plate.y, plate.width, plate.height],
+    [drifts.x, drifts.sparse, drifts.size, drifts.size],
+    [drifts.x, drifts.dense, drifts.size, drifts.size],
+  ];
+  assert.deepEqual([w, h], [2048, 2048]);
+  for (const [x, y, sx, sy] of stamps) {
+    const near = (u, center, span) => Math.abs(u - center) - span / 2 - pad;
+    const dx = near(x, w / 2, sx),
+      dy = near(y, h / 2, sy);
+    assert.ok(dx >= 0 && dy >= 0 && Math.hypot(dx, dy) > w / 2 + 48);
+    assert.ok(x >= sx / 2 + pad && x <= w - sx / 2 - pad);
+    assert.ok(y >= sy / 2 + pad && y <= h - sy / 2 - pad);
+  }
+
+  // Track real drawing bounds including the offset shadows. Each
+  // quadratic lies within the convex hull of these three points.
+  install(t, "Path2D", class {
+    points = [];
+    moveTo(x, y) { this.points.push([x, y]); }
+    quadraticCurveTo(a, b, x, y) { this.points.push([a, b], [x, y]); }
+  });
+  const stack = [];
+  let matrix = new T.Matrix4();
+  context.save = () => stack.push(matrix.clone());
+  context.restore = () => { matrix = stack.pop(); };
+  context.translate = (x, y) =>
+    matrix.multiply(new T.Matrix4().makeTranslation(x, y, 0));
+  context.rotate = (a) => matrix.multiply(new T.Matrix4().makeRotationZ(a));
+  context.scale = (x, y) =>
+    matrix.multiply(new T.Matrix4().makeScale(x, y, 1));
+  const leaves = [0, 0];
+  let mask = 0;
+  context.fill = (path) => {
+    if (!path) return;
+    const center = new T.Vector3().applyMatrix4(matrix);
+    const index = center.y < h / 2 ? 0 : 1;
+    const [x, y, width] = stamps[index + 1];
+    for (const [u, v] of path.points) {
+      const p = new T.Vector3(u, v, 0).applyMatrix4(matrix);
+      assert.ok(Math.max(Math.abs(p.x - x), Math.abs(p.y - y)) < width / 2 - 3);
+    }
+    leaves[index]++;
+  };
+  context.fillRect = (x, y, sx, sy) => {
+    if (context.globalCompositeOperation !== "destination-out") return;
+    if (x <= plate.x && x + sx >= plate.x && y <= plate.y && y + sy >= plate.y)
+      mask++;
+  };
+  paintCourt(context);
+  assert.ok(mask > 0 && leaves[0] >= 6 && leaves[1] > 3 * leaves[0]);
+  assert.equal(stack.length, 0);
+  assert.ok(matrix.equals(new T.Matrix4()));
+});
+
+test("all 96 curved slabs meet the drains and the shader's wrapped tile grid", () => {
+  const { apron, courses, depth, innerDrain, outerDrain } =
+    require("./.compiled/court-paint");
+  const { bridges } = require("./.compiled/archipelago");
+  const { landing } = require("./.compiled/atlas");
+  const { zones } = require("./.compiled/zones");
+  const pad = landing(zones.find((zone) => zone.id === "core"));
+  assert.ok(Math.hypot(pad.x, pad.z) - 1.12 > innerDrain + 0.2);
+  assert.ok(bridges.every(({ start }) => start === outerDrain));
+  const c = new Paper(...sizes.deck).getContext("2d");
+  const paths = [];
+  c.arc = (x, y, r, a, b, back = false) => paths.push({ x, y, r, a, b, back });
+  apron(c);
+  assert.equal(paths.shift().r, outerDrain);
+  const tau = 2 * Math.PI;
+  const close = (u, v) => assert.ok(Math.abs(u - v) < 1e-8);
+  let radius = innerDrain;
+  for (const [i, count] of courses.entries()) {
+    let angle = 0;
+    for (let j = 0; j < count; j++) {
+      const outer = paths.shift(), inner = paths.shift();
+      assert.ok(!outer.back && inner.back);
+      close(outer.a, inner.b);
+      close(outer.b, inner.a);
+      close(inner.r, radius);
+      close(outer.r, radius + depth);
+      if (j) close(angle, outer.a);
+      angle = outer.b;
+      // The painter measures from +X. The fragment shader measures
+      // from +Z, in the opposite direction, including at the wrap.
+      const u =
+        (0.25 - (outer.a + outer.b) / (2 * tau)) * count + (i === 1 ? 0 : 0.5);
+      close(u - Math.floor(u), 0.5);
+      close((outer.b - outer.a) * count, tau);
+    }
+    radius += depth;
+  }
+  close(radius, outerDrain);
+  assert.equal(paths.length, 0);
+});
+
+test("the plaza samples the same deck in the fragment stage using continuous world gradients", () => {
+  const { deck } = require("./.compiled/plaza-deck");
+  const { courtFinish } = require("./.compiled/court-finish");
+  const group = new T.Group();
+  const atlas = new T.Texture(),
+    stone = new T.DataTexture();
+  const material = deck(group, stone, { uniforms: {} }, (id) => {
+    assert.equal(id, "deck");
+    return atlas;
+  });
+  const shader = { ...T.ShaderLib.standard, uniforms: {} };
+  material.onBeforeCompile(shader);
+  const source = shader.fragmentShader;
+  assert.equal(material.map, atlas);
+  assert.equal(shader.vertexShader, T.ShaderLib.standard.vertexShader);
+  assert.ok(source.includes(courtFinish));
+  assert.ok(source.indexOf("dFdy(slab)") < source.indexOf("guide=courtFinish(map,"));
+  assert.match(source, /guide=courtFinish\(map,slab,radius,turn,slopeX,slopeY/);
+  assert.doesNotMatch(courtFinish, /uniform\s+sampler|\b(?:dFdx|dFdy|texture|texture2D|fwidth)\(/);
+  assert.equal(courtFinish.match(/textureGrad\(atlas,/g)?.length, 2);
+  for (const mesh of group.children) mesh.geometry.dispose();
+  material.dispose();
+  atlas.dispose();
+  stone.dispose();
 });
 
 test("a direct walk shares its early painter with the arriving plaza and waits for the actual light bake", async (t) => {
