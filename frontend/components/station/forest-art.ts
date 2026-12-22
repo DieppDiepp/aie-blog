@@ -96,13 +96,13 @@ export function forestTree(
   const color = new T.Color();
   // Packed (u,v,kind) for the local and distant prototypes. Kinds are constant
   // per triangle. 0 solid, 1 bark, 2/3 broadleaf core/spray, 4/5 palm/fern,
-  // 6/7 cypress core/spray, 8/9 spruce core/spray with snow ridges.
+  // 6/7 cypress core/spray, 8/9 spruce core/spray, 10 ringed palm bark.
   const twig: number[] = [];
   function vertex(p: Point, tint: number, light = 1, kind = 0, u = 0, v = 0) {
     twig.push(
       Math.round(255 * u),
       Math.round(255 * v),
-      !close && kind === 1 ? 0 : pine && kind >= 6 ? kind + 2 : kind,
+      palm && kind === 1 ? 10 : pine && kind >= 6 ? kind + 2 : kind,
     );
     // Constrain only the outer tips, leaving room for wind on small trees.
     if (kind === 3) p[1] = Math.max(-0.4, p[1]);
@@ -169,7 +169,7 @@ export function forestTree(
         }
         return vertex(
           offset(p, a, radii[k]),
-          bark[k === 0 ? 0 : i === 2 ? 2 : 1],
+          bark[k === 0 && close ? 0 : i === 2 ? 2 : 1],
           0.73 + variation * 0.42,
           1,
           i / n,
@@ -181,7 +181,7 @@ export function forestTree(
         const end = positions.length / 3;
         positions.push(...positions.slice(row[0] * 3, row[0] * 3 + 3));
         colors.push(...colors.slice(row[0] * 3, row[0] * 3 + 3));
-        twig.push(255, twig[row[0] * 3 + 1], 1);
+        twig.push(255, twig[row[0] * 3 + 1], twig[row[0] * 3 + 2]);
         seams.push([row[0], end]);
         row.push(end);
       }
@@ -402,76 +402,69 @@ export function forestTree(
   else trunk([foot, bend, head], [0.42, 0.31, 0.21], 3);
 
   if (palm) {
-    // Two whorls of long, folded fronds with a high arch and drooping ends.
-    // The distant upper whorl stays dense while the lower nine fronds
-    // carry the same split leaflets as the approaching palm. Share a
-    // single anchor per whorl so all tips can move independently.
-    const roots = close
-      ? []
-      : [
-          vertex(head, leaf[0], 1, 4, 0, 0.5),
-          vertex(head, leaf[0], 1, 2, 0.12, 0.5),
-        ];
+    // Both tiers share the same anchor and cutout at every distance.
+    // Along the stem u is the wind weight. Across it v stores the signed
+    // physical width, so the cuts follow the arch even as rows disappear.
+    const base = vertex(head, leaf[0], 1, 4, 0, 128 / 255);
     for (let i = 0; i < 15; i++) {
       const upper = i >= 9;
       const angle =
         (upper ? ((i - 9 + 0.32) * tau) / 6 : (i * tau) / 9) +
         v +
         0.08 * Math.sin(i * 5);
-      const radius =
-        (upper ? 2.2 : 3.08) * (close ? 1 + 0.1 * Math.cos(i * 7.91) : 1);
+      const radius = (upper ? 2.2 : 3.08) * (1 + 0.1 * Math.cos(i * 7.91));
       const lift = upper
-        ? 2.52 + 0.37 * Math.sin(i * 5)
+        ? 2.47 + 0.37 * Math.sin(i * 5)
         : 1.36 + Math.sin(i * 4) * 0.4;
-      const point = (t: number, w: number, dy: number) =>
-        offset(
-          offset(
-            head,
-            angle,
-            radius * t,
-            lift * Math.sin(t * 2.65) - (upper ? 0 : 1.37) * t * t + dy,
-          ),
+      const width = (upper ? 0.49 : 0.62) + 0.045 * Math.cos(i * 3.1);
+      const twist = Math.sin(3.7 * i + v);
+      // A curved midrib rolls one side into the light. The lower tips
+      // sweep down under the crown while the six central fans stand up.
+      function blade(t: number, side: number, tint: number, light: number) {
+        const spread = 4 * t * (1 - t);
+        const across = side * spread;
+        const fold = 0.17 * Math.abs(across);
+        const height =
+          lift * Math.sin(t * 2.65) +
+          (upper ? 0.33 : -1.97) * t * t +
+          0.19 * twist * across -
+          fold;
+        const stem = offset(head, angle, radius * t, height);
+        const edge = offset(
+          stem,
           angle + Math.PI / 2,
-          w,
+          width * across + 0.11 * spread * twist,
         );
-      const frond = close || !upper ? 4 : 2;
-      let row = [
-        close ? vertex(head, leaf[0], 1, 4, 0, 0.5) : roots[upper ? 1 : 0],
-      ];
-      for (const t of aerial
-        ? [0.34, 0.69]
-        : close
-          ? upper
-            ? [0.22, 0.43, 0.65, 0.84]
-            : [0.26, 0.53, 0.79]
-          : [0.55]) {
-        const w = Math.sin(Math.PI * t) * (upper && !close ? 0.48 : 0.66);
-        const next = close
-          ? [
-              vertex(point(t, -w, -0.29), leaf[1], 1, 4, t, 0),
-              vertex(point(t, 0, 0), leaf[2], 1.15 - t * 0.5, 4, t, 0.5),
-              vertex(point(t, w, -0.29), leaf[1], 0.8, 4, t, 1),
-            ]
-          : [
-              vertex(point(t, -w, 0), leaf[2], 1, frond, t, upper ? 0.15 : 0),
-              vertex(point(t, w, 0), leaf[1], 1, frond, t, upper ? 0.85 : 1),
-            ];
-        for (let j = 1; j < next.length; j++) {
-          indices.push(row[j - 1] ?? row[0], next[j - 1], next[j]);
-          if (row.length > 1) indices.push(row[j - 1], next[j], row[j]);
-        }
-        row = next;
+        return vertex(edge, tint, light, 4, t, (128 + 127 * across) / 255);
       }
-      const tip = vertex(
-        point(1, 0, upper ? 0.33 : -0.6),
-        leaf[0],
-        1,
-        frond,
-        frond === 2 ? 0.85 : 1,
-        0.5,
-      );
-      for (let j = 1; j < row.length; j++)
-        indices.push(row[j - 1], tip, row[j]);
+
+      const tip = blade(1, 0, leaf[1], upper ? 1.09 : 0.7);
+      const shoulder = (t: number) => [
+        blade(t, -1, leaf[1], 0.87),
+        blade(t, 1, leaf[1], 1.09),
+      ];
+      const crest = upper ? 0.55 : 0.43;
+      if (!close) {
+        const [l, r] = shoulder(crest);
+        indices.push(base, l, r, l, tip, r);
+      } else if (aerial) {
+        const [a, b] = shoulder(0.33),
+          [c, d] = shoulder(0.69);
+        indices.push(base, a, b, a, c, d, a, d, b, c, tip, d);
+      } else {
+        // Keep the fold over the crest. Join the wings directly at both
+        // shoulders so even the near palm fits in byte indices.
+        const [a, b] = shoulder(upper ? 0.27 : 0.2);
+        const [l, r] = shoulder(crest);
+        const spine = blade(crest, 0, leaf[2], 0.84);
+        const [c, d] = shoulder(upper ? 0.81 : 0.73);
+        indices.push(
+          base, a, b,
+          a, l, spine, a, spine, b, b, spine, r,
+          l, c, spine, spine, c, d, spine, d, r,
+          c, tip, d,
+        );
+      }
     }
     if (close && !aerial)
       for (let i = 0; i < 3; i++)
@@ -480,7 +473,7 @@ export function forestTree(
           0.2,
           0.32,
           [0x54361f, 0x977240, 0xd6b253],
-          5,
+          4,
         );
   } else if (pine || cypress) {
     const snowcap = 0xe3f6ff;
@@ -641,7 +634,8 @@ export function forestTree(
       if (!close) {
         // Taper a limb from the fork under each pair of sprays so
         // the arch still reads from below the bridge.
-        const tip = vertex(branch, bark[1], 0.82, 1);
+        // Follow the fork into the canopy even on the distant trunk.
+        const tip = vertex(branch, bark[1], 0.82, 1, i / 4, branch[1] / 11);
         const side = Math.floor((angle * 3) / tau) % 3;
         indices.push(stemRing[side], stemRing[(side + 1) % 3], tip);
         leafSpray(

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { palmLeaflet, palmSpan } from "./palm-leaf";
 import { stationProbe } from "./probe-sampling";
 import { deckRadius, deckY } from "./deck-bounds";
 
@@ -99,7 +100,7 @@ export function sunPass(
   }
   // The same once-per-station pass also projects the 312 island trees.
   // Crowns and sprays cast the same leaf cutouts they show the lens.
-  // Only the lower palm fronds still need a sun-space pattern.
+  // Both palm whorls carry actual leaflet coordinates at shadow LOD.
   const canopy =
     trees &&
     new T.ShaderMaterial({
@@ -114,22 +115,26 @@ export function sunPass(
         project +
         `
       attribute vec3 twig;
-      varying vec3 sprig;
+      ${palmSpan}
+      varying vec4 sprig;
       void main(){
         vec3 p=(instanceMatrix*vec4(position,1.)).xyz;
         vec3 at=projectPlaza(p);
-        sprig=vec3(twig.z==4. ? at.xy*18.7 : twig.xy/255.,twig.z);
+        vec2 uv=twig.xy/255.;
+        sprig=vec4(uv,twig.z==10.?1.:twig.z,palmSpan(uv.x));
         gl_Position=vec4(2.*at-1.,1.);
       }`,
       fragmentShader: `
       uniform sampler2D leaf, needles;
-      varying vec3 sprig;
+      ${palmLeaflet}
+      varying vec4 sprig;
       void main(){
         if(sprig.z>5.5){
           if(texture2D(needles,sprig.xy).a<.31)discard;
+        }else if(sprig.z>3.5){
+          if(palmLeaflet(sprig.xy,sprig.w).x<0.)discard;
         }else if(sprig.z>1.5){
-          vec2 uv=sprig.z<3.5 ? sprig.xy : .17+.66*abs(fract(sprig.xy)*2.-1.);
-          if(texture2D(leaf,uv).a<.31)discard;
+          if(texture2D(leaf,sprig.xy).a<.31)discard;
         }
         gl_FragColor=vec4(0.);
       }`,

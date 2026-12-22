@@ -1777,10 +1777,11 @@ test("the sun pass borrows all 312 trees even before the first view and leaves l
   let removed = 0,
     released = 0;
   assert.equal(proxies.length, 12);
-  assert.match(
-    proxies[0].material.vertexShader,
-    /twig\.z==4\. .*: twig\.xy\/255\./,
-  );
+  const { palmSpan, palmLeaflet } = lib("palm-leaf");
+  const shade = proxies[0].material;
+  assert.ok(shade.vertexShader.includes(palmSpan));
+  assert.ok(shade.fragmentShader.includes(palmLeaflet));
+  assert.match(shade.fragmentShader, /palmLeaflet\(sprig\.xy,sprig\.w\)/);
   for (const [index, m] of proxies.entries()) {
     assert.ok(m.geometry === source[index].geometry);
     assert.ok(m.instanceMatrix !== source[index].instanceMatrix);
@@ -1808,6 +1809,9 @@ test("the sun pass borrows all 312 trees even before the first view and leaves l
   );
   assert.match(shader.fragmentShader, /gardenFocus/);
   assert.match(shader.vertexShader, /groveWind/);
+  assert.ok(shader.vertexShader.includes(palmSpan));
+  assert.ok(shader.fragmentShader.includes(palmLeaflet));
+  assert.match(shader.fragmentShader, /palmLeaflet\(vTwig\.xy,vBlade\)/);
   assert.doesNotMatch(shader.fragmentShader, /vLocal|<lights_fragment_begin>/);
   assert.match(shader.fragmentShader, /texture2D\(groveLeaf,vTwig\.xy\)/);
   assert.equal(shader.fragmentShader.match(/texture2D\(groveLeaf,/g).length, 1);
@@ -1847,7 +1851,7 @@ test("the twelve near trunks flare continuously into soil and support wind-pinne
         stems = new Map();
       for (let i = 0; i < position.count; i++) {
         const tag = twig.getZ(i);
-        if (tag === 1 && position.getY(i) < 1.2) {
+        if ((tag === 1 || tag === 10) && position.getY(i) < 1.2) {
           if (twig.getX(i) === 0) collar.push([]);
           collar.at(-1).push(i);
         }
@@ -1937,7 +1941,9 @@ test("walk, aerial and distant tree resolutions fit their walking cull even in a
         const { id } = bridge.site;
         const core = id === "sky" ? 8 : id === "plaza" && v === 2 ? 6 : 2;
         const spray = id === "lab" && v !== 2 ? 4 : core + 1;
-        assert.ok(tags.has(spray) && tags.has(close ? 1 : core));
+        const palm = id === "lab" && v !== 2;
+        assert.ok(tags.has(spray) && tags.has(palm ? 10 : 1));
+        if (!close && !palm) assert.ok(tags.has(core));
         for (let i = 0; i < position.count; i++) {
           p.fromBufferAttribute(position, i);
           // Conservative allowance for the strongest breeze on the smallest tree.
@@ -1970,6 +1976,81 @@ test("walk, aerial and distant tree resolutions fit their walking cull even in a
   assert.ok(bytes <= 18798);
 });
 
+test("both palm fans keep all fifteen anchors and tips across views, with continuous signed wing UVs", () => {
+  const { forestTree } = lib("forest-art");
+  for (const variant of [0, 1]) {
+    let reference;
+    for (const detail of [false, true, "aerial"]) {
+      const g = forestTree("lab", variant, detail);
+      const { position, twig } = g.attributes;
+      const tip = [];
+      const base = [];
+      const point = (i) => new T.Vector3().fromBufferAttribute(position, i);
+      const sails = new Set();
+      for (let i = 0; i < twig.count; i++) {
+        const kind = twig.getZ(i);
+        if (kind !== 4) continue;
+        const u = twig.getX(i),
+          side = twig.getY(i) - 128;
+        if (u === 0) base.push(i);
+        if (u === 255) tip.push(point(i).toArray());
+        if (u === 0 || u === 255) assert.equal(side, 0);
+        if (side !== 0) {
+          const x = u / 255;
+          assert.ok(Math.abs(Math.abs(side) - 127 * 4 * x * (1 - x)) < 1.5);
+        }
+      }
+      assert.equal(base.length, 1);
+      assert.equal(tip.length, 15);
+      assert.equal(tip.filter(([, y]) => y > 8).length, 6);
+      const anchor = point(base[0]).toArray();
+      if (!reference) reference = [anchor, ...tip];
+      else assert.deepEqual([anchor, ...tip], reference);
+
+      // The two half-blades share edges. Every face must span an area
+      // both in metres and in the packed cutout used in the solar pass.
+      for (let j = 0; j < g.index.count; j += 3) {
+        const [a, b, c] = g.index.array.subarray(j, j + 3);
+        if (twig.getZ(a) !== 4) continue;
+        for (const i of [a, b, c]) sails.add(i);
+        const u = (i) => twig.getX(i) - twig.getX(a);
+        const v = (i) => twig.getY(i) - twig.getY(a);
+        assert.ok(Math.abs(u(b) * v(c) - u(c) * v(b)) > 500);
+        assert.ok(new T.Triangle(point(a), point(b), point(c)).getArea() > 0.005);
+      }
+      assert.ok(sails.has(base[0]));
+      const bytes = [g.index, ...Object.values(g.attributes)].reduce(
+        (n, a) => n + a.array.byteLength,
+        0,
+      );
+      assert.ok(g.index.array instanceof Uint8Array);
+      const [faces, limit] = detail === true ? [264, 6912]
+        : detail ? [84, 2556] : [42, 1446];
+      assert.ok(bytes <= limit && g.index.count <= 3 * faces);
+      g.dispose();
+    }
+  }
+});
+
+test("distant stems and forks keep bark coordinates above and below the crown", () => {
+  const { forestTree } = lib("forest-art");
+  for (const { bridge: { site: { id } } } of woods) {
+    for (let v = 0; v < 3; v++) {
+      const g = forestTree(id, v, false);
+      const { twig } = g.attributes;
+      const stem = id === "lab" && v !== 2 ? 10 : 1;
+      const levels = new Set();
+      for (let i = 0; i < twig.count; i++) {
+        const tag = twig.getZ(i);
+        assert.notEqual(tag, 0, id + " has an unpainted branch");
+        if (tag === stem) levels.add(twig.getY(i));
+      }
+      assert.ok(levels.has(0) && levels.size >= 2);
+      g.dispose();
+    }
+  }
+});
+
 test("spruce and cypress have overlapping boughs above a short distant trunk", () => {
   const { forestTree } = lib("forest-art");
   for (const [id, v] of [
@@ -1984,7 +2065,7 @@ test("spruce and cypress have overlapping boughs above a short distant trunk", (
     let stem = -Infinity;
     for (let i = 0; i < twig.count; i++) {
       const kind = twig.getZ(i);
-      if (kind === 0) stem = Math.max(stem, position.getY(i));
+      if (kind === 1) stem = Math.max(stem, position.getY(i));
       if (kind !== (id === "sky" ? 8 : 6)) continue;
       const tier = Math.floor(tiers.length / 4);
       const radial = Math.hypot(position.getX(i), position.getZ(i));
@@ -2070,7 +2151,7 @@ test("walking silhouettes map every core triangle into the foliage atlas within 
         edges = 0;
       for (let j = 0; j < index.count; j += 3) {
         const kind = twig.getZ(index.getX(j));
-        if (kind === coreTag) {
+        if (kind === coreTag || (palm && kind === 4)) {
           // A zero-area UV triangle reads a stripe or a single transparent
           // corner on the entire branch, including in the sun pass.
           const a = index.getX(j),
@@ -2090,6 +2171,7 @@ test("walking silhouettes map every core triangle into the foliage atlas within 
           vCoord.push(twig.getY(index.getX(k)));
         }
       }
+      if (palm) assert.equal(edges, 30);
       assert.ok(core > 0 && edges >= (conifer ? 10 : 16));
       // Both wind weight and cutout UVs have to span the blade or spray.
       for (const axis of [u, vCoord])

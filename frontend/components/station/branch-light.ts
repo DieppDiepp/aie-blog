@@ -1,4 +1,5 @@
 import * as T from "three";
+import { palmLeaflet, palmSpan } from "./palm-leaf";
 import type { Crosswind } from "./crosswind";
 import {
   hillUniforms,
@@ -100,6 +101,7 @@ export function branchLight(
       attribute vec3 twig;
       uniform float groveWind;
       uniform vec2 crosswind;
+      ${palmSpan}
       varying vec3 vTwig;
       varying float vBlade;
     ` +
@@ -108,16 +110,21 @@ export function branchLight(
           "#include <begin_vertex>",
           `
       #include <begin_vertex>
-      vTwig=vec3(twig.xy/255.,twig.z);
+      // Both barks share a single lookup. Reserve the fractional part
+      // of the bark code for ringed trunks in the fragment stage.
+      vTwig=vec3(twig.xy/255.,twig.z==10.?1.25:twig.z);
       // Bend the whole stem first. The same height law holds at every fork.
       vec3 sw=(instanceMatrix*vec4(position,1.)).xyz;
       float sway=sin(dot(instanceMatrix[3].xz,vec2(.27,.19))+groveWind*.91);
       float flex=smoothstep(.65,10.,position.y);
       // Evergreen tags alternate between the fixed core and free spray.
       // Keep the fork pinned. Flexible evergreen tips hang below the stem.
-      float reed=twig.z>5.5 ? mod(twig.z,2.)*(1.-vTwig.y) :
-        (twig.z>2.5 ? (twig.z>3.5?vTwig.x:vTwig.y):0.);
-      float rustle=sin(dot(sw.xz,vec2(1.21,.76))+groveWind*1.85+.63*sw.y);
+      float reed=vTwig.z>5.5 ? mod(vTwig.z,2.)*(1.-vTwig.y) :
+        (vTwig.z>2.5 ? (vTwig.z>3.5?vTwig.x:vTwig.y):0.);
+      // Roll out to the free tips. Delay their response relative to
+      // the crown centre without translating the attachment point.
+      float palm=twig.z==4.?reed:0.;
+      float rustle=sin(dot(sw.xz,vec2(1.21,.76))+groveWind*1.85+.63*sw.y-1.28*palm);
       // Offset neighbouring trees within a cultivar, stable across LOD.
       float seed=fract(dot(instanceMatrix[3].xz,vec2(.5147,.7781)));
       vColor.rgb*=mix(vec3(.89,1.,1.06),vec3(1.1,.97,.84),seed);
@@ -128,7 +135,8 @@ export function branchLight(
       vec2 shift=vec2(.86,.48)*(flex*.032*sway+reed*.057*rustle)+crosswind*(flex*.038);
       // Sway is already in the parent frame. Project this point directly
       // instead of undoing the instance transform and applying it again.
-      sw+=vec3(shift.x,reed*.029*rustle,shift.y);
+      shift+=palm*(.008*crosswind-.013*(1.-palm)*rustle*vec2(.86,.48));
+      sw+=vec3(shift.x,(reed*.029+.002*palm)*rustle,shift.y);
     `,
         )
         .replace(
@@ -137,8 +145,8 @@ export function branchLight(
       gl_Position=projectionMatrix*mvPosition;
       // Reuse the canopy interpolant to locate the base of a tree
       // in its own frame. World height would misplace moss on hills.
-      vBlade=twig.z==1. ? 1.-smoothstep(.12,2.1,position.y) : 1.;
-      if((twig.z>1.5 && twig.z<3.5) || twig.z>5.5){
+      vBlade=twig.z==4. ? palmSpan(vTwig.x) : position.y;
+      if((vTwig.z>1.5 && vTwig.z<3.5) || vTwig.z>5.5){
         // Keep the geometric grazing angle for cutouts. Light overlapping
         // sprays as one rounded canopy, even on back faces.
         vBlade=dot(vNormal,normalize(mvPosition.xyz));
@@ -155,6 +163,7 @@ export function branchLight(
       varying vec3 vTwig;
       varying float vBlade;
       uniform sampler2D groveBark,groveLeaf,groveNeedles;
+      ${palmLeaflet}
     ` +
       shader.fragmentShader
         .replace(
@@ -167,7 +176,18 @@ export function branchLight(
         vec4 bark=texture2D(groveBark,vTwig.xy*vec2(2.,8.));
         diffuseColor.rgb*=min(vec3(1.95),vec3(.23)+bark.rgb*vec3(4.35,8.1,13.));
         // The bark sheet carries seamless lichen potential in alpha.
-        float damp=vBlade*smoothstep(.34,.71,bark.a);
+        if(vTwig.z>1.125){
+          // Scars where old fronds detached follow the trunk even on
+          // slopes. Filter the raised lip away at grazing incidence.
+          float band=4.1*vBlade+.39*(bark.r-.19)+.11*(bark.a-.48);
+          float weight=1.-smoothstep(.17,.84,fwidth(band));
+          float phase=fract(band);
+          float relief=smoothstep(.04,.34,phase)-smoothstep(.76,.98,phase);
+          float lip=1.-smoothstep(.01,.15,abs(phase-.69));
+          diffuseColor.rgb*=vec3(1.11,1.22,1.08)*
+            (1.+weight*(.38*relief+.44*lip-.29));
+        }
+        float damp=(1.-smoothstep(.12,2.1,vBlade))*smoothstep(.34,.71,bark.a);
         vec3 lichen=vec3(.02,.046,.013)+bark.r*vec3(.46,.79,.19);
         diffuseColor.rgb=mix(diffuseColor.rgb,lichen,damp*.89);
       }else if(vTwig.z>1.5 && vTwig.z<3.5){
@@ -194,20 +214,22 @@ export function branchLight(
           vec3 ice=mix(vec3(.19,.48,.69),vec3(.93,.97,1.),fir.r);
           diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.52,.83,1.09),ice,fir.r*.92);
         }
-      }else if(vTwig.z>3.5){
-        // Feathered ferns have a shorter spine than the palm overhead.
-        bool fern=vTwig.z>4.5;
-        float taper=(fern ? 2.5 : 3.8)*min(vTwig.x,1.-vTwig.x);
+      }else if(vTwig.z>4.5){
+        float taper=2.5*min(vTwig.x,1.-vTwig.x);
         float reach=abs(vTwig.y*2.-1.)/clamp(taper,.11,1.);
-        float rib=vTwig.x*(fern ? 10. : 19.)-reach*(fern ? .8 : 1.44);
+        float rib=vTwig.x*10.-reach*.8;
         float width=clamp(fwidth(rib),.001,.52);
         float edge=abs(fract(rib)-.5);
         float jitter=sin(floor(rib)*4.65);
-        float split=smoothstep(.03,.77,reach)*(fern ? .19+.25*reach+.05*jitter : .19+.082*jitter);
+        float split=smoothstep(.03,.77,reach)*(.19+.25*reach+.05*jitter);
         // Close the slits smoothly when the leaflets approach one pixel.
         if(edge<split*(1.-smoothstep(.26,.5,width))) discard;
-        if(fern)diffuseColor.rgb*=.81+.53*(1.-smoothstep(.02,.13+width,reach));
+        diffuseColor.rgb*=.81+.53*(1.-smoothstep(.02,.13+width,reach));
         diffuseColor.rgb*=1.-reach*.35+(.29-.72*edge)*(1.-smoothstep(.04,.47,width));
+      }else if(vTwig.z>3.5){
+        vec2 fan=palmLeaflet(vTwig.xy,vBlade);
+        if(fan.x<0.)discard;
+        diffuseColor.rgb*=fan.y*mix(vec3(.63,.83,.91),vec3(1.97,1.42,.85),vTwig.x);
       }
     `,
         )
