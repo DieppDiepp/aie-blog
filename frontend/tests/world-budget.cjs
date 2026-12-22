@@ -2133,6 +2133,62 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   );
 
   await t.test(
+    "gallery pins stay clickable above the windows on desktop and portrait or landscape phones",
+    () => {
+      const { projectedLabels } = lib("projected-labels");
+      const { zones } = lib("zones");
+      for (const [width, height] of [
+        [980, 634],
+        [390, 844],
+        [844, 390],
+      ]) {
+        const camera = new T.PerspectiveCamera(53, width / height, 0.1, 240);
+        const labels = zones.map(() => ({ style: {}, hidden: false }));
+        const layout = projectedLabels(camera, labels, [], null);
+        Object.assign(layout, { width, height });
+        for (const [i, site] of zones.entries()) {
+          if (site.id === "core" || site.id === "sky") continue;
+          const radius = Math.hypot(site.x, site.z);
+          const place = (d, h) =>
+            new T.Vector3(
+              site.x * (1 - d / radius),
+              h,
+              site.z * (1 - d / radius),
+            );
+          const actor = place(12, 0);
+          camera.position.copy(place(16, 3.15));
+          camera.lookAt(place(12, 2.28));
+          camera.updateMatrixWorld();
+          layout.update(
+            { x: actor.x, z: actor.z, yaw: 0 },
+            0,
+            null,
+            false,
+            true,
+          );
+          const work = place(0, 1.45).project(camera);
+          const bottom = ((1 - work.y) * height) / 2;
+          const label = labels[i];
+          assert.equal(label.hidden, false);
+          const y = Number(label.style.transform.match(/,(\d+)px/)[1]);
+          const mid = (1 - place(0, 3.2).project(camera).y) * height * 0.5;
+          assert.ok(
+            y >= (width < 850 ? 104 : 116) && y < mid && y < bottom - 40,
+          );
+          layout.update(
+            { x: actor.x, z: actor.z, yaw: 0 },
+            0,
+            site.id,
+            false,
+            true,
+          );
+          assert.ok(label.hidden);
+        }
+      }
+    },
+  );
+
+  await t.test(
     "unchanged label pixels skip style writes and hidden markers skip projection without freezing the compass",
     (t) => {
       const { projectedLabels } = lib("projected-labels");
@@ -2258,6 +2314,52 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       }
     },
   );
+  await t.test(
+    "the closed lower panes reveal the same workstation reached after the doors slide away",
+    () => {
+      const { roomFloor, scaleShell } = lib("pavilion-size");
+      for (const id of ["plaza", "desk", "lab"]) {
+        const node = new T.Scene(),
+          m = new T.MeshBasicMaterial();
+        const drive = lib("portals").portals(node, {
+          ink: m,
+          brass: m,
+          white: m,
+          grey: m,
+          ivory: m,
+          orange: m,
+        });
+        const shell = new T.Group();
+        scaleShell(shell);
+        node.add(shell);
+        drive.mount(shell, id);
+        drive.clip({ intersectsBox: () => true });
+        const room = lib("room-interior").roomInterior(id, new T.Texture());
+        room.position.y = roomFloor;
+        node.add(room);
+        node.updateMatrixWorld(true);
+        const target = new T.Vector3(0, roomFloor + 0.8, -1.27);
+        for (const x of [-0.66, 0.66]) {
+          const eye = new T.Vector3(x, 1.66, 11.5);
+          const ray = new T.Raycaster(eye, target.clone().sub(eye).normalize());
+          const desk = ray.intersectObject(room)[0];
+          assert.ok(desk && desk.point.z < -0.6);
+          for (const aperture of [0, 1]) {
+            drive.seek(id, aperture);
+            const hit = ray.intersectObject(node)[0];
+            assert.equal(
+              hit?.object,
+              desk.object,
+              id + " blocked the work surface",
+            );
+            assert.ok(hit.point.distanceTo(desk.point) < 1e-6);
+          }
+        }
+        lib("parts").disposeScene(node);
+      }
+    },
+  );
+
   await t.test(
     "reversing a hidden door slide preserves the opening when the camera returns",
     () => {

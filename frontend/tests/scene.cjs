@@ -1932,7 +1932,29 @@ test("raised brass reveals on adjacent sliding doors do not intersect when stack
       new T.Vector3(0.505 * (x / 160 - 0.5), 2.52 * (0.5 - y / 494), 1),
       new T.Vector3(0, 0, -1),
     ).intersectObject(mesh).length;
-  assert.equal(probe(80, 136), 0);
+  // Looking through either pane misses the frame even before alpha test.
+  for (const x of [18, 80, 142])
+    for (const y of [52, 136, 238, 268, 327, 408]) assert.equal(probe(x, y), 0);
+  assert.ok(g.index.count <= 56 * 3);
+  const {
+    doorAtlas,
+    entrances,
+    enamelTiles,
+  } = require("./.compiled/portal-paint.js");
+  const { width, height, leafX, leafY } = doorAtlas;
+  assert.ok(width * height <= 768 * 512);
+  const tiles = [
+    [leafX, leafY, 160, 494],
+    ...entrances.flatMap((id) => Object.values(enamelTiles(id))),
+  ];
+  for (const [i, [x, y, w, h]] of tiles.entries()) {
+    assert.ok(x >= 4 && y >= 4 && x + w <= width - 4 && y + h <= height - 4);
+    for (const [u, v, s, t] of tiles.slice(i + 1))
+      assert.ok(
+        x + w + 8 <= u || u + s + 8 <= x || y + h + 8 <= v || v + t + 8 <= y,
+        "overlapping enamel tiles",
+      );
+  }
   for (const [x, y] of [
     [80, 253],
     [8, 130],
@@ -1943,8 +1965,9 @@ test("raised brass reveals on adjacent sliding doors do not intersect when stack
   mesh.material.dispose();
   const uv = g.attributes.uv;
   for (let i = 0; i < uv.count; i++) {
-    assert.ok(uv.getX(i) * 1024 >= 850 && uv.getX(i) * 1024 <= 1010);
-    assert.ok(uv.getY(i) * 512 >= 12 && uv.getY(i) * 512 <= 506);
+    const u = uv.getX(i) * width - leafX,
+      v = (1 - uv.getY(i)) * height - leafY;
+    assert.ok(u >= -0.001 && u <= 160.001 && v >= -0.001 && v <= 494.001);
   }
   g.dispose();
 });

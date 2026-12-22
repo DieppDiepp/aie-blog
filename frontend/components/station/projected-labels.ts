@@ -4,6 +4,9 @@ import { hosts, type Host } from "./crew";
 import type { Pose } from "./movement";
 import { radarScale, radarUnit } from "./wayfinding";
 import { zones } from "./zones";
+import { pavilionHeight } from "./pavilion-size";
+
+const lintelHeight = pavilionHeight(3.14);
 
 // Measurements change on resize or when controls appear. During a camera
 // turn, only project the points and move markers crossing a pixel boundary.
@@ -113,13 +116,24 @@ export function projectedLabels(
       4.56,
       T.MathUtils.smoothstep(height, 320, 520),
     );
+    const header = width < 850 ? 104 : 116;
     for (let i = 0; i < zones.length; i++) {
-      const { x, z, id } = zones[i];
-      projector.set(x, id === "core" ? coreAnchor : 3.2, z).project(camera);
       const label = labels[i];
       if (!label) continue;
+      const { x, z, id } = zones[i];
+      // Keep workstation sightlines clear through the lower panes. When
+      // the lintel reaches the header, hold the pin at its safe edge
+      // until the doorway itself leaves the frame.
+      const gallery = id !== "core" && id !== "sky";
+      projector
+        .set(x, id === "core" ? coreAnchor : gallery ? lintelHeight : 3.2, z)
+        .project(camera);
       const projectedX = Math.round((1 + projector.x) * width * 0.5);
-      const anchor = Math.round((1 - projector.y) * height * 0.5);
+      let anchor = Math.round((1 - projector.y) * height * 0.5);
+      if (gallery && anchor < header && projector.z > 0 && projector.z < 1) {
+        projector.set(x, 3.2, z).project(camera);
+        anchor = Math.min(header, Math.round((1 - projector.y) * height * 0.5));
+      }
       // The radar changes height when a touch interaction opens. Cache
       // its bounds on resize so moving the camera never forces layout.
       const halfWidth = id === "core" ? (width <= 850 ? 56 : 74) : 80;
@@ -161,7 +175,7 @@ export function projectedLabels(
         projector.z < 0 ||
         left < 80 ||
         left > width - 80 ||
-        top < (width < 850 ? 104 : 116) ||
+        top < header ||
         top > height * 0.74 ||
         (underRadar && (anchor < radarBottom - 38 || top < radarBottom + 39)) ||
         (guiding &&
