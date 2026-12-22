@@ -149,6 +149,7 @@ export function plaza(
   const { material: inlay, clip: clipLandings } = thresholds(
     scene,
     sky.uniforms.skyWeights,
+    stone,
   );
   const { tree, crown, foliage, lampGlass, bark, breeze, undergrowth } = garden(
     land,

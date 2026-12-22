@@ -194,7 +194,10 @@ export function plazaSun(
     bound.add(material);
     const original = material.onBeforeCompile;
     if (kind === "leaf") material.alphaToCoverage = coverage;
-    const soft = kind === "ground" && !coarse;
+    // Keep the wide four-tap penumbra on the plaza floor. The inlay
+    // batch covers the narrow bridge rail shadows and needs the single
+    // hardware-filtered comparison to keep the fine line under the sill.
+    const soft = kind === "ground" && material === floor && !coarse;
     const cache = material.customProgramCacheKey() + "/sun/" + kind + size;
     material.customProgramCacheKey = () => cache;
     const direct = kind === "pool" || kind === "coat";

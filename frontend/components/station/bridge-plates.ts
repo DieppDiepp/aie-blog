@@ -6,7 +6,8 @@ import { scatter } from "./scatter";
 // lengthwise. Mirror it across the centreline of all four causeways.
 export const stripWidth = 128;
 const halfWidth = 1.49;
-const plateCount = (length: number) => Math.ceil(length / 0.5);
+export const plateY = deckY + 0.0075;
+export const plateCount = (length: number) => Math.ceil(length / 0.5);
 
 function tread(c: CanvasRenderingContext2D) {
   const random = scatter(205);
@@ -25,12 +26,10 @@ function tread(c: CanvasRenderingContext2D) {
   stone.addColorStop(0.45, "#d1c9bb");
   stone.addColorStop(0.9, "#ccc6bb");
   stone.addColorStop(1, "#afa899");
-  // A shallow expansion joint between porcelain panels. Extend the
-  // solid colours past the sampling rectangle to protect the mip chain.
+  // The shader integrates the seam over a pixel. Carry porcelain into
+  // both gutters so a grazing mip never picks up a second dark seam.
   band(-8, -16, 304, 128, "#394047");
-  band(-8, 1, 220, 94, "#6e6963");
-  band(-8, 2, 220, 92, "#fff5dc");
-  band(-8, 4, 218, 88, stone);
+  band(-8, -16, 220, 128, stone);
   for (let i = 0; i < 96; i++) {
     const bend = random();
     band(
@@ -130,27 +129,32 @@ export function bridgePlates(
     // Bound the emblem separately and keep diagonal strips under four
     // metres. One box over the whole span would also cover the piano.
     finishStrip();
-    // Fold the sample back on itself at each expansion joint. Both
-    // neighbouring plates can share all three vertices along the seam.
-    for (let row = 0; row <= count; row++) {
+    // One continuous strip per culling interval. The shader folds
+    // its negative U values at whole panel numbers, leaving the
+    // positive coordinates of the landing emblems untouched.
+    const strips = Math.ceil(count / 8);
+    for (let i = 0; i <= strips; i++) {
+      const row = Math.min(i * 8, count);
       const base = positions.length / 3 - 3;
       const distance = start + (length * row) / count;
-      const end = row % 2;
       for (const side of [-1, 0, 1]) {
         positions.push(
           distance * x + side * halfWidth * z,
-          deckY + 0.0075,
+          plateY,
           distance * z - side * halfWidth * x,
         );
-        uv.push(
-          (offset + 96 * end) / width,
-          (8 + 288 * Math.abs(side)) / height,
-        );
+        uv.push(-1 - row, (8 + 288 * Math.abs(side)) / height);
       }
       if (!row) continue;
       for (const j of [base, base + 1])
         indices.push(j, j + 3, j + 1, j + 1, j + 3, j + 4);
-      if (row % 8 === 0 || row === count) finishStrip();
+      finishStrip();
     }
   }
+}
+
+// Restore the atlas coordinate for consumers of Three's ray intersections.
+export function bridgeHitU(encoded: number, width: number) {
+  const t = 1 - Math.abs(((-1 - encoded) % 2) - 1);
+  return (width - stripWidth + 16 + 96 * t) / width;
 }

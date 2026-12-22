@@ -5,6 +5,7 @@ import {
   gripOffset,
   gripRadius,
   gripY,
+  lanternY,
   postInset,
   spans,
 } from "./rail-contact";
@@ -173,6 +174,48 @@ function sleeve(base: number, top: number, height: number) {
   return g;
 }
 
+// Six fluted faces frame a frosted lens. The two ribs sit just clear
+// of the glass, between the rolled collar and the rim of the blue cap.
+// All four tools share the existing rail materials and batch ranges.
+export function bridgeLantern() {
+  const sides = 6;
+  function turn(...points: [number, number][]) {
+    return new T.LatheGeometry(
+      points.map(([r, y]) => new T.Vector2(r, y)),
+      sides,
+      Math.PI / sides,
+    );
+  }
+  const housing = turn([0.132, 0.041], [0.078, 0.65]);
+  const collar = turn([0.077, 0.626], [0.157, 0.701], [0.094, 0.743]);
+  const diffuser = turn([0.096, lanternY - 0.112], [0.117, lanternY + 0.112]);
+
+  // One shared apex. Under the projecting lip the cap returns towards
+  // the glass, so no open underside is visible while leaning at the rail.
+  const points = [0, 1.068, 0];
+  const faces: number[] = [];
+  for (let i = 0; i < sides; i++) {
+    const a = ((i + 0.5) * 2 * Math.PI) / sides;
+    const x = Math.sin(a),
+      z = Math.cos(a);
+    const j = 1 + i * 2,
+      next = 1 + ((i + 1) % sides) * 2;
+    points.push(0.16 * x, 0.962, 0.16 * z, 0.078 * x, 0.928, 0.078 * z);
+    faces.push(0, j, next, j + 1, next + 1, j, j, next + 1, next);
+  }
+  for (const sign of [-1, 1]) {
+    const j = points.length / 3;
+    for (const [x, y] of [[0.094, 0.718], [0.127, 0.958]])
+      points.push(x * sign, y, 0.011 * sign, x * sign, y, -0.011 * sign);
+    faces.push(j, j + 1, j + 2, j + 2, j + 1, j + 3);
+  }
+  const hood = new T.BufferGeometry();
+  hood.setAttribute("position", new T.Float32BufferAttribute(points, 3));
+  hood.setIndex(faces);
+  hood.computeVertexNormals();
+  return { housing, collar, diffuser, hood };
+}
+
 export function islandEdges(land: T.Group, m: Finish, pane: Paint) {
   const { box } = rigidTools();
   // The sector edge points along the coast. With increasing XZ winding
@@ -227,8 +270,7 @@ export function islandEdges(land: T.Group, m: Finish, pane: Paint) {
   for (let i = 0; i < normals.count; i++)
     normals.setXYZ(i, -normals.getX(i), -normals.getY(i), -normals.getZ(i));
   part(land, fascia, m.grey, 0, deckY - 0.835, 0);
-  const housing = sleeve(0.24, 0.171, 0.78);
-  const diffuser = sleeve(0.2, 0.146, 0.24);
+  const { housing, collar, diffuser, hood } = bridgeLantern();
   for (const { x, z, start, length, half } of bridges) {
     const bridge = group(
       land,
@@ -269,10 +311,10 @@ export function islandEdges(land: T.Group, m: Finish, pane: Paint) {
         Math.PI / 2;
       for (let i = 0; i <= sections; i++) {
         const at = post * ((2 * i) / sections - 1);
-        part(bridge, housing, m.ink, rail, 0.297, at);
-        box(bridge, m.brass, rail, 0.699, at, 0.285, 0.071, 0.285);
-        part(bridge, diffuser, m.white, rail, 0.845, at);
-        box(bridge, m.copper, rail, 0.994, at, 0.24, 0.083, 0.24);
+        part(bridge, housing, m.ink, rail, 0, at);
+        part(bridge, collar, m.brass, rail, 0, at);
+        part(bridge, diffuser, m.white, rail, 0, at);
+        part(bridge, hood, m.ink, rail, 0, at);
       }
     }
   }

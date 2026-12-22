@@ -5,6 +5,7 @@ export const gripY = 0.64,
   gripRadius = 0.045,
   gripOffset = 0.3;
 export const postInset = 0.13;
+export const lanternY = 0.845;
 export const spans = (length: number) => Math.ceil(length / 5.9);
 
 export class RailContact {

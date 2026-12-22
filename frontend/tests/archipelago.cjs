@@ -426,6 +426,80 @@ test("the first indirect trip checks only the corners it reaches and reuses thei
   assert.deepEqual(itinerary(spawn, destination), first);
 });
 
+test("the compressed bridge intervals preserve pitch, cover every lamp bay and mirror onto both drains", () => {
+  const { plateCount, plateY, bridgeHitU, stripWidth } = lib("bridge-plates");
+  const { gripOffset, postInset, spans } = lib("rail-contact");
+  const { half, length, x, z } = bridges[0];
+  const count = plateCount(length);
+  const width = 6 * 304 + stripWidth;
+  for (const b of bridges) {
+    assert.equal(b.length, length);
+    assert.equal(b.half, half);
+    assert.equal(Math.abs(b.x), Math.abs(x));
+    assert.equal(Math.abs(b.z), Math.abs(z));
+    for (const side of [-1, 1]) {
+      // The vertex shader recovers the span from the quadrant of any
+      // point on a strip. Even the nearest corners stay in that quadrant.
+      const edge = (b.half + gripOffset) * side;
+      const n = spans(length);
+      for (let i = 0; i <= n; i++) {
+        const bay = postInset + (i * (length - 2 * postInset)) / n;
+        const px = b.x * (b.start + bay) + b.z * edge;
+        const pz = b.z * (b.start + bay) - b.x * edge;
+        const forward = Math.sign(px) * Math.abs(x);
+        const right = Math.sign(pz) * Math.abs(z);
+        assert.ok(Math.abs(px * right - pz * forward - edge) < 1e-6);
+        assert.ok(Math.abs(px * forward + pz * right - b.start - bay) < 1e-6);
+      }
+    }
+  }
+  assert.ok(Math.abs(plateY - lib("deck-bounds").deckY - 0.0075) < 1e-6);
+  for (let i = 0; i <= count; i++) {
+    const seam = bridgeHitU(-i - 1, width) * width;
+    assert.ok(Math.abs(seam - (width - 112 + (i % 2) * 96)) < 1e-7);
+    if (i === 0 || i === count) continue;
+    for (const step of [0.001, 0.14, 0.5])
+      assert.ok(
+        Math.abs(
+          bridgeHitU(-i - 1 - step, width) - bridgeHitU(-i - 1 + step, width),
+        ) < 1e-7,
+      );
+  }
+});
+
+test("the bridge lantern clears the sill, seals above the glass and fits inside the hand rest exclusion", () => {
+  const { bridgeLantern } = lib("island-deck");
+  const { gripY, lanternY } = lib("rail-contact");
+  const lamp = bridgeLantern();
+  let triangles = 0;
+  for (const g of Object.values(lamp)) {
+    g.computeBoundingBox();
+    const { min, max } = g.boundingBox;
+    assert.ok(Math.max(-min.x, -min.z, max.x, max.z) < 0.18);
+    triangles += g.index.count / 3;
+  }
+  const { housing, collar, diffuser, hood } = lamp;
+  assert.ok(housing.boundingBox.min.y < 0.055);
+  assert.ok(housing.boundingBox.max.y > gripY);
+  assert.ok(collar.boundingBox.min.y < housing.boundingBox.max.y);
+  assert.ok(diffuser.boundingBox.min.y < collar.boundingBox.max.y);
+  assert.ok(
+    Math.abs(diffuser.boundingBox.getCenter(new T.Vector3()).y - lanternY) <
+      1e-6,
+  );
+  const cap = new T.Mesh(hood, new T.MeshBasicMaterial());
+  const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+  for (let i = 0; i < 36; i++) {
+    const a = (i * Math.PI) / 18;
+    ray.ray.origin.set(0.117 * Math.sin(a), 1.2, 0.117 * Math.cos(a));
+    const hit = ray.intersectObject(cap)[0];
+    assert.ok(hit && hit.point.y > diffuser.boundingBox.max.y);
+  }
+  assert.ok(triangles <= 70);
+  for (const g of Object.values(lamp)) g.dispose();
+  cap.material.dispose();
+});
+
 test("bridge sight lines keep diagonal approaches and reject exits through a rail", (t) => {
   const { route } = lib("path");
   const coast = lib("archipelago");

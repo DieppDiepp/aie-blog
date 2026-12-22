@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { atlasOptions } from "./paint-paper";
 import { landing, type Site } from "./atlas";
-import { bridgePlates, stripWidth } from "./bridge-plates";
+import { bridgeHitU, bridgePlates, stripWidth } from "./bridge-plates";
+import { bridgeGlaze, bridgeView } from "./bridge-glaze";
 import { deckY } from "./deck-bounds";
 import { grove } from "./grove";
 import { symbols } from "./landmarks";
@@ -168,6 +169,7 @@ function inlay(c: CanvasRenderingContext2D, site: Site | "grove") {
 export function thresholds(
   scene: THREE.Scene,
   skyWeights: { value: THREE.Vector3 },
+  stone: THREE.DataTexture,
 ) {
   const canvas = document.createElement("canvas");
   const pads = [...zones, grove];
@@ -260,18 +262,38 @@ export function thresholds(
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.skyWeights = skyWeights;
+    shader.uniforms.bridgeStone = { value: stone };
+    shader.vertexShader =
+      "varying vec3 vBridge;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\n" + bridgeView,
+      );
     shader.fragmentShader =
       "uniform vec3 skyWeights;\n" +
-      shader.fragmentShader.replace(
-        "#include <opaque_fragment>",
-        `// The opaque pass resets alpha after the lamp mask is read.
-       float waylight=(1.-diffuseColor.a)*dot(skyWeights,vec3(.06,.86,1.64));
-       outgoingLight+=vec3(1.,.48,.125)*waylight;
-       #include <opaque_fragment>`,
-      );
+      bridgeGlaze(canvas.width) +
+      shader.fragmentShader
+        .replace(
+          "#include <map_fragment>",
+          `if(vMapUv.x<0.){
+             diffuseColor*=bridgeFinish(map,vMapUv);
+           }else{
+             #include <map_fragment>
+           }`,
+        )
+        .replace(
+          "#include <opaque_fragment>",
+          `// The opaque pass resets alpha after the lamp mask is read.
+           float waylight=(1.-diffuseColor.a)*dot(skyWeights,vec3(.06,.86,1.64));
+           outgoingLight+=vec3(1.,.48,.125)*waylight;
+           #include <opaque_fragment>`,
+        );
   };
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = "Landing inlays";
+  // Let the traveller, rail and fittings write depth first. The plates
+  // still cover the much more expensive plaza floor (order 90).
+  mesh.renderOrder = 80;
   mesh.matrixAutoUpdate = false;
   scene.add(mesh);
   function clip(lens: THREE.Frustum) {
@@ -291,7 +313,12 @@ export function thresholds(
     const { start, count } = geometry.drawRange;
     try {
       geometry.setDrawRange(0, order.length);
+      const first = hits.length;
       raycast.call(mesh, caster, hits);
+      for (let i = first; i < hits.length; i++) {
+        const coord = hits[i].uv;
+        if (coord && coord.x < 0) coord.x = bridgeHitU(coord.x, canvas.width);
+      }
     } finally {
       geometry.setDrawRange(start, count);
     }

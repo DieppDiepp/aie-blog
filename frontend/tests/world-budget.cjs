@@ -2021,10 +2021,26 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       );
       assert.ok(shader.uniforms.plazaDepth);
       assert.match(shader.fragmentShader, /waylight=.*diffuseColor\.a/);
-      assert.ok(geometry.attributes.position.count <= 1000);
+      const stone = { ...T.ShaderLib.standard, uniforms: {} };
+      surface.onBeforeCompile(stone);
+      assert.equal(
+        shader.uniforms.bridgeStone.value,
+        stone.uniforms.strata.value,
+      );
+      assert.match(
+        shader.fragmentShader,
+        /textureGrad\(sheet,uv,dx\*slope,dy\*slope\)/,
+      );
+      const lookups = (s) => s.fragmentShader.match(/texture\(plazaDepth,/g).length;
+      assert.equal(lookups(shader), 1);
+      assert.equal(lookups(stone), 4);
+      assert.match(shader.fragmentShader, /bridgeStripe\(edge,/);
+      assert.doesNotMatch(shader.vertexShader, /sampler2DShadow/);
+      assert.ok(geometry.attributes.position.count <= 522);
+      assert.ok(geometry.index.count / 3 <= 504);
       const buffers = [...Object.values(geometry.attributes), geometry.index];
       assert.ok(
-        buffers.reduce((n, attr) => n + attr.array.byteLength, 0) < 27000,
+        buffers.reduce((n, attr) => n + attr.array.byteLength, 0) <= 13464,
       );
     },
   );
