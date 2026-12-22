@@ -407,9 +407,13 @@ export function disposeScene(scene: T.Object3D) {
       else mats.add(o.material);
     }
   });
+  // A single atlas can serve several shader variants on the same mesh.
+  const maps = new Set<T.Texture>();
   mats.forEach((mat) => {
-    if ("map" in mat && mat.map instanceof T.Texture) mat.map.dispose();
-    if (mat instanceof T.MeshStandardMaterial) mat.emissiveMap?.dispose();
+    if ("map" in mat && mat.map instanceof T.Texture) maps.add(mat.map);
+    if (mat instanceof T.MeshStandardMaterial && mat.emissiveMap)
+      maps.add(mat.emissiveMap);
     mat.dispose();
   });
+  for (const map of maps) map.dispose();
 }

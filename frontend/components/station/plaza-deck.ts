@@ -32,6 +32,8 @@ export function surface(
 // The four island courts mirror one another across both axes.
 // Folding the plane by quadrant avoids four distance tests per pixel.
 const corner = zones.find((z) => z.id === "lab")!;
+const meadowEdge = islandRadius + 0.6;
+const galleryReachSq = 110 * pavilionScale ** 2;
 const polishedStone = `
 vec3 galleryBounce(vec3 nearestWall,vec3 ray,vec2 noise,float night,vec3 light){
    // Match the enlarged shell in the same local metres as the trim.
@@ -69,15 +71,15 @@ export function deck(
   // Broad, view-dependent reflections in the polished ceramic. Derive the
   // contact point in metres from the original UVs even after batch packing.
   // The emissive map already carries the same dusk/night interpolation.
-  material.onBeforeCompile = (shader) => {
+  material.onBeforeCompile = function (shader) {
+    const court = this.userData.courtOnly;
     shader.uniforms.strata = { value: stone };
-    Object.assign(shader.uniforms, water.uniforms);
+    if (!court) Object.assign(shader.uniforms, water.uniforms);
     shader.fragmentShader =
       "uniform sampler2D strata;\n" +
-      shoals +
+      (court ? "#define STATION_COURT\n" : shoals) +
       railBounce +
-      polishedStone +
-      walkwayFinish +
+      (court ? "" : polishedStone + walkwayFinish) +
       courtFinish +
       "\n" +
       shader.fragmentShader
@@ -86,13 +88,16 @@ export function deck(
           `
       #include <color_fragment>
       vec2 slab=(vMapUv-.5)*vec2(${deckRadius * 2},-${deckRadius * 2});
+      #ifdef STATION_COURT
+        const float meadow=0.,spring=0.,wetSand=0.;
+      #else
       vec2 eastSouth=step(vec2(0.),slab);
       vec3 nearestWall=vec3((eastSouth*2.-1.)*vec2(${corner.x.toFixed(1)},${corner.z.toFixed(1)})-slab,1.-eastSouth.x);
       float radius2=dot(nearestWall.xy,nearestWall.xy);
-      // Break up the tile grid beyond the court, without an extra
-      // material or a second set of terrain textures.
-      float meadow=smoothstep(52.,72.,radius2)*(1.-smoothstep(${((islandRadius + 0.4) ** 2).toFixed(2)},${((islandRadius + 0.6) ** 2).toFixed(2)},radius2));
+      // Break up the tile grid beyond the court using the same stone.
+      float meadow=smoothstep(52.,72.,radius2)*(1.-smoothstep(${((islandRadius + 0.4) ** 2).toFixed(2)},${(meadowEdge ** 2).toFixed(2)},radius2));
       float spring=meadow*springMask(radius2,diffuseColor.a);
+      #endif
       vec2 uv=slab/1.5;
       float radius=length(slab);
       float turn=0.;
@@ -116,6 +121,7 @@ export function deck(
       // resolvable. Include the warp in the gradients before branching.
       vec2 grainUV=mat2(.72,.68,-.68,.72)*slab*vec2(.18,.53)+sampleStone.r*.063;
       vec2 dx=dFdx(grainUV),dy=dFdy(grainUV);
+      #ifndef STATION_COURT
       vec2 shoreAxis=vec2(0.),islandUV=vec2(0.);
       float bank=2.,wetSand=0.;
       if(meadow>0. && spread<.25){
@@ -132,6 +138,7 @@ export function deck(
           }
         }
       }
+      #endif
       float closeUp=(1.-smoothstep(.095,.25,spread))*(1.-spring);
       vec4 sediment=vec4(${stoneMean.join(",")});
       if(closeUp>.001)sediment=mix(sediment,textureGrad(strata,grainUV,dx,dy),closeUp);
@@ -188,8 +195,10 @@ export function deck(
      float guide=0.;
      if(spread<.15 && radius<16.)
        guide=courtFinish(map,slab,radius,turn,slopeX,slopeY,spread,diffuseColor.rgb,roughnessFactor,incline);
+     #ifndef STATION_COURT
      if(meadow>0. && closeUp>.001 && spring<.5)
        incline+=walkwayFinish(islandUV,shoreAxis,eastSouth,slopeX,slopeY,chalk,closeUp,diffuseColor.rgb,roughnessFactor);
+     #endif
      normal=normalize(normal+mat3(viewMatrix)*vec3(incline.x,0.,incline.y));
     `,
         )
@@ -233,10 +242,12 @@ export function deck(
         float grazing=1.-clamp(ray.y+slope,0.,1.);
         float sky=grazing*grazing*grazing;
         float power=gloss*(.5+.4*grain+.22*detail*pore);
-        if(radius2<=${(110 * pavilionScale ** 2).toFixed(4)}){
+        #ifndef STATION_COURT
+        if(radius2<=${galleryReachSq.toFixed(4)}){
           vec2 scatterLight=vec2(.55*chalk+1.14*flecks,sediment.a-.5+chalk);
           outgoingLight+=galleryBounce(nearestWall,ray,scatterLight,emissive.r,outgoingLight)*gloss;
         }
+        #endif
         if(radius<11.2 && spread<.15){
           float channel=abs(radius-(radius<7.?${innerDrain}:${outerDrain}));
           float polish=mix(.24,1.,smoothstep(.145,.22,channel));
@@ -251,6 +262,7 @@ export function deck(
         outgoingLight+=vec3(.13,.22,.33)*sky*power*(1.-emissive.r);
         outgoingLight+=vec3(1.,.54,.15)*gold*power*(.35+.25*emissive.r);
       }
+      #ifndef STATION_COURT
       if(spring>.001){
         int island=int(eastSouth.x+2.*eastSouth.y);
         vec3 light=ambientLightColor;
@@ -270,6 +282,7 @@ export function deck(
         vec3 water=springLight(bed,slab,eye,spread,bank,flecks,island);
         outgoingLight=mix(outgoingLight,water,spring);
       }
+      #endif
       #include <opaque_fragment>
       `,
         );
@@ -277,4 +290,64 @@ export function deck(
   for (const panel of islandDeck())
     part(parent, panel, material, 0, deckY, 0).rotation.x = -Math.PI / 2;
   return material;
+}
+
+// Install after baking, sector sorting and the sun and room light hooks.
+// The first sectors cover the court. Use the shader's actual UV coordinates,
+// not a triangle centre: even one bridge vertex can reach into the grass.
+export function courtSurface(land: T.Group, floor: T.MeshStandardMaterial) {
+  const mesh = land.children.find(
+    (child): child is T.Mesh<T.BufferGeometry, T.Material[]> =>
+      child instanceof T.Mesh &&
+      Array.isArray(child.material) &&
+      child.material[0] === floor,
+  );
+  if (!mesh?.geometry.index) return;
+  const {
+    index,
+    attributes: { uv },
+    groups,
+  } = mesh.geometry;
+  // A disc is convex. The margin covers UV rounding at the shore.
+  const reach = Math.max(meadowEdge, Math.sqrt(galleryReachSq));
+  const radius = Math.hypot(corner.x, corner.z) - reach - 0.05;
+  if (radius <= 0) return;
+  const limit = (radius / (2 * deckRadius)) ** 2;
+  let end = 0;
+  for (; end < index.count; end++) {
+    const vertex = index.getX(end);
+    const x = uv.getX(vertex) - 0.5,
+      z = uv.getY(vertex) - 0.5;
+    if (x * x + z * z >= limit) break;
+  }
+  end -= end % 3;
+  if (!end) return;
+
+  const court = floor.clone();
+  court.userData.courtOnly = true;
+  const key = floor.customProgramCacheKey() + "/court";
+  court.customProgramCacheKey = () => key;
+  court.onBeforeCompile = floor.onBeforeCompile;
+  court.color = floor.color;
+  court.onBeforeRender = () => {
+    court.emissiveIntensity = floor.emissiveIntensity;
+  };
+  mesh.material.push(court);
+
+  // Clipping rewrites the original spans in place on every lens change.
+  // At most one straddles the boundary. Preserve the order and any gaps.
+  const tail = { start: end, count: 0, materialIndex: 0 };
+  return () => {
+    for (let i = 0; i < groups.length; i++) {
+      const group = groups[i];
+      group.materialIndex = group.start < end ? 1 : 0;
+      const stop = group.start + group.count;
+      if (group.start < end && stop > end) {
+        group.count = end - group.start;
+        tail.count = stop - end;
+        for (let j = groups.length; j > i + 1; j--) groups[j] = groups[j - 1];
+        groups[++i] = tail;
+      }
+    }
+  };
 }

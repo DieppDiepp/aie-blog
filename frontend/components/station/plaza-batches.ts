@@ -617,10 +617,11 @@ export function plazaBatches(
       camera.projectionMatrix,
       camera.matrixWorldInverse,
     );
-    if (current.equals(previous)) return;
+    if (current.equals(previous)) return false;
     previous.copy(current);
     frustum.setFromProjectionMatrix(current);
     const hidden = hiddenBelow(camera);
     for (const update of cull) update(frustum, hidden);
+    return true;
   };
 }

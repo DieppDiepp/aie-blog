@@ -12,6 +12,119 @@ const {
   bake,
   disposeScene,
 } = require("./.compiled/parts.js");
+test("the well skips island shading without losing bridge triangles, sunlight or the night atlas", () => {
+  const { courtSurface, deck } = require("./.compiled/plaza-deck");
+  const { islandRadius } = require("./.compiled/deck-bounds");
+  const { pavilionScale, zones } = require("./.compiled/zones");
+  const { plazaSun } = require("./.compiled/sun-pass");
+  const { pavilionLight } = require("./.compiled/pavilion-light");
+  const land = new T.Group(),
+    stone = new T.DataTexture();
+  const water = { uniforms: { springStand: { value: new Float32Array(64) } } };
+  const floor = deck(land, stone, water, () => new T.Texture());
+  bake(land, "compact");
+  const cull = plazaBatches(land);
+  const sun = plazaSun({}, land, floor, new T.Vector3(-16, 24, -9), false);
+  floor.emissiveMap = new T.Texture();
+  pavilionLight().bind(land);
+  const split = courtSurface(land, floor);
+  const mesh = land.children[0],
+    { index, attributes, groups } = mesh.geometry;
+  const [island, court] = mesh.material;
+  assert.equal(island, floor);
+  assert.notEqual(court.customProgramCacheKey(), floor.customProgramCacheKey());
+  assert.equal(court.map, floor.map);
+  assert.equal(court.emissiveMap, floor.emissiveMap);
+  assert.equal(court.color, floor.color);
+  for (const power of [0.26, 0.81, 0]) {
+    floor.emissiveIntensity = power;
+    court.onBeforeRender();
+    assert.equal(court.emissiveIntensity, power);
+  }
+  function program(material) {
+    const shader = { ...T.ShaderLib.standard, uniforms: {} };
+    material.onBeforeCompile(shader, {});
+    assert.equal(shader.uniforms.strata.value, stone);
+    assert.equal(shader.uniforms.plazaDepth.value, sun.shadeMap);
+    assert.match(shader.fragmentShader, /outgoingLight\+=railBounce\(/);
+    return shader;
+  }
+  const full = program(floor),
+    inner = program(court);
+  assert.equal(full.uniforms.roomLamp, inner.uniforms.roomLamp);
+  assert.equal(full.uniforms.springStand, water.uniforms.springStand);
+  assert.equal(inner.uniforms.springStand, undefined);
+  assert.match(inner.fragmentShader, /#define STATION_COURT/);
+  assert.doesNotMatch(
+    inner.fragmentShader,
+    /float coveDepth\(|vec3 springLight\(|vec2 walkwayAxis\(/,
+  );
+  assert.match(full.fragmentShader, /float coveDepth\(/);
+
+  // Compare all indices across cuts, including reusing a span for the
+  // other material, the reverse trip and a lens with no visible floor.
+  const lens = new T.PerspectiveCamera(54, 1.6, 0.05, 210);
+  const { uv } = attributes;
+  const { x, z } = zones.find((site) => site.id === "lab");
+  const safe =
+    Math.hypot(x, z) -
+    Math.max(islandRadius + 0.6, Math.sqrt(110) * pavilionScale);
+  const prefixes = new Set();
+  let crossed = false;
+  for (const [cx, cy, cz, tx, ty, tz] of [
+    [0, 125, 1, 0, 0, 0],
+    [52, 3, 37, 59, 0, 40],
+    [0, 5, 1, 0, 9, 0],
+    [14, 2, 10, 1, 0, 0],
+    [-53, 3, -36, -44, 0, -31],
+    [0, 125, 1, 0, 0, 0],
+  ]) {
+    lens.position.set(cx, cy, cz);
+    lens.lookAt(tx, ty, tz);
+    lens.updateMatrixWorld();
+    assert.ok(cull(lens));
+    const ranges = groups.map(({ start, count }) => [start, start + count]);
+    split();
+    assert.equal(cull(lens), false);
+    assert.ok(groups.length <= ranges.length + 1);
+    crossed ||= groups.length > ranges.length;
+    prefixes.add(groups[0]?.materialIndex);
+    let j = 0;
+    for (const [first, last] of ranges) {
+      let cursor = first;
+      while (cursor < last) {
+        const { start, count, materialIndex } = groups[j++];
+        assert.equal(start, cursor);
+        assert.ok(count > 0 && count % 3 === 0);
+        if (materialIndex === 1) {
+          for (let k = start; k < start + count; k++) {
+            const v = index.getX(k);
+            assert.ok(
+              Math.hypot(uv.getX(v) - 0.5, uv.getY(v) - 0.5) * 2 * deckRadius <
+                safe,
+            );
+          }
+        } else {
+          assert.equal(materialIndex, 0);
+          assert.ok(start >= 3 * 128, "the well ring uses the light program");
+        }
+        cursor += count;
+      }
+      assert.equal(cursor, last);
+    }
+    assert.equal(j, groups.length);
+  }
+  assert.ok(crossed);
+  assert.deepEqual(prefixes, new Set([0, 1, undefined]));
+  const freed = [];
+  for (const item of [floor, court, floor.map, floor.emissiveMap])
+    item.addEventListener("dispose", () => freed.push(item));
+  disposeScene(land);
+  stone.dispose();
+  assert.equal(new Set(freed).size, 4);
+  assert.equal(freed.length, 4);
+});
+
 test("both masonry and brushed metal reuse the atlas and gate fine relief by depth", () => {
   const { limestone, patina } = require("./.compiled/limestone");
   const stone = limestone(null);

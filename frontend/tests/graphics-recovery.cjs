@@ -93,8 +93,9 @@ module.exports = async function checkRecovery(browser, base) {
               code.slice(shore, code.indexOf("float washCove(", shore)) +
               code.slice(axis, code.indexOf("vec2 walkwayFinish(", axis));
           const rail = code.indexOf("float postAlignment(");
-          if (rail !== -1)
-            window.railGLSL = code.slice(rail, code.indexOf("vec3 galleryBounce(", rail));
+          const gallery = code.indexOf("vec3 galleryBounce(", rail);
+          if (rail !== -1 && gallery > rail)
+            window.railGLSL = code.slice(rail, gallery);
           const probe = code.indexOf("vec2 probeFace(");
           if (probe !== -1)
             window.probeGLSL = code.slice(probe, code.indexOf("#else", probe));

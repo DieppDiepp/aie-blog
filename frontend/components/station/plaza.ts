@@ -76,7 +76,7 @@ import { addSky } from "./plaza-sky";
 import { dashEffects } from "./dash-fx";
 import { guide } from "./wayfinding";
 import { boomLimit, frameBoom, RouteCamera } from "./boom";
-import { deck } from "./plaza-deck";
+import { courtSurface, deck } from "./plaza-deck";
 import { garden } from "./plaza-garden";
 import { spawn, Walker, type Pose } from "./movement";
 import { visitor, type Footwork } from "./visitor";
@@ -431,7 +431,7 @@ export function plaza(
       petals.clip(frustum);
       for (const story of stories) story.clip(view.position, frustum);
       meadows.view(frustum);
-      cull(view);
+      if (cull(view)) splitCourt?.();
     }
     lamp.view(view);
   };
@@ -528,6 +528,7 @@ export function plaza(
     },
   );
   lamp.bind(scene);
+  const splitCourt = courtSurface(land, floor);
   // A saved position can already be at a door. Start the matching painter
   // before the first shadow and shader passes monopolise the UI thread.
   // The usual central spawn is outside all four streaming regions.
