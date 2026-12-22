@@ -150,8 +150,10 @@ export function forestTree(
         // Keep every branch and crown on its original random sequence.
         const variation = flare && k === 1 ? 0.48 : random();
         if (flare && k < 3) {
-          const strength = i % 2 ? 0.07 : 0.82 + 0.18 * Math.cos(a * 3 + v);
-          const spread = k === 0 ? 0.54 : k === 1 ? 0.29 : 0.064;
+          const strength = i % 2 ? 0.13 : 0.82 + 0.18 * Math.cos(a * 3 + v);
+          // Keep the buried edge inside a 0.63 m disk. A wider
+          // foot pokes through the downhill side of the steepest banks.
+          const spread = k === 0 ? 0.63 - radii[k] : k === 1 ? 0.23 : 0.064;
           const ridge = offset(
             p,
             a + (2 - k) * 0.115 + 0.075 * Math.sin(2 * a + v),
@@ -356,7 +358,7 @@ export function forestTree(
     0x806044,
     pine ? 0x947976 : palm ? 0xc19259 : 0x996745,
   ];
-  const foot: Point = [0, -0.56, 0];
+  const foot: Point = [0, close && !aerial ? -0.6 : -0.56, 0];
   const bend: Point =
     pine || cypress
       ? [0.12, 3.14, -0.07]
@@ -723,81 +725,60 @@ export function forestTree(
   }
 
   if (close && !aerial) {
-    // Three fans grow in the shade between the buttresses. Each has
-    // a soft leaf bed, two outward fronds and a taller arch that turns
-    // down at the tip. All three fronds share a wind-pinned stem.
+    // Three rosettes share the tree's draw. Each has two low fronds
+    // and a taller one that unfurls above them. No upright leaf cards.
     const green: Palette = pine
-      ? [0x214352, 0x579096, 0xb5ebe2]
+      ? [0x163846, 0x3d8387, 0xcaf8e1]
       : palm || acacia
-        ? [0x1d4d3f, 0x499c51, 0xcedc73]
+        ? [0x123e38, 0x37954d, 0xd1ed69]
         : flower
-          ? [0x214738, 0x579e65, 0xc2dd8a]
-          : [0x283d2f, 0x688f39, 0xdcc75a];
+          ? [0x1a393e, 0x409073, 0xb8e180]
+          : [0x24392a, 0x669038, 0xffcf61];
     for (let i = 0; i < 3; i++) {
-      const a = i * 2.24 + v * 1.42 + 0.72;
-      // Bury the shared stem inside the trunk, including on downslopes.
-      const p = offset([0, -0.14, 0], a, 0.3 + 0.04 * Math.cos(i + v));
-      const rise = (pine ? 0.73 : palm ? 1.16 : 1) * (0.86 + 0.25 * random());
-      for (const side of [-1, 1]) {
-        leafSpray(
-          offset(p, a + side * 0.85, 0.44, 0.32 * rise),
-          a + side * 0.91,
-          1.05,
-          0.83 * rise,
-          0.54,
-          green,
-          false,
-          0.81,
-          3,
-        );
-      }
-      const root = vertex(p, green[0], 1, 5, 0, 0.5);
-      for (let j = -1; j <= 1; j++) {
-        const angle = a + j * 1.03 + 0.46 * (random() - 0.5);
-        const reach = 0.86 + 0.33 * random();
-        const lift = rise * (j === 0 ? 0.92 : 0.53 + 0.23 * random());
-        let lo = root,
-          hi = root;
-        const rows = j === 0 ? 2 : 1;
-        for (let k = 1; k <= rows; k++) {
-          const t = k / (rows + 1);
-          const mid = offset(
-            p,
-            angle - 0.14 * t,
-            reach * t,
-            lift * Math.sin(t * 2.39),
-          );
-          const w = 0.123 + 0.063 * random();
-          const left = vertex(
-            offset(mid, angle - Math.PI / 2, w, -0.048),
-            green[1],
-            1.07,
-            5,
-            t,
-            0,
-          );
-          const right = vertex(
-            offset(mid, angle + Math.PI / 2, w, 0.039),
-            green[2],
-            0.87,
-            5,
-            t,
-            1,
-          );
-          indices.push(lo, left, right);
-          if (k > 1) indices.push(lo, right, hi);
-          lo = left;
-          hi = right;
+      const a = (i * tau) / 3 + v * 1.42 + 0.72;
+      const p = offset([0, -0.28, 0], a, 0.26);
+      const rise = (pine ? 0.79 : palm ? 1.12 : 1) * (0.88 + 0.23 * random());
+      const root = vertex(p, green[0], 0.63, 5, 0, 128 / 255);
+      for (const j of [-1, 0, 1]) {
+        const angle = a + j * 0.78 + 0.24 * (random() - 0.5);
+        const turn = random() - 0.5;
+        const reach = (j ? 1.21 : 1.03) + 0.26 * random();
+        const high = rise * (j ? 0.48 + random() * 0.21 : 0.87);
+        const width = (pine ? 0.24 : 0.29) + 0.063 * random();
+        // U runs along the stem. V is physical distance from its
+        // centre, signed around byte 128 and tapered towards the tip.
+        // Twist the shoulders in opposite directions as the tip rolls.
+        function pair(t: number, r: number, h: number, span: number) {
+          const bearing = angle + 0.43 * turn * t;
+          const centre = offset(p, bearing, r * reach, h + 0.28);
+          const roll = turn * (0.44 - 0.87 * t) + 0.052 * j;
+          const edge = (side: number) =>
+            vertex(
+              offset(
+                centre,
+                bearing + Math.PI / 2,
+                side * span * width,
+                side * roll,
+              ),
+              t < 0.5 ? green[1] : green[2],
+              (t < 0.5 ? 0.85 : 0.69) * (1 + 0.18 * side),
+              5,
+              t,
+              (128 + 127 * side * span) / 255,
+            );
+          return [edge(-1), edge(1)];
         }
+        const [l, r] = pair(0.35, 0.29, high * 0.73, 1);
+        const [s, t] = pair(0.69, 0.67, high, 0.76);
         const tip = vertex(
-          offset(p, angle + 0.043, reach, lift * (j === 0 ? 0.61 : 0.76)),
+          offset(p, angle + turn * 0.49, reach, 0.28 + high * (j ? 0.33 : 0.61)),
           green[2],
-          1.18,
+          j ? 0.69 : 1.07,
           5,
           1,
-          0.5,
+          128 / 255,
         );
-        indices.push(lo, tip, hi);
+        indices.push(root, l, r, l, s, r, s, t, r, s, tip, t);
       }
     }
   }

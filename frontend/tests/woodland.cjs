@@ -1951,6 +1951,9 @@ test("the sun pass borrows all 312 trees even before the first view and leaves l
   assert.match(shader.vertexShader, /groveWind/);
   assert.ok(shader.vertexShader.includes(palmSpan));
   assert.ok(shader.fragmentShader.includes(palmLeaflet));
+  assert.match(shader.vertexShader, /float fern=twig.z==5.\?reed:0./);
+  assert.match(shader.vertexShader, /vBlade=abs\(vTwig.y\)/);
+  assert.match(shader.fragmentShader, /float pixel=fwidth\(rib\)/);
   assert.match(shader.fragmentShader, /palmLeaflet\(vTwig\.xy,vBlade\)/);
   assert.doesNotMatch(shader.fragmentShader, /vLocal|<lights_fragment_begin>/);
   assert.match(shader.fragmentShader, /texture2D\(groveLeaf,vTwig\.xy\)/);
@@ -2048,7 +2051,92 @@ test("the twelve near trunks flare continuously into soil and support wind-pinne
       }
       g.dispose();
     }
-  assert.ok(bytes <= 180264 && triangles <= 4460);
+  assert.ok(bytes <= 161808 && triangles <= 4248);
+});
+
+test("all 312 trunk rims and fern anchors enter the hillside, including between root ridges", () => {
+  const { forestTree } = lib("forest-art");
+  const { terrainHeight } = lib("terrain");
+  let count = 0;
+  for (const { bridge, trees } of woods) {
+    for (const v of [0, 1, 2]) {
+      const geo = forestTree(bridge.site.id, v, true);
+      const { position, twig } = geo.attributes;
+      const rim = [], anchors = [], crest = [];
+      for (let i = 0; i < position.count; i++) {
+        const tag = twig.getZ(i);
+        if ((tag === 1 || tag === 10) && position.getY(i) < -0.5) rim.push(i);
+        if (tag !== 5) continue;
+        if (!twig.getX(i)) anchors.push(i);
+        if (twig.getX(i) > 127 && twig.getX(i) < 255) crest.push(i);
+      }
+      assert.ok(rim.length >= 7);
+      assert.equal(anchors.length, 3);
+      assert.equal(crest.length, 18);
+      for (const { x, z, angle, scale, variant } of trees) {
+        if (variant !== v) continue;
+        count++;
+        const pose = new T.Matrix4().makeRotationY(angle);
+        pose.scale(new T.Vector3(scale, scale, scale));
+        pose.setPosition(x, terrainHeight(x, z), z);
+        const point = (i) =>
+          new T.Vector3().fromBufferAttribute(position, i).applyMatrix4(pose);
+        const clearance = (p) => p.y - terrainHeight(p.x, p.z);
+        // The terrain is piecewise linear. A hillside crease can expose
+        // the middle of an edge even when both corners are underground.
+        const sample = new T.Vector3();
+        for (let k = 1; k < rim.length; k++) {
+          const a = point(rim[k - 1]), b = point(rim[k]);
+          for (let n = 0; n <= 16; n++)
+            assert.ok(clearance(sample.lerpVectors(a, b, n / 16)) < -0.04);
+        }
+        for (const i of anchors) assert.ok(clearance(point(i)) < -0.04);
+        // Let low leaves meet the uphill bank. Most still clear the soil.
+        assert.ok(crest.filter((i) => clearance(point(i)) > 0.06).length >= 12);
+      }
+      geo.dispose();
+    }
+  }
+  assert.equal(count, 312);
+});
+
+test("the walking ferns use nine continuous, two-shouldered fronds per tree with a pinned midrib", () => {
+  const { forestTree } = lib("forest-art");
+  let area = 0;
+  for (const { bridge } of woods) {
+    for (const v of [0, 1, 2]) {
+      const g = forestTree(bridge.site.id, v, true);
+      const { position, twig } = g.attributes;
+      const tip = new Set(), first = new Set();
+      const point = (i) => new T.Vector3().fromBufferAttribute(position, i);
+      const uv = (i) => new T.Vector2(twig.getX(i), twig.getY(i) - 128);
+      const indices = g.index.array;
+      let faces = 0;
+      for (let i = 0; i < indices.length; i += 3) {
+        if (twig.getZ(indices[i]) !== 5) continue;
+        const ids = Array.from(indices.subarray(i, i + 3));
+        const face = new T.Triangle(...ids.map(point));
+        assert.ok(face.getNormal(new T.Vector3()).y > 0.15);
+        area += face.getArea();
+        const [a, b, c] = ids.map(uv);
+        assert.ok(Math.abs(b.sub(a).cross(c.sub(a))) > 12000);
+        for (const j of ids) {
+          const { x, y } = uv(j);
+          if (x === 0 || x === 255) {
+            assert.equal(y, 0);
+            (x ? tip : first).add(j);
+          }
+        }
+        faces++;
+      }
+      assert.equal(first.size, 3);
+      assert.equal(tip.size, 9);
+      assert.equal(faces, 36);
+      g.dispose();
+    }
+  }
+  // The former upright sprays plus spikes occupied 86.37 square metres.
+  assert.ok(area > 54 && area < 76);
 });
 
 test("walk, aerial and distant tree resolutions fit their walking cull even in a gust, with per-face wood and leaf tags", () => {

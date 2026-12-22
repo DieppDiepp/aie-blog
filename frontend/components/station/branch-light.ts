@@ -124,7 +124,8 @@ export function branchLight(
       // Roll out to the free tips. Delay their response relative to
       // the crown centre without translating the attachment point.
       float palm=twig.z==4.?reed:0.;
-      float rustle=sin(dot(sw.xz,vec2(1.21,.76))+groveWind*1.85+.63*sw.y-1.28*palm);
+      float fern=twig.z==5.?reed:0.;
+      float rustle=sin(dot(sw.xz,vec2(1.21,.76))+groveWind*1.85+.63*sw.y-1.28*palm-.93*fern);
       // Offset neighbouring trees within a cultivar, stable across LOD.
       float seed=fract(dot(instanceMatrix[3].xz,vec2(.5147,.7781)));
       vColor.rgb*=mix(vec3(.89,1.,1.06),vec3(1.1,.97,.84),seed);
@@ -136,6 +137,9 @@ export function branchLight(
       // Sway is already in the parent frame. Project this point directly
       // instead of undoing the instance transform and applying it again.
       shift+=palm*(.008*crosswind-.013*(1.-palm)*rustle*vec2(.86,.48));
+      // A stiffer base, with wind pressure along the actual gust
+      // direction. A pinned fern has zero response at the root.
+      shift+=fern*(.034*crosswind-.028*(1.-fern)*rustle*vec2(.86,.48));
       sw+=vec3(shift.x,(reed*.029+.002*palm)*rustle,shift.y);
     `,
         )
@@ -146,7 +150,10 @@ export function branchLight(
       // Reuse the canopy interpolant to locate the base of a tree
       // in its own frame. World height would misplace moss on hills.
       vBlade=twig.z==4. ? palmSpan(vTwig.x) : position.y;
-      if((vTwig.z>1.5 && vTwig.z<3.5) || vTwig.z>5.5){
+      if(twig.z==5.){
+        vTwig.y=(twig.y-128.)/127.;
+        vBlade=abs(vTwig.y);
+      }else if((vTwig.z>1.5 && vTwig.z<3.5) || vTwig.z>5.5){
         // Keep the geometric grazing angle for cutouts. Light overlapping
         // sprays as one rounded canopy, even on back faces.
         vBlade=dot(vNormal,normalize(mvPosition.xyz));
@@ -189,7 +196,8 @@ export function branchLight(
         }
         float damp=(1.-smoothstep(.12,2.1,vBlade))*smoothstep(.34,.71,bark.a);
         vec3 lichen=vec3(.02,.046,.013)+bark.r*vec3(.46,.79,.19);
-        diffuseColor.rgb=mix(diffuseColor.rgb,lichen,damp*.89);
+        float contact=smoothstep(-.32,.57,vBlade);
+        diffuseColor.rgb=mix(diffuseColor.rgb,lichen,damp*.79)*(.48+.52*contact);
       }else if(vTwig.z>1.5 && vTwig.z<3.5){
         vec4 leaves=texture2D(groveLeaf,vTwig.xy);
         // Thin edge-on sprays leave space for the limbs behind them.
@@ -215,17 +223,23 @@ export function branchLight(
           diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.52,.83,1.09),ice,fir.r*.92);
         }
       }else if(vTwig.z>4.5){
-        float taper=2.5*min(vTwig.x,1.-vTwig.x);
-        float reach=abs(vTwig.y*2.-1.)/clamp(taper,.11,1.);
-        float rib=vTwig.x*10.-reach*.8;
-        float width=clamp(fwidth(rib),.001,.52);
-        float edge=abs(fract(rib)-.5);
-        float jitter=sin(floor(rib)*4.65);
-        float split=smoothstep(.03,.77,reach)*(.19+.25*reach+.05*jitter);
-        // Close the slits smoothly when the leaflets approach one pixel.
-        if(edge<split*(1.-smoothstep(.26,.5,width))) discard;
-        diffuseColor.rgb*=.81+.53*(1.-smoothstep(.02,.13+width,reach));
-        diffuseColor.rgb*=1.-reach*.35+(.29-.72*edge)*(1.-smoothstep(.04,.47,width));
+        // A continuous midrib with alternating pairs of rounded pinnae.
+        // Sweep each leaflet forward from its own side of the stem.
+        float d=abs(vTwig.y);
+        float across=d/max(.004,vBlade);
+        float rib=vTwig.x*10.5-d*(1.88-.56*d)+.5*step(0.,vTwig.y);
+        float pixel=fwidth(rib);
+        float fine=1.-smoothstep(.21,.87,pixel);
+        float seed=fract(floor(rib)*.38197);
+        float fold=abs(fract(rib)-.5);
+        float tip=max(0.,across-.48+.16*seed);
+        float lobe=4.7*fold*fold+3.15*tip*tip;
+        float slit=smoothstep(.035,.19,d);
+        if(lobe*slit*fine>1. || across>.91+fine*(.09-.14*seed))discard;
+        float spine=1.-smoothstep(.012,.062,d);
+        float vein=1.-smoothstep(.0,.14,fold);
+        float detail=.27*vein-.53*fold+.15*seed;
+        diffuseColor.rgb*=.88+fine*detail+.48*spine+.14*across;
       }else if(vTwig.z>3.5){
         vec2 fan=palmLeaflet(vTwig.xy,vBlade);
         if(fan.x<0.)discard;
