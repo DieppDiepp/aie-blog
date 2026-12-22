@@ -37,8 +37,24 @@ module.exports = async function checkRecovery(browser, base) {
       window.packedMaps = 0;
       const gl = WebGL2RenderingContext.prototype;
       // Capture the exact projection shared by the production materials.
+      // SwiftShader accepts vertex comparisons that fail when ANGLE
+      // translates them to HLSL SampleCmp on Windows. Inspect the actual
+      // Three.js programs, including lazily loaded island companions.
+      window.vertexComparisons = [];
+      window.petShadows = 0;
       const source = gl.shaderSource;
       gl.shaderSource = function (shader, code) {
+        const comparison = code.match(
+          /\buniform\s+(?:\w+\s+)?sampler\w+Shadow\s+(\w+)/,
+        );
+        if (comparison) {
+          if (
+            this.getShaderParameter(shader, this.SHADER_TYPE) ===
+            this.VERTEX_SHADER
+          )
+            window.vertexComparisons.push(comparison[1]);
+          else if (comparison[1] === "shadeMap") window.petShadows++;
+        }
         const start = code.indexOf("vec2 skyProjection(");
         if (start !== -1 && !window.skyProjectionGLSL)
           window.skyProjectionGLSL = code.slice(
@@ -115,6 +131,16 @@ module.exports = async function checkRecovery(browser, base) {
       return ready();
     };
     const heading = await resume();
+    await page.waitForFunction(
+      () => window.petShadows > 0 || window.vertexComparisons.length > 0,
+      null,
+      { timeout: 25000 },
+    );
+    assert.deepEqual(
+      await page.evaluate(() => window.vertexComparisons),
+      [],
+      "Direct3D 11 X4532: keep shadow comparisons out of vertex shaders",
+    );
     assert.equal(await page.evaluate(() => window.requests.length), 6);
     // This actually invalidates the context and its GPU resources. Keep
     // denying WebGL for the first replacement, as during a GPU restart.
@@ -158,6 +184,7 @@ module.exports = async function checkRecovery(browser, base) {
       timeout: 15000,
     });
     await page.evaluate(require("./sky-projection.cjs"));
+    assert.deepEqual(await page.evaluate(() => window.vertexComparisons), []);
     // Detached contexts should not occupy GPU slots. Leaving the walk
     // during a pending retry must cancel the request altogether.
     await page.evaluate(() => {

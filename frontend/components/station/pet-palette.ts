@@ -35,6 +35,10 @@ export function petPalette(
       }
     }
   }
+  // D3D11 ANGLE can translate even textureLod(sampler2DShadow, ...)
+  // to SampleCmp, which is invalid in vs_5_0 (X4532). Interpolate the
+  // projection and only the part of the key light a shadow can remove.
+  const shadowVaryings = sun ? "varying vec3 shadeCoord,shadowLoss;" : "";
   const paint = new T.ShaderMaterial({
     lights: true,
     vertexColors: true,
@@ -59,7 +63,7 @@ export function petPalette(
         sun
           ? sunProjection +
             `
-        uniform highp sampler2DShadow shadeMap;
+        ${shadowVaryings}
         uniform float sunStrength;
       `
           : ""
@@ -92,15 +96,12 @@ export function petPalette(
             key+=directionalLights[i].color*max(0.,.84*cosL+.16);
           }
         #endif
-        // Read the shared canopy map once at each vertex. Its texels
-        // are already wider than the muzzle and the embroidered edges.
         ${
           sun
             ? `
-          vec3 at=projectPlaza(world);
-          at.z-=.003;
-          float shade=(1.-textureLod(shadeMap,at,0.))*sunStrength;
-          key*=1.-shade*vec3(.78,.69,.5);
+          shadeCoord=projectPlaza(world);
+          shadeCoord.z-=.003;
+          shadowLoss=key*vec3(.78,.69,.5)*(sunStrength*RECIPROCAL_PI);
         `
             : ""
         }
@@ -118,6 +119,8 @@ export function petPalette(
     `,
     fragmentShader: `
       #include <fog_pars_fragment>
+      ${shadowVaryings}
+      ${sun ? "uniform highp sampler2DShadow shadeMap;" : ""}
       flat in int finish;
       varying vec3 fur,local,light,facing;
       float spot(vec2 d,float size,float aa){
@@ -202,8 +205,10 @@ export function petPalette(
             albedo*=1.+detail*(.21*edge-.15*abs(quill));
           }
         }
-        vec3 shade=albedo*light;
-        shade+=rim*rim*light*(vec3(.069,.076,.11)+albedo*.31);
+        vec3 lit=light;
+        ${sun ? "lit-=shadowLoss*(1.-texture(shadeMap,shadeCoord));" : ""}
+        vec3 shade=albedo*lit;
+        shade+=rim*rim*lit*(vec3(.069,.076,.11)+albedo*.31);
         gl_FragColor=vec4(shade+gleam,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

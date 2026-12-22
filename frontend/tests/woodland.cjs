@@ -566,8 +566,13 @@ test("the meadow shadow follows the rendered muzzle, wagging tail, beak and indi
   assert.equal(uniforms.sunStrength, sun.strength);
   assert.equal(mesh.material.uniforms.sunStrength, sun.strength);
   assert.equal(mesh.material.uniforms.shadeMap.value, sun.shadeMap);
-  assert.match(mesh.material.vertexShader, /textureLod\(shadeMap/);
-  assert.doesNotMatch(mesh.material.fragmentShader, /textureLod\(shadeMap/);
+  // ANGLE can lower a shadow lookup to SampleCmp even with explicit LOD.
+  // That fails with X4532 on Direct3D 11 vertex shaders.
+  const { vertexShader, fragmentShader } = mesh.material;
+  assert.doesNotMatch(vertexShader, /sampler\w+Shadow|\bshadeMap\b/);
+  assert.match(vertexShader, /projectPlaza\(world\)/);
+  assert.match(fragmentShader, /sampler2DShadow\s+shadeMap\b/);
+  assert.equal(fragmentShader.match(/texture\(shadeMap,/g)?.length, 1);
   const { crown, plume, pressure, stride } = shadow.geometry.attributes;
   const buf = crown.data;
   assert.equal(buf.array.byteLength, 224);
@@ -670,6 +675,8 @@ test("pets share one lit batch, the chicks follow the hen and reduced motion fre
         mesh.material.fog,
     );
     assert.match(mesh.material.vertexShader, /vec4\(position,1\.\)\*rows/);
+    assert.doesNotMatch(mesh.material.vertexShader, /shadeMap|shadowLoss/);
+    assert.doesNotMatch(mesh.material.fragmentShader, /shadeMap|shadowLoss/);
     const { joint, normal } = mesh.geometry.attributes;
     assert.ok(normal.normalized && normal.array instanceof Int8Array);
     const { Finish } = lib("pet-models");

@@ -205,7 +205,7 @@ export default function Overview({
               {failure === "lost"
                 ? "Trình duyệt đã ngắt phiên đồ họa 3D."
                 : failure === "context"
-                  ? "Chưa kết nối được WebGL 2. Nếu lỗi lặp lại, hãy kiểm tra tăng tốc đồ họa của trình duyệt."
+                  ? "Chưa mở được WebGL 2. Nếu thử lại vẫn lỗi, hãy lưu công việc rồi khởi động lại trình duyệt."
                   : "Không tải được cảnh 3D."}{" "}
               <button
                 type="button"
