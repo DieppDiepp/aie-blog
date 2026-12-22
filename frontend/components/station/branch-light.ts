@@ -16,6 +16,7 @@ export function meadowWind(
   air: Crosswind,
   frame: HillFrame,
   leaf: T.Texture,
+  step: T.Uniform<T.Vector3>,
 ) {
   const sight = paint.onBeforeCompile;
   paint.onBeforeCompile = function (shader, renderer) {
@@ -23,6 +24,7 @@ export function meadowWind(
     shader.uniforms.groveWind = air.clock;
     shader.uniforms.crosswind = air.force;
     shader.uniforms.millTurn = air.millTurn;
+    shader.uniforms.meadowStep = step;
     shader.uniforms.hillOrigin = { value: frame.origin };
     shader.uniforms.hillFace = { value: frame.face };
     shader.uniforms.hillLeaf = { value: leaf };

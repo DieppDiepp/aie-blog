@@ -1,9 +1,11 @@
 import type * as T from "three";
 
-// Packed colour alpha. [0,216] is petal/stem stiffness, [217,232]
+// Packed colour alpha. [0,192] is stiffness, [193,216] maps eight bend
+// weights to calyx and signed petal corners. [217,232]
 // identifies four grass patterns with four corners each. The remaining
 // values are reserved for landmarks, including 255 for fixed structures.
 export const hillPart = {
+  flower: 193,
   blade: 217,
   grass: 232,
   cascade: 233,
@@ -31,6 +33,7 @@ export const hillUniforms = /* glsl */ `
   uniform vec3 hillOrigin;
   uniform vec2 hillFace;
   uniform vec2 millTurn;
+  uniform vec3 meadowStep;
   vec3 hillRotate(vec3 v,vec3 axis,vec2 spin){
     return v*spin.x+cross(axis,v)*spin.y+axis*(dot(v,axis)*(1.-spin.x));
   }
@@ -48,7 +51,7 @@ export const hillPose = /* glsl */ `
       float t=groveWind;
       vColor.a=1.;
       if(part<=${k.grass}.){
-        float flex=1.-part/${k.blade - 1}.;
+        float flex=1.-part/${k.flower - 1}.;
         if(part>=${k.blade}.){
           float code=part-${k.blade}.;
           float style=floor(code*.25);
@@ -58,12 +61,43 @@ export const hillPose = /* glsl */ `
           flex=vTuft.y*(.46+.13*style);
           vColor.a=-3.-style;
           objectNormal=normalize(vec3(objectNormal.x*.53,1.,objectNormal.z*.53));
+        }else if(part>=${k.flower}.){
+          float code=part-${k.flower}.;
+          float height=floor(code/3.);
+          float corner=code-height*3.;
+          // A petal spans the calyx at (0,0) and consecutive signed
+          // rim points. Stalk triangles keep zero on all three corners.
+          if(corner>0.)vTuft=vec2(2.*corner-3.,-1.);
+          flex=height*.125;
+          objectNormal=normalize(vec3(objectNormal.x*.6,1.,objectNormal.z*.6));
         }
-        float swell=sin(dot(world.xz,vec2(.27,.19))+.91*t);
-        float ripple=sin(dot(world.xz,vec2(1.21,.76))+1.85*t);
-        float gust=MEADOW_REACH*flex*(.72*swell+.28*ripple);
-        vec2 lean=vec2(.86,.48)*(.48*gust)+crosswind*(.51*MEADOW_REACH*flex);
-        hillOffset=vec3(lean.x,-.07*gust,lean.y);
+        if(flex>0.){
+          float swell=sin(dot(world.xz,vec2(.27,.19))+.91*t);
+          float ripple=sin(dot(world.xz,vec2(1.21,.76))+1.85*t);
+          float wave=.72*swell+.28*ripple;
+          float gust=MEADOW_REACH*flex*wave;
+          vec2 lean=vec2(.86,.48)*(.48*gust)+crosswind*(.51*MEADOW_REACH*flex);
+          float lift=-.07*gust;
+          if(part>=${k.blade}.){
+            // Tips part around the traveller. Blend with wind rather
+            // than adding a displacement outside the culled bed.
+            if(meadowStep.z>0.){
+              vec2 delta=world.xz-meadowStep.xy;
+              float d2=dot(delta,delta);
+              if(d2<.56){
+                float press=meadowStep.z*(1.-smoothstep(.025,.56,d2));
+                vec2 away=delta*inversesqrt(.007+d2);
+                lean=mix(lean,MEADOW_REACH*away,press);
+                lift=mix(lift,-.039,press);
+                vColor.rgb*=1.-.21*press;
+              }
+            }
+            // Catch the moving band of sunlight on the bent leaves.
+            objectNormal.xz+=3.8*lean;
+            vColor.rgb*=1.+.14*wave;
+          }
+          hillOffset=vec3(lean.x,lift,lean.y);
+        }
       }else if(part>=${k.stars}.){
         vec3 pivot=hillOrigin;
         vec3 axis=vec3(0.,1.,0.);
@@ -149,29 +183,46 @@ export const hillLight = /* glsl */ `
 export const hillPigment = /* glsl */ `
   #ifdef USE_COLOR_ALPHA
     if(AIE_GRASS_FAN){
-      // The curved part of a leaf lives in fan coordinates, so the
-      // cutouts follow the geometry through gusts and camera turns.
+      // Bend the outer blades in opposite directions. The curve is
+      // bounded by the width removed at the tip so neighbouring strands
+      // never shear apart when the view passes through the fan.
       float style=-3.-vColor.a;
       float t=vTuft.y;
-      float sweep=(style-1.3)*1.57*t*(1.-t);
-      float strand=vTuft.x*(7.+style)+sweep;
+      float side=vTuft.x-.5;
+      float count=style>2.5 ? 6. : 8.+style;
+      float sweep=(1.37-style)*.88*t*t;
+      float strand=side*(count-1.2*t*t)+.5*count+sweep;
       float pixel=clamp(fwidth(strand),.001,1.);
-      float fine=1.-smoothstep(.22,.96,pixel);
+      float fine=1.-smoothstep(.23,.94,pixel);
       float seed=fract(floor(strand)*.61803+style*.29);
-      float lengthRatio=t/(.56+.44*seed);
-      float curve=(seed-.5)*.83*t*t;
+      float lengthRatio=t/(.59+.41*seed);
+      float curve=(seed-.5)*.66*t*t;
       float mid=fract(strand)-.5+curve;
-      float width=(.394+.074*seed)*(1.-lengthRatio*lengthRatio);
-      // Keep the outer leaves low and pull the longest ones inwards.
-      float side=abs(2.*vTuft.x-1.);
-      width-=.27*side*side*t;
-      // Merge subpixel fibres at the base. Keep the uneven tips and
-      // absorb the unresolved gaps into the distant colour.
-      width+=.17*(1.-fine)*(1.-t);
+      float width=(.397+.078*seed)*(1.-lengthRatio*lengthRatio);
+      width-=.46*side*side*t;
+      // Replace subpixel gaps with the mean tone of a clump.
+      width+=.165*(1.-fine)*(1.-t);
       if(abs(mid)>width || lengthRatio>1.)discard;
-      float vein=1.-smoothstep(.018,.085+pixel*.24,abs(mid));
-      diffuseColor.rgb*=.77+seed*.24+.22*t+fine*(.34*vein+.49*mid);
-      diffuseColor.rgb+=diffuseColor.rgb*vec3(.49,.38,.12)*smoothstep(.65,.98,lengthRatio)*fine;
+      float vein=1.-smoothstep(.018,.101+pixel*.18,abs(mid));
+      float tip=smoothstep(.61,1.,lengthRatio);
+      diffuseColor.rgb*=.76+seed*.33+.19*t+fine*(.42*vein+.64*mid);
+      diffuseColor.rgb*=1.+vec3(.39,.31,.14)*tip*fine;
+    }else if(vTuft.y<0.){
+      // The pollen and folds follow the turning flower rather than the
+      // screen. Fade the ridges when a head spans only a few pixels.
+      float t=-vTuft.y;
+      float x=abs(vTuft.x);
+      float shoulder=max(0.,t-.54);
+      float edge=2.55*x*x+5.*shoulder*shoulder;
+      float fine=1.-smoothstep(.1,.55,fwidth(t)+.38*fwidth(x));
+      if(edge>1.)discard;
+      float rib=1.-smoothstep(.012,.09,x);
+      vec3 ink=diffuseColor.rgb;
+      float sun=max(ink.r,max(ink.g,ink.b));
+      vec3 pollen=sun*mix(vec3(1.,.25,.025),vec3(1.2,.86,.25),smoothstep(.03,.19,t));
+      ink*=mix(vec3(.85,.45,.6),vec3(1.16,1.13,1.1),smoothstep(.12,.71,t));
+      ink*=1.+fine*(.22*rib+.18*edge-.56*x);
+      diffuseColor.rgb=mix(pollen,ink,smoothstep(.17,.26,t-.21*x));
     }else if(vColor.a<-1.5){
       vec3 flow=cameraPosition-vViewPosition*mat3(viewMatrix)-hillOrigin;
       float stream=dot(flow.xz,vec2(hillFace.y,-hillFace.x));

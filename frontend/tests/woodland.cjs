@@ -1211,7 +1211,7 @@ test("hillside fans grow from their painted beds, stay in the earth across slope
             x = tip.x + Math.cos(t) * meadowReach,
             z = tip.z + Math.sin(t) * meadowReach;
           assert.ok(
-            tip.y - 0.005 > deckY + terrainHeight(x, z) && !inSpring(x, z),
+            tip.y - 0.045 > deckY + terrainHeight(x, z) && !inSpring(x, z),
           );
         }
       }
@@ -1223,6 +1223,81 @@ test("hillside fans grow from their painted beds, stay in the earth across slope
     disposeScene(story.mesh);
   }
   assert.equal(tufts, 480);
+});
+
+test("petals share a moving calyx with a rooted stalk and keep a closed, upward-facing rim", () => {
+  const { islandStory } = lib("island-stories"),
+    { assembly } = lib("assembly"),
+    { packPosition } = lib("plaza-batches"),
+    { flower, blade, fixed } = lib("hill-motion").hillPart;
+  const { deckY } = lib("deck-bounds"),
+    { terrainHeight } = lib("terrain");
+  const counts = { 4: 0, 6: 0 };
+  for (const { bridge } of woods) {
+    const story = islandStory(bridge);
+    const { geometry: g } = assembly(story.meadow()).finish();
+    const mesh = new T.Mesh(g, story.mesh.material);
+    packPosition(mesh);
+    mesh.updateMatrixWorld();
+    const { position, color } = g.attributes;
+    const tag = (i) => color.array[i * 4 + 3];
+    const at = (i) =>
+      new T.Vector3()
+        .fromBufferAttribute(position, i)
+        .applyMatrix4(mesh.matrixWorld);
+    const heads = new Map(),
+      tints = new Set();
+    for (let i = 0; i < g.index.count; i += 3) {
+      const [a, b, c] = g.index.array.subarray(i, i + 3);
+      const bud = tag(c);
+      if (bud < flower || bud >= blade) continue;
+      assert.equal((bud - flower) % 3, 0);
+      assert.ok(bud > flower && bud + 2 < blade);
+      if (!heads.has(c))
+        heads.set(c, { roots: new Set(), rim: new Map(), sides: 0 });
+      const { roots, rim } = heads.get(c);
+      const l = at(a),
+        r = at(b),
+        center = at(c);
+      const face = new T.Triangle(l, r, center);
+      assert.ok(face.getArea() > 0.0001);
+      if (tag(a) === fixed) {
+        assert.equal(tag(b), fixed);
+        assert.ok(l.y < deckY + terrainHeight(l.x, l.z));
+        assert.ok(r.y < deckY + terrainHeight(r.x, r.z));
+        roots.add(a);
+        roots.add(b);
+        heads.get(c).sides++;
+      } else {
+        // One signed pair per face, both using the centre's wind weight.
+        assert.deepEqual([tag(a), tag(b)].sort(), [bud + 1, bud + 2]);
+        assert.ok(l.y > center.y && r.y > center.y);
+        assert.ok(face.getNormal(new T.Vector3()).y > 0);
+        assert.ok(!rim.has(a));
+        rim.set(a, b);
+        if (tag(a) === bud + 1)
+          tints.add(color.array.slice(a * 4, a * 4 + 3).join());
+      }
+    }
+    for (const { roots, rim, sides } of heads.values()) {
+      assert.equal(sides, rim.size === 6 ? 3 : 2);
+      assert.equal(roots.size, 3);
+      assert.ok(rim.size === 4 || rim.size === 6);
+      counts[rim.size]++;
+      const first = rim.keys().next().value;
+      let next = first;
+      do {
+        const k = next;
+        next = rim.get(k);
+        assert.ok(rim.delete(k));
+      } while (next !== first);
+      assert.equal(rim.size, 0);
+    }
+    assert.ok(tints.size >= 3);
+    g.dispose();
+    disposeScene(story.mesh);
+  }
+  assert.deepEqual(counts, { 4: 292, 6: 146 });
 });
 
 test("stems stay rooted above the terrain, the reed beds leave the springs clear and gusts fit the same draw ranges", () => {
@@ -1249,13 +1324,17 @@ test("stems stay rooted above the terrain, the reed beds leave the springs clear
     lib("island-gardens").gardenSight(mat);
     const air = new (lib("crosswind").Crosswind)(),
       leaf = new T.Texture();
-    meadowWind(mat, air, story.frame, leaf);
+    const pressure = new T.Uniform(new T.Vector3());
+    meadowWind(mat, air, story.frame, leaf, pressure);
     const shader = { ...T.ShaderLib.lambert, uniforms: {} };
     mat.onBeforeCompile(shader);
     assert.ok(shader.uniforms.gardenFocus);
     assert.equal(shader.uniforms.groveWind, air.clock);
     assert.equal(shader.uniforms.crosswind, air.force);
     assert.equal(shader.uniforms.millTurn, air.millTurn);
+    assert.equal(shader.uniforms.meadowStep, pressure);
+    assert.match(shader.fragmentShader, /vTuft\.y<0\./);
+    assert.match(shader.vertexShader, /mix\(lean,MEADOW_REACH\*away,press\)/);
     assert.equal(shader.uniforms.hillOrigin.value, story.frame.origin);
     assert.equal(shader.uniforms.hillFace.value, story.frame.face);
     assert.equal(shader.uniforms.hillLeaf.value, leaf);
@@ -1355,7 +1434,7 @@ test("stems stay rooted above the terrain, the reed beds leave the springs clear
     g.dispose();
     disposeScene(story.mesh);
   }
-  assert.ok(bytes < 320000);
+  assert.ok(bytes < 300000);
   assert.ok(totals[0] < 1100 * 512 && totals[1] < 560 * 512, totals.join(","));
   assert.ok(draws.every((v) => v < 1.15 * 512));
 });

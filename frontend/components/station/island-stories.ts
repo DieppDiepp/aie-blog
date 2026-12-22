@@ -131,7 +131,7 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       Math.min(255, Math.round(c.b * 255 * k)),
       corner ??
         (flexible && p[1] > 0
-          ? Math.round((part.blade - 1) * Math.max(0, 1 - p[1] / 0.797))
+          ? Math.round((part.flower - 1) * Math.max(0, 1 - p[1] / 0.797))
           : tag),
     );
     return j;
@@ -1122,6 +1122,12 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       lab: [0x573d24, 0xcd812d, 0xffdd77],
       sky: [0x153444, 0x64b1b6, 0xd1fbf5],
     }[id];
+    const blooms = {
+      lab: [0xffb128, 0xff5b28, 0xffe577],
+      desk: [0xff92b4, 0xffdee4, 0xf75890],
+      sky: [0xa7cdff, 0xf2fcff, 0xb39dff],
+      plaza: [0xff9741, 0xffe487, 0xe95327],
+    }[id];
     const reeds = [0x173e32, 0x81bb53, 0xc9df77];
     const sample = terrainProbe();
     let count = 0;
@@ -1136,43 +1142,39 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       ox = bridge.site.x + u * outZ + v * outX;
       oz = bridge.site.z - u * outX + v * outZ;
       flexible = !stone;
-      const tint = theme[2 + (i % 2)];
       if (stone) {
         oy = deckY + terrainHeight(ox, oz);
         stoneBud([0, 0.04, 0], 0.29, 0.25, theme[0], theme[1], 5);
         meadow.record(ox, oz);
         continue;
       }
-      // Five spreading fans replace ten isolated triangles. Each root
-      // follows the hillside across its width. The sheared upper edge
-      // leans out and turns towards the prevailing wind.
       const blades = reed ? reeds : grasses;
-      const height = (0.24 + 0.16 * rand()) * (reed ? 1.68 : 1);
+      // Broad clumps grow lower. Two crossed fans cover the foot and
+      // three splay outwards, each with its own rake and lit edge.
+      const spread = reed ? 0 : 0.5 + 0.5 * Math.sin(3.72 * i);
+      const height = (0.255 + 0.14 * rand()) * (reed ? 1.71 : 1.08 - 0.23 * spread);
       for (let j = 0; j < 5; j++) {
-        // Cross two taller swathes through the middle and let the
-        // outer three spill down the sides. Avoid an empty ring in a
-        // steep camera view.
         const inner = j < 2;
         const angle =
           a + (inner ? j * 1.56 : j * 2.09 + 0.33) + 0.48 * (rand() - 0.5);
         const dx = Math.cos(angle),
           dz = Math.sin(angle);
         const radius =
-          (inner ? 0.051 * rand() : 0.11 + 0.141 * rand()) * (reed ? 0.53 : 1);
-        const width = (0.128 + 0.09 * rand()) * (reed ? 0.57 : 1);
+          (inner ? 0.067 * rand() : 0.117 + 0.125 * rand()) * (reed ? 0.53 : 1);
+        const width = (0.128 + 0.09 * rand()) * (reed ? 0.61 : 1 + 0.15 * spread);
         const lean =
-          ((inner ? -0.036 : 0.129) + 0.136 * rand()) * (reed ? 0.47 : 1);
+          ((inner ? -0.036 : 0.105) + 0.136 * rand()) * (reed ? 0.47 : 1);
         const skew = (rand() - 0.5) * 0.15;
-        const rise = height * ((inner ? 1.06 : 0.72) + 0.39 * rand());
+        const rise = height * ((inner ? 1.06 : 0.67) + 0.39 * rand());
         const slant = rand() - 0.5;
-        const bright = rand() > 0.65;
+        const bright = rand() > 0.57;
         const first = positions.length / 3;
         const variant = reed ? 3 : (i + j) % 3;
         for (let tip = 0; tip < 2; tip++) {
           for (let side = 0; side < 2; side++) {
             const sign = 2 * side - 1;
             const along = radius + tip * (lean + sign * skew);
-            const across = sign * width * (1 + tip * (inner ? 0.35 : 0.52));
+            const across = sign * width * (1 + tip * (inner ? 0.43 : 0.72));
             const x = dx * along - dz * across + tip * 0.045,
               z = dz * along + dx * across;
             oy =
@@ -1192,40 +1194,39 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       }
       if (flowers) {
         for (let j = 0; j < 3; j++) {
-          const p = radial(
-            2.4 * j,
-            0.19,
-            (0.19 + 0.08 * rand()) * (reed ? 2.36 : 1),
-          );
+          const tall = j === 1;
+          const radius = reed ? 0.054 : tall ? 0.193 : 0.147;
+          const h = (tall ? 0.434 : 0.273) + 0.084 * rand();
+          const p = radial(a + 2.4 * j, 0.195, reed ? h + 0.17 : h);
           root(p);
-          // Taper the stalk to a single tip under the petals. Three
-          // faces per stem leave room in the same budget for the reeds.
-          const baseIndex = positions.length / 3;
+          // The tall stem is visible from every side above the blades.
+          // Shorter stems need only a folded strip below the grass tips.
+          // Keep a shared calyx and reuse each rim point on two petals.
+          const offset = positions.length / 3;
           for (let k = 0; k < 3; k++)
             vertex(
-              add([p[0], -0.08, p[2]], radial((k * tau) / 3, 0.021, 0)),
+              add([p[0], -0.08, p[2]], radial(a + (k * tau) / 3, 0.023, 0)),
               jade,
               0.71,
             );
-          const center = vertex(p, light);
-          cap(baseIndex, 3, center);
-          for (let k = 0; k < 4; k++) {
-            const a = (tau * k) / 4;
-            indices.push(
-              center,
-              vertex(
-                add(p, radial(a, reed ? 0.038 : 0.105, reed ? 0.127 : 0.048)),
-                reed ? gold : tint,
-              ),
-              vertex(
-                add(
-                  p,
-                  radial(a + 0.95, reed ? 0.038 : 0.105, reed ? 0.127 : 0.048),
-                ),
-                reed ? gold : tint,
-              ),
+          const weight = Math.min(7, Math.round(p[1] * 10));
+          const bud = part.flower + weight * 3;
+          const center = vertex(p, reed ? gold : light, 1, bud);
+          if (tall) cap(offset, 3, center);
+          else indices.push(offset, offset + 1, center, offset + 1, offset + 2, center);
+          const count = tall ? 6 : 4;
+          const phase = a + j * 0.76;
+          for (let k = 0; k < count; k++) {
+            const angle = phase - (k * tau) / count;
+            const lift = reed ? 0.153 : 0.071 + 0.046 * Math.sin(angle + a);
+            vertex(
+              add(p, radial(angle, radius, lift)),
+              reed ? 0xffda76 : blooms[j],
+              k % 2 ? 1.09 : 0.86,
+              bud + 1 + (k % 2),
             );
           }
+          cap(center + 1, count, center);
         }
       }
       meadow.record(ox, oz);

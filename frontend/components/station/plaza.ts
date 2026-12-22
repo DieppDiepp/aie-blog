@@ -397,6 +397,8 @@ export function plaza(
     clipped = -1;
     wake();
   });
+  const meadowStep = new T.Uniform(new T.Vector3());
+  let meadowPressure = 0;
   // The station's origin stays fixed. Rebuilding its matrix would force
   // all 25 baked island batches to recalculate their world transforms.
   fixLocal(scene);
@@ -404,6 +406,12 @@ export function plaza(
   const lamp = pavilionLight();
   const instrument = pianoVista(scene);
   scene.onBeforeRender = (_renderer, _scene, view) => {
+    // Photos can hide the traveller without advancing the walk clock.
+    meadowStep.value.set(
+      walker.pose.x,
+      walker.pose.z,
+      subject.visible && !indoors ? meadowPressure : 0,
+    );
     gardenView(view, target);
     const frustum = woodland.view(view, target, update.moments);
     instrument.view(view, frustum);
@@ -438,7 +446,7 @@ export function plaza(
     crosswind: air.force,
   });
   for (const { mesh, frame } of stories)
-    meadowWind(mesh.material, air, frame, leaf);
+    meadowWind(mesh.material, air, frame, leaf, meadowStep);
   const sunlight = plazaSun(renderer, land, floor, sun.position, coarse, {
     leaf,
     needles,
@@ -883,6 +891,10 @@ export function plaza(
     );
     update.moments.welcome = woodland.welcome;
     meadows.approach(woodland.local);
+    meadowPressure =
+      reduce || staging || woodland.local < 0
+        ? 0
+        : 1 - T.MathUtils.smoothstep(walker.altitude, 0.02, 0.39);
     const endpoint = walker.waypoints.at(-1);
     rooms.approach(walker.pose, endpoint);
     daylight.advance(dt, reduce);

@@ -540,6 +540,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       for (const uniforms of shaders) {
         assert.equal(uniforms.groveWind, groveWind);
         assert.equal(uniforms.millTurn, millTurn);
+        assert.equal(uniforms.meadowStep, shaders[0].meadowStep);
         assert.equal(uniforms.hillLeaf.value, hillLeaf.value);
       }
       const then = groveWind.value,
@@ -552,6 +553,39 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       city.render(1 / 60, 51, true);
       assert.equal(groveWind.value, paused);
       assert.ok(millTurn.value.equals(still));
+    },
+  );
+  await t.test(
+    "only a visible, grounded traveller parts the meadow and hidden portraits leave no imprint",
+    () => {
+      const shader = { ...T.ShaderLib.lambert, uniforms: {} };
+      const story = scene.getObjectByName("Island story lab");
+      story.material.onBeforeCompile(shader, {});
+      const step = shader.uniforms.meadowStep.value;
+      const observe = (view = cam) => {
+        scene.onBeforeRender(null, scene, view);
+        return step.z;
+      };
+      const point = lib("island-paths").vistas[0];
+      city.arrive(lib("atlas").landing(point));
+      city.render(0, 0, false);
+      assert.equal(observe(), 1);
+      assert.equal(step.x, city.walker.pose.x);
+      assert.equal(step.y, city.walker.pose.z);
+      const photo = city.frame();
+      photo.subject = false;
+      assert.equal(observe(city.compose(photo)), 0);
+      assert.equal(observe(city.compose(null)), 1);
+      city.render(1 / 60, 17, true);
+      assert.equal(observe(), 0);
+      assert.ok(city.walker.jump());
+      city.render(1 / 60, 34, false);
+      assert.ok(observe() > 0 && step.z < 1);
+      for (let i = 0; i < 9; i++) city.render(1 / 60, 51 + i * 17, false);
+      assert.equal(observe(), 0);
+      city.reset();
+      city.render(0, 0, false);
+      assert.equal(observe(), 0);
     },
   );
   // Grazing the edge of an island must not toggle detail every time
