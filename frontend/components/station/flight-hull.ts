@@ -1,5 +1,6 @@
 import * as T from "three";
 import { instanceUpdates } from "./instance-updates";
+import { flowerBed } from "./ship-layout";
 import { bridges } from "./archipelago";
 import { deckY, islandRadius } from "./deck-bounds";
 import { terrainHeight } from "./terrain";
@@ -296,7 +297,34 @@ export function flightHull(
   vec3 light=skyWeights.x*vec3(1.,.93,.83)+skyWeights.y*vec3(.97,.55,.32)+skyWeights.z*vec3(.12,.22,.45);
   vec3 shell=vec3(.041,.054,.074);
   vec3 glow=vec3(0.);
-  if(kind==1. || kind==6.){
+  if(kind==10.){
+    // Moss and loose petals in the two planted shoulders. Use the deck
+    // aggregate for highlights and the slow strata for pools of sunlight.
+    // Only the exposed soil pays for this lookup. Soften contact at the
+    // trunk and below the ring of low foliage where it meets the soil.
+    vec2 patchUV=2.*vec2(u,v)-1.;
+    float r2=dot(patchUV,patchUV);
+    vec4 lichen=texture2D(strata,world.xz*.91);
+    float grain=lichen.r-.55;
+    float dapple=smoothstep(.34,.9,lichen.r+.23*(lichen.a-.5));
+    float root=smoothstep(.008,.118,r2+.023*grain);
+    float shrubs=smoothstep(.035,.25,abs(r2-.325+grain*.18));
+    float border=1.-.6*smoothstep(.72,.98,r2);
+    // A short umbra from the trunk follows the noon key light.
+    vec2 foot=patchUV*vec2(${flowerBed.soilX.toFixed(4)},${flowerBed.soilZ.toFixed(4)});
+    vec2 along=normalize(vec2(16.,9.));
+    float axis=clamp(dot(foot,along),0.,1.6);
+    vec2 distanceToTrunk=foot-along*axis;
+    float penumbra=smoothstep(.007,.14+.26*axis,dot(distanceToTrunk,distanceToTrunk));
+    vec3 green=mix(vec3(.018,.062,.021),vec3(.23,.332,.055),dapple);
+    vec3 soil=mix(vec3(.086,.038,.016),green,root);
+    float petal=1.-smoothstep(.055,.142,lichen.a);
+    soil=mix(soil,vec3(1.,.25,.048),petal);
+    shell=soil*(.3+.7*shrubs)*(.43+.57*root)*border*(1.-.51*(1.-skyWeights.z)*(1.-penumbra));
+    groove=0.;
+    frame=1.;
+    glint=0.;
+  }else if(kind==1. || kind==6.){
     // Satin paint, runoff along the seams and the return of the lip.
     vec2 site=world.xz+world.y*vec2(.49,.73);
     vec4 grain=texture2D(strata,vec2(site.x+site.y*.67,world.y*.26-site.y*.15));

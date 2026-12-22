@@ -26,11 +26,16 @@ test("the ship's terraces, vaults and sails stay outside the playable surface an
   const { superstructure, planters, sailHeights } = lib("ship-layout");
   const walls = [...Object.values(superstructure), ...planters];
   const plants = [];
+  const land = new T.Group();
+  const bark = new T.MeshStandardMaterial();
+  const vines = new T.MeshBasicMaterial();
   const clip = lib("skyline").skyline(
     scene,
     paint,
-    new T.Group(),
+    land,
     (_, x, y, z) => plants.push([x, y, z]),
+    bark,
+    vines,
   );
   assert.equal(scene.children.length, 1);
   const mesh = scene.children[0],
@@ -40,10 +45,20 @@ test("the ship's terraces, vaults and sails stay outside the playable surface an
   const a = new T.Vector3(),
     b = new T.Vector3(),
     c = new T.Vector3();
+  const pose = new T.Matrix4();
+  mesh.getMatrixAt(0, pose);
+  assert.ok(p.array instanceof Int16Array);
+  assert.ok(
+    [g.index, ...Object.values(g.attributes)].reduce(
+      (bytes, attr) => bytes + attr.array.byteLength,
+      0,
+    ) <= 55000,
+    "packed skyline exceeds its mesh budget",
+  );
   assert.ok(plants.length >= 65);
   for (const [x, , z] of plants) assert.ok(!onLand(x, z));
   for (let i = 0; i < p.count; i++) {
-    a.fromBufferAttribute(p, i);
+    a.fromBufferAttribute(p, i).applyMatrix4(pose);
     assert.ok(Math.abs(b.fromBufferAttribute(n, i).length() - 1) < 0.008);
     if (a.y > 0.1) {
       assert.ok(!onLand(a.x, a.z));
@@ -51,11 +66,24 @@ test("the ship's terraces, vaults and sails stay outside the playable surface an
     }
   }
   const peaks = new Set();
+  const beds = new Set();
   for (let i = 0; i < g.index.count; i += 3) {
-    a.fromBufferAttribute(p, g.index.getX(i));
-    b.fromBufferAttribute(p, g.index.getX(i + 1));
-    c.fromBufferAttribute(p, g.index.getX(i + 2));
-    if (Math.floor(uv.getY(g.index.getX(i)) / 2) === 7)
+    a.fromBufferAttribute(p, g.index.getX(i)).applyMatrix4(pose);
+    b.fromBufferAttribute(p, g.index.getX(i + 1)).applyMatrix4(pose);
+    c.fromBufferAttribute(p, g.index.getX(i + 2)).applyMatrix4(pose);
+    const kind = Math.floor(uv.getY(g.index.getX(i)) / 2);
+    if (kind === 10) {
+      const bed = planters.find((p) => Math.abs(a.x - p.x) < 0.001);
+      beds.add(bed.x);
+      for (const [j, point] of [a, b, c].entries()) {
+        const vertex = g.index.getX(i + j);
+        const u = uv.getX(vertex) / 3 - 1;
+        const v = (uv.getY(vertex) - 20.5) * 2;
+        assert.ok(Math.abs(point.x - bed.x - u * 2.62 * 0.91) < 0.001);
+        assert.ok(Math.abs(point.z - bed.z - v * 3.91 * 0.91) < 0.001);
+      }
+    }
+    if (kind === 7)
       for (const v of [a, b, c])
         if (v.y > 18) peaks.add(Math.round(v.y - 4.16));
     assert.ok(
@@ -63,6 +91,7 @@ test("the ship's terraces, vaults and sails stay outside the playable surface an
       "degenerate panel " + i,
     );
   }
+  assert.equal(beds.size, planters.length);
   for (const h of sailHeights) assert.ok(peaks.has(h));
   const cam = new T.PerspectiveCamera(24, 1, 0.1, 100);
   const focus = (x, z) => {
@@ -84,10 +113,117 @@ test("the ship's terraces, vaults and sails stay outside the playable surface an
     assert.ok(count > 0 && count < g.index.count);
   }
   assert.equal(focus(0, 50), 0);
+  // The three sails and the glazed roofs clip separately. Decoding
+  // fixed-point positions must not let a corner escape a sector box.
+  const frustum = new T.Frustum();
+  const view = new T.Matrix4();
+  const box = new T.Box3();
+  const vertices = Array.from({ length: p.count }, (_, i) =>
+    new T.Vector3().fromBufferAttribute(p, i).applyMatrix4(pose),
+  );
+  for (const aspect of [16 / 9, 390 / 844]) {
+    cam.aspect = aspect;
+    cam.updateProjectionMatrix();
+    for (let i = -8; i <= 8; i++) {
+      const angle = 0.21 * i;
+      cam.lookAt(32 * Math.sin(angle), i % 2 ? 20 : 0, -32 * Math.cos(angle));
+      cam.updateMatrixWorld();
+      view.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      clip(frustum.setFromProjectionMatrix(view));
+      for (let j = 0; j < g.index.count; j += 3) {
+        if (g.groups.some(({ start, count }) => j >= start && j < start + count))
+          continue;
+        box.makeEmpty();
+        for (let k = 0; k < 3; k++) box.expandByPoint(vertices[g.index.getX(j + k)]);
+        assert.ok(!frustum.intersectsBox(box), "visible skyline face clipped");
+      }
+    }
+  }
   assert.equal(g.index.version, 0);
   mesh.dispose();
   g.dispose();
   paint.dispose();
+  lib("parts").disposeScene(land);
+});
+
+test("the two archive gardens stay rooted off the walkway and reuse the plaza foliage", (t) => {
+  const land = new T.Group();
+  const bark = lib("wood").barkMaterial(new T.DataTexture());
+  const beds = lib("ship-layout").planters;
+  const textures = new Map();
+  const load = (name) => {
+    if (!textures.has(name)) textures.set(name, new T.Texture());
+    return textures.get(name);
+  };
+  const { crown, foliage } = lib("foliage").foliageCanopy(load);
+  const wind = new (lib("crosswind").Crosswind)();
+  const { material: flowers, plant } = lib("plaza-vines").terraces(load, wind);
+  t.after(() => lib("parts").disposeScene(land));
+  const point = new T.Vector3();
+  for (const bed of beds)
+    lib("pocket-garden").pocketGarden(land, bed, crown, bark, flowers);
+  land.updateMatrixWorld(true);
+  for (const { x, z, radius } of beds) {
+    let roots = 0,
+      tops = 0,
+      banks = 0;
+    land.traverse((o) => {
+      if (!o.isMesh) return;
+      const { position, uv, color } = o.geometry.attributes;
+      if (o.material === flowers) {
+        assert.ok(uv.normalized && uv.array instanceof Uint16Array);
+        // A triangle must not sample both rows of the vine sheet.
+        const ids = o.geometry.index;
+        for (let i = 0; i < ids.count; i += 3) {
+          const row = (k) => uv.getY(ids.getX(i + k)) < 0.5;
+          assert.ok(row(0) === row(1) && row(1) === row(2));
+        }
+      }
+      for (let i = 0; i < position.count; i++) {
+        point.fromBufferAttribute(position, i).applyMatrix4(o.matrixWorld);
+        if (point.x * x < 0) continue;
+        const d = Math.hypot(point.x - x, point.z - z);
+        if (o.material === bark) {
+          assert.ok(d < radius, "branch crosses the camera guard");
+          if (d < 0.54 && point.y < 0.18) roots++;
+          if (point.y > 3.91) tops++;
+        } else if (o.material === flowers) {
+          if (point.y > 0.25) {
+            assert.equal(color.getW(i), 1);
+            banks++;
+          } else if (point.y < 0.15) assert.equal(color.getW(i), 0);
+        } else {
+          assert.ok(foliage.includes(o.material));
+        }
+        if (point.y > 0.1)
+          assert.ok(!onLand(point.x, point.z), "growth blocks a bridge");
+      }
+    });
+    assert.ok(roots && tops && banks, "incomplete garden at " + x);
+  }
+  // The two new borders must still batch with the older hanging vines.
+  plant(land, "desk");
+  lib("parts").bake(land, "compact");
+  const strands = land.children.filter((o) => o.material === flowers);
+  assert.equal(strands.length, 1);
+  const { color, uv } = strands[0].geometry.attributes;
+  assert.ok(color.normalized && color.array instanceof Uint8Array);
+  assert.equal(color.count, uv.count);
+  assert.equal(color.itemSize, 4);
+  const shader = { vertexShader: T.ShaderLib.basic.vertexShader, uniforms: {} };
+  flowers.onBeforeCompile(shader);
+  assert.equal(shader.uniforms.breeze, wind.clock);
+  assert.equal(shader.uniforms.crosswind, wind.force);
+  assert.ok(shader.vertexShader.includes("vColor.a=1."));
+  const version = color.version;
+  wind.advance(1, false);
+  const force = wind.force.value.clone();
+  wind.advance(2, true);
+  assert.equal(wind.clock.value, 1);
+  assert.deepEqual(wind.force.value, force);
+  assert.equal(color.version, version);
+  assert.ok(land.children.length <= 5);
+  assert.equal(textures.size, 4);
 });
 
 test("the four planted terraces have room for a full circuit and unobstructed approaches", () => {

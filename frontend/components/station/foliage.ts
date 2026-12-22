@@ -53,7 +53,7 @@ export function foliageCanopy(
       vec2 dx=dFdx(vMapUv),dy=dFdy(vMapUv);
       float footprint=max(1.e-12,dot(dx,dx)+dot(dy,dy));
       float leafArea=abs(dx.x*dy.y-dx.y*dy.x);
-      diffuseColor.a*=smoothstep(.024*footprint,.097*footprint,leafArea);
+      diffuseColor.a*=smoothstep(.049*footprint,.146*footprint,leafArea);
       `,
       );
     };

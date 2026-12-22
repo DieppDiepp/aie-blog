@@ -1,7 +1,8 @@
 import * as T from "three";
+import { pocketGarden } from "./pocket-garden";
 import { surfaceNormals } from "./float-xyz";
 import { clipRanges } from "./plaza-batches";
-import { planters, sailHeights, superstructure } from "./ship-layout";
+import { flowerBed, planters, sailHeights, superstructure } from "./ship-layout";
 import type { foliageCanopy } from "./foliage";
 
 // These districts share the hull's cladding, reflections and night lights.
@@ -19,13 +20,16 @@ const steel = 0,
   ivory = 6,
   sail = 7,
   vault = 8,
-  orange = 9;
+  orange = 9,
+  turf = 10;
 
 export function skyline(
   scene: T.Scene,
   paint: T.ShaderMaterial,
   land: T.Group,
   crown: Crown,
+  bark: T.Material,
+  vines: T.Material,
 ) {
   const xyz: number[] = [],
     uv: number[] = [],
@@ -226,6 +230,8 @@ export function skyline(
   );
   hedge(west.x, 0.27, 0, 7.15, 7.15, 13, 0.3);
   hedge(west.x, 3.12, 0, 6, 6, 10, 0.68);
+  // An eye at deck level can see a glazed roof but miss its base.
+  finish();
   greenhouse(west.x - 1.36, 5.09, -1.84, 2.83, 6.95, 6.7);
   greenhouse(west.x + 0.13, 5.09, 1.71, 2.46, 4.44, 8.15);
   greenhouse(west.x + 0.69, 5.09, 3.88, 1.21, 2.25, 5.53);
@@ -235,46 +241,37 @@ export function skyline(
   finish();
   // Two cantilevered beds bridge the gap between the paving and the first
   // collar. Leave the four walkable bridge mouths open on either side.
-  for (const { x, z } of planters) {
-    const side = Math.sign(x);
+  for (const bed of planters) {
+    const { x, z } = bed;
+    const { rimX, rimZ, inset, soilX, soilZ } = flowerBed;
     deck(
       x,
       z,
-      2.62,
-      3.91,
+      rimX,
+      rimZ,
       [
         [-3.28, 0.51, steel],
         [-1.12, 0.96, service],
         [-0.94, 1, light],
         [-0.08, 1, ivory],
-        [0.04, 0.91, bronze],
-        [0.08, 0, steel],
+        [0.08, inset, bronze],
       ],
       12,
     );
-    // A low fork, two divergent boughs and a light crown, with a second
-    // spray falling over the lip. Leaves join the same wind as the grove.
-    function stem(a: Point, b: Point, r: number) {
-      sweep(steel, 5, 1, (t, k) => {
-        const [cx, y, cz] = k ? b : a;
-        return [
-          x + cx * side + r * (1 - 0.61 * k) * Math.sin(t * tau),
-          y,
-          z + cz + r * (1 - 0.61 * k) * Math.cos(t * tau),
-        ];
-      });
+    // Use continuous local coordinates over the mound. Pinching the
+    // hull's panel UVs into a fan used to leave spokes around the roots.
+    const hub = xyz.length / 3;
+    xyz.push(x, 0.23, z);
+    uv.push(3, 2 * turf + 0.5);
+    for (let i = 0; i < 12; i++) {
+      const a = (i * tau) / 12;
+      const u = Math.sin(a),
+        v = Math.cos(a);
+      xyz.push(x + u * soilX, 0.08, z + v * soilZ);
+      uv.push(3 + 3 * u, 2 * turf + 0.5 + 0.5 * v);
+      indices.push(hub, hub + i + 1, hub + ((i + 1) % 12) + 1);
     }
-    const joint: Point = [0.23, 1.8, 0.08];
-    stem([0, -0.08, 0], joint, 0.225);
-    stem(joint, [0.51, 3.47, -0.21], 0.136);
-    for (const s of [-1, 1]) {
-      stem(joint, [0.06, 2.91, 1.32 * s], 0.102);
-      crown(land, x + 0.06 * side, 3.07, z + 1.29 * s, 1.19, 1);
-      crown(land, x + 0.68 * side, 0.46, z + s * 2.28, 1.21, 0);
-    }
-    crown(land, x + 0.54 * side, 3.93, z - 0.22, 1.53, 1);
-    crown(land, x + 1.96 * side, 0.18, z + 0.24, 1.08, 2);
-    crown(land, x - 0.91 * side, 0.27, z + 0.6, 0.76, 0);
+    pocketGarden(land, bed, crown, bark, vines);
     finish();
   }
   // The three fins flare into the upper concourse, sweep aft and narrow
@@ -302,6 +299,7 @@ export function skyline(
     ],
     18,
   );
+  finish();
   hedge(0, 1.48, hub.z, 12.3, 8.75, 16, 0.71);
   hedge(0, 4.26, hub.z, 10.79, 7.45, 12, 0.21);
   for (const [j, height] of sailHeights.entries()) {
@@ -336,8 +334,8 @@ export function skyline(
         true,
       );
     }
+    finish();
   }
-  finish();
 
   // A low, swept maintenance hangar, with copper drive vanes at the
   // waterline and long panoramic windows instead of another dome.
@@ -365,6 +363,7 @@ export function skyline(
     12,
     true,
   );
+  finish();
   deck(
     east.x + 0.82,
     -0.38,
@@ -406,7 +405,20 @@ export function skyline(
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   g.setIndex(indices);
   surfaceNormals(g, 8);
+  // Use the same instance transform as the hull to decode fixed-point
+  // metres. All districts fit in ±64 m. The half-step (0.977 mm) is
+  // inside the world-space margin used by finish(), even at the sails.
+  const units = 512;
+  const packed = new Int16Array(xyz.length);
+  for (let i = 0; i < xyz.length; i++) {
+    const q = Math.round(xyz[i] * units);
+    if (q < -32768 || q > 32767) throw new RangeError("Skyline outside ±64 m");
+    packed[i] = q;
+  }
+  g.setAttribute("position", new T.BufferAttribute(packed, 3));
   const mesh = new T.InstancedMesh(g, [paint], 1);
+  const step = 1 / units;
+  mesh.setMatrixAt(0, new T.Matrix4().makeScale(step, step, step));
   mesh.name = "Station superstructure";
   mesh.renderOrder = 95;
   mesh.frustumCulled = false;

@@ -200,7 +200,7 @@ export function plaza(
   const shells = roomShells();
   const slabs = pavilionSlabs();
   const furniture = { ink, copper, brass, grey, lampGlass, cyan };
-  const eaves = terraces(load);
+  const eaves = terraces(load, air);
   foliage.push(eaves.material);
   let skySite!: T.Group;
   let shutters!: ReturnType<typeof domeShutters>;
@@ -343,7 +343,7 @@ export function plaza(
     palette,
     bark,
   );
-  const towers = skyline(scene, hull.paint, land, crown);
+  const towers = skyline(scene, hull.paint, land, crown, bark, eaves.material);
   bake(land, "compact", shells.merged);
   // Already a single indexed batch in land space. Keep its packed
   // normals and do not recopy the whole rim through the plaza bake.
