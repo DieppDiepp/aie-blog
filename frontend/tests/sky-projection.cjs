@@ -17,6 +17,7 @@ module.exports = function checkSkyProjection() {
       throw Error(gl.getShaderInfoLog(stage));
     gl.attachShader(program, stage);
   }
+  if (!window.workshopGLSL) throw Error("Missing workshop parallax");
   if (!window.dockGLSL) throw Error("Missing dock motion");
   if (!window.panelGLSL) throw Error("Missing hull panel decoder");
   if (!window.hillGLSL) throw Error("Missing atlas, petal or dial motion");
@@ -35,7 +36,7 @@ module.exports = function checkSkyProjection() {
   add(
     gl.FRAGMENT_SHADER,
     window.skyProjectionGLSL + window.shoreGLSL +
-      window.gardenGLSL + window.trunkGLSL + window.hillGLSL + window.panelGLSL + window.dockGLSL +
+      window.gardenGLSL + window.trunkGLSL + window.hillGLSL + window.panelGLSL + window.dockGLSL + window.workshopGLSL +
       `
     // An opaque blocker shades the key only. For the back side of a
     // plate, neither light should even sample the depth texture.
@@ -151,7 +152,21 @@ module.exports = function checkSkyProjection() {
       float shift=gate.z*signZ-.136;
       vec3 spun=blade-vec3(19.2,1.46,0.);
       float sweep=mod(journey,8.);
-      bool dockOK=shift>=-.001 && shift<=2.041 &&
+      // Optical depth moves the rear panel farther than the bench.
+      // Only the upper track can move when the clock advances.
+      float level=3.*uv.y;
+      vec2 tilt=vec2(2.*uv.x-1.,0.)*3.;
+      vec4 low=workshopLayers(vec2(.5,.25),tilt,signZ>0.,0.,journey,level);
+      vec4 high=workshopLayers(vec2(.5,.72),vec2(0.),true,0.,journey,0.);
+      vec4 repeatPose=workshopLayers(vec2(.5,.72),vec2(0.),true,0.,journey+48.,0.);
+      vec4 sampleAt=workshopUV(low,level)*192.-vec4(96.,0.,96.,144.);
+      vec4 clearance=min(sampleAt,vec4(96.,48.,96.,48.)-sampleAt);
+      bool glassOK=abs(low.x-.5)+.0001>=2.*abs(low.z-.5) &&
+        low==workshopLayers(vec2(.5,.25),tilt,signZ>0.,0.,0.,level) &&
+        all(greaterThanEqual(clearance,vec4(.5*exp2(ceil(level))))) &&
+        distance(high,repeatPose)<.00001 && abs(high.z-.5)<.216 &&
+        (sweep!=0. || high.z>.71) && (sweep!=4. || high.z<.29);
+      bool dockOK=glassOK && shift>=-.001 && shift<=2.041 &&
         (sweep!=0. || abs(shift-2.04)<.001) && (sweep!=4. || abs(shift)<.001) &&
         distance(spun,axisN)<.0002 && abs(length(spun)-1.)<.0015 &&
         distance(spun.yz,row<254. ? vec2(-sin(3.*a),cos(3.*a)) : vec2(0.,1.))<.003 &&

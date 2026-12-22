@@ -62,6 +62,12 @@ module.exports = async function checkRecovery(browser, base) {
           if (start >= 0 && pose > start && end > pose)
             window.dockGLSL = code.slice(start, end);
         }
+        if (!window.workshopGLSL) {
+          const start = code.indexOf("vec4 workshopLayers(");
+          const end = code.indexOf("vec3 workshopWindow(", start);
+          if (start >= 0 && end > start)
+            window.workshopGLSL = code.slice(start, end);
+        }
         if (!window.panelGLSL) {
           const start = code.indexOf("vec2 panelCoordinates(");
           const end = code.indexOf("}", start);

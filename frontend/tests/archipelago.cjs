@@ -384,6 +384,50 @@ test("service shutters, impeller and rim share a sealed, collision-free swept vo
   }
 });
 
+test("dock panes have independent normals, with the bench and moving hoist in separate atlas rows", (t) => {
+  const { channel, dockSheet, trim } = lib("dock-finish");
+  const { baySize } = lib("dock-gallery");
+  const scene = new T.Scene(), land = new T.Group(), sheet = dockSheet();
+  t.after(() => {
+    sheet.dispose();
+    lib("parts").disposeScene(scene);
+    lib("parts").disposeScene(land);
+  });
+  lib("skyline").skyline(scene, new T.ShaderMaterial(), land, () => {},
+    new T.MeshBasicMaterial(), new T.MeshBasicMaterial());
+  const g = scene.children[0].geometry;
+  const { uv, position, normal } = g.attributes;
+  const panes = new Map();
+  for (let i = 0; i < g.index.count; i += 3) {
+    const first = g.index.getX(i);
+    if (uv.getY(first) >> 12 !== channel.id) continue;
+    const x = (uv.getX(first) - 256) / 2880;
+    const part = Math.floor((x + 0.25) / channel.width);
+    if (part !== trim.cells && part !== trim.glass) continue;
+    const ids = [first, g.index.getX(i+1), g.index.getX(i+2)];
+    const tri = ids.map((v) => new T.Vector3().fromBufferAttribute(position, v));
+    const face = T.Triangle.getNormal(...tri, new T.Vector3());
+    for (const v of ids) {
+      const n = new T.Vector3().fromBufferAttribute(normal, v);
+      assert.ok(n.normalize().dot(face) > 0.997, "parallax must follow the pane at both jambs");
+    }
+    panes.set(part, (panes.get(part) ?? 0) + 1);
+  }
+  assert.equal(panes.get(trim.cells), 14);
+  assert.equal(panes.get(trim.glass), 16);
+  const { width, data } = sheet.image;
+  assert.equal(width, 4 * baySize);
+  const texel = (x, y, c = 3) => data[4 * (y * width + 2 * baySize + x) + c];
+  assert.equal(texel(15, 35), 255, "ceiling lamps");
+  assert.equal(texel(48, 3 * baySize + 28), 255, "hoist");
+  assert.ok(texel(10, 3 * baySize + 18, 2) > 200, "blue console");
+  for (let i = 0; i < 2 * baySize; i++) {
+    for (let j = 23; j <= 26; j++) {
+      assert.equal(texel(i, 3 * baySize + j), 0, "clearance above the workbench");
+    }
+  }
+});
+
 test("the dock uses a bounded, mipmapped finish and releases it with the hull", () => {
   const scene = new T.Scene();
   const { paint } = lib("flight-hull").flightHull(scene, {}, { value: 0 }, null);

@@ -46,9 +46,8 @@ export function serviceDock({ xyz, uv, indices, finish }: Hull) {
   }
   // Non-negative surface numbers are dock trims. For the lower keel pass
   // a negative stock finish, retaining the ship's original panel pitch.
-  function band(from: Frame, to: Frame, surface: number, open = false, z = 0) {
-    const n = open ? 7 : 8;
-    for (let j = 0; j <= n; j++) {
+  function band(from: Frame, to: Frame, surface: number, z = 0) {
+    for (let j = 0; j <= 8; j++) {
       const first = xyz.length / 3;
       for (const [k, row] of [from, to].entries()) {
         const p = corner(row, j, z);
@@ -61,13 +60,24 @@ export function serviceDock({ xyz, uv, indices, finish }: Hull) {
       if (j) edge(first);
     }
   }
+  // A pane is one optical surface. Split the corners at its jambs so the
+  // reflected horizon and the depth of the workshop follow the face normal.
+  function windows(from: Frame, to: Frame, kind: number, count: number) {
+    for (let j = 0; j < count; j++) {
+      for (const i of [j, j + 1]) {
+        const p = vertex(corner(from, i), kind, i / 8, 0);
+        vertex(corner(to, i), kind, i / 8, 1);
+        if (i > j) edge(p);
+      }
+    }
+  }
   function cap(frame: Frame, kind: number, z = 0) {
-    const [y, w, e] = frame;
-    const i = vertex([0.5 * (w + e), y, z], kind, 0.5, 0.5);
+    // A convex, level roof with affine UVs can fan from a rim vertex.
+    const i = xyz.length / 3;
     for (let j = 0; j < 8; j++) {
       const [s, t] = footprint[j];
       vertex(corner(frame, j, z), kind, 0.5 + 0.5 * s, 0.5 + 0.5 * t);
-      indices.push(i, i + j + 1, i + 1 + ((j + 1) % 8));
+      if (j >= 2) indices.push(i, i + j - 1, i + j);
     }
   }
   const keel: Frame = [-9.2, -2.24, 2.52, 2.2],
@@ -90,7 +100,7 @@ export function serviceDock({ xyz, uv, indices, finish }: Hull) {
     roof: Frame = [6.04, -3.74, 5.06, 5.27];
   band(inset, skirt, trim.belt);
   band(skirt, sill, -2);
-  band(sill, lintel, trim.cells, true);
+  windows(sill, lintel, trim.cells, 7);
   band(lintel, wing, trim.ivory);
   band(wing, rail, trim.belt);
   finish();
@@ -204,7 +214,7 @@ export function serviceDock({ xyz, uv, indices, finish }: Hull) {
   plate(deep(a), deep(b), deep(c), deep(d), trim.bulkhead);
   finish();
 
-  band(rail, flight, trim.glass);
+  windows(rail, flight, trim.glass, 8);
   band(flight, roof, trim.belt);
   cap(roof, trim.grate);
   finish();
@@ -213,8 +223,8 @@ export function serviceDock({ xyz, uv, indices, finish }: Hull) {
     const intake: Frame = [5.74, x - 1.04, x + 1.04, 2.11],
       duct: Frame = [6.88, x - 1.22, x + 1.22, 2.23],
       crown: Frame = [7.39, x - 0.87, x + 0.87, 1.97];
-    band(intake, duct, trim.exhaust, false, -0.38);
-    band(duct, crown, trim.ivory, false, -0.38);
+    band(intake, duct, trim.exhaust, -0.38);
+    band(duct, crown, trim.ivory, -0.38);
     cap(crown, trim.grate, -0.38);
   }
   finish();

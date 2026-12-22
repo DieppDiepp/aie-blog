@@ -1,4 +1,5 @@
 import * as T from "three";
+import { baySize as size, workshopSheet, workshopGlass } from "./dock-gallery";
 
 // One packed finish, with a half-panel gap between adjacent fittings.
 // Moving surfaces share a static atlas and the original instance stream.
@@ -50,10 +51,8 @@ export const dockMotion = /* glsl */ `
  }
 `;
 
-// Paint the finish once. Each 48 × 48 cell holds the square root of
-// the linear albedo in RGB and lamp strength in A. Leave anti-aliasing
-// to the mip chain instead of evaluating dozens of strips per fragment.
-const size = 48;
+// The metal tiles encode the square root of the linear albedo in RGB
+// and lamp strength in A. Two pairs of cells are reserved for glazing.
 export function dockSheet() {
   const width = 4 * size;
   const bytes = new Uint8Array(width * width * 4);
@@ -65,7 +64,6 @@ export function dockSheet() {
     rust = 0xa73c1100,
     light = 0x8a5a22e0,
     cool = 0x16416fff;
-  const glass = 0x07132000;
   function cell(part: number) {
     const x = (part % 4) * size,
       y = Math.floor(part / 4) * size;
@@ -109,40 +107,36 @@ export function dockSheet() {
     }
     return { paint, rect, pair, fill, shade };
   }
-  // The cap uses a spare cell, with the same vents as the white belt.
-  for (const kind of [trim.ivory, trim.belt, 15]) {
-    const { fill, rect, pair } = cell(kind);
-    fill(kind === 15 ? iron : alloy);
-    rect(0, 0, 48, 11, ink);
-    rect(0, 43, 48, 2, iron);
-    pair(3, 31, 2, 8, gold);
-    pair(17, 11, 1, 32, 0xc2bca900);
-    for (let i = 4; i < 14; i += 2) pair(i, 11, 1, 12, ink);
-    rect(9, 5, 30, 3, light);
-    if (kind === trim.belt) rect(0, 27, 48, 4, orange);
-  }
-  for (const kind of [trim.glass, trim.cells]) {
-    const { fill, rect, pair, shade } = cell(kind);
-    fill(ink);
-    pair(0, 3, 3, 42, alloy);
-    rect(4, 4, 40, 39, glass);
-    if (kind === trim.cells) {
-      pair(4, 4, 7, 39, orange);
-      pair(5, 11, 4, 26, rust);
-      for (let y = 11; y < 37; y += 5) {
-        pair(5, y, 4, 1, ink);
-        pair(5, y - 1, 4, 1, 0xdd632300);
-      }
-      pair(4, 5, 1, 37, 0xff985200);
-      pair(5, 8, 4, 1, iron);
-      pair(5, 38, 4, 1, iron);
+  // The long white shoulder uses both cells at the top of the atlas.
+  // Paired half-panels retain the vertical seams and shadowed vent fins.
+  for (const half of [0, 1]) {
+    const { rect, fill } = cell(half);
+    const line = (x: number, y: number, w: number, h: number, c: number) =>
+      rect(half ? size - x - w : x, y, w, h, c);
+    fill(alloy);
+    rect(0, 0, size, 10, ink);
+    rect(0, 10, size, 1, 0x958b8000);
+    rect(0, 43, size, 2, iron);
+    rect(0, 46, size, 2, 0xddcdb800);
+    line(0, 11, 1, 32, 0x827d7200);
+    line(1, 11, 2, 32, 0xddd0bf00);
+    line(3, 14, 1, 2, 0x59463100);
+    line(3, 37, 1, 2, 0x59463100);
+    line(7, 31, 5, 5, 0xbfa16e00);
+    line(8, 32, 3, 3, iron);
+    line(7, 31, 5, 1, gold);
+    line(30, 11, 1, 32, 0xb7ada100);
+    line(31, 11, 1, 32, 0xfffdf700);
+    for (let i = 8; i < 27; i += 4) {
+      line(i, 11, 2, 11, ink);
+      line(i, 21, 2, 2, iron);
+      line(i + 2, 11, 1, 11, 0xc4bfb500);
     }
-    shade(3, 3, 42, 42, 7);
-    pair(0, 6, 3, 2, gold);
-    pair(0, 38, 3, 2, gold);
-    rect(9, 43, 30, 2, light);
-    for (let i = 13; i < 36; i += 5) rect(i, 7, 2, 4, 0x85401b52);
+    line(15, 3, 33, 5, 0x60514300);
+    line(16, 4, 32, 3, light);
+    line(3, 4, 7, 2, 0xf3a14761);
   }
+  workshopSheet(bytes);
   {
     const { rect, fill } = cell(trim.exhaust);
     fill(ink);
@@ -249,6 +243,7 @@ export function dockSheet() {
 export const dockTools = /* glsl */ `
  ${decode}
  uniform sampler2D dockSheet;
+ ${workshopGlass}
 `;
 
 export const dockPaint = /* glsl */ `
@@ -257,43 +252,52 @@ export const dockPaint = /* glsl */ `
    float part=fitting(u);
    float repeatU=part<=${trim.exhaust}. ? 8. : part==${trim.rim}. ? 16. : 1.;
    float bay=(u-part*${channel.width})*repeatU;
-   float id=part;
-   if(part==${trim.ivory}. && world.y>6.)id=15.;
-   vec2 tile=vec2(mod(id,4.),floor(id*.25));
-   // Stop at the last mip that still has six texels per tile.
-   // Inset by half a texel at the coarser of the two sampled levels.
-   float lod=clamp(log2(max(aa.x*repeatU,aa.y)*80.),0.,3.);
-   float limit=.501*exp2(ceil(lod))/${size}.;
-   vec2 st=clamp(vec2(fract(bay),v),limit,1.-limit);
-   vec4 metal=textureLod(dockSheet,.25*(tile+st),lod);
-   shell=metal.rgb*metal.rgb;
-   bool blue=part==${trim.throat}.||part==${trim.blade}.||part==${trim.hub}.;
-   glow=(blue?vec3(.04,1.,1.86):vec3(1.81,.72,.17))*metal.a;
    if(part==${trim.cells}.||part==${trim.glass}.){
-     // Keep the reflective opening fixed as shaded metal changes mip.
-     float halfWidth=part==${trim.cells}. ? 13. : 20.;
-     float pane=strip(fract(bay)-.5,halfWidth/${size}.,aa.x*8.);
-     pane*=strip(v-23.5/${size}.,19.5/${size}.,aa.y);
-     glow+=gallery(vec2(bay,1.-v),vec2(aa.x*8.,aa.y),n,view,ray)*vec3(.47,.71,.74)*pane;
-   }else if(id==${trim.ivory}. && mod(floor(bay),2.)>.5){
-     // The fascia is up to ten times wider than it is high. Filter
-     // each stroke across its own slope instead of stretching a decal.
-     float y=v-.545;
-     float x=fract(bay)-.5-.079*y;
-     float pixel=aa.x*8.+aa.y*.079;
-     float bars=strip(x,.016,pixel)+strip(x-.049,.016,pixel)+strip(x+.049,.016,pixel);
-     shell=mix(shell,vec3(.953,.114,.012),min(1.,bars)*strip(y,.257,aa.y));
-   }else if(part==${trim.gate}.){
-     // Apply the seal in panel space so it rides the sliding leaves.
-     float distanceToSeal=abs(bay-.5)+1.41*abs(v-.476)-.186;
-     float pixel=aa.x+1.41*aa.y;
-     float rim=strip(distanceToSeal,.021,pixel);
-     float lip=strip(distanceToSeal+.036,.008,pixel);
-     shell=mix(shell*(.74+.32*v),vec3(.99,.913,.765),rim);
-     shell*=1.-.49*lip;
-   }else if(part==${trim.bulkhead}.){
-     float r=length(world.yz-vec2(${aperture.y},0.));
-     float width=aa.x*8.+aa.y*2.76;
-     glow+=vec3(.04,.86,1.79)*(.12*strip(r,1.,width)+strip(r-.91,.054,width));
+     glow=workshopWindow(vec2(bay,v),vec2(aa.x*8.,aa.y),n,view,ray,
+                         part==${trim.cells}.,light,shell);
+   }else{
+     bool fascia=part<=${trim.belt}.;
+     float id=fascia?0.:part;
+     vec2 tile=vec2(mod(id,4.),floor(id*.25));
+     // Stop at the last mip that still has six texels per tile.
+     // Inset by half a texel at the coarser of the two sampled levels.
+     float span=fascia?2.:1.;
+     float lod=clamp(log2(max(aa.x*repeatU*span,aa.y)*(fascia?53.:80.)),0.,3.);
+     float limit=.501*exp2(ceil(lod))/${size}.;
+     float across=fract(bay);
+     // The lintel widens by 9% at the upper edge. Undo the change of
+     // slope at the diagonal to keep the flight marks straight.
+     if(part==${trim.ivory}. && world.y<6.)
+       across=(across+.09*max(0.,across+v-1.))/(1.+.09*v);
+     vec2 st=clamp(vec2(across*span,v),vec2(limit),vec2(span,1.)-limit);
+     vec4 metal=textureLod(dockSheet,.25*(tile+st),lod);
+     shell=metal.rgb*metal.rgb;
+     bool blue=part==${trim.throat}.||part==${trim.blade}.||part==${trim.hub}.;
+     glow=(blue?vec3(.04,1.,1.86):vec3(1.81,.72,.17))*metal.a;
+     if(part==${trim.belt}.){
+       shell=mix(shell,vec3(.955,.132,.025),strip(v-.6,.047,aa.y));
+     }else if(part==${trim.ivory}. && world.y>6.){
+       shell*=vec3(.09,.14,.24);
+     }else if(part==${trim.ivory}. && mod(floor(bay),2.)>.5){
+       // The fascia is up to ten times wider than it is high. Filter
+       // each stroke across its own slope instead of stretching a decal.
+       float y=v-.545;
+       float x=across-.5-.09*y;
+       float pixel=aa.x*8.+aa.y*.09;
+       float bars=strip(x,.016,pixel)+strip(x-.049,.016,pixel)+strip(x+.049,.016,pixel);
+       shell=mix(shell,vec3(.985,.124,.016),min(1.,bars)*strip(y,.262,aa.y));
+     }else if(part==${trim.gate}.){
+       // Apply the seal in panel space so it rides the sliding leaves.
+       float distanceToSeal=abs(bay-.5)+1.41*abs(v-.476)-.186;
+       float pixel=aa.x+1.41*aa.y;
+       float rim=strip(distanceToSeal,.021,pixel);
+       float lip=strip(distanceToSeal+.036,.008,pixel);
+       shell=mix(shell*(.74+.32*v),vec3(.99,.913,.765),rim);
+       shell*=1.-.49*lip;
+     }else if(part==${trim.bulkhead}.){
+       float r=length(world.yz-vec2(${aperture.y},0.));
+       float width=aa.x*8.+aa.y*2.76;
+       glow+=vec3(.04,.86,1.79)*(.12*strip(r,1.,width)+strip(r-.91,.054,width));
+     }
    }
 `;
