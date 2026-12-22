@@ -49,7 +49,15 @@ export function meadowWind(
           "#include <begin_vertex>\n transformed+=hillOffset/modelMatrix[0].x;",
         );
     shader.fragmentShader =
-      "uniform sampler2D hillLeaf; uniform vec3 hillOrigin; uniform vec2 hillFace; uniform float groveWind;\n" +
+      `varying vec2 vTuft;
+       uniform sampler2D hillLeaf;
+       uniform vec3 hillOrigin;
+       uniform vec2 hillFace;
+       uniform float groveWind;
+       #ifdef USE_COLOR_ALPHA
+         #define AIE_GRASS_FAN (vColor.a < -2.5)
+       #endif
+      ` +
       shader.fragmentShader
         .replace(
           "#include <color_fragment>",

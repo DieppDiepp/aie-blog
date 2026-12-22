@@ -1,8 +1,10 @@
 import type * as T from "three";
 
-// Shared normalized colour alpha. The meadow uses [0,232] for stiffness,
-// static surfaces are 255 and the remaining values name moving assemblies.
+// Packed colour alpha. [0,216] is petal/stem stiffness, [217,232]
+// identifies four grass patterns with four corners each. The remaining
+// values are reserved for landmarks, including 255 for fixed structures.
 export const hillPart = {
+  blade: 217,
   grass: 232,
   cascade: 233,
   globe: 234,
@@ -25,6 +27,7 @@ export const millHub = { height: 9.55, depth: 3.17 } as const;
 export const skyHeight = 10.9;
 const k = hillPart;
 export const hillUniforms = /* glsl */ `
+  varying vec2 vTuft;
   uniform vec3 hillOrigin;
   uniform vec2 hillFace;
   uniform vec2 millTurn;
@@ -37,6 +40,7 @@ export const hillUniforms = /* glsl */ `
 // the same basis as the vertex, before Three applies its normal matrix.
 export const hillPose = /* glsl */ `
   vec3 hillOffset=vec3(0.);
+  vTuft=vec2(0.);
   #ifdef USE_COLOR_ALPHA
     if(vColor.a<1.){
       float part=floor(vColor.a*255.+.5);
@@ -44,7 +48,17 @@ export const hillPose = /* glsl */ `
       float t=groveWind;
       vColor.a=1.;
       if(part<=${k.grass}.){
-        float flex=1.-part/${k.grass}.;
+        float flex=1.-part/${k.blade - 1}.;
+        if(part>=${k.blade}.){
+          float code=part-${k.blade}.;
+          float style=floor(code*.25);
+          vTuft=vec2(mod(code,2.),step(2.,mod(code,4.)));
+          // The foot of every fan stays pinned. Only tips move, within
+          // the same swept bounds as the flowers and reed beds.
+          flex=vTuft.y*(.46+.13*style);
+          vColor.a=-3.-style;
+          objectNormal=normalize(vec3(objectNormal.x*.53,1.,objectNormal.z*.53));
+        }
         float swell=sin(dot(world.xz,vec2(.27,.19))+.91*t);
         float ripple=sin(dot(world.xz,vec2(1.21,.76))+1.85*t);
         float gust=MEADOW_REACH*flex*(.72*swell+.28*ripple);
@@ -134,7 +148,31 @@ export const hillLight = /* glsl */ `
 // The same interpolant distinguishes the spillways, globe and blossoms.
 export const hillPigment = /* glsl */ `
   #ifdef USE_COLOR_ALPHA
-    if(vColor.a<-1.5){
+    if(AIE_GRASS_FAN){
+      // The curved part of a leaf lives in fan coordinates, so the
+      // cutouts follow the geometry through gusts and camera turns.
+      float style=-3.-vColor.a;
+      float t=vTuft.y;
+      float sweep=(style-1.3)*1.57*t*(1.-t);
+      float strand=vTuft.x*(7.+style)+sweep;
+      float pixel=clamp(fwidth(strand),.001,1.);
+      float fine=1.-smoothstep(.22,.96,pixel);
+      float seed=fract(floor(strand)*.61803+style*.29);
+      float lengthRatio=t/(.56+.44*seed);
+      float curve=(seed-.5)*.83*t*t;
+      float mid=fract(strand)-.5+curve;
+      float width=(.394+.074*seed)*(1.-lengthRatio*lengthRatio);
+      // Keep the outer leaves low and pull the longest ones inwards.
+      float side=abs(2.*vTuft.x-1.);
+      width-=.27*side*side*t;
+      // Merge subpixel fibres at the base. Keep the uneven tips and
+      // absorb the unresolved gaps into the distant colour.
+      width+=.17*(1.-fine)*(1.-t);
+      if(abs(mid)>width || lengthRatio>1.)discard;
+      float vein=1.-smoothstep(.018,.085+pixel*.24,abs(mid));
+      diffuseColor.rgb*=.77+seed*.24+.22*t+fine*(.34*vein+.49*mid);
+      diffuseColor.rgb+=diffuseColor.rgb*vec3(.49,.38,.12)*smoothstep(.65,.98,lengthRatio)*fine;
+    }else if(vColor.a<-1.5){
       vec3 flow=cameraPosition-vViewPosition*mat3(viewMatrix)-hillOrigin;
       float stream=dot(flow.xz,vec2(hillFace.y,-hillFace.x));
       float drop=sqrt(max(.04,(stream>0.?5.74:8.91)-flow.y));

@@ -672,6 +672,11 @@ export function gardenSight(
         vec2 d = vViewPosition.xy - gardenFocus.xy * t;
         // Cover the shoulders, including the slanted view down from above.
         d.y = max(0., abs(d.y - .52*t) - .58*t);
+        #ifdef AIE_GRASS_FAN
+          // Leave a wider opening for trunks against the camera. Low
+          // blades only need to clear the projected body and hem.
+          if (AIE_GRASS_FAN) d*=vec2(1.54,1.16)/(.18+.82*t);
+        #endif
         float r2 = dot(d,d);
         if (r2 < 2.56) {
           float noise = fract(52.982 * fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));

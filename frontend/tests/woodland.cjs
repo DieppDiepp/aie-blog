@@ -1057,6 +1057,95 @@ test("turns trim the landmark draw without dropping any packed triangle in the v
   }
 });
 
+test("hillside fans grow from their painted beds, stay in the earth across slopes and clear the springs in a gust", () => {
+  const { wildPatches, paintPatches } = lib("meadow-patches"),
+    { islandStory } = lib("island-stories"),
+    { assembly } = lib("assembly"),
+    { packPosition } = lib("plaza-batches");
+  const { terrainHeight } = lib("terrain"),
+    { deckY } = lib("deck-bounds"),
+    { inSpring } = lib("spring-water"),
+    { meadowReach } = lib("branch-light");
+  const { blade, grass } = lib("hill-motion").hillPart;
+  let tufts = 0;
+  for (const { bridge } of woods) {
+    const story = islandStory(bridge),
+      { geometry: g } = assembly(story.meadow()).finish();
+    const m = new T.Mesh(g, story.mesh.material);
+    packPosition(m);
+    m.updateMatrixWorld();
+    const { position: p, color: c } = g.attributes;
+    const tag = (i) => c.array[i * 4 + 3],
+      at = (i) =>
+        new T.Vector3().fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld);
+    const patches = Array.from(wildPatches(bridge));
+    const covers = patches.filter((b) => !b.stone);
+    const passes = [];
+    paintPatches(
+      {
+        beginPath() {
+          passes.push([]);
+        },
+        moveTo() {},
+        fill() {},
+        ellipse(u, v, r) {
+          passes.at(-1).push([u, v]);
+          for (let j = 0; j < 16; j++) {
+            const t = (j * Math.PI) / 8;
+            const pos = onIsland(
+              bridge,
+              u + r * Math.sin(t),
+              v + r * Math.cos(t),
+            );
+            assert.ok(!inSpring(pos.x, pos.z), "shadow covers water");
+          }
+        },
+      },
+      bridge,
+      "#456241",
+    );
+    const sites = patches.map(({ u, v }) => [u, v]);
+    assert.deepEqual(passes, [sites, sites]);
+    let fans = 0;
+    for (let i = 0; i < p.count; i++) {
+      if (tag(i) < blade || tag(i) > grass) continue;
+      const patch = covers[Math.floor(fans++ / 5)],
+        site = onIsland(bridge, patch.u, patch.v);
+      assert.equal((tag(i) - blade) % 4, 0);
+      assert.equal(tag(i) >= blade + 12, patch.reed);
+      for (let j = 1; j < 4; j++) assert.equal(tag(i + j), tag(i) + j);
+      const a = at(i),
+        b = at(i + 1),
+        l = at(i + 2),
+        r = at(i + 3);
+      assert.ok(dist(site, a) < 0.4 && dist(site, b) < 0.4);
+      assert.ok(a.clone().sub(b).dot(l.clone().sub(r)) > 0, "twisted fan");
+      for (const f of [0, 0.25, 0.5, 0.75, 1]) {
+        const foot = a.clone().lerp(b, f),
+          tip = l.clone().lerp(r, f);
+        assert.ok(
+          foot.y < deckY + terrainHeight(foot.x, foot.z),
+          "floating roots",
+        );
+        for (let j = 0; j < 8; j++) {
+          const t = (j * Math.PI) / 4,
+            x = tip.x + Math.cos(t) * meadowReach,
+            z = tip.z + Math.sin(t) * meadowReach;
+          assert.ok(
+            tip.y - 0.005 > deckY + terrainHeight(x, z) && !inSpring(x, z),
+          );
+        }
+      }
+      i += 3;
+    }
+    assert.equal(fans, 5 * covers.length);
+    tufts += covers.length;
+    g.dispose();
+    disposeScene(story.mesh);
+  }
+  assert.equal(tufts, 480);
+});
+
 test("stems stay rooted above the terrain, the reed beds leave the springs clear and gusts fit the same draw ranges", () => {
   const { islandStory } = lib("island-stories"),
     { assembly } = lib("assembly"),
@@ -1095,7 +1184,14 @@ test("stems stay rooted above the terrain, the reed beds leave the springs clear
     assert.match(shader.vertexShader, /vColor\.a=1\./);
     assert.match(shader.fragmentShader, /textureGrad\(hillLeaf/);
     leaf.dispose();
-    const { fixed, grass } = lib("hill-motion").hillPart;
+    assert.match(shader.fragmentShader, /fwidth\(strand\)/);
+    assert.match(
+      shader.fragmentShader,
+      /#define AIE_GRASS_FAN \(vColor.a < -2.5\)/,
+    );
+    assert.match(shader.fragmentShader, /if \(AIE_GRASS_FAN\) d\*=/);
+    assert.match(shader.vertexShader, /flex=vTuft\.y\*/);
+    const { fixed, grass, blade } = lib("hill-motion").hillPart;
     const stiff = g.attributes.color;
     for (let i = 0; i < stiff.count; i++) {
       const tag = stiff.array[i * 4 + 3];
@@ -1130,7 +1226,10 @@ test("stems stay rooted above the terrain, the reed beds leave the springs clear
             "floating leaf must stay inside the pool",
           );
         } else if (lift > 0.001) assert.ok(!inSpring(at.x, at.z));
-        if (g.attributes.color.getW(v) < 0.999) {
+        const code = stiff.array[v * 4 + 3];
+        const pinned = code >= blade && code <= grass && (code - blade) % 4 < 2;
+        if (pinned) assert.ok(lift < 0);
+        else if (code !== fixed) {
           if (!bed.floating) moving++;
           assert.ok(lift > 0, "buried tip");
         }
@@ -1177,7 +1276,7 @@ test("stems stay rooted above the terrain, the reed beds leave the springs clear
     g.dispose();
     disposeScene(story.mesh);
   }
-  assert.ok(bytes < 380000);
+  assert.ok(bytes < 320000);
   assert.ok(totals[0] < 1100 * 512 && totals[1] < 560 * 512, totals.join(","));
   assert.ok(draws.every((v) => v < 1.15 * 512));
 });
@@ -1706,6 +1805,7 @@ test("the sun pass borrows all 312 trees even before the first view and leaves l
   assert.equal(shader.fragmentShader.match(/texture2D\(groveLeaf,/g).length, 1);
   assert.equal(shader.fragmentShader.match(/texture2D\(groveBark,/g).length, 1);
   assert.match(shader.fragmentShader, /smoothstep\([^)]+,bark\.a\)/);
+  assert.doesNotMatch(shader.fragmentShader, /#define AIE_GRASS_FAN/);
   assert.match(shader.vertexShader, /vBlade=dot\(vNormal,/);
   assert.match(shader.vertexShader, /vNormal=normalMatrix\*radial/);
   assert.match(shader.fragmentShader, /normal\*=faceDirection/);
