@@ -1,4 +1,5 @@
 import * as T from "three";
+import { winterHill } from "./winter-orrery";
 import { wishingTree } from "./rose-tree";
 import { openCodex } from "./arcade-book";
 import { surfaceNormals } from "./float-xyz";
@@ -411,164 +412,23 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
     indices = far;
   }
 
-  // Slanted prism cuts keep the winter silhouette angular and contrast
-  // with the circular bands of the hanging armillary sphere.
-  function glacier(p: Point, h: number, r: number, slope: number) {
-    const ring = (i: number, y: number): Point => {
-      const a = (tau * i) / 6;
-      return add(p, [r * Math.cos(a) + slope * y, h * y, r * Math.sin(a)]);
-    };
-    const peak = add(p, [slope + 0.17 * r, h, 0]);
-    for (let j = 0; j < 6; j++) {
-      const high = (i: number) =>
-        ring(i, 0.71 + 0.13 * Math.cos((i * tau) / 6));
-      const a = high(j),
-        b = high(j + 1);
-      face(
-        ring(j, -0.05),
-        a,
-        b,
-        ring(j + 1, -0.05),
-        j % 2 ? 0x287dee : 0x2560af,
-        j % 2 ? 0x3166bc : 0x2e96c2,
-      );
-      indices.push(
-        vertex(a, 0x6ce3ff),
-        vertex(peak, 0xf1fdff),
-        vertex(b, j % 2 ? 0x90b3fb : 0x77c5fa),
-      );
-    }
-  }
-  function orbit(
-    center: Point,
-    r: number,
-    tilt: number,
-    spin: number,
-    tint: number,
-  ) {
-    const point = (a: number, d: number): Point => {
-      const v = (r + d) * Math.cos(a),
-        w = (r + d) * Math.sin(a);
-      const y = w * Math.cos(tilt);
-      return add(center, [
-        v * Math.cos(spin) - y * Math.sin(spin),
-        v * Math.sin(spin) + y * Math.cos(spin),
-        w * Math.sin(tilt),
-      ]);
-    };
-    const start = positions.length / 3;
-    for (let j = 0; j < 48; j++) {
-      const a = (tau * j) / 48;
-      vertex(point(a, -0.074), tint);
-      vertex(point(a, 0.074), j % 2 ? light : tint);
-    }
-    for (let j = 0; j < 48; j++) {
-      const a = (tau * j) / 48,
-        u = start + 2 * j,
-        v = start + 2 * ((j + 1) % 48);
-      edge(u, u + 1, v, v + 1);
-      if (j % 12 === 0) stoneBud(point(a, 0), 0.195, 0.36, gold, light, 5);
-      indices = near;
-      if (j % 12)
-        face(
-          point(a, 0.04),
-          point(a, j % 3 ? 0.16 : 0.23),
-          point(a + 0.017, j % 3 ? 0.16 : 0.23),
-          point(a + 0.017, 0.04),
-          gold,
-          light,
-        );
-      indices = far;
-    }
-  }
-  function heavens() {
-    for (let j = 0; j < 9; j++) {
-      const a = (tau * j) / 9;
-      glacier(
-        radial(a, 2.42, 0.08),
-        j % 3 === 1 ? 6.47 : 2.72 + rand() * 2.59,
-        0.5 + rand() * 0.69,
-        Math.cos(a),
-      );
-    }
-    glacier([0, 0.14, 0], 7.92, 1.39, 0.22);
-    const center: Point = [0, skyHeight, 0];
-    tag = part.globe;
-    turn(
-      center,
-      [
-        [-1.85, 0.24, 0x0c459a],
-        [-1.67, 0.82, 0x0e57b5],
-        [-1.31, 1.33, 0x1983dd],
-        [-0.71, 1.72, 0x2aabf1],
-        [0, 1.87, 0x43cee6],
-        [0.71, 1.72, 0x55e4ec],
-        [1.31, 1.33, 0x7fffea],
-        [1.67, 0.82, 0xb1fffe],
-        [1.85, 0.24, 0xe0ffff],
-      ],
-      20,
-      1,
-      0,
-      () => 0.5,
-    );
-    // Preserve the old sequence for the orbit beads and other hills.
-    for (let i = 0; i < 80; i++) rand();
-    tag = part.equator;
-    orbit(center, 4.58, 0, 0, gold);
-    tag = part.ecliptic;
-    orbit(center, 3.94, 1.21, 0.51, 0x6cfcca);
-    tag = part.meridian;
-    orbit(center, 3.38, -0.98, -1.1, gold);
-    tag = part.aurora;
-    // The streamers behind the sphere ripple in opposing waves.
-    for (let strip = 0; strip < 2; strip++) {
-      const start = positions.length / 3;
-      for (let j = 0; j <= 34; j++) {
-        const t = j / 34;
-        const bottom: Point = [
-          (t - 0.5) * 13,
-          10.1 + strip * 1.3 + 2 * Math.sin(t * 7 + strip),
-          -5.2 + 0.19 * Math.cos(t * 6),
-        ];
-        const height =
-          (1 + Math.sin(t * 11) * 0.69) * Math.sin(Math.PI * t) + 0.12;
-        vertex(bottom, strip ? 0x876fff : 0x208dcf);
-        vertex(add(bottom, [0, height, 0]), strip ? 0xb9caff : 0x9afff2);
-        if (j) {
-          const i = start + 2 * j;
-          edge(i - 2, i, i - 1, i + 1);
-        }
-      }
-    }
-    indices = near;
-    tag = part.stars;
-    for (let i = 0; i < 28; i++) {
-      const p = radial((tau * i) / 28, 2.4 + rand() * 2.5, 5 + rand() * 8);
-      // Four independent facets taper to the two luminous poles.
-      const first = positions.length / 3;
-      for (let j = 0; j < 4; j++) {
-        vertex(
-          add(
-            p,
-            radial(
-              (tau * j) / 4 + 0.27 * rand(),
-              0.082 + 0.05 * rand(),
-              0.039 * rand(),
-            ),
-          ),
-          j % 2 ? 0x82cfff : 0x6adaff,
-        );
-      }
-      cap(first, 4, vertex(add(p, [0, -0.21, 0]), 0x4e89ca), true);
-      cap(first, 4, vertex(add(p, [0, 0.21, 0]), light));
-    }
+  function armillaryHills(i: number, radius: number) {
+    winterHill(i, radius, {
+      vertex,
+      print,
+      edge,
+      cap,
+      join,
+      tri(a, b, c) {
+        indices.push(a, b, c);
+      },
+      detail() {
+        indices = near;
+      },
+    });
     indices = far;
   }
 
-  // Wind-eroded sandstone shelves, confined to the lab hill's solid
-  // footprint. Adjacent strata share the same fractures. The bottom
-  // row is buried rather than drawing a separate base on each boulder.
   function sandstone(radius: number) {
     const n = 20;
     const first = positions.length / 3;
@@ -1160,7 +1020,8 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
             : 0.34);
       outX = Math.sin(a);
       outZ = Math.cos(a);
-      if (id === "lab") sandstone(radius);
+      if (id === "sky") armillaryHills(i, radius);
+      else if (id === "lab") sandstone(radius);
       else if (!i && id === "plaza") plinth(radius);
       else cairn(radius, theme[0], theme[1]);
       if (!i) {
@@ -1170,25 +1031,10 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
         };
         if (id === "desk") cherry(true);
         if (id === "plaza") arcade();
-        if (id === "sky") heavens();
         if (id === "lab") sailMill();
       } else if (id === "desk") {
         if (i === 1) shrine();
         else cherry(false);
-      } else if (id === "sky") {
-        if (i === 1) {
-          for (let j = 0; j < 5; j++)
-            glacier(
-              radial((tau * j) / 5, 1.14, 0.19),
-              3.65 + rand() * 4.7,
-              0.69,
-              rand() - 0.5,
-            );
-        } else {
-          pine([-1, 0.26, 0.19], 6.2, 0x144759, 0xd6fcff);
-          pine([0.84, 0.14, -0.69], 8.48, 0x255275, 0x95e4f2);
-          pine([0.92, 0.1, 1.11], 4, 0x3d7e87, 0xc0f7ff);
-        }
       } else if (id === "lab") {
         if (i === 1) {
           for (let j = 0; j < 3; j++)
@@ -1210,7 +1056,7 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
             );
           }
         }
-      } else {
+      } else if (id === "plaza") {
         column(-1.26, 0, 4.16);
         column(1.18, -0.16, i === 1 ? 6.34 : 3.21);
         ivy([-1.26, 4.06, 0.58], 2.23, true);
@@ -1247,7 +1093,8 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       // Cover the maximum sway, crosswind and fall down to the roots.
       if (!i && id === "desk")
         bounds.expandByVector(new T.Vector3(1.34, 0.09, 1.06));
-      // Rotating jewels span a horizontal radius of at most 5.1 m.
+      // Satellites sweep out to 5.185 m. Include every phase, then
+      // pad the baked aurora bounds for the wind and vertical ripple.
       if (!i && id === "sky")
         bounds.union(
           new T.Box3().setFromCenterAndSize(

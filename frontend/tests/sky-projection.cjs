@@ -17,7 +17,7 @@ module.exports = function checkSkyProjection() {
       throw Error(gl.getShaderInfoLog(stage));
     gl.attachShader(program, stage);
   }
-  if (!window.hillGLSL) throw Error("Missing atlas or petal motion");
+  if (!window.hillGLSL) throw Error("Missing atlas, petal or dial motion");
   if (!window.wallSunGLSL) throw Error("Missing sun and fill on the plaza walls");
   if (!window.trunkGLSL) throw Error("Missing tree projection");
   if (!window.gardenGLSL) throw Error("Missing garden projection");
@@ -120,7 +120,16 @@ module.exports = function checkSkyProjection() {
         abs(edge.x)<1.61 && abs(edge.z)<1.33 && span<.112 &&
         (age>.002 && age<.998 || span<.002) &&
         (age<.1 || age>.85 || span>.055);
-      verdict=vec4(!fold ? .5 : ok ? 0. : 1.,matchBank ? 0. : 1.,
+      // Compare the real pivot rotation with a direct xz projection.
+      // An orbit must not drift vertically, including at either pole.
+      vec3 arm=ray*4.51;
+      vec3 dial=hillRotate(arm,vec3(0.,1.,0.),wind);
+      vec3 projected=vec3(dot(arm.xz,wind),arm.y,dot(arm.zx,vec2(wind.x,-wind.y)));
+      // Compare against the input arm. Trig approximations in the test
+      // ray already change its radius, even with zero rotation.
+      bool orbit=distance(dial,projected)<.0002 &&
+        abs(length(dial)-length(arm))<.0015;
+      verdict=vec4(!fold ? .5 : ok ? 0. : 1.,!orbit ? .5 : matchBank ? 0. : 1.,
         !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
     }`,
   );
@@ -135,6 +144,7 @@ module.exports = function checkSkyProjection() {
   for (let i = 0; i < buf.length; i += 4) {
     if (buf[i + 2] && buf[i + 2] < 200) throw Error("Petal flight drift at sample " + i / 4);
     if (buf[i + 2]) throw Error("Foliage visibility drift at sample " + i / 4);
+    if (buf[i + 1] && buf[i + 1] < 200) throw Error("Dial drift at sample " + i / 4);
     if (buf[i + 1]) throw Error("Shoreline drift at sample " + i / 4);
     if (!buf[i + 3]) throw Error("Wall shadow leaked at sample " + i / 4);
     if (buf[i] && buf[i] < 200) throw Error("Atlas hinge drift at sample " + i / 4);

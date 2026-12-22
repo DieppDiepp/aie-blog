@@ -1,5 +1,12 @@
 import type * as T from "three";
 import { rosePaint, rosePose, petalFlight } from "./rose-light";
+import {
+  armillaryPose,
+  frostPose,
+  polarPose,
+  skyHeight,
+  winterPaint,
+} from "./winter-light";
 import { codex, tiltCos, tiltSin } from "./arcade-finish";
 
 // The colour alpha byte carries stiffness, then eight sets of three
@@ -39,7 +46,7 @@ export const hillPart = {
 export type HillFrame = { origin: T.Vector3; face: T.Vector2 };
 
 export const millHub = { height: 9.55, depth: 3.17 } as const;
-export const skyHeight = 10.9;
+export { skyHeight };
 const k = hillPart;
 export const hillUniforms = /* glsl */ `
   varying vec2 vTuft;
@@ -220,19 +227,13 @@ export const hillPose = /* glsl */ `
           }
         }else{
           pivot.y+=${skyHeight};
-          float speed=part==${k.equator}. ? .17 : part==${k.ecliptic}. ? -.26 :
-                      part==${k.meridian}. ? .36 : -.11;
-          float angle=t*speed;
-          spin=vec2(cos(angle),sin(angle));
-          vColor.a+=part==${k.stars}. ? .92 : .46;
+          ${armillaryPose(k)}
         }
         vec3 arm=world-pivot;
         hillOffset=hillRotate(arm,axis,spin)-arm;
         objectNormal=hillRotate(objectNormal,axis,spin);
       }else if(part==${k.aurora}.){
-        float pulse=sin(.82*t+dot(world.xz,vec2(.69,.48)));
-        hillOffset.y=.22*pulse;
-        vColor.a+=.72+.24*pulse;
+        ${polarPose}
       }else if(part>=${k.books}.){
         hillOffset.y=part==${k.folio}. ? folioLift(t) : bookLift(t,part-${k.books}.);
         vColor.a+=.17;
@@ -245,7 +246,7 @@ export const hillPose = /* glsl */ `
           vColor=vec4(1.,1.,1.,.15);
         }else vColor.a+=1.48*vColor.g;
       }else if(part==${k.globe}.){
-        vColor.a=-1.;
+        ${frostPose}
       }else if(part==${k.cascade}.){
         vColor.a=-2.;
       }else{
@@ -268,6 +269,7 @@ export const hillLight = /* glsl */ `
     float ndl=dot(n,daylight);
     float transmitted=(vColor.a<.5||color.a<.92||vColor.a>1.) ? .43 : .16;
     if(vColor.a<-.24 && vColor.a>-.45)transmitted=.82;
+    if(vColor.a<-.65 && vColor.a>-1.5)transmitted=.82;
     float direct=max(ndl,-transmitted*ndl);
     if(vColor.a>=0. && vColor.a<.35){
       bool wood=vColor.a>.06 && vColor.a<.13;
@@ -398,17 +400,7 @@ export const hillPigment = /* glsl */ `
       totalEmissiveRadiance+=vec3(.48,.85,1.)*
         (.51*white*white*fade+.55*spray+shore*(.19+.14*ripple));
     }else if(vColor.a<-.5){
-      vec3 local=cameraPosition-vViewPosition*mat3(viewMatrix)-hillOrigin-vec3(0.,${skyHeight},0.);
-      vec3 sphere=normalize(local);
-      float phase=groveWind*.19;
-      float longitude=atan(sphere.z,sphere.x+.00001)+phase;
-      float latitude=asin(clamp(sphere.y,-1.,1.));
-      vec2 wave=sin(vec2(longitude*8.,latitude*9.));
-      vec2 width=clamp(fwidth(wave),.06,.85);
-      vec2 arc=(1.-smoothstep(vec2(.0),width,abs(wave)))*(.06/width);
-      float rim=1.-abs(dot(sphere,normalize(cameraPosition-hillOrigin-vec3(0.,${skyHeight},0.))));
-      float meridian=arc.x*smoothstep(.01,.26,1.-abs(sphere.y));
-      totalEmissiveRadiance+=vec3(.065,.56,.89)*(.19+.75*arc.y+.64*meridian+1.67*rim*rim);
+      ${winterPaint}
     }else if(vColor.a<.5){
       ${rosePaint}
     }

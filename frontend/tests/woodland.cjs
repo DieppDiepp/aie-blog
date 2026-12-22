@@ -1090,7 +1090,7 @@ test("the four silhouette buffers stay light and returning reproduces every flow
   }
   assert.ok(bytes <= 245000, "opening bytes " + bytes);
   // Includes the four water gardens in the same streamed buffers.
-  assert.equal(total, 25197 * 3);
+  assert.equal(total, 24803 * 3);
 });
 
 function windmill() {
@@ -1291,6 +1291,7 @@ test("circling the mill, orrery, cherry and book skips distant hills without los
       const ratio = total / (72 * g.index.count);
       assert.ok(ratio < (aspect > 1 ? 0.84 : 0.77), id + " " + ratio);
       if (id === "plaza") assert.ok(total / 3 < (aspect > 1 ? 169000 : 143000));
+      if (id === "sky") assert.ok(total / 3 < (aspect > 1 ? 154000 : 140000));
       if (id === "desk") assert.ok(total / 3 < (aspect > 1 ? 237000 : 214000));
     }
     assert.equal(g.index.version, 0);
@@ -1434,6 +1435,76 @@ test("cherry petals fall from a common origin and the wishes stay tied to all fi
   const bytes = [index, position, color, mesh.geometry.attributes.normal]
     .reduce((n, a) => n + a.array.byteLength, 0);
   assert.ok(bytes <= 69307);
+});
+
+test("the packed celestial atlas is a closed sphere clear of all three moving dials", (t) => {
+  const { hillPart: k, skyHeight } = lib("hill-motion");
+  const { bands, globeRadius, orbitSteps } = lib("winter-light");
+  const { bridge } = woods.find((w) => w.bridge.site.id === "sky");
+  const { mesh, frame } = lib("island-stories").islandStory(bridge);
+  t.after(() => disposeScene(mesh));
+  lib("plaza-batches").packPosition(mesh);
+  mesh.updateMatrixWorld();
+  const { index, attributes: { position, color } } = mesh.geometry;
+  const center = frame.origin.clone();
+  center.y += skyHeight;
+  const at = (i) => new T.Vector3().fromBufferAttribute(position, i)
+    .applyMatrix4(mesh.matrixWorld).sub(center);
+  const tag = (i) => color.array[4 * i + 3];
+  const finish = (i) => color.array[4 * i + 2];
+  const ocean = (i) => tag(i) === k.globe && finish(i) === 255;
+
+  // Check both poles and every transition between different vertex counts.
+  const seams = new Map(), sphere = new Set();
+  let faces = 0;
+  for (let i = 0; i < index.count; i += 3) {
+    const tri = Array.from(index.array.subarray(i, i + 3));
+    if (!tri.some(ocean)) continue;
+    assert.ok(tri.every(ocean));
+    const [a, b, c] = tri.map(at);
+    assert.ok(b.sub(a).cross(c.sub(a)).dot(a) > 1e-6);
+    faces++;
+    tri.forEach((p, j) => {
+      const q = tri[(j + 1) % 3];
+      const edge = Math.min(p, q) * position.count + Math.max(p, q);
+      seams.set(edge, (seams.get(edge) || 0) + 1);
+      sphere.add(p);
+    });
+  }
+  for (const n of seams.values()) assert.equal(n, 2);
+  assert.equal(sphere.size - seams.size + faces, 2);
+  for (const i of sphere) assert.ok(Math.abs(at(i).length() - globeRadius) < 0.003);
+
+  // A turn preserves distance to the pivot. Allow for the inward bow
+  // of a chord as well as the full length of the star-shaped markers.
+  const rails = [k.equator, k.ecliptic, k.meridian];
+  const marks = rails.map(() => []);
+  const reach = 0.346;
+  bands.forEach(({ r }, j) => {
+    const inner = (r - reach) * Math.cos(Math.PI / orbitSteps);
+    assert.ok(inner > (bands[j + 1] ? bands[j + 1].r + reach : globeRadius));
+  });
+  for (let i = 0; i < position.count; i++) {
+    const p = at(i), d = Math.hypot(p.x, p.z);
+    const j = rails.indexOf(tag(i));
+    if (j >= 0) {
+      assert.ok(Math.abs(p.length() - bands[j].r) < reach);
+      if (!finish(i)) marks[j].push(i);
+    } else if (tag(i) === k.stars) {
+      assert.ok(d > bands[0].r + reach && d < 5.3);
+    } else if (tag(i) === k.aurora) {
+      assert.ok(d - 0.14 > 5.3);
+    } else if (tag(i) === k.globe && !ocean(i) && d < 6) {
+      assert.ok(-p.y > bands[0].r + reach);
+    }
+  }
+  for (const rim of marks) {
+    assert.equal(rim.length, 2 * (orbitSteps + 1));
+    rim.forEach((i, n) => assert.equal(color.array[4 * i], n >> 1));
+    for (let i = 0; i < 2; i++)
+      assert.ok(at(rim[i]).distanceTo(at(rim[2 * orbitSteps + i])) < 0.002);
+  }
+  assert.ok(index.count <= 2750 * 3 && mesh.geometry.userData.farCount <= 2520 * 3);
 });
 
 test("hill mechanisms move as one at both resolutions and leave only fixed silhouettes in the sun map", () => {

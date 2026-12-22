@@ -55,11 +55,13 @@ module.exports = async function checkRecovery(browser, base) {
             window.vertexComparisons.push(comparison[1]);
           else if (comparison[1] === "shadeMap") window.petShadows++;
         }
-        // Both the loose page and free petals live before hillRotate.
+        // Capture the page, petals and the pivot used by the rotating dials.
         if (!window.hillGLSL) {
           const start = code.indexOf("float pageTurn(");
           const end = code.indexOf("vec3 hillRotate(", start);
-          if (start >= 0 && end > start) window.hillGLSL = code.slice(start, end);
+          const stop = code.indexOf("}", end);
+          if (start >= 0 && end > start && stop > end)
+            window.hillGLSL = code.slice(start, stop + 1);
         }
         // Extract the two actual unrolled directional-light blocks.
         // The lamp and patina must both survive shader composition.
