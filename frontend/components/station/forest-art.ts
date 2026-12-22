@@ -134,7 +134,7 @@ export function forestTree(
   }
   const seams: number[][] = [];
   let stemRing: number[] = [];
-  function trunk(nodes: Point[], radii: number[], n: number) {
+  function trunk(nodes: Point[], radii: number[], n: number, flare = false) {
     let last: number[] = [],
       length = 0;
     nodes.forEach((p, k) => {
@@ -142,16 +142,39 @@ export function forestTree(
         const q = nodes[k - 1];
         length += Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
       }
-      const row = ring(n, (i) =>
-        vertex(
-          offset(p, (tau * i) / n, radii[k]),
+      const row = ring(n, (i) => {
+        const a = (tau * i) / n;
+        // The near trunk widens into a single continuous root collar.
+        // Ridges twist towards the soil and alternate with damp hollows.
+        // Keep every branch and crown on its original random sequence.
+        const variation = flare && k === 1 ? 0.48 : random();
+        if (flare && k < 3) {
+          const strength = i % 2 ? 0.07 : 0.82 + 0.18 * Math.cos(a * 3 + v);
+          const spread = k === 0 ? 0.54 : k === 1 ? 0.29 : 0.064;
+          const ridge = offset(
+            p,
+            a + (2 - k) * 0.115 + 0.075 * Math.sin(2 * a + v),
+            radii[k] + spread * strength,
+            k === 0 ? 0 : (strength - 0.46) * (k === 1 ? 0.14 : 0.31),
+          );
+          return vertex(
+            ridge,
+            collar[k],
+            0.71 + 0.33 * variation + 0.32 * strength,
+            1,
+            i / n,
+            (length + ridge[1] - p[1]) / 11,
+          );
+        }
+        return vertex(
+          offset(p, a, radii[k]),
           bark[k === 0 ? 0 : i === 2 ? 2 : 1],
-          0.73 + random() * 0.42,
+          0.73 + variation * 0.42,
           1,
           i / n,
           length / 11,
-        ),
-      );
+        );
+      });
       if (close) {
         // Share a smooth normal but let the grain wrap at the seam.
         const end = positions.length / 3;
@@ -325,6 +348,11 @@ export function forestTree(
   const acacia = id === "lab" && !palm;
   const flower = id === "desk";
   const leaf = forest[id][v];
+  const collar: Palette = [
+    0x49372d,
+    0x806044,
+    pine ? 0x947976 : palm ? 0xc19259 : 0x996745,
+  ];
   const foot: Point = [0, -0.56, 0];
   const bend: Point =
     pine || cypress
@@ -339,30 +367,30 @@ export function forestTree(
     const trunkPoints: Point[] = palm
       ? [
           foot,
-          [0, 0.32, 0],
+          [0, 0.12, 0],
+          [-0.04, 0.75, 0],
           [-0.12, 2.1, 0],
           [-0.25, 3.67, 0],
           [-0.21, 5.24, 0.04],
           [(head[0] - 0.23) * 0.44, 6.38, 0.07],
           head,
         ]
-      : [foot, [0, 0.32, 0], bend, [-0.21, 5.35, 0.08], head];
+      : [
+          foot,
+          [0, 0.13, 0],
+          [bend[0] * 0.19, 0.87, bend[2] * 0.19],
+          bend,
+          [-0.21, 5.35, 0.08],
+          head,
+        ];
     trunk(
       trunkPoints,
       palm
-        ? [0.44, 0.3, 0.26, 0.236, 0.207, 0.197, 0.185]
-        : [0.49, 0.34, 0.27, 0.22, 0.17],
+        ? [0.43, 0.33, 0.28, 0.26, 0.236, 0.207, 0.197, 0.185]
+        : [0.49, 0.37, 0.32, 0.27, 0.22, 0.17],
       palm ? 6 : 8,
+      true,
     );
-    for (let i = 0; i < 4; i++) {
-      const a = (i * tau) / 4 + v;
-      const root = [
-        vertex(offset([0, 0.01, 0], a - 0.7, 0.43), bark[0]),
-        vertex(offset([0, 0.58, 0], a, 0.26), bark[1]),
-        vertex(offset([0, 0.01, 0], a + 0.7, 0.43), bark[0]),
-      ];
-      fan(root, vertex(offset(foot, a, 1.35, 0.52), bark[0]), true);
-    }
   } else if (palm)
     trunk([foot, [-0.24, 4.41, 0.02], head], [0.41, 0.28, 0.2], 3);
   else if (pine || cypress)
@@ -708,26 +736,80 @@ export function forestTree(
   }
 
   if (close && !aerial) {
-    const green: Palette = pine ? leaf : [0x254431, 0x598536, 0xbccc68];
+    // Three fans grow in the shade between the buttresses. Each has
+    // a soft leaf bed, two outward fronds and a taller arch that turns
+    // down at the tip. All three fronds share a wind-pinned stem.
+    const green: Palette = pine
+      ? [0x214352, 0x579096, 0xb5ebe2]
+      : palm || acacia
+        ? [0x1d4d3f, 0x499c51, 0xcedc73]
+        : flower
+          ? [0x214738, 0x579e65, 0xc2dd8a]
+          : [0x283d2f, 0x688f39, 0xdcc75a];
     for (let i = 0; i < 3; i++) {
-      const a = i * 2.4 + v;
-      const p = offset(
-        [0, 0.12 + 0.05 * Math.sin(i), 0],
-        a,
-        0.69 + 0.12 * Math.cos(i),
-      );
-      cluster(p, 0.55, 0.48, green, 4);
-      for (let j = 0; j < 3; j++) {
-        const dir = a - 0.8 + j * 0.4;
-        const edge = offset(p, dir, 0.54, 0.19 + random() * 0.44);
-        const left = vertex(offset(edge, dir + Math.PI / 2, 0.14), green[1]);
-        const right = vertex(offset(edge, dir - Math.PI / 2, 0.14), green[1]);
-        const base = vertex(p, green[0]);
-        const tip = vertex(
-          offset(edge, dir, 0.31, 0.09),
-          j === 2 ? leaf[2] : green[2],
+      const a = i * 2.24 + v * 1.42 + 0.72;
+      // Bury the shared stem inside the trunk, including on downslopes.
+      const p = offset([0, -0.14, 0], a, 0.3 + 0.04 * Math.cos(i + v));
+      const rise = (pine ? 0.73 : palm ? 1.16 : 1) * (0.86 + 0.25 * random());
+      for (const side of [-1, 1]) {
+        leafSpray(
+          offset(p, a + side * 0.85, 0.44, 0.32 * rise),
+          a + side * 0.91,
+          1.05,
+          0.83 * rise,
+          0.54,
+          green,
+          false,
+          0.81,
         );
-        indices.push(base, right, left, left, right, tip);
+      }
+      const root = vertex(p, green[0], 1, 5, 0, 0.5);
+      for (let j = -1; j <= 1; j++) {
+        const angle = a + j * 1.03 + 0.46 * (random() - 0.5);
+        const reach = 0.86 + 0.33 * random();
+        const lift = rise * (j === 0 ? 0.92 : 0.53 + 0.23 * random());
+        let lo = root,
+          hi = root;
+        const rows = j === 0 ? 2 : 1;
+        for (let k = 1; k <= rows; k++) {
+          const t = k / (rows + 1);
+          const mid = offset(
+            p,
+            angle - 0.14 * t,
+            reach * t,
+            lift * Math.sin(t * 2.39),
+          );
+          const w = 0.123 + 0.063 * random();
+          const left = vertex(
+            offset(mid, angle - Math.PI / 2, w, -0.048),
+            green[1],
+            1.07,
+            5,
+            t,
+            0,
+          );
+          const right = vertex(
+            offset(mid, angle + Math.PI / 2, w, 0.039),
+            green[2],
+            0.87,
+            5,
+            t,
+            1,
+          );
+          indices.push(lo, left, right);
+          if (k > 1) indices.push(lo, right, hi);
+          lo = left;
+          hi = right;
+        }
+        const tip = vertex(
+          offset(p, angle + 0.043, reach, lift * (j === 0 ? 0.61 : 0.76)),
+          green[2],
+          1.18,
+          5,
+          1,
+          0.5,
+        );
+        indices.push(lo, tip, hi);
       }
     }
   }

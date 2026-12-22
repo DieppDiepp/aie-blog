@@ -213,6 +213,35 @@ function paths(t) {
     },
   );
 }
+test("contact reaches beyond every flared root within the original gradient area", (t) => {
+  paths(t);
+  const { woods } = require("./.compiled/woodland");
+  const { paintDeck } = require("./.compiled/deck-paint");
+  const paper = new Paper(...sizes.deck).getContext("2d");
+  const radial = paper.createRadialGradient;
+  const patches = [];
+  paper.createRadialGradient = (x, z, inner, u, v, r) => {
+    if (inner === 0 && x === u && z === v) patches.push({ x, z, r });
+    return radial();
+  };
+  paintDeck(paper);
+  // The diffuse crown halo and its darker contact are painted in pairs
+  // in world coordinates. Compare areas in the tree's own scale.
+  const roots = new Map(patches.map((p, i) => [[p.x, p.z].join(), i]));
+  for (const { trees } of woods)
+    for (const { x, z, scale } of trees) {
+      const index = roots.get([x, z].join());
+      assert.ok(index > 0);
+      const halo = patches[index - 1],
+        contact = patches[index];
+      assert.ok(contact.r / scale > 1.14);
+      assert.ok(Math.hypot(halo.x - x, halo.z - z) + contact.r <= halo.r);
+      assert.ok(
+        (halo.r ** 2 + contact.r ** 2) / scale ** 2 <= 3.45 ** 2 + 0.84 ** 2,
+      );
+    }
+});
+
 test("deck painter keeps the seeded paving through the rim and skips the unused atlas corners", (t) => {
   paths(t);
   const { deckRadius, gardenInner } = require("./.compiled/deck-bounds");

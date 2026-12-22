@@ -56,10 +56,16 @@ export function paintDeck(c: Brush) {
     c.lineWidth = w;
     c.stroke();
   };
-  const shade = (x: number, z: number, r: number, a: number) => {
+  const shade = (
+    x: number,
+    z: number,
+    r: number,
+    a: number,
+    shoulder = 0.63,
+  ) => {
     const g = c.createRadialGradient(x, z, 0, x, z, r);
     g.addColorStop(0, `rgba(19,27,49,${a})`);
-    g.addColorStop(0.63, `rgba(27,36,64,${a * 0.8})`);
+    g.addColorStop(shoulder, `rgba(27,36,64,${a * 0.8})`);
     g.addColorStop(1, "rgba(27,36,64,0)");
     c.fillStyle = g;
     c.fillRect(x - r, z - r, 2 * r, 2 * r);
@@ -149,8 +155,12 @@ export function paintDeck(c: Brush) {
   for (const { trees, prop } of woods) {
     shade(prop.x, prop.z, 1.55, 0.38);
     for (const { x, z, scale: s } of trees) {
-      shade(x + 1.14 * s, z + 0.72 * s, 3.45 * s, 0.21);
-      shade(x, z, 0.84 * s, 0.44);
+      // Trade part of the canopy halo for contact without increasing
+      // the total area rasterized by these two gradients.
+      shade(x + 1.05 * s, z + 0.66 * s, 3.18 * s, 0.21);
+      // The contact stays dense through the collar, then falls off
+      // under the fronds. A single soft footprint also anchors the LOD.
+      shade(x, z, 1.56 * s, 0.68, 0.36);
     }
   }
   deckLight(c, rand);

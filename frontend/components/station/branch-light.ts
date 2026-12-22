@@ -122,13 +122,16 @@ export function branchLight(
           "#include <project_vertex>",
           `vec4 mvPosition=modelViewMatrix*vec4(sw,1.);
       gl_Position=projectionMatrix*mvPosition;
-      vBlade=1.;
+      // Reuse the canopy interpolant to locate the base of a tree
+      // in its own frame. World height would misplace moss on hills.
+      vBlade=twig.z==1. ? 1.-smoothstep(.12,2.1,position.y) : 1.;
       if(twig.z>1.5 && twig.z<3.5){
         // Keep the geometric grazing angle for cutouts. Light overlapping
         // sprays as one rounded canopy, even on back faces.
         vBlade=dot(vNormal,normalize(mvPosition.xyz));
         vec3 radial=sw-instanceMatrix[3].xyz;
         radial.y=instanceMatrix[1].y*(.64+.71*(position.y-6.4)+.84*(vTwig.y-.5));
+        if(position.y<1.3)radial.y=.9;
         vNormal=normalMatrix*radial;
       }`,
         );
@@ -146,8 +149,12 @@ export function branchLight(
       // No pigment lookup for stones, fruit and buds. One fibre sample
       // for trunks, one leaf sample for either dense or open foliage.
       if(vTwig.z>.5 && vTwig.z<1.5){
-        vec3 bark=texture2D(groveBark,vTwig.xy*vec2(2.,8.)).rgb;
-        diffuseColor.rgb*=min(vec3(1.95),vec3(.19)+bark*vec3(4.35,8.1,13.));
+        vec4 bark=texture2D(groveBark,vTwig.xy*vec2(2.,8.));
+        diffuseColor.rgb*=min(vec3(1.95),vec3(.23)+bark.rgb*vec3(4.35,8.1,13.));
+        // The bark sheet carries seamless lichen potential in alpha.
+        float damp=vBlade*smoothstep(.34,.71,bark.a);
+        vec3 lichen=vec3(.02,.046,.013)+bark.r*vec3(.46,.79,.19);
+        diffuseColor.rgb=mix(diffuseColor.rgb,lichen,damp*.89);
       }else if(vTwig.z>1.5 && vTwig.z<3.5){
         vec4 leaves=texture2D(groveLeaf,vTwig.xy);
         // Thin edge-on sprays leave space for the limbs behind them.
@@ -162,13 +169,18 @@ export function branchLight(
           diffuseColor.rgb*=.45+min(leaves.g*4.6,1.72);
         }
       }else if(vTwig.z>3.5){
-        // Pairs of pinnae leave light between the leaflets of a palm.
-        float reach=abs(vTwig.y*2.-1.)/max(.11,min(1.,3.8*min(vTwig.x,1.-vTwig.x)));
-        float rib=vTwig.x*19.-reach*1.44;
+        // Feathered ferns have a shorter spine than the palm overhead.
+        bool fern=vTwig.z>4.5;
+        float taper=(fern ? 2.5 : 3.8)*min(vTwig.x,1.-vTwig.x);
+        float reach=abs(vTwig.y*2.-1.)/clamp(taper,.11,1.);
+        float rib=vTwig.x*(fern ? 10. : 19.)-reach*(fern ? .8 : 1.44);
         float width=clamp(fwidth(rib),.001,.52);
         float edge=abs(fract(rib)-.5);
-        float split=smoothstep(.03,.77,reach)*(.19+.082*sin(floor(rib)*4.65));
-        if(width<.49 && edge<split) discard;
+        float jitter=sin(floor(rib)*4.65);
+        float split=smoothstep(.03,.77,reach)*(fern ? .19+.25*reach+.05*jitter : .19+.082*jitter);
+        // Close the slits smoothly when the leaflets approach one pixel.
+        if(edge<split*(1.-smoothstep(.26,.5,width))) discard;
+        if(fern)diffuseColor.rgb*=.81+.53*(1.-smoothstep(.02,.13+width,reach));
         diffuseColor.rgb*=1.-reach*.35+(.29-.72*edge)*(1.-smoothstep(.04,.47,width));
       }
     `,

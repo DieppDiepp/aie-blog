@@ -1704,6 +1704,8 @@ test("the sun pass borrows all 312 trees even before the first view and leaves l
   assert.doesNotMatch(shader.fragmentShader, /vLocal|<lights_fragment_begin>/);
   assert.match(shader.fragmentShader, /texture2D\(groveLeaf,vTwig\.xy\)/);
   assert.equal(shader.fragmentShader.match(/texture2D\(groveLeaf,/g).length, 1);
+  assert.equal(shader.fragmentShader.match(/texture2D\(groveBark,/g).length, 1);
+  assert.match(shader.fragmentShader, /smoothstep\([^)]+,bark\.a\)/);
   assert.match(shader.vertexShader, /vBlade=dot\(vNormal,/);
   assert.match(shader.vertexShader, /vNormal=normalMatrix\*radial/);
   assert.match(shader.fragmentShader, /normal\*=faceDirection/);
@@ -1721,6 +1723,82 @@ test("the sun pass borrows all 312 trees even before the first view and leaves l
   grove.dispose();
   disposeScene(scene);
 });
+test("the twelve near trunks flare continuously into soil and support wind-pinned fern fans within the previous mesh budget", () => {
+  const { forestTree } = lib("forest-art");
+  let bytes = 0,
+    triangles = 0;
+  for (const { bridge } of woods)
+    for (const variant of [0, 1, 2]) {
+      const g = forestTree(bridge.site.id, variant, true);
+      const { position, twig, normal, color } = g.attributes;
+      triangles += g.index.count / 3;
+      for (const a of [g.index, ...Object.values(g.attributes)])
+        bytes += a.array.byteLength;
+      const point = (a, i) => new T.Vector3().fromBufferAttribute(a, i);
+      const collar = [],
+        stems = new Map();
+      for (let i = 0; i < position.count; i++) {
+        const tag = twig.getZ(i);
+        if (tag === 1 && position.getY(i) < 1.2) {
+          if (twig.getX(i) === 0) collar.push([]);
+          collar.at(-1).push(i);
+        }
+        if (tag === 5 && twig.getX(i) === 0) {
+          assert.ok(
+            position.getY(i) < 0 &&
+              Math.hypot(position.getX(i), position.getZ(i)) < 0.35,
+          );
+          stems.set(i, 0);
+        }
+      }
+      assert.equal(collar.length, 3);
+      const radius = (i) => Math.hypot(position.getX(i), position.getZ(i));
+      for (const row of collar) {
+        const left = row[0],
+          right = row.at(-1);
+        assert.equal(twig.getX(right), 255);
+        assert.equal(twig.getY(left), twig.getY(right));
+        for (const attr of [position, normal, color])
+          assert.deepEqual(point(attr, left), point(attr, right));
+      }
+      const [base, flare, shaft] = collar;
+      const profile = flare.map(radius);
+      assert.ok(Math.max(...profile) - Math.min(...profile) > 0.16);
+      for (let i = 0; i < base.length; i++) {
+        assert.ok(position.getY(base[i]) < -0.5 && position.getY(flare[i]) > 0);
+        assert.ok(
+          radius(base[i]) > radius(flare[i]) &&
+            radius(flare[i]) > radius(shaft[i]),
+        );
+      }
+      // A row may meet its neighbour only through shared, outward-facing
+      // triangles. A detached spike could otherwise pass a bounds test.
+      const faces = [];
+      for (let j = 0; j < g.index.count; j += 3) {
+        const face = Array.from(g.index.array.subarray(j, j + 3));
+        for (const v of face) if (stems.has(v)) stems.set(v, stems.get(v) + 1);
+        if (!face.some((i) => flare.includes(i))) continue;
+        const [a, b, c] = face.map((i) => point(position, i));
+        const n = T.Triangle.getNormal(a, b, c, new T.Vector3());
+        assert.ok(n.x * a.x + n.z * a.z > 0);
+        faces.push(face);
+      }
+      assert.equal(stems.size, 3);
+      for (const connected of stems.values()) assert.equal(connected, 3);
+      for (const row of [base, shaft]) {
+        for (let j = 1; j < row.length; j++) {
+          const quad = new Set([row[j - 1], row[j], flare[j - 1], flare[j]]);
+          assert.equal(
+            faces.filter((face) => face.every((i) => quad.has(i))).length,
+            2,
+          );
+        }
+      }
+      g.dispose();
+    }
+  assert.ok(bytes <= 180264 && triangles <= 4460);
+});
+
 test("walk, aerial and distant tree resolutions fit their walking cull even in a gust, with per-face wood and leaf tags", () => {
   const { forestTree } = lib("forest-art");
   const p = new T.Vector3(),
