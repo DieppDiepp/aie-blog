@@ -17,6 +17,7 @@ module.exports = function checkSkyProjection() {
       throw Error(gl.getShaderInfoLog(stage));
     gl.attachShader(program, stage);
   }
+  if (!window.gardenGLSL) throw Error("Missing garden projection");
   if (!window.shoreGLSL) throw Error("Missing spring projection");
   if (!window.skyProjectionGLSL) throw Error("Missing station sky shader");
   add(
@@ -28,7 +29,7 @@ module.exports = function checkSkyProjection() {
   );
   add(
     gl.FRAGMENT_SHADER,
-    window.skyProjectionGLSL + window.shoreGLSL +
+    window.skyProjectionGLSL + window.shoreGLSL + window.gardenGLSL +
       `
     out vec4 verdict;
     void main(){
@@ -55,7 +56,18 @@ module.exports = function checkSkyProjection() {
       vec2 delta=at.y*axis+at.x*vec2(axis.y,-axis.x);
       float bank=coveDepth(toIsland(delta,walkwayAxis(quadrant)),dir.y);
       bool matchBank=abs(bank-5.25*offset)<.003 && bank*offset>0.;
-      verdict=vec4(ok ? 0. : 1.,matchBank ? 0. : 1.,0.,1.);
+      // Every row walks down the camera boom. Preserve the face, hands
+      // and hem, including on grass whose opening is slightly narrower.
+      // The same trunk seen over a metre to either side must stay solid.
+      float t=uv.x+.5/256.;
+      float wing=mod(row,2.)==0. ? 1.12 : 1.;
+      vec2 torso=t*vec2(.56*wing,mix(-.8,1.42,uv.y));
+      vec2 feet=t*vec2(.33*wing,1.75);
+      float body=gardenVisibility(torso,t)+gardenVisibility(feet,t);
+      vec2 side=vec2(1.11*t,torso.y);
+      float keep=gardenVisibility(side,t);
+      bool clearSight=body==0. && (t<.4 || keep==1.);
+      verdict=vec4(ok ? 0. : 1.,matchBank ? 0. : 1.,clearSight ? 0. : 1.,1.);
     }`,
   );
   gl.linkProgram(program);
@@ -67,6 +79,7 @@ module.exports = function checkSkyProjection() {
   gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, buf);
   if (gl.getError() !== gl.NO_ERROR) throw Error("Sky check failed to render");
   for (let i = 0; i < buf.length; i += 4) {
+    if (buf[i + 2]) throw Error("Foliage visibility drift at sample " + i / 4);
     if (buf[i + 1]) throw Error("Shoreline drift at sample " + i / 4);
     if (buf[i] || !buf[i + 3])
       throw Error("Sky projection drift at sample " + i / 4);

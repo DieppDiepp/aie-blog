@@ -69,6 +69,12 @@ module.exports = async function checkRecovery(browser, base) {
           if (probe !== -1)
             window.probeGLSL = code.slice(probe, code.indexOf("#else", probe));
         }
+        const garden = code.indexOf("float gardenVisibility(");
+        if (garden !== -1 && !window.gardenGLSL)
+          window.gardenGLSL = code.slice(
+            garden,
+            code.indexOf("uniform vec3 gardenFocus;", garden),
+          );
         const start = code.indexOf("vec2 skyProjection(");
         if (start !== -1 && !window.skyProjectionGLSL)
           window.skyProjectionGLSL = code.slice(

@@ -663,24 +663,34 @@ export function gardenSight(
   material.onBeforeCompile = (shader) => {
     shader.uniforms.gardenFocus = { value: focus };
     shader.fragmentShader =
-      "uniform vec3 gardenFocus;\n" +
+      /* glsl */ `
+// The third-person target moves down from shoulder height when the player
+// zooms in. Bound both frames with one capsule that shrinks in perspective.
+// Keep a 6 cm margin at the lens when the camera enters a hanging branch.
+float gardenVisibility(vec2 d,float t){
+  d.y=max(0.,abs(d.y-.32*t)-.86*t);
+  float radius=.06+.94*t;
+  float outer=radius*radius;
+  float r2=dot(d,d);
+  if(r2>=outer)return 1.;
+  return smoothstep(.52*outer,outer,r2);
+}
+uniform vec3 gardenFocus;
+` +
       shader.fragmentShader.replace(
         "#include <clipping_planes_fragment>",
         `#include <clipping_planes_fragment>
       if (vViewPosition.z < gardenFocus.z && gardenFocus.z > 0.1 && gardenFocus.z < 12.) {
         float t = vViewPosition.z / gardenFocus.z;
         vec2 d = vViewPosition.xy - gardenFocus.xy * t;
-        // Cover the shoulders, including the slanted view down from above.
-        d.y = max(0., abs(d.y - .52*t) - .58*t);
         #ifdef AIE_GRASS_FAN
-          // Leave a wider opening for trunks against the camera. Low
-          // blades only need to clear the projected body and hem.
-          if (AIE_GRASS_FAN) d*=vec2(1.54,1.16)/(.18+.82*t);
+          // Grass should part around the hem without clearing an entire bed.
+          if (AIE_GRASS_FAN) d*=vec2(1.12,1.);
         #endif
-        float r2 = dot(d,d);
-        if (r2 < 2.56) {
+        float visibility=gardenVisibility(d,t);
+        if (visibility < 1.) {
           float noise = fract(52.982 * fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
-          if (smoothstep(.42,2.56,r2) <= noise) discard;
+          if (visibility <= noise) discard;
         }
       }`,
       );

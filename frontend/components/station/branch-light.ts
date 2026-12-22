@@ -153,6 +153,8 @@ export function branchLight(
       if(twig.z==5.){
         vTwig.y=(twig.y-128.)/127.;
         vBlade=abs(vTwig.y);
+        // Raise the shaded greens, cool the exposed ends of each pinna.
+        vColor.rgb*=mix(vec3(1.38,1.17,.99),vec3(.73,.91,.83),vTwig.x);
       }else if((vTwig.z>1.5 && vTwig.z<3.5) || vTwig.z>5.5){
         // Keep the geometric grazing angle for cutouts. Light overlapping
         // sprays as one rounded canopy, even on back faces.
@@ -239,7 +241,7 @@ export function branchLight(
         float spine=1.-smoothstep(.012,.062,d);
         float vein=1.-smoothstep(.0,.14,fold);
         float detail=.27*vein-.53*fold+.15*seed;
-        diffuseColor.rgb*=.88+fine*detail+.48*spine+.14*across;
+        diffuseColor.rgb*=.84+fine*detail+.48*spine+.14*across;
       }else if(vTwig.z>3.5){
         vec2 fan=palmLeaflet(vTwig.xy,vBlade);
         if(fan.x<0.)discard;
@@ -251,10 +253,10 @@ export function branchLight(
           "#include <lights_fragment_begin>",
           `
       // Only the sun, fill and skylight reach the outer islands.
-      // Both sides of a spray share the outward crown normal. Undo
-      // Three's back-face flip only on these double-sided leaves.
+      // Crown sprays and fern fronds receive light through both sides.
+      // Keep the upper surface's normal as an arched leaf curls over.
       #ifdef DOUBLE_SIDED
-        if((vTwig.z>1.5 && vTwig.z<3.5) || vTwig.z>5.5) normal*=faceDirection;
+        if((vTwig.z>1.5 && vTwig.z<3.5) || vTwig.z>4.5) normal*=faceDirection;
       #endif
       vec3 daylight=ambientLightColor;
       #if NUM_HEMI_LIGHTS > 0
