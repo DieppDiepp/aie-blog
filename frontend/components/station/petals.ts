@@ -1,4 +1,5 @@
 import { deckRadius, elderRadius, lampRadius } from "./deck-bounds";
+import { planters } from "./ship-layout";
 import * as T from "three";
 
 // Each face shares its tree's direction of travel. The closed 120-second
@@ -25,28 +26,43 @@ export function fallenPetals(
   // Allow for 1.81 m of sideways sway, 14 cm of lift and a folded
   // tip reaching less than 20 cm in any direction.
   const tip = new T.Vector3(),
-    margin = new T.Vector3(2.02, 0.35, 2.02);
-  for (let tree = 0; tree < 24; tree++) {
+    margin = new T.Vector3();
+  function scatter(tree: number, bed?: (typeof planters)[number]) {
     const first = indices.length,
       box = new T.Box3();
-    const flowers = tree % 3 === 1;
+    margin.set(0, 0.35, 0);
+    const flowers = !!bed || tree % 3 === 1;
     const angle = (tree * Math.PI) / 12;
     const dx = Math.sin(angle),
       dz = Math.cos(angle);
-    const elder = tree === 12;
-    const count = elder ? 32 : flowers ? 6 : 3;
+    const elder = !bed && tree === 12;
+    const count = bed ? 8 : elder ? 28 : flowers ? 4 : 2;
     const start = random();
     for (let j = 0; j < count; j++) {
       const lateral = (random() - 0.5) * (elder ? 10.5 : 3.4);
-      const r = (elder ? elderRadius - 1.65 : lampRadius) + random() * 1.8;
-      const x = r * dx + lateral * dz;
-      const z = r * dz - lateral * dx;
-      const height = elder ? 7.2 + random() * 2.6 : 3.8 + random() * 1.6;
+      const r = bed
+        ? bed.x + (random() - 0.5) * 1.6
+        : (elder ? elderRadius - 1.65 : lampRadius) + random() * 1.8;
+      const x = bed ? r : r * dx + lateral * dz;
+      const z = bed ? bed.z + lateral : r * dz - lateral * dx;
+      const height = bed
+        ? 4.38 - 0.5 * Math.abs(lateral) + random() * 0.28
+        : elder
+          ? 7.2 + random() * 2.6
+          : 3.8 + random() * 1.6;
       const offset = start + (j + random() * 0.52) / count;
       const loops = 13 + Math.floor(random() * 9);
-      const drift = 3 + random() * 6.5 + (tree === 0 || tree === 1 ? 4 : 0);
+      const drift = bed
+        ? 3.12 + random() * 0.94
+        : 3 + random() * 6.5 + (tree < 2 ? 4 : 0);
       // Radial drift grows monotonically between these endpoints.
-      const fall = drift / Math.hypot(x, z);
+      const radius = Math.hypot(x, z);
+      const fall = drift / radius;
+      // Project the sideways swing onto each axis. Add 25 cm for
+      // crosswind and 20 cm for the tip. Narrow views of the well can
+      // now skip the two trees, including their downwind trajectories.
+      margin.x = Math.max(margin.x, 0.45 + (1.81 * Math.abs(z)) / radius);
+      margin.z = Math.max(margin.z, 0.45 + (1.81 * Math.abs(x)) / radius);
       box.expandByPoint(tip.set(x, height, z));
       box.expandByPoint(tip.set(x * (1 - fall), 0, z * (1 - fall)));
       const spin = random() * Math.PI * 2;
@@ -92,6 +108,15 @@ export function fallenPetals(
     }
     box.expandByVector(margin);
     trees.push({ box, first, end: indices.length });
+  }
+
+  // From the entrance the east and west beds sit about 40 degrees
+  // either side of the elder. Store them alongside those sectors so
+  // the single draw need not include the back half of the outer ring.
+  for (let tree = 0; tree < 24; tree++) {
+    if (tree === 10) scatter(tree, planters[1]);
+    if (tree === 15) scatter(tree, planters[0]);
+    scatter(tree);
   }
 
   const geometry = new T.BufferGeometry();

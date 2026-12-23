@@ -575,6 +575,31 @@ test("plaza animation stays light, advances by elapsed time, and freezes on redu
   for (const p of poses) assert.ok(poses[0].distanceTo(p) < 1e-6);
 });
 
+test("both archive trees shed petals over the walk without drifting into the well", (t) => {
+  const scene = new T.Scene();
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  fallenPetals(scene);
+  const leaves = scene.getObjectByName("Plaza petals");
+  const { position, flight } = leaves.geometry.attributes;
+  const { planters } = require("./.compiled/ship-layout");
+  const { deckOpening } = require("./.compiled/deck-bounds");
+  for (const bed of planters) {
+    let count = 0;
+    const phases = new Set();
+    for (let i = 0; i < position.count; i += 7) {
+      const x = position.getX(i),
+        z = position.getZ(i);
+      if (Math.hypot(x - bed.x, z - bed.z) > bed.radius) continue;
+      count++;
+      assert.ok(position.getY(i) > 3.1 && position.getY(i) < 4.9);
+      const radius = Math.hypot(x, z) - flight.getZ(i) / 4096;
+      assert.ok(radius > deckOpening + 0.5 && radius < 8.2);
+      phases.add(Math.floor((4 * flight.getX(i)) / 65536));
+    }
+    assert.ok(count >= 6 && phases.size === 4, "missing flight at " + bed.x);
+  }
+});
+
 test("turning between the elder and outer gardens keeps the full flight of every visible leaf in one draw", () => {
   const scene = new T.Scene(),
     advance = fallenPetals(scene);

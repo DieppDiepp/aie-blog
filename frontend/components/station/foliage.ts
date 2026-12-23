@@ -119,9 +119,10 @@ export function foliageCanopy(
     z: number,
     r: number,
     i: number,
+    umbrella = false,
   ) {
     const yaw = rand() * Math.PI;
-    const brightness = 0.7 + 0.3 * rand();
+    const brightness = (umbrella ? 0.94 : 0.7) + 0.3 * rand();
     // Bake the fixed plaza sun into the existing vertex colours. Project
     // onto the parent's axes first so tilted and flattened beds agree.
     p.updateWorldMatrix(true, false);
@@ -153,9 +154,16 @@ export function foliageCanopy(
         const v = profile[offset + j];
         point.set(v.x, v.y, depth[j]).applyQuaternion(turn);
         if (top) point.y += 0.24;
-        position.setXYZ(offset + j, point.x * r, point.y * r, point.z * r);
         const light =
           brightness * (0.71 + 0.69 * point.dot(axis) + 0.22 * variation[j]);
+        // Shade before spreading the crown to keep the sunlit face.
+        // Bow the outer tips while leaving the central rib upright.
+        if (umbrella) {
+          point.x *= 1.19;
+          point.z *= 1.19;
+          point.y = point.y * 0.72 - 0.18 * (1 - v.z);
+        }
+        position.setXYZ(offset + j, point.x * r, point.y * r, point.z * r);
         color.setXYZ(
           offset + j,
           T.MathUtils.clamp(light, 0.11, 1),

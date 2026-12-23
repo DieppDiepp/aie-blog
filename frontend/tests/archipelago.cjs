@@ -704,7 +704,7 @@ test("holding W slides past each lookout bed and responds to the next camera tur
   }
 });
 
-test("the two archive gardens stay rooted off the walkway and reuse the plaza foliage", (t) => {
+function archiveGardens(t) {
   const land = new T.Group();
   const bark = lib("wood").barkMaterial(new T.DataTexture());
   const beds = lib("ship-layout").planters;
@@ -717,10 +717,47 @@ test("the two archive gardens stay rooted off the walkway and reuse the plaza fo
   const wind = new (lib("crosswind").Crosswind)();
   const { material: flowers, plant } = lib("plaza-vines").terraces(load, wind);
   t.after(() => lib("parts").disposeScene(land));
-  const point = new T.Vector3();
   for (const bed of beds)
     lib("pocket-garden").pocketGarden(land, bed, crown, bark, flowers);
   land.updateMatrixWorld(true);
+  return { land, beds, bark, foliage, flowers, plant, wind, textures };
+}
+
+test("archive flowers form broad tiers attached to the branch tips on both sides of the well", (t) => {
+  const { land, beds, bark, foliage } = archiveGardens(t);
+  const point = new T.Vector3();
+  const wood = [];
+  land.traverse((o) => {
+    if (o.material !== bark) return;
+    const { position } = o.geometry.attributes;
+    for (let i = 0; i < position.count; i++) {
+      point.fromBufferAttribute(position, i).applyMatrix4(o.matrixWorld);
+      if (point.y > 2) wood.push(point.clone());
+    }
+  });
+  for (const { x } of beds) {
+    const tiers = new T.Box3();
+    for (const spray of land.children) {
+      if (spray.material !== foliage[1] || x * spray.position.x < 0) continue;
+      assert.ok(
+        wood.some((p) => p.distanceTo(spray.position) < 0.04),
+        "detached flowers at " + spray.position.toArray(),
+      );
+      const box = new T.Box3().setFromObject(spray, true);
+      const span = box.getSize(point);
+      assert.ok(Math.max(span.x, span.z) > 1.8 * span.y, "round clump");
+      tiers.union(box);
+    }
+    const size = tiers.getSize(point);
+    assert.ok(size.x > 5.2 && size.z > 5.7, "narrow crown at " + x);
+    assert.ok(tiers.min.y > 2 && tiers.max.y > 5, "low canopy at " + x);
+  }
+});
+
+test("the two archive gardens stay rooted off the walkway and reuse the plaza foliage", (t) => {
+  const { land, beds, bark, foliage, flowers, plant, wind, textures } =
+    archiveGardens(t);
+  const point = new T.Vector3();
   for (const { x, z, radius } of beds) {
     let roots = 0,
       tops = 0,
