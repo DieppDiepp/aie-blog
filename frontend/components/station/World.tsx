@@ -3296,38 +3296,37 @@ function MountedWorld({
           <button
             className="st-atlas-key"
             aria-label="Mở bản đồ"
+            aria-keyshortcuts="M"
+            aria-haspopup="dialog"
             title="Bản đồ (M)"
             onClick={() => showMap.current()}
           >
-            <svg
-              width="17"
-              height="17"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              aria-hidden="true"
-            >
-              <path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15" />
-            </svg>
-            Bản đồ <kbd>M</kbd>
-          </button>
-          <button
-            className="st-compass"
-            title="Bản đồ (M)"
-            aria-label="Vị trí trong trạm, mở bản đồ"
-            onClick={() => showMap.current()}
-          >
-            <RadarPlate
-              destination={destination}
-              path={radarPath}
-              mapOpen={!!map}
-            />
-            <i className="st-sight" aria-hidden="true">
-              <span ref={marker}>
-                <i />
-              </span>
-            </i>
+            <span className="st-compass" aria-hidden="true">
+              <RadarPlate
+                destination={destination}
+                path={radarPath}
+                mapOpen={!!map}
+              />
+              <i className="st-sight">
+                <span ref={marker}>
+                  <i />
+                </span>
+              </i>
+            </span>
+            <span className="st-atlas-label" aria-hidden="true">
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+              >
+                <path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15" />
+              </svg>
+              <span>Bản đồ</span>
+              <kbd>M</kbd>
+            </span>
           </button>
           <button className="st-reset" onClick={() => reset.current()}>
             Về điểm đầu
@@ -3371,9 +3370,15 @@ function MountedWorld({
           failed={chessFailed}
         />
       )}
-      {walking && !program && !chess && near && !indoor && depth === "deck" && (
-        <Proximity target={near} choice={choice} activate={interact} />
-      )}
+      {walking &&
+        !program &&
+        !chess &&
+        near &&
+        !destination &&
+        !indoor &&
+        depth === "deck" && (
+          <Proximity target={near} choice={choice} activate={interact} />
+        )}
       {indoor === "desk" && !pavilion && detailTile && (
         <DeskStudy
           tile={detailTile}

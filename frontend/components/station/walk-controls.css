@@ -288,6 +288,10 @@ canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
   pointer-events: none;
 }
 @media (max-width: 1530px) {
+  .wc-help {
+    left: 48%;
+    gap: 12px;
+  }
   .wc-help .wc-journal b {
     display: none;
   }
@@ -303,10 +307,7 @@ canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
     display: none;
   }
 }
-@media (max-width: 1210px) {
-  .wc-help {
-    left: 48%;
-  }
+@media (max-width: 1250px) {
   .wc-help span:nth-child(3) {
     display: none;
   }

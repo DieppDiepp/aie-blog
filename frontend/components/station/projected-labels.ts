@@ -134,8 +134,8 @@ export function projectedLabels(
         projector.set(x, 3.2, z).project(camera);
         anchor = Math.min(header, Math.round((1 - projector.y) * height * 0.5));
       }
-      // The radar changes height when a touch interaction opens. Cache
-      // its bounds on resize so moving the camera never forces layout.
+      // The chart and caption resize with the viewport. Cache their
+      // bounds on resize so moving the camera never forces layout.
       const halfWidth = id === "core" ? (width <= 850 ? 56 : 74) : 80;
       const center = Math.abs(projectedX - actorX) < 80 + height * 0.082;
       // Narrow phones can put the first marker partly behind the map,

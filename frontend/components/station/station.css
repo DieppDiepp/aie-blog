@@ -459,6 +459,8 @@
 }
 
 .st-radar {
+  --chart-scale: 1;
+  --chart-size: calc(100px * var(--chart-scale));
   position: absolute;
   right: 4vw;
   top: 100px;
@@ -479,12 +481,17 @@
   box-shadow: var(--hud-shadow);
 }
 .st-radar button {
-  width: 102px;
+  width: calc(var(--chart-size) + 2px);
 }
+/* Scale the map and walking lens together. Their coordinates stay in
+   the same 100-unit square, including across device rotation. */
 .st-compass {
   position: relative;
-  height: 102px;
-  padding: 0;
+  display: block;
+  width: 100px;
+  height: 100px;
+  transform-origin: 0 0;
+  transform: scale(var(--chart-scale));
 }
 .st-compass > svg {
   display: block;
@@ -532,22 +539,28 @@
 }
 .st-compass span i {
   position: absolute;
-  top: -33px;
-  left: -27px;
-  width: 54px;
-  height: 66px;
+  top: -39px;
+  left: -33px;
+  width: 66px;
+  height: 78px;
   clip-path: polygon(50% 0, 100% 100%, 50% 77%, 0 100%);
-  background: var(--hud-text);
+  background: #0b1723;
 }
+.st-compass span i::before,
 .st-compass span i::after {
   content: "";
   position: absolute;
-  inset: 9px 6px;
-  background: #ff692a;
+  inset: 6px;
+  background: var(--hud-text);
   clip-path: inherit;
+}
+.st-compass span i::after {
+  inset: 15px 12px;
+  background: var(--signal);
 }
 .st-reset {
   order: 2;
+  white-space: nowrap;
   font-size: 12px;
   font-weight: 550;
   padding: 6px 5px;
@@ -557,18 +570,9 @@
     top: 70px;
   }
   .st-reset {
-    padding: 9px 11px;
+    padding-block: 9px;
   }
 }
-@media (max-height: 500px) {
-  .st-radar {
-    top: 52px;
-  }
-  .st-compass {
-    display: none;
-  }
-}
-
 @media (max-height: 500px) {
   .station {
     min-height: 100svh;
@@ -738,7 +742,7 @@
 }
 @media (max-height: 660px) and (min-width: 571px) {
   .st-interact {
-    top: 46%;
+    top: max(242px, 46%);
   }
   .st-walking .st-back {
     margin-bottom: 0;
@@ -746,12 +750,17 @@
 }
 @media (max-height: 500px) and (min-width: 571px) {
   .st-interact {
-    top: 40%;
+    top: max(170px, 40%);
   }
 }
-@media (max-width: 570px) and (max-height: 500px) {
+/* At phone heights the right thumb needs the entire gap below the
+   chart. Keep both choices under the logo instead. */
+@media (max-width: 570px) and (max-height: 500px), (max-height: 380px) {
   .st-interact {
     top: 52px;
+    transform: none;
+    left: 4vw;
+    right: auto;
   }
 }
 @media (min-width: 411px) and (max-width: 570px) and (max-height: 500px) {
@@ -759,12 +768,6 @@
     max-width: 39vw;
   }
 }
-@media (min-width: 571px) and (max-height: 660px) {
-  .st-world:has(.st-interact) .st-compass {
-    display: none;
-  }
-}
-
 .st-tools {
   display: flex;
   align-items: center;
@@ -799,25 +802,28 @@
 }
 
 .st-atlas-key {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--chart-size);
+  grid-template-rows: var(--chart-size);
+  overflow: hidden;
+  padding: 0;
+}
+.st-atlas-label {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  order: 1;
   font-size: 12px;
   font-weight: 600;
-  padding: 6px 5px;
   min-height: 36px;
+  border-top: 1px solid var(--hud-edge);
 }
-.st-atlas-key svg {
+.st-atlas-label svg {
   color: var(--hud-accent);
 }
-.st-atlas-key kbd {
-  font:
-    600 11px var(--mono),
-    monospace;
-  border: 1px solid #fff6;
-  border-radius: 3px;
+.st-atlas-label kbd {
+  font: 600 11px var(--mono);
   padding: 2px 4px;
 }
 .st-atlas-pending {
@@ -830,17 +836,43 @@
   z-index: 20;
 }
 @media (pointer: coarse), (max-width: 700px) {
-  .st-atlas-key kbd,
+  .st-atlas-label kbd,
   .st-radar .st-reset {
     display: none;
   }
-  .st-atlas-key {
+  .st-atlas-label {
     min-height: 40px;
   }
 }
+@media (min-width: 1100px) and (min-height: 700px) {
+  .st-radar {
+    --chart-scale: 1.16;
+  }
+}
+/* Keep the map in place when a nearby object offers two actions.
+   Fold its caption into the empty southeast corner on short screens. */
+@media (max-height: 500px), (min-width: 571px) and (max-height: 660px) {
+  .st-atlas-label {
+    position: absolute;
+    right: 2px;
+    bottom: 2px;
+    width: 17px;
+    min-height: 17px;
+    border: 0;
+    background: var(--hud-panel);
+  }
+  .st-atlas-label svg {
+    width: 14px;
+    height: 14px;
+  }
+  .st-atlas-label :is(span, kbd) {
+    display: none;
+  }
+}
 @media (max-height: 500px) {
-  .st-atlas-key {
-    min-height: 31px;
+  .st-radar {
+    --chart-scale: 0.86;
+    top: 52px;
   }
   .st-radar .st-reset {
     display: none;
@@ -864,6 +896,8 @@
   position: absolute;
   left: 4vw;
   top: 104px;
+  /* Personal waypoint names can extend to 30 characters. */
+  max-width: calc(92vw - 126px);
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr) auto 24px;
   grid-template-areas: "course state state stop" "course name meters stop";
@@ -973,25 +1007,6 @@
   font: 500 12px/1.5 var(--mono);
   margin-top: 3px;
   color: #ffd19a;
-}
-
-@media (max-width: 570px) {
-  .st-world:has(.st-interact) .st-guidance {
-    left: auto;
-    right: 4vw;
-    top: 222px;
-    max-width: 96px;
-    justify-content: space-between;
-    z-index: 3;
-  }
-  .st-world:has(.st-interact) .st-guidance :is(span:first-child, small) {
-    display: none;
-  }
-}
-@media (max-width: 570px) and (max-height: 500px) {
-  .st-world:has(.st-interact) .st-guidance {
-    top: 91px;
-  }
 }
 
 .station:has(.st-tour) .st-top,

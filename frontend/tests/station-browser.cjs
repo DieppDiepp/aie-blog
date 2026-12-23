@@ -226,10 +226,17 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
         const radar = await p.locator(".st-radar").boundingBox();
         const chart = await p.locator(".st-compass").boundingBox();
         const atlas = await p.locator(".st-atlas-key").boundingBox();
-        assert.equal(chart.width, chart.height);
-        assert.equal(chart.width, atlas.width);
-        assert.ok(chart.y + chart.height <= atlas.y);
-        assert.ok(atlas.height >= (mobile ? 40 : 32));
+        const caption = await p.locator(".st-atlas-label").boundingBox();
+        assert.ok(Math.abs(chart.width - chart.height) < 0.01);
+        assert.ok(Math.abs(chart.width - (mobile ? 100 : 116)) < 0.01);
+        assert.ok(Math.abs(chart.width + 2 - atlas.width) < 0.01);
+        assert.ok(Math.abs(chart.y + chart.height - caption.y) < 0.01);
+        assert.ok(caption.height >= (mobile ? 40 : 36));
+        assert.equal(
+          await p.locator(".st-radar button[aria-haspopup=dialog]").count(),
+          1,
+        );
+        assert.equal(await p.locator(".st-atlas-key .st-compass").count(), 1);
         const controls = await p.evaluate((touch) => {
           const names = [".st-atlas-key", ".st-dash", ".st-sound"];
           if (touch) names.push(".wc-jump", ".wc-cinema");
@@ -252,7 +259,7 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
         }
         const pin = p.locator(".at-pin").filter({ hasText: "Đài quan sát" });
         if (mobile) {
-          await p.locator(".st-atlas-key").tap();
+          await p.locator(".st-atlas-label").tap();
           await pin.tap();
           await p.locator(".at-guide").tap();
         } else {
@@ -285,13 +292,32 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
           return Math.hypot(point.x - arrow.x, point.y - arrow.y);
         });
         assert.ok(offset < 1, "route displaced from player by " + offset + "px");
+        assert.equal(await p.locator(".st-interact").count(), 0);
         const panel = await tracking.boundingBox();
         assert.ok(
           panel.x + panel.width <= radar.x || panel.y >= radar.y + radar.height,
         );
         await screenshot(p, mobile ? "nav-touch" : "nav-route");
-        if (mobile) await tracking.tap();
-        else await p.keyboard.press("x");
+        if (mobile) {
+          // A wide saved name must leave the chart and stop action usable
+          // even between the narrow phone and tablet breakpoints.
+          await p.setViewportSize({ width: 480, height: 640 });
+          const clear = await tracking.evaluate((guide) => {
+            const name = guide.querySelector("span");
+            const label = name.textContent;
+            try {
+              name.textContent = "W".repeat(30);
+              const stop = guide.querySelector("kbd").getBoundingClientRect();
+              const map = document.querySelector(".st-radar").getBoundingClientRect();
+              const box = guide.getBoundingClientRect();
+              return stop.right <= box.right && box.right < map.left;
+            } finally {
+              name.textContent = label;
+            }
+          });
+          assert.ok(clear, "saved name crowds the stop key or mini-map");
+          await tracking.tap();
+        } else await p.keyboard.press("x");
         await tracking.waitFor({ state: "detached" });
         await p.waitForSelector(".st-compass polyline[points]", {
           state: "detached",
@@ -637,6 +663,9 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
         [320, 480],
         [480, 320],
         [568, 320],
+        [667, 375],
+        [812, 381],
+        [932, 501],
         [819, 390],
       ]) {
         await p.setViewportSize({ width, height });
@@ -652,6 +681,35 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
               requestAnimationFrame(() => requestAnimationFrame(r)),
             ),
         );
+        // Rotating or nearing a doorway used to replace the map
+        // with just its label. Keep one projected, tappable chart.
+        const plate = await p.locator(".st-compass").boundingBox();
+        const button = await p.locator(".st-atlas-key").boundingBox();
+        assert.ok(plate && plate.width >= 85);
+        assert.ok(Math.abs(plate.height - plate.width) < 0.01);
+        assert.ok(Math.abs(plate.width + 2 - button.width) < 0.01);
+        const aligned = await p.locator(".st-compass").evaluate((chart) => {
+          const { x, y, width } = chart.getBoundingClientRect();
+          const plate = chart.querySelector("svg").getBoundingClientRect();
+          const sight = chart.querySelector(".st-sight").getBoundingClientRect();
+          return [plate, sight].every(
+            (b) =>
+              Math.max(
+                Math.abs(b.x - x),
+                Math.abs(b.y - y),
+                Math.abs(b.width - width),
+                Math.abs(b.height - width),
+              ) < 0.1,
+          );
+        });
+        assert.ok(aligned, "marker and chart are at different scales");
+        for (const target of [".st-top", ".wc-help", ".st-dash"]) {
+          const r = await p.locator(target).boundingBox();
+          assert.ok(
+            r.y + r.height <= button.y || r.y >= button.y + button.height,
+            "chart overlays " + target + " at " + width,
+          );
+        }
         const box = await p.locator(".st-interact").boundingBox();
         assert.ok(
           box.x >= 0 &&
@@ -684,6 +742,10 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
         }
         await screenshot(p, "touch-" + width);
       }
+      await p.locator(".st-compass").tap();
+      await p.locator(".st-atlas[open]").waitFor();
+      await p.keyboard.press("Escape");
+      await p.locator(".st-atlas").waitFor({ state: "hidden" });
       const depth = await followShaft(p);
       await p.locator(".st-interact button").first().tap();
       await depth("slots");
