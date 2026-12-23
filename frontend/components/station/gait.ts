@@ -18,29 +18,34 @@ export function cycleLength(speed: number) {
   );
 }
 
+// Leave the knee a little flex at each end of the step. A straight leg
+// makes the heel bounce on approach, especially at low stick speeds.
+// The support distance levels off as the stride reaches running pace.
 export function supportFraction(speed: number) {
-  return Math.min(
-    0.565,
-    (0.59 + 0.24 * Math.min(1, speed / 4.5)) / cycleLength(speed),
-  );
+  return supportAt(Math.min(1, speed / 4.5), cycleLength(speed));
+}
+
+function supportAt(weight: number, length: number) {
+  return Math.min(0.565, (0.8 - 0.42 * (1 - weight) ** 2) / length);
 }
 
 // Same pose keys at every pace. Map the first 26% to the full support
 // interval and use the rest for toe-off, knee recovery and heel strike.
 // Columns are phase, longitudinal position, sole clearance and toe pitch.
+const toeOff = 0.26;
 const keys = [
   [0, 0.37, 0, -0.16],
-  [0.105, 0.37 - (0.82 * 0.105) / 0.26, 0, 0],
-  [0.19, 0.37 - (0.82 * 0.19) / 0.26, 0, 0.26],
-  [0.26, -0.45, 0, 0.67],
+  [0.105, 0.37 - (0.82 * 0.105) / toeOff, 0, 0],
+  [0.19, 0.37 - (0.82 * 0.19) / toeOff, 0, 0.26],
+  [toeOff, -0.45, 0, 0.67],
   // Release the rear foot before lifting the heel. The toe roll already
   // raises the ankle, so carry the shin forward in a shallow arc instead
   // of holding the sole nearly vertical behind the calf.
-  [0.43, -0.58, 0.158, 1.01],
+  [0.43, -0.535, 0.158, 1.01],
   [0.55, -0.45, 0.294, 1.205],
   [0.69, -0.067, 0.172, 0.78],
   [0.815, 0.31, 0.097, 0.18],
-  [0.938, 0.465, 0.043, -0.19],
+  [0.95, 0.4, 0.036, -0.18],
   [1, 0.37, 0, -0.16],
 ];
 
@@ -56,16 +61,32 @@ const slopes = keys.map((b, i) => {
     return left * right > 0 ? (2 * left * right) / (left + right) : 0;
   });
 });
-function sample(i: number, t: number, j: number) {
-  const a = keys[i - 1],
-    b = keys[i];
-  const h = b[0] - a[0],
-    f = (t - a[0]) / h;
+function sample(i: number, j: number, mix: number, start: number, end: number) {
+  const a = keys[i - 1][j];
   return (
-    a[j] +
-    (b[j] - a[j]) * f * f * (3 - 2 * f) +
-    h * f * (1 - f) * ((1 - f) * slopes[i - 1][j] - f * slopes[i][j])
+    a +
+    (keys[i][j] - a) * mix +
+    start * slopes[i - 1][j] -
+    end * slopes[i][j]
   );
+}
+
+// The ground moves past the hips at a different rate in swing time
+// for each pace. Match that velocity at both ends of the planted step.
+function swingReach(i: number, f: number, span: number, support: number) {
+  const landing = i === keys.length - 1;
+
+  // Measure outwards from contact to the nearest turning point. A
+  // rational quadratic keeps the reach between those keys even when
+  // the ground tangent is steep. Its slope at the turning point is zero.
+  const contact = keys[landing ? i : i - 1];
+  const peak = keys[landing ? i - 1 : i];
+  const distance = peak[1] - contact[1];
+  const u = landing ? 1 - f : f;
+  const slope =
+    (0.82 * (1 - support) * span) / ((1 - toeOff) * support * Math.abs(distance));
+  const weight = u * (u + slope * (1 - u));
+  return contact[1] + (distance * weight) / (weight + (1 - u) ** 2);
 }
 
 export type Foot = { forward: number; lift: number; pitch: number };
@@ -75,25 +96,34 @@ export function strideFoot(
   speed: number,
   spring = 0,
 ) {
-  const support = supportFraction(speed);
+  const length = cycleLength(speed);
+  const weight = Math.min(1, speed / 4.5);
+  const support = supportAt(weight, length);
   const t =
     phase <= support
-      ? (0.26 * phase) / support
-      : 0.26 + (0.74 * (phase - support)) / (1 - support);
+      ? (toeOff * phase) / support
+      : toeOff + ((1 - toeOff) * (phase - support)) / (1 - support);
   let i = 1;
   while (i < keys.length - 1 && t > keys[i][0]) i++;
-  const weight = Math.min(1, speed / 4.5);
-  foot.forward =
-    ((phase <= support ? 0.37 - (0.82 * phase) / support : sample(i, t, 1)) *
-      support *
-      cycleLength(speed)) /
-    0.82;
+  // Pitch, lift and reach use the same interval and Hermite weights.
+  const span = keys[i][0] - keys[i - 1][0];
+  const f = (t - keys[i - 1][0]) / span;
+  const mix = f * f * (3 - 2 * f);
+  const tangent = span * f * (1 - f);
+  const start = tangent * (1 - f),
+    end = tangent * f;
+  let reach: number;
+  if (phase <= support) reach = 0.37 - (0.82 * phase) / support;
+  else if (keys[i - 1][0] === toeOff || i === keys.length - 1)
+    reach = swingReach(i, f, span, support);
+  else reach = sample(i, 1, mix, start, end);
+  foot.forward = (reach * support * length) / 0.82;
   // Keep the recovery low at walking pace. Let the toe trail behind
   // the knee before adding a higher heel flick at running speed.
   const roll = weight * weight;
-  foot.pitch = sample(i, t, 3) * (0.3 + 0.7 * roll);
-  foot.lift = sample(i, t, 2) * (0.075 + 0.79 * roll * weight);
-  if (spring && t > 0.26) {
+  foot.pitch = sample(i, 3, mix, start, end) * (0.3 + 0.7 * roll);
+  foot.lift = sample(i, 2, mix, start, end) * (0.11 + 0.755 * roll * weight);
+  if (spring && t > toeOff) {
     // The back foot pushes away, then the leading knee carries a
     // pointed toe forward. Unroll to the same heel strike before landing.
     const push = Math.max(0, 1 - ((t - 0.39) / 0.13) ** 2);

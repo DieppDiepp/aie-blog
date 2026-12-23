@@ -479,6 +479,63 @@ test("the support ankle stays planted and the boot rolls clear of the deck at wa
     }
 });
 
+test("the swing meets the planted step at deck speed on landing and release", () => {
+  const { strideFoot } = require("./.compiled/gait.js");
+  const from = {},
+    to = {};
+  const h = 1e-5;
+  for (const speed of [0.4, 0.8, 1.2, 2.15, 3.2, 4.5, RUN, SPRINT]) {
+    const support = supportFraction(speed);
+    // Measure on the swing side. During support the ankle already moves
+    // back exactly as far as the root advances.
+    for (const phase of [support, 1 - h]) {
+      strideFoot(from, phase, speed);
+      strideFoot(to, phase + h, speed);
+      const travel = h * cycleLength(speed);
+      const drift = travel + to.forward - from.forward;
+      assert.ok(Math.abs(drift) < travel * 0.005, `slide at ${phase}, ${speed}`);
+    }
+  }
+});
+
+test("both heels settle in one arc without a second kick or a snapping knee", () => {
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    pose = animateVisitor(rig),
+    point = new T.Vector3();
+  for (const reduce of [false, true])
+    for (const speed of [0.5, 0.8, 1.2, 1.6, 2.15, 3.2, RUN, SPRINT]) {
+      const w = steady(pose, speed, reduce);
+      const period = cycleLength(speed) / speed;
+      // Sample at about 60 Hz, landing on both heel strikes exactly.
+      const count = 2 * Math.ceil(30 * period);
+      const dt = period / count;
+      w.stride = 0;
+      const previous = [];
+      for (let i = 0; i <= count; i++) {
+        if (i) w.step(dt);
+        pose(w, 1000 * i * dt, dt, reduce);
+        rig.limbs.forEach(({ boot, calf, s }, j) => {
+          const phase = ((i + (s > 0 ? 0 : count / 2)) % count) / count;
+          const z = boot.getWorldPosition(point).z;
+          const y = sole(boot);
+          const knee = calf.rotation.x;
+          if (i) {
+            const last = previous[j];
+            if (phase >= 0.85 || phase === 0) {
+              assert.ok(y < last.y + 0.002, "heel bounced at " + speed);
+              assert.ok(z > last.z - 0.002, "heel dragged at " + speed);
+            }
+            const limit = speed <= 2.15 ? 0.18 : 0.46;
+            assert.ok(Math.abs(knee - last.knee) < limit, "knee at " + speed);
+          }
+          previous[j] = { y, z, knee };
+        });
+      }
+    }
+  require("./.compiled/parts").disposeScene(scene);
+});
+
 test("rear stride keeps planted heels parallel as weight passes over the supporting knee", () => {
   const scene = new T.Scene(),
     rig = explorer(scene),
