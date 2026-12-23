@@ -1973,3 +1973,53 @@ test("the six stage lanterns and forty bridge lights align with one packed night
   lib("parts").disposeScene(land);
   lib("parts").disposeScene(night);
 });
+
+test("the atlas separates every destination and the traveller without changing map coordinates", () => {
+  const { atlasButtons } = lib("atlas");
+  const { piano } = lib("piano-place");
+  const { table } = lib("chess-place");
+  const { elderRadius } = lib("deck-bounds");
+  const { vistas } = lib("island-paths");
+  const spots = [
+    { x: grove.x, z: -elderRadius },
+    piano,
+    table,
+    ...vistas.map((trip) => trip.vista.anchor),
+  ];
+  const fixtures = [...zones, ...spots];
+  const snapshot = fixtures.map((p) => [p.x, p.z]);
+  for (const size of [245, 264, 358, 390, 437, 510, 632, 680, 847, 960, 1580, 2450]) {
+    for (const pose of [...stops, ...fixtures]) {
+      for (const [main, small] of [[zones, spots], [hosts, []]]) {
+        const { buttons, leaders } = atlasButtons(size, pose, main, small);
+        assert.equal(buttons.size, main.length + small.length);
+        assert.doesNotMatch(leaders, /NaN|Infinity/);
+        const prior = [{
+          left: toAtlas(pose.x) * size / 1000,
+          top: toAtlas(pose.z) * size / 1000,
+          width: 22,
+        }];
+        for (const [pin, box] of buttons) {
+          assert.ok(box.width >= 30 && box.width === box.height);
+          for (const b of prior) {
+            const distance = Math.max(
+              Math.abs(b.left - box.left),
+              Math.abs(b.top - box.top),
+            );
+            assert.ok(distance >= (b.width + box.width) / 2 + 2.99, size);
+          }
+          prior.push(box);
+          if (size > 2000 && pose === spawn && main === zones) {
+            assert.equal(box.left, toAtlas(pin.x) * size / 1000);
+            assert.equal(box.top, toAtlas(pin.z) * size / 1000);
+          }
+        }
+        if (pose === spawn && main === zones) {
+          assert.ok(buttons.get(piano).left > size / 2);
+          assert.ok(buttons.get(table).left < size / 2);
+        }
+      }
+    }
+  }
+  assert.deepEqual(fixtures.map((p) => [p.x, p.z]), snapshot);
+});

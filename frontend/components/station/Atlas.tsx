@@ -20,6 +20,8 @@ import { restorePose } from "./position";
 import Bearing from "./Bearing";
 import { resolve, type Pose } from "./movement";
 import {
+  atlasButtons,
+  atlasScale,
   constrain,
   focusOnMap,
   itinerary,
@@ -43,6 +45,8 @@ import { marksKey, loadMarks, stamps, type MapMark } from "./map-marks";
 import "./atlas.css";
 
 const Chart = memo(AtlasArt);
+const tree = { x: grove.x, z: -elderRadius };
+const stops = [tree, piano, table, ...vistas.map((trip) => trip.vista.anchor)];
 const notes = {
   core: "Lõi tri thức nằm dưới giếng. Xuống kho, xoay vòng thẻ rồi chọn một bài để tay máy đưa ra.",
   lab: "Khảo sát quỹ đạo trong phòng thí nghiệm vật lý hoặc xem các dự án thực nghiệm.",
@@ -125,6 +129,20 @@ export default function Atlas({
     dismiss();
   }
   const person = point?.host;
+  const diameter = size * view.zoom;
+  const crewLayer = !!person;
+  const { buttons, leaders } = useMemo(
+    () =>
+      atlasButtons(
+        diameter,
+        pose,
+        crewLayer ? hosts : zones,
+        crewLayer ? [] : stops,
+      ),
+    [diameter, pose, crewLayer],
+  );
+  const metre = (atlasScale * diameter) / 1000;
+  const scale = metre < 2 ? 50 : metre < 5 ? 20 : metre < 10 ? 10 : 5;
   function keepFocus() {
     // A layer switch removes its pins. Native dialog key events must not
     // fall through to the walking world while focus is between buttons.
@@ -174,14 +192,30 @@ export default function Atlas({
     const modal = dialog.current!,
       viewport = area.current!;
     modal.showModal();
+    // Do not show a focus rectangle around the first, unselected island.
+    modal.focus({ preventScroll: true });
     function sync(e: StorageEvent) {
       if (e.key === marksKey || e.key === null) write(loadMarks());
       if (e.key === pinKey || e.key === null) pin(savedPins());
     }
     window.addEventListener("storage", sync);
+    let width = modal.clientWidth;
+    let height = modal.clientHeight;
+    let diameter = 0;
     const resize = new ResizeObserver(() => {
-      setSize(Math.min(viewport.clientWidth, viewport.clientHeight) * 1.12);
-      move(origin);
+      const next = Math.min(viewport.clientWidth, viewport.clientHeight) * 1.12;
+      const screenChanged = width !== modal.clientWidth || height !== modal.clientHeight;
+      // On a phone the information tray shares the viewport. Selecting a
+      // pin may resize it. Preserve the zoom and the world point at centre.
+      if (screenChanged) move(origin);
+      else if (diameter && diameter !== next) {
+        const ratio = next / diameter;
+        move((v) => constrain({ zoom: v.zoom, x: v.x * ratio, y: v.y * ratio }, next));
+      }
+      width = modal.clientWidth;
+      height = modal.clientHeight;
+      diameter = next;
+      setSize(next);
     });
     resize.observe(viewport);
     function wheel(e: WheelEvent) {
@@ -361,10 +395,13 @@ export default function Atlas({
         >
           <div
             className="at-paper"
+            data-labels={
+              diameter < 400 ? "none" : diameter < 670 ? "stack" : "side"
+            }
             ref={paper}
             style={{
-              width: size * view.zoom,
-              height: size * view.zoom,
+              width: diameter,
+              height: diameter,
               transform:
                 "translate(-50%,-50%) translate(" +
                 view.x +
@@ -384,7 +421,7 @@ export default function Atlas({
               <polyline
                 points={coords}
                 fill="none"
-                stroke="#163e49"
+                stroke="#091a28"
                 opacity=".84"
                 strokeWidth="5"
                 vectorEffect="non-scaling-stroke"
@@ -392,12 +429,22 @@ export default function Atlas({
               <polyline
                 points={coords}
                 fill="none"
-                stroke="#ffdc80"
+                stroke="var(--hud-accent)"
                 strokeWidth="3"
                 strokeDasharray="5 6"
                 vectorEffect="non-scaling-stroke"
               />
             </svg>
+            {leaders && (
+              <svg className="at-leaders" aria-hidden="true">
+                <path d={leaders} stroke="#0c1b29" strokeWidth="3" />
+                <path
+                  d={leaders}
+                  stroke="var(--hud-text)"
+                  strokeWidth="1.25"
+                />
+              </svg>
+            )}
             {!person &&
               marks.map((m) => (
                 <button
@@ -436,7 +483,8 @@ export default function Atlas({
                     type="button"
                     key={h.id}
                     className="at-pin at-person"
-                    style={where(h)}
+                    style={buttons.get(h)}
+                    data-side={h.x < 0 ? "left" : "right"}
                     aria-pressed={h === person}
                     aria-label={h.name + " · " + h.role}
                     onClick={(e) => {
@@ -454,7 +502,9 @@ export default function Atlas({
                     type="button"
                     key={z.id}
                     className="at-pin"
-                    style={where(z)}
+                    style={buttons.get(z)}
+                    data-side={z.x < 0 ? "left" : z.x > 0 ? "right" : "center"}
+                    data-row={z.z < 0 ? "north" : "south"}
                     aria-pressed={!point && site === z.id}
                     aria-label={siteName(z.id)}
                     onClick={(e) => {
@@ -464,7 +514,11 @@ export default function Atlas({
                     <i>
                       <Icon d={symbols[z.id]} />
                     </i>
-                    {saved.includes(z.id) && <b aria-label="Đã ghim">★</b>}
+                    {saved.includes(z.id) && (
+                      <b aria-label="Đã ghim">
+                        <Icon d="M6 3h12v18l-6-4-6 4z" />
+                      </b>
+                    )}
                     <span>{siteName(z.id)}</span>
                   </button>
                 ))}
@@ -473,8 +527,8 @@ export default function Atlas({
                 <button
                   key={trip.vista.name}
                   type="button"
-                  className="at-grove at-vista"
-                  style={where(trip.vista.anchor)}
+                  className="at-spot at-vista"
+                  style={buttons.get(trip.vista.anchor)}
                   title={trip.vista.name}
                   aria-label={trip.vista.name}
                   aria-pressed={point?.vista?.name === trip.vista.name}
@@ -527,8 +581,8 @@ export default function Atlas({
             />
             {!person && (
               <button
-                className="at-grove at-chess"
-                style={where(piano)}
+                className="at-spot at-piano"
+                style={buttons.get(piano)}
                 title="Đàn dương cầm"
                 aria-label="Đàn dương cầm"
                 aria-pressed={!!point?.piano}
@@ -541,8 +595,8 @@ export default function Atlas({
             )}
             {!person && (
               <button
-                className="at-grove at-chess"
-                style={where(table)}
+                className="at-spot at-chess"
+                style={buttons.get(table)}
                 title="Bàn cờ phù thủy"
                 aria-label="Bàn cờ phù thủy"
                 aria-pressed={!!point?.chess}
@@ -555,8 +609,8 @@ export default function Atlas({
             )}
             {!person && (
               <button
-                className="at-grove"
-                style={where({ x: grove.x, z: -elderRadius })}
+                className="at-spot at-grove"
+                style={buttons.get(tree)}
                 title="Cây cổ thụ"
                 aria-label="Cây cổ thụ"
                 aria-pressed={!!point?.grove}
@@ -598,14 +652,14 @@ export default function Atlas({
             onClick={() => zoom(1.3)}
             disabled={view.zoom >= 3.4}
           >
-            +
+            <Icon d="M5 12h14M12 5v14" />
           </button>
           <button
             aria-label="Thu nhỏ"
             onClick={() => zoom(1 / 1.3)}
             disabled={view.zoom <= 1}
           >
-            −
+            <Icon d="M5 12h14" />
           </button>
           <button
             aria-label="Về vị trí của bạn"
@@ -653,6 +707,9 @@ export default function Atlas({
           <kbd>G</kbd>
         </button>
         <div className="at-legend">
+          <span className="at-scale" style={{ width: metre * scale }}>
+            {scale} m
+          </span>
           <i /> Bạn đang ở đây
         </div>
       </div>
@@ -824,7 +881,7 @@ export default function Atlas({
         title="Đóng (M / Esc)"
         onClick={() => close()}
       >
-        ×
+        <Icon d="M5 5l14 14M5 19 19 5" />
       </button>
     </dialog>
   );

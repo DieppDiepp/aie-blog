@@ -20,7 +20,6 @@ const polar = (angle: number, radius: number) =>
 // The original engraving of the central promenades used 17 units per metre.
 const hubScale = atlasScale / 17;
 const pigments = {
-  sky: ["#ffe4b7", "#72a2ba", "#243751"],
   stone: ["#fffde9", "#f4e3c4", "#ccae88"],
   marble: ["#f1f6ed", "#c0dee1", "#87afb6"],
   bronze: ["#ffe4a0", "#e88d46", "#8a4130"],
@@ -32,7 +31,6 @@ const pigments = {
   flame: ["#ffcf58", "#fa6c31", "#af3730"],
   cherry: ["#fff2d9", "#ffa4a2", "#ad4d69"],
   amber: ["#ffedac", "#dc973d", "#a54b2e"],
-  cloud: ["#fffae1", "#daeddf", "#83c2ce"],
 };
 
 function Paint() {
@@ -46,8 +44,8 @@ function Paint() {
         <stop offset="1" stopColor="#715444" />
       </linearGradient>
       <linearGradient id="a-forest" x2=".54" y2="1">
-        <stop stopColor="#daec79" />
-        <stop offset=".3" stopColor="#85ac43" />
+        <stop stopColor="#b5cf82" />
+        <stop offset=".3" stopColor="#578650" />
         <stop offset="1" stopColor="#173f3a" />
       </linearGradient>
       <pattern
@@ -193,16 +191,6 @@ function Paint() {
         />
         <path d="M0 .23L.23 0 .46 .23 .23 .46Z" fill="#947046" opacity=".55" />
       </pattern>
-      <g id="a-cloudBank" fill="url(#a-cloud)">
-        <path d="M-127 22Q-121-9-83-6Q-80-42-46-35C-26-97 56-68 54-24Q93-39 105-8Q133-12 147 15Q104 43 55 37Q18 60-28 39Q-94 55-127 22" />
-        <path d="M-96 12Q-90-10-69-4Q-57-37-22-25Q-8-42 14-37Q45-33 46-4Q83-18 95 10Q130 16 126 30Q81 48 51 38Q17 62-32 40Q-90 52-96 12" />
-        <path
-          d="M-124 20Q-115-8-83-5Q-75-40-46-34Q-24-90 30-55M-97 11Q-92-9-70-4Q-57-37-22-25M53-23Q85-39 103-9"
-          fill="none"
-          stroke="#fffcea"
-          strokeWidth="3"
-        />
-      </g>
       <g id="a-tree">
         <ellipse cx="6" cy="8" rx="18" ry="15" fill="#143b3a" opacity=".4" />
         <path
@@ -298,94 +286,58 @@ function Paint() {
         />
         <use href="#a-grove" />
       </g>
-      <g id="a-port">
-        <path
-          d="M-43-383L-29-422L-13-434H13L29-422L43-383"
-          fill="url(#a-bronze)"
-          stroke="#193d45"
-          strokeWidth="3"
-        />
-        <path
-          d="M-32-381L-23-417L-10-428H10L23-417L32-381"
-          fill="url(#a-stone)"
-          stroke="#85532f"
-          strokeWidth="2"
-        />
-        <circle
-          cy="-402"
-          r="18"
-          fill="url(#a-glass)"
-          stroke="#b46a33"
-          strokeWidth="3"
-        />
-        <path
-          d="M0-417L5-406L13-402L5-398L0-387L-5-398L-13-402L-5-406Z"
-          fill="#fff6c6"
-        />
-      </g>
-      <mask
-        id="a-rim"
-        maskUnits="userSpaceOnUse"
-        x="-500"
-        y="-500"
-        width="1000"
-        height="1000"
-      >
-        <circle r="493" fill="white" />
-        <circle r="390" fill="black" />
-      </mask>
     </defs>
   );
 }
 
-function Sky() {
+// Navigation marks occupy the non-walkable rim. Use dash patterns rather
+// than hundreds of individual SVG ticks and repeated ornaments.
+function Bearings() {
   return (
-    <>
-      <rect
-        width="1000"
-        height="1000"
-        x="-500"
-        y="-500"
-        fill="url(#a-sky)"
-        opacity=".29"
+    <g fill="none" stroke="#9ab6ca" strokeOpacity=".52">
+      <circle r="390" strokeWidth="1.3" />
+      <circle r="410" strokeWidth="17" strokeOpacity=".12" />
+      <circle
+        r="410"
+        strokeDasharray="1 11"
+        pathLength="1440"
+        strokeWidth="10"
       />
-      <g fill="none" stroke="#fffbdc" strokeOpacity=".21" strokeWidth="1.2">
-        <circle r="451" />
-        <circle r="463" strokeDasharray="1 8" />
-        <circle r="484" />
-        <path d="M-500-500L500 500M500-500L-500 500M0-500V500M-500 0H500" />
-      </g>
-      {[
-        [-330, -425, 1.55],
-        [-491, -297, 1],
-        [-215, -355, 0.64],
-        [457, -390, 1.72],
-        [338, -313, 0.72],
-        [280, -476, 0.74],
-        [-490, 106, 0.76],
-        [-410, 367, 1.76],
-        [-274, 428, 0.92],
-        [-146, 490, 1.1],
-        [510, 177, 0.8],
-        [327, 390, 1.35],
-        [469, 465, 1.3],
-      ].map(([x, y, s]) => (
-        <use
-          key={x}
-          href="#a-cloudBank"
-          transform={`translate(${x} ${y}) scale(${s})`}
-          opacity=".82"
+      <circle
+        r="414"
+        strokeDasharray="2 58"
+        pathLength="1440"
+        strokeWidth="20"
+        stroke="#ffe4bf"
+      />
+      <circle r="428" strokeOpacity=".32" />
+      <circle
+        r="437"
+        strokeDasharray="64 26"
+        pathLength="360"
+        transform="rotate(13)"
+        strokeOpacity=".35"
+        strokeWidth="2"
+      />
+      <path d="M-390 0H390M0-390V390" strokeDasharray="4 8" />
+      {steps(4).map((i) => (
+        <path
+          key={i}
+          transform={`rotate(${90 * i})`}
+          d="M0-393l6-12H-6Z M-24-429h48v3h-48Z"
+          stroke="none"
+          fill="#ff884a"
         />
       ))}
-    </>
+    </g>
   );
 }
 
 const gardens = {
-  desk: { ground: "#a4be7d", tree: "tree", accent: "tree", color: "cherry" },
-  plaza: { ground: "#adc181", tree: "cypress", accent: "tree", color: "amber" },
-  lab: { ground: "#e0b688", tree: "agave", accent: "lamp", color: "bronze" },
-  sky: { ground: "#8abccc", tree: "fir", accent: "crystal", color: "glass" },
+  desk: { ground: "#648478", tree: "tree", accent: "tree", color: "cherry" },
+  plaza: { ground: "#799064", tree: "cypress", accent: "tree", color: "amber" },
+  lab: { ground: "#bd9068", tree: "agave", accent: "lamp", color: "bronze" },
+  sky: { ground: "#6593af", tree: "fir", accent: "crystal", color: "glass" },
 };
 
 // Keep the beds inside the rim and leave the approach to each door open.
@@ -676,64 +628,6 @@ function ShipWorks() {
 function Gardens() {
   return (
     <>
-      <g mask="url(#a-rim)">
-        <g transform="scale(1.104)">
-          <circle
-            r="408"
-            cy="20"
-            fill="#1a3b47"
-            stroke="#264d54"
-            strokeWidth="5"
-          />
-          <circle
-            r="409"
-            cy="13"
-            fill="#365361"
-            stroke="#b46b32"
-            strokeWidth="4"
-          />
-          <circle
-            r="406"
-            cy="10"
-            fill="#365361"
-            stroke="#f6bb62"
-            strokeWidth="5"
-            strokeDasharray="25 6 3 6"
-          />
-          <circle
-            r="408"
-            fill="url(#a-stone)"
-            stroke="#835030"
-            strokeWidth="4"
-          />
-          <circle
-            r="405"
-            fill="url(#a-tile)"
-            stroke="#fffcdf"
-            strokeWidth="4"
-          />
-          <circle r="400" fill="none" stroke="#d06931" strokeWidth="3" />
-          <circle r="370" fill="none" stroke="#93633b" strokeWidth="44" />
-          <circle r="370" fill="none" stroke="url(#a-grass)" strokeWidth="40" />
-          {steps(4).map((i) => (
-            <g key={i} transform={`rotate(${90 * i})`}>
-              <use href="#a-port" />
-              {steps(7).map((j) => (
-                <g
-                  key={j}
-                  transform={`rotate(${11.25 * (j + 1)}) translate(0 -370)`}
-                >
-                  <use
-                    href="#a-terrace"
-                    fill={j % 3 === 1 ? "url(#a-flame)" : "url(#a-green)"}
-                  />
-                </g>
-              ))}
-            </g>
-          ))}
-          <circle r="338" fill="none" stroke="#9d6839" strokeWidth="2" />
-        </g>
-      </g>
       {bridges.map(({ site }) => (
         <use
           href="#a-promenade"
@@ -742,7 +636,6 @@ function Gardens() {
         />
       ))}
       <ShipWorks />
-      <circle r="390" fill="none" stroke="#ffe09a" strokeWidth="2" />
       <g transform={`scale(${atlasScale})`} strokeLinejoin="round">
         <use
           href="#a-shore"
@@ -1078,7 +971,7 @@ export default function AtlasArt() {
     <svg viewBox="0 0 1000 1000" width="100%" height="100%" aria-hidden="true">
       <Paint />
       <g transform="translate(500 500)" strokeLinejoin="round">
-        <Sky />
+        <Bearings />
         <Gardens />
         <Landmarks />
         <g

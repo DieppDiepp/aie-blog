@@ -227,7 +227,9 @@ module.exports = async (t, browser, base) => {
     else {
       await k.press("f");
       await l(".st-guidance").waitFor();
-      await l(".st-guidance").waitFor({ state: "detached", timeout: 18000 });
+      // Allow the real route to finish even when SwiftShader caps the
+      // simulation step on each rendered frame.
+      await l(".st-guidance").waitFor({ state: "detached", timeout: 65000 });
     }
     await map.waitFor({ state: "detached" });
     const stored = await p.evaluate(() =>

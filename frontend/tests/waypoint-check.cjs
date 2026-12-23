@@ -48,6 +48,46 @@ module.exports = async function checkpoints(t, browser, base) {
       });
     };
     await show();
+    // The old labels covered the piano, chess table and the lookout on
+    // the lab island. Check actual painted labels and hit targets too.
+    const verifyButtons = async () => {
+      const report = await atlas.evaluate((el) => {
+        const buttons = [...el.querySelectorAll(".at-pin, .at-spot")];
+        const problems = [];
+        for (const button of buttons) {
+          const r = button.getBoundingClientRect();
+          const name = button.getAttribute("aria-label");
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          if (!button.contains(hit)) problems.push(name + " is covered");
+          const span = button.querySelector("span");
+          if (!span?.offsetWidth) continue;
+          const label = span.getBoundingClientRect();
+          const tools = el.querySelectorAll(".at-zoom button, .at-journal, .at-layer");
+          for (const other of [...buttons, ...tools]) {
+            if (other === button) continue;
+            const b = other.getBoundingClientRect();
+            if (label.left < b.right && label.right > b.left &&
+                label.top < b.bottom && label.bottom > b.top)
+              problems.push(name + " covers " + other.getAttribute("aria-label"));
+          }
+        }
+        return { count: buttons.length, problems };
+      });
+      assert.equal(report.count, 12);
+      assert.deepEqual(report.problems, []);
+    };
+    await verifyButtons();
+    if (!phone) {
+      for (const [width, height] of [[980, 652], [1360, 800]]) {
+        await p.setViewportSize({ width, height });
+        await p.waitForFunction(() => {
+          const field = document.querySelector(".at-field");
+          const layout = document.querySelector(".at-paper");
+          return Math.abs(layout.clientWidth - 1.12 * Math.min(field.clientWidth, field.clientHeight)) < 1;
+        });
+        await verifyButtons();
+      }
+    }
     const paper = p.locator(".at-paper");
     const scale = 0.38 / 101;
     const position = async (x, z) => {
@@ -131,7 +171,17 @@ module.exports = async function checkpoints(t, browser, base) {
           requestAnimationFrame(stable);
         }),
     );
+    const zoomed = await paper.boundingBox();
     await pick(-26.5, -18);
+    await pin.waitFor();
+    await p.evaluate(() => new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    ));
+    assert.equal(
+      (await paper.boundingBox()).width,
+      zoomed.width,
+      "changing the map tray after a pinch must not reset zoom",
+    );
     await verify(-26.5, -18);
     const poly = await atlas
       .locator(".at-route polyline")
@@ -173,7 +223,11 @@ module.exports = async function checkpoints(t, browser, base) {
     await act(atlas.locator(".at-pin").filter({ hasText: "Phòng tác giả" }));
     if (phone) await p.locator(".at-jump").tap();
     else await p.keyboard.press("f");
-    await p.locator('.st-interact[aria-label="Phòng tác giả"]').waitFor();
+    // On software WebGL a long bridge crossing can take much longer
+    // than a UI transition because simulation steps are bounded.
+    await p.locator('.st-interact[aria-label="Phòng tác giả"]').waitFor({
+      timeout: phone ? 14500 : 100000,
+    });
     await track.waitFor({ state: "detached" });
     const yaw = Math.atan2(53, -36);
     await p.waitForFunction((expected) => {
@@ -183,10 +237,12 @@ module.exports = async function checkpoints(t, browser, base) {
       return Math.abs(Math.atan2(-m.b, m.a) - expected) < 0.008;
     }, yaw);
     const [ex, ez] = await pose();
+    // Pavilion radius after the island expansion plus the landing pad.
+    const doorway = 3.8 * 2.05 + 1.16;
     assert.ok(
       Math.hypot(
-        ex + 53 - 5.53 * Math.sin(yaw),
-        ez - 36 - 5.53 * Math.cos(yaw),
+        ex + 53 - doorway * Math.sin(yaw),
+        ez - 36 - doorway * Math.cos(yaw),
       ) < 0.21,
       "aligned to actual door",
     );
@@ -196,18 +252,28 @@ module.exports = async function checkpoints(t, browser, base) {
       await show();
       await pick(31, 21);
       await verify(31, 21);
+      // A pointer event can be rounded to a whole CSS pixel. Measure
+      // arrival against the actual point selected on the chart.
+      const [tx, tz] = await atlas.locator(".at-route polyline").first().evaluate(
+        (line, unit) => {
+          const end = line.points[line.points.numberOfItems - 1];
+          return [(end.x / 1000 - 0.5) / unit, (end.y / 1000 - 0.5) / unit];
+        },
+        scale,
+      );
+      assert.ok(Math.hypot(tx - 31, tz - 21) * scale * (await paper.boundingBox()).width < 1.5);
       await p.keyboard.press("f");
       await track.waitFor();
       await p.waitForFunction(() => {
         const v = document.querySelector(".st-guidance span+span")?.textContent;
         return v && parseInt(v, 10) < 10;
-      });
+      }, null, { timeout: 65000 });
       await snap("signal");
       await track.waitFor({ state: "detached" });
       const [a, b] = await pose();
       assert.ok(
-        Math.hypot(a - 31, b - 21) < 0.24,
-        "walking reaches the selected patch of ground",
+        Math.hypot(a - tx, b - tz) < 0.14,
+        "walking reaches the selected patch of ground " + JSON.stringify({ a, b, tx, tz }),
       );
       assert.equal(await p.locator(".st-compass polyline[points]").count(), 0);
     } else {
@@ -235,6 +301,7 @@ module.exports = async function checkpoints(t, browser, base) {
           [width, height],
         );
         await verify(28, -19);
+        await verifyButtons();
         for (const name of [".at-jump", ".at-guide", ".at-close", ".at-fave"]) {
           assert.ok(
             await atlas.locator(name).evaluate((el) => {

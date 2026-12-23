@@ -25,10 +25,73 @@ export type Trip = { mode: Journey; zone: Destination };
 export type Site = Landmark["id"];
 export type MapView = { zoom: number; x: number; y: number };
 export const origin: MapView = { zoom: 1, x: 0, y: 0 };
-// The brass rim starts at 390 on a 1,000 unit chart. Reserve room
+// The outer scale starts at 390 on a 1,000 unit chart. Reserve room
 // for the raised edge and its shadow beyond the walkable shoreline.
 export const atlasScale = 380 / perimeter;
 export const toAtlas = (v: number) => 500 + atlasScale * v;
+
+// Pack only the buttons, in CSS pixels. Leave the route, map ink, free
+// picks and landing coordinates in world space. Pan translates the whole
+// sheet, so this only has to run on zoom, resize or a change of layer.
+export function atlasButtons(
+  paper: number,
+  pose: Position,
+  primary: readonly Position[],
+  secondary: readonly Position[],
+) {
+  const px = (v: number) => (toAtlas(v) * paper) / 1000;
+  const obstacles = [{ x: px(pose.x), y: px(pose.z), r: 11 }];
+  const buttons = new Map<
+    Position,
+    { left: number; top: number; width: number; height: number }
+  >();
+  let leaders = "";
+  function place(pin: Position, width: number) {
+    // Spread compact charts about the well first. This keeps the piano
+    // and chess on their respective sides even on a 320px phone.
+    const spread = (Math.max(0, 390 - paper) * atlasScale) / 1000;
+    const x = px(pin.x) + pin.x * spread;
+    const y = px(pin.z) + pin.z * spread;
+    const r = width / 2;
+    const free = (a: number, b: number) =>
+      obstacles.every(
+        (q) => Math.max(Math.abs(a - q.x), Math.abs(b - q.y)) >= r + q.r + 3,
+      );
+    let left = x, top = y;
+    if (!free(x, y)) {
+      // The nearest point outside a union of boxes lies on a face or at
+      // the intersection of two edges. At most twelve permanent pins.
+      const xs = [x];
+      const ys = [y];
+      for (const q of obstacles) {
+        const gap = q.r + r + 4;
+        xs.push(q.x - gap, q.x + gap);
+        ys.push(q.y - gap, q.y + gap);
+      }
+      let best = Infinity;
+      for (const a of xs) {
+        for (const b of ys) {
+          const cost = (x - a) ** 2 + (y - b) ** 2;
+          if (cost < best && free(a, b)) {
+            best = cost;
+            left = a;
+            top = b;
+          }
+        }
+      }
+    }
+    const dx = left - px(pin.x);
+    const dy = top - px(pin.z);
+    if (dx * dx + dy * dy > (r - 2) ** 2)
+      leaders += "M" + px(pin.x) + " " + px(pin.z) + "L" + left + " " + top;
+    obstacles.push({ x: left, y: top, r });
+    buttons.set(pin, { left, top, width, height: width });
+  }
+  const size = Math.max(34, Math.min(44, Math.round(paper / 16)));
+  for (const site of primary) place(site, size);
+  for (const spot of secondary) place(spot, size - 4);
+  return { buttons, leaders };
+}
 
 // Each landing pad sits between a landmark and the promenade. The camera
 // faces the building and the player can interact without taking a step.
