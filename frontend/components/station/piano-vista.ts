@@ -189,6 +189,7 @@ export function pianoVista(scene: T.Scene) {
   const margin = new T.Sphere(centre, 2.8);
   let inView = false;
   return {
+    caster: root,
     // A photo or flyover can approach independently of the player.
     // On foot, also anticipate the route or a sprint with the piano
     // behind the camera. Keep the lightweight case at the spawn point.

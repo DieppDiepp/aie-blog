@@ -461,6 +461,8 @@ export function plaza(
     needles,
     cast: woodland.cast,
   });
+  sunlight.castStatic(instrument.caster);
+  sunlight.receive(instrument.caster.material, "wall");
   woodland.light(sunlight);
   sunlight.receive(inlay, "ground");
   sunlight.receive(pool.material, "pool");

@@ -244,10 +244,9 @@ function stageBalustrades(
   const bar = sleeve(0.036, 0.036, 1).rotateX(Math.PI / 2);
   const light = sleeve(0.044, 0.044, 1).rotateX(Math.PI / 2);
   for (const rail of stageRails) {
-    for (const [i, { a, b, nx, nz, length }] of rail.entries()) {
-      if (!i || i === Math.floor(rail.length / 2)) {
-        mountLantern(land, m, lamps, a.x, a.z);
-      } else {
+    for (const { a, b, nx, nz, length, lamp } of rail) {
+      if (lamp) mountLantern(land, m, lamps, a.x, a.z);
+      else {
         part(land, post, m.ink, a.x, 0.35, a.z);
         part(land, cap, m.brass, a.x, gripY + 0.018, a.z);
       }

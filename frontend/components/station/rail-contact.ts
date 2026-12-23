@@ -16,9 +16,17 @@ export const stageRails = stageRims.map(([first, last]) =>
     const b = coastPoint(first + i + 1, gripOffset);
     const dx = b.x - a.x, dz = b.z - a.z;
     const length = Math.hypot(dx, dz);
-    return { a, b, length, nx: dz / length, nz: -dx / length };
+    const lamp = i === 0 || i === Math.floor((last - first) / 2);
+    return { a, b, lamp, length, nx: dz / length, nz: -dx / length };
   }),
 );
+
+// The two end lamps and the one at the outer bend share their
+// coordinates with the halo, the night atlas and the physical fitting.
+export const stageLights = stageRails.flatMap((rail) => [
+  ...rail.filter(({ lamp }) => lamp).map(({ a }) => a),
+  rail[rail.length - 1].b,
+]);
 
 export class RailContact {
   gap = 0;

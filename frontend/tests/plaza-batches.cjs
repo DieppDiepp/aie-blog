@@ -816,6 +816,10 @@ test("night illumination follows the current deck diameter and ring of lamps", (
   globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
   nightDeck().dispose();
   assert.deepEqual(scales[0], [256 / deckRadius, 256 / deckRadius]);
+  const { stageLights } = require("./.compiled/rail-contact");
+  const { lookoutLights } = require("./.compiled/lookout-border");
+  for (const p of [...stageLights, ...lookoutLights])
+    assert.equal(origins.filter(([x, z]) => x === p.x && z === p.z).length, 2);
   assert.equal(
     origins.filter(([x, y]) => x === 2.82 && y === lampRadius).length,
     24,
@@ -1094,5 +1098,86 @@ test("the static depth pass is lazy, survives daylight changes, restores the fra
     assert.equal(renders, 2);
     disposeScene(land);
     assert.equal(freed, 1);
+  }
+});
+
+test("all four chess shoes sit on the deck without moving the playable surface", () => {
+  const { chessSession } = require("./.compiled/chess-session");
+  const { deckY } = require("./.compiled/deck-bounds");
+  const { tablePost, table } = require("./.compiled/chess-place");
+  const root = new T.Scene(), noop = () => {};
+  const model = chessSession(root, new T.PerspectiveCamera(), {}, noop, noop, noop);
+  try {
+    const ray = new T.Raycaster();
+    const up = new T.Vector3(0, 1, 0);
+    root.updateMatrixWorld(true);
+    for (const x of [-tablePost, tablePost])
+      for (const z of [-tablePost, tablePost]) {
+        ray.set(new T.Vector3(table.x + x + 0.04, -1, table.z + z + 0.07), up);
+        const hit = ray.intersectObject(model.caster)[0];
+        assert.ok(hit && Math.abs(hit.point.y - deckY) < 1e-5);
+      }
+    ray.set(new T.Vector3(table.x + 0.18, 2, table.z + 0.18), up.negate());
+    const tile = ray.intersectObject(model.caster)[0];
+    assert.ok(Math.abs(tile.point.y - 1.05) < 0.003);
+  } finally {
+    disposeScene(root);
+  }
+});
+
+test("the fixed concert case and board cast once even while hidden, rotated or cropped", () => {
+  const { plazaSun } = require("./.compiled/sun-pass");
+  const { table } = require("./.compiled/chess-place");
+  const { piano } = require("./.compiled/piano-place");
+  const scene = new T.Scene(), floor = metal(0xfafafa);
+  const noop = () => {};
+  const board = require("./.compiled/chess-session").chessSession(
+    scene, new T.PerspectiveCamera(), {}, noop, noop, noop,
+  ).caster;
+  const instrument = require("./.compiled/piano-vista").pianoVista(scene).caster;
+  instrument.visible = false;
+  const g = board.geometry;
+  const count = g.userData.shadowCount;
+  assert.ok(count > 0 && count < g.index.count / 2);
+  assert.ok(count + instrument.geometry.index.count <= 3 * 2600);
+  g.setDrawRange(6, 3);
+  let calls = 0;
+  const renderer = {
+    getRenderTarget: noop, setRenderTarget: noop,
+    render(pass) {
+      calls++;
+      assert.equal(pass.children.length, 2);
+      const [desk, grand] = pass.children;
+      assert.equal(desk.geometry, g);
+      assert.deepEqual(g.drawRange, { start: 0, count });
+      assert.equal(grand.geometry, instrument.geometry);
+      assert.equal(grand.material, desk.material);
+      assert.equal(grand.frustumCulled, false);
+      assert.equal(grand.visible, true);
+      assert.equal(grand.matrix.elements[12], piano.x);
+      assert.equal(grand.matrix.elements[14], piano.z);
+      const east = new T.Vector3(0, 0, 1).applyMatrix4(desk.matrix);
+      assert.ok(east.distanceTo(new T.Vector3(table.x + 1, 0, table.z)) < 1e-6);
+      if (calls === 1) throw new Error("disconnected");
+    },
+  };
+  const light = plazaSun(renderer, new T.Group(), floor, new T.Vector3(-16, 24, -9), false);
+  try {
+    light.castStatic(board);
+    light.castStatic(instrument);
+    assert.throws(() => light.prepare(), /disconnected/);
+    assert.deepEqual(g.drawRange, { start: 6, count: 3 });
+    light.prepare();
+    light.castStatic(board);
+    for (let i = 0; i < 50; i++) light.prepare();
+    assert.equal(calls, 2);
+    light.invalidate();
+    light.prepare();
+    assert.equal(calls, 3);
+    assert.deepEqual(g.drawRange, { start: 6, count: 3 });
+    assert.equal(instrument.visible, false);
+  } finally {
+    floor.dispose();
+    disposeScene(scene);
   }
 });

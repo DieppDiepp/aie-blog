@@ -1,4 +1,5 @@
 import * as T from "three";
+import { tablePost } from "./chess-place";
 import { rigidSphere } from "./float-xyz";
 import { closedCylinder } from "./closed-cylinder";
 import { paradePieces } from "./chess-parade";
@@ -495,7 +496,7 @@ const alphabet: Record<string, string> = {
   7: "004018",
   8: "0008484000 0444",
 };
-function lectern(enamel: T.Material) {
+function lectern(enamel: T.Material, floorY: number) {
   const table = new T.Group();
   const { block, cone, oval, gem, wand, hoop, shape } = atelier(table, enamel);
   const glow = atelier(table, new T.MeshBasicMaterial({ vertexColors: true }));
@@ -519,9 +520,12 @@ function lectern(enamel: T.Material) {
   part(rods, chessTiles(side, surface, true), enamel, 0, 0, 0);
   for (const s of [-1, 1])
     for (const t of [-1, 1]) {
-      const x = 127 * s,
-        z = 127 * t;
-      cone(slate, x, 5, z, 22, 19, 10, 8);
+      const x = tablePost * 100 * s,
+        z = tablePost * 100 * t;
+      // The board and its picking plane sit at 1.05 m. Extend the shoe
+      // to the recessed paving without shifting the ranks or the lens.
+      const floor = floorY * 100;
+      cone(slate, x, (10 + floor) / 2, z, 22, 19, 10 - floor, 8);
       cone(brass, x, 11, z, 19, 15, 3, 8);
       cone(wood, x, 22, z, 14, 8, 20, 8);
       oval(brass, x, 31, z, 11, 6, 11);
@@ -613,8 +617,10 @@ function lectern(enamel: T.Material) {
   const frame = table.children.find(
     (o) => o instanceof T.Mesh && o.material === enamel,
   ) as T.Mesh;
+  frame.geometry.userData.shadowCount = silhouette;
   return {
     table,
+    frame,
     detail(close: boolean, far = false) {
       frame.geometry.setDrawRange(
         0,
@@ -697,12 +703,12 @@ class CarvedSet extends T.Group {
   }
 }
 
-export function wizardChess(walking = false) {
+export function wizardChess(walking = false, floorY = 0) {
   const root = new T.Group();
   const enamel = carvedStone();
   const shade = boardShade();
   const { dot, outline, highlight } = indicators();
-  const board = lectern(shade.material);
+  const board = lectern(shade.material, floorY);
   root.add(board.table, dot, outline);
   const pieces: T.Group[] = [];
   const cells = new Map<string, T.Group>();
@@ -857,6 +863,7 @@ export function wizardChess(walking = false) {
   setPosition(opening);
   return {
     root,
+    caster: board.frame,
     pieces,
     setPosition,
     move,

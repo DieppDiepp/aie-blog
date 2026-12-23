@@ -572,5 +572,5 @@ export function* buildGrand(
         (pulse - strength) * Math.exp(-dt * (strength > pulse ? 18 : 6));
     lamps.color.setRGB(1 + 0.15 * pulse, 1 + 0.48 * pulse, 1 + 0.85 * pulse);
   }
-  return { root, play, touch };
+  return { root, play, touch, lacquer };
 }

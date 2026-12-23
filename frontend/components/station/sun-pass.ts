@@ -35,11 +35,12 @@ export function sunPass(
   floor: T.Material,
   slope: T.Vector2,
   trees?: ForestShade,
+  fixtures: readonly T.Mesh[] = [],
 ) {
   const scene = new T.Scene();
   const restore: Array<() => void> = [];
   const passes = new Map<T.Texture | null, T.ShaderMaterial>();
-  for (const mesh of land.children) {
+  for (const mesh of [...land.children, ...fixtures]) {
     if (!(mesh instanceof T.Mesh)) continue;
     const paint = Array.isArray(mesh.material)
       ? mesh.material[0]
@@ -94,7 +95,14 @@ export function sunPass(
     }
     const proxy = new T.Mesh(mesh.geometry, pass);
     proxy.matrixAutoUpdate = false;
-    proxy.matrix.copy(mesh.matrix);
+    // A free-standing fixture can be under a rotated group. The first
+    // bake runs before the scene update, and a restored context may
+    // find the proxy hidden behind its close-up version.
+    if (mesh.parent === land) proxy.matrix.copy(mesh.matrix);
+    else {
+      mesh.updateWorldMatrix(true, false);
+      proxy.matrix.copy(mesh.matrixWorld);
+    }
     proxy.frustumCulled = false;
     scene.add(proxy);
   }
@@ -177,10 +185,11 @@ export function plazaSun(
   });
   // Defer until a visible frame. A strict-mode mount can be disposed
   // without ever drawing and must not upload the full plaza twice.
+  const fixtures = new Set<T.Mesh>();
   let ready = false;
   function prepare() {
     if (ready) return;
-    const pass = sunPass(land, floor, slope, trees);
+    const pass = sunPass(land, floor, slope, trees, [...fixtures]);
     const previous = renderer.getRenderTarget();
     try {
       renderer.setRenderTarget(buffer);
@@ -344,6 +353,13 @@ export function plazaSun(
   }
   return {
     receive,
+    // Only the fixed casework belongs in the cached depth pass. Moving
+    // keys and chessmen have separate lighting, and never invalidate it.
+    castStatic(mesh: T.Mesh) {
+      if (fixtures.has(mesh)) return;
+      fixtures.add(mesh);
+      ready = false;
+    },
     strength,
     slope,
     shadeMap: shadow,

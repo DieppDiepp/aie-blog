@@ -4,6 +4,8 @@ import type { Position } from "./movement";
 import { zones } from "./zones";
 
 export const table = { id: "chess", x: -8.6, z: 15.2, radius: 2.66 } as const;
+// Centre of each post, in metres along either axis from the board centre.
+export const tablePost = 1.27;
 export const obstacles = [...zones, table, piano];
 export const chessSeat: Waypoint = {
   id: "pin",

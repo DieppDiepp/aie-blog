@@ -7,6 +7,8 @@ import {
   elderRadius,
   lampRadius,
 } from "./deck-bounds";
+import { stageLights } from "./rail-contact";
+import { table, tablePost } from "./chess-place";
 import { paintTurf } from "./turf-paint";
 import { paintIsland } from "./island-paving";
 import { bridges, shore } from "./archipelago";
@@ -146,6 +148,12 @@ export function paintDeck(c: Brush) {
       c.fillRect(u - r - 0.4, v - r - 0.4, 2 * r + 0.8, 2 * r + 0.8);
     }
   }
+  // The space below the board sees less sky at all hours. Leave the
+  // sharper, displaced silhouette to the shared sunlight pass.
+  shade(table.x, table.z, 2.51, 0.28, 0.44);
+  for (const dx of [-tablePost, tablePost])
+    for (const dz of [-tablePost, tablePost])
+      shade(table.x + dx, table.z + dz, 0.48, 0.69, 0.38);
   shade(0, -elderRadius, 4.4, 0.6);
   // The visible floor ends at the inside lip. Soften the contact
   // there while leaving reflected light in the centre of the path.
@@ -154,7 +162,8 @@ export function paintDeck(c: Brush) {
       const p = at((i + 0.5) / (2 * bay), 0.21);
       shade(p.x, p.z, 0.93, 0.22, 0.32);
     }
-  for (const { x, z } of lookoutLights) shade(x, z, 0.47, 0.43);
+  for (const { x, z } of [...lookoutLights, ...stageLights])
+    shade(x, z, 0.47, 0.43);
   for (const { trees, prop } of woods) {
     shade(prop.x, prop.z, 1.55, 0.38);
     for (const { x, z, scale: s } of trees) {

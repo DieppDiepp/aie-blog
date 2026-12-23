@@ -1923,3 +1923,53 @@ test("both stage rails sit on the curb outside the walkable edge and use existin
     }
   }
 });
+
+test("the six stage lanterns and forty bridge lights align with one packed night batch", () => {
+  const { islandEdges } = lib("island-deck");
+  const { stageLights, lanternY } = lib("rail-contact");
+  const land = new T.Group(), night = new T.Scene();
+  const housing = new T.MeshBasicMaterial(), white = new T.MeshBasicMaterial();
+  const paints = {
+    grey: housing, ink: housing, brass: housing, copper: housing,
+    ivory: housing, amber: housing, white,
+  };
+  islandEdges(land, paints, housing);
+  land.updateMatrixWorld(true);
+  const glow = lib("lanterns").lanterns(night);
+  const batch = night.children[0];
+  const { fixture, radiance } = batch.geometry.attributes;
+  assert.ok(radiance.array instanceof Int8Array);
+  assert.equal(fixture.count, radiance.count);
+  const lamps = [];
+  land.traverse((o) => {
+    if (o.material === white) lamps.push(o.localToWorld(new T.Vector3(0, lanternY, 0)));
+  });
+  assert.equal(lamps.length, 46);
+  assert.equal(stageLights.length, 6);
+  assert.ok(batch.geometry.instanceCount * 2 <= 350);
+  let moving = 0;
+  for (let i = 0; i < fixture.count; i++) {
+    assert.ok(radiance.getX(i) > 0 && radiance.getY(i) > 0 && radiance.getZ(i) > 0);
+    if (radiance.getW(i) < 0) moving++;
+  }
+  assert.equal(moving, 60);
+  for (const p of lamps) {
+    const halo = new T.Vector3();
+    let n = 0;
+    for (let i = 0; i < fixture.count; i++) {
+      if (halo.fromBufferAttribute(fixture, i).distanceTo(p) > 1e-5) continue;
+      n++;
+      const stage = stageLights.some(({ x, z }) => Math.hypot(x - p.x, z - p.z) < 1e-5);
+      assert.ok(Math.abs(fixture.getW(i) - (stage ? 0.83 : 0.51)) < 1e-5);
+      assert.ok(Math.abs(radiance.getW(i) / 512 - 0.12) < 0.001);
+      assert.ok(radiance.getX(i) > radiance.getZ(i));
+    }
+    assert.equal(n, 1);
+  }
+  glow(1, 0);
+  assert.ok(batch.visible && night.children.length === 1);
+  glow(0, 0);
+  assert.equal(batch.visible, false);
+  lib("parts").disposeScene(land);
+  lib("parts").disposeScene(night);
+});

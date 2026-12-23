@@ -628,6 +628,7 @@ function MountedWorld({
     const chessboard = city
       ? chessSession(scene, camera, sound, wake, setMatch, setChessFailed)
       : null;
+    if (city && chessboard) city.sunlight.castStatic(chessboard.caster);
     illuminate.current = (value) => {
       if (!city) return;
       city.daylight.choose(value);

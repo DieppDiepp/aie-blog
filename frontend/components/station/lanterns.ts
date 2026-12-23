@@ -1,7 +1,7 @@
 import { deckRadius, lampRadius } from "./deck-bounds";
 import { bridges } from "./archipelago";
 import { lookoutBanks, lookoutLights } from "./lookout-border";
-import { lanternY } from "./rail-contact";
+import { gripOffset, lanternY, postInset, spans, stageLights } from "./rail-contact";
 import * as T from "three";
 import { entranceYaw } from "./atlas";
 import { zones, pavilionScale } from "./zones";
@@ -31,10 +31,10 @@ const vertexShader = /* glsl */ `
       gl_Position = vec4(2., 2., 2., 1.);
       return;
     }
-    eye.xyz *= 1. - max(0.,radiance.w) / depth;
+    eye.xyz *= 1. - max(0.,radiance.w) / (512. * depth);
     eye.xy += position.xy * min(fixture.w, depth * .32);
     local = position.xy;
-    tint = radiance.rgb * gain * flicker;
+    tint = radiance.rgb * (gain / 64.) * flicker;
     gl_Position = projectionMatrix * eye;
   }
 `;
@@ -94,9 +94,23 @@ export function lanterns(scene: T.Scene) {
     }
   }
 
-  for (const { x, z } of lookoutLights) {
+  for (const { x, z } of [...lookoutLights, ...stageLights]) {
     positions.push(x, lanternY, z, 0.83);
     colors.push(1, 0.55, 0.17, 0.12);
+  }
+
+  // Carry the glints across the causeways. Use smaller lenses than
+  // those on the viewing terraces to preserve the night sightline.
+  for (const { x, z, half, length, start } of bridges) {
+    const n = spans(length);
+    for (const side of [-1, 1]) {
+      const rail = side * (half + gripOffset);
+      for (let i = 0; i <= n; i++) {
+        const at = start + postInset + ((length - 2 * postInset) * i) / n;
+        positions.push(x * at + z * rail, lanternY, z * at - x * rail, 0.51);
+        colors.push(0.86, 0.48, 0.17, 0.12);
+      }
+    }
   }
 
   // A low scattering of fireflies above the pool and along the garden.
@@ -139,10 +153,13 @@ export function lanterns(scene: T.Scene) {
     "fixture",
     new T.InstancedBufferAttribute(new Float32Array(positions), 4),
   );
-  geo.setAttribute(
-    "radiance",
-    new T.InstancedBufferAttribute(new Float32Array(colors), 4),
+  // Keep fixture positions at full precision. The glints need just
+  // six fractional bits for colour, and a 2 mm step for lens setback.
+  // A negative code still identifies insects with no lens.
+  const light = Int8Array.from(colors, (v, i) =>
+    i % 4 === 3 ? (v < 0 ? -1 : Math.round(v * 512)) : Math.round(v * 64),
   );
+  geo.setAttribute("radiance", new T.InstancedBufferAttribute(light, 4));
   geo.instanceCount = positions.length / 4;
   // The base quad alone cannot describe the bounds of billboard instances.
   geo.boundingSphere = new T.Sphere(new T.Vector3(), deckRadius);

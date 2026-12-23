@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { Color, Square } from "chess.js";
+import { deckY } from "./deck-bounds";
 import { table } from "./chess-place";
 import { fixLocal } from "./parts";
 import type { Position } from "./movement";
@@ -31,7 +32,7 @@ export function chessSession(
   notify: (state: ChessState | null) => void,
   failed: (failed: boolean) => void,
 ) {
-  const model = wizardChess(true);
+  const model = wizardChess(true, deckY);
   const target = new T.Vector3(table.x, 1.05, table.z);
   // The sphere lives in camera space. Give the outside corners some
   // lead time before the first piece enters the picture on a pan.
@@ -175,6 +176,7 @@ export function chessSession(
     },
   };
   return {
+    caster: model.caster,
     controls,
     enter,
     get active() {

@@ -1,5 +1,9 @@
 import * as T from "three";
 import { entranceYaw } from "./atlas";
+import { stageLights } from "./rail-contact";
+import { lookoutLights } from "./lookout-border";
+import { piano } from "./piano-place";
+import { table } from "./chess-place";
 import { bridges } from "./archipelago";
 import { clearings, tarn } from "./terrain";
 import { deckRadius, islandRadius, lampRadius } from "./deck-bounds";
@@ -144,6 +148,20 @@ export function nightDeck() {
       arc(r, 0.18, color);
       c.restore();
     }
+    for (const { x, z } of [...stageLights, ...lookoutLights]) {
+      pool(x, z, 2.55, 2.55, "#a54b17");
+      pool(x, z, 1.25, 1.25, "#ffe7af");
+    }
+    // Piano marquetry and the two colours of the board's corner gems.
+    // Local +Z on the board points east after the quarter turn.
+    c.save();
+    c.translate(piano.x, piano.z);
+    arc(1.73, 0.48, "#6a300e");
+    arc(1.76, 0.16, "#ffbd68");
+    c.restore();
+    for (const x of [-1.54, 1.54])
+      for (const z of [-1.54, 1.54])
+        pool(table.x + x, table.z + z, 1.45, 1.45, x < 0 ? "#267477" : "#aa5b20");
     for (const r of [9.45, 18.6]) {
       arc(r, 0.38, "#733206");
       c.setLineDash([0.7, 0.19]);
