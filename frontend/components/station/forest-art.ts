@@ -217,14 +217,23 @@ export function forestTree(
     exposure = 1,
     kind: 2 | 3 | 7 = pine || cypress ? 7 : 3,
   ) {
-    const tapered = !close && kind === 7;
+    const broad = kind !== 7;
+    const curl = (broad ? 0.23 : 0.44) * Math.sin(a * 3);
     const corner = (edge: number, tip: number) => {
       // Crop transparent atlas margins on the far cards. Keep the UV
       // scale and leaf size through the cut to the detailed branches.
       // Broadleaf cores use the denser middle of the fern sheet.
-      const margin = close ? 0 : tapered ? inset / 255 : 0.083;
+      const margin = close ? 0 : kind === 2 ? 0.083 : inset / 255;
       const u = margin + (1 - 2 * margin) * edge;
       const t = margin + (1 - 2 * margin) * tip;
+      let span = 1;
+      if (hang) span = 1.16 - 0.51 * t;
+      else if (broad) span = 1.09 - 0.2 * t;
+      else if (!close) span = 1.17 - 0.55 * t;
+      // The flexible end of a hanging spray is in the shade. Leave its
+      // wind coordinate pointing down, but put the highlight at its root.
+      const drape = broad && hang;
+      const sunlit = drape ? !tip : !!tip;
       const anchor = offset(
         p,
         a,
@@ -235,17 +244,15 @@ export function forestTree(
         offset(
           anchor,
           a + Math.PI / 2,
-          (u - 0.5) *
-            w *
-            (hang ? 1.16 - 0.51 * t : tapered ? 1.17 - 0.55 * t : 1),
-          h * 0.44 * (u - 0.5) * Math.sin(a * 3),
+          (u - 0.5) * w * span,
+          h * curl * (u - 0.5),
         ),
-        palette[tip ? 2 : 1],
-        exposure * (tip ? 1.09 : 0.79),
+        palette[sunlit ? 2 : 1],
+        exposure * (drape && tip ? 0.59 : tip ? 1.09 : 0.79),
         kind,
-        kind === 2 ? 0.5 + 0.88 * (u - 0.5) : u,
+        u,
         // Evergreen crests always point up, including drooping boughs.
-        kind === 2 ? 0.5 + 0.88 * (t - 0.5) : kind === 7 && hang ? 1 - t : t,
+        kind === 7 && hang ? 1 - t : t,
       );
     };
     const first = corner(0, 0),
@@ -401,7 +408,10 @@ export function forestTree(
   else if (pine || cypress)
     // Don't let the coarse stem pierce the thin upper tiers.
     trunk([foot, [0, 4.68, 0]], [0.41, 0.14], 3);
-  else trunk([foot, bend, head], [0.42, 0.31, 0.21], 3);
+  else {
+    trunk([foot, bend], [0.42, 0.29], 3);
+    fan(stemRing, vertex(head, bark[1], 0.82, 1, 0.5, head[1] / 11));
+  }
 
   if (palm) {
     // Both tiers share the same anchor and cutout at every distance.
@@ -598,16 +608,16 @@ export function forestTree(
     const crown = offset(head, v, 0.26, acacia ? 0.06 : 0.16);
     if (close) cluster(crown, width * 1.14, depth, leaf, 5);
     else {
-      // Intersect two sprays above the fork. Tilt them in opposite
-      // directions to keep the top filled during an aerial approach.
+      // Tilt the two upper lobes in opposite directions. The new outer
+      // layers overlap them, so neither needs to protrude at the sides.
       const top = offset(crown, 0, 0, depth * 0.25);
       const phase = v * 1.27;
       leafSpray(
         top,
         phase,
-        2.4 * width,
-        1.77 * depth,
-        1.1 * width,
+        2.48 * width,
+        1.87 * depth,
+        0.68 * width,
         leaf,
         false,
         0.89,
@@ -616,9 +626,9 @@ export function forestTree(
       leafSpray(
         top,
         phase + Math.PI / 2,
-        2.43 * width,
-        1.75 * depth,
-        -1.02 * width,
+        2.47 * width,
+        1.82 * depth,
+        -0.51 * width,
         leaf,
         false,
         0.97,
@@ -627,48 +637,65 @@ export function forestTree(
     }
     for (let i = 0; i < 4; i++) {
       const angle = (i * tau) / 4 + v * 0.73 + 0.16 * Math.cos(4 * i + v);
+      const bank = Math.sin(i * 5 + v);
       const branch = offset(
         head,
         angle,
-        width * (close ? 0.82 : 0.92 + 0.08 * Math.sin(3 * i + v)),
-        (acacia ? -0.82 : -1.12) + Math.sin(i * 5 + v) * (acacia ? 0.27 : 0.68),
+        width * 0.86,
+        (acacia ? -0.61 : -1.04) + bank * (acacia ? 0.21 : 0.48),
       );
-      if (!close) {
-        // Taper a limb from the fork under each pair of sprays so
-        // the arch still reads from below the bridge.
-        // Follow the fork into the canopy even on the distant trunk.
-        const tip = vertex(branch, bark[1], 0.82, 1, i / 4, branch[1] / 11);
-        const side = Math.floor((angle * 3) / tau) % 3;
-        indices.push(stemRing[side], stemRing[(side + 1) % 3], tip);
-        leafSpray(
-          offset(branch, angle, -0.05 * width, 0.3 * depth),
-          angle + 0.13,
-          width * 2.04,
-          depth * 1.97,
-          -width * 1.02,
-          leaf,
-          false,
-          0.83,
-        );
-        leafSpray(
-          branch,
-          angle + 1.47,
-          width * 1.88,
-          depth * 1.55,
-          -width * 1.11,
-          leaf,
-          flower,
-          0.98,
-        );
-        continue;
-      }
-      cluster(branch, width * 0.84, depth * 0.91, leaf, 6, 0.95);
       const elbow = offset(
         bend,
         angle + 0.33 * Math.sin(v + i),
         0.86 + 0.4 * Math.sin(i * 5),
         1.32 + i * 0.22,
       );
+      if (!close) {
+        // Two crooked limbs take the place of four straight spikes.
+        // Their elbow and tip coincide with the detailed branch centres.
+        if ((i + v) % 2 === 0) {
+          const side = Math.floor((angle * 3) / tau) % 3;
+          const a = stemRing[side],
+            b = stemRing[(side + 1) % 3];
+          const joint = (s: number) =>
+            vertex(
+              offset(elbow, angle + Math.PI / 2, s * 0.14),
+              bark[1],
+              0.9 + 0.08 * s,
+              1,
+              0.31 + 0.18 * s,
+              elbow[1] / 11,
+            );
+          const l = joint(-1),
+            r = joint(1);
+          const tip = vertex(branch, bark[1], 0.82, 1, 0.31, branch[1] / 11);
+          indices.push(a, b, l, l, b, r, l, r, tip);
+        }
+        // A sunlit spray reaches inwards. A cooler skirt falls away
+        // from the same branch, exposing different lobes as we orbit.
+        leafSpray(
+          offset(branch, angle, -0.19 * width, 0.18 * depth),
+          angle + 0.19 * bank,
+          width * 2.02,
+          depth * 1.98,
+          -width * (0.69 + 0.14 * bank),
+          leaf,
+          false,
+          0.92,
+        );
+        leafSpray(
+          offset(branch, angle, 0.09 * width, -0.26 * depth),
+          angle + 1.27 + 0.19 * bank,
+          width * 1.9,
+          depth * (flower ? 1.6 : 1.45),
+          width * (0.36 + 0.21 * bank),
+          leaf,
+          true,
+          0.87,
+        );
+        continue;
+      }
+      cluster(branch, width * 0.84, depth * 0.91, leaf, 6, 0.95);
       if (aerial) {
         trunk([bend, elbow, branch], [0.16, 0.095, 0.04], 3);
         const outer = offset(branch, angle + 0.32, 0.92, -0.67);
@@ -709,11 +736,11 @@ export function forestTree(
         for (let j = 0; j < 3; j++) {
           const a = angle + j * 0.52;
           const p = offset(spray, a, 0.67, 0.02);
-          const length = 0.97 + random() * 1.18;
+          const length = 0.96 + random() * 1.02;
           leafSpray(
             offset(p, a, 0, -length * 0.39),
             a,
-            0.72 + 0.64 * random(),
+            0.93 + 0.58 * random(),
             length * 1.44,
             0.21 + 0.55 * random(),
             leaf,

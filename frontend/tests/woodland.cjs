@@ -2699,8 +2699,8 @@ test("the sun pass borrows all 312 trees even before the first view and leaves l
   assert.match(shader.fragmentShader, /float pixel=fwidth\(rib\)/);
   assert.match(shader.fragmentShader, /palmLeaflet\(vTwig\.xy,vBlade\)/);
   assert.doesNotMatch(shader.fragmentShader, /vLocal|<lights_fragment_begin>/);
-  assert.match(shader.fragmentShader, /texture2D\(groveLeaf,vTwig\.xy\)/);
-  assert.equal(shader.fragmentShader.match(/texture2D\(groveLeaf,/g).length, 1);
+  assert.match(shader.fragmentShader, /textureLod\(groveLeaf,vTwig\.xy,level\)/);
+  assert.equal(shader.fragmentShader.match(/texture\w*\(groveLeaf,/g).length, 1);
   assert.equal(shader.fragmentShader.match(/texture2D\(groveBark,/g).length, 1);
   assert.match(shader.fragmentShader, /smoothstep\([^)]+,bark\.a\)/);
   assert.doesNotMatch(shader.fragmentShader, /#define AIE_GRASS_FAN/);
@@ -3102,6 +3102,76 @@ test("the 104 distant evergreens reduce cutout area with two intact sprays per t
   assert.ok(area < 8350);
 });
 
+test("156 distant broadleaf crowns keep their branch tips, shade the hanging leaves and limit cutout area", () => {
+  const { forestTree } = lib("forest-art");
+  let area = 0,
+    count = 0;
+  for (const { bridge, trees } of woods) {
+    const id = bridge.site.id;
+    for (const v of [0, 1, 2]) {
+      const palm = id === "lab" && v !== 2;
+      const conifer = id === "sky" || (id === "plaza" && v === 2);
+      if (palm || conifer) continue;
+      const copies = trees.filter((t) => t.variant === v).length;
+      count += copies;
+      const far = forestTree(id, v, false);
+      const { position, twig, color } = far.attributes;
+      const point = (i) => new T.Vector3().fromBufferAttribute(position, i);
+      const tips = [];
+      let droops = 0;
+      for (let i = 0; i < twig.count; i++) {
+        const kind = twig.getZ(i);
+        if (kind === 1 && position.getY(i) > 6) {
+          const tip = point(i);
+          if (Math.hypot(tip.x, tip.z) > 1) tips.push(tip);
+        }
+        if (kind !== 3) continue;
+        // Free ends have high V regardless of which way the spray hangs.
+        const root = point(i).lerp(point(i + 1), 0.5);
+        const end = point(i + 2).lerp(point(i + 3), 0.5);
+        assert.ok(twig.getY(i) < 26 && twig.getY(i + 2) > 229);
+        if (end.y < root.y) {
+          droops++;
+          assert.ok(color.getY(i) > color.getY(i + 2));
+          assert.ok(
+            point(i).distanceTo(point(i + 1)) >
+              point(i + 2).distanceTo(point(i + 3)),
+          );
+        }
+        i += 3;
+      }
+      assert.equal(droops, 4);
+      assert.equal(tips.length, 2);
+      for (const detail of [true, "aerial"]) {
+        const near = forestTree(id, v, detail);
+        const p = near.attributes.position,
+          tags = near.attributes.twig,
+          sample = new T.Vector3();
+        for (const tip of tips) {
+          // The detailed bough ends in a ring of radius 0.035 or 0.04.
+          let distance = Infinity;
+          for (let i = 0; i < p.count; i++) {
+            if (tags.getZ(i) !== 1) continue;
+            sample.fromBufferAttribute(p, i);
+            distance = Math.min(distance, tip.distanceTo(sample));
+          }
+          assert.ok(distance < 0.041);
+        }
+        near.dispose();
+      }
+      for (let j = 0; j < far.index.count; j += 3) {
+        const [a, b, c] = [0, 1, 2].map((i) => far.index.getX(j + i));
+        if (twig.getZ(a) === 1) continue;
+        area += copies * new T.Triangle(point(a), point(b), point(c)).getArea();
+      }
+      far.dispose();
+    }
+  }
+  assert.equal(count, 156);
+  // Unscaled leaf area was 15,593 m². Bound overdraw as well as triangles.
+  assert.ok(area > 14500 && area < 15400);
+});
+
 test("walking silhouettes map every core triangle into the foliage atlas within the distant forest budget", () => {
   const { forestTree } = lib("forest-art");
   let triangles = 0,
@@ -3154,8 +3224,8 @@ test("walking silhouettes map every core triangle into the foliage atlas within 
       g.dispose();
     }
   }
-  assert.ok(triangles > 0 && triangles <= 10504);
-  assert.ok(bytes <= 15948);
+  assert.ok(triangles > 0 && triangles <= 10348);
+  assert.ok(bytes <= 15882);
 });
 
 test("island culling matches testing all 312 crowns on fast turns and distant views", () => {

@@ -193,7 +193,12 @@ float trunkCoverage(vec3 eyeFromTree,vec3 eyeFromPlayer,float scale){
         // Even the lowest evergreen tiers catch skylight on their tips.
         if(twig.z>5.5) radial.y=instanceMatrix[1].y*(.18*(position.y-6.4)+1.28*vTwig.y);
         else if(position.y<1.3) radial.y=.9;
-        else radial.y=instanceMatrix[1].y*(.64+.71*(position.y-6.4)+.84*(vTwig.y-.5));
+        else {
+          // Tip colour follows the same ripple as the free leaves.
+          // Use height for skylight on both upright and hanging sprays.
+          radial.y=instanceMatrix[1].y*(1.06+.94*(position.y-6.4));
+          vColor.rgb*=1.+reed*(.13*rustle+.29*seed-.17);
+        }
         vNormal=normalMatrix*radial;
       }`,
         );
@@ -233,17 +238,24 @@ float trunkCoverage(vec3 eyeFromTree,vec3 eyeFromPlayer,float scale){
         float contact=smoothstep(-.32,.57,vBlade);
         diffuseColor.rgb=mix(diffuseColor.rgb,lichen,damp*.79)*(.48+.52*contact);
       }else if(vTwig.z>1.5 && vTwig.z<3.5){
-        vec4 leaves=texture2D(groveLeaf,vTwig.xy);
+        // Sample one mip of the 512px sheet, with a small bias to keep
+        // leaf clusters separate while the camera approaches the canopy.
+        vec2 dx=dFdx(vTwig.xy),dy=dFdy(vTwig.xy);
+        float level=.5*log2(max(1.,(dot(dx,dx)+dot(dy,dy))*(512.*512.*.21)));
+        vec4 leaves=textureLod(groveLeaf,vTwig.xy,level);
         // Thin edge-on sprays leave space for the limbs behind them.
         float angle=abs(vBlade);
+        // Feather the corners before the cutout to round the silhouette.
+        vec2 q=vTwig.xy-.5;
+        leaves.a*=1.-smoothstep(.11,.245,dot(q,q))*.63;
         if(vTwig.z<2.5){
-          if(leaves.a*smoothstep(.005,.13,angle)<.35) discard;
-          diffuseColor.rgb*=.55+leaves.g*2.94;
+          if(leaves.a*smoothstep(.07,.54,angle)<.35) discard;
+          diffuseColor.rgb*=.34+leaves.g*4.;
         }else{
-          float coverage=leaves.a*smoothstep(.01,.065,leaves.g)*smoothstep(.012,.19,angle);
+          float coverage=leaves.a*smoothstep(.01,.065,leaves.g)*smoothstep(.034,.41,angle);
           // Mips average small gaps into distant sprays. Retain their edges.
           if(coverage < mix(.54,.32,smoothstep(24.,96.,vViewPosition.z)))discard;
-          diffuseColor.rgb*=.45+min(leaves.g*4.6,1.72);
+          diffuseColor.rgb*=.29+min(leaves.g*5.7,1.94);
         }
       }else if(vTwig.z>5.5){
         vec4 fir=texture2D(groveNeedles,vTwig.xy);
