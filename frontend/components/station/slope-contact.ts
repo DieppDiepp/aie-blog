@@ -1,5 +1,4 @@
 import { terrainProbe, mayTouchHills } from "./terrain";
-import { ankleHeight } from "./gait";
 import { MathUtils } from "three";
 
 // Solve contact in local metres, then convert heights to the unscaled
@@ -76,11 +75,11 @@ export class SlopeContact {
     pitch: number,
     lift: number,
     hip: number,
+    flat: number,
   ) {
     const weight = this.weight;
     const step = this.grade * weight;
     // Pull in a reaching foot when the ground drops away from it.
-    const flat = ankleHeight(pitch);
     const drop =
       hip - lift - flat - step * forward - this.cross * weight * side;
     // Squared reach of the two leg segments, with a little knee flex.

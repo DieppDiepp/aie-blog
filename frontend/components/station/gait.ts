@@ -32,7 +32,9 @@ function supportAt(weight: number, length: number) {
 // Same pose keys at every pace. Map the first 26% to the full support
 // interval and use the rest for toe-off, knee recovery and heel strike.
 // Columns are phase, longitudinal position, sole clearance and toe pitch.
-const toeOff = 0.26;
+const toeOff = 0.26,
+  heelPeak = 0.55,
+  approach = 0.815;
 const keys = [
   [0, 0.37, 0, -0.16],
   [0.105, 0.37 - (0.82 * 0.105) / toeOff, 0, 0],
@@ -42,9 +44,9 @@ const keys = [
   // raises the ankle, so carry the shin forward in a shallow arc instead
   // of holding the sole nearly vertical behind the calf.
   [0.43, -0.535, 0.158, 1.01],
-  [0.55, -0.45, 0.294, 1.205],
+  [heelPeak, -0.45, 0.294, 1.205],
   [0.69, -0.067, 0.172, 0.78],
-  [0.815, 0.31, 0.097, 0.18],
+  [approach, 0.31, 0.097, 0.18],
   [0.95, 0.4, 0.036, -0.18],
   [1, 0.37, 0, -0.16],
 ];
@@ -89,7 +91,12 @@ function swingReach(i: number, f: number, span: number, support: number) {
   return contact[1] + (distance * weight) / (weight + (1 - u) ** 2);
 }
 
-export type Foot = { forward: number; lift: number; pitch: number };
+export type Foot = {
+  forward: number;
+  lift: number;
+  pitch: number;
+  rollWeight: number;
+};
 export function strideFoot(
   foot: Foot,
   phase: number,
@@ -117,6 +124,14 @@ export function strideFoot(
   else if (keys[i - 1][0] === toeOff || i === keys.length - 1)
     reach = swingReach(i, f, span, support);
   else reach = sample(i, 1, mix, start, end);
+  // Forward is the planted reference on the deck. Allow the ankle to
+  // roll over it through support, release by peak recovery, then restore
+  // the heel pivot on approach. Use pose time even for a short step.
+  const free =
+    t <= toeOff
+      ? 0
+      : Math.min(1, (t - toeOff) / (heelPeak - toeOff), (1 - t) / (1 - approach));
+  foot.rollWeight = 1 - free * free * (3 - 2 * free);
   foot.forward = (reach * support * length) / 0.82;
   // Keep the recovery low at walking pace. Let the toe trail behind
   // the knee before adding a higher heel flick at running speed.
@@ -133,13 +148,36 @@ export function strideFoot(
   }
 }
 
+// Positions of the last ball pad and the lowest toe pad on the foot mesh.
+// As the foot rolls forward, it pivots about the ball until the short
+// edge between these two pads lies flat, then about the toe.
+const ballZ = 0.176,
+  toeZ = 0.209;
+const ballDepth = 0.112,
+  toeDepth = 0.107;
+const padRun = toeZ - ballZ;
+const padRise = ballDepth - toeDepth;
+const edge = Math.hypot(padRun, padRise);
+
+// A point at (y=-depth, z) moves back by depth*sin + z*(1-cos)
+// around a fixed ankle. Move the ankle forward by that same distance.
+// At the toe pivot, include the extra length of the edge now on deck.
+export function ankleTravel(sin: number, cos: number) {
+  const arc = 1 - cos;
+  if (sin < 0) return ballDepth * sin - 0.078 * arc;
+  if (sin * edge < padRise) return ballDepth * sin + ballZ * arc;
+  return toeDepth * sin + toeZ * arc + (edge - padRun);
+}
+
 // Project the segmented tread and the wider rim of the sole onto the
 // deck normal. The ankle rises as the boot rolls from heel to toe.
 export function ankleHeight(pitch: number) {
-  const sin = Math.sin(pitch),
-    cos = Math.cos(pitch);
+  return soleHeight(Math.sin(pitch), Math.cos(pitch));
+}
+
+export function soleHeight(sin: number, cos: number) {
   return Math.max(
-    0.112 * cos + (sin < 0 ? -0.078 : 0.182) * sin,
+    ballDepth * cos + (sin < 0 ? -0.078 : 0.182) * sin,
     0.105 * cos + (sin < 0 ? -0.099 : 0.213) * sin,
     0.076 * cos + 0.221 * sin,
   );
@@ -153,13 +191,14 @@ export class Footstep implements Foot {
   forward: number;
   lift = 0;
   pitch = 0;
+  rollWeight = 0;
   private readonly rest: number;
   private driving = false;
   private age = 1;
   private delay = 0;
   private launching = false;
   gathered = 1;
-  private start = { forward: 0, lift: 0, pitch: 0, gathered: 1 };
+  private start = { forward: 0, lift: 0, pitch: 0, rollWeight: 0, gathered: 1 };
 
   constructor(side: number) {
     this.forward = this.rest = 0.009 * side;
@@ -169,7 +208,7 @@ export class Footstep implements Foot {
     this.driving = this.launching = false;
     this.age = this.gathered = 1;
     this.forward = this.rest;
-    this.lift = this.pitch = 0;
+    this.lift = this.pitch = this.rollWeight = 0;
   }
 
   step(
@@ -192,11 +231,12 @@ export class Footstep implements Foot {
       this.start.forward = this.forward;
       this.start.lift = this.lift;
       this.start.pitch = this.pitch;
+      this.start.rollWeight = this.rollWeight;
     }
     if (driving) strideFoot(this, phase, speed, spring);
     else {
       this.forward = this.rest;
-      this.lift = this.pitch = 0;
+      this.lift = this.pitch = this.rollWeight = 0;
     }
     const duration = this.launching ? 0.14 : driving ? 0.082 : 0.154;
     this.age += dt;
@@ -227,6 +267,8 @@ export class Footstep implements Foot {
     const distance = Math.abs(this.start.forward - this.forward);
     this.forward = this.start.forward + (this.forward - this.start.forward) * f;
     this.pitch = this.start.pitch + (this.pitch - this.start.pitch) * f;
+    this.rollWeight =
+      this.start.rollWeight + (this.rollWeight - this.start.rollWeight) * f;
     this.lift =
       this.start.lift +
       (this.lift - this.start.lift) * f +

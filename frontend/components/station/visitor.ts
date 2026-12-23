@@ -10,7 +10,7 @@ import { visitorShadow, type CapturePose } from "./visitor-shadow";
 import { RUN, SPRINT, type Walker } from "./movement";
 import { batchOutfit } from "./outfit";
 import { explorer } from "./visitorModel";
-import { Footstep, ankleHeight } from "./gait";
+import { Footstep, ankleTravel, soleHeight } from "./gait";
 import { CompanionMoments } from "./companion-moments";
 import { clearShoulder } from "./companion";
 
@@ -224,8 +224,8 @@ export function animateVisitor(
       const { s, thigh, calf, boot, arm, forearm, foot } = legs[i];
       const t = (phase + (s === 1 ? 0 : 0.5)) % 1;
       foot.step(t, pace, steps.striding, travel, dt, spring);
-      // Slide the support ankle backward by the distance travelled,
-      // then transfer the load from heel to toe before recovery.
+      // The reference on the ground recedes by the distance travelled.
+      // Resolve the ankle above it once the final foot pitch is known.
       let forward = T.MathUtils.lerp(
         foot.forward * (1 - dash) +
           (s < 0 ? -0.077 * plant : -0.244 * rise + 0.193 * point) +
@@ -261,7 +261,13 @@ export function animateVisitor(
         s * (0.089 - 0.008 * gather - 0.007 * walking) +
         shift +
         walking * weightShift;
-      let ankle;
+      // Use the same rotation for both axes. Roll before sampling the
+      // hillside so it sees the new contact at the ball and the toes.
+      const sinPitch = Math.sin(pitch),
+        cosPitch = Math.cos(pitch);
+      if (foot.rollWeight && grounded)
+        forward += foot.rollWeight * grounded * ankleTravel(sinPitch, cosPitch);
+      let ankle = soleHeight(sinPitch, cosPitch);
       if (terrain.active) {
         terrain.ankle(
           s * (0.078 - 0.026 * gather + (lane - 0.078) * walking),
@@ -269,11 +275,12 @@ export function animateVisitor(
           pitch,
           lift,
           hipHeight,
+          ankle,
         );
         pitch = terrain.pitch;
         forward = terrain.forward - transfer;
         ankle = terrain.height;
-      } else ankle = ankleHeight(pitch);
+      }
       const drop = hipHeight - ankle - lift;
       // The gathered ankles sit 29 mm inboard of their hips. Add the
       // change in squared lateral reach while leaning onto one side.

@@ -10,17 +10,22 @@ const { clearShoulder } = require("./.compiled/companion.js");
 
 // Sample the real boot mesh, including its angled treads. An ankle at the
 // right height alone doesn't prove the toe is clear of the deck.
-function sole(boot) {
+function sole(boot, pad) {
   const mesh = boot.children[0],
     pos = mesh.geometry.attributes.position;
   mesh.updateWorldMatrix(true, false);
   const m = mesh.matrixWorld.elements;
   let y = Infinity;
-  for (let i = 0; i < pos.count; i++)
-    y = Math.min(
-      y,
-      m[1] * pos.getX(i) + m[5] * pos.getY(i) + m[9] * pos.getZ(i) + m[13],
-    );
+  let lowest = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const h =
+      m[1] * pos.getX(i) + m[5] * pos.getY(i) + m[9] * pos.getZ(i) + m[13];
+    if (h < y) {
+      y = h;
+      lowest = i;
+    }
+  }
+  if (pad) pad.fromBufferAttribute(pos, lowest);
   return y + 0.078;
 }
 
@@ -445,10 +450,11 @@ test("the side profile keeps a rounded kneecap through the full running stride",
   }
 });
 
-test("the support ankle stays planted and the boot rolls clear of the deck at walking, running and sprint speeds", () => {
+test("the ground reference stays planted and the boot clears the deck at all paces", () => {
+  const { strideFoot } = require("./.compiled/gait.js");
   const rig = explorer(new T.Scene()),
     animate = animateVisitor(rig),
-    point = new T.Vector3();
+    foot = {};
   for (const reduce of [false, true])
     for (const speed of [0.4, 0.7, 1.2, 1.6, 2.5, 3.2, 4, 6, RUN, SPRINT]) {
       const w = steady(animate, speed, reduce);
@@ -468,15 +474,97 @@ test("the support ankle stays planted and the boot rolls clear of the deck at wa
         const y = sole(boot);
         assert.ok(y >= 0, "clipped deck at " + speed);
         if (i / count <= support) {
-          const ankle = boot.getWorldPosition(point).z;
-          strike ??= ankle;
-          assert.ok(Math.abs(ankle - strike) < 0.005, "sliding at " + speed);
+          // It is the support reference that stays still. A fixed ankle
+          // dragged the toes over 13 cm at running speed.
+          strideFoot(foot, i / count, speed);
+          const ground = w.pose.z + foot.forward;
+          strike ??= ground;
+          assert.ok(Math.abs(ground - strike) < 0.00001, "sliding at " + speed);
           assert.ok(y < 0.018, "floating at " + speed);
         }
       }
       assert.ok(Math.abs(w.pose.z - z - length) < 1e-6);
       assert.ok(Math.abs(w.stride - 2 * Math.PI) < 1e-6);
     }
+});
+
+test("both soles roll from heel to toe without dragging a planted pad", () => {
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    pose = animateVisitor(rig);
+  const pad = new T.Vector3(),
+    before = new T.Vector3(),
+    after = new T.Vector3(),
+    previous = new T.Matrix4();
+  for (const reduce of [false, true])
+    for (const speed of [0.4, 1.6, 2.15, 3.2, 4.5, RUN, SPRINT]) {
+      const duration = (supportFraction(speed) * cycleLength(speed)) / speed;
+      // Land exactly on both ends of support, even at a slow stick pace.
+      const count = Math.max(16, Math.ceil(duration * 120));
+      for (const { boot, s } of rig.limbs) {
+        const w = steady(pose, speed, reduce);
+        w.stride = s === 1 ? 0 : Math.PI;
+        const dt = duration / count;
+        let slip = 0, start, last;
+        for (let i = 0; i <= count; i++) {
+          if (i) w.step(dt);
+          pose(w, 1000 * i * dt, dt, reduce);
+          const height = sole(boot, pad);
+          assert.ok(height >= 0 && height < 0.018);
+          const matrix = boot.children[0].matrixWorld;
+          // Compare the same vertex across frames. When the weight
+          // transfers to the toe, the new pivot legitimately lies ahead.
+          if (i) {
+            before.copy(pad).applyMatrix4(previous);
+            after.copy(pad).applyMatrix4(matrix);
+            slip += Math.hypot(after.x - before.x, after.z - before.z);
+          } else assert.ok(pad.z < -0.07, "heel first");
+          previous.copy(matrix);
+          const z = boot.getWorldPosition(after).z;
+          start ??= z;
+          if (i) assert.ok(z >= last - 0.0001, "ankle reversed");
+          last = z;
+        }
+        assert.ok(pad.z > 0.17 && last - start > 0.03, "push off the toe");
+        assert.ok(slip < 0.003, `foot ${s} slid ${slip} m at speed ${speed}`);
+      }
+    }
+  require("./.compiled/parts").disposeScene(scene);
+});
+
+test("the ankle travels forward and the knee folds once as the toe leaves the deck", () => {
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    pose = animateVisitor(rig),
+    point = new T.Vector3();
+  for (const reduce of [false, true])
+    for (const speed of [0.15, 0.8, 1.6, 3.2, 4.5, RUN, SPRINT]) {
+      const w = steady(pose, speed, reduce);
+      const support = supportFraction(speed);
+      // Follow the release until just before the heel reaches its peak.
+      const duration = (0.36 * (1 - support) * cycleLength(speed)) / speed;
+      const count = Math.max(16, Math.ceil(120 * duration));
+      const dt = duration / count;
+      const { boot, calf } = rig.limbs[1];
+      w.stride = support * 2 * Math.PI;
+      let last, folding = false;
+      for (let i = 0; i <= count; i++) {
+        if (i) w.step(dt);
+        pose(w, i * dt * 1000, dt, reduce);
+        const z = boot.getWorldPosition(point).z;
+        const height = sole(boot);
+        const knee = calf.rotation.x;
+        if (i) {
+          assert.ok(z >= last.z - 0.0001, "ankle dragged at " + speed);
+          assert.ok(height >= last.height - 0.0005, "heel dipped at " + speed);
+          if (knee > last.knee + 0.0001) folding = true;
+          if (folding) assert.ok(knee >= last.knee - 0.0001, "second kick at " + speed);
+        }
+        last = { z, height, knee };
+      }
+      assert.ok(folding);
+    }
+  require("./.compiled/parts").disposeScene(scene);
 });
 
 test("the swing meets the planted step at deck speed on landing and release", () => {
@@ -763,6 +851,7 @@ test("the first step rejoins the regular stride even with light stick input", ()
           assert.equal(foot.forward, target.forward);
           assert.equal(foot.lift, target.lift);
           assert.equal(foot.pitch, target.pitch);
+          assert.equal(foot.rollWeight, target.rollWeight);
           assert.equal(foot.gathered, 0);
         }
       }
