@@ -259,9 +259,13 @@ export function hullPaint(
   const gardens = district === "gardens";
   return new T.ShaderMaterial({
     name: gardens ? "Winter garden and sails" : "Hull and service dock",
-    uniforms,
+    // Use the same view depth and daylight fog as the trees planted
+    // on these terraces, including the longer sightline during a flight.
+    fog: true,
+    uniforms: { ...uniforms, ...T.UniformsUtils.clone(T.UniformsLib.fog) },
     defines: gardens ? { GARDEN_DECK: 1 } : {},
     vertexShader: /* glsl */ `
+ #include <fog_pars_vertex>
  varying vec3 world,N;
  varying vec2 panel;
  uniform float journey;
@@ -273,12 +277,15 @@ export function hullPaint(
   mat3 axes=mat3(instanceMatrix);
   N=axes*(normal/vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2])));
   ${gardens ? "" : "dockPose(world,N,panel,journey);"}
-  gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+  vec4 mvPosition=viewMatrix*vec4(world,1.);
+  gl_Position=projectionMatrix*mvPosition;
+  #include <fog_vertex>
  }`,
     fragmentShader:
       sampleSky +
       /* glsl */ `
  uniform float journey;
+ #include <fog_pars_fragment>
  uniform sampler2D strata;
  varying vec3 world,N;
  varying vec2 panel;
@@ -457,9 +464,9 @@ export function hullPaint(
   float ambient=.44+.21*n.y;
   vec3 c=(shell*(ambient+.66*sun)+.46*glint)*light+glow;
   c*=(1.-.66*groove)*(.71+.29*frame);
-  vec3 haze=skyWeights.x*vec3(.64,.76,.84)+skyWeights.y*vec3(.72,.41,.35)+skyWeights.z*vec3(.024,.05,.14);
-  gl_FragColor=vec4(mix(haze,c,exp(-.000081*dot(eye,eye))),1.);
+  gl_FragColor=vec4(c,1.);
   #include <colorspace_fragment>
+  #include <fog_fragment>
  }`,
   });
 }

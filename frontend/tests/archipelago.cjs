@@ -319,6 +319,16 @@ test("sweeping past both districts keeps doors, glazing and sails on the right p
   const [dock, garden] = mesh.material;
   assert.equal(dock, paint);
   assert.equal(garden.uniforms.journey, journey);
+  // Fixed radial haze used to erase the structure underneath the crowns
+  // when switching from the walking lens to the long cinematic view.
+  for (const material of [dock, garden]) {
+    assert.ok(material.fog && material.uniforms.fogDensity && material.uniforms.fogColor);
+    assert.match(material.vertexShader, /#include <fog_pars_vertex>/);
+    assert.match(material.vertexShader, /mvPosition=viewMatrix\*vec4\(world,1\.\);[\s\S]*#include <fog_vertex>/);
+    assert.match(material.fragmentShader, /#include <fog_pars_fragment>/);
+    assert.match(material.fragmentShader, /#include <colorspace_fragment>\s*#include <fog_fragment>/);
+    assert.doesNotMatch(material.fragmentShader, /exp\(-\.000081/);
+  }
   assert.match(dock.vertexShader, /void dockPose/);
   assert.doesNotMatch(garden.vertexShader, /void dockPose/);
   assert.match(garden.fragmentShader, /vec3 winterGlass/);
