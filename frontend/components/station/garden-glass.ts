@@ -1,3 +1,5 @@
+import { superstructure } from "./ship-layout";
+
 // Port botanical terraces. Project a row of planters, warm ceiling
 // pendants and the inner galleries behind the glass. They have separate
 // depths, so sliding along either bridge moves them against the frame.
@@ -100,7 +102,12 @@ export const winterTerraces = /* glsl */ `
       groove=0.;
     }else{
       shell=vec3(.002,.006,.009);
-      glow=winterGlass(kind,vec2(u,v),aa,n,view,ray,light);
+      // Only the two northern atria face the chart room. The west
+      // terraces use the same glass finish around the fern galleries.
+      if(kind==12. && world.z<${(superstructure.sails.z / 2).toFixed(1)})
+        glow=compassGallery(vec2(u,1.-v),aa,n,view,ray);
+      else
+        glow=winterGlass(kind,vec2(u,v),aa,n,view,ray,light);
       glint*=.55;
       frame=1.;
       groove=0.;

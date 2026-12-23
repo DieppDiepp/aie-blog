@@ -17,6 +17,7 @@ module.exports = function checkSkyProjection() {
       throw Error(gl.getShaderInfoLog(stage));
     gl.attachShader(program, stage);
   }
+  if (!window.chartGLSL) throw Error("Missing navigation deck projection");
   if (!window.workshopGLSL) throw Error("Missing workshop parallax");
   if (!window.dockGLSL) throw Error("Missing dock motion");
   if (!window.panelGLSL) throw Error("Missing hull panel decoder");
@@ -38,7 +39,8 @@ module.exports = function checkSkyProjection() {
   add(
     gl.FRAGMENT_SHADER,
     window.skyProjectionGLSL + window.shoreGLSL + window.causticGLSL + window.turfGLSL +
-      window.gardenGLSL + window.trunkGLSL + window.hillGLSL + window.panelGLSL + window.dockGLSL + window.workshopGLSL +
+      window.gardenGLSL + window.trunkGLSL + window.hillGLSL + window.panelGLSL +
+      window.dockGLSL + window.workshopGLSL + window.chartGLSL +
       `
     // An opaque blocker shades the key only. For the back side of a
     // plate, neither light should even sample the depth texture.
@@ -228,6 +230,31 @@ module.exports = function checkSkyProjection() {
       vec2 legacy=panelCoordinates(vec2(36.,23.));
       bool packedOK=distance(panel,vec2(station/6.,2.*code+local/4095.))<.00002 &&
         distance(legacy,vec2(6.,23.))<.00002;
+      // Check the two optical depths on both rings with oblique rays.
+      // Cross the UV seam and clock wrap together, even at negative bays.
+      bool chartOK;
+      {
+        float upper=mod(row,2.);
+        vec2 sight=(uv*2.-1.)*2.38;
+        vec4 layers=chartPlanes(uv,sight,upper);
+        vec2 wall=uv-layers.xy, desk=uv-layers.zw;
+        float bay=mod(floor(row*.5),44.)-11.;
+        float slot=mod(bay,11.);
+        bool plot=slot==0. || slot==4. || slot==7.;
+        float time=48.*uv.x;
+        vec3 bearing=chartBearing(bay,time);
+        vec3 wrap=chartBearing(bay+22.,time+48.);
+        vec2 quarter=chartBearing(bay,time+2.).xy;
+        chartOK=distance(wall,desk/.32)<.00002 &&
+          dot(wall,sight)>dot(desk,sight)-.00001 &&
+          dot(wall,sight)>=.36*dot(sight,sight) &&
+          abs(chartLean(bay,time))<=.0181 &&
+          length(vec2(chartLean(bay,time),chartLean(bay,time+1.)))>.0178 &&
+          distance(bearing,wrap)<.003 &&
+          (plot ? bearing.z==1. && abs(length(bearing.xy)-1.)<.002 &&
+            distance(quarter,vec2(-bearing.y,bearing.x))<.003 : bearing==vec3(0.)) &&
+          abs(chartLean(bay,time)-chartLean(bay+22.,time+48.))<.0001;
+      }
       // Sample all six sweeps, both leaves, their normals and the wrap.
       float journey = row >= 254. ? 48. : 8.*(uv.x+mod(floor(row/2.),6.));
       float signZ = mod(row,2.)<1. ? 1. : -1.;
@@ -259,7 +286,7 @@ module.exports = function checkSkyProjection() {
         distance(spun,axisN)<.0002 && abs(length(spun)-1.)<.0015 &&
         distance(spun.yz,row<254. ? vec2(-sin(3.*a),cos(3.*a)) : vec2(0.,1.))<.003 &&
         steady==vec3(18.17,.08,signZ*.136) && rod==vec3(-1.,0.,0.);
-      verdict=vec4(!packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!dockOK ? .25 : !orbit ? .5 : matchBank ? 0. : 1.,
+      verdict=vec4(!packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!chartOK ? .125 : !dockOK ? .25 : !orbit ? .5 : matchBank ? 0. : 1.,
         !lilyOK ? .0625 : !lensOK ? .125 : !pavingOK ? .1875 : !turfOK ? .25 : !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
     }`,
   );
@@ -278,6 +305,7 @@ module.exports = function checkSkyProjection() {
     if (buf[i + 2] && buf[i + 2] < 90) throw Error("Turf drift at sample " + i / 4);
     if (buf[i + 2] && buf[i + 2] < 200) throw Error("Petal flight drift at sample " + i / 4);
     if (buf[i + 2]) throw Error("Foliage visibility drift at sample " + i / 4);
+    if (buf[i + 1] && buf[i + 1] < 48) throw Error("Navigation deck drift at sample " + i / 4);
     if (buf[i + 1] && buf[i + 1] < 90) throw Error("Dock drift at sample " + i / 4);
     if (buf[i + 1] && buf[i + 1] < 200) throw Error("Dial drift at sample " + i / 4);
     if (buf[i + 1]) throw Error("Shoreline drift at sample " + i / 4);

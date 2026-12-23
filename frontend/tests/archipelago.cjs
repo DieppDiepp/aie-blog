@@ -253,6 +253,57 @@ test("the three glazed halls meet the roof, close at each end and keep the balco
   }
 });
 
+test("the two navigation decks close over 22 bays without a kink in the window normals", (t) => {
+  const scene = new T.Scene(), land = new T.Group();
+  t.after(() => {
+    lib("parts").disposeScene(scene);
+    lib("parts").disposeScene(land);
+  });
+  const { sails, conservatory } = lib("ship-layout").superstructure;
+  lib("skyline").skyline(scene, new T.ShaderMaterial(), land, () => {},
+    new T.MeshBasicMaterial(), new T.MeshBasicMaterial());
+  const mesh = scene.getObjectByName("Station superstructure");
+  const { position, normal, uv } = mesh.geometry.attributes;
+  const pose = new T.Matrix4();
+  mesh.getMatrixAt(0, pose);
+  const rings = new Map();
+  for (let i = 0; i < uv.count; i++) {
+    if ((uv.getY(i) >> 12) !== 12) continue;
+    const p = new T.Vector3().fromBufferAttribute(position, i).applyMatrix4(pose);
+    if (p.z >= sails.z / 2) {
+      assert.ok(Math.hypot(p.x - conservatory.x, p.z) < conservatory.radius);
+      continue;
+    }
+    assert.ok(Math.hypot(p.x - sails.x, p.z - sails.z) < sails.radius);
+    const n = new T.Vector3().fromBufferAttribute(normal, i);
+    const side = (uv.getY(i) & 4095) / 4095;
+    assert.equal(side, p.y < 0 || (p.y > 1 && p.y < 2) ? 1 : 0);
+    const u = (uv.getX(i) - 256) / 2880;
+    if (!rings.has(p.y)) rings.set(p.y, []);
+    rings.get(p.y).push({ p, n, u });
+  }
+  assert.equal(rings.size, 4);
+  const rows = [...rings.values()];
+  for (const row of rows) {
+    assert.equal(row.length, 19);
+    assert.deepEqual(row[0].p, row.at(-1).p);
+    assert.deepEqual(row[0].n, row.at(-1).n);
+    for (const [i, { n, u }] of row.entries()) {
+      assert.ok(Math.abs(u - 22 * i / 18) < .0002);
+      const a = 2 * Math.PI * i / 18;
+      const tangent = new T.Vector3(13 * Math.cos(a), 0, -9.4 * Math.sin(a));
+      assert.ok(Math.abs(n.dot(tangent.normalize())) < .006);
+    }
+  }
+  for (const level of [0, 2]) {
+    for (const [i, { n, p }] of rows[level].entries()) {
+      const top = rows[level + 1][i];
+      assert.deepEqual(top.n, n);
+      assert.ok(Math.abs(n.dot(top.p.clone().sub(p).normalize())) < .006);
+    }
+  }
+});
+
 test("sweeping past both districts keeps doors, glazing and sails on the right programs", (t) => {
   const scene = new T.Scene(), land = new T.Group();
   const journey = { value: 0 };
@@ -271,6 +322,8 @@ test("sweeping past both districts keeps doors, glazing and sails on the right p
   assert.match(dock.vertexShader, /void dockPose/);
   assert.doesNotMatch(garden.vertexShader, /void dockPose/);
   assert.match(garden.fragmentShader, /vec3 winterGlass/);
+  assert.match(garden.fragmentShader, /vec3 compassGallery/);
+  assert.doesNotMatch(dock.fragmentShader, /vec3 compassGallery/);
   assert.doesNotMatch(dock.fragmentShader, /vec3 winterGlass/);
   assert.equal(garden.defines.GARDEN_DECK, 1);
   assert.equal(dock.defines.GARDEN_DECK, undefined);

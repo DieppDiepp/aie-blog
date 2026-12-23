@@ -1,6 +1,7 @@
 import * as T from "three";
 import { dockMotion, dockTools, dockPaint, dockSheet } from "./dock-finish";
 import { panelCoordinates } from "./skyline-panels";
+import { compassDeck } from "./compass-deck";
 import { gardenGlass, winterTerraces } from "./garden-glass";
 import { instanceUpdates } from "./instance-updates";
 import { flowerBed } from "./ship-layout";
@@ -295,7 +296,7 @@ export function hullPaint(
    return (overlap+max(0.,w+r+abs(d)-1.))*(.5/r);
  }
 
- ${gardens ? gardenGlass : dockTools}
+ ${gardens ? gardenGlass + compassDeck : dockTools}
  vec3 gallery(vec2 pane,vec2 aa,vec3 n,vec3 view,vec3 ray){
    vec2 p=vec2(3.*pane.x,1.-pane.y);
    vec2 offset=vec2(dot(view,vec3(n.z,0.,-n.x)),view.y)/max(.3,dot(n,view));

@@ -47,6 +47,7 @@ export function skyline(
   const xyz: number[] = [],
     uv: number[] = [],
     indices: number[] = [];
+  const glassNormals: number[] = [];
   const sectors: {
     box: T.Box3;
     start: number;
@@ -118,12 +119,20 @@ export function skyline(
         continue;
       }
       sweep(rows[j][2], n, Math.round(rx + rz), (t, k) => {
+        const sin = Math.sin(tau * t), cos = Math.cos(tau * t);
+        // Area weighting tilts the two ends of a jamb in opposite
+        // directions. Use the ellipse tangent and the rake of the glass
+        // so the interior does not kink across the UV seam or diagonals.
+        if (k === 0 && rows[j][2] === atrium) {
+          const [y0, r0] = rows[j - 1];
+          const [y1, r1] = rows[j];
+          const nx = sin / rx, nz = cos / rz;
+          const ny = (r0 - r1) / (y1 - y0);
+          const s = 1 / Math.hypot(nx, ny, nz);
+          glassNormals.push(xyz.length / 3, nx * s, ny * s, nz * s);
+        }
         const [y, r] = rows[j - 1 + k];
-        return [
-          x + Math.sin(tau * t) * rx * r,
-          y,
-          z + Math.cos(tau * t) * rz * r,
-        ];
+        return [x + sin * rx * r, y, z + cos * rz * r];
       });
     }
   }
@@ -371,12 +380,12 @@ export function skyline(
       [-4.4, 0.81, light],
       [-1.8, 0.985, service],
       [-1.48, 1, bronze],
-      [0.41, 0.985, pane],
+      [0.41, 0.985, atrium],
       [0.71, 1, light],
-      [1.28, 1, ivory],
-      [1.38, 0.87, ivory],
-      [3.65, 0.85, pane],
-      [4.18, 0.9, ivory],
+      [1.28, 1, lip],
+      [1.38, 0.87, soil],
+      [3.65, 0.85, atrium],
+      [4.18, 0.9, lip],
       [4.22, 0, steel],
     ],
     18,
@@ -452,6 +461,15 @@ export function skyline(
   g.setAttribute("uv", skylineUV(uv));
   g.setIndex(indices);
   surfaceNormals(g, 8);
+  const normal = g.getAttribute("normal");
+  for (let i = 0; i < glassNormals.length; i += 4) {
+    const v = glassNormals[i];
+    const x = glassNormals[i + 1];
+    const y = glassNormals[i + 2];
+    const z = glassNormals[i + 3];
+    normal.setXYZ(v, x, y, z);
+    normal.setXYZ(v + 1, x, y, z);
+  }
   // Use the same instance transform as the hull to decode fixed-point
   // metres. All districts fit in ±64 m. The half-step (0.977 mm) is
   // inside the world-space margin used by finish(), even at the sails.

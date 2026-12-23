@@ -29,7 +29,9 @@ module.exports = async function checkRecovery(browser, base) {
       window.surfaces = [];
       sessionStorage.setItem(
         "aie.pose",
-        JSON.stringify({ x: -38, z: -26, yaw: 0.62, heading: 0.62 }),
+        // Face across the ship so both hull programs are visible.
+        // A view out to sea correctly culls the northern atria.
+        JSON.stringify({ x: -38, z: -26, yaw: -1.54, heading: -1.54 }),
       );
       // WebGL 2 can be available without renderable floating-point colours.
       // Exercise the second recovery in that configuration.
@@ -67,6 +69,12 @@ module.exports = async function checkRecovery(browser, base) {
           const end = code.indexOf("vec3 workshopWindow(", start);
           if (start >= 0 && end > start)
             window.workshopGLSL = code.slice(start, end);
+        }
+        if (!window.chartGLSL) {
+          const start = code.indexOf("vec4 chartPlanes(");
+          const end = code.indexOf("vec3 compassGallery(", start);
+          if (start >= 0 && end > start)
+            window.chartGLSL = code.slice(start, end);
         }
         if (!window.panelGLSL) {
           const start = code.indexOf("vec2 panelCoordinates(");
@@ -229,7 +237,7 @@ module.exports = async function checkRecovery(browser, base) {
     const pose = await page.evaluate(() =>
       JSON.parse(sessionStorage.getItem("aie.pose")),
     );
-    assert.equal(pose.yaw, 0.62);
+    assert.equal(pose.yaw, -1.54);
     assert.equal(pose.x, -38);
     assert.equal(pose.z, -26);
     // A second loss in quick succession must not start a retry loop.
