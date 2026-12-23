@@ -145,7 +145,54 @@ test("Shift no longer boosts a running character", () => {
   assert.equal(w.sprinting, false);
   assert.ok(Math.abs(w.speed - RUN) < 0.01);
 });
-test("wall contact, movement at 30/60/120 Hz and sprint", () => {
+test("holding forward past an interaction prompt carries a running approach along the rim", () => {
+  const { obstacles, table, byTable } = require("./.compiled/chess-place.js");
+  const { piano, byPiano } = require("./.compiled/piano-place.js");
+  for (const site of obstacles) {
+    // Approach the furniture from the aisle, not from beyond the deck rail.
+    const yaw = site === piano ? -Math.PI / 2 : site === table ? Math.PI / 2 : 0;
+    const sin = Math.sin(yaw),
+      cos = Math.cos(yaw);
+    for (const hz of [15, 30, 60, 144, 240])
+      for (const offset of [-0.025, 0, 0.025]) {
+        const w = new Walker({
+          ...spawn,
+          x: site.x + (site.radius + 4) * sin + offset * cos,
+          z: site.z + (site.radius + 4) * cos - offset * sin,
+          yaw,
+        });
+        const key = hz === 144 ? "arrowup" : "w";
+        w.keys.add(key, 0);
+        let prompted = false;
+        for (let i = 0; i < hz; i++) {
+          w.step(1 / hz);
+          const dx = w.pose.x - site.x,
+            dz = w.pose.z - site.z;
+          assert.ok(Math.hypot(dx, dz) >= site.radius - 1e-6);
+          prompted ||= site === table
+            ? byTable(w.pose)
+            : site === piano
+              ? byPiano(w.pose)
+              : w.active === site.id;
+          if (prompted) {
+            assert.equal(w.keys.directions, "w");
+            assert.ok(w.speed > 2, [site.id, hz, offset, i, w.speed]);
+          }
+        }
+        assert.ok(prompted);
+        const side = (w.pose.x - site.x) * cos - (w.pose.z - site.z) * sin;
+        assert.ok(side * (offset < 0 ? -1 : 1) > 1, [site.id, hz, offset, side]);
+        assert.equal(w.pose.yaw, yaw);
+        w.keys.delete(key, 1000);
+        const { x, z } = w.pose;
+        for (let i = 0; i < hz / 2; i++) w.step(1 / hz);
+        assert.ok(Math.hypot(w.pose.x - x, w.pose.z - z) < 0.19);
+        assert.equal(w.locomotionActive, false);
+      }
+  }
+});
+
+test("a sustained forward sprint clears the well without entering it", () => {
   for (const rate of [30, 60, 120]) {
     const w = new Walker(spawn);
     w.keys.add("w");
@@ -154,8 +201,9 @@ test("wall contact, movement at 30/60/120 Hz and sprint", () => {
       w.step(1 / rate);
       valid(w.pose);
     }
-    assert.equal(w.active, "core");
-    assert.equal(w.pose.z, 5.2);
+    assert.equal(w.active, undefined);
+    assert.ok(w.pose.z < -7);
+    assert.ok(w.speed > SPRINT * 0.95);
     w.stop();
     w.step(1);
     assert.equal(w.speed, 0);
@@ -947,9 +995,9 @@ test("compressed camera clears the runner, including the middle of the turn", ()
   }
 });
 
-test("wall contact frees reverse input on frame one without side drift", () => {
+test("a resting wall push frees reverse input on frame one without side drift", () => {
   for (const hz of [10, 30, 60, 144]) {
-    const w = new Walker(spawn);
+    const w = new Walker({ ...spawn, z: zones[0].radius });
     w.keys.add("w");
     for (let i = 0; i < 2 * hz; i++) w.step(1 / hz);
     assert.ok(Math.abs(w.velocity.z) < 1e-6);

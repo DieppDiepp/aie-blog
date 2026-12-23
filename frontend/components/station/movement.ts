@@ -1,4 +1,5 @@
 import { dock, onLand } from "./archipelago";
+import { obstacles } from "./chess-place";
 import { DanceSequence } from "./dance-sequence";
 import { nearbyObstacles } from "./island-paths";
 import { landing } from "./atlas";
@@ -92,7 +93,13 @@ function sweepDash(p: Position, x: number, z: number, ux: number, uz: number) {
 // momentum opposing the requested direction. On a facade, compare with
 // the direction the wall actually permits, so reversing a diagonal slide
 // doesn't first push the traveller farther along the original tangent.
-function pivot(p: Position, velocity: Position, x: number, z: number) {
+function pivot(
+  p: Position,
+  velocity: Position,
+  x: number,
+  z: number,
+  launching: boolean,
+) {
   if (velocity.x * x + velocity.z * z >= -1e-9) return;
   // Against a rail the previous slide has only one free axis. An
   // opposing diagonal that still points out of bounds reverses it
@@ -101,16 +108,21 @@ function pivot(p: Position, velocity: Position, x: number, z: number) {
     velocity.x = velocity.z = 0;
     return;
   }
+  let contact = false;
   for (const zone of nearbyObstacles(p)) {
     const nx = p.x - zone.x,
       nz = p.z - zone.z;
     const d2 = nx * nx + nz * nz;
     if (d2 > zone.radius * zone.radius + 1e-6) continue;
+    contact = true;
     const into = Math.min(0, (nx * x + nz * z) / d2);
     x -= into * nx;
     z -= into * nz;
     break;
   }
+  // Preserve free jump momentum. At a wall the player can still push
+  // away on takeoff instead of carrying an assisted slide into the air.
+  if (launching && !contact) return;
   const length2 = x * x + z * z;
   if (length2 < 1e-12) return;
   const against = Math.min(0, (velocity.x * x + velocity.z * z) / length2);
@@ -432,10 +444,45 @@ export class Walker {
     } else if (!x && !z) {
       brake(p, this.velocity, this.airborne, dt);
     } else {
+      // A head-on run has no tangent left after collision. Lean into the
+      // nearer side over the last fraction of a stride, before projection
+      // can park a held direction. A centred approach passes on the right.
+      // Keep deliberate stops, taps, rails and indoor furniture unchanged.
+      if (
+        !this.indoorBounds &&
+        !this.airborne &&
+        this.speed > 1 &&
+        this.back === -1 &&
+        !this.right &&
+        this.keys.directions === "w"
+      ) {
+        const lead = pace * 0.13;
+        for (const site of obstacles) {
+          const dx = p.x - site.x,
+            dz = p.z - site.z;
+          const reach = site.radius + lead;
+          if (Math.abs(dx) > reach || Math.abs(dz) > reach) continue;
+          if (dx * x + dz * z >= 0) continue;
+          const d = Math.hypot(dx, dz);
+          if (d >= reach || !d) continue;
+          const tangent = (dz * x - dx * z) / d;
+          // Only add the missing sideways component on a direct approach.
+          const boost = 0.56 - Math.abs(tangent);
+          if (boost > 0) {
+            const t = Math.min(1, (reach - d) / lead);
+            const side = tangent < -1e-8 ? -1 : 1;
+            const steer = (side * boost * t * t * (3 - 2 * t)) / d;
+            x += dz * steer;
+            z -= dx * steer;
+          }
+          break;
+        }
+      }
       const m = pace / Math.max(1, Math.hypot(x, z));
       // In free flight the walker carries momentum but can still steer.
       // Assisted routes keep their braking model to avoid overshooting.
-      if (!this.airborne && !this.goal) pivot(p, this.velocity, x, z);
+      if (!this.goal && (!this.airborne || this.flight === FLIGHT_TIME))
+        pivot(p, this.velocity, x, z, this.airborne);
       const response = this.airborne && !this.goal ? 9 : 23;
       blend = 1 - Math.exp(-dt * response);
       const ax = x * m - this.velocity.x,

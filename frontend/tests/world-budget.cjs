@@ -1618,7 +1618,11 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       ]) {
         for (const hold of ["rmb", "opposed", "wall", "rail", "touchSprint"]) {
           const clock = new Cadence();
-          city.arrive(hold === "rail" ? rail : lib("movement").spawn);
+          // A running approach now slides. Test an actual resting push
+          // against the rim so we still catch idle render regressions.
+          const spawn = lib("movement").spawn;
+          const wall = { ...spawn, z: lib("zones").zones[0].radius };
+          city.arrive(hold === "rail" ? rail : hold === "wall" ? wall : spawn);
           if (hold === "rmb" || hold === "touchSprint") w.keys.add(hold);
           else w.keys.add("w", 0);
           if (hold === "opposed") w.keys.add("s", 0);

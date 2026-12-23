@@ -53,11 +53,19 @@ module.exports = async (t, b, base) => {
     });
     assert.ok(gap > 4, "drive hint spacing at " + width + "px: " + gap);
   }
+  // One keydown must carry the player from spawn into F range and
+  // around the well, even if no keyboard repeat reaches the page.
   await k.down("w");
-  await p.waitForFunction(
-    () =>
-      new DOMMatrix(document.querySelector(".st-compass span").style.transform)
-        .m42 <= 10.41,
+  await p.locator('.st-interact[aria-label="Giếng tri thức"]').waitFor();
+  await p.waitForFunction(() => {
+    const pos = new DOMMatrix(
+      document.querySelector(".st-compass span").style.transform,
+    );
+    return pos.m42 <= 10.41 && Math.abs(pos.m41) > 2;
+  });
+  assert.equal(
+    await p.locator(".st-world canvas").getAttribute("data-drive"),
+    "w",
   );
   await k.up("w");
   const contact = await position();

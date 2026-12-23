@@ -947,7 +947,7 @@ test("bridge sight lines keep diagonal approaches and reject exits through a rai
   }
 });
 
-test("each bridge leads straight through its inlay toward the door, without a final detour", () => {
+test("bridges lead straight into door range and a held W then follows the facade", () => {
   const { itinerary } = lib("atlas");
   const { roomSpace } = lib("room-walk");
   for (const { x, z, start, length, site } of bridges) {
@@ -963,11 +963,20 @@ test("each bridge leads straight through its inlay toward the door, without a fi
     const steps = Math.ceil(
       60 * ((path.length + 1.16) / lib("movement").RUN + 0.25),
     );
-    for (let i = 0; i < steps; i++) walker.step(1 / 60);
+    let prompted = false;
+    for (let i = 0; i < steps; i++) {
+      walker.step(1 / 60);
+      if (!prompted) {
+        assert.ok(Math.abs(room.local(walker.pose).x) < 1e-6);
+        prompted = walker.active === site.id;
+      }
+    }
+    assert.ok(prompted);
     assert.equal(walker.active, site.id);
     const local = room.local(walker.pose);
-    assert.ok(Math.abs(local.x) < 1e-6);
-    assert.ok(Math.abs(local.z - site.radius) < 1e-6);
+    assert.ok(Math.abs(local.x) > 0.5);
+    assert.ok(Math.abs(Math.hypot(local.x, local.z) - site.radius) < 1e-6);
+    assert.ok(walker.locomotionActive);
   }
 });
 
