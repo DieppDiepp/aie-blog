@@ -525,6 +525,70 @@ test("rear stride keeps planted heels parallel as weight passes over the support
   require("./.compiled/parts").disposeScene(scene);
 });
 
+test("the recovering leg clears the deck without showing a vertical sole throughout the rear swing", () => {
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    pose = animateVisitor(rig),
+    ankle = new T.Vector3(),
+    toe = new T.Vector3();
+  const samples = 96;
+  for (const reduce of [false, true])
+    for (const speed of [1.6, 3.2, 4.5, RUN, SPRINT]) {
+      const w = steady(pose, speed, reduce);
+      const dt = cycleLength(speed) / (speed * samples);
+      w.stride = 0;
+      const swing = rig.limbs.map(() => ({ steep: 0, lift: 0 }));
+      for (let i = 0; i < samples; i++) {
+        if (i) w.step(dt);
+        pose(w, i * dt * 1000, dt, reduce);
+        for (const [j, { boot }] of rig.limbs.entries()) {
+          // The ankle compensates for the shin. Measure the foot in world
+          // space including the rig scale, not just the last joint angle.
+          boot.getWorldPosition(ankle);
+          boot.localToWorld(toe.set(0, 0, 0.2));
+          const pitch = Math.atan2(ankle.y - toe.y, toe.z - ankle.z);
+          assert.ok(pitch < (71 * Math.PI) / 180, "vertical sole at " + speed);
+          if (pitch > (65 * Math.PI) / 180) swing[j].steep++;
+          swing[j].lift = Math.max(swing[j].lift, sole(boot));
+        }
+      }
+      for (const { steep, lift } of swing) {
+        assert.ok(steep < samples / 6, "heel held up too long at " + speed);
+        if (speed >= 4.5)
+          assert.ok(lift > 0.2 && lift < 0.27, "high kick or shuffle");
+        else assert.ok(lift > 0.025 && lift < 0.04 * speed, "high walking step");
+      }
+    }
+  require("./.compiled/parts").disposeScene(scene);
+});
+
+test("each foot tapers to a rounded heel with the arch on the inside", () => {
+  const scene = new T.Scene();
+  for (const { boot, s } of explorer(scene).limbs) {
+    const pad = boot.children[0].geometry.attributes.position;
+    let heel = 0,
+      inner = 0,
+      outer = 0,
+      ball = 0;
+    for (let i = 0; i < pad.count; i++) {
+      const z = pad.getZ(i),
+        x = s * pad.getX(i);
+      if (z < -0.015) heel = Math.max(heel, Math.abs(x));
+      if (z > 0 && z < 0.08) {
+        inner = Math.max(inner, -x);
+        outer = Math.max(outer, x);
+      }
+      if (z > 0.1 && z < 0.15) ball = Math.max(ball, Math.abs(x));
+    }
+    assert.ok(heel > ball * 0.6 && heel < ball * 0.76, "blocky heel");
+    assert.ok(
+      inner > outer * 0.65 && inner < outer * 0.85,
+      "missing medial arch",
+    );
+  }
+  require("./.compiled/parts").disposeScene(scene);
+});
+
 test("the skipping accent stays inside recovery and eases back to a low walk or a level sprint", () => {
   const { strideFoot } = require("./.compiled/gait");
   const flat = {},

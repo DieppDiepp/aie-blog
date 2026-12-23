@@ -33,11 +33,12 @@ const keys = [
   [0.105, 0.37 - (0.82 * 0.105) / 0.26, 0, 0],
   [0.19, 0.37 - (0.82 * 0.19) / 0.26, 0, 0.26],
   [0.26, -0.45, 0, 0.67],
-  [0.43, -0.64, 0.19, 1.26],
-  [0.55, -0.52, 0.39, 1.51],
-  // Unfold the trailing foot earlier. Toe pitch already adds to ankle
-  // height, so taper the clearance as the shin swings under the hips.
-  [0.69, -0.091, 0.17, 0.76],
+  // Release the rear foot before lifting the heel. The toe roll already
+  // raises the ankle, so carry the shin forward in a shallow arc instead
+  // of holding the sole nearly vertical behind the calf.
+  [0.43, -0.58, 0.158, 1.01],
+  [0.55, -0.45, 0.294, 1.205],
+  [0.69, -0.067, 0.172, 0.78],
   [0.815, 0.31, 0.097, 0.18],
   [0.938, 0.465, 0.043, -0.19],
   [1, 0.37, 0, -0.16],
@@ -97,8 +98,8 @@ export function strideFoot(
     // pointed toe forward. Unroll to the same heel strike before landing.
     const push = Math.max(0, 1 - ((t - 0.39) / 0.13) ** 2);
     const point = Math.max(0, 1 - ((t - 0.805) / 0.163) ** 2);
-    foot.pitch += spring * (0.145 * push * push + 0.34 * point * point);
-    foot.lift += spring * (0.054 * push * push + 0.031 * point * point);
+    foot.pitch += spring * (0.084 * push * push + 0.34 * point * point);
+    foot.lift += spring * (0.041 * push * push + 0.031 * point * point);
   }
 }
 
