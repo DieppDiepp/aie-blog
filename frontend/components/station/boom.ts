@@ -3,6 +3,7 @@ import { cameraEdge, elderRadius } from "./deck-bounds";
 import { walkObstacles as zones } from "./island-paths";
 import { planters, superstructure } from "./ship-layout";
 import { terrainHeight } from "./terrain";
+import { walkFocus } from "./lens";
 import type { Pose, Position, Walker } from "./movement";
 
 // For a wall at distance d and radius r, a camera ray intersects at
@@ -159,17 +160,29 @@ export function frameBoom(
   );
   const rise = boomHeight(distance, reach, natural);
   camera.position.set(ux * distance, rise, uz * distance).add(target);
-  // A turn against a hillside may put the lens behind a crest.
-  // Clear both the lens and the sight line without tilting the avatar.
+  // A clear ray to the shoulders can still bury the feet behind a ridge.
+  // Use the same four probes for the lower ray, closer together near
+  // the traveller where a small obstruction subtends a larger angle.
   if (Math.abs(target.x) > 10 && distance > 0.05) {
+    const floor = target.y - walkFocus(reach);
     let lift = 0;
-    for (const t of [0.25, 0.5, 0.75, 1]) {
+    const near = Math.min(0.2, 0.9 / distance);
+    for (const t of [near, 0.4, 0.65, 1]) {
       const ground = terrainHeight(
         target.x + ux * distance * t,
         target.z + uz * distance * t,
       );
-      if (ground > 0)
-        lift = Math.max(lift, (ground + 0.38 - target.y) / t - rise);
+      if (ground <= 0) continue;
+      const ridge = (ground - floor) / t;
+      const bank = Math.min(1, Math.max(0, ridge / 2));
+      const margin = 0.38 + 0.68 * bank * (1 - t);
+      const need = floor + ridge + margin - camera.position.y;
+      // Round the handoff between neighbouring probes without dipping
+      // below either of them. Flat ground keeps the user's exact pitch.
+      const width = 0.48 * bank;
+      const overlap = width - Math.abs(need - lift);
+      lift = Math.max(lift, need);
+      if (overlap > 0) lift += (overlap * overlap) / (4 * width);
     }
     camera.position.y += lift;
   }

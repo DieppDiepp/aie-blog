@@ -2590,6 +2590,79 @@ test("the contact shadow follows the loaded toes on release and reversal", (t) =
   }
 });
 
+// Follow the two sides of the mill ridge and the bank beside the library.
+// Drive only the pose at 60 Hz so steering around a trunk cannot change
+// which foot lands on the steepest triangle.
+function observeBank(t, id, offset, speed, reduce, inspect) {
+  const { bridges } = require("./.compiled/archipelago.js");
+  const { clearings } = require("./.compiled/terrain.js");
+  const bridge = bridges.find((b) => b.site.id === id);
+  const hill = clearings(bridge)[0], site = bridge.site;
+  const angle = Math.atan2(hill.x - site.x, hill.z - site.z) + offset;
+  const dx = Math.sin(angle), dz = Math.cos(angle);
+  const scene = new T.Scene(), rig = explorer(scene);
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  const pose = animateVisitor(rig), w = new Walker({ ...spawn });
+  for (const sign of [-1, 1]) {
+    const heading = angle + (sign < 0 ? Math.PI : 0);
+    w.pose = { x: 0, z: 0, heading, yaw: heading + Math.PI };
+    const steps = { speed, striding: true, stride: 0, pose: w.pose };
+    const last = [];
+    for (let i = 0; i * speed <= 22 * 60; i++) {
+      const d = i * speed / 60, r = sign > 0 ? 8 + d : 30 - d;
+      w.pose.x = site.x + dx * r;
+      w.pose.z = site.z + dz * r;
+      const cycle = 0.25 + d / cycleLength(speed);
+      steps.stride = cycle * 2 * Math.PI;
+      pose(w, i * 1000 / 60, 1 / 60, reduce, undefined, steps);
+      if (i < 28 || Math.hypot(w.pose.x - hill.x, w.pose.z - hill.z) < hill.radius) {
+        last.length = 0;
+        continue;
+      }
+      for (const [j, { boot, calf, s }] of rig.limbs.entries()) {
+        boot.updateWorldMatrix(true, false);
+        const phase = (cycle + (s > 0 ? 0 : 0.5)) % 1;
+        const knee = calf.rotation.x;
+        inspect(boot.matrixWorld.elements, knee, last[j], phase, dx, dz);
+        last[j] = knee;
+      }
+    }
+  }
+}
+
+test("the mill descent absorbs the footfall without a knee snap or a vertical heel", (t) => {
+  for (const speed of [2.15, RUN, SPRINT]) {
+    for (const reduce of [false, true]) {
+      let samples = 0, peak = 0, bend = 0;
+      observeBank(t, "lab", 0, speed, reduce, (m, knee, prev) => {
+        const pitch = Math.atan2(-m[9], Math.hypot(m[8], m[10]));
+        peak = Math.max(peak, pitch);
+        if (prev !== undefined) bend = Math.max(bend, Math.abs(knee - prev));
+        samples++;
+      });
+      assert.ok(samples > 80);
+      const limit = speed === SPRINT ? 0.7 : speed === RUN ? 0.58 : 0.28;
+      assert.ok(bend < limit, "knee angle per frame " + bend);
+      assert.ok(peak < (speed === 2.15 ? 0.87 : 1.13), "heel pitch " + peak);
+    }
+  }
+});
+
+test("the recovering foot levels out across a bank without turning its toe sideways", (t) => {
+  for (const speed of [RUN, SPRINT]) {
+    let samples = 0, worst = 0;
+    observeBank(t, "plaza", 0.36, speed, false, (m, knee, prev, phase, dx, dz) => {
+      if (phase < 0.5 || phase > 0.74) return;
+      // Project the toe pad relative to the ankle onto the rear screen axis.
+      const x = 0.2 * m[8] - 0.09 * m[4], z = 0.2 * m[10] - 0.09 * m[6];
+      worst = Math.max(worst, Math.abs(x * dz - z * dx));
+      samples++;
+    });
+    assert.ok(samples > 40);
+    assert.ok(worst < 0.006, "sideways toe offset " + worst);
+  }
+});
+
 test("heel recovery stays below the hip and the loaded tread holds its place on hills", () => {
   const { bridges } = require("./.compiled/archipelago.js");
   const { clearings, terrainHeight } = require("./.compiled/terrain.js");

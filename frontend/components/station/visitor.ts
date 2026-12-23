@@ -219,17 +219,24 @@ export function animateVisitor(
       run,
       liftOff,
     );
+    // On a descent, absorb the step just before heel strike. Waiting for
+    // the normal running beat straightens the knee and snaps it back.
+    const downhill = Math.min(1, 2 * terrain.descent) * carry;
+    let bounce = 0.015 * floatBeat - (reduce ? 0.016 : 0.034) * loading * run;
+    if (downhill) {
+      const dip = (reduce ? 0.016 : 0.036) * Math.cos(2 * steps.stride + 0.93);
+      bounce = T.MathUtils.lerp(bounce, -dip, downhill);
+    }
     const height =
       1.004 -
       0.036 * gatherTurn -
       0.25 * crouch +
       0.06 * rise +
-      0.015 * floatBeat -
+      bounce -
       dance.sink -
       stance -
       0.107 * run +
       carry * (0.017 + 0.008 * drive) -
-      (reduce ? 0.016 : 0.034) * loading * run -
       0.132 * dash -
       0.156 * settle -
       0.009 * idle.amount +
@@ -344,6 +351,11 @@ export function animateVisitor(
         walking * weightShift;
       // Use the same rotation for both axes. Roll before sampling the
       // hillside so it sees the new contact at the ball and the toes.
+      // A descending bank already points the toes down. Reduce only the
+      // extra point before computing both the sole height and its travel.
+      const stepping = walking * (1 - gatherTurn);
+      if (pitch > 0 && terrain.descent)
+        pitch *= 1 - 0.62 * stepping * terrain.descent;
       const sinPitch = Math.sin(pitch),
         cosPitch = Math.cos(pitch);
       const rollWeight = foot.rollWeight + (1 - foot.rollWeight) * gatherTurn;
@@ -364,8 +376,9 @@ export function animateVisitor(
           lift,
           hipHeight,
           ankle,
-          walking * (1 - gatherTurn),
+          stepping,
           rollTravel,
+          1 - rollWeight,
         );
         pitch = terrain.pitch;
         forward = terrain.forward - transfer;

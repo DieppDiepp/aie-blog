@@ -83,6 +83,8 @@ Sau khi sửa điều khiển, chạy `npm run test:walk` trong frontend. Chạy
 - Mỗi loại sàn dùng lại một mẫu âm thanh ngắn. Tiếng tiếp đất khô dài tối đa 112 ms trước khi điều chỉnh tốc độ phát. Âm chạm chính và âm đệm cách nhau 9 ms. Âm lượng bước chân tách khỏi nhạc nền, lời thoại và đàn.
 
 - `slope-contact.ts` đo địa hình ở gót và mũi chân, chỉnh độ nghiêng cổ chân và tầm với trước khi tính góc gối. Chỉ thay đổi dáng nhân vật, giữ nguyên đường đi và va chạm. Bóng tiếp xúc tính độ cao riêng cho từng điểm tì chân.
+- Khi xuống dốc, nhân vật chùng gối trước lúc đặt gót, thu chân sau sớm và giảm độ chúc mũi chân theo độ dốc. Khi đi ngang sườn đồi, bàn chân đang nhấc lên trở về gần phương ngang rồi nghiêng lại để tiếp đất. Ba điểm đo độ cao có sẵn giúp hông vượt qua gờ đá êm hơn. `tests/gait.cjs` đo góc gối, góc bàn chân và độ lệch ngang của mũi chân trên sườn đồi ở cối xay và thư viện.
+- Máy quay khi đi bộ và chụp ảnh kiểm tra đường ngắm xuống chân bằng bốn điểm đo địa hình. Điểm đầu cách nhân vật tối đa 0,9 m. Khi hai điểm cùng quyết định độ cao máy quay, `frameBoom` làm tròn phần chuyển tiếp để tránh giật khi qua gờ đồi. `tests/movement.cjs` kiểm tra tầm nhìn sau lưng khi xuống dốc cối xay ở ba mức thu phóng.
 - `terrainProbe()` nhớ tam giác gần nhất cho từng điểm lấy mẫu. Khi qua cạnh, tìm lại theo lưới đảo. Trên cầu và sân phẳng, bỏ qua phần đo dốc.
 
 ## Camera và hiển thị quảng trường

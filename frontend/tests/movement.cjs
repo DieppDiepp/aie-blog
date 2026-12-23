@@ -1353,6 +1353,40 @@ test("extending the view across the well toward the chess terrace never reverses
   }
 });
 
+test("the rear camera clears the soles as the runner crosses a ridge", () => {
+  const T = require("three");
+  const { frameBoom } = require("./.compiled/boom");
+  const { walkReach, walkFocus } = require("./.compiled/lens");
+  const { terrainHeight } = require("./.compiled/terrain");
+  const { deckY } = require("./.compiled/deck-bounds");
+  const target = new T.Vector3(), ray = new T.Vector3();
+  for (const [aspect, zoom] of [[16 / 9, 1], [16 / 9, 2.6], [390 / 844, 0.74]]) {
+    const cam = new T.PerspectiveCamera(53, aspect, 0.05, 180);
+    const reach = walkReach(aspect, zoom);
+    // W down the back of the mill, past the tree at the foot of the slope.
+    // The previous arm cleared the head but cut off both feet on stopping.
+    for (const pitch of [0.147, -0.26]) {
+      for (let i = 0; i <= 60; i++) {
+        const yaw = 2.114, ux = Math.sin(yaw), uz = Math.cos(yaw);
+        const x = 26.42795 + (60 - i) * 0.1 * ux;
+        const z = 52.386 + (60 - i) * 0.1 * uz;
+        const ground = terrainHeight(x, z);
+        target.set(x, ground + walkFocus(reach), z);
+        const arm = boomLimit(target, ux, uz, reach * Math.cos(pitch));
+        frameBoom(cam, target, ux, uz, arm, reach, pitch);
+        assert.ok(Math.abs(cam.position.x - x - ux * arm) < 1e-8);
+        assert.ok(Math.abs(cam.position.z - z - uz * arm) < 1e-8);
+        // Independent samples between the probes used by the camera.
+        for (let j = 5; j <= 64; j++) {
+          ray.set(x, ground + deckY, z).lerp(cam.position, j / 64);
+          const gap = ray.y - deckY - terrainHeight(ray.x, ray.z);
+          assert.ok(gap > 0, "terrain covered the heel by " + -gap);
+        }
+      }
+    }
+  }
+});
+
 test("looking up across the well tangent never drops the manual tilt", () => {
   const { frameBoom } = require("./.compiled/boom");
   const T = require("three");
