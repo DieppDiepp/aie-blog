@@ -114,6 +114,35 @@ module.exports = function checkSkyProjection() {
           blade.w>left.w && left.w>stamens.w && stamens.w>-2.5 && blade.w<-2.1 &&
           abs(rise)<.00701 && lilyHeave(-1.,-1.)<-.0069;
       }
+      // Sample the real fragment finish in all four local frames. Walk
+      // over each seal, its cut-out, both guide lights and a coarse mip.
+      bool pavingOK;
+      {
+        vec2 ink, gap;
+        if(quadrant.x>.5){
+          if(quadrant.y>.5){ink=vec2(0.);gap=vec2(.067,0.);}
+          else{ink=vec2(0.,.18);gap=vec2(.14);}
+        }else if(quadrant.y>.5){ink=vec2(.04,.055);gap=vec2(.06,-.08);}
+        else{ink=vec2(.083,-.022);gap=vec2(0.);}
+        float kind=mod(floor(row/4.),4.);
+        float signX=mod(floor(row/16.),2.)*2.-1.;
+        float rows=quadrant==vec2(0.,1.) ? 82. : 27.;
+        float center=7.79+(floor(uv.x*3.)+.5)*8.29;
+        float tread=7.79+(floor(uv.x*(rows-6.))+3.5)*24.87/rows;
+        vec2 q=kind<2. ? vec2(0.,center)+(kind==0.?ink:gap)/.793 : vec2(signX*1.14,tread);
+        float pixel=kind==3. ? .12 : .002;
+        vec3 dye=vec3(.38,.32,.27);
+        float gloss=.84, lamp;
+        vec2 tilt=walkwayFinish(q,axis,quadrant,axis*pixel,vec2(axis.y,-axis.x)*pixel,
+                                .12,1.,dye,gloss,lamp);
+        pavingOK=onWalkway(q) && !onWalkway(vec2(signX*1.37,tread)) &&
+          !onWalkway(vec2(0.,7.79)) && !onWalkway(vec2(0.,32.67)) &&
+          length(tilt)<1. && gloss>=.28 && gloss<=.85 &&
+          (kind==0. ? lamp>.8 && dye.r>.8 :
+           kind==1. ? lamp<.11 && dye.r<.15 :
+           kind==2. ? lamp>1.35 :
+           lamp==0. && distance(dye,vec3(.38,.32,.27))<.0001 && gloss==.84);
+      }
       // Dry foliage shares the bottom-left atlas corner. Exercise
       // the actual approach, cove, mip fade and all four palettes.
       vec2 patchUV=turfUV(delta*4.)*2048.;
@@ -231,7 +260,7 @@ module.exports = function checkSkyProjection() {
         distance(spun.yz,row<254. ? vec2(-sin(3.*a),cos(3.*a)) : vec2(0.,1.))<.003 &&
         steady==vec3(18.17,.08,signZ*.136) && rod==vec3(-1.,0.,0.);
       verdict=vec4(!packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!dockOK ? .25 : !orbit ? .5 : matchBank ? 0. : 1.,
-        !lilyOK ? .0625 : !lensOK ? .125 : !turfOK ? .25 : !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
+        !lilyOK ? .0625 : !lensOK ? .125 : !pavingOK ? .1875 : !turfOK ? .25 : !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
     }`,
   );
   gl.linkProgram(program);
@@ -244,7 +273,8 @@ module.exports = function checkSkyProjection() {
   if (gl.getError() !== gl.NO_ERROR) throw Error("Sky check failed to render");
   for (let i = 0; i < buf.length; i += 4) {
     if (buf[i + 2] && buf[i + 2] < 24) throw Error("Lily fold drift at sample " + i / 4);
-    if (buf[i + 2] && buf[i + 2] < 48) throw Error("Spring refraction drift at sample " + i / 4);
+    if (buf[i + 2] && buf[i + 2] < 40) throw Error("Spring refraction drift at sample " + i / 4);
+    if (buf[i + 2] && buf[i + 2] < 56) throw Error("Paving or guide light drift at sample " + i / 4);
     if (buf[i + 2] && buf[i + 2] < 90) throw Error("Turf drift at sample " + i / 4);
     if (buf[i + 2] && buf[i + 2] < 200) throw Error("Petal flight drift at sample " + i / 4);
     if (buf[i + 2]) throw Error("Foliage visibility drift at sample " + i / 4);

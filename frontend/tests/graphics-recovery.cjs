@@ -94,15 +94,15 @@ module.exports = async function checkRecovery(browser, base) {
         if (code.includes("guide=courtFinish(map,")) {
           const shore = code.indexOf("float coveDepth(");
           const axis = code.indexOf("vec2 walkwayAxis(");
-          if (shore !== -1 && axis !== -1)
+          const turf = code.indexOf("bool onTurf(");
+          if (shore !== -1 && axis !== -1 && turf > axis)
             window.shoreGLSL =
               code.slice(shore, code.indexOf("float washCove(", shore)) +
-              code.slice(axis, code.indexOf("vec2 walkwayFinish(", axis));
+              code.slice(axis, turf);
           const focus = code.indexOf("float springFocus(");
           const water = code.indexOf("vec3 springLight(", focus);
           if (focus >= 0 && water > focus)
             window.causticGLSL = code.slice(focus, water);
-          const turf = code.indexOf("bool onTurf(");
           const tint = code.indexOf("vec4 turfColor(", turf);
           if (turf >= 0 && tint > turf)
             window.turfGLSL = code.slice(turf, code.indexOf("}", tint) + 1);

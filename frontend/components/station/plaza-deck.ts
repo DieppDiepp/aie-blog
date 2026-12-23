@@ -133,6 +133,7 @@ export function deck(
         }
       }
       bool earth=spring<=.001 && onTurf(meadow,radius2,bank,islandUV);
+      bool paved=meadow>0. && spring<.5 && onWalkway(islandUV);
       #endif
       // Use the wider footprint on soil and submerged gravel. Keep
       // anisotropy for ceramic seams, wood and wet sand.
@@ -163,6 +164,9 @@ export function deck(
             diffuseColor.rgb+=diffuse*(carpet.rgb-soil);
             bladeLean=turfLean(slab,carpet.a,crosswind,journey);
           }
+        }else if(paved && spring==0.){
+          // No second stone lookup below the wood grain and inlays.
+          sediment=mix(sediment,sampleStone,.48*closeUp);
         }else
         #endif
         sediment=mix(sediment,textureGrad(strata,grainUV,dx,dy),closeUp);
@@ -196,6 +200,12 @@ export function deck(
         // can skip the emission atlas without changing shader programs.
         if (emissive.r>0.) {
           #include <emissivemap_fragment>
+          #ifndef STATION_COURT
+          // Add after the atlas multiplies the material emission. The
+          // inset strips have their own mask even on dark atlas texels.
+          vec3 tint=mix(vec3(1.,.48,.16),vec3(.2,.89,1.),eastSouth.x*(1.-eastSouth.y));
+          totalEmissiveRadiance+=tint*pathLight*emissive.r;
+          #endif
         }
       `,
         )
@@ -221,8 +231,9 @@ export function deck(
      if(spread<.15 && radius<16.)
        guide=courtFinish(map,slab,radius,turn,slopeX,slopeY,spread,diffuseColor.rgb,roughnessFactor,incline);
      #ifndef STATION_COURT
-     if(!earth && meadow>0. && closeUp>.001 && spring<.5)
-       incline+=walkwayFinish(islandUV,shoreAxis,eastSouth,slopeX,slopeY,chalk,closeUp,diffuseColor.rgb,roughnessFactor);
+     float pathLight=0.;
+     if(paved && closeUp>.001)
+       incline+=walkwayFinish(islandUV,shoreAxis,eastSouth,slopeX,slopeY,chalk,closeUp,diffuseColor.rgb,roughnessFactor,pathLight);
      #endif
      normal=normalize(normal+mat3(viewMatrix)*vec3(incline.x,0.,incline.y));
     `,

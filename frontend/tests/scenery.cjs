@@ -523,6 +523,32 @@ test("the plaza samples the same deck in the fragment stage using continuous wor
   stone.dispose();
 });
 
+test("inset path lamps survive dark emission texels and reuse the first mineral sample", () => {
+  const { deck } = require("./.compiled/plaza-deck");
+  const { walkwayFinish } = require("./.compiled/walkway");
+  const group = new T.Group();
+  const stone = new T.DataTexture(), atlas = new T.Texture();
+  const material = deck(group, stone, { uniforms: {} }, () => atlas);
+  const shader = { ...T.ShaderLib.standard, uniforms: {} };
+  material.onBeforeCompile(shader);
+  const source = shader.fragmentShader;
+  assert.ok(source.includes(walkwayFinish));
+  // EmissiveMap multiplies the accumulated radiance. Adding the strips
+  // earlier made them disappear everywhere except beside the threshold.
+  const mask = source.indexOf("#include <emissivemap_fragment>");
+  const lamp = source.indexOf("totalEmissiveRadiance+=tint*pathLight*emissive.r");
+  assert.ok(mask > 0 && mask < lamp && lamp < source.indexOf("vec3 outgoingLight ="));
+  assert.match(source.slice(mask, lamp), /#ifndef STATION_COURT/);
+  const dry = source.match(/else if\(paved && spring==0\.\)\{([^}]+)\}else/);
+  assert.ok(dry);
+  assert.match(dry[1], /sampleStone/);
+  assert.doesNotMatch(dry[1] + walkwayFinish, /\b(?:texture\w*|dFdx|dFdy|fwidth)\s*\(/);
+  for (const mesh of group.children) mesh.geometry.dispose();
+  material.dispose();
+  stone.dispose();
+  atlas.dispose();
+});
+
 test("the meadow reads untinted soil before dusk and uses the shared wind and ship clock", () => {
   const { deck } = require("./.compiled/plaza-deck");
   const { springWater } = require("./.compiled/spring-water");
