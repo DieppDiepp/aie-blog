@@ -78,6 +78,107 @@ test("commuters keep a steady stride and clear every pavilion and guide for a fu
   }
 });
 
+// Use the actual floor instances so the measurements include packing,
+// root orientation, the route and the shoe solver. Keep all seven in view.
+function plazaPass(t) {
+  const scene = new T.Scene(),
+    people = promenade(scene),
+    view = new T.OrthographicCamera(-10, 10, 8, -8, 0.01, 60);
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  view.position.set(0, 7, 21);
+  view.lookAt(0, 0, 0);
+  view.updateMatrixWorld();
+  const patch = scene.children.find((m) => m.geometry.attributes.shadowBounds);
+  const boxes = scene.children.find((m) => m.geometry.type === "BoxGeometry");
+  const root = new T.Matrix4();
+  function step(p, dt) {
+    people.advance(p, dt, false);
+    people.show(view);
+    assert.equal(patch.count, hosts.length + 4);
+    patch.getMatrixAt(hosts.length, root);
+    const e = root.elements;
+    return { x: e[12], z: e[14], yaw: Math.atan2(e[8], e[10]) };
+  }
+  return { step, boxes };
+}
+
+test("a passer-by bends around either side of a traveller and keeps the loaded sole on the path", (t) => {
+  const { deckY } = require("./.compiled/deck-bounds");
+  const matrix = new T.Matrix4(),
+    pad = new T.Vector3();
+  for (const hz of [30, 60, 120]) {
+    for (const offset of [-0.7, 0, 0.7]) {
+      const { step, boxes } = plazaPass(t);
+      const p = {};
+      commuter(0, 3.25, p);
+      const scale = 1 + offset / Math.hypot(p.x, p.z);
+      p.x *= scale;
+      p.z *= scale;
+      let last = step(p, 0);
+      const soles = [];
+      for (let i = 0; i < boxes.count; i++) {
+        boxes.getMatrixAt(i, matrix);
+        if (matrix.elements[13] < 0.22) soles.push(i);
+      }
+      assert.equal(soles.length, 14);
+      const feet = soles
+        .slice(hosts.length * 2, hosts.length * 2 + 2)
+        .map((index) => ({ index, pads: [null, null] }));
+      let contacts = 0;
+      for (let f = 1; f <= 6.5 * hz; f++) {
+        const a = step(p, 1 / hz);
+        const dx = a.x - last.x,
+          dz = a.z - last.z;
+        const pace = hz * Math.hypot(dx, dz);
+        assert.ok(Math.hypot(a.x - p.x, a.z - p.z) > 0.82);
+        assert.ok(pace > 1 && pace < 1.5, "unexpected lunge");
+        assert.ok(Math.cos(a.yaw - Math.atan2(dx, dz)) > 0.999, "crabbing");
+        for (const foot of feet) {
+          boxes.getMatrixAt(foot.index, matrix);
+          for (let j = 0; j < 2; j++) {
+            pad.set(0, -0.5, j - 0.5).applyMatrix4(matrix);
+            if (Math.abs(pad.y - deckY) > 1e-6) foot.pads[j] = null;
+            else if (!foot.pads[j]) foot.pads[j] = pad.clone();
+            else {
+              contacts++;
+              assert.ok(pad.distanceTo(foot.pads[j]) < 0.02, "sliding shoe");
+            }
+          }
+        }
+        if (f === 3 * hz) assert.deepEqual(step(p, 0), a);
+        last = a;
+      }
+      assert.ok(contacts > 3 * hz);
+      const nominal = {};
+      commuter(0, 6.5, nominal);
+      assert.ok(Math.hypot(last.x - nominal.x, last.z - nominal.z) < 1e-5);
+    }
+  }
+});
+
+test("crossing the ring at a run or stopping on it leaves room for the passer-by", (t) => {
+  const { RUN } = require("./.compiled/movement");
+  const point = {};
+  const bearing = commuter(0, 1, point) - Math.PI / 2;
+  for (const direction of [-1, 1]) {
+    for (const stop of [true, false]) {
+      const { step } = plazaPass(t);
+      const p = {};
+      for (let i = 0; i <= 150; i++) {
+        const elapsed = i / 60 - 1;
+        const r = RUN * direction * (stop ? Math.min(elapsed, 0) : elapsed);
+        p.x = point.x + r * Math.sin(bearing);
+        p.z = point.z + r * Math.cos(bearing);
+        const a = step(p, i ? 1 / 60 : 0);
+        assert.ok(Math.hypot(a.x - p.x, a.z - p.z) > 0.57, "overlap");
+        const nominal = {};
+        commuter(0, i / 60, nominal);
+        assert.ok(Math.hypot(a.x - nominal.x, a.z - nominal.z) <= 0.921);
+      }
+    }
+  }
+});
+
 test("freezing pedestrians for photos or dialogue keeps transforms stable and does not move the walk camera", () => {
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera();

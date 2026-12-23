@@ -22,6 +22,7 @@ export function promenadeLeg(
   hip: number,
   phase: number,
   walk: number,
+  curve = 1 / orbitRadius,
 ) {
   // One step per unit of phase, two per cycle. Start transferring
   // weight onto the new heel before the trailing toe leaves the deck.
@@ -45,13 +46,15 @@ export function promenadeLeg(
 
   // Each planted shoe has its own radius and a fixed tangent. Express
   // the arc in that tangent frame, then roll over the loaded edge.
-  const yaw = reach / orbitRadius;
-  const lane = orbitRadius / size - thigh.position.x;
+  const yaw = reach * curve;
+  const lane = 1 / size - curve * thigh.position.x;
   const sy = Math.sin(yaw),
     cy = Math.cos(yaw);
-  const x = lane * (cy - 1);
+  // Avoid subtracting nearly equal cosines as a detour straightens.
+  const chord = lane * (Math.abs(curve) > 1e-5 ? sy / curve : reach);
+  const x = (-chord * sy) / (1 + cy);
   const z =
-    lane * sy +
+    chord +
     Math.sign(thigh.position.x) * 0.044 * (1 - walk) +
     treadDepth * sin +
     pivot * (1 - cos);

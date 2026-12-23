@@ -696,6 +696,7 @@ export function crewModel(
     simplify = false,
     greeting = 0,
     glance = 0,
+    curve?: number,
   ) {
     const person = people[index];
     const { root, hips, chest, head, limbs, size } = person;
@@ -776,7 +777,7 @@ export function crewModel(
       const { s, arm, elbow, held } = limbs[k];
       if (!planted) {
         const phase = s > 0 ? step : step < 1 ? step + 1 : step - 1;
-        promenadeLeg(limbs[k], size, hips.position.y, phase, walk);
+        promenadeLeg(limbs[k], size, hips.position.y, phase, walk, curve);
       }
       if (!held) {
         arm.rotation.set(
