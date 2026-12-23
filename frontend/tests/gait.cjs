@@ -1102,7 +1102,7 @@ test("the recovering leg clears the deck without showing a vertical sole through
       const w = steady(pose, speed, reduce);
       const dt = cycleLength(speed) / (speed * samples);
       w.stride = 0;
-      const swing = rig.limbs.map(() => ({ steep: 0, lift: 0 }));
+      const swing = rig.limbs.map(() => ({ steep: 0, raised: 0, lift: 0 }));
       for (let i = 0; i < samples; i++) {
         if (i) w.step(dt);
         pose(w, i * dt * 1000, dt, reduce);
@@ -1114,10 +1114,14 @@ test("the recovering leg clears the deck without showing a vertical sole through
           const pitch = Math.atan2(ankle.y - toe.y, toe.z - ankle.z);
           assert.ok(pitch < (65 * Math.PI) / 180, "vertical sole at " + speed);
           if (pitch > (62 * Math.PI) / 180) swing[j].steep++;
+          if (pitch > (50 * Math.PI) / 180) swing[j].raised++;
           swing[j].lift = Math.max(swing[j].lift, sole(boot));
         }
       }
-      for (const { steep, lift } of swing) {
+      for (const { steep, raised, lift } of swing) {
+        // A low peak alone still allowed the sole to face the camera
+        // for almost two fifths of a cycle at normal running speed.
+        assert.ok(raised < samples * 0.3, "early toe point at " + speed);
         assert.ok(steep < samples / 6, "heel held up too long at " + speed);
         if (speed >= 4.5)
           assert.ok(lift > 0.2 && lift < 0.27, "high kick or shuffle");
@@ -1152,6 +1156,40 @@ test("each foot tapers to a rounded heel with the arch on the inside", () => {
     );
   }
   require("./.compiled/parts").disposeScene(scene);
+});
+
+test("the lifting forefoot tapers without a slot opening beside the little toe", (t) => {
+  const scene = new T.Scene();
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  for (const { boot } of explorer(scene).limbs) {
+    const { index, attributes } = boot.children[0].geometry;
+    const p = attributes.position;
+    // Slice the actual triangles across the toe roots, as seen with
+    // the sole facing the rear camera. A box misses gaps inside it.
+    const scale = boot.getWorldScale(new T.Vector3()).x;
+    for (const z of [0.167, 0.17, 0.172]) {
+      const spans = [];
+      for (let i = 0; i < index.count; i += 3) {
+        const ends = [];
+        for (let k = 0; k < 3; k++) {
+          const a = index.getX(i + k),
+            b = index.getX(i + ((k + 1) % 3));
+          const za = p.getZ(a), zb = p.getZ(b);
+          if ((za < z) === (zb < z)) continue;
+          ends.push(T.MathUtils.lerp(p.getX(a), p.getX(b), (z - za) / (zb - za)));
+        }
+        if (ends.length) spans.push([Math.min(...ends), Math.max(...ends)]);
+      }
+      spans.sort((a, b) => a[0] - b[0]);
+      let edge = spans[0][0];
+      for (const [start, end] of spans) {
+        assert.ok((start - edge) * scale < 0.002, "separated toe at " + z);
+        edge = Math.max(end, edge);
+      }
+      const width = (edge - spans[0][0]) * scale;
+      assert.ok(width > 0.08 && width < 0.092, "flared toe pad at " + z);
+    }
+  }
 });
 
 test("the skipping accent stays inside recovery and eases back to a low walk or a level sprint", () => {

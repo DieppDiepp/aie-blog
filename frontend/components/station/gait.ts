@@ -42,10 +42,11 @@ const keys = [
   [toeOff, -0.45, 0, 0.67],
   // Release the rear foot before lifting the heel. The toe roll already
   // raises the ankle, so carry the shin forward in a shallow arc instead
-  // of holding the sole nearly vertical behind the calf.
-  [0.43, -0.535, 0.158, 0.96],
+  // of holding the sole nearly vertical behind the calf. Delay the
+  // point until the knee has folded, keeping the same heel apex.
+  [0.43, -0.535, 0.158, 0.83],
   [heelPeak, -0.45, 0.28, 1.05],
-  [0.69, -0.067, 0.172, 0.745],
+  [0.69, -0.067, 0.172, 0.735],
   [approach, 0.31, 0.097, 0.18],
   [0.95, 0.4, 0.036, -0.18],
   [1, 0.37, 0, -0.16],
@@ -147,7 +148,7 @@ export function strideFoot(
     const offset = t - 0.79;
     const point = Math.max(0, 1 - (offset / (offset < 0 ? 0.275 : 0.175)) ** 2);
     const accent = point * point;
-    foot.pitch += spring * (0.084 * push * push + 0.32 * accent);
+    foot.pitch += spring * (0.035 * push * push + 0.32 * accent);
     foot.lift += spring * (0.041 * push * push + 0.028 * accent);
   }
 }

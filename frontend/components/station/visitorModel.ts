@@ -573,14 +573,14 @@ export function explorer(
       foot,
       skin,
       [
-        [-0.099, 0.024, 0.022, 0.083, 0, 0, 0xefbaae],
-        [-0.078, 0.059, 0.047, 0.065, 0, 0, 0xf5c3b9],
-        [-0.033, 0.074, 0.071, 0.041, 0, 0, 0xffded7],
+        [-0.099, 0.014, 0.017, 0.088, 0, 0, 0xefbaae],
+        [-0.078, 0.06, 0.044, 0.068, 0, 0, 0xf5c3b9],
+        [-0.033, 0.07, 0.071, 0.041, 0, 0, 0xffded7],
         [0.012, 0.072, 0.075, 0.023],
         [0.059, 0.077, 0.052, 0.042],
-        [0.108, 0.095, 0.037, 0.068, -s * 0.006],
-        [0.142, 0.104, 0.033, 0.079, 0, 0, 0xffdfda],
-        [0.17, 0.098, 0.027, 0.085, -s * 0.01, 0, 0xf7c3ba],
+        [0.108, 0.092, 0.037, 0.068, -s * 0.006],
+        [0.142, 0.098, 0.033, 0.079, 0, 0, 0xffdfda],
+        [0.17, 0.089, 0.019, 0.091, -s * 0.01, 0, 0xfcd1c9],
       ],
       0.81,
       12,
@@ -601,18 +601,22 @@ export function explorer(
         }
       },
     );
+    // Nest the roots inside the curved forefoot. The outer toes get
+    // smaller, so their spacing must taper too. Keep the long toe's
+    // contact pad at (0.209, 0.107) for the roll off the deck.
     for (let i = 0; i < 5; i++) {
-      const toe = group(foot, s * (-0.078 + 0.041 * i), 0, 0.091);
-      const width = 0.026 - 0.0026 * i;
-      const tip = 0.221 - 0.003 * i * i;
+      const across = -0.075 + i * (0.046 - 0.0022 * i);
+      const toe = group(foot, s * across, 0, 0.091);
+      const width = 0.025 - 0.0024 * i;
+      const tip = 0.221 - i * (0.002 + 0.0016 * i);
       cut(
         toe,
         skin,
         [
-          [0.141, width, 0.018, 0, 0, 0, 0xffdfda],
-          [tip - 0.026, width, 0.018, 0, 0, 0, 0xfde4de],
-          [tip - 0.012, width * 0.94, 0.016, 0, 0, 0, 0xffdfd6],
-          [tip, width * 0.55, 0.008, -0.005, 0, 0, 0xf4b9ae],
+          [0.148, width * 0.73, 0.013, -0.008, 0, 0, 0xffdfda],
+          [tip - 0.027, width, 0.018, -0.001, 0, 0, 0xf9d3cc],
+          [tip - 0.012, width * 0.98, 0.016, 0, 0, 0, 0xffdfd6],
+          [tip, width * 0.55, 0.008, -0.005, 0, 0, 0xf5bfb5],
         ],
         0.8,
         4,
