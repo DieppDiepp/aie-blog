@@ -43,9 +43,9 @@ const keys = [
   // Release the rear foot before lifting the heel. The toe roll already
   // raises the ankle, so carry the shin forward in a shallow arc instead
   // of holding the sole nearly vertical behind the calf.
-  [0.43, -0.535, 0.158, 1.01],
-  [heelPeak, -0.45, 0.294, 1.205],
-  [0.69, -0.067, 0.172, 0.78],
+  [0.43, -0.535, 0.158, 0.96],
+  [heelPeak, -0.45, 0.28, 1.05],
+  [0.69, -0.067, 0.172, 0.745],
   [approach, 0.31, 0.097, 0.18],
   [0.95, 0.4, 0.036, -0.18],
   [1, 0.37, 0, -0.16],
@@ -139,12 +139,16 @@ export function strideFoot(
   foot.pitch = sample(i, 3, mix, start, end) * (0.3 + 0.7 * roll);
   foot.lift = sample(i, 2, mix, start, end) * (0.11 + 0.755 * roll * weight);
   if (spring && t > toeOff) {
-    // The back foot pushes away, then the leading knee carries a
-    // pointed toe forward. Unroll to the same heel strike before landing.
+    // The back foot pushes away before the leading knee swings through.
     const push = Math.max(0, 1 - ((t - 0.39) / 0.13) ** 2);
-    const point = Math.max(0, 1 - ((t - 0.805) / 0.163) ** 2);
-    foot.pitch += spring * (0.084 * push * push + 0.34 * point * point);
-    foot.lift += spring * (0.041 * push * push + 0.031 * point * point);
+    // Start pointing as the heel rises. A late, symmetric pulse made
+    // the heel dip and kick up again in the rear camera. Release the
+    // point faster than it builds so the heel still lands on time.
+    const offset = t - 0.79;
+    const point = Math.max(0, 1 - (offset / (offset < 0 ? 0.275 : 0.175)) ** 2);
+    const accent = point * point;
+    foot.pitch += spring * (0.084 * push * push + 0.32 * accent);
+    foot.lift += spring * (0.041 * push * push + 0.028 * accent);
   }
 }
 

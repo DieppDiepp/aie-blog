@@ -21,7 +21,7 @@ export function visitorShadow(
   const joints = Array.from({ length: 16 }, () => new T.Vector2());
   const contact = new T.Vector4();
   const pads = [new T.Vector4(), new T.Vector4()];
-  const padRadius = 0.192;
+  const padRadius = 0.16;
   const deckOffset = 0.063;
   const footprint = new ShadowFootprint(-sun.x, -sun.z);
   // Largest radius + blur touching each joint, in the order used below.
@@ -288,12 +288,14 @@ export function visitorShadow(
             vec2 pressure=i==0?contact.xz:contact.yw;
             vec4 delta=ground.xyxy-pads[i];
             vec2 d2=vec2(dot(delta.xy,delta.xy),dot(delta.zw,delta.zw));
-            vec2 rim=1.-smoothstep(.0,${(padRadius * padRadius).toFixed(6)},d2);
+            // Fall away from the contact centre, without a flat dark disc.
+            vec2 rim=max(vec2(0.),1.-d2/${(padRadius * padRadius).toFixed(6)});
             vec2 shade=pressure*rim*rim;
             // Retain the separate heel and ball when rolling off or
             // pedalling. Only a planted sole darkens under the arch.
             float arch=line2(pads[i].xy,pads[i].zw,tread[i]);
-            float sole=.78*min(pressure.x,pressure.y)*(1.-smoothstep(.0,.015,arch));
+            float falloff=max(0.,1.-arch/.015);
+            float sole=.78*min(pressure.x,pressure.y)*falloff*falloff;
             ambient=max(ambient,max(sole,max(shade.x,shade.y)));
           }
         }
@@ -302,7 +304,7 @@ export function visitorShadow(
           body=max(body,paper);
         }
         float drone=1.0-smoothstep(0.05,0.35,length(ground-joints[15]));
-        float alpha=castOpacity(max(.42*body,max(.47*feet,.22*drone)),.52*ambient);
+        float alpha=castOpacity(max(.42*body,max(.47*feet,.22*drone)),.62*ambient);
         gl_FragColor=vec4(0.016,0.035,0.085,alpha*onDeck(alpha));
         #include <colorspace_fragment>
       }`,
@@ -355,13 +357,20 @@ export function visitorShadow(
   // Direct light projects along the sun. Contact darkening stays directly
   // below the tread, including when the heel rolls onto the toe or the
   // pianist raises the forefoot over the damper. XY are the two heels,
-  // ZW the two forefeet. The pads share a 192 mm soft outer radius.
+  // ZW the two forefeet. The pads share a 160 mm soft outer radius.
   function pad(boot: T.Group, i: number, toe: boolean) {
     const at = toe ? 2 : 0;
-    // Use the same heel rim as the pedal pivot and the flat of the ball.
-    sample
-      .set(0, toe ? -0.112 : -0.105, toe ? 0.17 : -0.099)
-      .applyMatrix4(boot.matrixWorld);
+    // Keep the pedal pivot fixed. On release move the forefoot contact
+    // from the ball to the two long toes, mirrored across the stride.
+    if (toe) {
+      const { s, toeRoll } = limbs[i];
+      sample.set(
+        -s * 0.06 * toeRoll,
+        -0.112 + 0.005 * toeRoll,
+        0.17 + 0.039 * toeRoll,
+      );
+    } else sample.set(0, -0.105, -0.099);
+    sample.applyMatrix4(boot.matrixWorld);
     // A heel can be several decimetres above or below the root on a
     // hillside. Measure pressure at the tread, not the standing point.
     const floor = onHills

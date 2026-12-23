@@ -807,7 +807,7 @@ export function explorer(
       );
     }
     finishTrim(forearm);
-    return { s, thigh, calf, boot, arm, forearm };
+    return { s, thigh, calf, boot, arm, forearm, toeRoll: 0 };
   });
 
   // The fitting room only displays the dancer. Retain the empty joint

@@ -1045,6 +1045,51 @@ test("the rear stride stays narrow through a steering change and releases the le
   }
 });
 
+test("both heels sweep a single arc across the rear camera during a running step", (t) => {
+  const { frameBoom } = require("./.compiled/boom.js");
+  const { walkFocus, walkReach, walkMaxZoom } = require("./.compiled/lens.js");
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    pose = animateVisitor(rig);
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  const camera = new T.PerspectiveCamera(53, 16 / 9, 0.05, 120);
+  const heel = new T.Vector3(),
+    target = new T.Vector3();
+  const pitch = 0.147,
+    count = 120;
+  for (const zoom of [1, walkMaxZoom]) {
+    const reach = walkReach(camera.aspect, zoom);
+    for (const speed of [4.5, RUN, SPRINT]) {
+      const w = steady(pose, speed, false);
+      const dt = cycleLength(speed) / (speed * count);
+      for (const { s, boot } of rig.limbs) {
+        w.stride = s > 0 ? Math.PI : 0;
+        // Start just before the free knee swings through. A second
+        // toe point used to kick the heel up again in screen space.
+        const heights = [];
+        for (let i = 0; i < 0.4 * count; i++) {
+          w.step(dt);
+          pose(w, 1000 * dt * i, dt, false);
+          target.set(w.pose.x, walkFocus(reach), w.pose.z);
+          frameBoom(camera, target, 0, -1, reach * Math.cos(pitch), reach, pitch);
+          camera.updateMatrixWorld();
+          boot.localToWorld(heel.set(0, -0.105, -0.099));
+          heights.push(heel.project(camera).y * 540);
+        }
+        // At 1080p allow a subpixel dip on the way up or down.
+        const peak = heights.indexOf(Math.max(...heights));
+        assert.ok(peak > 0 && peak < heights.length - 1);
+        let rebound = 0;
+        for (let i = 1; i < heights.length; i++) {
+          const delta = heights[i] - heights[i - 1];
+          rebound += Math.max(0, i <= peak ? -delta : delta);
+        }
+        assert.ok(rebound < 1, `heel ${s} rebounded ${rebound}px at ${speed}`);
+      }
+    }
+  }
+});
+
 test("the recovering leg clears the deck without showing a vertical sole throughout the rear swing", () => {
   const scene = new T.Scene(),
     rig = explorer(scene),
@@ -1067,8 +1112,8 @@ test("the recovering leg clears the deck without showing a vertical sole through
           boot.getWorldPosition(ankle);
           boot.localToWorld(toe.set(0, 0, 0.2));
           const pitch = Math.atan2(ankle.y - toe.y, toe.z - ankle.z);
-          assert.ok(pitch < (71 * Math.PI) / 180, "vertical sole at " + speed);
-          if (pitch > (65 * Math.PI) / 180) swing[j].steep++;
+          assert.ok(pitch < (65 * Math.PI) / 180, "vertical sole at " + speed);
+          if (pitch > (62 * Math.PI) / 180) swing[j].steep++;
           swing[j].lift = Math.max(swing[j].lift, sole(boot));
         }
       }
@@ -2370,6 +2415,49 @@ test("an isolated pirouette lands without reversing or moving the lens, and redu
   }
 });
 
+test("the contact shadow follows the loaded toes on release and reversal", (t) => {
+  const { visitorShadow } = require("./.compiled/visitor-shadow.js");
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    pose = animateVisitor(rig);
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  const shadow = visitorShadow(scene, rig, new T.Vector3(-16, 24, -9));
+  const patch = scene.children.at(-1),
+    { pads, contact } = patch.material.uniforms;
+  const toe = new T.Vector3();
+  for (const speed of [1.6, RUN, SPRINT]) {
+    const w = steady(pose, speed, false);
+    const count = 160,
+      dt = cycleLength(speed) / (speed * count);
+    const hits = [0, 0];
+    let pivots = 0;
+    for (let i = 0; i < count + 36; i++) {
+      if (i === count) w.stick.z = -w.stick.z;
+      w.step(dt);
+      pose(w, 1000 * dt * i, dt, false);
+      shadow();
+      for (const [j, { boot }] of rig.limbs.entries()) {
+        // Read the lowest vertex of the actual mesh. When the ball is
+        // still sharing the load there is no single pivot to aim at.
+        if (sole(boot, toe) > 0.014 || toe.z < 0.2) continue;
+        if (-boot.matrixWorld.elements[9] < 0.25) continue;
+        toe.applyMatrix4(boot.children[0].matrixWorld);
+        const pad = pads.value[j];
+        const gap = Math.hypot(
+          pad.z + patch.position.x - toe.x,
+          pad.w + patch.position.z - toe.z,
+        );
+        assert.ok(gap < 0.015, `missed toes by ${gap} m at ${speed}`);
+        assert.ok(contact.value.getComponent(j + 2) > 0.99);
+        if (i < count) hits[j]++;
+        else pivots++;
+      }
+    }
+    assert.ok(hits.every((n) => n > 1), "both feet must push off");
+    assert.ok(pivots > 0, "no toe contact during reversal");
+  }
+});
+
 test("planted heels and toes follow both sides of island hills, including pressure shadows", () => {
   const { bridges } = require("./.compiled/archipelago.js");
   const {
@@ -2385,6 +2473,7 @@ test("planted heels and toes follow both sides of island hills, including pressu
   const shadow = visitorShadow(scene, rig, new T.Vector3(-16, 24, -9));
   const pressure = scene.children.at(-1).material.uniforms.contact.value;
   const p = new T.Vector3(),
+    toes = new T.Vector3(),
     probe = terrainProbe();
   let contacts = 0;
   for (const b of bridges) {
@@ -2410,9 +2499,14 @@ test("planted heels and toes follow both sides of island hills, including pressu
         if (i < 9) continue;
         for (const [index, { s, boot }] of rig.limbs.entries()) {
           for (const toe of [false, true]) {
-            p.set(0, toe ? -0.112 : -0.105, toe ? 0.17 : -0.099).applyMatrix4(
-              boot.matrixWorld,
-            );
+            p.set(0, -0.105, -0.099);
+            if (toe) {
+              const roll = rig.limbs[index].toeRoll;
+              assert.ok(roll >= 0 && roll <= 1);
+              toes.set(-s * 0.06, -0.107, 0.209);
+              p.set(0, -0.112, 0.17).lerp(toes, roll);
+            }
+            p.applyMatrix4(boot.matrixWorld);
             const distance = p.y + 0.078 - terrainHeight(p.x, p.z);
             const pad = pressure.getComponent(index + (toe ? 2 : 0));
             assert.ok(
@@ -2742,6 +2836,7 @@ test("the dancer casts a compact shadow during sprint, jump and dash transitions
     if (w.altitude > 0.6) assert.equal(contact.lengthSq(), 0);
     const { pads, regions } = patch.material.uniforms;
     const boxFeet = regions.value[2];
+    const radius = 0.16; // Outer radius of the pressure gradient in metres.
     for (let j = 0; j < 4; j++) {
       const strength = contact.getComponent(j);
       if (!strength) continue;
@@ -2755,14 +2850,14 @@ test("the dancer casts a compact shadow during sprint, jump and dash transitions
       const u = a * x + b * z,
         v = a * z - b * x;
       assert.ok(
-        Math.abs(x - boxFeet.x) + 0.192 <= boxFeet.z &&
-          Math.abs(z - boxFeet.y) + 0.192 <= boxFeet.w,
+        Math.abs(x - boxFeet.x) + radius <= boxFeet.z &&
+          Math.abs(z - boxFeet.y) + radius <= boxFeet.w,
       );
       assert.ok(
-        B.x <= u - 0.192 &&
-          B.z >= u + 0.192 &&
-          B.y <= v - 0.192 &&
-          B.w >= v + 0.192,
+        B.x <= u - radius &&
+          B.z >= u + radius &&
+          B.y <= v - radius &&
+          B.w >= v + radius,
       );
     }
     const joints = patch.material.uniforms.joints.value;

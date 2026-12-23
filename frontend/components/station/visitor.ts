@@ -349,6 +349,9 @@ export function animateVisitor(
       const rollWeight = foot.rollWeight + (1 - foot.rollWeight) * gatherTurn;
       if (rollWeight && grounded)
         forward += rollWeight * grounded * ankleTravel(sinPitch, cosPitch);
+      // Follow pressure across the ball-to-toe edge using the pitch
+      // relative to the ground. Standing on a slope is not a toe-off.
+      limbs[i].toeRoll = T.MathUtils.smoothstep(sinPitch, 0.03, 0.27);
       let ankle = soleHeight(sinPitch, cosPitch);
       if (terrain.active) {
         terrain.ankle(
