@@ -257,6 +257,38 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
             "overlap with radar: " + (await marker.textContent()),
           );
         }
+        // Saved marks just outside all four doors used to be painted
+        // underneath large landmark badges. Simulate a second tab saving.
+        await p.evaluate(() => {
+          const key = "aie.atlas.marks.v1";
+          const marks = [-1, 1].flatMap((u) =>
+            [-1, 1].map((v) => ({
+              x: 45.6 * u,
+              z: 31 * v,
+              mark: {
+                key: "door-" + u + "-" + v,
+                stamp: u + 1 + (v + 1) / 2,
+                name: "Cửa vào",
+                bearing: 0,
+              },
+            })),
+          );
+          localStorage.setItem(key, JSON.stringify(marks));
+          window.dispatchEvent(new StorageEvent("storage", { key }));
+        });
+        const marks = p.locator(".st-compass .radar-mark");
+        await marks.nth(3).waitFor({ state: "attached" });
+        const visible = await marks.evaluateAll((nodes) =>
+          nodes.map((mark) => {
+            const b = mark.getBoundingClientRect();
+            const stack = document.elementsFromPoint(
+              b.x + b.width / 2,
+              b.y + b.height / 2,
+            );
+            return stack.find((el) => el instanceof SVGGraphicsElement) === mark;
+          }),
+        );
+        assert.deepEqual(visible, [true, true, true, true], "hidden door pin");
         const pin = p.locator(".at-pin").filter({ hasText: "Đài quan sát" });
         if (mobile) {
           await p.locator(".st-atlas-label").tap();
@@ -703,6 +735,14 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
           );
         });
         assert.ok(aligned, "marker and chart are at different scales");
+        if (height <= 500 || (width >= 571 && height <= 660)) {
+          const key = await p.locator(".st-atlas-label").boundingBox();
+          assert.ok(
+            Math.abs(key.x + key.width / 2 - plate.x - plate.width / 2) < 1 &&
+              key.y >= plate.y + plate.height * 0.75,
+            "compact caption covers a building key at " + width,
+          );
+        }
         for (const target of [".st-top", ".wc-help", ".st-dash"]) {
           const r = await p.locator(target).boundingBox();
           assert.ok(

@@ -418,15 +418,21 @@
   inset: 4px;
   border-radius: 50%;
   pointer-events: none;
-  background: repeating-conic-gradient(
-    from -3deg,
-    #edf5fa 0deg 6deg,
-    transparent 6deg 90deg
-  );
+  background:
+    repeating-conic-gradient(
+      from -2deg,
+      var(--hud-text) 0deg 4deg,
+      transparent 4deg 90deg
+    ),
+    repeating-conic-gradient(
+      from -1deg,
+      #b5cedcba 0deg 2deg,
+      transparent 2deg 15deg
+    );
   mask: radial-gradient(
     circle,
-    transparent 57%,
-    black 58% 66%,
+    transparent 61%,
+    black 62% 66%,
     transparent 67%
   );
 }
@@ -442,12 +448,14 @@
   box-shadow: 0 0 0 5px #aec6d42b;
   transform: translate(var(--dx, 0), var(--dz, 0));
 }
+/* The three forward slashes on the hull are the joystick's home mark. */
 .st-stick i::before {
   content: "";
-  width: 12px;
+  width: 4px;
   height: 12px;
-  border-radius: 50%;
+  transform: skewX(-30deg);
   background: var(--signal);
+  box-shadow: -6px 0 var(--signal), 6px 0 var(--signal);
 }
 @media (pointer: coarse), (max-width: 700px) {
   .st-stick {
@@ -850,16 +858,17 @@
   }
 }
 /* Keep the map in place when a nearby object offers two actions.
-   Fold its caption into the empty southeast corner on short screens. */
+   On short screens keep the caption between the two southern keys. */
 @media (max-height: 500px), (min-width: 571px) and (max-height: 660px) {
   .st-atlas-label {
     position: absolute;
-    right: 2px;
-    bottom: 2px;
-    width: 17px;
+    left: 50%;
+    translate: -50% 0;
+    bottom: 1px;
+    width: 18px;
     min-height: 17px;
     border: 0;
-    background: var(--hud-panel);
+    background: #0b1723;
   }
   .st-atlas-label svg {
     width: 14px;

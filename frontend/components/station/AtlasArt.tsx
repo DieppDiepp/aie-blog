@@ -1,12 +1,6 @@
 import { planters, sailHeights, superstructure } from "./ship-layout";
 import { woods } from "./woodland";
-import {
-  shoreRadius,
-  waterline,
-  trailheads,
-  traceTrails,
-  tarn,
-} from "./terrain";
+import { gardenPlan } from "./map-gardens";
 import { islandPath, bridges } from "./archipelago";
 import { atlasScale } from "./atlas";
 import { elderRadius } from "./deck-bounds";
@@ -333,6 +327,7 @@ function Bearings() {
   );
 }
 
+const gardenPlans = bridges.map((b) => gardenPlan(b, "atlas"));
 const gardens = {
   desk: { ground: "#648478", tree: "tree", accent: "tree", color: "cherry" },
   plaza: { ground: "#799064", tree: "cypress", accent: "tree", color: "amber" },
@@ -342,40 +337,11 @@ const gardens = {
 
 // Keep the beds inside the rim and leave the approach to each door open.
 function IslandGardens() {
-  return bridges.map((bridge) => {
-    const { site, radius, x, z } = bridge;
-    const pool = tarn(bridge),
-      marks = trailheads(bridge);
-    let trail = "";
-    const pen =
-      (command: string) =>
-      (...p: number[]) => {
-        trail += command + p.map((n) => n.toFixed(2)).join(" ");
-      };
-    traceTrails(
-      {
-        moveTo: pen("M"),
-        lineTo: pen("L"),
-        closePath: pen("Z"),
-        bezierCurveTo: pen("C"),
-        quadraticCurveTo: pen("Q"),
-      },
-      marks,
-    );
+  return gardenPlans.map(({ bridge, start, trail, shore, marks }) => {
+    const { site, radius } = bridge;
     const { ground, tree, accent, color } = gardens[site.id];
-    const start = (Math.atan2(-z, -x) * 180) / Math.PI;
     const edge = radius * atlasScale;
     const bed = edge - 12;
-    const shore = steps(36)
-      .map((i) => {
-        const angle = (i * Math.PI) / 18,
-          r = shoreRadius(angle) * waterline;
-        return [
-          (pool.x + pool.rx * r * Math.cos(angle)).toFixed(2),
-          (pool.z + pool.rz * r * Math.sin(angle)).toFixed(2),
-        ].join(",");
-      })
-      .join(" ");
     // Batch the footprints into one engraved layer per island.
     const canopy = woods
       .find((w) => w.bridge === bridge)!

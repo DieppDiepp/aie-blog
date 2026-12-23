@@ -10,9 +10,48 @@ const {
 } = require("./.compiled/map-marks.js");
 const { perimeter } = require("./.compiled/deck-bounds.js");
 const { bridges } = require("./.compiled/archipelago.js");
+const { gardenPlan } = require("./.compiled/map-gardens.js");
+const { radarScale, radarUnit } = require("./.compiled/wayfinding.js");
 const { focusOnMap, toAtlas, landing } = require("./.compiled/atlas.js");
 const { RouteCamera } = require("./.compiled/boom.js");
 const { Walker, spawn } = require("./.compiled/movement.js");
+
+test("mini-map trails and water follow the atlas within half a pixel on the largest chart", () => {
+  const px = 1.16 * radarScale * radarUnit;
+  const points = (s) =>
+    Array.from(s.matchAll(/(-?\d+\.?\d*)[ ,](-?\d+\.?\d*)/g), (m) => [
+      Number(m[1]),
+      Number(m[2]),
+    ]);
+  function compare(full, compact) {
+    assert.ok(compact.length > 0);
+    assert.equal(full.length, 2 * compact.length - 1);
+    for (const [i, [x, z]] of full.entries()) {
+      const a = compact[Math.floor(i / 2)];
+      const b = compact[Math.ceil(i / 2)];
+      const error = Math.hypot(x - (a[0] + b[0]) / 2, z - (a[1] + b[1]) / 2);
+      assert.ok(error * px < 0.5, "projection error " + error * px);
+    }
+  }
+  for (const b of bridges) {
+    const atlas = gardenPlan(b, "atlas");
+    const mini = gardenPlan(b, "radar");
+    assert.equal(mini.start, atlas.start);
+    const [ring, forks] = atlas.trail.split("Z");
+    const [outline, paths] = mini.trail.split("Z");
+    compare(points(ring), points(outline));
+    const lake = points(atlas.shore);
+    const pond = points(mini.shore);
+    compare([...lake, lake[0]], [...pond, pond[0]]);
+    const controls = points(forks);
+    const copy = points(paths);
+    assert.equal(controls.length, 6 * atlas.marks.length);
+    assert.equal(controls.length, copy.length);
+    for (const [i, [x, z]] of controls.entries())
+      assert.ok(Math.hypot(x - copy[i][0], z - copy[i][1]) * px < 0.5);
+    assert.ok(mini.trail.length + mini.shore.length < 600);
+  }
+});
 
 function storage(t) {
   const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");

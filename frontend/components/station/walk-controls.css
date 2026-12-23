@@ -542,7 +542,7 @@ canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
   content: "";
   width: 14px;
   height: 3px;
-  border-radius: 1px;
+  transform: skewX(-30deg);
   background: var(--signal);
 }
 [data-charges="1"] .wc-charges::after,

@@ -1,9 +1,9 @@
+import { memo, useId, useEffect, useState, type Ref } from "react";
 import { radarScale, radarUnit } from "./wayfinding";
-import { islandPath } from "./archipelago";
-import { useId, useEffect, useState, type Ref } from "react";
+import { bridges, islandPath } from "./archipelago";
+import { gardenPlan } from "./map-gardens";
 import { loadMarks, marksKey, stamps, type MapMark } from "./map-marks";
 import { symbols } from "./landmarks";
-import { zones } from "./zones";
 import type { Destination } from "./atlas";
 
 const ink = "#0b1723";
@@ -13,12 +13,73 @@ const grid = Array.from({ length: 7 }, (_, i) => {
   const n = 12.5 * (i + 1);
   return `M${n} 0V100M0 ${n}H100`;
 }).join("");
-const spokes = zones
-  .filter(({ id }) => id !== "core")
-  .map(({ x, z }) => `M50 50l${radarUnit * x} ${radarUnit * z}`)
+const gardenPlans = bridges.map((b) => gardenPlan(b, "radar"));
+const ground = {
+  plaza: "#3c584c",
+  desk: "#62465b",
+  sky: "#345979",
+  lab: "#70513d",
+};
+const pixelsPerMetre = radarUnit * radarScale;
+const spokes = gardenPlans
+  .map(({ bridge: { site } }) => `M0 0L${site.x} ${site.z}`)
   .join("");
 
-export default function RadarPlate({
+// Keep the four pictograms beyond the playable coast. At this scale a
+// badge over the pavilion would conceal the entrance and its saved pins.
+const legend = gardenPlans.map(({ bridge: { site, radius } }) => {
+  const x = 50 + Math.sign(site.x) * 39;
+  const y = 50 + Math.sign(site.z) * 40;
+  const dx = 50 + site.x * pixelsPerMetre - x;
+  const dy = 50 + site.z * pixelsPerMetre - y;
+  const t = 1 - (radius * pixelsPerMetre) / Math.hypot(dx, dy);
+  return {
+    id: site.id,
+    x,
+    y,
+    leader: `M${dx * 0.36} ${dy * 0.36}L${dx * t} ${dy * t}`,
+  };
+});
+
+const Geography = memo(function Geography() {
+  return (
+    <g transform={`translate(50 50) scale(${pixelsPerMetre})`}>
+      <path d={islandPath} fill="#567184" stroke="#d3d3c6" strokeWidth="2.2" />
+      <path d={spokes} stroke="#132432" strokeWidth="2" />
+      {gardenPlans.map(({ bridge: { site, radius }, start, shore, trail }) => (
+        <g
+          key={site.id}
+          transform={`translate(${site.x} ${site.z}) rotate(${start - 90})`}
+        >
+          <circle r={radius - 1} fill={ground[site.id]} />
+          <path
+            d={trail}
+            stroke="#ffe8b7"
+            strokeOpacity=".57"
+            strokeWidth="1.7"
+            fill="none"
+          />
+          <polygon
+            points={shore}
+            fill="#50bac3"
+            stroke="#a8ebe3"
+            strokeWidth="1.3"
+          />
+          <path d={`M0 0V${radius}`} stroke="#efd09e" strokeWidth="3" />
+          <circle
+            r={site.radius}
+            fill="#253848"
+            stroke={ivory}
+            strokeWidth="2"
+          />
+        </g>
+      ))}
+      <circle r="6" fill={copper} stroke="#ffdeaa" strokeWidth="2.5" />
+    </g>
+  );
+});
+
+function RadarPlate({
   destination,
   path,
   mapOpen,
@@ -33,10 +94,12 @@ export default function RadarPlate({
   const [marks, setMarks] = useState<MapMark[]>([]);
   useEffect(() => {
     if (mapOpen) return;
-    setMarks(loadMarks());
-    function sync(e: StorageEvent) {
-      if (e.key === marksKey || e.key === null) setMarks(loadMarks());
+    function sync(e?: StorageEvent) {
+      if (e && e.key !== marksKey && e.key !== null) return;
+      const next = loadMarks();
+      setMarks((last) => (last.length || next.length ? next : last));
     }
+    sync();
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
   }, [mapOpen]);
@@ -57,16 +120,11 @@ export default function RadarPlate({
           cy="50"
           r="45"
           stroke="#7f9aaf"
-          strokeOpacity=".62"
+          strokeOpacity=".46"
           strokeDasharray=".75 3.25"
           pathLength="240"
           strokeLinecap="butt"
           strokeWidth="2.4"
-        />
-        <path
-          d="M4 12V4H12M88 4H96V12M96 88V96H88M12 96H4V88"
-          stroke="#a4bdcd"
-          strokeWidth="1"
         />
         <path
           d="M3 50H10M90 50H97M50 90V97"
@@ -74,63 +132,47 @@ export default function RadarPlate({
           strokeWidth="1.5"
         />
       </g>
+      <Geography />
+      {legend.map(({ id, x, y, leader }) => {
+        const active = id === destination?.id;
+        return (
+          <g key={id} transform={`translate(${x} ${y})`}>
+            <path d={leader} stroke={active ? copper : "#a1b9c5"} />
+            {active && (
+              <rect x="-8" y="-8" width="16" height="16" rx="2" fill={copper} />
+            )}
+            <path
+              d={symbols[id]}
+              transform="scale(.57) translate(-12 -12)"
+              fill="none"
+              stroke={active ? ink : ivory}
+              strokeWidth="2.65"
+            />
+          </g>
+        );
+      })}
       <g transform={`translate(50 50) scale(${radarScale}) translate(-50 -50)`}>
-        <path
-          d={islandPath}
-          transform={`translate(50 50) scale(${radarUnit})`}
-          fill="#294154"
-          stroke="#91aabc"
-          strokeWidth="1.45"
-        />
-        <path d={spokes} stroke="#9bb1c2" strokeWidth="5.5" />
-        <path d={spokes} stroke={ink} strokeWidth="2.5" />
-
+        {/* The live polyline supplies both the route and its dark edging. */}
+        <use href={`#${route}`} stroke={ink} strokeWidth="11" />
+        <g stroke={copper} strokeWidth="6">
+          <polyline id={route} ref={path} fill="none" />
+        </g>
         {marks.map(({ x, z, mark }) => (
           <path
             key={mark.key}
             className="radar-mark"
             fill={stamps[mark.stamp].color}
             stroke={ivory}
-            strokeWidth={1.2}
-            transform={`translate(${50 + x * radarUnit} ${50 + z * radarUnit}) scale(2.45)`}
+            strokeWidth="1.6"
+            transform={`translate(${50 + x * radarUnit} ${50 + z * radarUnit}) scale(2.65)`}
             d="M0-4 3.3 0 0 4 -3.3 0Z"
           />
         ))}
-        {/* The live polyline supplies both the route and its dark edging. */}
-        <use href={`#${route}`} stroke={ink} strokeWidth="11" />
-        <g stroke={copper} strokeWidth="6">
-          <polyline id={route} ref={path} fill="none" />
-        </g>
-
-        {zones.map(({ id, x, z, radius }) => {
-          const active = id === destination?.id;
-          const r = radius * radarUnit;
-          return (
-            <g
-              key={id}
-              transform={`translate(${50 + radarUnit * x} ${50 + radarUnit * z}) scale(2.55)`}
-            >
-              <circle
-                r={r + 1.7}
-                fill={active ? copper : ink}
-                stroke={active ? ivory : "#6a8da4"}
-                strokeWidth="1.3"
-              />
-              <path
-                d={symbols[id]}
-                transform={`scale(${id === "core" ? 0.8 : 0.88}) translate(-12 -12)`}
-                fill="none"
-                stroke={active ? ink : ivory}
-                strokeWidth="3.1"
-              />
-            </g>
-          );
-        })}
-        {destination?.id === "pin" && (
+        {destination && (
           <g
             transform={`translate(${50 + destination.x * radarUnit} ${50 + destination.z * radarUnit}) scale(2.45)`}
           >
-            <circle r="5" fill={ink} stroke={ivory} strokeWidth="1" />
+            <circle r="6" fill={ink} stroke={ivory} strokeWidth="1.5" />
             <path d="M0 -4 3 0 0 4 -3 0Z" fill={copper} />
           </g>
         )}
@@ -141,3 +183,5 @@ export default function RadarPlate({
     </svg>
   );
 }
+
+export default memo(RadarPlate);

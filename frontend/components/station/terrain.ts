@@ -265,9 +265,13 @@ type TrailPen = Pick<
   CanvasPath,
   "moveTo" | "lineTo" | "closePath" | "bezierCurveTo" | "quadraticCurveTo"
 >;
-export function traceTrails(c: TrailPen, marks: ReturnType<typeof trailheads>) {
-  for (let i = 0; i <= 88; i++) {
-    const a = (i * tau) / 88,
+export function traceTrails(
+  c: TrailPen,
+  marks: ReturnType<typeof trailheads>,
+  segments = 88,
+) {
+  for (let i = 0; i <= segments; i++) {
+    const a = (i * tau) / segments,
       r = 26.83 + 1.23 * Math.sin(5 * a) + 0.74 * Math.sin(9 * a);
     const u = r * Math.sin(a),
       v = r * Math.cos(a);
