@@ -102,6 +102,17 @@ export function coatMaterial(wake?: () => void) {
        float fold=spread+.68*(1.-edge)+.16*push+.02*flutter;
        return mix(x,fold,slit);
      }
+     // The lining follows the knee farther than the split panels. Give
+     // the gold piping room over the loaded pleats, releasing below them.
+     float trainClearance(float front,float depth,float knee){
+       float load=smoothstep(.56,.79,front)*smoothstep(.015,.16,depth);
+       return load*(1.-smoothstep(.24,.37,depth))*knee*(.046+.118*knee);
+     }
+     // Follow the three flutes authored in eveningSkirt. The magnitude
+     // carries the facing of the fold and the sign still selects the print.
+     float trainRidge(float u,float t,float wave){
+       return 1.+(.54+.3*t)*cos(18.84956*u+.71*t+.58*t*wave);
+     }
      void main(){
        vec3 p=position, normalLocal=normal;
        // Pin the hot ring to the nozzle. Only the free end of its plume
@@ -335,6 +346,7 @@ export function coatMaterial(wake?: () => void) {
            // Stream the train back and part the centre slit around the
            // returning heels, even when a gust blows the folds inward.
            p.z-=stride.z*t*(.19+.125*t);
+           p.z+=trainClearance(front,depth,overKnee);
            p.x=skirtSide*trainSeam(skirtSide*p.x,t,front,edge,stride.z,skirtSide*sail,weight*wave);
            p.y+=.038*weight*wave+.117*flare+.14*abs(sail);
            normalLocal.y+=.23*weight*wave;
@@ -342,7 +354,8 @@ export function coatMaterial(wake?: () => void) {
            p.x+=skirtSide*t*(.08+.13*max(front,0.))*stride.z;
            surface.w=2.;
            // Retain the painted panel's original UV rounding at the seam.
-           strand=vec3((abs(strand.x)-.01)/.99,-2.-t,sign(strand.x));
+           float u=(edge-.01)/.99;
+           strand=vec3(u,-2.-t,sign(strand.x)*trainRidge(u,t,wave));
          }
          // Both knees fold together under the short front pleats. Fit
          // a resting fold from the waistband across the lap and down
@@ -574,7 +587,11 @@ export function coatMaterial(wake?: () => void) {
            cloth=mix(cloth,cloth*vec3(1.06,.79,.46),thread);
          }
          cloth=mix(cloth,vec3(.94,.64,.29),twin*(1.-smoothstep(.003,.014,aa)));
-         col=mix(cloth,piping,trim)*light;
+         // Fade the satin highlight when a fold is smaller than a pixel.
+         float ridge=(abs(strand.z)-1.)*detail;
+         float sheen=smoothstep(.18,.8,ridge)*(.36+.64*band);
+         vec3 satin=cloth*(1.-.1*detail+.28*ridge)+vec3(.046,.094,.24)*sheen;
+         col=mix(satin,piping*(1.-.09*detail+.24*ridge),trim)*light;
        }else if(surface.w==16.){
          float hem=strand.y+.324+1.74*strand.z*strand.z;
          float aa=clamp(.62*(texel.y+.32*fibre.z),.0004,.006);

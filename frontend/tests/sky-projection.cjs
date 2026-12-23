@@ -233,7 +233,17 @@ module.exports = function checkSkyProjection() {
         float tip=trainSeam(.107+wind,1.,-.97,1.,uv.y,wind,wave);
         float mid=trainSeam(.16+wind,1.,-.93,.94,uv.y,wind,wave);
         float edge=trainSeam(.20+wind,1.,-.86,.88,uv.y,wind,wave);
-        silkOK=mid-tip>.027 && edge-mid>.019 &&
+        // The lifted lining used to cut the gold seam at the .245
+        // row. Clear its 119 mm intrusion without ballooning at rest
+        // or displacing the bare waistband, side or lower border.
+        float clearance=trainClearance(.84,.161,.85);
+        float ridge=trainRidge(uv.x,uv.y,wave);
+        silkOK=clearance>.119 && clearance<.135 &&
+          trainClearance(.84,.161,0.)==0. && trainClearance(.84,0.,uv.y)==0. &&
+          trainClearance(.3,.18,uv.y)==0. && trainClearance(.84,.38,uv.y)==0. &&
+          ridge>.15 && ridge<1.85 &&
+          abs(ridge-trainRidge(uv.x+1./3.,uv.y,wave))<.0001 &&
+          mid-tip>.027 && edge-mid>.019 &&
           (uv.y<.18 || tip>.14) && tip<.25 &&
           trainSeam(.21,0.,-1.,1.,uv.y,wind,wave)==.21 &&
           trainSeam(.4,1.,-.14,.51,uv.y,wind,wave)==.4;

@@ -129,7 +129,7 @@ module.exports = async function checkRecovery(browser, base) {
         }
         const seam = code.indexOf("float trainSeam(");
         if (seam !== -1 && !window.trainGLSL)
-          window.trainGLSL = code.slice(seam, code.indexOf("}", seam) + 1);
+          window.trainGLSL = code.slice(seam, code.indexOf("void main()", seam));
         const trunk = code.indexOf("float trunkCoverage(");
         if (trunk !== -1 && !window.trunkGLSL)
           window.trunkGLSL = code.slice(trunk, code.indexOf("attribute vec3 twig;", trunk));
