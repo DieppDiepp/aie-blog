@@ -3,6 +3,7 @@ import { entranceYaw } from "./atlas";
 import { stageLights } from "./rail-contact";
 import { lookoutLights } from "./lookout-border";
 import { piano } from "./piano-place";
+import { lightTrack, traceCourse } from "./stage-inlay";
 import { table } from "./chess-place";
 import { bridges } from "./archipelago";
 import { clearings, tarn } from "./terrain";
@@ -91,7 +92,7 @@ export function nightDeck() {
       c.strokeStyle = color;
       c.lineWidth = width;
       c.beginPath();
-      c.arc(0, 0, r, 0, 2 * Math.PI);
+      traceCourse(c, r);
       c.stroke();
     }
     for (let i = 0; i < 24; i++) {
@@ -162,7 +163,7 @@ export function nightDeck() {
     for (const x of [-1.54, 1.54])
       for (const z of [-1.54, 1.54])
         pool(table.x + x, table.z + z, 1.45, 1.45, x < 0 ? "#267477" : "#aa5b20");
-    for (const r of [9.45, 18.6]) {
+    for (const r of [9.45, lightTrack]) {
       arc(r, 0.38, "#733206");
       c.setLineDash([0.7, 0.19]);
       arc(r, 0.125, "#ffb542");

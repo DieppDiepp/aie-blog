@@ -165,7 +165,7 @@ function* buildConcert(
   launch?: () => Worker,
 ) {
   const grand = yield* buildGrand(x, z, city.skyWeights);
-  city.sunlight?.receive(grand.lacquer, "wall");
+  city.lightPiano?.(grand.lacquer);
   yield* prepareScores();
   const view = new T.PerspectiveCamera(40, 1, 0.04, 300);
   const focus = new T.Vector3();

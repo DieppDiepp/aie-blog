@@ -1,4 +1,5 @@
 import type { Brush } from "./paint-paper";
+import { stageInlay } from "./stage-inlay";
 import { scatter } from "./scatter";
 import { zones } from "./zones";
 import { bridges } from "./archipelago";
@@ -127,6 +128,7 @@ function petals(c: Brush, y: number, count: number) {
 export function paintCourt(c: Brush) {
   c.save();
   grille(c);
+  stageInlay(c);
   petals(c, drifts.sparse, 4);
   petals(c, drifts.dense, 18);
   c.restore();

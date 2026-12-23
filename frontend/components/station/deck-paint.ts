@@ -8,6 +8,7 @@ import {
   lampRadius,
 } from "./deck-bounds";
 import { stageLights } from "./rail-contact";
+import { lightTrack, traceCourse } from "./stage-inlay";
 import { table, tablePost } from "./chess-place";
 import { paintTurf } from "./turf-paint";
 import { paintIsland } from "./island-paving";
@@ -57,7 +58,7 @@ export function paintDeck(c: Brush) {
     }
   const orbit = (r: number, w: number, col: string) => {
     c.beginPath();
-    c.arc(0, 0, r, 0, Math.PI * 2);
+    traceCourse(c, r);
     c.strokeStyle = col;
     c.lineWidth = w;
     c.stroke();
@@ -80,7 +81,7 @@ export function paintDeck(c: Brush) {
   // enamel resolve once the camera is close enough to read them.
   apron(c);
   orbit(outerDrain, 0.3, "#78624f");
-  for (const r of [18.6, 22.1]) {
+  for (const r of [lightTrack, 22.1]) {
     orbit(r, 0.32, "#817773");
     orbit(r, 0.24, "#c9aa81");
     orbit(r, 0.12, "#514e50");

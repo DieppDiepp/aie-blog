@@ -166,6 +166,32 @@ test("building the concert in slices never shows a partial instrument or remount
   lib("parts").disposeScene(scene);
 });
 
+test("the distant and full piano share live sky and plaza shadow uniforms", (t) => {
+  const scene = new T.Scene();
+  const floor = new T.MeshStandardMaterial();
+  const sky = lib("glazing").skyLighting(new T.Texture(), new T.Vector3(0, 0, 1));
+  const light = lib("sun-pass").plazaSun(
+    {}, new T.Group(), floor, new T.Vector3(-16, 24, -9), false,
+  );
+  t.after(() => {
+    floor.dispose();
+    sky.skyAtlas.value.dispose();
+    lib("parts").disposeScene(scene);
+  });
+  const distant = lib("piano-vista").pianoVista(scene).caster;
+  const grand = lib("grand-piano").grandPiano(scene, piano.x, piano.z);
+  for (const m of [distant.material, grand.lacquer]) {
+    lib("piano-lacquer").pianoLacquer(m, sky);
+    light.receive(m, "wall");
+    const shader = { ...T.ShaderLib.standard, uniforms: {} };
+    m.onBeforeCompile(shader, {});
+    assert.equal(shader.uniforms.skyAtlas, sky.skyAtlas);
+    assert.equal(shader.uniforms.skyWeights, sky.skyWeights);
+    assert.equal(shader.uniforms.plazaDepth.value, light.shadeMap);
+    assert.ok(shader.fragmentShader.includes("skyColor(skyProjection(ray))"));
+  }
+});
+
 test("the concert reuses matching hardware and only the lacquer carries packed normals", (t) => {
   const parts = lib("parts");
   const bake = parts.bakeSteps;

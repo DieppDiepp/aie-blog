@@ -357,7 +357,43 @@ test("deck painter keeps the seeded paving through the rim and skips paving the 
   assert.ok(painted.size < original * 0.7);
 });
 
-test("the two petal stamps and the lamp port stay outside the padded deck and shadow mask", (t) => {
+test("the light course meets both stage bands without crossing the inlaid floor", () => {
+  const { brassBands, lightTrack, traceCourse, stageInlay } = require("./.compiled/stage-inlay");
+  const { table } = require("./.compiled/chess-place");
+  const { piano } = require("./.compiled/piano-place");
+  const { onLand } = require("./.compiled/archipelago");
+  const arcs = [];
+  const c = new Paper(...sizes.deck).getContext("2d");
+  c.arc = (x, y, r, a, b) => arcs.push([a, b]);
+  traceCourse(c, lightTrack);
+  assert.equal(arcs.length, 2);
+  const sites = [
+    [piano, brassBands.recital, 1.738],
+    [table, brassBands.chess, Math.SQRT2 * 1.64],
+  ];
+  for (const [i, [site, band, clearance]] of sites.entries()) {
+    assert.ok(band.radius - band.width / 2 > clearance);
+    for (const angle of [arcs[0][i], arcs[1][1 - i]]) {
+      const dx = Math.cos(angle) * lightTrack - site.x;
+      const dz = Math.sin(angle) * lightTrack - site.z;
+      assert.ok(Math.abs(Math.hypot(dx, dz) - band.radius) < 1e-7);
+    }
+    for (let j = 0; j < 256; j++) {
+      const a = j * Math.PI / 128;
+      const r = band.radius + band.width / 2;
+      assert.ok(onLand(site.x + r * Math.cos(a), site.z + r * Math.sin(a)));
+    }
+  }
+  const counts = new Map();
+  c.fillRect = () => counts.set(c.fillStyle, (counts.get(c.fillStyle) || 0) + 1);
+  stageInlay(c);
+  assert.equal(counts.get("#fff1cc"), 7);
+  assert.equal(counts.get("#0d1726"), 5);
+  assert.equal(counts.get("#f5dcab"), 8);
+});
+
+test("petals, stage bands and drain stay outside the padded deck and shadow mask", (t) => {
+  const { brassBands } = require("./.compiled/stage-inlay");
   const { paintCourt, plate, drifts } = require("./.compiled/court-paint");
   const context = new Paper(...sizes.deck).getContext("2d");
   const [w, h] = sizes.deck;
@@ -366,7 +402,18 @@ test("the two petal stamps and the lamp port stay outside the padded deck and sh
     [plate.x, plate.y, plate.width, plate.height],
     [drifts.x, drifts.sparse, drifts.size, drifts.size],
     [drifts.x, drifts.dense, drifts.size, drifts.size],
+    ...[brassBands.recital, brassBands.chess].map((band) => [
+      plate.x, band.y, brassBands.width, brassBands.height,
+    ]),
   ];
+  for (const [i, [x, y, sx, sy]] of stamps.entries()) {
+    for (const [u, v, su, sv] of stamps.slice(i + 1)) {
+      assert.ok(
+        Math.abs(x - u) >= (sx + su) / 2 + 2 * pad ||
+        Math.abs(y - v) >= (sy + sv) / 2 + 2 * pad,
+      );
+    }
+  }
   assert.deepEqual([w, h], [2048, 2048]);
   for (const [x, y, sx, sy] of stamps) {
     const near = (u, center, span) => Math.abs(u - center) - span / 2 - pad;

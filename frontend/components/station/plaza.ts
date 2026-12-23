@@ -36,6 +36,7 @@ import { canopies } from "./canopies";
 import { windows } from "./windows";
 import { satellites } from "./satellites";
 import { promenade } from "./promenade";
+import { pianoLacquer } from "./piano-lacquer";
 import { pianoVista } from "./piano-vista";
 import type { Host } from "./crew";
 import { Viewfinder } from "./viewfinder";
@@ -462,7 +463,11 @@ export function plaza(
     cast: woodland.cast,
   });
   sunlight.castStatic(instrument.caster);
-  sunlight.receive(instrument.caster.material, "wall");
+  function lightPiano(casework: T.MeshStandardMaterial) {
+    pianoLacquer(casework, sky.uniforms);
+    sunlight.receive(casework, "wall");
+  }
+  lightPiano(instrument.caster.material);
   woodland.light(sunlight);
   sunlight.receive(inlay, "ground");
   sunlight.receive(pool.material, "pool");
@@ -1297,6 +1302,7 @@ export function plaza(
     actor: update.rig,
     moments: update.moments,
     instrument,
+    lightPiano,
     reaction: update.reaction,
     notice: update.notice,
     daylight,

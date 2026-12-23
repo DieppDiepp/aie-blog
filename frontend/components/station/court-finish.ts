@@ -6,9 +6,18 @@ import {
   outerDrain,
   plate,
 } from "./court-paint";
+import { brassBands } from "./stage-inlay";
+import { piano } from "./piano-place";
+import { table } from "./chess-place";
 
-// Work in station metres. Only the two drains and scattered, nearby
-// flower patches need a sample. Neither overlaps the other in the shader.
+// The drains and the two stage inlays share their one texture read.
+// Return before sampling the petals, even at the inner edge of a terrace.
+const { recital, chess } = brassBands;
+// Include a full pixel beyond the outermost bevel at the .15 m cutoff.
+const south = (Math.min(piano.z, table.z) - 3).toFixed(3);
+const far = (Math.max(piano.z, table.z) + 3).toFixed(3);
+const nearX = (Math.min(piano.x, -table.x) - 3).toFixed(3);
+const farX = (Math.max(piano.x, -table.x) + 3).toFixed(3);
 export const courtFinish = /* glsl */ `
   vec2 apronUV(float r,float turn){
     float row=(r-${innerDrain})/${depth.toFixed(8)};
@@ -20,7 +29,8 @@ export const courtFinish = /* glsl */ `
   }
 
   bool onApron(vec2 p,float r){
-    return r<16. || (p.y< -14. && abs(p.x)<6. && r<23.);
+    return r<16. || (p.y< -14. && abs(p.x)<6. && r<23.) ||
+           (p.y>${south} && p.y<${far} && abs(p.x)>${nearX} && abs(p.x)<${farX});
   }
 
   // Combine the original petal field and the amber drifts under the
@@ -38,18 +48,37 @@ export const courtFinish = /* glsl */ `
     vec2 texel=vec2(1.,-1.)/2048.;
     float fade=1.-smoothstep(.072,.15,spread);
 
+    // Rebase only the metalwork. Loose petals still belong to their
+    // original slab. The central gutter cannot touch either stage.
+    bool stage=p.y>${south} && abs(p.x)>${nearX};
+    bool east=p.x>0.;
+    vec2 local=p;
+    float radius=r;
+    if(stage){
+      local-=east?vec2(${piano.x},${piano.z}):vec2(${table.x},${table.z});
+      radius=length(local);
+      d=radius-(east?${recital.radius}:${chess.radius});
+      width=east?${recital.width}:${chess.width};
+    }
     if(abs(d)<width*.5+spread){
-      vec2 outward=p/r;
+      vec2 outward=local/radius;
       vec2 along=vec2(outward.y,-outward.x);
       float dr=max(.001,abs(dot(outward,dx))+abs(dot(outward,dy)));
       float cover=(1.-smoothstep(width*.5-.5*dr,width*.5+.5*dr,abs(d)))*fade;
       // Unwrap 24 bays under the lamp posts, twice as many at the
       // outer gutter. Differentiate the tangent, never the wrapped UV.
       float count=inner?24.:48.;
-      float u=fract(turn*count+.5)-.5;
+      float row=${plate.y}.;
       vec2 size=vec2(${plate.width}.,${plate.height}.)*texel;
-      vec2 uv=vec2(${plate.x}.,${plate.y}.)*texel+vec2(0.,1.)+size*vec2(u,clamp(d/width,-.5,.5));
-      vec2 scale=size*vec2(count/(6.283185307*r),1./width);
+      if(stage){
+        turn=atan(local.x,local.y==0.?.000001:local.y)/6.283185307;
+        count=${brassBands.sectors}.;
+        row=east?${recital.y}.:${chess.y}.;
+        size=vec2(${brassBands.width}.,${brassBands.height}.)*texel;
+      }
+      float u=fract(turn*count+.5)-.5;
+      vec2 uv=vec2(${plate.x}.,row)*texel+vec2(0.,1.)+size*vec2(u,clamp(d/width,-.5,.5));
+      vec2 scale=size*vec2(count/(6.283185307*radius),1./width);
       vec4 metal=textureGrad(atlas,uv,scale*vec2(dot(dx,along),dot(dx,outward)),
                                       scale*vec2(dot(dy,along),dot(dy,outward)));
       float lip=1.-smoothstep(.012,.043+dr,abs(abs(d)-width*.37));
