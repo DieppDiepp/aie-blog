@@ -14,7 +14,7 @@ type XYZ = [number, number, number];
 export function islandGardens(land: T.Group, leaf: T.Texture, air: Crosswind) {
   // Reserve u=0 for solid fixtures. Cutout sprays use the inner 90% of
   // the existing fern sheet. All triangles stay on one side of this seam.
-  // On solid vertices v controls the agave sheen, ice or lamp light.
+  // On solid vertices v controls agave flex and sheen, ice or lamp light.
   const coords: number[] = [];
   const positions: number[] = [],
     indices: number[] = [],
@@ -327,52 +327,66 @@ export function islandGardens(land: T.Group, leaf: T.Texture, air: Crosswind) {
   }
 
   function agave(size: number) {
-    socket(0.68, 0x944021, 0xf59847);
-    for (let i = 0; i < 17; i++) {
-      const a = i * 2.4,
-        s = Math.sin(a),
-        c = Math.cos(a),
-        u = i / 17;
-      const width = size * (0.135 - 0.05 * u);
-      const tip = size * (1.04 - u * 0.74);
-      const h = size * (0.33 + u * 0.94);
-      function leaf(t: number, y: number, x: number, color: number) {
-        const r = t * tip;
-        return point(
-          r * s + x * c,
-          0.15 + y * h,
-          (r * c - x * s) * 0.34,
-          color,
-          0.65 + 0.35 * t,
-          0,
-          t > 0.5 ? 56 : 12,
-        );
+    // A rolled lip above recessed soil, with the taper sunk into the hull.
+    lathe(
+      [
+        [-0.93, 0.28, basalt],
+        [-0.27, 0.54, 0x7f432f],
+        [0.095, 0.66, 0xd77c42],
+        [0.149, 0.69, 0xf1af65],
+        [0.188, 0.64, 0xffd398],
+        [0.148, 0.52, 0x412930],
+      ],
+      6,
+      0.62,
+    );
+    // Successive leaves unfurl from the upright centre. The two folded
+    // sections keep a cool channel between the warm edges of each blade.
+    const phase = 17 * size;
+    for (let i = 0; i < 11; i++) {
+      const a = phase + i * 2.4;
+      const u = i / 10;
+      const turn = Math.sin(3 * a + phase);
+      const width = size * (0.154 - 0.068 * u);
+      const reach = size * (1.05 - 0.83 * u + 0.08 * turn);
+      const high = size * (0.36 + 0.89 * u + 0.066 * Math.cos(2 * a));
+      function section(t: number, y: number, w: number, flex: number) {
+        const angle = a + 0.28 * t * turn;
+        const s = Math.sin(angle),
+          c = Math.cos(angle);
+        const r = reach * t;
+        const blade = (side: number, color: number, shade: number) =>
+          point(
+            r * s + side * w * c,
+            0.136 + high * y + w * (0.24 * Math.abs(side) + 0.16 * turn * side),
+            (r * c - side * w * s) * 0.36,
+            color,
+            shade,
+            0,
+            flex,
+          );
+        return [
+          blade(-1, t < 0.5 ? 0x4b9984 : 0xaed595, 0.94),
+          blade(0, t < 0.5 ? 0x144745 : 0x338376, 0.88),
+          blade(1, t < 0.5 ? 0x7fba83 : 0xe0e497, 0.92),
+        ];
       }
-      const far = leaf(1, 1, 0, 0xf6b45f);
-      const root = leaf(0, 0, 0, 0x174441);
-      const ridge = leaf(0.53, 0.41, 0, 0x297c73);
-      const vein = leaf(0.8, 0.73, 0.15 * width, 0xa3dc79);
-      const left = leaf(0.53, 0.65, width, 0xbfe898);
-      const right = leaf(0.53, 0.65, -width, 0x7bafa2);
+      const root = point(0, 0.136, 0, 0x102b30, 0.72, 0, 1);
+      const [l, m, r] = section(0.32, 0.54 - 0.2 * u, width, 9);
+      const [p, q, s] = section(0.72, 0.85 - 0.135 * u, 0.64 * width, 39);
+      const tip = point(
+        Math.sin(a + 0.38 * turn) * reach,
+        0.136 + high * (0.67 + 0.33 * u + 0.094 * turn),
+        Math.cos(a + 0.38 * turn) * reach * 0.36,
+        i < 4 ? 0xed9951 : 0xffda79,
+        1,
+        0,
+        72,
+      );
       indices.push(
-        root,
-        left,
-        ridge,
-        ridge,
-        left,
-        vein,
-        vein,
-        left,
-        far,
-        root,
-        ridge,
-        right,
-        ridge,
-        vein,
-        right,
-        vein,
-        far,
-        right,
+        root, l, m, root, m, r,
+        l, p, m, m, p, q, m, q, r, r, q, s,
+        p, tip, q, q, tip, s,
       );
     }
   }
@@ -476,28 +490,45 @@ export function islandGardens(land: T.Group, leaf: T.Texture, air: Crosswind) {
       }
     }
   }
-  // Loose leaf sprays, short enough to walk through. Keep the bridge
-  // axis clear even where a causeway flares into the island.
+  // Three overlapping fans per tuft. Root the lower edge below the
+  // walking plane, then turn the two shorter fans out across the soil.
   function margin(bridge: (typeof bridges)[number], base: number, tip: number) {
     for (let i = 0; i < 36; i++) {
       const a = 0.31 + ((tau - 0.62) * (i + rand())) / 36;
       site(bridge, a, -0.13 - rand() * 0.68);
       const skew = rand() - 0.5;
-      let edge = point(-0.38, deckY, 0, base);
-      for (let j = 0; j < 6; j++) {
-        const x = j * 0.12 + rand() * 0.07 - 0.35;
-        const z = rand() * 0.22;
-        const y = 0.025 + rand() * 0.135;
-        const b = point(x + 0.044, deckY, z - 0.05, base);
-        const c = point(
-          x + skew * 0.19,
-          y,
-          z - 0.12 - rand() * 0.18,
-          tip,
-          0.66 + rand() * 0.34,
+      // Ten samples per fan preserve the layout of the next island.
+      for (let j = -1; j <= 1; j++) {
+        const x = j * 0.127 + 0.064 * rand();
+        const z = 0.17 * rand() - 0.14;
+        const angle = j * 0.93 + 0.72 * (rand() - 0.5) + skew;
+        const u = Math.cos(angle),
+          v = Math.sin(angle);
+        const height = (j ? 0.065 : 0.105) + 0.07 * rand();
+        const width = (j ? 0.136 : 0.202) + 0.09 * rand();
+        const lean = 0.044 + 0.13 * rand();
+        const spread = 0.051 + 0.096 * rand();
+        const curl = (rand() - 0.5) * 0.064;
+        const tone = 0.8 + 0.39 * rand();
+        const low = deckY - 0.147 - 0.06 * rand();
+        const first = positions.length / 3;
+        for (let up = 0; up <= 1; up++)
+          for (let side = -1; side <= 1; side += 2) {
+            const span = side * width * (up ? 1 : 0.42);
+            point(
+              x + span * u + up * (j * spread + skew * 0.11),
+              up ? height + side * curl : low,
+              z - span * v - up * lean,
+              up ? tip : base,
+              up ? tone : 0.3,
+              side > 0 ? 243 : 12,
+              up ? 243 : 0,
+            );
+          }
+        indices.push(
+          first, first + 1, first + 2,
+          first + 2, first + 1, first + 3,
         );
-        indices.push(edge, b, c);
-        edge = b;
       }
     }
   }
@@ -591,7 +622,10 @@ function terraceLight(material: T.MeshLambertMaterial, air: Crosswind) {
           `
       vec4 terraceWorld=modelMatrix*vec4(transformed,1.);
       bool spray=uv.x>0.;
-      if(spray){
+      // Agave ridges share the same breeze. Their shorter packed
+      // weights leave the socket fixed and the waxy blades stiffer.
+      bool blade=!spray && uv.y>0. && uv.y<.32;
+      if(spray || blade){
         vec3 w=terraceWorld.xyz;
         float rustle=sin(dot(w,vec3(1.21,.63,.76))+1.85*gardenTime);
         float flex=.053*uv.y;
@@ -611,6 +645,7 @@ function terraceLight(material: T.MeshLambertMaterial, air: Crosswind) {
         vec3 sun=directionalLights[0].direction;
         float rim=max(0.,-dot(eye,sun));
         float lit=spray ? .39+.34*uv.y+.22*abs(dot(n,sun))+.55*rim*rim : max(0.,dot(n,sun));
+        if(blade)lit=.29+.64*abs(dot(n,sun))+.32*rim*rim;
         light+=lit*directionalLights[0].color;
       #endif
       #if NUM_DIR_LIGHTS > 1

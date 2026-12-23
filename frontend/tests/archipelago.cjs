@@ -523,15 +523,21 @@ test("island banks follow the last walking ring and stop inside the ledge above 
   });
   lib("floating-crags").floatingCrags(land, stone);
   const [rim] = land.children;
-  const { position, normal } = rim.geometry.attributes;
+  const { position, normal, color } = rim.geometry.attributes;
+  const { finishes } = lib("island-paving");
   const { deckY } = lib("deck-bounds");
   let i = 0;
   for (const bridge of bridges) {
+    const moss = new T.Color(finishes[bridge.site.id].moss);
+    const soil = new T.Vector3(moss.r, moss.g, moss.b).normalize();
     for (const column of lib("terrain").islandRelief(bridge).profile) {
       const edge = column.at(-1);
       assert.equal(position.getX(i), Math.fround(edge.x));
       assert.equal(position.getZ(i), Math.fround(edge.z));
       assert.equal(position.getY(i), Math.fround(deckY));
+      const edgeTint = new T.Vector3().fromBufferAttribute(color, i).normalize();
+      assert.ok(edgeTint.dot(soil) > 0.99, "soil hue breaks at " + bridge.site.id);
+      assert.equal(normal.getY(i), 1, "hard lighting seam at " + i);
       for (let k = 0; k < 4; k++, i++) {
         const x = position.getX(i),
           z = position.getZ(i),
@@ -884,6 +890,85 @@ test("the four planted terraces have room for a full circuit and unobstructed ap
   }
 });
 
+test("low terrace fans take root below the path and their moving tips clear all four walking circuits", (t) => {
+  const land = new T.Group();
+  const leaf = new T.Texture();
+  t.after(() => {
+    leaf.dispose();
+    lib("parts").disposeScene(land);
+  });
+  lib("island-gardens").islandGardens(land, leaf, new (lib("crosswind").Crosswind)());
+  const { attributes, index } = land.children[0].geometry;
+  const { uv, position: p } = attributes;
+  const { deckY } = lib("deck-bounds");
+  const { terrainHeight } = lib("terrain");
+  const fans = new Map(bridges.map((b) => [b, 0]));
+  for (let i = 0; i < index.count; i += 3) {
+    const first = index.getX(i);
+    if (!uv.getX(first) || p.getY(first) > 0.22) continue;
+    const b = bridges.find(
+      ({ site, radius }) =>
+        Math.hypot(p.getX(first) - site.x, p.getZ(first) - site.z) < radius,
+    );
+    assert.ok(b);
+    fans.set(b, fans.get(b) + 1);
+    let roots = 0;
+    for (let j = 0; j < 3; j++) {
+      const k = index.getX(i + j);
+      const x = p.getX(k),
+        y = p.getY(k),
+        z = p.getZ(k);
+      const inset = b.radius - Math.hypot(x - b.site.x, z - b.site.z);
+      assert.ok(inset > 0 && inset < 1.5);
+      const ground = deckY + terrainHeight(x, z);
+      if (uv.getY(k) === 0) {
+        assert.ok(y < ground);
+        roots++;
+      } else {
+        // Upper bound includes vertical displacement at peak gust.
+        assert.ok(y > ground + 0.1 && y + 0.24 * 0.053 * uv.getY(k) < 0.22);
+      }
+    }
+    assert.ok(roots === 1 || roots === 2);
+  }
+  for (const [bridge, faces] of fans)
+    assert.equal(faces, 36 * 3 * 2, bridge.site.id);
+});
+
+test("the lab rosettes have a recessed vein, drooping outer leaves and stiff tips outside the path", (t) => {
+  const land = new T.Group();
+  const leaf = new T.Texture();
+  t.after(() => {
+    leaf.dispose();
+    lib("parts").disposeScene(land);
+  });
+  lib("island-gardens").islandGardens(land, leaf, new (lib("crosswind").Crosswind)());
+  const { position: p, color, uv } = land.children[0].geometry.attributes;
+  const { site, radius } = bridges.find((b) => b.site.id === "lab");
+  let leaves = 0, arched = 0;
+  // A blade begins at its buried root and has two rows of three
+  // vertices (edge, vein, edge) before tapering to a single tip.
+  for (let i = 0; i < p.count; i++) {
+    if (uv.getX(i) || !uv.getY(i) || uv.getY(i) >= 0.32) continue;
+    const d = Math.hypot(p.getX(i) - site.x, p.getZ(i) - site.z);
+    assert.ok(d > radius + 0.053 * uv.getY(i));
+    if (uv.getY(i) > 0.01) continue;
+    leaves++;
+    for (const k of [i + 2, i + 5]) {
+      assert.ok(uv.getY(k) > uv.getY(k - 2));
+      for (const edge of [k - 1, k + 1]) {
+        assert.ok(p.getY(edge) > p.getY(k));
+        assert.ok(color.getY(edge) > color.getY(k));
+      }
+    }
+    const tip = i + 7;
+    assert.ok(uv.getY(tip) > uv.getY(i + 5) && uv.getY(tip) * 0.053 < 0.016);
+    if (p.getY(tip) < p.getY(i + 5)) arched++;
+  }
+  assert.equal(leaves, 11 * 11);
+  assert.ok(arched >= 22 && arched < leaves / 2);
+});
+
 test("terrace spray shares the wind and leaf sheet while fixtures cast solid shadows", () => {
   const land = new T.Group(),
     leaf = new T.Texture(),
@@ -915,7 +1000,7 @@ test("terrace spray shares the wind and leaf sheet while fixtures cast solid sha
         Math.hypot(position.getX(k) - site.x, position.getZ(k) - site.z) <
         radius + 5,
     );
-    foliage.add(b.site.id);
+    if (position.getY(k) > 0.22) foliage.add(b.site.id);
   }
   assert.ok(rigid > 0);
   assert.deepEqual(foliage, new Set(["desk", "sky", "plaza"]));
@@ -924,7 +1009,7 @@ test("terrace spray shares the wind and leaf sheet while fixtures cast solid sha
     (sum, a) => sum + a.array.byteLength,
     g.index.array.byteLength,
   );
-  assert.ok(bytes < 200000, bytes);
+  assert.ok(bytes <= 192222, "terrace geometry exceeds its old size: " + bytes);
   const floor = new T.MeshBasicMaterial();
   const { sunPass, plazaSun } = lib("sun-pass");
   const pass = sunPass(land, floor, new T.Vector2());
@@ -945,7 +1030,7 @@ test("terrace spray shares the wind and leaf sheet while fixtures cast solid sha
   material.onBeforeCompile(shader, {});
   assert.equal(shader.uniforms.gardenTime, air.clock);
   assert.equal(shader.uniforms.crosswind, air.force);
-  assert.match(shader.vertexShader, /if\(spray\)/);
+  assert.match(shader.vertexShader, /if\(spray \|\| blade\)/);
   assert.match(shader.fragmentShader, /leafWidth/);
   assert.match(shader.fragmentShader, /gardenFocus/);
   air.advance(0.4, false);

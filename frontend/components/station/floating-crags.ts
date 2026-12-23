@@ -2,6 +2,7 @@ import * as T from "three";
 import { surfaceNormals } from "./float-xyz";
 import { bridges } from "./archipelago";
 import { islandRelief } from "./terrain";
+import { finishes } from "./island-paving";
 import { deckY } from "./deck-bounds";
 import { scatter } from "./scatter";
 
@@ -24,6 +25,10 @@ export function floatingCrags(land: T.Group, stone: T.DataTexture) {
   for (const bridge of bridges) {
     const { site } = bridge;
     const palette = colors[site.id].map((t) => new T.Color(t));
+    // Start in the same soil as the painted edge. The pale mineral
+    // colours only appear as the ridge rises above the path.
+    const { moss, bed } = finishes[site.id];
+    const soil = new T.Color(moss).lerp(new T.Color(bed), 0.1);
     const columns = islandRelief(bridge).profile;
     const first = xyz.length / 3;
     const phase = random() * 6;
@@ -42,8 +47,7 @@ export function floatingCrags(land: T.Group, stone: T.DataTexture) {
       const width = strength * (1.2 + 0.75 * ridge);
       const rise = strength * (0.24 + 0.94 * ridge * ridge);
       const brightness = 0.71 + random() * 0.33;
-      function layer(y: number, w: number, id: number, light = 1) {
-        const tint = palette[id];
+      function layer(y: number, w: number, tint: T.Color, light = 1) {
         const intensity = 255 * brightness * light;
         tints.push(
           Math.min(255, tint.r * intensity),
@@ -52,10 +56,10 @@ export function floatingCrags(land: T.Group, stone: T.DataTexture) {
         );
         xyz.push(p.x + dx * (w / d), y, p.z + dz * (w / d));
       }
-      layer(deckY, 0, 0, 1.16);
-      layer(deckY - 0.05 + rise, width * (0.34 + 0.31 * random()), 0);
-      layer(deckY - 0.21 + rise * 0.83, width, ridge < 0.56 ? 1 : 2);
-      layer(-0.81, width * (0.79 + 0.2 * random()), 3, 0.62);
+      layer(deckY, 0, soil, 1.24);
+      layer(deckY - 0.05 + rise, width * (0.34 + 0.31 * random()), palette[0]);
+      layer(deckY - 0.21 + rise * 0.83, width, palette[ridge < 0.56 ? 1 : 2]);
+      layer(-0.81, width * (0.79 + 0.2 * random()), palette[3], 0.62);
       const left = first + i * layers,
         right = first + ((i + 1) % columns.length) * layers;
       for (let k = 0; k < layers - 1; k++) {
@@ -70,6 +74,9 @@ export function floatingCrags(land: T.Group, stone: T.DataTexture) {
   geometry.setAttribute("color", new T.Uint8BufferAttribute(tints, 3, true));
   geometry.setIndex(indices);
   surfaceNormals(geometry);
+  // Meet the flat walking ring with the same lighting normal.
+  const normals = geometry.getAttribute("normal");
+  for (let i = 0; i < normals.count; i += layers) normals.setXYZ(i, 0, 1, 0);
   const material = new T.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.89,
@@ -89,9 +96,9 @@ export function floatingCrags(land: T.Group, stone: T.DataTexture) {
         .replace(
           "#include <color_fragment>",
           `#include <color_fragment>
-          // A slanted cut through the same aggregate as the deck. Shift
-          // the beds of sediment with the long wave, not with the camera.
-          vec2 rockUV=bank.xz*.26+bank.y*vec2(.18,.52);
+          // A shallow projection keeps the aggregate visible on slopes
+          // where a larger vertical offset cancels the radial UV change.
+          vec2 rockUV=bank.xz*.35+bank.y*vec2(.037,.081);
           vec4 rock=texture2D(strata,rockUV);
           float h=bank.y+.16*rock.r+dot(bank.xz,vec2(.047,-.019));
           float f=1.-smoothstep(.04,.23,fwidth(h));
