@@ -748,11 +748,9 @@ test("the whole outer canopy leaves room for the overhead camera", (t) => {
   });
   // Bound all painted twigs and the convex hull of each leaf's
   // Bezier controls, including the broadest stroke and a filter margin.
-  let edgeX = 512,
-    edgeY = 512;
+  const controls = [];
   function point(x, y) {
-    edgeX = Math.min(edgeX, x, 512 - x);
-    edgeY = Math.min(edgeY, y, 512 - y);
+    controls.push(x, 512 - y);
   }
   const ink = {
     beginPath() {},
@@ -786,14 +784,40 @@ test("the whole outer canopy leaves room for the overhead camera", (t) => {
   }
   root.updateMatrixWorld(true);
   const leaf = root.getObjectsByProperty("material", foliage[0])[0];
-  const uv = new T.Box2(),
-    coords = leaf.geometry.attributes.uv;
-  for (let i = 0; i < coords.count; i++)
-    uv.expandByPoint(new T.Vector2().fromBufferAttribute(coords, i));
-  const extent = uv.getSize(new T.Vector2());
-  assert.ok(extent.x * extent.y < 0.85);
-  assert.ok(512 * Math.max(uv.min.x, 1 - uv.max.x) + 4 < edgeX);
-  assert.ok(512 * Math.max(uv.min.y, 1 - uv.max.y) + 4 < edgeY);
+  const coords = leaf.geometry.attributes.uv;
+  const faces = leaf.geometry.index;
+  assert.equal(coords.count, 16);
+  assert.equal(faces.count, 30);
+  assert.ok(controls.length > 0);
+  const at = (i) => new T.Vector2().fromBufferAttribute(coords, i);
+  // Measure the actual triangle stream. A bounding box includes the
+  // transparent corners which the folded layers now omit.
+  let area = 0;
+  for (let i = 0; i < faces.count; i += 3) {
+    const a = at(faces.getX(i));
+    const b = at(faces.getX(i + 1));
+    const c = at(faces.getX(i + 2));
+    area += 0.5 * Math.abs(b.sub(a).cross(c.sub(a)));
+  }
+  assert.ok(area < 2.31, "three foliage layers " + area);
+  for (const outline of [
+    [0, 3, 4, 5, 2, 1],
+    [6, 9, 10, 11, 8, 7],
+    [12, 14, 15, 13],
+  ]) {
+    let margin = Infinity;
+    for (let i = 0; i < outline.length; i++) {
+      const a = at(outline[i]).multiplyScalar(512);
+      const b = at(outline[(i + 1) % outline.length]).multiplyScalar(512);
+      const edge = b.sub(a).normalize();
+      for (let j = 0; j < controls.length; j += 2) {
+        const x = controls[j] - a.x,
+          y = controls[j + 1] - a.y;
+        margin = Math.min(margin, edge.x * y - edge.y * x);
+      }
+    }
+    assert.ok(margin > 4, "clipped leaf or twig " + margin);
+  }
   const v = new T.Vector3();
   let count = 0,
     nearest = Infinity;
@@ -816,6 +840,38 @@ test("the whole outer canopy leaves room for the overhead camera", (t) => {
     "leaf overhang " + nearest,
   );
 });
+test("foliage carries the fixed sunlight through tilted planter transforms and static merging", () => {
+  const { foliageCanopy } = require("./.compiled/foliage.js");
+  const { crown, breeze } = foliageCanopy(() => new T.Texture());
+  const sun = new T.Vector3(-16, 24, -9).normalize();
+  for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    const root = new T.Group();
+    const bed = group(root, 1, 2, 3);
+    bed.rotation.set(0.225, yaw, 0, "YXZ");
+    bed.scale.set(1, 0.7, 0.52);
+    crown(bed, 0, 0, 0, 1, 1);
+    bake(root, "compact");
+    const leaves = root.children[0];
+    leaves.updateMatrixWorld();
+    const { color, position } = leaves.geometry.attributes;
+    assert.ok(color.normalized && color.array instanceof Uint8Array);
+    const shade = [], light = [];
+    for (let i = 0; i < position.count; i++) {
+      const delta = new T.Vector3()
+        .fromBufferAttribute(position, i)
+        .applyMatrix4(leaves.matrixWorld)
+        .sub(bed.position);
+      if (sun.dot(delta) < -0.14) shade.push(color.getX(i));
+      if (sun.dot(delta) > 0.14) light.push(color.getX(i));
+    }
+    const mean = (a) => a.reduce((sum, n) => sum + n, 0) / a.length;
+    assert.ok(mean(light) - mean(shade) > 0.2, "sun direction " + yaw);
+    const version = color.version;
+    breeze(0.2, false);
+    assert.equal(color.version, version);
+  }
+});
+
 test("the single player rig keeps layered silk and hair in one batch each", () => {
   const { explorer } = require("./.compiled/visitorModel.js");
   const count = (rig) => {

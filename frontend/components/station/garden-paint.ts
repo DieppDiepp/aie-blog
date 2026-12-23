@@ -26,12 +26,12 @@ export function spray(c: Brush, seed: number, bloom: boolean) {
           "#c6d27a",
         ];
   const scarlet = [
-    "#6c2015",
-    "#a82613",
-    "#da3c0b",
-    "#ea5a16",
-    "#ff8a22",
-    "#ffc055",
+    "#75293b",
+    "#b43428",
+    "#dc4716",
+    "#fc711e",
+    "#ffab4d",
+    "#fff0a3",
   ];
 
   function blade(
@@ -84,16 +84,19 @@ export function spray(c: Brush, seed: number, bloom: boolean) {
         1.4,
       );
   }
-  for (let k = 0; k < 166; k++) {
+  for (let k = 0; k < (bloom ? 144 : 166); k++) {
     const bearing = rand() * Math.PI * 2;
+    const sample = rand();
+    const radius = Math.sqrt(sample);
     const r =
-      Math.sqrt(rand()) *
+      (bloom ? 0.42 * radius + 0.58 * sample : radius) *
       (156 + 32 * Math.sin(5 * bearing) + 18 * Math.cos(7 * bearing));
     const x = 256 + r * Math.cos(bearing),
-      y = 258 + r * 0.94 * Math.sin(bearing);
+      y = 258 + r * (bloom ? 0.85 : 0.94) * Math.sin(bearing);
     const sun = (1 - y / 512) * 1.63 + 0.74 * (1 - x / 512) + rand() * 1.41;
     const level = Math.max(0, Math.floor(sun + k / 142) - 1);
-    const flowering = bloom && k > 49 && rand() < 0.57;
+    const flowering =
+      bloom && k > 22 && rand() < 0.415 + 0.135 * (1 - y / 256);
     const rot = bearing + (rand() - 0.5) * 1.7;
     const length = Math.min(80, 232 - r) * (0.66 + rand() * 0.33);
     const spread = rand() * 0.64 + 0.48;
@@ -135,24 +138,22 @@ export function spray(c: Brush, seed: number, bloom: boolean) {
         greens[Math.min(6, level + 2)],
       );
       if (flowering) {
-        for (let b = 0; b < 4; b++) {
-          const px = x + u * 0.91 + rand() * 26 - 13,
-            py = y + v * 0.91 + rand() * 20 - 10;
+        // Leave gaps between blossoms so the underlying leaves show.
+        for (let b = 0; b < 3; b++) {
+          const px = x + u * 0.82 + rand() * 30 - 15,
+            py = y + v * 0.82 + rand() * 20 - 10;
           for (let m = 0; m < 5; m++) {
             const angle = a + m * 1.257;
-            const size = 6 + rand() * 8;
+            const size = 7.75 + rand() * 8.75;
             const red = Math.min(
-              5,
-              Math.floor(
-                0.32 * level +
-                  rand() * 2 +
-                  (b > 1 ? 1 : 0) +
-                  (Math.sin(angle) < 0 ? 1 : 0),
-              ),
+              4,
+              Math.floor(0.47 * level + rand() * 1.5 + b * 0.61),
             );
-            blade(px, py, size, size * 0.62, angle, scarlet[red]);
+            blade(px, py, size, size * 0.75, angle, scarlet[red]);
+            if (Math.sin(angle) < 0)
+              blade(px, py, size, size * 0.28, angle + 0.24, scarlet[red + 1]);
           }
-          blade(px, py, 5, 2, -1.1, scarlet[5]);
+          blade(px, py, 6, 3.5, -1.1, scarlet[5]);
         }
       }
     }

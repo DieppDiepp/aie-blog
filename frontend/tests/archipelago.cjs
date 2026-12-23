@@ -592,6 +592,14 @@ test("the two archive gardens stay rooted off the walkway and reuse the plaza fo
     });
     assert.ok(roots && tops && banks, "incomplete garden at " + x);
   }
+  // The extra lower boughs share the original pair's geometry budget.
+  let triangles = 0;
+  land.traverse((o) => {
+    if (o.isMesh)
+      triangles +=
+        (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3;
+  });
+  assert.ok(triangles <= 992, "archive garden triangles " + triangles);
   // The two new borders must still batch with the older hanging vines.
   plant(land, "desk");
   lib("parts").bake(land, "compact");
