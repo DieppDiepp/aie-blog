@@ -134,10 +134,10 @@ export function deck(
       }
       bool earth=spring<=.001 && onTurf(meadow,radius2,bank,islandUV);
       #endif
-      // Filter soil by its longer footprint with a small sharpening
-      // bias. Keep anisotropy for ceramic seams, wood and wet sand.
+      // Use the wider footprint on soil and submerged gravel. Keep
+      // anisotropy for ceramic seams, wood and wet sand.
       vec4 sampleStone;
-      if(earth)sampleStone=textureLod(strata,slab*.47,log2(max(1.,spread*${(stoneSize * 0.47 * 0.8).toFixed(2)})));
+      if(earth || spring==1.)sampleStone=textureLod(strata,slab*.47,log2(max(1.,spread*${(stoneSize * 0.47 * 0.8).toFixed(2)})));
       else sampleStone=textureGrad(strata,slab*.47+panelId*.374*(1.-step(.5,meadow)),slopeX*.47,slopeY*.47);
       vec2 grainUV=mat2(.72,.68,-.68,.72)*slab*vec2(.18,.53)+sampleStone.r*.063;
       vec2 dx=dFdx(grainUV),dy=dFdy(grainUV);

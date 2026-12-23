@@ -483,6 +483,15 @@ test("ground cover wraps inside the spare deck corner and keeps the deck silhoue
   assert.ok(wrapped > 80);
 });
 
+test("spring refraction reuses the travelling surface and adds no texture reads", () => {
+  const { shoals } = require("./.compiled/spring-water");
+  const field = shoals.slice(shoals.indexOf("float springFocus("), shoals.indexOf("vec3 springLight("));
+  assert.match(field, /vec3 springSlope\(/);
+  assert.doesNotMatch(field, /\b(?:texture\w*|dFdx|dFdy|fwidth)\s*\(|\bsampler\w+/);
+  assert.match(shoals, /springSlope\(p,roll,crosswind,foot\.xy,phase,spread\)/);
+  assert.match(shoals, /float net=wave\.z\*smoothstep\(\.025,\.75,-bank\)/);
+});
+
 test("the plaza samples the same deck in the fragment stage using continuous world gradients", () => {
   const { deck } = require("./.compiled/plaza-deck");
   const { courtFinish } = require("./.compiled/court-finish");
@@ -500,7 +509,7 @@ test("the plaza samples the same deck in the fragment stage using continuous wor
   assert.equal(shader.vertexShader, T.ShaderLib.standard.vertexShader);
   assert.ok(source.includes(courtFinish));
   assert.match(source, /bool earth=spring<=\.001 && onTurf\(meadow,radius2,bank,islandUV\);/);
-  assert.match(source, /if\(earth\)sampleStone=textureLod\(strata,[^;]+;\s+else sampleStone=textureGrad\(strata,/);
+  assert.match(source, /if\(earth \|\| spring==1\.\)sampleStone=textureLod\(strata,[^;]+;\s+else sampleStone=textureGrad\(strata,/);
   assert.equal(source.match(/textureLod\(map,turfUV\(/g)?.length, 1);
   assert.match(source, /if\(spread<\.08\)\{[^}]+textureLod\(map,turfUV\(slab\),mip\)/);
   assert.match(source, /\}else\s+#endif\s+sediment=mix\(sediment,textureGrad\(strata/);

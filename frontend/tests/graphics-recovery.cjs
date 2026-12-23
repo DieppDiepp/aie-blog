@@ -98,6 +98,10 @@ module.exports = async function checkRecovery(browser, base) {
             window.shoreGLSL =
               code.slice(shore, code.indexOf("float washCove(", shore)) +
               code.slice(axis, code.indexOf("vec2 walkwayFinish(", axis));
+          const focus = code.indexOf("float springFocus(");
+          const water = code.indexOf("vec3 springLight(", focus);
+          if (focus >= 0 && water > focus)
+            window.causticGLSL = code.slice(focus, water);
           const turf = code.indexOf("bool onTurf(");
           const tint = code.indexOf("vec4 turfColor(", turf);
           if (turf >= 0 && tint > turf)

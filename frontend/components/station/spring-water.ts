@@ -146,6 +146,38 @@ export const shoals = /* glsl */ `
   ${bankReflection}
   uniform float journey;
   uniform vec2 crosswind;
+  // Approximate the area of a refracted patch on the pool floor.
+  // Two perpendicular components squash it along their own axes.
+  // Two diagonal trains shear it. Fade out before the folds alias.
+  float springFocus(vec4 bend,float spread){
+    float bias=.5*(bend.z+bend.w);
+    float shear=.5*(bend.z-bend.w);
+    vec2 scale=1.-bend.xy-bias;
+    float area=scale.x*scale.y-shear*shear;
+    float width=.143+spread*15.;
+    float image=width*width/(width*width+area*area*3.);
+    return image*(.143/width)*(1.-smoothstep(.026,.086,spread));
+  }
+
+  vec3 springSlope(vec2 p,vec2 roll,vec2 wind,vec2 impulse,float phase,float spread){
+    // The travelling fronts distort both the sky and the light below.
+    // Frequencies must close after 48*pi, when the voyage clock wraps.
+    vec2 tilt=mat2(.87,.49,-.53,.85)*roll*.033+.092*impulse;
+    float light=0.;
+    if(spread<.125){
+      const mat2 axes=mat2(.96,-.28,.28,.96);
+      vec2 q=axes*(p+tilt*2.13+.126*roll.yx);
+      vec4 wave=vec4(q.x*11.2,q.y*9.5,(q.x+q.y)*13.34,(q.x-q.y)*8.12)
+               +phase*vec4(-1.75,1.25,-2.5,1.75)+roll.yxxy*vec4(.57,-.75,1.54,-1.7);
+      vec4 ripple=sin(wave);
+      vec2 slope=transpose(axes)*(ripple.xy+.41*vec2(ripple.z+ripple.w,ripple.z-ripple.w));
+      vec2 pressure=vec2(.56)+.58*abs(wind);
+      tilt+=(1.-smoothstep(.032,.125,spread))*.022*slope*pressure;
+      if(spread<.086)light=springFocus(cos(wave)*vec4(.84,.75,.78,.82),spread);
+    }
+    return vec3(tilt,light);
+  }
+
   vec3 springLight(vec3 bed,vec2 p,vec3 eye,float spread,float bank,float grit,int island){
     // One ship clock. Change the pressure on two fixed wave trains instead
     // of rotating the wave field around the world origin on a wind shift.
@@ -156,40 +188,27 @@ export const shoals = /* glsl */ `
       roll=sin(crest+vec2(phase,-phase))*(1.-smoothstep(.16,.56,spread));
     }
     float chop=1.-smoothstep(.032,.125,spread);
-    vec2 tilt=.023*roll;
-    if(chop>0.){
-      vec2 ripple=sin(p*vec2(16.,9.)+.86*roll+p.yx*4.-phase*2.);
-      vec2 pressure=vec2(.56)+.58*abs(crosswind);
-      tilt+=chop*(.015*ripple*pressure+.006*crosswind*(ripple.x-ripple.y));
-    }
     vec4 foot=disturbance(p);
-    tilt+=.092*foot.xy;
+    vec3 wave=springSlope(p,roll,crosswind,foot.xy,phase,spread);
+    vec2 tilt=wave.xy;
     vec3 n=normalize(vec3(tilt.x,1.,tilt.y));
     vec3 reflected=reflect(-eye,n);
-    vec2 coord=skyProjection(reflected);
+    // Above 30 degrees the atlas has a solid cap at every longitude.
+    vec2 coord=reflected.y>=.5 ? vec2(.5,1.) : skyProjection(reflected);
     vec3 skyLight=skyColor(coord);
     float grove=bankReflection(p,reflected,island,spread);
     float grazing=clamp(1.-dot(eye,n),0.,1.);
     float fresnel=grazing*grazing;
     fresnel*=fresnel;
-    // Broaden subpixel filaments before fading them out. spread was
-    // measured on both sides of the shoreline, before the water branch.
-    float net=0.;
-    if(spread<.105){
-      vec2 lens=p*.73+tilt*1.3+.028*roll.yx;
-      vec3 cells=sin(vec3(lens.x*16.,lens.y*19.,dot(lens,vec2(14.,13.)))+vec3(phase,-2.*phase,phase));
-      float field=dot(cells,vec3(1.,1.,.72));
-      float width=.23+spread*6.*smoothstep(.005,.036,spread);
-      net=(1.-smoothstep(.01,width,abs(field)))*(.23/width)*(1.-smoothstep(.042,.105,spread));
-    }
+    float net=wave.z*smoothstep(.025,.75,-bank);
     float gleam=pow(max(0.,dot(reflected,normalize(vec3(-16.,24.,-9.)))),185.);
     float day=skyWeights.x+.58*skyWeights.y;
     // The submerged shelf shows through the branches. Ripple normals
     // displace the trunks and the canopy together with the reflected sky.
-    vec3 surface=mix(bed*vec3(.73,.9,.94),skyLight,.12+.61*fresnel);
+    vec3 surface=mix(bed*vec3(.59,.98,1.02),skyLight,.095+.74*fresnel);
     surface*=1.-grove*vec3(.54,.405,.33);
     surface+=vec3(1.,.83,.52)*gleam*day*(1.-grove);
-    surface+=vec3(.25,.73,.71)*(.06+day)*(.145*net+.29*max(0.,foot.z));
+    surface+=mix(vec3(.34,.82,.77),vec3(.94,.63,.31),skyWeights.y)*(.025+day)*(.29*net+.29*max(0.,foot.z));
     if(abs(bank)<.44 && spread<.125){
       // The first line stays on the boot boundary. A broken, fainter
       // second ripple laps up the shelf without displacing that line.

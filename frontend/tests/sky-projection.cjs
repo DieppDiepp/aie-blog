@@ -25,6 +25,7 @@ module.exports = function checkSkyProjection() {
   if (!window.trunkGLSL) throw Error("Missing tree projection");
   if (!window.gardenGLSL) throw Error("Missing garden projection");
   if (!window.turfGLSL) throw Error("Missing island turf");
+  if (!window.causticGLSL) throw Error("Missing spring refraction");
   if (!window.shoreGLSL) throw Error("Missing spring projection");
   if (!window.skyProjectionGLSL) throw Error("Missing station sky shader");
   add(
@@ -36,7 +37,7 @@ module.exports = function checkSkyProjection() {
   );
   add(
     gl.FRAGMENT_SHADER,
-    window.skyProjectionGLSL + window.shoreGLSL + window.turfGLSL +
+    window.skyProjectionGLSL + window.shoreGLSL + window.causticGLSL + window.turfGLSL +
       window.gardenGLSL + window.trunkGLSL + window.hillGLSL + window.panelGLSL + window.dockGLSL + window.workshopGLSL +
       `
     // An opaque blocker shades the key only. For the back side of a
@@ -80,6 +81,23 @@ module.exports = function checkSkyProjection() {
       vec2 delta=at.y*axis+at.x*vec2(axis.y,-axis.x);
       float bank=coveDepth(toIsland(delta,walkwayAxis(quadrant)),dir.y);
       bool matchBank=abs(bank-5.25*offset)<.003 && bank*offset>0.;
+      // Exercise the production refraction field on each bank. A foot
+      // impulse must still tip the surface beyond the fine ripple LOD.
+      bool lensOK;
+      {
+        vec2 swell=vec2(sin(a),cos(a));
+        vec2 wind=normalize(dir);
+        vec2 push=swell*.32;
+        float phase=row*.3;
+        vec3 nearWave=springSlope(delta,swell,wind,push,phase,.006);
+        vec3 looped=springSlope(delta,swell,wind,push,phase+48.*3.14159265,.006);
+        vec3 broad=springSlope(delta,swell,wind,vec2(0.),phase,.125);
+        vec3 stepWave=springSlope(delta,swell,wind,push,phase,.125);
+        lensOK=distance(nearWave,looped)<.003 && length(nearWave.xy)<.14 &&
+          nearWave.z>=0. && nearWave.z<=1. && broad.z==0. && stepWave.z==0. &&
+          distance(stepWave.xy-broad.xy,.092*push)<.00001 &&
+          springFocus(vec4(0.),.01)<.05 && springFocus(vec4(1.,0.,0.,0.),.01)>.25;
+      }
       // Dry foliage shares the bottom-left atlas corner. Exercise
       // the actual approach, cove, mip fade and all four palettes.
       vec2 patchUV=turfUV(delta*4.)*2048.;
@@ -197,7 +215,7 @@ module.exports = function checkSkyProjection() {
         distance(spun.yz,row<254. ? vec2(-sin(3.*a),cos(3.*a)) : vec2(0.,1.))<.003 &&
         steady==vec3(18.17,.08,signZ*.136) && rod==vec3(-1.,0.,0.);
       verdict=vec4(!packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!dockOK ? .25 : !orbit ? .5 : matchBank ? 0. : 1.,
-        !turfOK ? .25 : !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
+        !lensOK ? .125 : !turfOK ? .25 : !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
     }`,
   );
   gl.linkProgram(program);
@@ -209,6 +227,7 @@ module.exports = function checkSkyProjection() {
   gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, buf);
   if (gl.getError() !== gl.NO_ERROR) throw Error("Sky check failed to render");
   for (let i = 0; i < buf.length; i += 4) {
+    if (buf[i + 2] && buf[i + 2] < 48) throw Error("Spring refraction drift at sample " + i / 4);
     if (buf[i + 2] && buf[i + 2] < 90) throw Error("Turf drift at sample " + i / 4);
     if (buf[i + 2] && buf[i + 2] < 200) throw Error("Petal flight drift at sample " + i / 4);
     if (buf[i + 2]) throw Error("Foliage visibility drift at sample " + i / 4);
