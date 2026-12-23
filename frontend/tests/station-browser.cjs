@@ -224,6 +224,23 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
         );
         t.after(() => p.close());
         const radar = await p.locator(".st-radar").boundingBox();
+        const chart = await p.locator(".st-compass").boundingBox();
+        const atlas = await p.locator(".st-atlas-key").boundingBox();
+        assert.equal(chart.width, chart.height);
+        assert.equal(chart.width, atlas.width);
+        assert.ok(chart.y + chart.height <= atlas.y);
+        assert.ok(atlas.height >= (mobile ? 40 : 32));
+        const controls = await p.evaluate((touch) => {
+          const names = [".st-atlas-key", ".st-dash", ".st-sound"];
+          if (touch) names.push(".wc-jump", ".wc-cinema");
+          return names.map((name) => {
+            const el = document.querySelector(name);
+            const style = getComputedStyle(el);
+            return [style.backgroundColor, style.borderRadius, style.borderColor];
+          });
+        }, mobile);
+        for (const surface of controls)
+          assert.deepEqual(surface, controls[0], "inconsistent walking controls");
         const labels = p.locator(".st-marker:visible");
         assert.ok((await labels.count()) > 0);
         for (const marker of await labels.all()) {
@@ -257,6 +274,17 @@ test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
             Number(style.getPropertyValue("--progress")) > 0
           );
         });
+        // Project the moving end of the SVG path to CSS pixels. The
+        // separate heading overlay must stay on it as the player advances.
+        const offset = await p.locator(".st-compass").evaluate((chart) => {
+          const line = chart.querySelector("polyline");
+          const point = line.points[0].matrixTransform(line.getScreenCTM());
+          const arrow = chart
+            .querySelector(".st-sight span")
+            .getBoundingClientRect();
+          return Math.hypot(point.x - arrow.x, point.y - arrow.y);
+        });
+        assert.ok(offset < 1, "route displaced from player by " + offset + "px");
         const panel = await tracking.boundingBox();
         assert.ok(
           panel.x + panel.width <= radar.x || panel.y >= radar.y + radar.height,

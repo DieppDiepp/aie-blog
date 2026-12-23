@@ -10,6 +10,12 @@
   background: #171d20;
   overflow: hidden;
   --signal: #ff7538;
+  /* Opaque enough to read over bright sky without blurring the canvas. */
+  --hud-panel: #0e1d2deb;
+  --hud-edge: #aec6d460;
+  --hud-text: #fff7eb;
+  --hud-accent: #ff8951;
+  --hud-shadow: 0 2px 8px #03121e35;
   --mono: var(--font-geist-mono), monospace;
 }
 .station button,
@@ -402,17 +408,9 @@
   left: 6vw;
   bottom: 6vh;
   border-radius: 50%;
-  border: 1px solid #ffe6b4bf;
-  background: radial-gradient(
-    circle,
-    #081f306b 0 49%,
-    #1a334582 50% 64%,
-    #f4cf8b99 65% 66%,
-    #122638c9 67%
-  );
-  box-shadow:
-    0 0 0 2px #0e253470,
-    0 3px 10px #13263260;
+  background: #0b1928aa;
+  border: 1px solid #c3d3df88;
+  box-shadow: var(--hud-shadow);
 }
 .st-stick::before {
   content: "";
@@ -421,9 +419,9 @@
   border-radius: 50%;
   pointer-events: none;
   background: repeating-conic-gradient(
-    from -6deg,
-    #ffde9b 0deg 12deg,
-    transparent 12deg 90deg
+    from -3deg,
+    #edf5fa 0deg 6deg,
+    transparent 6deg 90deg
   );
   mask: radial-gradient(
     circle,
@@ -437,15 +435,19 @@
   height: 40px;
   border-radius: 50%;
   pointer-events: none;
-  background: radial-gradient(circle at 42% 33%, #fffdf1, #ffdfac);
-  border: 3px solid #fff7e1;
-  box-shadow:
-    0 2px 5px #07203680,
-    0 0 0 2px #172835;
+  display: grid;
+  place-items: center;
+  background: #152a3b;
+  border: 1px solid #aac4d6;
+  box-shadow: 0 0 0 5px #aec6d42b;
   transform: translate(var(--dx, 0), var(--dz, 0));
 }
-.st-stick:active i {
-  background: #ff9d43;
+.st-stick i::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--signal);
 }
 @media (pointer: coarse), (max-width: 700px) {
   .st-stick {
@@ -464,21 +466,34 @@
   text-align: center;
   display: grid;
   justify-items: center;
-  gap: 6px;
+  gap: 5px;
+}
+.st-radar button,
+.st-guidance,
+.st-walking .st-dash,
+.station:has(.st-walking) .st-tools button:not(.st-menu) {
+  border: 1px solid var(--hud-edge);
+  border-radius: 5px;
+  background: var(--hud-panel);
+  color: var(--hud-text);
+  box-shadow: var(--hud-shadow);
+}
+.st-radar button {
+  width: 102px;
 }
 .st-compass {
   position: relative;
-  width: 102px;
   height: 102px;
-  border-radius: 50%;
-  background: #153a46;
-  border: 1px solid #163341;
-  box-shadow: 0 2px 9px #10293375;
+  padding: 0;
+}
+.st-compass > svg {
+  display: block;
+  border-radius: 4px;
 }
 .st-sight {
   position: absolute;
-  inset: 1px;
-  border-radius: 50%;
+  inset: 0;
+  border-radius: 4px;
   overflow: hidden;
   pointer-events: none;
 }
@@ -498,10 +513,10 @@
   background: conic-gradient(
     from -90deg,
     transparent var(--sight-left),
-    #fffae5 calc(var(--sight-left) + 2deg),
-    #86fff584 calc(var(--sight-left) + 5deg),
-    #64ffe699 calc(var(--sight-right) - 5deg),
-    #fffae5 calc(var(--sight-right) - 2deg),
+    #fff3d887 calc(var(--sight-left) + 2deg),
+    #fda05d50 calc(var(--sight-left) + 5deg),
+    #ff904a45 calc(var(--sight-right) - 5deg),
+    #fff3d887 calc(var(--sight-right) - 2deg),
     transparent var(--sight-right)
   );
   mask-image: radial-gradient(
@@ -522,21 +537,20 @@
   width: 54px;
   height: 66px;
   clip-path: polygon(50% 0, 100% 100%, 50% 77%, 0 100%);
-  background: #061a30;
+  background: var(--hud-text);
 }
 .st-compass span i::after {
   content: "";
   position: absolute;
   inset: 9px 6px;
-  background: #ff6f1e;
+  background: #ff692a;
   clip-path: inherit;
 }
 .st-reset {
-  color: white;
-  background: #07101cba;
+  order: 2;
   font-size: 12px;
-  padding: 6px 11px;
-  border-radius: 4px;
+  font-weight: 550;
+  padding: 6px 5px;
 }
 @media (max-width: 700px), (max-height: 660px) {
   .st-radar {
@@ -618,7 +632,7 @@
   gap: 7px;
   border: 0;
   padding: 5px 18px 5px 10px;
-  border-radius: 20px;
+  border-radius: 4px;
   min-height: 31px;
   background: linear-gradient(90deg, #0c1929ba 0%, #10202d9c 75%, #12243724);
   color: #fff;
@@ -634,7 +648,7 @@
 .st-interact button:focus-visible {
   color: #fff9e8;
   background-image: linear-gradient(90deg, #111f2de8, #162634ce 72%, #18253545);
-  box-shadow: inset 2px 0 #ffcc80;
+  box-shadow: inset 2px 0 var(--signal);
 }
 .st-interact .st-choice {
   flex: none;
@@ -645,7 +659,7 @@
   stroke-linejoin: round;
 }
 .st-interact button[aria-pressed="true"] .st-choice {
-  color: #ffdb9a;
+  color: var(--hud-accent);
 }
 .st-interact kbd {
   position: absolute;
@@ -792,12 +806,11 @@
   order: 1;
   font-size: 12px;
   font-weight: 600;
-  background: #122532dd;
-  color: white;
-  border: 1px solid #fff8;
-  padding: 6px 9px;
-  border-radius: 7px;
+  padding: 6px 5px;
   min-height: 36px;
+}
+.st-atlas-key svg {
+  color: var(--hud-accent);
 }
 .st-atlas-key kbd {
   font:
@@ -806,9 +819,6 @@
   border: 1px solid #fff6;
   border-radius: 3px;
   padding: 2px 4px;
-}
-.st-reset {
-  order: 2;
 }
 .st-atlas-pending {
   position: absolute;
@@ -825,7 +835,7 @@
     display: none;
   }
   .st-atlas-key {
-    width: 96px;
+    min-height: 40px;
   }
 }
 @media (max-height: 500px) {
@@ -862,11 +872,6 @@
   overflow: hidden;
   padding: 9px 12px 10px;
   text-align: left;
-  border-radius: 3px 13px 3px 13px;
-  border: 1px solid #edd6a691;
-  background: linear-gradient(108deg, #12354bfa, #0d1e2ef7);
-  color: #fff7e4;
-  box-shadow: 0 3px 12px #10161a44;
   font-size: 15px;
   font-weight: 600;
   white-space: nowrap;
@@ -877,7 +882,7 @@
   width: 18px;
   height: 20px;
   justify-self: center;
-  background: #ffbd73;
+  background: var(--hud-accent);
   clip-path: polygon(50% 0, 100% 95%, 50% 76%, 0 95%);
   transform: rotate(var(--course, 0deg));
 }
@@ -888,14 +893,14 @@
   right: 0;
   bottom: 0;
   height: 3px;
-  background: #ffac55;
+  background: var(--signal);
   transform: scaleX(var(--progress, 0));
   transform-origin: left center;
 }
 .st-guidance small {
   grid-area: state;
   font-size: 10px;
-  color: #ffce8f;
+  color: var(--hud-accent);
   letter-spacing: 0.11em;
   font-weight: 670;
   text-transform: uppercase;
@@ -909,7 +914,7 @@
   grid-area: meters;
   text-align: right;
   font: 500 13px var(--mono);
-  color: #ffd082;
+  color: var(--hud-text);
   min-width: 4ch;
 }
 .st-guidance kbd {

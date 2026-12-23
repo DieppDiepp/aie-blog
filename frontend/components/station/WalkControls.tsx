@@ -157,17 +157,18 @@ export default function WalkControls({
             {...dashHandlers}
           >
             <svg viewBox="0 0 48 48" aria-hidden="true">
-              <circle
+              <rect
                 className="wc-ring"
-                cx="24"
-                cy="24"
-                r="22"
+                x="2"
+                y="2"
+                width="44"
+                height="44"
+                rx="3"
                 pathLength="100"
               />
               <path
-                d="M14 15h8l6 9-13 9h-6l12-9zm12 0h7l6 9-13 9h-6l12-9z"
-                fill="currentColor"
-                stroke="none"
+                d="M8 24h13m-5-8 8 8-8 8m10-16 8 8-8 8"
+                strokeWidth="2.6"
               />
             </svg>
             <i aria-hidden="true" className="wc-charges" />

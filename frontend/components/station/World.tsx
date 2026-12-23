@@ -3275,15 +3275,15 @@ function MountedWorld({
                 aria-hidden="true"
               >
                 <path
-                  d="M7 4H25Q30 4 30 9V19Q30 24 25 24H18L12 30V24H7Q2 24 2 19V9Q2 4 7 4Z"
-                  fill="#102c38"
-                  stroke={host.color}
-                  strokeWidth="1.7"
+                  d="M6 4H26Q29 4 29 7V20Q29 23 26 23H19L13 28V23H6Q3 23 3 20V7Q3 4 6 4Z"
+                  fill="var(--hud-panel)"
+                  stroke="var(--hud-text)"
+                  strokeWidth="1.25"
                 />
                 <path
-                  d="M9 14h.1m6.9 0h.1m6.9 0h.1"
-                  stroke="white"
-                  strokeWidth="3.6"
+                  d="M9 11h14M9 16h9"
+                  stroke={host.color}
+                  strokeWidth="2"
                   strokeLinecap="round"
                 />
               </svg>

@@ -11,7 +11,7 @@
   align-items: center;
   gap: 14px;
   bottom: max(3.4svh, env(safe-area-inset-bottom));
-  color: #fff6df;
+  color: var(--hud-text);
   text-shadow: 0 1px 4px #091929;
 }
 .st-walking svg {
@@ -46,7 +46,7 @@
   text-shadow: inherit;
 }
 .wc-actions button svg {
-  color: #ffb36d;
+  color: var(--hud-accent);
 }
 .wc-actions .st-autowalk {
   padding-left: 14px;
@@ -69,12 +69,16 @@
 .wc-jump kbd {
   font: 600 12px var(--mono);
   line-height: 1.4;
-  background: #18242dd9;
-  border: 1px solid #fff7;
-  border-bottom-width: 2px;
   padding: 2px 5px;
-  border-radius: 4px;
-  color: #fff6de;
+}
+.st-walking kbd,
+.st-atlas-key kbd,
+.st-tools .st-sundial kbd {
+  color: var(--hud-text);
+  background: #10202fe6;
+  border: 1px solid #c3d3df75;
+  border-radius: 3px;
+  text-shadow: none;
 }
 .wc-dash-pad {
   gap: 12px;
@@ -82,18 +86,14 @@
   font-weight: 600;
 }
 .st-walking .st-dash {
-  background: radial-gradient(circle at 42% 28%, #3a4149, #151e28 75%);
-  border: 1px solid #fff4d9;
-  width: 74px;
-  height: 74px;
-  border-radius: 50%;
-  color: #fff5d9;
-  box-shadow: 0 3px 12px #07141a55;
+  width: 66px;
+  height: 66px;
   display: flex;
   justify-content: center;
   align-items: end;
-  padding: 0 0 12px;
+  padding: 0 0 9px;
   font-size: 12px;
+  line-height: 1.2;
   font-weight: 600;
   user-select: none;
 }
@@ -102,18 +102,20 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  color: #ff964d;
+  color: var(--hud-accent);
 }
 .st-walking .st-dash svg path {
-  transform: translateY(-5px) scale(0.81);
+  transform: translate(2px, -4px) scale(0.75);
   transform-origin: center;
 }
 .wc-ring {
-  stroke-width: 1.2;
+  opacity: 0;
+  stroke-width: 1.35;
   stroke-dasharray: 100;
   stroke: currentColor;
 }
 .st-dash:disabled .wc-ring {
+  opacity: 1;
   stroke-dashoffset: var(--dash-left, 0);
 }
 .st-dash:disabled {
@@ -121,15 +123,11 @@
   opacity: 0.78;
 }
 .st-walking .st-dash[data-sprint] {
-  background: radial-gradient(circle at 50% 18%, #156271, #0b2032 78%);
-  box-shadow:
-    0 0 12px #84f0ffe0,
-    0 2px 6px #07141a70;
+  background: #142a3b;
+  border-color: var(--hud-accent);
+  box-shadow: inset 0 -2px var(--signal);
   filter: none;
   opacity: 1;
-}
-.st-walking .st-dash[data-sprint] svg {
-  color: #92f5ff;
 }
 .wc-tour,
 .wc-lens {
@@ -173,18 +171,11 @@
   font-weight: 570;
   padding: 6px 10px;
   line-height: 16px;
-  border-radius: 2px;
-  color: #fff9ec;
-  border: 1px solid #e4c99b96;
-  background: linear-gradient(110deg, #2a3034f5, #0c1c28ec);
-  box-shadow:
-    inset 0 1px #ffeed724,
-    0 2px 0 #192128a3,
-    0 4px 9px #0d18284a;
-}
-.st-world .st-marker:is(:hover, :focus-visible) {
-  color: #ffdaab;
-  border-color: #ffd28c;
+  border-radius: 5px;
+  color: var(--hud-text);
+  border: 1px solid var(--hud-edge);
+  background: var(--hud-panel);
+  box-shadow: var(--hud-shadow);
 }
 .station:has(.st-walking) .st-top {
   border-bottom-color: transparent;
@@ -192,42 +183,21 @@
 .station:has(.st-walking) .st-tools {
   gap: clamp(4px, 0.58vw, 10px);
 }
-.station:has(.st-walking) .st-tools button:not(.st-menu) {
-  border-radius: 3px;
-  background: linear-gradient(140deg, #29323ace, #0a1825cc);
-  border-color: #f1dfc455;
-  box-shadow:
-    inset 0 1px #fff1d617,
-    0 2px 3px #090b1336;
+@media (hover: hover) {
+  .station:has(.st-walking) .st-tools button:not(.st-menu):hover,
+  .st-world :is(.st-radar, .st-walking) button:enabled:hover,
+  .st-world .st-marker:hover {
+    color: var(--hud-accent);
+    border-color: var(--hud-accent);
+  }
 }
-.station:has(.st-walking)
-  .st-tools
-  button:not(.st-menu):is(:hover, :focus-visible) {
-  color: #ffe0a8;
-  border-color: #ffb168;
+.station:has(.st-walking) button:focus-visible {
+  outline: 2px solid var(--hud-accent);
+  outline-offset: 2px;
 }
 .station:has(.st-walking) .st-tools .st-score[aria-pressed="true"] {
-  border-bottom: 2px solid #ff994e;
-}
-.st-world .st-atlas-key {
-  background: linear-gradient(115deg, #fff8e9, #eed8b9);
-  border-radius: 2px;
-  box-shadow:
-    0 2px 0 #7a5947,
-    0 4px 9px #0e172954;
-  color: #182636;
-}
-.st-world .st-atlas-key kbd {
-  background: #202d36;
-  color: #fff4db;
-}
-.st-world .st-atlas-key:is(:hover, :focus-visible) {
-  color: #a73f12;
-  background: #fff8ea;
-}
-.st-world .st-reset {
-  font-weight: 550;
-  border-radius: 2px;
+  color: var(--hud-accent);
+  box-shadow: inset 0 -2px var(--signal);
 }
 .st-marker svg {
   display: inline-block;
@@ -236,7 +206,7 @@
   margin-right: 7px;
   vertical-align: -3px;
   fill: none;
-  stroke: #ffbd78;
+  stroke: var(--hud-accent);
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -247,19 +217,8 @@
   top: calc(100% + 5px);
   width: 8px;
   height: 8px;
-  background: #ff6a23;
-  box-shadow:
-    0 0 0 2px #fff6d8,
-    0 0 0 3px #0d2c43,
-    2px 2px 4px #07162366;
-}
-.st-world .st-compass {
-  box-shadow:
-    0 2px 12px #08233377,
-    0 0 0 1px #fff6de;
-}
-.st-world .st-reset {
-  background: #1c252ce8;
+  background: var(--signal);
+  box-shadow: 0 0 0 1.5px var(--hud-text), 0 0 0 3px #0b1723;
 }
 .wc-help .wc-drive {
   gap: 3px;
@@ -284,8 +243,8 @@ canvas[data-drive*="w"] ~ .st-walking .wc-drive > kbd:nth-child(1),
 canvas[data-drive*="a"] ~ .st-walking .wc-drive > kbd:nth-child(2),
 canvas[data-drive*="s"] ~ .st-walking .wc-drive > kbd:nth-child(3),
 canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
-  background: #ffbc69;
-  border-color: #fff2c9 #ffc876 #b4572d;
+  background: var(--hud-accent);
+  border-color: var(--hud-accent);
   text-shadow: none;
   color: #10283a;
   transform: translateY(1px);
@@ -299,7 +258,7 @@ canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
   top: -9px;
   transform-origin: 50% 60px;
   transform: rotate(var(--bearing, 0rad));
-  background: #ffb763;
+  background: var(--signal);
   clip-path: polygon(0 85%, 50% 0, 100% 85%, 50% 57%);
   opacity: 0;
 }
@@ -307,8 +266,7 @@ canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
   opacity: 1;
 }
 .st-stick[data-steering] i {
-  background: radial-gradient(circle at 42% 32%, #fff4ce, #ff9b3c 70%);
-  border-color: #ffdfac;
+  border-color: var(--hud-accent);
 }
 .wc-help .wc-cinema {
   display: flex;
@@ -317,7 +275,7 @@ canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
   min-height: 40px;
   padding: 0;
   text-shadow: inherit;
-  color: #ffdfad;
+  color: var(--hud-text);
   font: inherit;
 }
 .wc-cinema b {
@@ -358,16 +316,22 @@ canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
     position: static;
     transform: none;
     order: -1;
+    gap: 8px;
   }
   .st-walking .wc-help span,
   .wc-cinema b {
     display: none;
   }
+  .st-walking :is(.wc-cinema, .st-back, .wc-jump) {
+    color: var(--hud-text);
+    background: var(--hud-panel);
+    border: 1px solid var(--hud-edge);
+    border-radius: 5px;
+    box-shadow: var(--hud-shadow);
+    min-height: 40px;
+  }
   .wc-help .wc-cinema {
-    background: #102334d9;
-    border: 1px solid #ffdfad7a;
-    border-radius: 50%;
-    width: 40px;
+    width: 47px;
     justify-content: center;
   }
   .wc-actions .st-autowalk,
@@ -376,18 +340,18 @@ canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
   }
   .st-hud.st-walking {
     flex-direction: column;
-    align-items: center;
+    align-items: flex-end;
     left: auto;
-    right: 5vw;
+    right: 4vw;
     bottom: max(6svh, env(safe-area-inset-bottom));
-    gap: 10px;
+    gap: 8px;
   }
   .wc-actions .st-back {
+    width: 102px;
+    justify-content: center;
     font-size: 12px;
-    background: #102334d9;
     padding: 7px 10px;
     gap: 4px;
-    border-radius: 5px;
     margin: 0;
   }
   .wc-actions svg {
@@ -455,13 +419,8 @@ canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
   }
   .st-walking .wc-actions {
     position: absolute;
-    bottom: 15px;
-    right: 82px;
-  }
-  .st-walking .st-dash {
-    width: 64px;
-    height: 64px;
-    padding-bottom: 9px;
+    bottom: 12px;
+    right: 144px;
   }
 }
 
@@ -471,7 +430,7 @@ canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
   gap: 6px;
   padding-block: 12px;
   margin-right: 6px;
-  color: #fff6df;
+  color: var(--hud-text);
   touch-action: none;
   text-shadow: inherit;
   user-select: none;
@@ -487,55 +446,39 @@ canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
 }
 @media (pointer: coarse), (max-width: 850px), (max-height: 500px) {
   .wc-dash-pad {
-    gap: 10px;
+    gap: 8px;
+  }
+  .wc-jump,
+  .st-walking .st-dash {
+    width: 64px;
+    height: 64px;
+    line-height: 1.2;
+    font-size: 12px;
   }
   .wc-jump {
-    width: 56px;
-    height: 56px;
-    border-radius: 50%;
-    border: 1px solid #fff4d9;
-    background: radial-gradient(circle at 42% 28%, #365363, #102233 75%);
-    box-shadow:
-      inset 0 0 0 2px #132635,
-      inset 0 0 0 3px #8bdaee,
-      0 3px 12px #07141a55;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 0;
+    justify-content: flex-end;
+    gap: 4px;
     margin: 0;
-    padding: 0 0 3px;
-    font-size: 11px;
-    line-height: 1;
+    padding: 0 0 9px;
     text-shadow: none;
   }
   .wc-jump svg {
     display: block;
-    color: #a2e3ef;
+    color: var(--hud-accent);
     width: 27px;
     height: 27px;
-    stroke-width: 2.3;
+    stroke-width: 1.8;
   }
   .wc-jump kbd {
     display: none;
   }
-  .st-hud.st-walking {
-    align-items: flex-end;
-  }
-  .st-walking .wc-actions {
-    align-self: center;
-  }
-}
-@media (max-height: 500px) {
-  .st-walking .wc-actions {
-    right: 146px;
-    white-space: nowrap;
-  }
 }
 @media (max-height: 500px) and (max-width: 410px) {
+  /* Stack above the dash pad to leave the opposite thumb free. */
   .st-walking .wc-actions {
-    right: 98px;
-    bottom: 70px;
+    position: static;
   }
 }
 
@@ -556,17 +499,13 @@ canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #fff6df;
+  color: var(--hud-text);
   font-size: 13px;
   font-weight: 600;
 }
 .wc-options-hint kbd {
   font: 600 12px var(--mono);
-  color: #ffdfad;
   padding: 2px 6px;
-  border: 1px solid #ffe5c799;
-  border-radius: 3px;
-  background: #092c3dc9;
 }
 .station:has(.st-world:not([data-look="free"]))
   .st-top
@@ -600,15 +539,14 @@ canvas[data-drive*="d"] ~ .st-walking .wc-drive > kbd:nth-child(4) {
 .wc-charges::before,
 .wc-charges::after {
   content: "";
-  width: 5px;
-  height: 5px;
-  transform: rotate(45deg);
-  background: #ffce78;
-  box-shadow: 0 0 5px #ffb54f;
+  width: 14px;
+  height: 3px;
+  border-radius: 1px;
+  background: var(--signal);
 }
 [data-charges="1"] .wc-charges::after,
 [data-charges="0"] .wc-charges::after,
 [data-charges="0"] .wc-charges::before {
-  background: #867d71;
+  background: #536778;
   box-shadow: none;
 }

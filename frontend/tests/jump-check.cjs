@@ -109,6 +109,16 @@ module.exports = async function jumpCheck(t, browser, base) {
       );
     }
     const a = await button.boundingBox();
+    const dashBox = await phone.locator(".st-dash").boundingBox();
+    assert.equal(a.y, dashBox.y);
+    assert.equal(a.height, dashBox.height);
+    const stickBox = await phone.locator(".st-stick").boundingBox();
+    const backBox = await phone.locator(".st-back").boundingBox();
+    assert.ok(
+      backBox.x >= stickBox.x + stickBox.width ||
+        backBox.y + backBox.height <= stickBox.y,
+      "return control overlaps steering at " + width,
+    );
     assert.ok(
       a.width >= 44 &&
         a.height >= 44 &&
@@ -163,6 +173,13 @@ module.exports = async function jumpCheck(t, browser, base) {
     const b = await phone.locator(selector).boundingBox();
     return { x: b.x + b.width / 2, y: b.y + b.height / 2, id };
   };
+  // Both charges must be readable without pressing or moving the button.
+  const chargeColors = () =>
+    phone.locator(".wc-charges").evaluate((el) =>
+      ["::before", "::after"].map((part) => getComputedStyle(el, part).backgroundColor),
+    );
+  const full = await chargeColors();
+  assert.equal(full[0], full[1]);
   const stick = await center(".st-stick", 1);
   const jump = await center(".wc-jump", 2);
   const dash = await center(".st-dash", 3);
@@ -173,9 +190,17 @@ module.exports = async function jumpCheck(t, browser, base) {
   await rise(phone);
   await touch("touchStart", [stick, jump, dash]);
   await phone.waitForSelector('.st-dash[data-charges="1"]:enabled');
+  const half = await chargeColors();
+  assert.equal(half[0], full[0]);
+  assert.notEqual(half[1], full[1]);
   await touch("touchEnd", [dash]);
   await touch("touchStart", [stick, jump, dash]);
   await phone.waitForSelector('.st-dash[data-charges="0"]:disabled');
+  assert.deepEqual(await chargeColors(), [half[1], half[1]]);
+  assert.equal(
+    await phone.locator(".wc-ring").evaluate((el) => getComputedStyle(el).opacity),
+    "1",
+  );
   await touch("touchEnd", []);
   await land(phone);
   await phone.waitForSelector(".st-dash:enabled");

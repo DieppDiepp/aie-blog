@@ -6,10 +6,13 @@ import { symbols } from "./landmarks";
 import { zones } from "./zones";
 import type { Destination } from "./atlas";
 
-const ink = "#102f3d";
-const ivory = "#fff6dc";
-const copper = "#f96a21";
-const bearings = [0, 90, 180, 270];
+const ink = "#0b1723";
+const ivory = "#fff6e8";
+const copper = "#ff783d";
+const grid = Array.from({ length: 7 }, (_, i) => {
+  const n = 12.5 * (i + 1);
+  return `M${n} 0V100M0 ${n}H100`;
+}).join("");
 const spokes = zones
   .filter(({ id }) => id !== "core")
   .map(({ x, z }) => `M50 50l${radarUnit * x} ${radarUnit * z}`)
@@ -46,53 +49,41 @@ export default function RadarPlate({
       strokeLinejoin="round"
       strokeLinecap="round"
     >
-      <circle
-        cx="50"
-        cy="50"
-        r="49"
-        fill={ink}
-        stroke="#ffc784"
-        strokeWidth="1.5"
-      />
-      <g fill="none" stroke={ivory}>
+      <rect width="100" height="100" rx="5" fill={ink} />
+      <g fill="none">
+        <path d={grid} stroke="#849fb5" strokeOpacity=".18" strokeWidth=".5" />
         <circle
           cx="50"
           cy="50"
-          r="46"
-          strokeDasharray=".9 5.1"
-          pathLength="288"
+          r="45"
+          stroke="#7f9aaf"
+          strokeOpacity=".62"
+          strokeDasharray=".75 3.25"
+          pathLength="240"
           strokeLinecap="butt"
-          strokeWidth="2"
+          strokeWidth="2.4"
         />
-        {bearings.map((angle) => (
-          <path
-            key={angle}
-            transform={`rotate(${angle} 50 50)`}
-            d="M50 2.5V7"
-            strokeWidth="1.5"
-          />
-        ))}
+        <path
+          d="M4 12V4H12M88 4H96V12M96 88V96H88M12 96H4V88"
+          stroke="#a4bdcd"
+          strokeWidth="1"
+        />
+        <path
+          d="M3 50H10M90 50H97M50 90V97"
+          stroke={copper}
+          strokeWidth="1.5"
+        />
       </g>
-
-      <circle cx="50" cy="50" r="44" fill="#245765" stroke="#d0ad78" />
       <g transform={`translate(50 50) scale(${radarScale}) translate(-50 -50)`}>
         <path
           d={islandPath}
           transform={`translate(50 50) scale(${radarUnit})`}
-          fill="#bddbd0"
-          stroke="#ffedb8"
-          strokeWidth=".68"
+          fill="#294154"
+          stroke="#91aabc"
+          strokeWidth="1.45"
         />
-        <circle
-          cx="50"
-          cy="50"
-          r="12.7"
-          fill="none"
-          stroke="#aa895c"
-          strokeWidth="1.4"
-        />
-        <path d={spokes} stroke="#ae8459" strokeWidth="5.5" />
-        <path d={spokes} stroke={ivory} strokeWidth="4" />
+        <path d={spokes} stroke="#9bb1c2" strokeWidth="5.5" />
+        <path d={spokes} stroke={ink} strokeWidth="2.5" />
 
         {marks.map(({ x, z, mark }) => (
           <path
@@ -105,9 +96,9 @@ export default function RadarPlate({
             d="M0-4 3.3 0 0 4 -3.3 0Z"
           />
         ))}
-        {/* The live polyline supplies both the route and its paper edging. */}
-        <use href={`#${route}`} stroke={ivory} strokeWidth="10" />
-        <g stroke="#d94611" strokeWidth="5.6">
+        {/* The live polyline supplies both the route and its dark edging. */}
+        <use href={`#${route}`} stroke={ink} strokeWidth="11" />
+        <g stroke={copper} strokeWidth="6">
           <polyline id={route} ref={path} fill="none" />
         </g>
 
@@ -120,22 +111,17 @@ export default function RadarPlate({
               transform={`translate(${50 + radarUnit * x} ${50 + radarUnit * z}) scale(2.55)`}
             >
               <circle
-                r={r + 1}
-                fill={active ? copper : "#b97a43"}
-                stroke={active ? ink : ivory}
-                strokeWidth={active ? 1.7 : 1}
-              />
-              <circle
-                r={r - (active ? 1.2 : 0.4)}
-                fill={active ? ivory : ink}
-                stroke={active ? "none" : "#ffda98"}
+                r={r + 1.7}
+                fill={active ? copper : ink}
+                stroke={active ? ivory : "#6a8da4"}
+                strokeWidth="1.3"
               />
               <path
                 d={symbols[id]}
-                transform={`scale(${id === "core" ? 0.72 : 0.62}) translate(-12 -12)`}
+                transform={`scale(${id === "core" ? 0.8 : 0.88}) translate(-12 -12)`}
                 fill="none"
                 stroke={active ? ink : ivory}
-                strokeWidth="2.8"
+                strokeWidth="3.1"
               />
             </g>
           );
@@ -145,12 +131,13 @@ export default function RadarPlate({
             transform={`translate(${50 + destination.x * radarUnit} ${50 + destination.z * radarUnit}) scale(2.45)`}
           >
             <circle r="5" fill={ink} stroke={ivory} strokeWidth="1" />
-            <path d="M0 -4 3 0 0 4 -3 0Z" fill="#ffac47" />
+            <path d="M0 -4 3 0 0 4 -3 0Z" fill={copper} />
           </g>
         )}
       </g>
-      <path d="M50 1l4.5 10L50 9l-4.5 2z" fill={copper} stroke={ivory} />
-      <path d="M50 2.5V9l-4 1.2z" fill={ivory} />
+      <path d="M44 1H56V12H44Z" fill={ink} />
+      <path d="M48 10V4l4 6V4" stroke={ivory} strokeWidth="1.45" fill="none" />
+      <path d="M50 12l3.2 5-3.2-1-3.2 1Z" fill={copper} />
     </svg>
   );
 }
