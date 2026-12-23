@@ -6,7 +6,7 @@ import { RestPose } from "./visitor-rest";
 import { Glance } from "./visitor-glance";
 import type { Crosswind } from "./crosswind";
 import { Drape } from "./drape";
-import { visitorShadow } from "./visitor-shadow";
+import { visitorShadow, type CapturePose } from "./visitor-shadow";
 import { RUN, SPRINT, type Walker } from "./movement";
 import { batchOutfit } from "./outfit";
 import { explorer } from "./visitorModel";
@@ -559,12 +559,13 @@ export function visitor(
   wake?: () => void,
   air?: Crosswind,
   sunStrength?: T.Uniform<number>,
+  capture?: CapturePose,
 ) {
   const rig = explorer(scene, wake);
   const outfit = batchOutfit(scene, rig.body, rig.fabric);
   const moments = new CompanionMoments();
   const pose = animateVisitor(rig, moments, air);
-  const shadow = visitorShadow(scene, rig, sun, deck, sunStrength);
+  const shadow = visitorShadow(scene, rig, sun, deck, sunStrength, capture);
   function advance(
     walker: Walker,
     now: number,

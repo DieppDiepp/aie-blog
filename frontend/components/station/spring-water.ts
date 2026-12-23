@@ -5,6 +5,8 @@ import { cove, tarn, shoreRadius, waterline } from "./terrain";
 import { bankReflection, springStands } from "./spring-reflection";
 import { sampleSky, type skyLighting } from "./glazing";
 import { waveField } from "./pool-waves";
+import { onIsland } from "./woodland";
+import { reflectedVisitor, springMirror } from "./spring-mirror";
 import type { Walker } from "./movement";
 
 const pools = bridges.map((bridge) => ({ bridge, pool: tarn(bridge) }));
@@ -36,7 +38,11 @@ export function springWater(
   const strike = new T.Vector4(0, 0, 0, 0),
     previous = new T.Vector4(0, 0, 0, 0);
   const foot = new T.Vector3();
+  const mirror = springMirror(
+    pools.map(({ bridge, pool }) => onIsland(bridge, pool.x, pool.z)),
+  );
   const uniforms = {
+    ...mirror.uniforms,
     ...sky,
     springStand: { value: springStands() },
     journey,
@@ -49,6 +55,7 @@ export function springWater(
   function reset(stride: number) {
     strike.set(0, 0, 0, 0);
     previous.copy(strike);
+    mirror.reset();
     last = Math.floor(stride / Math.PI);
     wet = false;
   }
@@ -62,7 +69,9 @@ export function springWater(
       contact = step !== last;
     last = step;
     wet = false;
-    if (reduce && (strike.w || previous.w)) reset(walker.stride);
+    // On a motion preference change keep the current reflection and
+    // step number. Only the dynamic ripple impulses need to disappear.
+    if (reduce) strike.w = previous.w = 0;
     if (!(dt > 0)) return;
     if (strike.w && (strike.z += dt) >= 1.2) strike.w = 0;
     if (previous.w && (previous.z += dt) >= 1.2) previous.w = 0;
@@ -88,6 +97,7 @@ export function springWater(
   }
   return {
     uniforms,
+    mirror,
     advance,
     reset,
     get wet() {
@@ -144,6 +154,7 @@ export const shoals = /* glsl */ `
   ${waveField}
   ${springEdge}
   ${bankReflection}
+  ${reflectedVisitor}
   uniform float journey;
   uniform vec2 crosswind;
   // Approximate the area of a refracted patch on the pool floor.
@@ -220,6 +231,6 @@ export const shoals = /* glsl */ `
       float foam=(.014/width)*((.44+.69*breakUp)*edge+.69*echo*breakUp);
       surface+=vec3(.75,1.,.94)*foam*(.062+.83*day)*chop;
     }
-    return surface;
+    return mirrorVisitor(surface,p,eye,tilt,spread,grazing,day);
   }
 `;

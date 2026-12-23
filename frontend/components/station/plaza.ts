@@ -149,7 +149,10 @@ export function plaza(
   const air = new Crosswind();
   const springs = springWater(sky.uniforms, sea.journey, air.force);
   const floor = deck(land, stone, springs, load);
-  floor.addEventListener("dispose", () => stone.dispose());
+  floor.addEventListener("dispose", () => {
+    stone.dispose();
+    springs.mirror.dispose();
+  });
   const { material: inlay, clip: clipLandings } = thresholds(
     scene,
     sky.uniforms.skyWeights,
@@ -419,6 +422,7 @@ export function plaza(
       walker.pose.z,
       subject.visible && !indoors ? meadowPressure : 0,
     );
+    springs.mirror.sight(view, subject.visible && !indoors);
     gardenView(view, target);
     standards.sight(view, target);
     const frustum = woodland.view(view, target, update.moments);
@@ -496,6 +500,7 @@ export function plaza(
     wake,
     air,
     sunlight.strength,
+    springs.mirror.capture,
   );
   if (reading)
     update.moments.article = () =>

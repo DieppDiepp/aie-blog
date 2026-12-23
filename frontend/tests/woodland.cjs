@@ -2610,6 +2610,140 @@ test("the close wet shelf stays inside its cheap culling band and clear of all p
   }
 });
 
+test("spring reflections meet the moving heels, toes and guide through either camera", () => {
+  const { visitor } = lib("visitor");
+  const { deckY } = lib("deck-bounds");
+  const { springWater } = lib("spring-water");
+  const { spawn, RUN } = lib("movement");
+  const map = new T.Texture();
+  const water = springWater(
+    lib("glazing").skyLighting(map, new T.Vector3(1, 0, 0)),
+    { value: 0 },
+  );
+  const scene = new T.Scene(),
+    sun = new T.Vector3(-16, 24, -9),
+    actor = visitor(
+      scene,
+      sun,
+      map,
+      undefined,
+      undefined,
+      undefined,
+      water.mirror.capture,
+    );
+  const { springFrame, springImage, springWeight } = water.uniforms;
+  const frame = springFrame.value,
+    texture = springImage.value,
+    pixels = texture.image.data;
+  const camera = new T.PerspectiveCamera(53, 1.6, 0.1, 300);
+  for (const { bridge } of woods) {
+    const pool = lib("terrain").tarn(bridge);
+    const { x, z } = onIsland(bridge, pool.x, pool.z);
+    const w = new Walker({ ...spawn, x, z, heading: 0.4 });
+    for (let i = 0; i < 12; i++) {
+      actor(w, 20 * i, 0.02, false, undefined, {
+        pose: w.pose,
+        speed: RUN,
+        stride: (Math.PI * i) / 6,
+        striding: true,
+      });
+      for (const side of [-1, 1]) {
+        camera.position.set(x + 4 * side, 2.7, z + 3);
+        camera.lookAt(x, 0.85, z);
+        camera.updateMatrixWorld();
+        water.mirror.sight(camera, true);
+        assert.equal(springWeight.value, 1);
+        assert.ok(frame.toArray().every(Number.isFinite));
+        const version = texture.version;
+        water.mirror.sight(camera, true);
+        assert.equal(texture.version, version, "repainted an unchanged pose");
+        // Intersect the ray from a virtual eye below the pool with the
+        // real joint. Its surface point must coincide with the image.
+        function check(point, index) {
+          const eye = camera.position.clone();
+          eye.y = 2 * deckY - eye.y;
+          const hit = eye.clone().lerp(
+            point,
+            (deckY - eye.y) / (point.y - eye.y),
+          );
+          hit.applyMatrix4(camera.matrixWorldInverse);
+          const scale = -frame.z / hit.z;
+          const u = 0.5 + (hit.x * scale - frame.x) * frame.w;
+          const v = 0.5 + (hit.y * scale - frame.y) * frame.w;
+          const { width, height } = texture.image;
+          const col = Math.floor(u * width);
+          const row = Math.floor(v * height);
+          const alpha = pixels[4 * (row * width + col) + 3];
+          assert.ok(alpha > 24, "detached reflection at " + index);
+        }
+        for (const [j, { boot, calf }] of actor.rig.limbs.entries()) {
+          check(calf.getWorldPosition(new T.Vector3()), 6 + 6 * j);
+          check(boot.localToWorld(new T.Vector3(0, -0.064, -0.046)), 7 + 6 * j);
+          check(boot.localToWorld(new T.Vector3(0, -0.075, 0.16)), 8 + 6 * j);
+        }
+        check(actor.rig.bot.getWorldPosition(new T.Vector3()), 15);
+      }
+    }
+    // Hiding the subject for a photo must work between animation ticks.
+    water.mirror.sight(camera, false);
+    assert.equal(springWeight.value, 0);
+    water.mirror.sight(camera, true);
+    assert.equal(springWeight.value, 1);
+    water.uniforms.strike.value.w = 1;
+    water.advance(0.02, true, w, actor.rig.limbs);
+    water.mirror.sight(camera, true);
+    assert.equal(springWeight.value, 1);
+    assert.equal(water.uniforms.strike.value.w, 0);
+    water.reset(w.stride);
+    water.mirror.sight(camera, true);
+    assert.equal(springWeight.value, 0);
+  }
+  assert.equal(texture.image.data, pixels);
+  assert.equal(pixels.byteLength, 48 * 48 * 4);
+  assert.ok(texture.version > 12, "frozen image");
+  assert.equal(water.mirror.capture(spawn), undefined);
+  let disposed = false;
+  texture.addEventListener("dispose", () => (disposed = true));
+  water.mirror.dispose();
+  assert.ok(disposed);
+  disposeScene(scene);
+  map.dispose();
+});
+
+test("the pond image fades at the bank approach and never draws through the back of a lens", () => {
+  const { springMirror, reflectedVisitor } = lib("spring-mirror");
+  const mirror = springMirror([{ x: 3, z: 0 }]);
+  const camera = new T.PerspectiveCamera();
+  const { springWeight, springImage } = mirror.uniforms;
+  const pose = mirror.capture({ x: 3, z: 0 });
+  for (let i = 0; i < 20; i++) pose.set([3, i / 12, 0], i * 3);
+  function sight(z) {
+    camera.position.set(3, 1, z);
+    camera.updateMatrixWorld();
+    mirror.sight(camera, true);
+    return springWeight.value;
+  }
+  assert.equal(sight(6), 1);
+  assert.equal(sight(-6), 0);
+  assert.equal(sight(0), 0);
+  assert.equal(sight(25), 0);
+  assert.equal(mirror.capture({ x: 13, z: 0 }), pose);
+  assert.ok(sight(6) > 0 && sight(6) < 1);
+  assert.equal(mirror.capture({ x: 15, z: 0 }), undefined);
+  assert.equal(sight(6), 0);
+  const { width, height, data } = springImage.value.image;
+  for (let i = 0; i < width * height; i++) {
+    const x = i % width,
+      y = Math.floor(i / width);
+    if (!x || !y || x === width - 1 || y === height - 1)
+      assert.equal(data[4 * i + 3], 0, "colour streak outside the pool image");
+  }
+  assert.equal(reflectedVisitor.match(/textureLod\(/g).length, 1);
+  assert.doesNotMatch(reflectedVisitor, /dFdx|dFdy|fwidth|\bfor\s*\(/);
+  mirror.dispose();
+  assert.ok(lib("spring-water").shoals.includes(reflectedVisitor));
+});
+
 test("spring waves follow planted boots, fade and reset on dry land, warp and reduced motion", () => {
   const { springWater } = lib("spring-water");
   const sky = lib("glazing").skyLighting(

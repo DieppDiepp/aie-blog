@@ -4,6 +4,9 @@ import { mayTouchHills, terrainHeight, terrainProbe } from "./terrain";
 import * as T from "three";
 import { ShadowFootprint, shadowVertex, receiver } from "./shadow-footprint";
 import type { explorer } from "./visitorModel";
+import type { Position } from "./movement";
+
+export type CapturePose = (at: Position) => Float32Array | undefined;
 
 // A single ground patch avoids re-rendering the whole plaza into a shadow map.
 // Project the actual animated joints along the same ray as the afternoon sun.
@@ -13,6 +16,7 @@ export function visitorShadow(
   sun: T.Vector3,
   deck?: T.Texture | null,
   sunStrength?: T.Uniform<number>,
+  capture?: CapturePose,
 ) {
   const joints = Array.from({ length: 16 }, () => new T.Vector2());
   const contact = new T.Vector4();
@@ -29,8 +33,12 @@ export function visitorShadow(
   const { pony, skirt, bend, flow, stride } = rig;
   const trails = Array.from({ length: 4 }, () => new T.Vector2());
   const points = [...joints, ...trails];
+  // Only near a pool, retain the same twenty world points before the
+  // sun projection. The viewing lens can change after the pose is set.
+  let reflected: Float32Array | undefined;
   function project(i: number, node: T.Group, reach: number) {
     sample.applyMatrix4(node.matrixWorld);
+    if (reflected) sample.toArray(reflected, 3 * i);
     const h =
       (sample.y - scene.matrixWorld.elements[13] - patch.position.y) / sun.y;
     const p = points[i].set(
@@ -387,6 +395,7 @@ export function visitorShadow(
     );
     onHills = mayTouchHills(body.position.x, body.position.z, 1.12);
     for (const node of nodes) node.updateWorldMatrix(false, false);
+    reflected = capture?.(body.position);
     footprint.reset();
     joint(0, torso);
     joint(1, torso, 0.48);
