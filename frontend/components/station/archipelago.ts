@@ -58,22 +58,26 @@ island("lab");
 point(6.35, 7.5);
 // The recital terrace shares its outline with movement, the atlas,
 // the floor mesh and the rail. Leave a full aisle around the piano.
+const recitalStart = path.length;
 point(7.42, 10.56);
 point(10.76, 11.57);
 point(12.21, 13.14);
 point(12.62, 15.17);
 point(11.81, 17.75);
 point(9.26, 19.16);
+const recitalEnd = path.length;
 point(4.42, 19.32);
 point(2.35, 21.85);
 point(0, centralReach);
 point(-2.35, 21.85);
+const chessStart = path.length;
 point(-4.5, 19.25);
 point(-9.3, 19.1);
 point(-11.8, 17.55);
 point(-12.74, 15.2);
 point(-11.45, 13.55);
 point(-9.36, 11.95);
+const chessEnd = path.length;
 point(-7.5, 10.76);
 point(-6.35, 7.5);
 island("desk");
@@ -92,6 +96,11 @@ point(4.7, -12.1);
 point(6.35, -10.3);
 point(6.48, -7.1);
 island("sky");
+
+export const stageRims = [
+  [recitalStart, recitalEnd],
+  [chessStart, chessEnd],
+] as const;
 
 function edgesOf(points: Position[]) {
   return points.map((a, i) => {

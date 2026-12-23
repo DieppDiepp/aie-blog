@@ -8,6 +8,7 @@ import {
   lanternY,
   postInset,
   spans,
+  stageRails,
 } from "./rail-contact";
 import { islandRelief } from "./terrain";
 import { bridges, coastline, shore } from "./archipelago";
@@ -228,6 +229,40 @@ export function mountLantern(
   part(land, lamps.hood, m.ink, x, 0, z);
 }
 
+// Open balustrades leave a clear sightline past the concert piano.
+// A single lamp on the prow and one at either end frame each stage.
+// Reuse all the bridge tools and the static paint batches.
+function stageBalustrades(
+  land: T.Group,
+  m: Finish,
+  lamps: ReturnType<typeof bridgeLantern>,
+) {
+  const post = sleeve(0.147, 0.092, 0.609);
+  const cap = new T.CylinderGeometry(0.048, 0.086, 0.097, 6);
+  const grip = new T.CylinderGeometry(gripRadius, gripRadius, 1, 8, 1, true)
+    .rotateX(Math.PI / 2);
+  const bar = sleeve(0.036, 0.036, 1).rotateX(Math.PI / 2);
+  const light = sleeve(0.044, 0.044, 1).rotateX(Math.PI / 2);
+  for (const rail of stageRails) {
+    for (const [i, { a, b, nx, nz, length }] of rail.entries()) {
+      if (!i || i === Math.floor(rail.length / 2)) {
+        mountLantern(land, m, lamps, a.x, a.z);
+      } else {
+        part(land, post, m.ink, a.x, 0.35, a.z);
+        part(land, cap, m.brass, a.x, gripY + 0.018, a.z);
+      }
+      const run = group(land, (a.x + b.x) / 2, 0, (a.z + b.z) / 2);
+      run.rotation.y = Math.atan2(-nz, nx);
+      run.scale.z = length;
+      part(run, grip, m.copper, 0, gripY, 0);
+      part(run, light, m.amber, 0, gripY - 0.05, 0).scale.y = 0.5;
+      part(run, bar, m.grey, 0, 0.308, 0);
+    }
+    const { b } = rail[rail.length - 1];
+    mountLantern(land, m, lamps, b.x, b.z);
+  }
+}
+
 export function islandEdges(land: T.Group, m: Finish, pane: Paint) {
   const { box } = rigidTools();
   // The sector edge points along the coast. With increasing XZ winding
@@ -324,5 +359,6 @@ export function islandEdges(land: T.Group, m: Finish, pane: Paint) {
       }
     }
   }
+  stageBalustrades(land, m, lamps);
   return lamps;
 }

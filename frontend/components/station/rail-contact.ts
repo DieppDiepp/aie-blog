@@ -1,4 +1,4 @@
-import { bridges } from "./archipelago";
+import { bridges, coastPoint, stageRims } from "./archipelago";
 import type { Pose } from "./movement";
 
 export const gripY = 0.64,
@@ -7,6 +7,18 @@ export const gripY = 0.64,
 export const postInset = 0.13;
 export const lanternY = 0.845;
 export const spans = (length: number) => Math.ceil(length / 5.9);
+
+// Keep the palm targets on the same mitres as the physical rails.
+// The southern lookout between the two terraces stays open to the falls.
+export const stageRails = stageRims.map(([first, last]) =>
+  Array.from({ length: last - first }, (_, i) => {
+    const a = coastPoint(first + i, gripOffset);
+    const b = coastPoint(first + i + 1, gripOffset);
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const length = Math.hypot(dx, dz);
+    return { a, b, length, nx: dz / length, nz: -dx / length };
+  }),
+);
 
 export class RailContact {
   gap = 0;
@@ -23,12 +35,26 @@ export class RailContact {
       if (Math.abs(station - Math.round(station)) * spacing < 0.43) continue;
       const side = Math.sign(across);
       const angle = Math.atan2(side * b.z, -side * b.x) - heading;
-      const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
-      if (Math.abs(turn) > 0.78) continue;
-      this.gap = gap;
-      this.turn = turn;
-      return true;
+      if (this.face(gap, angle)) return true;
+    }
+    for (const rail of stageRails) {
+      for (const { a, length, nx, nz } of rail) {
+        const dx = a.x - x, dz = a.z - z;
+        const gap = dx * nx + dz * nz;
+        if (gap < gripOffset - 1e-5 || gap > 0.46001) continue;
+        const along = dx * nz - dz * nx;
+        if (along < 0.43 || along > length - 0.43) continue;
+        if (this.face(gap, Math.atan2(nx, nz) - heading)) return true;
+      }
     }
     return false;
+  }
+
+  private face(gap: number, angle: number) {
+    const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
+    if (Math.abs(turn) > 0.78) return false;
+    this.gap = gap;
+    this.turn = turn;
+    return true;
   }
 }

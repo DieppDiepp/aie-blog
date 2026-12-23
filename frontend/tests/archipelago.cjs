@@ -1890,3 +1890,36 @@ test("coastal bevels keep simple contours and stay clear of the peripheral garde
     }
   }
 });
+
+test("both stage rails sit on the curb outside the walkable edge and use existing paint", () => {
+  const { stageRims, coastPoint } = lib("archipelago");
+  const { gripY, gripRadius, gripOffset } = lib("rail-contact");
+  const land = new T.Group(), pane = new T.MeshBasicMaterial();
+  const paint = Object.fromEntries(
+    ["ink", "grey", "brass", "copper", "amber", "ivory", "white"]
+      .map((name) => [name, new T.MeshBasicMaterial()]),
+  );
+  lib("island-deck").islandEdges(land, paint, pane);
+  land.updateMatrixWorld(true);
+  const ray = new T.Raycaster(), grips = [];
+  land.traverse((o) => {
+    if (!o.isMesh) return;
+    assert.ok(o.material === pane || Object.values(paint).includes(o.material));
+    if (o.material === paint.copper) grips.push(o);
+  });
+  assert.equal(stageRims.length, 2);
+  for (const [first, end] of stageRims) {
+    assert.equal(end - first, 6);
+    for (let i = first; i < end; i++) {
+      const a = coastPoint(i, gripOffset), b = coastPoint(i + 1, gripOffset);
+      for (const t of [0.15, 0.55, 0.85]) {
+        const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+        assert.ok(!onLand(x, z));
+        ray.set(new T.Vector3(x, 1, z), new T.Vector3(0, -1, 0));
+        const hits = ray.intersectObjects(grips, false);
+        assert.ok(hits.length > 0, "gap in palm rest at " + i);
+        assert.ok(Math.abs(hits[0].point.y - gripY - gripRadius) < 0.001);
+      }
+    }
+  }
+});

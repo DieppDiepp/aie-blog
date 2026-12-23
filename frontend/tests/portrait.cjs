@@ -1779,3 +1779,40 @@ test("a portrait follows the lens from the captured head angle without inheritin
   rig.express("calm");
   assert.deepEqual(rig.gaze.toArray(), [0, 0, 0]);
 });
+
+test("both palms follow the recital and chess rail mitres, and W releases the pose", () => {
+  const { stageRails, gripOffset } = require("./.compiled/rail-contact");
+  const rig = explorer(new T.Scene()), moments = new CompanionMoments();
+  const pose = animateVisitor(rig, moments), contact = new RailContact();
+  moments.enabled = true;
+  for (const rail of stageRails) {
+    for (const { a, b, nx, nz } of rail) {
+      const heading = Math.atan2(nx, nz);
+      const standing = (t, gap) => ({
+        x: a.x + (b.x - a.x) * t - gap * nx,
+        z: a.z + (b.z - a.z) * t - gap * nz,
+        heading: heading + 0.32,
+        yaw: heading,
+      });
+      assert.ok(!contact.find(standing(0.05, 0.39)), "too close to post");
+      assert.ok(!contact.find(standing(0.5, 0.47)), "too far from rail");
+      assert.ok(!contact.find({ ...standing(0.5, 0.4), heading: heading + Math.PI }));
+      const w = new Walker(standing(0.5, 0.38));
+      assert.ok(contact.find(w.pose));
+      assert.ok(Math.abs(contact.gap - 0.38) < 1e-6);
+      assert.ok(Math.abs(contact.turn + 0.32) < 1e-6);
+      for (let i = 0; i <= 60; i++)
+        pose(w, (1000 * i) / 24, i ? 1 / 24 : 0, false);
+      assert.equal(moments.quiet.lean, 1);
+      checkRail(rig, { x: -nz, z: nx, half: a.x * nx + a.z * nz - gripOffset }, 1, true);
+      const before = { ...w.pose };
+      w.keys.add("w", 2500);
+      for (let i = 61; i <= 68; i++) {
+        w.step(1 / 24);
+        pose(w, (1000 * i) / 24, 1 / 24, false);
+      }
+      assert.equal(moments.quiet.lean, 0);
+      assert.ok(Math.hypot(w.pose.x - before.x, w.pose.z - before.z) > 0.5);
+    }
+  }
+});
