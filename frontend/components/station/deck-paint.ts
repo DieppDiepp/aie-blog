@@ -16,6 +16,7 @@ import { bridges, shore } from "./archipelago";
 import { apron, outerDrain, paintCourt } from "./court-paint";
 import { deckLight } from "./deck-light";
 import { lookoutBanks, lookoutLights } from "./lookout-border";
+import { forestFloor } from "./forest-floor";
 import { woods } from "./woodland";
 import { scatter } from "./scatter";
 import { zones } from "./zones";
@@ -168,17 +169,17 @@ export function paintDeck(c: Brush) {
     }
   for (const { x, z } of [...lookoutLights, ...stageLights])
     shade(x, z, 0.47, 0.43);
-  for (const { trees, prop } of woods) {
-    shade(prop.x, prop.z, 1.55, 0.38);
-    for (const { x, z, scale: s } of trees) {
-      // Trade part of the canopy halo for contact without increasing
-      // the total area rasterized by these two gradients.
+  // Keep the water mask in the deck's alpha where the shadow reaches
+  // across a cove. The halo follows the sun, the roots turn with the tree.
+  c.save();
+  c.globalCompositeOperation = "source-atop";
+  for (const stand of woods) {
+    shade(stand.prop.x, stand.prop.z, 1.55, 0.38);
+    for (const { x, z, scale: s } of stand.trees)
       shade(x + 1.05 * s, z + 0.66 * s, 3.18 * s, 0.21);
-      // The contact stays dense through the collar, then falls off
-      // under the fronds. A single soft footprint also anchors the LOD.
-      shade(x, z, 1.56 * s, 0.68, 0.36);
-    }
+    forestFloor(c, stand);
   }
+  c.restore();
   deckLight(c);
   markGaps(c);
   c.restore();

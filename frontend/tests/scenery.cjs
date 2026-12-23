@@ -291,35 +291,99 @@ function paths(t) {
 }
 test("contact reaches beyond every flared root within the original gradient area", (t) => {
   paths(t);
+  class RootBrush extends Paper {
+    getContext(...args) {
+      const c = super.getContext(...args);
+      this.petalAlphas = [];
+      c.ellipse = () => this.petalAlphas.push(c.globalAlpha ?? 1);
+      return c;
+    }
+  }
+  install(t, "OffscreenCanvas", RootBrush);
   const { woods } = require("./.compiled/woodland");
   const { paintDeck } = require("./.compiled/deck-paint");
   const paper = new Paper(...sizes.deck).getContext("2d");
   const radial = paper.createRadialGradient;
-  const patches = [];
+  const patches = new Map(), roots = new Map();
   paper.createRadialGradient = (x, z, inner, u, v, r) => {
-    if (inner === 0 && x === u && z === v) patches.push({ x, z, r });
+    if (inner === 0 && x === u && z === v) patches.set([x, z].join(), r);
     return radial();
   };
+  let key, angle;
+  paper.translate = (x, z) => { key = [x, z].join(); };
+  paper.rotate = (a) => { angle = a; };
+  paper.drawImage = (stamp, x, z, w, h) => {
+    assert.equal(paper.globalCompositeOperation, "source-atop");
+    assert.ok(x === z && x === -w / 2 && w === h);
+    assert.equal(stamp.readback, true);
+    assert.ok(stamp.width === stamp.height && stamp.width <= 64);
+    assert.ok(!roots.has(key));
+    roots.set(key, { angle, r: w / 2, stamp });
+  };
   paintDeck(paper);
-  // The diffuse crown halo and its darker contact are painted in pairs
-  // in world coordinates. Compare areas in the tree's own scale.
-  const roots = new Map(patches.map((p, i) => [[p.x, p.z].join(), i]));
-  for (const { trees } of woods)
-    for (const { x, z, scale } of trees) {
-      const index = roots.get([x, z].join());
-      assert.ok(index > 0);
-      const halo = patches[index - 1],
-        contact = patches[index];
+  // The broad shade follows the sun. Every root relief must rotate
+  // with its own tree, even after the high-detail mesh streams out.
+  const brushes = new Set();
+  for (const { trees } of woods) {
+    const variants = new Map();
+    for (const { x, z, scale, angle, variant } of trees) {
+      const contact = roots.get([x, z].join());
+      const dx = 1.05 * scale, dz = 0.66 * scale;
+      const halo = patches.get([x + dx, z + dz].join());
+      assert.equal(contact.angle, -angle);
       assert.ok(contact.r / scale > 1.14);
-      assert.ok(Math.hypot(halo.x - x, halo.z - z) + contact.r <= halo.r);
+      assert.ok(Math.hypot(dx, dz) + contact.r <= halo);
       assert.ok(
-        (halo.r ** 2 + contact.r ** 2) / scale ** 2 <= 3.45 ** 2 + 0.84 ** 2,
+        (halo ** 2 + contact.r ** 2) / scale ** 2 <= 3.45 ** 2 + 0.84 ** 2,
       );
+      if (!variants.has(variant)) variants.set(variant, contact.stamp);
+      assert.equal(contact.stamp, variants.get(variant));
+      brushes.add(contact.stamp);
     }
+  }
+  assert.equal(roots.size, 312);
+  assert.equal(brushes.size, 12);
+  // Light flecks share the ten-centimetre ground texels. Opaque
+  // blossoms here become oversized streaks at walking distance.
+  for (const brush of brushes) {
+    assert.ok(brush.petalAlphas.length > 0);
+    assert.ok(brush.petalAlphas.every((a) => a > 0 && a < 0.5));
+  }
+});
+
+test("interior washes skip the bank clip only when every brush stays inside", () => {
+  const { paintIsland } = require("./.compiled/island-paving");
+  const { bridges } = require("./.compiled/archipelago");
+  for (const bridge of bridges) {
+    const c = new Paper(...sizes.deck).getContext("2d");
+    const stack = [];
+    let clipped = false, washes = 0, ovals = 0;
+    c.save = () => stack.push(clipped);
+    c.restore = () => { clipped = stack.pop(); };
+    c.clip = () => { clipped = true; };
+    c.createRadialGradient = (x, z, a, u, v, r) => {
+      if (!clipped) {
+        assert.ok(Math.hypot(x, z) + r <= bridge.radius + 0.25);
+        washes++;
+      }
+      return { addColorStop() {} };
+    };
+    c.ellipse = (x, z, rx, ry) => {
+      if (clipped || rx < 0.5) return; // Loose petals on the outer rim.
+      assert.ok(Math.hypot(x, z) + Math.max(rx, ry) <= bridge.radius + 0.25);
+      ovals++;
+    };
+    paintIsland(c, bridge);
+    assert.ok(washes >= 64 && washes < 94);
+    assert.equal(ovals, 4 * washes);
+    assert.equal(stack.length, 0);
+    assert.equal(clipped, false);
+  }
 });
 
 test("deck painter keeps the seeded paving through the rim and skips paving the atlas corners", (t) => {
   paths(t);
+  install(t, "OffscreenCanvas", Paper);
   const { deckRadius, gardenInner } = require("./.compiled/deck-bounds");
   const { paintDeck } = require("./.compiled/deck-paint");
   const { scatter } = require("./.compiled/scatter");

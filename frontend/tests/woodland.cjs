@@ -2921,7 +2921,7 @@ test("the walking ferns use nine continuous, two-shouldered fronds per tree with
     for (const v of [0, 1, 2]) {
       const g = forestTree(bridge.site.id, v, true);
       const { position, twig } = g.attributes;
-      const tip = new Set(), first = new Set();
+      const tip = new Set(), first = new Set(), bends = [];
       const point = (i) => new T.Vector3().fromBufferAttribute(position, i);
       const uv = (i) => new T.Vector2(twig.getX(i), twig.getY(i) - 128);
       const indices = g.index.array;
@@ -2939,10 +2939,21 @@ test("the walking ferns use nine continuous, two-shouldered fronds per tree with
           if (x === 0 || x === 255) {
             assert.equal(y, 0);
             (x ? tip : first).add(j);
+            if (x) {
+              const shoulders = ids.filter((k) => k !== j);
+              const crest = (point(shoulders[0]).y + point(shoulders[1]).y) / 2;
+              bends.push(1 - point(j).y / crest);
+            }
           }
         }
         faces++;
       }
+      // Three younger fronds stand tall while the six older ones curl
+      // towards the ground by different amounts, even within one tree.
+      const outer = bends.filter((b) => b > 0.55);
+      assert.equal(outer.length, 6);
+      assert.ok(Math.max(...outer) - Math.min(...outer) > 0.08);
+      assert.equal(bends.filter((b) => b > 0 && b < 0.52).length, 3);
       assert.equal(first.size, 3);
       assert.equal(tip.size, 9);
       assert.equal(faces, 36);

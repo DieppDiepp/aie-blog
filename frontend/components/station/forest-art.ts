@@ -1,5 +1,6 @@
 import * as T from "three";
 import { surfaceNormals, packNormals } from "./float-xyz";
+import { rootBearing } from "./tree-foot";
 import { scatter } from "./scatter";
 
 type Island = "lab" | "desk" | "plaza" | "sky";
@@ -156,7 +157,7 @@ export function forestTree(
           const spread = k === 0 ? 0.63 - radii[k] : k === 1 ? 0.23 : 0.064;
           const ridge = offset(
             p,
-            a + (2 - k) * 0.115 + 0.075 * Math.sin(2 * a + v),
+            rootBearing(a, v, k),
             radii[k] + spread * strength,
             k === 0 ? 0 : (strength - 0.46) * (k === 1 ? 0.14 : 0.31),
           );
@@ -762,22 +763,22 @@ export function forestTree(
           ? [0x1a393e, 0x409073, 0xb8e180]
           : [0x24392a, 0x669038, 0xffcf61];
     for (let i = 0; i < 3; i++) {
-      const a = (i * tau) / 3 + v * 1.42 + 0.72;
-      const p = offset([0, -0.28, 0], a, 0.26);
-      const rise = (pine ? 0.79 : palm ? 1.12 : 1) * (0.88 + 0.23 * random());
+      const a = (i * tau) / 3 + v * 1.42 + 0.72 + 0.33 * Math.sin(i * 4 + v);
+      const p = offset([0, -0.34, 0], a, 0.32);
+      const rise = (pine ? 0.77 : palm ? 1.09 : 0.95) * (0.71 + 0.51 * random());
       const root = vertex(p, green[0], 0.63, 5, 0, 128 / 255);
       for (const j of [-1, 0, 1]) {
         const angle = a + j * 0.78 + 0.24 * (random() - 0.5);
         const turn = random() - 0.5;
-        const reach = (j ? 1.21 : 1.03) + 0.26 * random();
-        const high = rise * (j ? 0.48 + random() * 0.21 : 0.87);
+        const reach = (j ? 1.06 : 0.92) + 0.42 * random();
+        const high = rise * (j ? 0.42 + random() * 0.32 : 0.86);
         const width = (pine ? 0.24 : 0.29) + 0.063 * random();
         // U runs along the stem. V is physical distance from its
         // centre, signed around byte 128 and tapered towards the tip.
         // Twist the shoulders in opposite directions as the tip rolls.
         function pair(t: number, r: number, h: number, span: number) {
           const bearing = angle + 0.43 * turn * t;
-          const centre = offset(p, bearing, r * reach, h + 0.28);
+          const centre = offset(p, bearing, r * reach, h - p[1]);
           const roll = turn * (0.44 - 0.87 * t) + 0.052 * j;
           const edge = (side: number) =>
             vertex(
@@ -795,10 +796,14 @@ export function forestTree(
             );
           return [edge(-1), edge(1)];
         }
-        const [l, r] = pair(0.35, 0.29, high * 0.73, 1);
-        const [s, t] = pair(0.69, 0.67, high, 0.76);
+        // The older outer fronds arch early and trail towards the ground.
+        // The young centre leaf is still unrolling. Vary the droop and
+        // the crest together so neither shoulder folds back on itself.
+        const droop = j ? 0.72 + 0.29 * turn : 0.33 + 0.36 * turn;
+        const [l, r] = pair(0.35, 0.29, high * (0.57 + droop * 0.26), 1);
+        const [s, t] = pair(0.69, 0.75 - 0.16 * droop, high, 0.76);
         const tip = vertex(
-          offset(p, angle + turn * 0.49, reach, 0.28 + high * (j ? 0.33 : 0.61)),
+          offset(p, angle + turn * 0.49, reach, high * (1 - droop) - p[1]),
           green[2],
           j ? 0.69 : 1.07,
           5,

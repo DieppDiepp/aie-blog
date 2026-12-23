@@ -279,13 +279,19 @@ float trunkCoverage(vec3 eyeFromTree,vec3 eyeFromPlayer,float scale){
         float seed=fract(floor(rib)*.38197);
         float fold=abs(fract(rib)-.5);
         float tip=max(0.,across-.48+.16*seed);
-        float lobe=4.7*fold*fold+3.15*tip*tip;
+        // Stagger the lobes and taper the lower leaflets. As individual
+        // pinnae become subpixel, retain a curved outline and the fold on
+        // either side of the midrib instead of a solid angular fan.
+        float curl=4.*vTwig.x*(1.-vTwig.x);
+        float lobe=6.1*fold*fold+3.64*tip*tip;
         float slit=smoothstep(.035,.19,d);
-        if(lobe*slit*fine>1. || across>.91+fine*(.09-.14*seed))discard;
+        float edge=.55+.29*curl+fine*(.16-.18*seed);
+        if(lobe*slit*fine>1. || across>edge)discard;
         float spine=1.-smoothstep(.012,.062,d);
         float vein=1.-smoothstep(.0,.14,fold);
-        float detail=.27*vein-.53*fold+.15*seed;
-        diffuseColor.rgb*=.84+fine*detail+.48*spine+.14*across;
+        float detail=.35*vein-.69*fold+.14*seed;
+        float pleat=1.-smoothstep(.0,.32,across);
+        diffuseColor.rgb*=.77+fine*detail+.71*spine-.29*pleat+.38*across;
       }else if(vTwig.z>3.5){
         vec2 fan=palmLeaflet(vTwig.xy,vBlade);
         if(fan.x<0.)discard;

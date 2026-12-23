@@ -14,7 +14,7 @@ import { paintVerge, toadstools, vergeLayout } from "./verge";
 import { paintPatches } from "./meadow-patches";
 
 const tau = 2 * Math.PI;
-const finishes = {
+export const finishes = {
   desk: {
     bed: "#7eaa63",
     moss: "#396349",
@@ -100,11 +100,15 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
     c.fillStyle = g;
     c.fillRect(u - r, v - r, 2 * r, 2 * r);
   }
-  c.save();
-  c.beginPath();
-  c.arc(0, 0, radius + 0.5, 0, tau);
-  c.clip();
+  function clipBank() {
+    c.save();
+    c.beginPath();
+    c.arc(0, 0, radius + 0.5, 0, tau);
+    c.clip();
+  }
+  clipBank();
   band(radius - 1.15, 3.3, moss);
+  c.restore();
   for (let i = 0; i < 94; i++) {
     const angle = random() * tau;
     const r = 9 + random() * 23;
@@ -112,6 +116,12 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
       v = Math.sin(angle) * r;
     const extent = 1.35 + random() * 3.7;
     const tint = i % 3 ? glow : moss;
+    // A circular clip is expensive on a software canvas. The radial
+    // wash is transparent beyond its extent. Bound all four oval centres
+    // by their sampling square and keep two texels for antialiasing.
+    const reach = Math.SQRT2 * Math.max(1, extent - 1) + 0.46 * extent;
+    const rim = r + Math.max(extent, reach) > radius + 0.25;
+    if (rim) clipBank();
     wash(u, v, extent, tint);
     for (let p = 0; p < 4; p++)
       oval(
@@ -122,7 +132,9 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
         angle,
         tint + "45",
       );
+    if (rim) c.restore();
   }
+  clipBank();
   // A rambling bridle trail and three little footpaths climbing the
   // shoulders. The trail skirts the water and meets the entry drive.
   c.beginPath();
