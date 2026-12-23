@@ -1,4 +1,5 @@
 import * as T from "three";
+import { guideLight, visorLight } from "./guide-light";
 import { atelierPrint } from "./atelier-print";
 import { finger, thumb, pianoScale } from "./hand-profile";
 
@@ -7,7 +8,8 @@ const silkPrint = atelierPrint("/station/atelier-silk.webp");
 const surfaceVaryings = `
      varying vec3 pigment, n, eye, strand;
      // Constant across each triangle: view-space sun and surface kind
-     // (-3 sleeve braid, -2 gilt leaf, -1 bodice, 0 woven, 1 hair, 2 painted silk, 3 star sleeves, 4 glass display, 5 jet, 6 hands, 7 sapphire, 8 pearls, 9 collar, 10 bow, 11 tails,
+     // (-7 vane, -6 bearings, -5 bezel, -4 guide shell,
+     // -3 sleeve braid, -2 gilt leaf, -1 bodice, 0 woven, 1 hair, 2 painted silk, 3 star sleeves, 4 glass display, 5 jet, 6 hands, 7 sapphire, 8 pearls, 9 collar, 10 bow, 11 tails,
      // 12 crystal, 14 pearl stud, 15 epaulet, 16 wrist clasp).
      flat varying vec4 surface;
 `;
@@ -45,6 +47,7 @@ export function coatMaterial(wake?: () => void) {
       gather: { value: 0 },
       temple: { value: 0 },
       guideLids: { value: 0 },
+      guideThrust: { value: 0 },
       hands: { value: hands },
       fingers: { value: fingers },
       pianoPalm: keyboardOnly(pianoPalm),
@@ -76,7 +79,7 @@ export function coatMaterial(wake?: () => void) {
        return mat2(c,s,-s,c);
      }
      uniform vec3 stride;
-     uniform float gather,temple;
+     uniform float gather,temple,guideThrust;
      attribute vec4 tailoring;
      #ifdef OUTFIT_PARTS
        attribute float stitch;
@@ -92,6 +95,10 @@ export function coatMaterial(wake?: () => void) {
      }
      void main(){
        vec3 p=position, normalLocal=normal;
+       // Pin the hot ring to the nozzle. Only the free end of its plume
+       // stretches on takeoff and during a dash.
+       if(tailoring.z==0. && tailoring.w==102.)
+         p.y-=guideThrust*max(0.,-p.y-.203)*.81;
        strand=vec3(tailoring.xy,tailoring.w)*.01;
        surface.w=(tailoring.z==1.||tailoring.z==2.)?1.:0.;
        if(tailoring.z==5. || tailoring.z==6.){
@@ -397,7 +404,7 @@ export function coatMaterial(wake?: () => void) {
        // interpolator instead of adding another vec3 per pixel.
        if(surface.w==0.){
          strand=position;
-         if(tailoring.z==0. && tailoring.w>=94.){
+         if(tailoring.z==0. && tailoring.w>=90.){
            surface.w=tailoring.w-97.;
            if(surface.w==-3.||surface.w==15.)strand.x*=tailoring.x;
            if(surface.w>=10.&&surface.w<=14.)strand.xy=tailoring.xy*.01;
@@ -414,6 +421,7 @@ export function coatMaterial(wake?: () => void) {
      uniform bool printed;
      uniform float guideLids;
      ${surfaceVaryings}
+     ${guideLight}
      void main(){
        vec3 N=normalize(n);
        float d=dot(N,surface.xyz);
@@ -724,6 +732,8 @@ export function coatMaterial(wake?: () => void) {
          vec3 local=strand;
          float thread=sin((local.x+local.z)*1090.+local.y*1690.)*(1.-smoothstep(.4,.61,pigment.r-pigment.b));
          col*=1.+.047*thread*closeUp;
+       }else if(surface.w<=-4.){
+         col=guideCase(N,light,fibre,facing,d);
        }
        float ink=smoothstep(.14-edgeWidth,.14+edgeWidth,facing);
        col*=.47+.53*ink;
@@ -742,9 +752,7 @@ export function coatMaterial(wake?: () => void) {
          float aa=clamp(width*.4,.0004,.012);
          float led=1.-smoothstep(-aa,aa,dist);
          float halo=1.-smoothstep(0.,.022,dist);
-         float rim=smoothstep(.081,.106,length(q));
-         col=pigment*(.84+.29*facing)+vec3(.01,.12,.17)*(rim+.85*halo);
-         col=mix(col,vec3(.24,.96,1.),led);
+         ${visorLight}
        }else if(surface.w==5.)col=pigment;
        gl_FragColor=vec4(col,1.);
        #include <tonemapping_fragment>

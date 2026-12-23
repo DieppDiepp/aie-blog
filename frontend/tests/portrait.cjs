@@ -484,6 +484,81 @@ test("a glance cues the guide without moving the walker or stepping the hem, and
   assert.ok(rig.fabric.uniforms.guideLids.value === 0);
 });
 
+test("the survey guide is sealed at the visor and bearings within its original mesh budget", (t) => {
+  const scene = new T.Scene(),
+    rig = explorer(scene);
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  assert.equal(rig.bot.children.length, 1);
+  const mesh = rig.bot.children[0];
+  assert.equal(mesh.material, rig.fabric);
+  const { index, attributes } = mesh.geometry;
+  const bytes = [index, ...Object.values(attributes)].reduce(
+    (sum, a) => sum + a.array.byteLength,
+    0,
+  );
+  assert.ok(bytes <= 24176 && index.count / 3 <= 996);
+  const ray = new T.Raycaster(),
+    aim = new T.Vector3();
+  function surface(direction) {
+    ray.set(direction, aim.copy(direction).negate());
+    const [hit] = ray.intersectObject(mesh);
+    // A missing seam exposes the far side. Pivots, the fin and the
+    // optical dome must also stay inside the original shoulder envelope.
+    assert.ok(hit && hit.distance < 0.83 && hit.distance > 0.68);
+    return attributes.tailoring.getW(hit.face.a);
+  }
+  const dir = new T.Vector3();
+  // Sweep a Fibonacci sphere so both smooth panels and narrow seams
+  // are probed without concentrating samples at the top and bottom.
+  const count = 480;
+  for (let i = 0; i < count; i++) {
+    const phi = Math.acos(1 - (2 * i + 1) / count);
+    surface(dir.setFromSphericalCoords(1, phi, i * 2.39996));
+  }
+  for (const s of [-1, 1]) {
+    assert.equal(surface(dir.set(0.17 * s, 0.04, 1).normalize()), 101);
+    assert.equal(surface(dir.set(s, 0.05, 0.05).normalize()), 91);
+    assert.equal(surface(dir.set(0.66 * s, 0.02, 1).normalize()), 92);
+  }
+  assert.equal(surface(dir.set(0.01, 1, 0.02).normalize()), 90);
+  assert.equal(surface(dir.set(0.01, -1, 0.02).normalize()), 102);
+  assert.equal(surface(dir.set(0.04, 0.08, -1).normalize()), 93);
+});
+
+test("the guide's plume follows acceleration and settles without streaming a new mesh", (t) => {
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    pose = animateVisitor(rig),
+    walker = new Walker({ ...spawn, z: 20 });
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  const { guideThrust } = rig.fabric.uniforms;
+  const mesh = rig.bot.children[0];
+  const geometry = mesh.geometry;
+  function sample(frames, reduce = false) {
+    for (let i = 0; i < frames; i++) {
+      walker.step(1 / 60);
+      const saved = { ...walker.pose };
+      pose(walker, 0, 1 / 60, reduce);
+      assert.deepEqual(walker.pose, saved);
+      assert.ok(guideThrust.value >= 0 && guideThrust.value <= 1);
+    }
+    return guideThrust.value;
+  }
+  const rest = sample(1);
+  walker.keys.add("w");
+  const run = sample(20);
+  walker.dash();
+  const dash = sample(4);
+  assert.ok(rest > 0 && run > rest && dash > run);
+  assert.equal(sample(1, true), 0);
+  walker.stop();
+  walker.pose = { ...spawn };
+  assert.equal(sample(1), rest);
+  assert.equal(mesh.geometry, geometry);
+  assert.equal(geometry.attributes.position.version, 0);
+  assert.equal(geometry.index.version, 0);
+});
+
 test("deck shadows stay on the guide housing and leave both emissive finishes lit", () => {
   const { plazaSun } = require("./.compiled/sun-pass");
   const { fabric } = require("./.compiled/coat").coatMaterial();

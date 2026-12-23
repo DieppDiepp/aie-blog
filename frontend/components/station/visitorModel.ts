@@ -1,4 +1,5 @@
 import * as T from "three";
+import { surveyGuide } from "./survey-guide";
 import { stitchBands } from "./stitch-bands";
 import { surfaceNormals } from "./float-xyz";
 import { finger as digitProfile, thumb as thumbProfile } from "./hand-profile";
@@ -22,9 +23,6 @@ type Ring = [
 ];
 const shell = 0xf6f7ff,
   seam = 0xafbfe9,
-  lining = 0x33305d,
-  ink = 0x20212b,
-  orange = 0xff6811,
   gold = 0xe6c798;
 
 export function explorer(
@@ -77,7 +75,7 @@ export function explorer(
   // that byte for their strand or finger weights instead.
   function finish(
     mesh: T.Mesh,
-    kind: 94 | 95 | 96 | 100 | 101 | 102 | 104 | 105 | 106 | 112,
+    kind: 94 | 95 | 96 | 100 | 104 | 105 | 106 | 112,
   ) {
     const g = mesh.geometry;
     const flags = new T.BufferAttribute(
@@ -816,75 +814,7 @@ export function explorer(
   // for the shared pose solver, without building a hidden companion.
   const bot = group(scene);
   bot.visible = mode === "walk";
-  if (bot.visible) buildGuide();
-  function buildGuide() {
-    oval(bot, shell, 0, 0, 0, 0.188, 0.18, 0.198);
-    // A single turned housing replaces the overlapping drums. The
-    // recessed glass and luminous marks rotate together with the guide.
-    cut(
-      bot,
-      lining,
-      [
-        [0.094, 0.143, 0.143],
-        [0.119, 0.151, 0.151],
-        [0.146, 0.151, 0.151],
-        [0.153, 0.143, 0.143, 0, 0, 0, orange],
-        [0.169, 0.138, 0.138, 0, 0, 0, orange],
-        [0.174, 0.126, 0.126, 0, 0, 0, ink],
-        [0.196, 0.121, 0.121, 0, 0, 0, ink],
-        [0.201, 0.107, 0.107, 0, 0, 0, 0x38405c],
-      ],
-      1,
-      16,
-    ).rotation.x = Math.PI / 2;
-    const screen = tint(
-      bot,
-      new T.SphereGeometry(1, 20, 4, 0, 2 * Math.PI, 0, Math.PI / 2),
-      0x073148,
-      0,
-      0,
-      0.2005,
-    );
-    screen.rotation.x = Math.PI / 2;
-    screen.scale.set(0.105, 0.04, 0.105);
-    finish(screen, 101);
-    for (const s of [-1, 1]) {
-      cut(
-        bot,
-        ink,
-        [
-          [0.156, 0.067, 0.067],
-          [0.179, 0.074, 0.074],
-          [0.193, 0.062, 0.062],
-          [0.197, 0.043, 0.043, 0, 0, 0, orange],
-          [0.204, 0.036, 0.036, 0, 0, 0, orange],
-          [0.207, 0.024, 0.024, 0, 0, 0, gold],
-        ],
-        1,
-        10,
-      ).rotation.z = (-s * Math.PI) / 2;
-    }
-    const fin = group(bot, 0, 0.165, 0);
-    fin.rotation.z = 0.56;
-    panel(fin, orange, 0, 0.061, 0, 0.145, 0.132, 0.03);
-    for (let i = -1; i <= 1; i++)
-      panel(fin, shell, i * 0.033, 0.065, 0.016, 0.014, 0.08, 0.006);
-    cut(bot, ink, [
-      [-0.201, 0.077, 0.077],
-      [-0.146, 0.116, 0.116],
-    ]);
-    cut(bot, gold, [
-      [-0.21, 0.068, 0.068],
-      [-0.196, 0.08, 0.08],
-    ]);
-    const jet = cut(bot, 0xffdd95, [
-      [-0.28, 0.002, 0.002, 0, 0, 0, 0xff933b],
-      [-0.228, 0.036, 0.036],
-      [-0.204, 0.046, 0.046, 0, 0, 0, 0xfffadd],
-    ]);
-    finish(jet, 102);
-    finishTrim(bot);
-  }
+  if (bot.visible) part(bot, surveyGuide(), fabric, 0, 0, 0);
   return {
     body,
     torso,

@@ -529,6 +529,9 @@ export function animateVisitor(
     const salute = reduce ? 0 : dance.salute;
     rig.fabric.uniforms.guideLids.value = Math.max(look.pulse, salute);
     const hover = reduce ? 0 : Math.sin(now * 0.003);
+    rig.fabric.uniforms.guideThrust.value = reduce
+      ? 0
+      : 0.16 - 0.09 * hover + 0.24 * run + 0.37 * dash + 0.14 * airborne;
     const side = 0.756 + 0.064 * hover + 0.428 * dance.weight;
     const trail = run * 0.229 + dash * 0.404;
     // Keep the guide clear of the leading shoulder on sideways dashes.

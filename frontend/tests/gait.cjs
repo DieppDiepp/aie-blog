@@ -1219,6 +1219,10 @@ test("each triangle in the walking and portrait batches shares one surface type"
     // needs duplicate vertices if the two sides use different coordinates.
     const surface = (i) => {
       const k = tailoring.getZ(i);
+      if (k === 0 && tailoring.getW(i) === 90) return "vane";
+      if (k === 0 && tailoring.getW(i) === 91) return "bearing";
+      if (k === 0 && tailoring.getW(i) === 92) return "bezel";
+      if (k === 0 && tailoring.getW(i) === 93) return "porcelain";
       if (k === 0 && tailoring.getW(i) === 94) return "braid";
       if (k === 0 && tailoring.getW(i) === 95) return "bevel";
       if (k === 0 && tailoring.getW(i) === 96) return "bodice";
@@ -1270,6 +1274,10 @@ test("each triangle in the walking and portrait batches shares one surface type"
       "epaulet",
     ]);
     if (mode === "walk") {
+      expected.add("vane");
+      expected.add("bearing");
+      expected.add("bezel");
+      expected.add("porcelain");
       expected.add("display");
       expected.add("jet");
       const visible = [];
