@@ -48,7 +48,7 @@ function sluices(land: T.Group, m: Finish) {
       18,
     );
   }
-  for (const s of [-1, 1]) mouth(6.85 * s, 20.08, s * 0.035, 1.18, 14);
+  for (const s of [-1, 1]) mouth(6.85 * s, 20.08, s * 0.035, 1.68, 14);
   return poses;
 }
 
@@ -62,6 +62,8 @@ function curtain() {
   const samples = [
     -0.145, 0, 0.046, 0.11, 0.19, 0.284, 0.393, 0.52, 0.66, 0.82, 1,
   ];
+  // Gravity narrows the stream before the breeze fans it out.
+  // Keep the nearly transparent tail within the width of the lip.
   for (const t of samples) {
     const fall = Math.max(0, t);
     const flow = t < 0 ? -0.57 : 3.9 * t - 0.56 * t * t;
@@ -69,7 +71,7 @@ function curtain() {
       const edge = j * 0.25 - 0.5;
       const a = xyz.length / 3;
       xyz.push(
-        edge * (1 + 0.58 * fall * fall),
+        edge * (1 - 0.42 * fall + 0.36 * fall * fall),
         -fall * fall,
         flow - edge * edge * fall * 2.4,
       );
@@ -149,37 +151,39 @@ export function spillways(
    varying vec3 light;
    void main(){
      // Stretch the deck's seamless, mip-filtered noise along the current.
-     // Low frequencies break the outline; fine ones leave bright foam.
+     // Both layers return to the same texel after 96 s (48 and 90
+     // repeats). Use a slower, coarser field for the main stream.
      float t=max(0.,cord.y);
      float phase=cord.z;
-     vec4 current=texture2D(strata,vec2(cord.x*1.24,phase*.375)+cord.w);
-     float x=cord.x+(.016+.13*t)*(current.r-.5);
-     // Keep gradients outside the branch. At a distance the second
-     // noise octave averages out and only the broad channels survive.
-     vec2 uv2=vec2(x*4.72+cord.w,phase*.875);
+     vec4 current=texture2D(strata,vec2(cord.x*.69,phase*.5)+cord.w);
+     float mist=smoothstep(.14,.95,t);
+     // Do not pull visible foam beyond the two open sides.
+     float x=cord.x+(.021+.195*mist)*(current.r-.55)*(1.-4.*cord.x*cord.x);
+     // Keep gradients outside the branch. The wider ribbons still
+     // carry individual surges when the fine foam is subpixel.
+     vec2 uv2=vec2(x*3.62+cord.w,phase*.9375);
      vec2 dx=dFdx(uv2),dy=dFdy(uv2);
      float span=fwidth(cord.x);
-     float fine=1.-smoothstep(.066,.193,span);
-     // Linear mean of the seeded stone field at the coarsest mip.
+     float fine=1.-smoothstep(.043,.14,span);
      vec2 spray=vec4(${stoneMean.join(",")}).rg;
      if(fine>0.)spray=mix(spray,textureGrad(strata,uv2,dx,dy).rg,fine);
-     float suds=smoothstep(.32,.78,.58*spray.r+.42*current.r);
-     float mist=smoothstep(.12,.93,t);
-     float width=.5+mist*(.26*spray.r-.15);
-     float feather=.0325+.095*mist;
+     float suds=smoothstep(.33,.79,.58*spray.r+.42*current.r);
+     float width=.49-mist*(.124-.115*spray.r);
+     float feather=.022+.078*mist;
      float blur=max(feather,min(.22,span*.55));
-     float strand=1.-smoothstep(-blur,blur,abs(x)-width+feather);
-     // Shallow ridges at the copper sill break the sheet into rivulets.
-     // Use the unwarped width for filtering to avoid crawling highlights.
-     float ribs=1.-smoothstep(.085,.30,span);
-     float channel=sin(18.*x+cord.w+1.75*current.r+2.04*t);
-     float split=smoothstep(.08,.56,t)*ribs;
-     float veil=mix(1.,.97+.29*channel,split);
-     float tail=1.-smoothstep(.37,.99,t);
-     float alpha=strand*tail*mix(.47+.40*suds,.17+.61*suds,mist)*veil;
-     float crest=smoothstep(.015,.16,t)*(1.-smoothstep(.16,.37,t));
-     vec3 c=mix(vec3(.22,.62,.78),vec3(1.),clamp(suds+.28*crest+.32*mist+.105*channel*ribs,0.,1.));
-     c+=.39*smoothstep(.67,.98,spray.g)*suds;
+     float strand=smoothstep(0.,2.*blur,width-abs(x));
+     // Split into distinct ropes with a soft veil of spray between
+     // them. The more aerated streams travel farther before dissolving.
+     float ribs=1.-smoothstep(.082,.30,span);
+     float ridge=.5+.5*sin(21.*x+cord.w+2.85*current.r+1.32*spray.r+2.04*t);
+     float split=smoothstep(.06,.54,t)*ribs;
+     float veil=mix(1.,.35+1.02*smoothstep(.055,.94,ridge),split);
+     float tail=1.-smoothstep(.37+.2*suds,1.,t);
+     float alpha=strand*tail*mix(.64+.32*suds,.24+.69*suds,mist)*veil;
+     float crest=smoothstep(.005,.12,t)*(1.-smoothstep(.13,.36,t));
+     float foam=1.03*suds+.46*crest+.27*mist+.31*(ridge-.5)*ribs;
+     vec3 c=mix(vec3(.066,.41,.56),vec3(1.),clamp(foam,0.,1.));
+     c+=.49*smoothstep(.63,.93,spray.g)*suds;
      gl_FragColor=vec4(light*c,min(1.,alpha));
      #include <colorspace_fragment>
    }`,

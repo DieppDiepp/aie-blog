@@ -762,6 +762,44 @@ test("the six spillways meet their outlets and follow a shared gravity curve on 
   assert.ok(bytes < 2500 && water.geometry.index.count / 3 <= 84);
 });
 
+test("the wider plaza falls contract under gravity without oversized transparent tails", (t) => {
+  const h = horizon();
+  t.after(() => disposeScene(h.scene));
+  const { water, clip, stone } = fallsFixture(h);
+  t.after(() => stone.dispose());
+  clip({ intersectsBox: () => true });
+  assert.equal(water.count, 6);
+  const { index, attributes } = water.geometry;
+  const { position, uv } = attributes;
+  const matrix = new T.Matrix4();
+  const triangle = new T.Triangle();
+  let area = 0;
+  for (let i = 0; i < water.count; i++) {
+    water.getMatrixAt(i, matrix);
+    const scale = new T.Vector3().setFromMatrixColumn(matrix, 0).length();
+    let mouth = 0, neck = 0, tail = 0;
+    for (let k = 0; k < position.count; k++) {
+      const age = uv.getY(k);
+      const width = Math.abs(position.getX(k)) * scale * 2;
+      if (age === 0) mouth = Math.max(mouth, width);
+      if (age > 0.4 && age < 0.65) neck = Math.max(neck, width);
+      if (age === 1) tail = Math.max(tail, width);
+    }
+    assert.ok(mouth >= (i < 4 ? 2 : 1.6) && mouth < 2.25);
+    assert.ok(neck < mouth && neck > 0.8 * mouth);
+    assert.ok(tail > neck && tail <= mouth);
+    // Compare the six undeformed sheets in square metres. Counting
+    // triangles alone missed the large, nearly invisible final rows.
+    for (let k = 0; k < index.count; k += 3) {
+      triangle.a.fromBufferAttribute(position, index.getX(k)).applyMatrix4(matrix);
+      triangle.b.fromBufferAttribute(position, index.getX(k + 1)).applyMatrix4(matrix);
+      triangle.c.fromBufferAttribute(position, index.getX(k + 2)).applyMatrix4(matrix);
+      area += triangle.getArea();
+    }
+  }
+  assert.ok(area < 225, "transparent area " + area);
+});
+
 test("a narrow view only submits the falls in shot, including the downwind tail", (t) => {
   const h = horizon();
   t.after(() => disposeScene(h.scene));
