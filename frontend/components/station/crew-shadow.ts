@@ -1,4 +1,6 @@
 import * as T from "three";
+import { deckY } from "./deck-bounds";
+import { sole, treadDepth } from "./crew-step";
 import { ShadowFootprint, shadowVertex, receiver } from "./shadow-footprint";
 
 // Project the joints after animation, in metres relative to the root.
@@ -133,19 +135,29 @@ export function crewShadow(
     footprint.reset();
     store(i, 0, false, root, point(hips));
     store(i, 0, true, root, point(head, 0.137));
+    // Both capsules share the walking direction. Inset the ends by
+    // 23 mm on each side to keep the soft edges close to the tread.
+    const frame = root.matrixWorld.elements;
+    const length = sole.length - 0.046;
+    w.set(frame[8] * length, 0, frame[10] * length);
     for (let j = 0; j < 2; j++) {
       const { arm, elbow, calf, shoe } = limbs[j];
       store(i, 1 + j, false, root, point(arm));
       store(i, 1 + j, true, root, point(elbow));
       store(i, 5, !!j, root, point(elbow, -0.301));
       store(i, 3 + j, false, root, point(calf));
-      const height = point(shoe, -0.097, -0.036);
-      store(i, 3 + j, true, root, height);
-      const touch = 1 - T.MathUtils.smoothstep(height, 0.03, 0.155);
+      // Track pressure at the lower edge, even when the heel rises.
+      // The deck is slightly below the plane that receives the shadow.
+      const tilt = 0.5 * sole.length * Math.abs(shoe.matrixWorld.elements[9]);
+      const height = point(shoe, -treadDepth, sole.center) - tilt;
+      const gap = v.y - tilt - deckY;
+      v.x -= w.x * 0.5;
+      v.z -= w.z * 0.5;
+      store(i, 3 + j, true, root, Math.max(0, height));
+      const touch = 1 - T.MathUtils.smoothstep(gap, 0.003, 0.051);
       if (j) points[6].setW(i, touch);
       else points[6].setZ(i, touch);
     }
-    w.set(0, 0, 0.199).applyQuaternion(root.quaternion);
     points[6].setXY(i, w.x, w.z);
     // The chest starts halfway between the two arms. Soles extend
     // beyond the animated ankles in the character's own direction.

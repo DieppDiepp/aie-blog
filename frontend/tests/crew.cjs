@@ -533,6 +533,45 @@ function greetingView() {
   return { scene, crowd, head, smile, show };
 }
 
+test("passers-by glance to either side, then look ahead again after passing", (t) => {
+  const { scene, crowd, head, show } = greetingView();
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  const point = { x: 0, z: 0 };
+  const matrix = new T.Matrix4();
+  let clock = 0;
+  function angle(photo) {
+    show(photo);
+    head.getMatrixAt(hosts.length, matrix);
+    return Math.atan2(matrix.elements[8], matrix.elements[10]);
+  }
+  function approach(across, along, dt = 0.1, reduced = false) {
+    if (!reduced) clock += dt;
+    const yaw = commuter(0, clock, point);
+    crowd.advance(
+      {
+        x: point.x + across * Math.cos(yaw) + along * Math.sin(yaw),
+        z: point.z - across * Math.sin(yaw) + along * Math.cos(yaw),
+      },
+      dt,
+      reduced,
+    );
+    const active = angle(false);
+    const diff = active - angle(true);
+    assert.equal(angle(false), active);
+    return Math.atan2(Math.sin(diff), Math.cos(diff));
+  }
+  for (const side of [-1, 1]) {
+    let turn;
+    for (let i = 0; i < 4; i++) turn = approach(1.6 * side, 1.3);
+    assert.ok(turn * side > 0.17 && turn * side < 0.75, String(turn));
+    assert.equal(approach(0, -3, 0), turn);
+    for (let i = 0; i < 10; i++) turn = approach(1.6 * side, -1.3);
+    assert.ok(Math.abs(turn) < 0.001);
+    approach(1.6 * side, 1.3);
+    assert.equal(approach(1.6 * side, 1.3, 0.1, true), 0);
+  }
+});
+
 test("each guide greets the approaching visitor once, independently of frame rate and boundary jitter", () => {
   for (const hz of [30, 60, 144]) {
     for (const [i, host] of hosts.entries()) {

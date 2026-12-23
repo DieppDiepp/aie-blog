@@ -1,4 +1,6 @@
 import * as T from "three";
+import { deckY } from "./deck-bounds";
+import { halfStride, promenadeLeg, sole } from "./crew-step";
 import { fixLocal } from "./parts";
 import { uploadPanels } from "./crew-sheet";
 import { crewCloth, forearm, gaiter, plain, pleats } from "./crew-cloth";
@@ -29,7 +31,7 @@ function joint(parent: T.Object3D, x: number, y: number, z: number) {
   return node;
 }
 
-// Detached knee, ankle and free elbow joints have only a pitch.
+// The free elbow needs only a pitch.
 // Write the local matrix once and let the parent propagate its world pose.
 function hinge(node: T.Object3D, angle: number) {
   node.matrixAutoUpdate = false;
@@ -467,6 +469,10 @@ export function crewModel(
       const thigh = joint(hips, s * (fitted ? 0.088 : 0.099), 0, 0);
       const calf = joint(thigh, 0, -0.425, 0);
       const shoe = joint(calf, 0, -0.425, 0);
+      // promenadeLeg writes these rigid local matrices directly.
+      thigh.matrixAutoUpdate = false;
+      calf.matrixAutoUpdate = false;
+      shoe.matrixAutoUpdate = false;
       // Only the commuters need a full upper leg through their stride.
       if (i < 3)
         cut(thigh, navy, 0, -0.28, 0, fitted ? 0.151 : 0.17, 0.408, 0.168);
@@ -489,7 +495,16 @@ export function crewModel(
       // contact height as the heel used by the projected shadow.
       const boot = fitted ? 0.137 : 0.154;
       oval(shoe, ink, 0, -0.028, 0.049, boot, 0.131, 0.292, Math.PI, 0.102);
-      box(shoe, ink, 0, -0.087, 0.044, boot * 0.8, 0.027, 0.245);
+      box(
+        shoe,
+        ink,
+        0,
+        sole.y,
+        sole.center,
+        boot * 0.8,
+        sole.thickness,
+        sole.length,
+      );
       const arm = joint(chest, s * width * 0.466, 0.472, 0);
       const elbow = joint(arm, 0, -0.287, 0);
       const thick = fitted ? 0.137 : 0.159;
@@ -602,11 +617,13 @@ export function crewModel(
       outline,
       limbs,
       size,
+      radiansPerMetre: Math.PI / (halfStride * size),
       time: NaN,
       stride: 0,
       walk: 0,
       attention: 0,
       greeting: 0,
+      glance: 0,
       coverage: 255,
       layers: 0,
     };
@@ -678,6 +695,7 @@ export function crewModel(
     layers = figure | shadowLayer,
     simplify = false,
     greeting = 0,
+    glance = 0,
   ) {
     const person = people[index];
     const { root, hips, chest, head, limbs, size } = person;
@@ -705,6 +723,7 @@ export function crewModel(
       walk === person.walk &&
       attention === person.attention &&
       greeting === person.greeting &&
+      glance === person.glance &&
       sameBase
     )
       return;
@@ -715,19 +734,19 @@ export function crewModel(
     person.walk = walk;
     person.attention = attention;
     person.greeting = greeting;
+    person.glance = glance;
     if (index < 3) heads.smile.setComponent(index, greeting > 0.58 ? 1 : 0);
     posed |= layers;
     const breath = Math.sin(time * 2.12 + index * 4);
-    // Opposite legs share a stride. The recovery arc and toe clearance
-    // use the same cosine and squared sine as the shoulder swing.
-    const cosine = walk ? Math.cos(stride) : 1;
-    const swing = cosine * walk;
+    // Wrap the shared clock once, including negative phase offsets.
+    const swing = walk ? Math.cos(stride) * walk : 0;
     const sine = walk ? Math.sin(stride) : 0;
-    const step = walk ? Math.atan2(sine, cosine) / Math.PI : 0;
+    const steps = stride / Math.PI;
+    const step = steps - 2 * Math.floor(steps * 0.5);
     if (!planted) {
-      root.position.set(x, -0.052, z);
+      root.position.set(x, deckY, z);
       root.rotation.y = yaw;
-      hips.position.y = 0.941 - 0.082 * swing * swing;
+      hips.position.y = 0.941 - 0.009 * walk - 0.046 * swing * swing;
     }
     // Carry the shoulders over the supporting foot at mid-stance.
     // The opposite head roll keeps the horizon steady. Greeting bends
@@ -744,27 +763,20 @@ export function crewModel(
       (index === 0 ? 0.25 : index === 2 ? -0.18 : 0.02) * (1 - attention) +
         0.029 * breath +
         0.117 * greeting,
-      (1 - attention) * 0.24 * Math.sin(time * 0.8 + index) -
+      (1 - attention) *
+        (0.24 - 0.38 * Math.abs(glance)) *
+        Math.sin(time * 0.8 + index) +
+        glance -
         0.08 * swing +
         attention * (index === 1 ? -0.065 : index === 0 ? 0.25 : 0.235),
       (index === 2 ? -0.063 : index === 0 ? 0.065 : 0) * attention +
         0.024 * weight,
     );
     for (let k = 0; k < limbs.length; k++) {
-      const { s, thigh, calf, shoe, arm, elbow, held } = limbs[k];
+      const { s, arm, elbow, held } = limbs[k];
       if (!planted) {
-        // A planted sole travels back by half a stride. Recover over a
-        // smooth arc, solving the two equal leg segments for each ankle.
-        const phase = s > 0 ? step : step >= 0 ? step - 1 : step + 1;
-        const forward = phase >= 0 ? 1 - 2 * phase : s * cosine;
-        const reach = (0.355 * walk * forward) / size + s * 0.044 * (1 - walk);
-        const lift = phase < 0 ? 0.134 * walk * sine * sine : 0;
-        const drop = hips.position.y - 0.1 - lift;
-        const bend = Math.acos(Math.min(1, Math.hypot(drop, reach) / 0.85));
-        const pitch = -Math.atan2(reach, drop) - bend;
-        hinge(thigh, pitch);
-        hinge(calf, 2 * bend);
-        hinge(shoe, -pitch - 2 * bend + lift * 1.8);
+        const phase = s > 0 ? step : step < 1 ? step + 1 : step - 1;
+        promenadeLeg(limbs[k], size, hips.position.y, phase, walk);
       }
       if (!held) {
         arm.rotation.set(
@@ -874,6 +886,10 @@ export function crewModel(
   }
   return {
     pose,
+    // A taller commuter covers the same route with fewer steps.
+    stride(index: number, metres: number) {
+      return metres * people[index].radiansPerMetre;
+    },
     hide,
     commit,
     distance(distant: boolean, remote = false) {

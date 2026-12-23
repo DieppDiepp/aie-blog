@@ -195,6 +195,104 @@ test("walking closes after one stride and yaw rotates the whole figure about its
   });
 });
 
+test("both heel and toe roll onto the paving and keep contact shadows under all seven people", (t) => {
+  const { promenade } = require("./.compiled/promenade");
+  const { deckY } = require("./.compiled/deck-bounds");
+  const scene = new T.Scene(),
+    crowd = promenade(scene),
+    camera = new T.OrthographicCamera(-10, 10, 8, -8, 0.01, 60);
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  camera.position.set(0, 7, 21);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  const boxes = scene.children.find((m) => m.geometry.type === "BoxGeometry");
+  const pressure = scene.children.find((m) => m.geometry.attributes.joint6)
+    .geometry.attributes.joint6;
+  const mat = new T.Matrix4(),
+    pad = new T.Vector3();
+  const feet = [];
+  for (let frame = 0; frame < 180; frame++) {
+    // Keep the traveller out of the way so the full orbit is unimpeded.
+    crowd.advance({ x: 15, z: 15 }, 1 / 60, false);
+    crowd.show(camera);
+    if (!frame) {
+      // The soles are the only boxes below each shin. Read the actual
+      // instanced surfaces rather than the IK target or an ankle joint.
+      for (let i = 0; i < boxes.count; i++) {
+        boxes.getMatrixAt(i, mat);
+        if (mat.elements[13] < 0.22)
+          feet.push({ i, last: new T.Matrix4(), states: new Set() });
+      }
+      assert.equal(feet.length, 14);
+    }
+    let grounded = 0;
+    for (const [j, foot] of feet.entries()) {
+      boxes.getMatrixAt(foot.i, mat);
+      const pressureAtFoot = pressure.getComponent(j >> 1, 2 + (j & 1));
+      let loaded = 0,
+        lowest = Infinity;
+      for (const z of [-0.5, 0.5]) {
+        pad.set(0, -0.5, z).applyMatrix4(mat);
+        const gap = pad.y - deckY;
+        lowest = Math.min(lowest, gap);
+        assert.ok(gap > -1e-6 && gap < 0.25, "sole outside the step envelope");
+        if (gap > 1e-6) continue;
+        loaded |= z < 0 ? 1 : 2;
+        const x = pad.x,
+          worldZ = pad.z;
+        pad.set(0, -0.5, z).applyMatrix4(foot.last);
+        if (Math.abs(pad.y - deckY) < 1e-6)
+          assert.ok(
+            Math.hypot(x - pad.x, worldZ - pad.z) < 1e-5,
+            "sliding contact",
+          );
+      }
+      if (loaded) {
+        grounded++;
+        assert.equal(pressureAtFoot, 1);
+      } else if (lowest > 0.052) assert.equal(pressureAtFoot, 0);
+      foot.states.add(loaded);
+      foot.last.copy(mat);
+      if (j % 2) {
+        assert.ok(grounded > 0, "walk became a jump");
+        grounded = 0;
+      }
+    }
+  }
+  feet.forEach(({ states }, j) =>
+    assert.deepEqual(states, j < 6 ? new Set([3]) : new Set([0, 1, 2, 3])),
+  );
+});
+
+test("commuters keep their own cadence with a low vertical rise at transfer", (t) => {
+  const scene = new T.Scene(),
+    crew = crewModel(scene, 7);
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  const cloth = scene.children.find(
+    (m) => m.geometry.attributes.panel && !m.geometry.attributes.haircut,
+  );
+  const m = new T.Matrix4();
+  const paces = new Set();
+  for (let i = 3; i < 7; i++) {
+    const length = (2 * Math.PI) / crew.stride(i, 1);
+    assert.ok(length > 1.34 && length < 1.48);
+    paces.add(length);
+    let top = -Infinity,
+      bottom = Infinity;
+    for (let j = 0; j <= 72; j++) {
+      const stride = crew.stride(i, (j * length) / 72);
+      crew.pose(i, 0, 0, 0, stride, 1, 0, 1);
+      crew.commit();
+      cloth.getMatrixAt(0, m); // The first cloth panel is carried by the hips.
+      top = Math.max(top, m.elements[13]);
+      bottom = Math.min(bottom, m.elements[13]);
+    }
+    assert.ok(top - bottom > 0.035 && top - bottom < 0.05);
+    crew.hide(i);
+  }
+  assert.equal(paces.size, 4);
+});
+
 test("the two leg hinges keep their foot and shadow positions across stride wraps in either direction", () => {
   const scene = new T.Scene(),
     crew = crewModel(scene, 7);
