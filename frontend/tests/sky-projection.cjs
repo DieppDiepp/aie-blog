@@ -17,6 +17,7 @@ module.exports = function checkSkyProjection() {
       throw Error(gl.getShaderInfoLog(stage));
     gl.attachShader(program, stage);
   }
+  if (!window.apronGLSL) throw Error("Missing ground leaf field");
   if (!window.chartGLSL) throw Error("Missing navigation deck projection");
   if (!window.workshopGLSL) throw Error("Missing workshop parallax");
   if (!window.dockGLSL) throw Error("Missing dock motion");
@@ -40,7 +41,7 @@ module.exports = function checkSkyProjection() {
     gl.FRAGMENT_SHADER,
     window.skyProjectionGLSL + window.shoreGLSL + window.causticGLSL + window.turfGLSL +
       window.gardenGLSL + window.trunkGLSL + window.hillGLSL + window.panelGLSL +
-      window.dockGLSL + window.workshopGLSL + window.chartGLSL +
+      window.dockGLSL + window.workshopGLSL + window.chartGLSL + window.apronGLSL +
       `
     // An opaque blocker shades the key only. For the back side of a
     // plate, neither light should even sample the depth texture.
@@ -230,6 +231,20 @@ module.exports = function checkSkyProjection() {
       vec2 legacy=panelCoordinates(vec2(36.,23.));
       bool packedOK=distance(panel,vec2(station/6.,2.*code+local/4095.))<.00002 &&
         distance(legacy,vec2(6.,23.))<.00002;
+      // Keep the extended windrow on the north deck, never the bridge
+      // tiles, the island lawns or the opposite recital terrace.
+      bool leavesOK;
+      {
+        vec2 deck=vec2((uv.x-.5)*9.,-17.-5.*uv.y);
+        float radius=length(deck);
+        vec2 fall=groundLeaves(deck,radius);
+        vec2 bridge=vec2(53.,-36.)*(radius/length(vec2(53.,36.)));
+        leavesOK=onApron(deck,radius) && fall==vec2(1.) &&
+          !onApron(-deck,radius) && !onApron(bridge,radius) &&
+          !onApron(deck,60.) && groundLeaves(-deck,radius)==vec2(0.) &&
+          groundLeaves(bridge,radius)==vec2(0.) &&
+          groundLeaves(vec2(deck.x,-10.),11.)==vec2(1.,0.);
+      }
       // Check the two optical depths on both rings with oblique rays.
       // Cross the UV seam and clock wrap together, even at negative bays.
       bool chartOK;
@@ -286,7 +301,7 @@ module.exports = function checkSkyProjection() {
         distance(spun,axisN)<.0002 && abs(length(spun)-1.)<.0015 &&
         distance(spun.yz,row<254. ? vec2(-sin(3.*a),cos(3.*a)) : vec2(0.,1.))<.003 &&
         steady==vec3(18.17,.08,signZ*.136) && rod==vec3(-1.,0.,0.);
-      verdict=vec4(!packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!chartOK ? .125 : !dockOK ? .25 : !orbit ? .5 : matchBank ? 0. : 1.,
+      verdict=vec4(!packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!leavesOK ? .0625 : !chartOK ? .125 : !dockOK ? .25 : !orbit ? .5 : matchBank ? 0. : 1.,
         !lilyOK ? .0625 : !lensOK ? .125 : !pavingOK ? .1875 : !turfOK ? .25 : !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
     }`,
   );
@@ -305,6 +320,7 @@ module.exports = function checkSkyProjection() {
     if (buf[i + 2] && buf[i + 2] < 90) throw Error("Turf drift at sample " + i / 4);
     if (buf[i + 2] && buf[i + 2] < 200) throw Error("Petal flight drift at sample " + i / 4);
     if (buf[i + 2]) throw Error("Foliage visibility drift at sample " + i / 4);
+    if (buf[i + 1] && buf[i + 1] < 24) throw Error("Ground leaf drift at sample " + i / 4);
     if (buf[i + 1] && buf[i + 1] < 48) throw Error("Navigation deck drift at sample " + i / 4);
     if (buf[i + 1] && buf[i + 1] < 90) throw Error("Dock drift at sample " + i / 4);
     if (buf[i + 1] && buf[i + 1] < 200) throw Error("Dial drift at sample " + i / 4);

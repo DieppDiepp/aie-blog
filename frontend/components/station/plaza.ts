@@ -1,5 +1,6 @@
 import type { StationSound } from "./sound";
 import type { WalkOptions } from "./walk-options";
+import { lookoutGarden } from "./lookout-garden";
 import { hangingGardens, terraces } from "./plaza-vines";
 import { localSheet, type Scenery } from "./scenery";
 import { plazaBatches, packPosition } from "./plaza-batches";
@@ -192,7 +193,7 @@ export function plaza(
   // on the central bridges can skip both without another glass draw.
   const easternDome = group(land);
   const pane = glazing(sky.uniforms);
-  islandEdges(land, palette, pane);
+  const lamps = islandEdges(land, palette, pane);
   floatingCrags(land, stone);
   const transit = skyway(scene, land, palette, sky.uniforms);
   const pool = reflectingPool(scene, land);
@@ -348,6 +349,7 @@ export function plaza(
   );
   const towers = skyline(scene, hull.paint, land, crown, bark, eaves.material);
   hangingGardens(land, eaves.material, crown);
+  lookoutGarden(land, eaves.material, palette, lamps);
   bake(land, "compact", shells.merged);
   // Already a single indexed batch in land space. Keep its packed
   // normals and do not recopy the whole rim through the plaza bake.

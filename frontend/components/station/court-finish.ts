@@ -19,6 +19,17 @@ export const courtFinish = /* glsl */ `
     return vec2(mod(turn*count+(middle?0.:.5),count),row);
   }
 
+  bool onApron(vec2 p,float r){
+    return r<16. || (p.y< -14. && abs(p.x)<6. && r<23.);
+  }
+
+  // Combine the original petal field and the amber drifts under the
+  // elder. Only the north lookout continues beyond the outer apron.
+  vec2 groundLeaves(vec2 p,float r){
+    float autumn=smoothstep(14.,17.,-p.y)*(1.-smoothstep(4.5,6.,abs(p.x)));
+    return vec2(max(1.-smoothstep(14.5,16.,r),autumn),autumn);
+  }
+
   float courtFinish(sampler2D atlas,vec2 p,float r,float turn,vec2 dx,vec2 dy,
                     float spread,inout vec3 color,inout float roughness,inout vec2 slope){
     bool inner=r<7.;
@@ -67,14 +78,19 @@ export const courtFinish = /* glsl */ `
     if(r<6.5 || spread>=.082) return 0.;
     vec2 tile=floor(p/1.5);
     float seed=fract(52.982*fract(dot(tile,vec2(.06711056,.00583715))+.273));
-    if(seed>.54){
+    // Wind carries the elder's amber leaves back down the outer tiles.
+    // Keep the choice of stamp constant over each tile, including at dusk.
+    float bank=step(10.,-tile.y)*step(1.5,abs(tile.x+.5));
+    if(seed>.54-.22*bank){
       vec2 flip=step(vec2(.5),fract(seed*vec2(13.,31.)))*2.-1.;
-      vec2 center=vec2(${drifts.x}.,seed>.89?${drifts.dense}.:${drifts.sparse}.);
+      vec2 center=vec2(${drifts.x}.,seed>.89-.17*bank?${drifts.dense}.:${drifts.sparse}.);
       vec2 scale=flip*texel*${drifts.size}.;
       vec2 uv=vec2(0.,1.)+center*texel+scale*(p/1.5-tile-.5);
       vec4 petals=textureGrad(atlas,uv,dx*scale/1.5,dy*scale/1.5);
       float a=max(0.,(petals.a*255.-32.)/223.);
-      a*=smoothstep(.25,.36,abs(d))*smoothstep(6.5,7.,r)*(1.-smoothstep(14.5,16.,r))*(1.-smoothstep(.03,.082,spread));
+      vec2 drift=groundLeaves(p,r);
+      a*=smoothstep(.25,.36,abs(d))*smoothstep(6.5,7.,r)*drift.x*(1.-smoothstep(.03,.082,spread));
+      petals.rgb+=drift.y*vec3(0.,.245*petals.r,.014*petals.r);
       color=mix(color,petals.rgb,a);
       roughness=mix(roughness,.73,a);
     }

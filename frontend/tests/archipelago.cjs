@@ -590,6 +590,107 @@ test("hanging flowers leave each spillway open, with fixed roots and windblown t
   assert.equal(land.children.length, 1);
 });
 
+test("lookout flowers clear the walk at full gust and the four lanterns match their night lights", (t) => {
+  const land = new T.Group(), night = new T.Scene();
+  t.after(() => {
+    lib("parts").disposeScene(land);
+    lib("parts").disposeScene(night);
+  });
+  const { terraces } = lib("plaza-vines");
+  const { lookoutGarden } = lib("lookout-garden");
+  const { lookoutLights } = lib("lookout-border");
+  const { lanternY } = lib("rail-contact");
+  const { material, plant } = terraces(() => new T.Texture());
+  const paint = Object.fromEntries(["ink", "ivory", "brass", "white"]
+    .map((k) => [k, new T.MeshBasicMaterial()]));
+  lookoutGarden(land, material, paint, lib("island-deck").bridgeLantern());
+  const lamps = land.children.filter((o) => o.material === paint.white);
+  assert.equal(lamps.length, 4);
+  assert.equal(lookoutLights.length, 4);
+  lib("lanterns").lanterns(night);
+  const fixture = night.children[0].geometry.attributes.fixture;
+  const halos = Array.from({ length: fixture.count }, (_, i) =>
+    new T.Vector3().fromBufferAttribute(fixture, i));
+  for (const lamp of lamps) {
+    lamp.geometry.computeBoundingBox();
+    const p = lamp.geometry.boundingBox.getCenter(new T.Vector3()).add(lamp.position);
+    assert.ok(Math.abs(p.y - lanternY) < 1e-5);
+    assert.ok(halos.some((q) => q.distanceTo(p) < 1e-5));
+  }
+  // Probe vertices and edge midpoints with a margin for the full
+  // 42 mm gust displacement, including on oblique corners.
+  let faces = 0, loose = 0, anchored = 0;
+  const rows = new Set();
+  for (const mesh of land.children) {
+    const { position, uv, color } = mesh.geometry.attributes;
+    const index = mesh.geometry.index;
+    faces += index.count / 3;
+    for (let j = 0; j < index.count; j += 3) {
+      const ids = [0, 1, 2].map((k) => index.getX(j + k));
+      const points = ids.map((i) =>
+        new T.Vector3().fromBufferAttribute(position, i).add(mesh.position));
+      if (mesh.material === material) {
+        const row = uv.getY(ids[0]) < .5;
+        rows.add(row);
+        for (const i of ids) {
+          assert.equal(uv.getY(i) < .5, row);
+          if (color.getW(i) === 0) anchored++;
+          if (color.getW(i) > .8) loose++;
+        }
+      }
+      assert.ok(new T.Triangle(...points).getArea() > 1e-8, "collapsed planter");
+      for (let k = 0; k < 3; k++) {
+        const p = points[k];
+        assert.ok(Math.abs(p.x) > 2 && p.z < -11 && p.z > -23.5);
+        const mid = p.clone().lerp(points[(k + 1) % 3], .5);
+        for (const q of [p, mid])
+          for (const dx of [-.12,.12])
+            for (const dz of [-.12,.12])
+              assert.ok(!onLand(q.x + dx, q.z + dz), "growth across edge " + q.toArray());
+      }
+    }
+  }
+  assert.ok(faces > 0 && faces <= 800, "lookout faces " + faces);
+  assert.ok(anchored && loose && rows.size === 2);
+  plant(land, "desk");
+  lib("parts").bake(land, "compact");
+  assert.equal(land.children.filter((o) => o.material === material).length, 1);
+});
+
+test("holding W slides past each lookout bed and responds to the next camera turn", () => {
+  const { lookoutBanks } = lib("lookout-border");
+  for (const { at, side, bay } of lookoutBanks) {
+    const a = at(0, 0), b = at(1, 0), goal = at(.5, 0);
+    const tx = b.x - a.x, tz = b.z - a.z;
+    const normal = Math.atan2(-tz * side, tx * side);
+    for (const hz of [15, 60, 144, 240])
+      for (const tilt of [-.135, 0, .135]) {
+        const w = new Walker({ ...spawn, ...at(.5, -.57), yaw: normal + tilt });
+        const label = [side, bay, hz, tilt].join("/");
+        w.keys.add("w", 0);
+        for (let i = 0; i < Math.ceil(hz * .32); i++) {
+          w.step(1 / hz);
+          assert.equal(w.keys.directions, "w");
+          assert.ok(w.locomotionActive && onLand(w.pose.x, w.pose.z), label);
+        }
+        const along = (w.pose.x - goal.x) * tx + (w.pose.z - goal.z) * tz;
+        assert.ok(Math.abs(along) > .25 * Math.hypot(tx, tz), label);
+        if (tilt) assert.ok(along * side * tilt < 0, label);
+        // Keep the key down through the mitre. Even a head-on stop at
+        // the end must release on steering without a second keydown.
+        for (let i = 0; i < Math.ceil(.5 * hz); i++) w.step(1 / hz);
+        w.pose.yaw += Math.PI;
+        const stop = { ...w.pose };
+        for (let i = 0; i < Math.ceil(.15 * hz); i++) w.step(1 / hz);
+        const dx = w.pose.x - stop.x, dz = w.pose.z - stop.z;
+        assert.ok(dx * Math.sin(normal) + dz * Math.cos(normal) > .15, label);
+        w.keys.delete("w", 1000);
+        for (let i = 0; i < Math.ceil(hz * .5); i++) w.step(1 / hz);
+        assert.equal(w.locomotionActive, false);
+      }
+  }
+});
+
 test("the two archive gardens stay rooted off the walkway and reuse the plaza foliage", (t) => {
   const land = new T.Group();
   const bark = lib("wood").barkMaterial(new T.DataTexture());

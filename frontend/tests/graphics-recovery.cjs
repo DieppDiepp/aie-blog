@@ -70,6 +70,11 @@ module.exports = async function checkRecovery(browser, base) {
           if (start >= 0 && end > start)
             window.workshopGLSL = code.slice(start, end);
         }
+        if (!window.apronGLSL) {
+          const start = code.indexOf("bool onApron(");
+          const end = code.indexOf("float courtFinish(", start);
+          if (start >= 0 && end > start) window.apronGLSL = code.slice(start, end);
+        }
         if (!window.chartGLSL) {
           const start = code.indexOf("vec4 chartPlanes(");
           const end = code.indexOf("vec3 compassGallery(", start);

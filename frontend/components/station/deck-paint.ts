@@ -12,6 +12,7 @@ import { paintIsland } from "./island-paving";
 import { bridges, shore } from "./archipelago";
 import { apron, outerDrain, paintCourt } from "./court-paint";
 import { deckLight } from "./deck-light";
+import { lookoutBanks, lookoutLights } from "./lookout-border";
 import { woods } from "./woodland";
 import { scatter } from "./scatter";
 import { zones } from "./zones";
@@ -146,6 +147,14 @@ export function paintDeck(c: Brush) {
     }
   }
   shade(0, -elderRadius, 4.4, 0.6);
+  // The visible floor ends at the inside lip. Soften the contact
+  // there while leaving reflected light in the centre of the path.
+  for (const { at, bay } of lookoutBanks)
+    for (let i = 0; i < 2 * bay; i++) {
+      const p = at((i + 0.5) / (2 * bay), 0.21);
+      shade(p.x, p.z, 0.93, 0.22, 0.32);
+    }
+  for (const { x, z } of lookoutLights) shade(x, z, 0.47, 0.43);
   for (const { trees, prop } of woods) {
     shade(prop.x, prop.z, 1.55, 0.38);
     for (const { x, z, scale: s } of trees) {

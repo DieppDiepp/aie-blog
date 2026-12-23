@@ -83,6 +83,7 @@ point(-4.2, -8.7);
 point(-4.5, -17.8);
 point(-3.6, -21);
 point(-2.2, -22.15);
+export const lookoutTip = path.length;
 point(0, -centralReach);
 point(2.2, -22.15);
 point(3.6, -21);
@@ -115,12 +116,14 @@ function edgesOf(points: Position[]) {
 }
 const edges = edgesOf(path);
 // Offset adjacent lines together so deck, trim and rail remain watertight.
+export function coastPoint(i: number, offset: number) {
+  const { a, nx, nz } = edges[i];
+  const prev = edges[(i + edges.length - 1) % edges.length];
+  const t = offset / (1 + nx * prev.nx + nz * prev.nz);
+  return { x: a.x + (nx + prev.nx) * t, z: a.z + (nz + prev.nz) * t };
+}
 export function coastline(offset = 0) {
-  return edges.map(({ a, nx, nz }, i) => {
-    const prev = edges[(i + edges.length - 1) % edges.length];
-    const t = offset / (1 + nx * prev.nx + nz * prev.nz);
-    return { x: a.x + (nx + prev.nx) * t, z: a.z + (nz + prev.nz) * t };
-  });
+  return edges.map((_, i) => coastPoint(i, offset));
 }
 export const shore = coastline(0.43);
 export const islandPath =

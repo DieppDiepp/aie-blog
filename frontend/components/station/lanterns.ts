@@ -1,5 +1,7 @@
 import { deckRadius, lampRadius } from "./deck-bounds";
 import { bridges } from "./archipelago";
+import { lookoutBanks, lookoutLights } from "./lookout-border";
+import { lanternY } from "./rail-contact";
 import * as T from "three";
 import { entranceYaw } from "./atlas";
 import { zones, pavilionScale } from "./zones";
@@ -92,10 +94,23 @@ export function lanterns(scene: T.Scene) {
     }
   }
 
+  for (const { x, z } of lookoutLights) {
+    positions.push(x, lanternY, z, 0.83);
+    colors.push(1, 0.55, 0.17, 0.12);
+  }
+
   // A low scattering of fireflies above the pool and along the garden.
   // The negative setback flags these instances as freely drifting.
   for (let i = 0; i < 60; i++) {
     const a = i * 2.39996;
+    // Move seven pool fireflies to the two beds without more instances.
+    if (i % 9 === 0) {
+      const bank = lookoutBanks[(i / 9) % lookoutBanks.length];
+      const p = bank.at(0.52 + 0.3 * Math.cos(a), 0.35);
+      positions.push(p.x, 0.98 + 0.223 * Math.cos(a), p.z, 0.13);
+      colors.push(1.31, 1.57, 0.42, -1);
+      continue;
+    }
     const pool = i % 3 === 0;
     const island = pool ? undefined : bridges[i % bridges.length];
     const radius = island

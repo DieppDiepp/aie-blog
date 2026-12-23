@@ -215,6 +215,19 @@ export function bridgeLantern() {
   return { housing, collar, diffuser, hood };
 }
 
+export function mountLantern(
+  land: T.Group,
+  m: Pick<Finish, "ink" | "brass" | "white">,
+  lamps: ReturnType<typeof bridgeLantern>,
+  x: number,
+  z: number,
+) {
+  part(land, lamps.housing, m.ink, x, 0, z);
+  part(land, lamps.collar, m.brass, x, 0, z);
+  part(land, lamps.diffuser, m.white, x, 0, z);
+  part(land, lamps.hood, m.ink, x, 0, z);
+}
+
 export function islandEdges(land: T.Group, m: Finish, pane: Paint) {
   const { box } = rigidTools();
   // The sector edge points along the coast. With increasing XZ winding
@@ -268,7 +281,7 @@ export function islandEdges(land: T.Group, m: Finish, pane: Paint) {
   for (let i = 0; i < normals.count; i++)
     normals.setXYZ(i, -normals.getX(i), -normals.getY(i), -normals.getZ(i));
   part(land, fascia, m.grey, 0, deckY - 0.835, 0);
-  const { housing, collar, diffuser, hood } = bridgeLantern();
+  const lamps = bridgeLantern();
   for (const { x, z, start, length, half } of bridges) {
     const bridge = group(
       land,
@@ -309,11 +322,9 @@ export function islandEdges(land: T.Group, m: Finish, pane: Paint) {
         Math.PI / 2;
       for (let i = 0; i <= sections; i++) {
         const at = post * ((2 * i) / sections - 1);
-        part(bridge, housing, m.ink, rail, 0, at);
-        part(bridge, collar, m.brass, rail, 0, at);
-        part(bridge, diffuser, m.white, rail, 0, at);
-        part(bridge, hood, m.ink, rail, 0, at);
+        mountLantern(bridge, m, lamps, rail, at);
       }
     }
   }
+  return lamps;
 }
