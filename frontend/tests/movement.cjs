@@ -192,6 +192,153 @@ test("holding forward past an interaction prompt carries a running approach alon
   }
 });
 
+test("one uninterrupted forward press carries through contact even when a dash or landing loses all normal speed", () => {
+  const { groves, nearbyObstacles } = require("./.compiled/island-paths.js");
+  const { woods } = require("./.compiled/woodland.js");
+  const { obstacles } = require("./.compiled/chess-place.js");
+  const { onLand } = require("./.compiled/archipelago.js");
+  // Start within one metre. No key repeat, route, mouse turn or second press.
+  const sites = [
+    groves[0],
+    ...["tree", "prop"].map((id) => woods[0].solids.find((o) => o.id === id)),
+    ...obstacles,
+  ];
+  for (const o of sites)
+    for (const hz of [15, 60, 144, 240])
+      for (const action of ["run", "jump", "dash", "close"]) {
+        const yaw = o.id === "piano" ? -Math.PI / 2 : o.id === "chess" ? Math.PI / 2 : 0;
+        const gap = action === "close" ? 0.012 : 1;
+        const w = new Walker({
+          ...spawn,
+          x: o.x + (o.radius + gap) * Math.sin(yaw),
+          z: o.z + (o.radius + gap) * Math.cos(yaw),
+          yaw,
+        });
+        const label = [o.id, action, hz].join("/");
+        const key = hz === 144 ? "arrowup" : "w";
+        w.keys.add(key, 0);
+        if (action === "dash") w.dash();
+        if (action === "jump") w.jump();
+        let lateral = 0;
+        for (let i = 1; i <= Math.ceil(hz * 0.72); i++) {
+          w.step(1 / hz);
+          assert.equal(w.keys.directions, "w");
+          assert.equal(w.pose.yaw, yaw);
+          assert.ok(w.locomotionActive || w.airborne, label + " parked at " + i);
+          assert.ok(onLand(w.pose.x, w.pose.z));
+          for (const other of nearbyObstacles(w.pose))
+            assert.ok(Math.hypot(w.pose.x - other.x, w.pose.z - other.z) >= other.radius - 1e-6);
+          lateral = Math.max(lateral, Math.abs(
+            (w.pose.x - o.x) * Math.cos(yaw) - (w.pose.z - o.z) * Math.sin(yaw),
+          ));
+        }
+        assert.ok(lateral > 0.45, label + " lost forward motion");
+        const { x, z } = w.pose;
+        w.keys.delete(key, 750);
+        for (let i = 0; i < hz; i++) w.step(1 / hz);
+        assert.ok(Math.hypot(w.pose.x - x, w.pose.z - z) < 0.19);
+        assert.equal(w.locomotionActive, false);
+      }
+});
+
+test("a run into either bridge rail slides without a second keydown and yields to camera steering", () => {
+  const { bridges, onLand } = require("./.compiled/archipelago.js");
+  for (const b of bridges)
+    for (const side of [-1, 1])
+      for (const tilt of [-0.012, 0, 0.012])
+        for (const hz of [15, 60, 144, 240]) {
+          const at = b.start + b.length / 2;
+          const yaw = Math.atan2(side * b.z, -side * b.x) + tilt;
+          const w = new Walker({ ...spawn, x: at * b.x, z: at * b.z, yaw });
+          const along = () => w.pose.x * b.x + w.pose.z * b.z - at;
+          const across = () => side * (w.pose.z * b.x - w.pose.x * b.z);
+          w.keys.add("w", 0);
+          for (let i = 0; i < hz; i++) {
+            w.step(1 / hz);
+            assert.ok(onLand(w.pose.x, w.pose.z));
+            assert.ok(across() <= b.half + 1e-7);
+            assert.ok(w.locomotionActive, [b.site.id, side, tilt, hz, i]);
+          }
+          assert.ok(Math.abs(along()) > 1);
+          if (tilt) assert.ok(along() * side * tilt > 0);
+          assert.equal(w.pose.yaw, yaw);
+          w.pose.yaw += Math.PI;
+          w.step(1 / hz);
+          assert.ok(across() < b.half - 1e-5);
+          assert.equal(w.keys.directions, "w");
+          w.suspendControls();
+          const stopped = { ...w.pose };
+          w.step(0.1);
+          assert.deepEqual(w.pose, stopped);
+          assert.equal(w.locomotionActive, false);
+        }
+});
+
+test("holding W past the corner of an indoor desk clears its edge on the near side", () => {
+  const { roomSpace } = require("./.compiled/room-walk.js");
+  for (const site of zones.slice(1))
+    for (const side of [-1, 1]) {
+      const space = roomSpace(site);
+      const edge = site.id === "sky" ? (side < 0 ? -2.78 : 1.3) : side * 1.69;
+      const w = new Walker(spawn);
+      w.indoorBounds = space;
+      space.place(w.pose, edge - side * 0.26, 0.68);
+      w.pose.yaw = space.yaw;
+      w.keys.add("w", 0);
+      for (let i = 0; i < 84; i++) {
+        w.step(1 / 60);
+        const confined = { ...w.pose };
+        space.confine(confined);
+        assert.ok(Math.hypot(confined.x - w.pose.x, confined.z - w.pose.z) < 1e-6);
+        assert.ok(w.locomotionActive, [site.id, side, i]);
+      }
+      const p = space.local(w.pose);
+      assert.ok(side * (p.x - edge) > 0 && p.z < -0.65);
+    }
+});
+
+test("a full sweep from spawn never pins W on open ground or shuttles at a rail joint", () => {
+  const { onLand } = require("./.compiled/archipelago.js");
+  for (let degree = 0; degree < 360; degree++) {
+    const yaw = (Math.PI * degree) / 180;
+    const x = -Math.sin(yaw), z = -Math.cos(yaw);
+    const w = new Walker({ ...spawn, yaw });
+    w.keys.add("w", 0);
+    // Check half-second windows as well as instantaneous speed. Two
+    // conflicting rail normals used to produce steps with no net travel.
+    const history = new Float64Array(60);
+    let best = 0;
+    for (let i = 0; i < 300; i++) {
+      w.step(1 / 60);
+      const p = w.pose;
+      const progress = (p.x - spawn.x) * x + (p.z - spawn.z) * z;
+      best = Math.max(best, progress);
+      assert.ok(best - progress < 0.46, "retreated at " + degree);
+      assert.ok(onLand(p.x, p.z));
+      if (!w.locomotionActive) {
+        assert.ok(!onLand(p.x + x * 0.01, p.z + z * 0.01), "stuck at " + degree);
+        const before = { ...p };
+        for (let j = 0; j < 6; j++) w.step(1 / 60);
+        assert.deepEqual(w.pose, before);
+        p.yaw += Math.PI;
+        w.step(1 / 60);
+        assert.equal(w.keys.directions, "w");
+        assert.ok(w.locomotionActive);
+        assert.ok((p.x - before.x) * x + (p.z - before.z) * z < -1e-5);
+        break;
+      }
+      const j = (i % 30) * 2;
+      if (i >= 30)
+        assert.ok(
+          Math.hypot(p.x - history[j], p.z - history[j + 1]) > 0.08,
+          "oscillating at " + degree,
+        );
+      history[j] = p.x;
+      history[j + 1] = p.z;
+    }
+  }
+});
+
 test("a sustained forward sprint clears the well without entering it", () => {
   for (const rate of [30, 60, 120]) {
     const w = new Walker(spawn);

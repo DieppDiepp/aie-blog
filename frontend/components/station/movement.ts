@@ -84,8 +84,9 @@ function sweepDash(p: Position, x: number, z: number, ux: number, uz: number) {
       ((distance - contact) * half) / (zone.radius * zone.radius);
     p.x += (contact * ux - dx) * correction;
     p.z += (contact * uz - dz) * correction;
-    // A single substep is shorter than any gap between buildings.
-    return;
+    // Projection can land exactly on the circle. Keep that contact even
+    // when resolve() no longer sees penetration at the endpoint.
+    return zone;
   }
 }
 
@@ -133,6 +134,7 @@ function pivot(
 export class Walker {
   indoorBounds?: {
     confine(p: Position): void;
+    cornerSide?(p: Position): number;
     route(from: Position, to: Position): Position[];
   };
   pose: Pose;
@@ -300,6 +302,7 @@ export class Walker {
   suspendControls() {
     if (this.indoorBounds) this.cancelRoute();
     this.blockedYaw = undefined;
+    this.railSide = 0;
     this.keys.clear();
     this.stick.x = this.stick.z = 0;
     this.endBurst();
@@ -320,6 +323,10 @@ export class Walker {
   private right = 0;
   private back = 0;
   private blockedYaw?: number;
+  private forward = false;
+  private railSide = 0;
+  private railYaw = 0;
+  private railRetreat = 0;
   private checkedBounds?: Walker["indoorBounds"];
   private checkedX = NaN;
   private checkedZ = NaN;
@@ -346,11 +353,59 @@ export class Walker {
         this.back !== back)
     );
   }
+  // Follow a rim through a shallow join, but never send a forward run
+  // back around an island. Reconsider the side when the player turns.
+  private slideRail(
+    oldX: number,
+    oldZ: number,
+    tx: number,
+    tz: number,
+    pace: number,
+  ) {
+    const p = this.pose;
+    const v = this.velocity;
+    const turn = tx * this.axisX + tz * this.axisZ;
+    const sliding = tx * v.x + tz * v.z;
+    if (!this.railSide) {
+      this.railYaw = p.yaw;
+      this.railSide = turn < -1e-6 ? -1 : 1;
+      this.railRetreat = 0;
+    }
+    const progress =
+      (p.x - oldX) * this.axisX + (p.z - oldZ) * this.axisZ;
+    this.railRetreat = Math.max(0, this.railRetreat - progress);
+    if (
+      this.railRetreat > 0.42 ||
+      (progress < -1e-8 && turn * this.railSide < -0.3)
+    ) {
+      // A real dead end. A new heading or a sidestep can leave immediately.
+      // Hold the same decision through the remaining physics substeps.
+      // Otherwise the second half of a 60 Hz frame can pick the other side.
+      this.railRetreat = Infinity;
+      this.railYaw = p.yaw;
+      p.x = oldX;
+      p.z = oldZ;
+      v.x = v.z = 0;
+      return;
+    }
+    const extra = Math.max(0, 0.38 * pace - this.railSide * sliding);
+    v.x += tx * this.railSide * extra;
+    v.z += tz * this.railSide * extra;
+  }
   private readAxes() {
     const p = this.pose;
     this.blockedYaw = undefined;
     this.right = this.keys.right + this.stick.x;
     this.back = this.keys.back + this.stick.z;
+    // A buffered tap may outlive keyup. Only assist a physical hold.
+    this.forward =
+      this.back === -1 && !this.right && this.keys.directions === "w";
+    if (
+      !this.forward ||
+      Math.abs(this.railYaw - p.yaw) > 0.08 ||
+      (this.railRetreat === Infinity && this.railYaw !== p.yaw)
+    )
+      this.railSide = 0;
     const sin = Math.sin(p.yaw),
       cos = Math.cos(p.yaw);
     this.axisX = this.right * cos + this.back * sin;
@@ -447,14 +502,12 @@ export class Walker {
       // A head-on run has no tangent left after collision. Lean into the
       // nearer side over the last fraction of a stride, before projection
       // can park a held direction. A centred approach passes on the right.
-      // Keep deliberate stops, taps, rails and indoor furniture unchanged.
+      // Smaller solids and rails are handled on contact below.
       if (
         !this.indoorBounds &&
         !this.airborne &&
         this.speed > 1 &&
-        this.back === -1 &&
-        !this.right &&
-        this.keys.directions === "w"
+        this.forward
       ) {
         const lead = pace * 0.13;
         for (const site of obstacles) {
@@ -480,8 +533,13 @@ export class Walker {
       }
       const m = pace / Math.max(1, Math.hypot(x, z));
       // In free flight the walker carries momentum but can still steer.
+      // A rail can bend away from W without the player reversing input.
       // Assisted routes keep their braking model to avoid overshooting.
-      if (!this.goal && (!this.airborne || this.flight === FLIGHT_TIME))
+      if (
+        !this.goal &&
+        (!this.airborne || this.flight === FLIGHT_TIME) &&
+        !this.railSide
+      )
         pivot(p, this.velocity, x, z, this.airborne);
       const response = this.airborne && !this.goal ? 9 : 23;
       blend = 1 - Math.exp(-dt * response);
@@ -494,15 +552,17 @@ export class Walker {
     }
     const bx = p.x,
       bz = p.z;
-    if (bursting && !this.indoorBounds)
-      sweepDash(p, oldX, oldZ, this.dashX, this.dashZ);
-    const wall = this.indoorBounds ? undefined : resolve(p);
+    const swept = bursting && !this.indoorBounds
+      ? sweepDash(p, oldX, oldZ, this.dashX, this.dashZ)
+      : undefined;
+    const wall = this.indoorBounds ? undefined : resolve(p) ?? swept;
     this.indoorBounds?.confine(p);
     // Project out only the velocity blocked by a wall. Retain tangential
     // motion so reversing or peeling off works on the very next step.
     const rx = p.x - bx,
       rz = p.z - bz,
       r2 = rx * rx + rz * rz;
+    if (this.indoorBounds || wall || r2 <= 1e-16) this.railSide = 0;
     if (r2 > 1e-16) {
       const v = this.velocity;
       const k = Math.min(0, (rx * v.x + rz * v.z) / r2);
@@ -515,18 +575,36 @@ export class Walker {
       const input = Math.hypot(this.axisX, this.axisZ);
       if (
         input &&
-        !bursting &&
-        (this.indoorBounds || wall) &&
+        (this.forward || (!bursting && (this.indoorBounds || wall))) &&
         this.axisX * rx + this.axisZ * rz < 0
       ) {
         const r = Math.sqrt(r2);
         const turn = (rz * this.axisX - rx * this.axisZ) / (r * input);
-        if (!wall) {
+        const separation = (p.x - oldX) * rx + (p.z - oldZ) * rz;
+        // Work from the contact itself, not just the pre-contact speed.
+        // A dash, a jump, or even the first step just short of a trunk
+        // can consume all normal velocity in one physics tick.
+        const sliding = (v.x * rz - v.z * rx) / r;
+        const running =
+          this.forward &&
+          (this.railSide !== 0 ||
+            separation < -1e-7 * r ||
+            this.speed > 0.04 ||
+            Math.abs(sliding) > 0.08);
+        const corner = running && this.indoorBounds
+          ? this.indoorBounds.cornerSide?.(p)
+          : 0;
+        if (running && !this.indoorBounds && !wall) {
+          this.slideRail(oldX, oldZ, rz / r, -rx / r, pace);
+        } else if (corner && corner * turn > -0.035 && Math.abs(turn) < 0.38) {
+          const extra = Math.max(0, 0.38 * pace - corner * sliding) * corner / r;
+          v.x += rz * extra;
+          v.z -= rx * extra;
+        } else if (!bursting && this.indoorBounds) {
           // A near-normal push can slide along a desk forever, or creep
           // around the circular wall long after the last visible step.
           // Only park once we're on the surface and within one degree
           // of its normal. A slow, deliberate sidestep still gets through.
-          const separation = (p.x - oldX) * rx + (p.z - oldZ) * rz;
           if (
             Math.abs(turn) <= indoorHoldSine &&
             v.x * v.x + v.z * v.z < 0.04 ** 2 &&
@@ -536,15 +614,16 @@ export class Walker {
             p.z = oldZ;
             v.x = v.z = 0;
           }
-        } else {
+        } else if (wall && (!bursting || running)) {
           // Assist shallow steering along outdoor facades.
           // A tiny change of camera yaw used to switch instantly from
           // almost stationary to 35% speed. Ramp up over the first 2°.
           const side = Math.abs(turn);
           const centre = 0.008;
-          const gain = Math.min(1, Math.max(0, (side - centre) / 0.027));
+          const gain = running ? 1 : Math.min(1, Math.max(0, (side - centre) / 0.027));
           const assist = 0.35 * gain * gain * (3 - 2 * gain) - side;
           if (
+            !running &&
             side <= centre &&
             v.x * v.x + v.z * v.z < 0.12 ** 2 &&
             Math.hypot(oldX - wall.x, oldZ - wall.z) <= wall.radius + 1e-7
@@ -555,8 +634,9 @@ export class Walker {
             p.z = oldZ;
             v.x = v.z = 0;
           } else if (assist > 0) {
+            const direction = side > 1e-6 ? Math.sign(turn) : sliding < -0.01 ? -1 : 1;
             const slide =
-              (Math.sign(turn) * assist * Math.min(1, input) * pace * blend) /
+              (direction * assist * Math.min(1, input) * pace * (bursting ? 1 : blend)) /
               r;
             v.x += rz * slide;
             v.z -= rx * slide;

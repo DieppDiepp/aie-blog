@@ -65,6 +65,21 @@ export function roomSpace(site: Landmark) {
     }
     place(p, a.x, a.z);
   }
+  // From each desk face, +1 is right as seen by someone facing it.
+  // Keep a centred approach parked at the work surface. Within one
+  // short step of a corner, a continued run can clear the nearer end.
+  function cornerSide(p: Position) {
+    const a = local(p);
+    const x = a.x - left,
+      z = a.z - back;
+    const end = (t: number, length: number) =>
+      t < 0.55 ? -1 : length - t < 0.55 ? 1 : 0;
+    if (Math.abs(a.z - front) < 1e-6) return end(x, right - left);
+    if (Math.abs(a.z - back) < 1e-6) return -end(x, right - left);
+    if (Math.abs(a.x - right) < 1e-6) return -end(z, front - back);
+    if (Math.abs(a.x - left) < 1e-6) return end(z, front - back);
+    return 0;
+  }
   const span = (u: Position, v: Position) => Math.hypot(u.x - v.x, u.z - v.z);
   function clear(u: Position, v: Position) {
     const epsilon = 1e-6;
@@ -177,7 +192,7 @@ export function roomSpace(site: Landmark) {
     }
     return { distance, sample, joinZ };
   }
-  return { yaw, place, local, confine, route, aisle };
+  return { yaw, place, local, confine, cornerSide, route, aisle };
 }
 
 // Sample the outdoor part once, with the same clearance rules as walking.
