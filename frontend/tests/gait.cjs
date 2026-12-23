@@ -645,6 +645,73 @@ test("the skipping accent stays inside recovery and eases back to a low walk or 
   require("./.compiled/parts").disposeScene(scene);
 });
 
+test("pushing off from rest keeps one foot planted and neither heel sweeps backwards", () => {
+  const rig = explorer(new T.Scene()),
+    animate = animateVisitor(rig),
+    point = new T.Vector3();
+  for (const hz of [30, 60, 120])
+    for (const speed of [1.6, RUN, SPRINT])
+      for (let i = 0; i < 16; i++) {
+        const w = new Walker({ ...spawn, z: 20.7 });
+        // Releasing input freezes the stride at an arbitrary point.
+        w.stride = (i * Math.PI) / 8;
+        animate(w, 0, 0, false);
+        const feet = rig.limbs.map(({ boot }) => ({
+          start: boot.getWorldPosition(point).z,
+          planted: true,
+        }));
+        if (speed < RUN) w.stick.z = -speed / RUN;
+        else w.keys.add("w");
+        if (speed === SPRINT) w.keys.add("rmb");
+        for (let frame = 1; frame / hz <= 0.14; frame++) {
+          w.step(1 / hz);
+          animate(w, (frame * 1000) / hz, 1 / hz, false);
+          rig.limbs.forEach(({ boot, s }, j) => {
+            const y = sole(boot);
+            const { x, z } = boot.getWorldPosition(point);
+            const dz = feet[j].start - z;
+            assert.ok(y >= 0);
+            assert.ok(dz > -0.005, `heel at ${hz} Hz, phase ${i}: ${dz}`);
+            assert.ok(-x * s > 0.048 && -x * s < 0.063);
+            if (frame / hz <= 0.05 && (y > 0.014 || Math.abs(dz) > 0.005))
+              feet[j].planted = false;
+          });
+        }
+        assert.ok(feet.some((foot) => foot.planted));
+        assert.ok(w.pose.z < 20.6);
+        assert.ok(
+          rig.limbs.some(
+            ({ boot }, j) =>
+              feet[j].start - boot.getWorldPosition(point).z > 0.04 ||
+              sole(boot) > 0.024,
+          ),
+        );
+      }
+});
+
+test("the first step rejoins the regular stride even with light stick input", () => {
+  const { Footstep, strideFoot } = require("./.compiled/gait.js");
+  for (const speed of [0.3, 1.6, RUN, SPRINT])
+    for (const side of [-1, 1]) {
+      const foot = new Footstep(side);
+      const target = {};
+      for (let i = 0; i < 8; i++) {
+        foot.step(0, 0, false, 0, 0.25);
+        const distance = cycleLength(speed) / 96;
+        for (let j = 1; j <= 192; j++) {
+          const phase = (i / 8 + j / 96) % 1;
+          foot.step(phase, speed, true, distance, distance / speed);
+          if (j <= 96) continue;
+          strideFoot(target, phase, speed);
+          assert.equal(foot.forward, target.forward);
+          assert.equal(foot.lift, target.lift);
+          assert.equal(foot.pitch, target.pitch);
+          assert.equal(foot.gathered, 0);
+        }
+      }
+    }
+});
+
 test("braking settles both boots without scraping backwards or resuming the stride", () => {
   const rig = explorer(new T.Scene()),
     animate = animateVisitor(rig),

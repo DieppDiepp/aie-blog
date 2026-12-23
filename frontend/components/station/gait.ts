@@ -127,6 +127,7 @@ export class Footstep implements Foot {
   private driving = false;
   private age = 1;
   private delay = 0;
+  private launching = false;
   gathered = 1;
   private start = { forward: 0, lift: 0, pitch: 0, gathered: 1 };
 
@@ -135,7 +136,7 @@ export class Footstep implements Foot {
   }
 
   reset() {
-    this.driving = false;
+    this.driving = this.launching = false;
     this.age = this.gathered = 1;
     this.forward = this.rest;
     this.lift = this.pitch = 0;
@@ -152,7 +153,11 @@ export class Footstep implements Foot {
     if (this.driving !== driving) {
       this.driving = driving;
       this.age = 0;
+      // A stop can leave the stride clock anywhere. Hold the trailing
+      // foot through the first weight transfer, whichever side it is.
+      this.launching = driving && this.gathered === 1 && travel > 0;
       this.delay = !driving && this.lift < 0.018 ? 0.055 : 0;
+      if (this.launching && phase >= 0.11 && phase < 0.61) this.delay = 0.05;
       this.start.gathered = this.gathered;
       this.start.forward = this.forward;
       this.start.lift = this.lift;
@@ -163,12 +168,27 @@ export class Footstep implements Foot {
       this.forward = this.rest;
       this.lift = this.pitch = 0;
     }
-    const duration = driving ? 0.082 : 0.154;
+    const duration = this.launching ? 0.14 : driving ? 0.082 : 0.154;
     this.age += dt;
     this.gathered = driving ? 0 : 1;
-    if (this.age >= duration + this.delay) return;
+    const settled = this.age >= duration + this.delay;
+    if (this.launching) {
+      // Keep the original contact in deck space. The stored phase can
+      // ask for a rear swing before the hips have even passed this foot.
+      // Round the join to the moving target over a wider arc in the air.
+      this.start.forward -= Math.max(0, travel);
+      const gap = this.forward - this.start.forward;
+      const radius = 0.035 + 1.45 * this.lift;
+      if (gap < radius) {
+        const reach = Math.max(0, gap + radius);
+        this.forward = this.start.forward + (reach * reach) / (4 * radius);
+      } else if (settled) this.launching = false;
+    }
+    if (settled) return;
     const t = Math.max(0, (this.age - this.delay) / duration);
-    const f = t * t * (3 - 2 * t);
+    const f = this.launching
+      ? t * (1.5 - 0.5 * t * t)
+      : t * t * (3 - 2 * t);
     // Gather each ankle during its own recovery, after it releases
     // the ground. Resume from the current width on a quick reversal.
     this.gathered =

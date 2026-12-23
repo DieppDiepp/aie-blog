@@ -56,7 +56,8 @@ export function animateVisitor(
     const ease = (rate: number) => 1 - Math.exp(-rate * dt);
     // A teleport replaces the pose. No backwards lean or half-dash
     // should carry over to a fresh arrival at a different door.
-    if (previousPose !== walker.pose) {
+    const arrived = previousPose !== walker.pose;
+    if (arrived) {
       previousPose = walker.pose;
       previousHeading = heading;
       run = pace = dash = sprint = bank = 0;
@@ -77,8 +78,10 @@ export function animateVisitor(
       ease(11);
     pace += (Math.min(SPRINT, steps.speed) - pace) * ease(23);
     const travel =
-      (x - body.position.x) * Math.sin(heading) +
-      (z - body.position.z) * Math.cos(heading);
+      arrived || walker.dashing || walker.airborne
+        ? 0
+        : (x - body.position.x) * Math.sin(heading) +
+          (z - body.position.z) * Math.cos(heading);
     run += (Math.min(1, steps.speed / 4.5) - run) * ease(19);
     sprint +=
       (T.MathUtils.smoothstep(steps.speed, RUN, SPRINT) - sprint) * ease(12);
