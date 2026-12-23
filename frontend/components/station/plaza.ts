@@ -463,9 +463,15 @@ export function plaza(
     cast: woodland.cast,
   });
   sunlight.castStatic(instrument.caster);
-  function lightPiano(casework: T.MeshStandardMaterial) {
+  function lightPiano(
+    casework: T.MeshStandardMaterial,
+    inset?: T.MeshBasicMaterial,
+  ) {
     pianoLacquer(casework, sky.uniforms);
     sunlight.receive(casework, "wall");
+    // The lid dial emits light. Only the foot of the same batch lies
+    // under the instrument and receives its cached sun silhouette.
+    if (inset) sunlight.receive(inset, "ground", "onPlinth");
   }
   lightPiano(instrument.caster.material);
   woodland.light(sunlight);

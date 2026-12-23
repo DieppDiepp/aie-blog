@@ -21,12 +21,14 @@ export const sampleSky = /* glsl */ `
     float v=y*(.95498747+y*y*(.15619004+y*y*.09544058));
     return vec2(ray.z<0. ? -u : u,.5+v);
   }
+  // The panorama has no mip chain. Explicit level zero also allows
+  // the instrument to skip this read outside its reflective surfaces.
   vec3 skyColor(vec2 p) {
     float h=clamp(p.y,0.002,0.998);
     vec3 color=vec3(0.);
-    if(skyWeights.x>0.) color+=skyWeights.x*texture2D(skyAtlas,vec2(p.x,0.6+0.4*h)).rgb;
-    if(skyWeights.y>0.) color+=skyWeights.y*texture2D(skyAtlas,vec2(p.x,0.4+0.2*h)).rgb;
-    if(skyWeights.z>0.) color+=skyWeights.z*texture2D(skyAtlas,vec2(p.x,0.4*h)).rgb;
+    if(skyWeights.x>0.) color+=skyWeights.x*textureLod(skyAtlas,vec2(p.x,0.6+0.4*h),0.).rgb;
+    if(skyWeights.y>0.) color+=skyWeights.y*textureLod(skyAtlas,vec2(p.x,0.4+0.2*h),0.).rgb;
+    if(skyWeights.z>0.) color+=skyWeights.z*textureLod(skyAtlas,vec2(p.x,0.4*h),0.).rgb;
     return color;
   }
 `;

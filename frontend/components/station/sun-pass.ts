@@ -203,7 +203,11 @@ export function plazaSun(
   floor.addEventListener("dispose", () => buffer.dispose());
   const strength = new T.Uniform(1);
   const bound = new WeakSet<T.Material>();
-  function receive(material: T.Material, kind: Receiver) {
+  function receive(
+    material: T.Material,
+    kind: Receiver,
+    mask = kind === "coat" ? "surface.w<3.5" : "",
+  ) {
     if (bound.has(material)) return;
     bound.add(material);
     const original = material.onBeforeCompile;
@@ -212,7 +216,7 @@ export function plazaSun(
     // batch covers the narrow bridge rail shadows and needs the single
     // hardware-filtered comparison to keep the fine line under the sill.
     const soft = kind === "ground" && material === floor && !coarse;
-    const cache = material.customProgramCacheKey() + "/sun/" + kind + size;
+    const cache = material.customProgramCacheKey() + "/sun/" + kind + size + mask;
     material.customProgramCacheKey = () => cache;
     const direct = kind === "pool" || kind === "coat";
     const opacity = {
@@ -273,7 +277,7 @@ export function plazaSun(
           );
       // The guide shares the traveller's draw. Its LED screen and
       // exhaust emit their own light (flat finishes 4 and 5 in coat.ts).
-      const receiver = kind === "coat" ? "if(surface.w<3.5)" : "";
+      const receiver = mask ? `if(${mask})` : "";
       const target = direct ? "gl_FragColor.rgb" : "outgoingLight";
       const anchor = direct
         ? "#include <tonemapping_fragment>"

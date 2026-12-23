@@ -130,9 +130,9 @@ export function harmonicDial() {
   geometry.setIndex(indices);
   // Both faces share the unlit lamp draw and need no normals. Track the
   // contiguous strip of gems in the merged colour attribute.
+  const notes = new T.Uniform(0);
   let channel: T.BufferAttribute,
-    offset = 0,
-    previous = 0;
+    offset = 0;
   function bind(
     attribute: T.BufferAttribute,
     start: number,
@@ -152,9 +152,9 @@ export function harmonicDial() {
     if (!reduced) for (const n of keys) held |= 1 << n % 12;
     const tail = reduced ? 0 : ringing & ~held;
     const state = held | (tail << 12);
-    const changed = previous ^ state;
+    const changed = notes.value ^ state;
     if (!changed) return;
-    previous = state;
+    notes.value = state;
     for (let i = 0; i < 12; i++) {
       const bit = 1 << (7 * i) % 12;
       if (!(changed & (bit | (bit << 12)))) continue;
@@ -166,5 +166,5 @@ export function harmonicDial() {
     channel.addUpdateRange(offset * 3, 12 * 8 * 3);
     channel.needsUpdate = true;
   }
-  return { geometry, bind, play };
+  return { geometry, bind, play, notes };
 }

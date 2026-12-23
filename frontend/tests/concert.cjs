@@ -156,11 +156,11 @@ test("building the concert in slices never shows a partial instrument or remount
   const boards = grand.children.filter((m) => !m.isInstancedMesh);
   assert.equal(
     boards.reduce((sum, m) => sum + m.geometry.index.count / 3, 0),
-    7056,
+    5768,
   );
   assert.ok(
     boards.reduce((sum, m) => sum + m.geometry.attributes.position.count, 0) <=
-      10300,
+      8200,
   );
   assert.equal(grand.getObjectByName("Concert keys").count, 88);
   lib("parts").disposeScene(scene);
@@ -209,7 +209,7 @@ test("the concert reuses matching hardware and only the lacquer carries packed n
   t.after(() => parts.disposeScene(scene));
   const { root } = lib("grand-piano").grandPiano(scene, piano.x, piano.z);
   const bytes = [...buffers].reduce((n, b) => n + b.byteLength, 0);
-  assert.ok(bytes > 0 && bytes <= 135000, "grand source bytes " + bytes);
+  assert.ok(bytes > 0 && bytes <= 103000, "grand source bytes " + bytes);
   const dial = root.children.find((m) => m.material.isMeshBasicMaterial);
   const shell = root.children.find(
     (m) => m.material.isMeshStandardMaterial && !m.isInstancedMesh,
@@ -235,6 +235,91 @@ test("the concert reuses matching hardware and only the lacquer carries packed n
     geometry.computeBoundingSphere();
     assert.ok(prepared.equals(geometry.boundingSphere));
   }
+});
+
+test("the flush enamel scale has one watertight rim and one top under the pedal and bench", (t) => {
+  const scene = new T.Scene();
+  const { root, inlay } = lib("grand-piano").grandPiano(scene, piano.x, piano.z);
+  t.after(() => lib("parts").disposeScene(scene));
+  root.updateMatrixWorld(true);
+  const meshes = root.children.filter((m) => !m.isInstancedMesh);
+  let bytes = 0;
+  for (const { geometry } of meshes)
+    for (const attr of [geometry.index, ...Object.values(geometry.attributes)])
+      bytes += attr.array.byteLength;
+  assert.ok(bytes < 219000, "concert casework " + bytes);
+  const floor = meshes.find((m) => m.material === inlay);
+  const { position } = floor.geometry.attributes;
+  const index = floor.geometry.index;
+  let area = 0;
+  for (let i = 0; i < index.count; i += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) =>
+      new T.Vector3().fromBufferAttribute(position, index.getX(i + k)),
+    );
+    if (Math.min(a.y, b.y, c.y) >= 0.02) continue;
+    assert.ok(Math.max(a.y, b.y, c.y) <= 0.00801);
+    const up = b.sub(a).cross(c.sub(a)).y;
+    assert.ok(up > 0, "all faces seen from above");
+    area += up / 2;
+  }
+  assert.ok(Math.abs(area / (Math.PI * 1.738 ** 2) - 1) < 0.0015);
+  const ray = new T.Raycaster();
+  for (let i = 0; i < 144; i++) {
+    const a = (i + 0.32) * Math.PI / 72;
+    const r = [0.792, 1.465, 1.55, 1.622, 1.715, 1.73][i % 6];
+    ray.set(
+      new T.Vector3(piano.x + r * Math.cos(a), 0.02, piano.z + r * Math.sin(a)),
+      new T.Vector3(0, -1, 0),
+    );
+    const hits = ray.intersectObject(floor);
+    assert.equal(hits.length, 1);
+    assert.ok(Math.abs(hits[0].point.y - root.position.y - 0.008) < 1e-6);
+  }
+});
+
+test("the twelve floor stones follow the lid, damper and reduced motion across shader restoration", (t) => {
+  const scene = new T.Scene();
+  const { inlay, play } = lib("grand-piano").grandPiano(scene, piano.x, piano.z);
+  const floor = new T.MeshStandardMaterial();
+  const sun = lib("sun-pass").plazaSun(
+    {}, new T.Group(), floor, new T.Vector3(-16, 24, -9), true,
+  );
+  t.after(() => {
+    floor.dispose();
+    lib("parts").disposeScene(scene);
+  });
+  sun.receive(inlay, "ground", "onPlinth");
+  const compile = () => {
+    const shader = { ...T.ShaderLib.basic, uniforms: {} };
+    inlay.onBeforeCompile(shader, {});
+    assert.equal(shader.uniforms.plazaDepth.value, sun.shadeMap);
+    assert.match(shader.fragmentShader, /if\(onPlinth\)\s*\{\s*float blocked=plazaLight/);
+    // Three also declares a disabled lightMap branch in its Basic template.
+    const rose = shader.fragmentShader.split("vec3 recitalRose(")[1].split("void main()")[0];
+    assert.doesNotMatch(rose, /texture\w*\(/);
+    assert.equal(shader.uniforms.skyAtlas, undefined);
+    assert.equal(inlay.lightMap, null);
+    return shader.uniforms.recitalNotes;
+  };
+  const state = compile();
+  assert.equal(state.value, 0);
+  for (let i = 0; i < 12; i++) {
+    const bit = 1 << i;
+    const harmony = 1 << ((i + 7) % 12);
+    play([60 + i, 72 + i], 1 / 60, false, { ringing: bit | harmony });
+    assert.equal(state.value, bit | (harmony << 12));
+    assert.equal(compile(), state);
+    play([], 1 / 60, false, { ringing: bit });
+    assert.equal(state.value, bit << 12);
+    play([60 + i], 1 / 60, true, { ringing: bit | harmony });
+    assert.equal(state.value, 0);
+    play([60 + i], 1 / 60, false, { seconds: -1, ringing: bit });
+    assert.equal(state.value, 0);
+  }
+  play([60, 64, 67], 1 / 60, false);
+  assert.equal(state.value, 145);
+  play([], 0, true);
+  assert.equal(state.value, 0);
 });
 
 test("the distant piano shares the lid, keyboard, bench and plinth with the playable grand", () => {

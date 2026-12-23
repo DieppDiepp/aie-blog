@@ -3,6 +3,7 @@ import { keybed, KeyContact, ivory, ebony as charcoal, struck } from "./keybed";
 import { instanceUpdates } from "./instance-updates";
 import type { RecitalCue } from "./recital";
 import { sustainAction, pedalPad } from "./sustain";
+import { recitalDisc, recitalInlay } from "./recital-inlay";
 import { harmonicDial } from "./harmonic-dial";
 import { bakeSteps, group, part } from "./parts";
 import { assembly } from "./assembly";
@@ -467,45 +468,10 @@ export function* buildGrand(
   for (const s of [-1, 1])
     add(button, light, s * 0.336, 0.394, seatZ).rotation.z = Math.PI / 2;
   yield;
-  // Orbital brass marquetry inset flush with the plaza. Segmented
-  // luminous scales and cardinal points frame the recital from above.
-  add(closedCylinder(1.733, 1.738, 0.012, 72), ebony, 0, 0.002, 0);
-  for (const [r, w, c] of [
-    [1.707, 0.016, brass],
-    [1.619, 0.007, light],
-    [1.461, 0.008, brass],
-    [0.884, 0.006, edge],
-  ])
-    add(new T.RingGeometry(r, r + w, 72), c, 0, 0.009, 0).rotation.x =
-      -Math.PI * 0.5;
-  yield;
-  const starPoint = new T.OctahedronGeometry(0.052);
-  for (let i = 0; i < 48; i++) {
-    const a = (i * Math.PI) / 24;
-    const major = i % 6 === 0;
-    box(
-      major ? ice : light,
-      1.66 * Math.sin(a),
-      0.01,
-      1.66 * Math.cos(a),
-      major ? 0.023 : 0.01,
-      0.003,
-      major ? 0.063 : 0.027,
-      major,
-    ).rotation.y = a;
-    if (major) {
-      const star = add(
-        starPoint,
-        flame,
-        1.539 * Math.sin(a),
-        0.009,
-        1.539 * Math.cos(a),
-        true,
-      );
-      star.scale.set(0.48, 0.075, 1.26);
-      star.rotation.y = a;
-    }
-  }
+  // The inlaid scale shares the dial draw. Its brass, ticks and stones
+  // use coverage in screen pixels rather than overlapping sub-mm meshes.
+  add(recitalDisc(), ebony, 0, 0, 0, true);
+  recitalInlay(lamps, dial.notes, skyWeights);
   yield;
   // The luminous inlays need only positions and colours. The lacquer
   // still carries packed normals, including the moving pedal shank.
@@ -563,14 +529,14 @@ export function* buildGrand(
       scored ? cue?.depth : undefined,
       scored ? cue?.pressure : undefined,
     );
-    dial.play(keys, reduce, cue?.ringing);
+    dial.play(keys, !scored, cue?.ringing);
     // Light the etched orbit with each chord using the existing enamel batch.
     const strength = Math.min(1, keys.length * 0.29);
-    pulse = reduce
+    pulse = !scored
       ? 0
       : strength +
         (pulse - strength) * Math.exp(-dt * (strength > pulse ? 18 : 6));
     lamps.color.setRGB(1 + 0.15 * pulse, 1 + 0.48 * pulse, 1 + 0.85 * pulse);
   }
-  return { root, play, touch, lacquer };
+  return { root, play, touch, lacquer, inlay: lamps };
 }
