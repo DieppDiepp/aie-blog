@@ -653,7 +653,7 @@ function terraceLight(material: T.MeshLambertMaterial, air: Crosswind) {
 }
 
 export function gardenSight(
-  material: T.MeshStandardMaterial | T.MeshLambertMaterial,
+  material: T.MeshStandardMaterial | T.MeshLambertMaterial | T.ShaderMaterial,
 ) {
   // Pull back just the foliage between the lens and the traveller.
   // A stippled edge keeps depth writes and all four islands in one batch.

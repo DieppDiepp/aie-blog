@@ -1033,6 +1033,138 @@ test("the compressed bridge intervals preserve pitch, cover every lamp bay and m
   }
 });
 
+test("bridge standards reuse lamp sockets and stay clear of the walk at full sail", () => {
+  const scene = new T.Scene(), wind = new (lib("crosswind").Crosswind)();
+  const { clip } = lib("bridge-standards").bridgeStandards(scene, wind, {
+    value: new T.Vector3(1, 0, 0),
+  });
+  const boxes = [];
+  clip({ intersectsBox: box => !!boxes.push(box) });
+  assert.equal(scene.children.length, 1);
+  const geo = scene.children[0].geometry;
+  const { position, socket, uv } = geo.attributes;
+  assert.equal(geo.instanceCount, 2 * bridges.length);
+  assert.ok(geo.index.count / 3 <= 240);
+  assert.ok(position.count < 150);
+  for (let i = 0; i < geo.index.count; i += 3) {
+    const ids = [0, 1, 2].map(k => geo.index.getX(i + k));
+    assert.ok(ids.every(j => (uv.getX(j) < 0) === (uv.getX(ids[0]) < 0)));
+    const points = ids.map(j => new T.Vector3().fromBufferAttribute(position, j));
+    assert.ok(new T.Triangle(...points).getArea() > 1e-6);
+  }
+  const { spans, postInset, gripOffset } = lib("rail-contact");
+  let hem = Infinity, seam = 0;
+  for (let i = 0; i < geo.instanceCount; i++) {
+    const a = socket.getX(i), b = socket.getY(i);
+    const dx = socket.getZ(i), dz = socket.getW(i);
+    const { x, z, start, length, half } = bridges[i >> 1];
+    const at = (x * a + z * b - start - postInset) *
+      spans(length) / (length - 2 * postInset);
+    assert.ok(Math.abs(at - (i % 2 ? spans(length) - 1 : 1)) < 1e-5);
+    assert.ok(Math.abs(a * dx + b * dz - half - gripOffset) < 1e-5);
+    if (i % 2) assert.ok(Math.abs(dx + socket.getZ(i - 1)) < 1e-6);
+    for (let j = 0; j < position.count; j++) {
+      const cloth = uv.getX(j) >= 0;
+      const v = cloth ? uv.getY(j) : 0;
+      const y = position.getY(j);
+      if (cloth) {
+        hem = Math.min(hem, y);
+        if (v === 0) {
+          seam++;
+          assert.equal(position.getZ(j), 0);
+          assert.ok(Math.abs(y - 3.55) < 0.02);
+        }
+      }
+      // Max deflections include both gust directions, folds and lift.
+      for (const sign of [-1, 1]) {
+        const u = position.getX(j) + sign * 0.066 * v;
+        for (const dir of [-1, 1]) {
+          const s = position.getZ(j) + dir * (0.527 * v + 0.049 * Math.min(1, 4 * v));
+          const px = a + u * dx + s * dz, pz = b + u * dz - s * dx;
+          assert.equal(onLand(px, pz), false);
+          assert.ok(boxes[i].containsPoint(new T.Vector3(px, y + 0.105 * v, pz)));
+        }
+      }
+    }
+  }
+  assert.equal(seam, 7 * geo.instanceCount);
+  assert.ok(hem > 1.25 && hem < 1.4);
+});
+
+test("the lens can turn through a standard without moving the mast or hiding the traveller", () => {
+  const scene = new T.Scene(), wind = new (lib("crosswind").Crosswind)();
+  const sky = { value: new T.Vector3(0, 1, 0) };
+  const { sight, clip } = lib("bridge-standards").bridgeStandards(scene, wind, sky);
+  const mesh = scene.children[0];
+  const shader = { uniforms: {}, fragmentShader: mesh.material.fragmentShader };
+  mesh.material.onBeforeCompile(shader);
+  assert.ok(shader.fragmentShader.includes("gardenVisibility(d,t)"));
+  const camera = new T.PerspectiveCamera();
+  camera.position.set(-10, 2, 8);
+  camera.updateMatrixWorld();
+  sight(camera, new T.Vector3(-10, 1.3, 4));
+  assert.ok(shader.uniforms.gardenFocus.value.distanceTo(new T.Vector3(0, .7, 4)) < 1e-5);
+  const { uniforms } = mesh.material;
+  assert.equal(uniforms.skyWeights, sky);
+  assert.equal(uniforms.voyage, wind.clock);
+  assert.equal(uniforms.gust, wind.force);
+  wind.advance(.5, false);
+  const bearing = uniforms.gust.value.clone();
+  wind.advance(12, true);
+  assert.equal(uniforms.voyage.value, .5);
+  assert.deepEqual(uniforms.gust.value, bearing);
+
+  const { geometry: g } = mesh, socket = g.attributes.socket;
+  const east = { intersectsBox: box => box.min.x > 0 };
+  const west = { intersectsBox: box => box.max.x < 0 };
+  clip(east);
+  assert.equal(g.instanceCount, 4);
+  const version = socket.version;
+  clip(east);
+  assert.equal(socket.version, version);
+  clip(west);
+  assert.ok(socket.version > version);
+  for (let i = 0; i < 4; i++) assert.ok(socket.getX(i) < 0);
+  clip({ intersectsBox: () => false });
+  assert.equal(mesh.visible, false);
+  assert.equal(g.instanceCount, 0);
+  clip(east);
+  assert.equal(mesh.visible, true);
+  for (let i = 0; i < 4; i++) assert.ok(socket.getX(i) > 0);
+});
+
+test("one held W follows either rail through both lamp bays, then steers back in", () => {
+  for (const { x, z, start, half, length, site } of bridges)
+    for (const side of [-1, 1])
+      for (const dir of [-1, 1])
+        for (const hz of [15, 60, 144, 240]) {
+          const from = start + (dir === 1 ? 1 : length - 1);
+          const w = new Walker({
+            ...spawn,
+            x: from * x + side * (half - .19) * z,
+            z: from * z - side * (half - .19) * x,
+            yaw: Math.atan2(-dir * x - side * .39 * z, -dir * z + side * .39 * x),
+          });
+          const label = [site.id, side, dir, hz].join("/");
+          w.keys.add("w", 0);
+          let distance = 0;
+          for (let i = 0; i < 5 * hz && distance < length - 3; i++) {
+            w.step(1 / hz);
+            const progress = (w.pose.x * x + w.pose.z * z - from) * dir;
+            assert.ok(progress > distance && onLand(w.pose.x, w.pose.z), label);
+            distance = progress;
+          }
+          assert.ok(distance >= length - 3, label);
+          assert.ok(Math.abs(side * (w.pose.x * z - w.pose.z * x) - half) < .01, label);
+          w.pose.yaw = Math.atan2(side * z, -side * x);
+          for (let i = 0; i < Math.ceil(.17 * hz); i++) w.step(1 / hz);
+          assert.ok(side * (w.pose.x * z - w.pose.z * x) < half - .3, label);
+          w.keys.delete("w");
+          for (let i = 0; i < hz; i++) w.step(1 / hz);
+          assert.equal(w.locomotionActive, false, label);
+        }
+});
+
 test("the bridge lantern clears the sill, seals above the glass and fits inside the hand rest exclusion", () => {
   const { bridgeLantern } = lib("island-deck");
   const { gripY, lanternY } = lib("rail-contact");

@@ -71,6 +71,7 @@ import { Crosswind } from "./crosswind";
 import { springWater } from "./spring-water";
 import { reflectingPool } from "./well";
 import { fallenPetals } from "./petals";
+import { bridgeStandards } from "./bridge-standards";
 import { Lens, walkFocus, walkReach, walkMaxZoom } from "./lens";
 import { glazing, paneGrid } from "./glazing";
 import { addSky } from "./plaza-sky";
@@ -199,6 +200,7 @@ export function plaza(
   const pool = reflectingPool(scene, land);
   const gates = portals(scene, { ink, brass, ivory, orange, white, grey });
   const petals = fallenPetals(scene, air.force);
+  const standards = bridgeStandards(scene, air, sky.uniforms.skyWeights);
   const motor = archiveWell(scene, land, palette, pane);
   const { box, drum, ring } = rigidTools();
   const shells = roomShells();
@@ -415,6 +417,7 @@ export function plaza(
       subject.visible && !indoors ? meadowPressure : 0,
     );
     gardenView(view, target);
+    standards.sight(view, target);
     const frustum = woodland.view(view, target, update.moments);
     instrument.view(view, frustum);
     for (const story of stories) story.sight(view, target);
@@ -431,6 +434,7 @@ export function plaza(
       gates.clip(frustum);
       clipLandings(frustum);
       petals.clip(frustum);
+      standards.clip(frustum);
       for (const story of stories) story.clip(view.position, frustum);
       meadows.view(frustum);
       if (cull(view)) splitCourt?.();
