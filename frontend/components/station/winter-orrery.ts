@@ -1,5 +1,4 @@
 import { hillPart as part, skyHeight } from "./hill-motion";
-import { scatter } from "./scatter";
 import {
   frost,
   bands,
@@ -25,32 +24,10 @@ function around(p: Point, a: number, r: number, h: number): Point {
   return [p[0] + Math.sin(a) * r, p[1] + h, p[2] + Math.cos(a) * r];
 }
 
-export function winterHill(island: number, radius: number, pen: Pen) {
+export function winterHill(island: number, rand: () => number, pen: Pen) {
   const { vertex, print, join, edge, cap, tri } = pen;
-  const rand = scatter(7258 + island * 71);
   const root: Point = [0, 0, 0];
-  // Distinct rims on the basalt shelf and snow cover. The lower rim
-  // meets the hill below the surface, so no underside is needed.
-  const n = island === 0 ? 14 : 10;
-  const rim = Array.from({ length: n }, () => 0.83 + rand() * 0.14);
   let first = -1;
-  for (let row = 0; row < 3; row++) {
-    for (let i = 0; i < n; i++) {
-      const r = radius * rim[i] * [0.84, 1, 0.83][row];
-      const y = [-1.34, 0.17, 0.53][row] + 0.21 * (rand() - 0.5);
-      const shade = [0x22385a, 0x669dbc, 0xe3faff][row];
-      const k = vertex(
-        around(root, (tau * i) / n, r, y),
-        shade,
-        0.8 + 0.2 * rand(),
-      );
-      if (!i) {
-        if (row) join(first, k, n);
-        first = k;
-      }
-    }
-  }
-  cap(first, n, vertex([0, 0.58, 0], 0xf1fdff));
 
   function shard(p: Point, angle: number, h: number, r: number, lean: number) {
     // A common edge for neighbouring facets, with a different optical

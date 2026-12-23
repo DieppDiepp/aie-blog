@@ -1134,6 +1134,51 @@ test("pets share one lit batch, the chicks follow the hen and reduced motion fre
   }
 });
 
+test("the eleven natural outcrops skirt the walking surface without gaps after packing", (t) => {
+  const { clearings, terrainHeight } = lib("terrain");
+  const { deckY } = lib("deck-bounds");
+  const { hillPart: k } = lib("hill-motion");
+  const a = new T.Vector3(), b = new T.Vector3(), p = new T.Vector3();
+  for (const { bridge } of woods) {
+    const { mesh } = lib("island-stories").islandStory(bridge);
+    t.after(() => disposeScene(mesh));
+    lib("plaza-batches").packPosition(mesh);
+    mesh.updateMatrixWorld();
+    const { index, attributes: { position, color }, userData } = mesh.geometry;
+    const substrate = { sky: 0, lab: 1, desk: 2, plaza: 2 }[bridge.site.id];
+    const rock = (i) => color.array[4 * i + 3] === k.vault &&
+      color.array[4 * i + 2] < 3;
+    const hills = clearings(bridge).map((h) => ({ ...h, edges: 0 }));
+    for (let j = 0; j < index.count; j += 3) {
+      const face = [index.getX(j), index.getX(j + 1), index.getX(j + 2)];
+      if (!face.some(rock)) continue;
+      assert.ok(face.every(rock) && j < userData.shadowCount);
+      for (const i of face) {
+        assert.equal(color.array[4 * i + 2], substrate);
+        p.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+        assert.ok(hills.some((hill) => dist(hill, p) < hill.radius));
+      }
+      const rim = face.filter((i) => color.array[4 * i + 1] === 0);
+      if (rim.length !== 2) continue;
+      a.fromBufferAttribute(position, rim[0]).applyMatrix4(mesh.matrixWorld);
+      b.fromBufferAttribute(position, rim[1]).applyMatrix4(mesh.matrixWorld);
+      const hill = hills.find((h) => dist(a, h) < h.radius);
+      assert.ok(dist(a, hill) > 0.94 * hill.radius);
+      hill.edges++;
+      // Check the chord as well as the roots on either side of a slope.
+      for (let n = 0; n <= 8; n++) {
+        p.lerpVectors(a, b, n / 8);
+        const burial = deckY + terrainHeight(p.x, p.z) - p.y;
+        assert.ok(burial > 0.18 && burial < 0.38, "depth " + burial);
+      }
+    }
+    for (const [i, hill] of hills.entries()) {
+      if (!i && bridge.site.id === "plaza") continue; // brass book dais
+      assert.ok(hill.edges >= 10, bridge.site.id + " missing bank " + i);
+    }
+  }
+});
+
 test("the four silhouette buffers stay light and returning reproduces every flower", () => {
   const { islandStory } = lib("island-stories"),
     { packPosition } = lib("plaza-batches");
@@ -1241,6 +1286,30 @@ test("bowed cloth stays on the axle and every painted bay or vane has continuous
   }
   assert.equal(cloth, 4 * 7 * 4);
   assert.equal(tower, 12 * 37);
+});
+
+test("both octagonal catch basins have buried feet and a lip that closes over the water", (t) => {
+  const { mesh, g, tag, at } = windmill();
+  t.after(() => disposeScene(mesh));
+  const { hillPart: k } = lib("hill-motion");
+  const { color, position } = g.attributes;
+  const bowls = [[], []];
+  for (let i = 0; i < position.count; i++) {
+    if (tag(i) !== k.vault || color.array[i * 4 + 2] < 3) continue;
+    const p = at(i);
+    bowls[Number(p.x > 0)].push(p);
+  }
+  for (const points of bowls) {
+    assert.equal(points.length, 4 * 8 + 2);
+    for (let i = 0; i < 8; i++) {
+      const foot = points[i], lip = points[i + 25], inner = points.at(-1);
+      assert.ok(foot.y < -0.15);
+      assert.ok(lip.y > 1.024 && inner.y < 1.019);
+      const edge = inner.clone().lerp(lip, (1.019 - inner.y) / (lip.y - inner.y));
+      const r = Math.hypot(Math.abs(edge.x) - 3.11, edge.z - 0.76);
+      assert.ok(r > 0.69 && r < 0.74, "water must overlap rim " + r);
+    }
+  }
 });
 
 test("all eight streams reach their own pool and clear the tower and turning wheel", (t) => {
@@ -2057,7 +2126,8 @@ test("stems stay rooted above the terrain, the reed beds leave the springs clear
     const air = new (lib("crosswind").Crosswind)(),
       leaf = new T.Texture();
     const pressure = new T.Uniform(new T.Vector3());
-    meadowWind(mat, air, story.frame, leaf, pressure);
+    const stone = new T.Texture();
+    meadowWind(mat, air, story.frame, leaf, stone, pressure);
     const shader = { ...T.ShaderLib.lambert, uniforms: {} };
     mat.onBeforeCompile(shader);
     assert.ok(shader.uniforms.gardenFocus);
@@ -2070,6 +2140,9 @@ test("stems stay rooted above the terrain, the reed beds leave the springs clear
     assert.equal(shader.uniforms.hillOrigin.value, story.frame.origin);
     assert.equal(shader.uniforms.hillFace.value, story.frame.face);
     assert.equal(shader.uniforms.hillLeaf.value, leaf);
+    assert.equal(shader.uniforms.strata.value, stone);
+    assert.match(shader.fragmentShader, /if\(fine>0\.\)\{\s+vec4 rock=textureGrad\(strata/);
+    stone.dispose();
     assert.match(shader.vertexShader, /objectNormal=hillRotate/);
     assert.match(shader.vertexShader, /vColor\.a=1\./);
     assert.match(shader.fragmentShader, /textureLod\(hillLeaf,uv,pixel/);

@@ -170,7 +170,16 @@ export const hillPose = /* glsl */ `
       }else if(part<=${k.silk}.){
         vTuft=vColor.rg;
         float panel=vColor.b;
-        if(part==${k.vault}.){
+        // The first three masonry codes are uncut stone. Red holds
+        // exposure, green the soil-to-cap profile along each spoke.
+        if(part==${k.vault}. && panel<.01){
+          // Project along the slope at each vertex, unfolding the
+          // steep sides without another varying or a triplanar fetch.
+          // Three 1/8 bands between the aurora and the waterfalls.
+          float bed=floor(panel*255.+.5);
+          vColor=vec4(vec3(.24+.13*vTuft.x),-1.55-.125*bed-.1*vTuft.y);
+          vTuft=world.xz*.55+.58*(1.-vTuft.y)*objectNormal.xz;
+        }else if(part==${k.vault}.){
           bool shaft=panel>.8;
           if(shaft)vTuft.x+=2.;
           vColor.rgb=mix(vec3(.53,.293,.121),vec3(1.,.84,.49),panel);
@@ -437,6 +446,9 @@ export const hillPigment = /* glsl */ `
         diffuseColor.rgb*=.69+.72*edge;
         totalEmissiveRadiance+=vec3(.98,.49,.081)*(piping+.81*badge);
       }
+    }else if(vColor.a< -1.5 && vColor.a> -1.95){
+      float y=cameraPosition.y-dot(vViewPosition,viewMatrix[1].xyz);
+      outcropStone(vTuft,vColor.a,y,diffuseColor.rgb);
     }else if(vTuft.y<0.){
       // The pollen and folds follow the turning flower rather than the
       // screen. Fade the ridges when a head spans only a few pixels.

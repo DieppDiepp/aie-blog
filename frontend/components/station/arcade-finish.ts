@@ -13,6 +13,40 @@ export const tiltSin = Math.sin(codex.pitch);
 // Use the existing cloth interpolant. RGB stores two printed coordinates
 // and the panel type before lighting. No additional map or material pass.
 export const arcadeFinish = /* glsl */ `
+  // The three ground covers meet bare rock at different heights.
+  // The stone tile already carries grain, relief and fine inclusions.
+  // Project in metres across the whole rim, including its closing seam.
+  void outcropStone(vec2 uv,float channel,float height,inout vec3 paint){
+    float profile=(-channel-1.55)*8.;
+    float bed=floor(profile+.1);
+    float h=(profile-bed)*1.25;
+    vec2 dx=dFdx(uv),dy=dFdy(uv);
+    float footprint=max(dot(dx,dx),dot(dy,dy));
+    float fine=1.-smoothstep(.0016,.016,footprint);
+    float grain=0.,face=0.;
+    if(fine>0.){
+      vec4 rock=textureGrad(strata,uv,dx,dy);
+      grain=(rock.r-.54)*fine;
+      face=(rock.g-rock.b+.64*(rock.a-.53))*fine;
+    }
+    float line=height*3.6+dot(uv,vec2(.61,-.4))+.57*grain;
+    float ridge=abs(fract(line)-.5);
+    float trace=fine*(1.-smoothstep(.08,.36,fwidth(line)))*(1.-smoothstep(.03,.13,ridge));
+    float snow=1.-step(.5,bed),sand=1.-step(.5,abs(bed-1.));
+    vec3 seam=mix(vec3(.124,.127,.134),vec3(.57,.173,.053),sand);
+    seam=mix(seam,vec3(.06,.146,.246),snow);
+    vec3 cap=mix(vec3(.095,.281,.04),vec3(.99,.55,.217),sand);
+    cap=mix(cap,vec3(.78,1.,1.21),snow);
+    float lip=h+.46*grain+.079*face-.55;
+    float coat=smoothstep(-.075,.065,lip);
+    float ice=snow*(1.-smoothstep(.0,.064,abs(lip+.05)));
+    vec3 vein=seam*max(.2,1.+.87*grain-.34*trace+.54*face);
+    vein+=ice*vec3(.057,.156,.22);
+    vec3 cover=cap*(1.+(.56-.29*snow)*grain+.28*face);
+    float ao=.52+.48*smoothstep(.06,.53,h);
+    paint*=mix(vein,cover,coat)*(3.1*ao);
+  }
+
   void arcadeStone(vec2 uv,inout vec3 paint,inout vec3 glow){
     vec2 aa=clamp(.62*fwidth(uv),vec2(.001),vec2(.5));
     bool shaft=uv.x>1.5;

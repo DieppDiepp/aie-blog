@@ -250,6 +250,7 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
     hi: number,
     n = 6,
     depth = 0.86,
+    emit = vertex,
   ) {
     // A tapered stone needs just two outlines and a tip. Vary the
     // shoulders independently in X and Z, consuming the original
@@ -258,7 +259,7 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
     for (let i = 0; i < n; i++) {
       const a = (tau * (i + 0.5)) / n,
         w = r * (0.45 + 0.2 * rand());
-      vertex(
+      emit(
         add(p, [Math.sin(a) * w, -0.62 * h, depth * Math.cos(a) * w]),
         lo,
         0.69,
@@ -266,7 +267,7 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
     }
     for (let i = 0; i < n; i++) {
       const a = (tau * (i + 0.5)) / n;
-      vertex(
+      emit(
         add(p, [
           Math.sin(a) * r * (0.82 + 0.36 * rand()),
           0.1 * h,
@@ -280,30 +281,29 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
     // Meadow stones sit in soil. Skip their buried undersides and
     // spend the saved faces on the floating flowers in the same mesh.
     if (!meadow)
-      cap(first, n, vertex(add(p, [0, -0.67 * h, 0]), lo, 0.5), true);
-    cap(first + n, n, vertex(add(p, [0.08 * r, 0.64 * h, 0]), hi));
+      cap(first, n, emit(add(p, [0, -0.67 * h, 0]), lo, 0.5), true);
+    cap(first + n, n, emit(add(p, [0.08 * r, 0.64 * h, 0]), hi));
   }
   function cairn(radius: number, base: number, top: number) {
-    turn(
-      [0, 0, 0],
-      [
-        [-1, radius * 0.78, night],
-        [0.12, radius * 0.93, base],
-        [0.5, radius * 0.72, top],
-      ],
-      9,
-      1,
-      0.11,
-    );
-    for (let j = 0; j < 11; j++) {
-      const p = radial((j * tau) / 11, radius * (0.62 + rand() * 0.16), 0.28);
+    // Seven broader stones free up the vertices for a finer rim.
+    // Keep both the packed footprint and the following tree seeds.
+    outcrop(radius, 18, "moss");
+    function moss(p: Point, tint: number, level = 1) {
+      const layer = Math.max(0.08, 2 * level - 1.29);
+      return print(p, part.vault, tint === base ? 0.32 : 0.65, layer, 2 / 255);
+    }
+    for (let j = 0; j < 7; j++) {
+      const a = ((j + 0.46 * rand()) * tau) / 7;
+      const p = radial(a, radius * (0.59 + rand() * 0.16), 0.25);
       stoneBud(
         p,
-        radius * (0.12 + rand() * 0.11),
-        0.36 + rand() * 0.81,
+        radius * (0.13 + rand() * 0.09),
+        0.43 + rand() * 0.47,
         base,
         top,
-        5,
+        j % 2 ? 6 : 7,
+        j === 0 || j === 6 ? 0.93 : 0.68 + rand() * 0.29,
+        moss,
       );
     }
   }
@@ -416,7 +416,9 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
   }
 
   function armillaryHills(i: number, radius: number) {
-    winterHill(i, radius, {
+    const ice = scatter(7258 + i * 71);
+    outcrop(radius, i === 0 ? 14 : 10, "snow", ice);
+    winterHill(i, ice, {
       vertex,
       print,
       edge,
@@ -432,37 +434,58 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
     indices = far;
   }
 
-  function sandstone(radius: number) {
-    const n = 20;
-    const first = positions.length / 3;
+  // Each radial cut starts in the actual hillside. The break of slope
+  // follows that contour, but the cap still anchors the landmark above.
+  // Pack shade, cover and substrate into the existing masonry channel.
+  function outcrop(
+    radius: number,
+    n: number,
+    cover: "snow" | "ochre" | "moss",
+    random = rand,
+  ) {
+    const sand = cover === "ochre",
+      snow = cover === "snow";
+    const pigment = (snow ? 0 : sand ? 1 : 2) / 255;
     const rim = Array.from({ length: n }, (_, i) => {
-      const a = (tau * (i + 0.4 * rand())) / n;
-      const cut = 0.76 + 0.13 * Math.sin(3 * a) + 0.09 * Math.cos(7 * a);
-      return {
-        dx: Math.sin(a),
-        dz: Math.cos(a),
-        shade: 0.58 + rand() * 0.48,
-        lift: (cut - 0.6) * 0.72,
-        reach: radius * (0.79 + 0.19 * cut),
-      };
+      const a = (tau * (i + 0.45 * random())) / n;
+      const cut = Math.sin(3 * a) + 0.57 * Math.cos(7 * a);
+      const r = radius * (0.976 + 0.014 * cut);
+      const x = Math.sin(a) * r,
+        z = Math.cos(a) * r;
+      const ground =
+        deckY +
+        terrainHeight(ox + x * outZ + z * outX, oz - x * outX + z * outZ) -
+        oy;
+      const grain = random();
+      const ridge = cover === "moss" ? random() : grain;
+      return { x, z, ground, grain, lift: 0.11 * cut + 0.25 * (ridge - 0.5) };
     });
-    const belts: Stop[] = [
-      [-0.63, 1.0, 0x633543],
-      [0.02, 0.907, 0x963d29],
-      [0.14, 0.975, 0xe7944a],
-      [0.25, 0.935, 0xbd5d35],
-      [0.47, 0.69, 0xffda88],
-    ];
-    for (const [h, scale, tint] of belts) {
-      const start = positions.length / 3;
-      for (const { dx, dz, lift, reach, shade } of rim) {
-        const r = scale * reach;
-        const y = h < 0 ? h : h + (h > 0.4 ? 0.28 : 1) * lift;
-        vertex([dx * r, y, dz * r], tint, shade);
+    const last = sand ? 4 : 2;
+    let prev = -1;
+    for (let j = 0; j <= last; j++) {
+      const first = positions.length / 3;
+      for (const { x, z, ground, grain, lift } of rim) {
+        const crust = snow ? random() : grain;
+        let reach = 1,
+          y = ground - 0.24,
+          layer = 0;
+        if (j === last) {
+          reach = 0.64 + 0.14 * crust;
+          y = (snow ? 0.58 : 0.49) + lift * 0.66 + 0.15 * ground;
+          layer = 0.86 + 0.14 * crust;
+        } else if (j) {
+          const shelf = sand && j === 2;
+          reach = (shelf ? 0.975 : 0.89) - 0.11 * crust;
+          y = (sand ? 0.09 + 0.112 * (j - 1) : 0.22) + lift + 0.71 * ground;
+          layer = (sand ? 0.31 + j * 0.09 : 0.49) + 0.29 * (crust - 0.5);
+        }
+        const shade = snow && j ? 0.45 * grain + 0.55 * random() : grain;
+        print([x * reach, y, z * reach], part.vault, shade, layer, pigment);
       }
-      if (start !== first) join(start - n, start, n);
+      if (prev >= 0) join(prev, first, n);
+      prev = first;
     }
-    cap(first + (belts.length - 1) * n, n, vertex([0, 0.47, 0], 0xca7a3c));
+    cap(prev, n, print([0, 0.55, 0], part.vault, 0.65, 1, pigment));
   }
 
   function palm(p: Point, h: number) {
@@ -699,16 +722,30 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
         }
       }
       tag = part.fixed;
-      turn(
-        basin,
-        [
-          [0.09, 0.69, night],
-          [0.78, 0.88, 0xfff5d2],
-          [0.94, 0.88, gold],
-          [1.01, 0.81, 0x5a372a],
-        ],
-        8,
-      );
+      // Set the footing in the bank. The top fan slopes inward just
+      // below the waterline. Mirror the arcade panels across the bays.
+      let previousRing = -1;
+      for (const [h, r, v] of [
+        [-0.22, 0.7, 0],
+        [0.75, 0.84, 0.68],
+        [0.81, 0.91, 0.77],
+        [1.07, 0.88, 0.96],
+      ]) {
+        const first = positions.length / 3;
+        for (let i = 0; i < 8; i++) {
+          const a = (tau * (i + 0.5)) / 8;
+          const point = add(basin, [r * Math.sin(a), h, r * Math.cos(a)]);
+          const brass = 0.32 + 0.16 * rand();
+          print(point, part.vault, i % 2, v, brass);
+        }
+        if (previousRing >= 0) join(previousRing, first, 8);
+        else {
+          const base = print(add(basin, [0, h, 0]), part.vault, 0.5, 0, 0.18);
+          cap(first, 8, base, true);
+        }
+        previousRing = first;
+      }
+      cap(previousRing, 8, print(add(basin, [0, 0.78, 0]), part.vault, 0.5, 1, 0.18));
       // Independent vertices keep the lip dry. Only the water surface
       // shares the moving foam of the stream above it.
       tag = part.cascade;
@@ -1024,7 +1061,7 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       outX = Math.sin(a);
       outZ = Math.cos(a);
       if (id === "sky") armillaryHills(i, radius);
-      else if (id === "lab") sandstone(radius);
+      else if (id === "lab") outcrop(radius, 20, "ochre");
       else if (!i && id === "plaza") plinth(radius);
       else cairn(radius, theme[0], theme[1]);
       if (!i) {

@@ -18,6 +18,7 @@ export function meadowWind(
   air: Crosswind,
   frame: HillFrame,
   leaf: T.Texture,
+  stone: T.Texture,
   step: T.Uniform<T.Vector3>,
 ) {
   const sight = paint.onBeforeCompile;
@@ -30,6 +31,7 @@ export function meadowWind(
     shader.uniforms.hillOrigin = { value: frame.origin };
     shader.uniforms.hillFace = { value: frame.face };
     shader.uniforms.hillLeaf = { value: leaf };
+    shader.uniforms.strata = { value: stone };
     shader.vertexShader =
       `uniform float groveWind;
        uniform vec2 crosswind;
@@ -57,6 +59,7 @@ export function meadowWind(
       `varying vec2 vTuft;
        ${palmLeaflet}
        ${millFinish}
+       uniform sampler2D strata;
        ${arcadeFinish}
        uniform sampler2D hillLeaf;
        uniform vec3 hillOrigin;

@@ -460,7 +460,7 @@ export function plaza(
     crosswind: air.force,
   });
   for (const { mesh, frame } of stories)
-    meadowWind(mesh.material, air, frame, leaf, meadowStep);
+    meadowWind(mesh.material, air, frame, leaf, stone, meadowStep);
   const sunlight = plazaSun(renderer, land, floor, sun.position, coarse, {
     leaf,
     needles,
