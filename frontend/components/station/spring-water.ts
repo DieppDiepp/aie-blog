@@ -2,7 +2,11 @@ import * as T from "three";
 import { plantedLeg } from "./gait";
 import { bridges } from "./archipelago";
 import { cove, tarn, shoreRadius, waterline } from "./terrain";
-import { bankReflection, springStands } from "./spring-reflection";
+import {
+  bankReflection,
+  pavilionReflection,
+  springStands,
+} from "./spring-reflection";
 import { sampleSky, type skyLighting } from "./glazing";
 import { waveField } from "./pool-waves";
 import { onIsland } from "./woodland";
@@ -189,7 +193,9 @@ export const shoals = /* glsl */ `
     return vec3(tilt,light);
   }
 
-  vec3 springLight(vec3 bed,vec2 p,vec3 eye,float spread,float bank,float grit,int island){
+  ${pavilionReflection}
+  vec3 springLight(vec3 bed,vec2 p,vec3 eye,float spread,float bank,float grit,int island,
+                   vec2 wall,vec2 axis){
     // One ship clock. Change the pressure on two fixed wave trains instead
     // of rotating the wave field around the world origin on a wind shift.
     float phase=journey*3.14159265;
@@ -204,9 +210,13 @@ export const shoals = /* glsl */ `
     vec2 tilt=wave.xy;
     vec3 n=normalize(vec3(tilt.x,1.,tilt.y));
     vec3 reflected=reflect(-eye,n);
-    // Above 30 degrees the atlas has a solid cap at every longitude.
-    vec2 coord=reflected.y>=.5 ? vec2(.5,1.) : skyProjection(reflected);
-    vec3 skyLight=skyColor(coord);
+    vec4 hall=springHall(wall,axis,reflected,island,spread,skyWeights);
+    vec3 skyLight=hall.rgb;
+    if(hall.a<1.){
+      // Above 30 degrees the atlas has a solid cap at every longitude.
+      vec2 coord=reflected.y>=.5 ? vec2(.5,1.) : skyProjection(reflected);
+      skyLight=mix(springSky(skyColor(coord),skyWeights,spread),hall.rgb,hall.a);
+    }
     float grove=bankReflection(p,reflected,island,spread);
     float grazing=clamp(1.-dot(eye,n),0.,1.);
     float fresnel=grazing*grazing;
@@ -218,7 +228,7 @@ export const shoals = /* glsl */ `
     // displace the trunks and the canopy together with the reflected sky.
     vec3 surface=mix(bed*vec3(.59,.98,1.02),skyLight,.095+.74*fresnel);
     surface*=1.-grove*vec3(.54,.405,.33);
-    surface+=vec3(1.,.83,.52)*gleam*day*(1.-grove);
+    surface+=vec3(1.,.83,.52)*gleam*day*(1.-grove)*(1.-hall.a);
     surface+=mix(vec3(.34,.82,.77),vec3(.94,.63,.31),skyWeights.y)*(.025+day)*(.29*net+.29*max(0.,foot.z));
     if(abs(bank)<.44 && spread<.125){
       // The first line stays on the boot boundary. A broken, fainter

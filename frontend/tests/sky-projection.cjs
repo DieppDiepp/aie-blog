@@ -101,6 +101,26 @@ module.exports = function checkSkyProjection() {
           distance(stepWave.xy-broad.xy,.092*push)<.00001 &&
           springFocus(vec4(0.),.01)<.05 && springFocus(vec4(1.,0.,0.,0.),.01)>.25;
       }
+      // From every bank, an eye ray to the pavilion must hit glass.
+      // The opposite direction and a ray over the roof see open sky.
+      bool reflectionOK;
+      {
+        vec3 night=vec3(0.,0.,1.);
+        int island=int(mod(row,4.));
+        vec3 aimed=normalize(vec3(delta.x,3.,delta.y));
+        vec4 wall=springHall(delta,axis,aimed,island,.012,night);
+        vec4 away=springHall(delta,axis,aimed*vec3(-1.,1.,-1.),island,.012,night);
+        vec4 high=springHall(delta,axis,normalize(vec3(delta.x,39.,delta.y)),island,.012,night);
+        // At the centre of the frozen pool the painted moon lies
+        // behind the dome. Across the open water its glare softens
+        // when the waves become too small for the flight camera.
+        vec3 moon=vec3(.3977833,.2290677,-.8884236);
+        vec4 arc=springHall(vec2(12.10858,-17.41213),axis,moon,1,.015,night);
+        vec3 glare=springSky(vec3(1.),night,.6);
+        reflectionOK=wall.a==1. && away.a==0. && high.a==0. &&
+          !any(isnan(wall.rgb)) && arc.a==1. && glare.b>glare.r &&
+          glare.b<.22 && springSky(vec3(1.),night,.008)==vec3(1.);
+      }
       // Decode the same alpha bytes as the packed floating beds.
       // Check both sides of every fold and the two ends of each fan.
       bool lilyOK;
@@ -180,7 +200,15 @@ module.exports = function checkSkyProjection() {
       float body=gardenVisibility(torso,t)+gardenVisibility(feet,t);
       vec2 side=vec2(1.11*t,torso.y);
       float keep=gardenVisibility(side,t);
-      bool clearSight=body==0. && (t<.4 || keep==1.);
+      // The needles and stem at the pond fill both sides of the frame
+      // 0 to 1.96 m from the lens. Do not erase scenery at a long zoom,
+      // near the player or behind her. Cover every zoom and transition.
+      float z=t*mix(.35,11.95,uv.y);
+      float visibility=terraceVisibility(z,t);
+      bool clearSight=body==0. && (t<.4 || keep==1.) &&
+        terraceVisibility(1.96*t,.29*t)==0. &&
+        (z<3.04 && t<.49 || visibility==1.) &&
+        visibility>=terraceVisibility(z*.99,t*.99);
       // A tree across the ray must vanish as one object. Trees behind
       // the traveller, off to the side or under a flyover stay intact.
       vec3 boom=vec3(6.*dir.x,1.3,3.*dir.y);
@@ -320,7 +348,7 @@ module.exports = function checkSkyProjection() {
         distance(spun.yz,row<254. ? vec2(-sin(3.*a),cos(3.*a)) : vec2(0.,1.))<.003 &&
         steady==vec3(18.17,.08,signZ*.136) && rod==vec3(-1.,0.,0.);
       verdict=vec4(!courseOK ? .125 : !packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!leavesOK ? .0625 : !chartOK ? .125 : !dockOK ? .25 : !orbit ? .5 : matchBank ? 0. : 1.,
-        !lilyOK ? .0625 : !lensOK ? .125 : !pavingOK ? .1875 : !turfOK ? .25 : !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
+        !reflectionOK ? .03125 : !lilyOK ? .0625 : !lensOK ? .125 : !pavingOK ? .1875 : !turfOK ? .25 : !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
     }`,
   );
   gl.linkProgram(program);
@@ -332,6 +360,7 @@ module.exports = function checkSkyProjection() {
   gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, buf);
   if (gl.getError() !== gl.NO_ERROR) throw Error("Sky check failed to render");
   for (let i = 0; i < buf.length; i += 4) {
+    if (buf[i + 2] && buf[i + 2] < 12) throw Error("Pavilion reflection drift at sample " + i / 4);
     if (buf[i + 2] && buf[i + 2] < 24) throw Error("Lily fold drift at sample " + i / 4);
     if (buf[i + 2] && buf[i + 2] < 40) throw Error("Spring refraction drift at sample " + i / 4);
     if (buf[i + 2] && buf[i + 2] < 56) throw Error("Paving or guide light drift at sample " + i / 4);

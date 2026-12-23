@@ -1,7 +1,7 @@
 import * as T from "three";
 import { rigidTools, group, part, radial } from "../parts";
 import { paneGrid, objective, type skyLighting } from "../glazing";
-import { roomFloor } from "../pavilion-size";
+import { domeRadius as radius, roomFloor } from "../pavilion-size";
 import { barrelAngle, barrelOrigin } from "../entry-lens";
 
 export type DomePaint = Record<
@@ -19,8 +19,7 @@ export type DomePaint = Record<
 >;
 export const halfGap = Math.PI / 8;
 const tau = 2 * Math.PI;
-const radius = 3.45,
-  lintel = 2.91;
+const lintel = 2.91;
 const shoulder = Math.acos((lintel - roomFloor) / radius);
 export const horizontal = (r: number, y: number) =>
   Math.sqrt(r * r - (y - roomFloor) ** 2);

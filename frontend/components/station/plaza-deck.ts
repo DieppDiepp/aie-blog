@@ -318,7 +318,7 @@ export function deck(
           outgoingLight=bed;
         }else{
           int island=int(eastSouth.x+2.*eastSouth.y);
-          vec3 water=springLight(bed,slab,eye,spread,bank,flecks,island);
+          vec3 water=springLight(bed,slab,eye,spread,bank,flecks,island,nearestWall.xy,shoreAxis);
           outgoingLight=mix(outgoingLight,water,spring);
         }
       }

@@ -619,6 +619,22 @@ test("spring refraction reuses the travelling surface and adds no texture reads"
   assert.match(shoals, /float net=wave\.z\*smoothstep\(\.025,\.75,-bank\)/);
 });
 
+test("pond reflections reuse the local approach, rippled ray and existing sky sample", () => {
+  const { shoals } = require("./.compiled/spring-water");
+  const { pavilionReflection } = require("./.compiled/spring-reflection");
+  const { roomFloor, domeRadius } = require("./.compiled/pavilion-size");
+  const { deckY } = require("./.compiled/deck-bounds");
+  const { pavilionScale } = require("./.compiled/zones");
+  assert.ok(shoals.includes(pavilionReflection));
+  assert.doesNotMatch(pavilionReflection, /sampler|texture\w*\(|\bfor\s*\(|\buniform\b/);
+  assert.ok(pavilionReflection.includes(`wall.x,${(roomFloor - deckY).toFixed(4)},wall.y)/${pavilionScale}`));
+  assert.ok(pavilionReflection.includes(`dome?${domeRadius}:`));
+  const water = shoals.slice(shoals.indexOf("vec3 springLight("));
+  assert.match(water, /springHall\(wall,axis,reflected,island,spread,skyWeights\)/);
+  assert.match(water, /if\(hall\.a<1\.\)\{[^}]+springSky\(skyColor\(coord\),skyWeights,spread\)/);
+  assert.equal(water.match(/skyColor\(/g).length, 1);
+});
+
 test("the plaza samples the same deck in the fragment stage using continuous world gradients", () => {
   const { deck } = require("./.compiled/plaza-deck");
   const { courtFinish } = require("./.compiled/court-finish");
@@ -732,7 +748,7 @@ test("matte soil and submerged pixels share one diffuse lookup and leave wet edg
   assert.equal(bed.match(/getIBLIrradiance\(normal\)/g)?.length, 1);
   assert.doesNotMatch(bed, /getIBLRadiance|textureGrad|pointLights/);
   assert.match(bed, /if\(earth\)\{\s+outgoingLight=bed;\s+\}else\{/);
-  assert.match(bed, /springLight\(bed,slab,/);
+  assert.match(bed, /springLight\(bed,slab,eye,spread,bank,flecks,island,nearestWall\.xy,shoreAxis\)/);
   assert.match(bed, /mix\(outgoingLight,water,spring\)/);
   for (const mesh of group.children) mesh.geometry.dispose();
   material.dispose();

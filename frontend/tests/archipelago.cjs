@@ -959,6 +959,51 @@ test("terrace spray shares the wind and leaf sheet while fixtures cast solid sha
   floor.dispose();
 });
 
+test("a fir at the observatory pond clears its bough and needles together, without fading bridge flags", () => {
+  const { islandGardens, gardenSight } = lib("island-gardens");
+  const land = new T.Group();
+  const leaf = new T.Texture();
+  const frame = islandGardens(land, leaf, new (lib("crosswind").Crosswind)());
+  const shader = { ...T.ShaderLib.lambert, uniforms: {} };
+  const { material, geometry } = land.children[0];
+  material.onBeforeCompile(shader);
+  const camera = new T.PerspectiveCamera(53, 870 / 500, .1, 200);
+  const target = new T.Vector3(37.55, 1.66, -13.34);
+  camera.position.set(33.62, 2.68, -7.7);
+  camera.lookAt(target);
+  camera.updateMatrixWorld();
+  frame(camera, target);
+  const focus = shader.uniforms.gardenFocus.value;
+  // At this bend the lens goes through a hanging fir. The old capsule
+  // gave a clear view of the traveller but hid almost the entire path.
+  const ray = new T.Raycaster();
+  const blockers = new Set();
+  for (const x of [-.85, -.4, -.16, -.12, .5, .8]) {
+    ray.setFromCamera(new T.Vector2(x, .81), camera);
+    for (const hit of ray.intersectObject(land, true)) {
+      const p = hit.point.applyMatrix4(camera.matrixWorldInverse);
+      const z = -p.z;
+      if (z > 1.96 || z / focus.z > .32) continue;
+      const t = z / focus.z;
+      const dy = Math.max(0, Math.abs(-p.y - .32 * t) - .86 * t);
+      if (Math.hypot(p.x, dy) < .06 + .94 * t) continue;
+      blockers.add(hit.uv.x > 0);
+    }
+  }
+  assert.deepEqual(blockers, new Set([true, false]));
+  assert.match(shader.fragmentShader, /#define AIE_RIM_PLANTER/);
+  assert.match(shader.fragmentShader, /#ifdef AIE_RIM_PLANTER\s+gardenAlpha=min\(gardenAlpha,terraceVisibility\(vViewPosition.z,t\)\);/);
+  const plain = new T.MeshLambertMaterial();
+  gardenSight(plain);
+  const other = { ...T.ShaderLib.lambert, uniforms: {} };
+  plain.onBeforeCompile(other);
+  assert.doesNotMatch(other.fragmentShader, /#define AIE_RIM_PLANTER/);
+  plain.dispose();
+  material.dispose();
+  geometry.dispose();
+  leaf.dispose();
+});
+
 test("garden occlusion follows the current camera without moving the character", () => {
   const land = new T.Group();
   const frame = lib("island-gardens").islandGardens(

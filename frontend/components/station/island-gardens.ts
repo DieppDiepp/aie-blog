@@ -631,7 +631,7 @@ function terraceLight(material: T.MeshLambertMaterial, air: Crosswind) {
     `,
         );
     shader.fragmentShader =
-      "varying float terraceEdge;\n" +
+      "#define AIE_RIM_PLANTER\nvarying float terraceEdge;\n" +
       shader.fragmentShader
         .replace(
           "#include <map_fragment>",
@@ -675,6 +675,12 @@ float gardenVisibility(vec2 d,float t){
   if(r2>=outer)return 1.;
   return smoothstep(.52*outer,outer,r2);
 }
+// On the outer rim a whole planter can envelop the camera. Clear its
+// stem and leaves together across the lens, tapering back to the usual
+// capsule before halfway to the player or 3.04 m, whichever comes first.
+float terraceVisibility(float depth,float t){
+  return smoothstep(.32,.49,max(t,depth/6.2));
+}
 uniform vec3 gardenFocus;
 ` +
       shader.fragmentShader.replace(
@@ -692,6 +698,9 @@ uniform vec3 gardenFocus;
           if (AIE_GRASS_FAN) d*=vec2(1.12,1.);
         #endif
         gardenAlpha=min(gardenAlpha,gardenVisibility(d,t));
+        #ifdef AIE_RIM_PLANTER
+          gardenAlpha=min(gardenAlpha,terraceVisibility(vViewPosition.z,t));
+        #endif
       }
       if (gardenAlpha < 1.) {
         float noise = fract(52.982 * fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
