@@ -1133,6 +1133,38 @@ test("the lens can turn through a standard without moving the mast or hiding the
   for (let i = 0; i < 4; i++) assert.ok(socket.getX(i) > 0);
 });
 
+test("both faces carry the destination seal when culling changes the instance order", () => {
+  const scene = new T.Scene(), wind = new (lib("crosswind").Crosswind)();
+  const { clip } = lib("bridge-standards").bridgeStandards(scene, wind, {
+    value: new T.Vector3(1, 0, 0),
+  });
+  const mesh = scene.children[0];
+  const { badgeIndex, socket } = mesh.geometry.attributes;
+  const badges = { plaza: 0, desk: 1, lab: 2, sky: 3 };
+  const shader = mesh.material.vertexShader;
+  // Mirror the print using the pole's fixed orientation. Testing each
+  // triangle separately would split the three slashes on a tight fold.
+  assert.match(shader, /dot\(cameraPosition\.xz-socket\.xy,fore\)>0\.\) printUV\.x=1\.-uv\.x/);
+  for (const mask of [255, 68, 153, 34, 129, 255]) {
+    let i = 0;
+    clip({ intersectsBox: () => !!(mask & (1 << i++)) });
+    const indices = [];
+    for (let j = 0; j < 8; j++) if (mask & (1 << j)) indices.push(j);
+    assert.equal(mesh.geometry.instanceCount, indices.length);
+    for (const [k, j] of indices.entries()) {
+      const { site, x, z } = bridges[j >> 1];
+      assert.equal(badgeIndex.getX(k), badges[site.id]);
+      const dx = socket.getZ(k), dz = socket.getW(k);
+      for (const side of [-1, 1]) {
+        const eye = new T.Vector3(side * x, 0, side * z);
+        const facing = dz * eye.x - dx * eye.z;
+        const right = new T.Vector3(0, 1, 0).cross(eye);
+        assert.ok((facing > 0 ? -1 : 1) * (right.x * dx + right.z * dz) > .99);
+      }
+    }
+  }
+});
+
 test("one held W follows either rail through both lamp bays, then steers back in", () => {
   for (const { x, z, start, half, length, site } of bridges)
     for (const side of [-1, 1])

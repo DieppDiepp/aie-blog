@@ -6,9 +6,11 @@ import { gripOffset, postInset, spans } from "./rail-contact";
 
 // The two standards on a crossing occupy opposite sides. Mount the foot
 // against an existing lamp, outside the handrail and its resting poses.
+const badges = { plaza: 0, desk: 1, lab: 2, sky: 3 } as const;
+
 function sockets() {
   const mounts = [];
-  for (const { x, z, start, length, half } of bridges) {
+  for (const { x, z, start, length, half, site } of bridges) {
     const pitch = (length - 2 * postInset) / spans(length);
     for (const bank of [1, -1]) {
       const t = bank > 0 ? postInset + pitch : length - postInset - pitch;
@@ -25,7 +27,7 @@ function sockets() {
         0.88 * Math.abs(dz) + 0.61 * Math.abs(dx),
       );
       const box = new T.Box3().setFromCenterAndSize(centre, reach.multiplyScalar(2));
-      mounts.push({ a, b, dx, dz, box });
+      mounts.push({ a, b, dx, dz, box, badge: badges[site.id] });
     }
   }
   return mounts;
@@ -48,6 +50,10 @@ function standard() {
         xyz.push(horizontal ? x : x + l, horizontal ? y + l : y, r * Math.sin(angle));
         // Negative U holds the radial shading, V the metal or lens.
         uv.push(-0.82 - 0.45 * Math.sin(angle) + 0.12 * Math.cos(angle), finish);
+        // Close both ends of the horizontal bar and the top of the
+        // pole. The open base is hidden inside the lantern bracket.
+        if (j > 1 && (i === rings.length - 1 || (horizontal && i === 0)))
+          faces.push(first, first + j - 1, first + j);
         if (i === 0) continue;
         const k = first + j, next = first + (j + 1) % n;
         faces.push(k - n, next - n, k, k, next - n, next);
@@ -98,17 +104,23 @@ const vertexShader = /* glsl */ `
   uniform vec2 gust;
   uniform vec3 skyWeights;
   attribute vec4 socket;
-  varying vec2 printUV;
+  attribute float badgeIndex;
+  varying vec2 printUV, weave;
+  varying float crest;
   varying vec3 light, vViewPosition;
   #include <fog_pars_vertex>
   void main(){
     vec2 outboard=socket.zw;
     vec2 fore=vec2(outboard.y,-outboard.x);
     vec3 p=position;
+    printUV=uv;
+    weave=vec2(0.);
+    crest=badgeIndex;
     vec3 sky=skyWeights.x*vec3(1.,1.,1.04)+
              skyWeights.y*vec3(1.14,.65,.47)+skyWeights.z*vec3(.19,.26,.48);
     if(uv.x<0.){
-      vec3 metal=mix(vec3(.021,.042,.076),vec3(.95,.5,.16),min(1.,uv.y));
+      float gilt=smoothstep(.42,.52,uv.y);
+      vec3 metal=mix(vec3(.021,.042,.076),vec3(.88,.43,.123),gilt);
       light=sky*metal*(-uv.x)+vec3(1.6,.83,.23)*max(0.,uv.y-1.);
     }else{
       // Wind presses normal to the sheet. A wave travels down from the
@@ -128,11 +140,14 @@ const vertexShader = /* glsl */ `
       float slope=.48*min(1.,4.*v)*cos(fold)+v*(.13*cos(swell)+.35*cos(ripple));
       vec2 sun=vec2(-.53,-.30);
       float incidence=dot(fore-slope*outboard,sun)*inversesqrt(1.+slope*slope);
-      float silk=.83+.47*abs(incidence)+.21*slope+.1*sin(fold);
+      float silk=.76+.51*abs(incidence)+.18*slope+.092*sin(fold);
+      weave=vec2(fold,.51*ripple+6.1*u);
+      // Print the insignia on both sides. Decide from the entire spar,
+      // so an individual fold cannot turn a single stroke backwards.
+      if(dot(cameraPosition.xz-socket.xy,fore)>0.) printUV.x=1.-uv.x;
       light=sky*silk+skyWeights.z*vec3(.9,.31,.045)*(v*v+.6*(1.-v))*(1.-.72*u);
     }
     p.xz=socket.xy+outboard*p.x+fore*p.z;
-    printUV=uv;
     vec4 mvPosition=viewMatrix*vec4(p,1.);
     vViewPosition=-mvPosition.xyz;
     gl_Position=projectionMatrix*mvPosition;
@@ -141,9 +156,36 @@ const vertexShader = /* glsl */ `
 `;
 
 const fragmentShader = /* glsl */ `
-  varying vec2 printUV;
+  varying vec2 printUV, weave;
+  varying float crest;
   varying vec3 light, vViewPosition;
   #include <fog_pars_fragment>
+  // Signed distances in cloth metres. In the middle of a span the
+  // small embroidered badge should already point to the right island.
+  float insignia(vec2 p){
+    float x=abs(p.x), y=p.y;
+    if(crest<.5){
+      // Open folio, with a valley at the spine and two turned corners.
+      float spread=abs(y+.014-.59*abs(x-.106))-.116;
+      return max(max(x-.177,.012-x),spread);
+    }
+    if(crest<1.5){
+      // Nib and slit in the author's seal.
+      vec2 n=vec2(p.x*.8+y*.6,-p.x*.6+y*.8);
+      float taper=max(abs(n.x)-.123,abs(n.x)+.61*n.y-.134);
+      float vent=min(length(n)-.042,max(abs(n.x)-.012,-n.y));
+      return max(max(taper,-n.y-.119),-vent);
+    }
+    if(crest<2.5){
+      // The brass assay flask. Leave a hairline above the liquid.
+      float base=max(abs(y-.082)-.087,x-.067-.7*y);
+      float neck=max(x-.063,abs(y+.087)-.107);
+      float wall=min(base,neck);
+      return max(wall,min(-wall-.029,.059-y));
+    }
+    // A compass rose aligned with the telescope.
+    return x*abs(y)*6.5+.21*x+.147*abs(y)-.036;
+  }
   void main(){
     #include <clipping_planes_fragment>
     vec3 color=light;
@@ -163,15 +205,26 @@ const fragmentShader = /* glsl */ `
       float seam=y-.282+.114*abs(x);
       float field=smoothstep(-aa.y,aa.y,seam);
       vec3 ink=mix(mix(paper,red,mark),red,field);
-      float motif=abs(x)+1.48*abs(y-.616);
+      vec2 badge=vec2(x,2.22*(y-.598));
+      float motif=abs(x)+.68*abs(badge.y);
       float border=min(.471-abs(x),1.96*(.961-y));
-      float thread=min(min(abs(border),abs(motif-.197)),1.65*abs(seam-.028));
+      float trim=abs(motif-.307);
+      float thread=min(min(abs(border),trim),1.65*abs(seam-.028));
       float gold=(1.-smoothstep(.006-w,.012+w,thread))*
                  (1.-smoothstep(.029,.095,w));
-      float star=abs(x)*abs(y-.616)*8.+.21*motif;
-      ink=mix(ink,vec3(1.,.6,.146),gold);
-      ink=mix(ink,paper,1.-smoothstep(.025-.44*w,.025+.44*w,star));
-      color*=ink;
+      ink*=mix(.77,1.,smoothstep(.28,.31,motif));
+      ink=mix(ink,vec3(1.,.64,.18),gold);
+      float signet=insignia(badge);
+      ink=mix(ink,paper,1.-smoothstep(-w,w,signet));
+      // A broad trough below each fold and a finer silk sheen on its
+      // outward lip. Lose the small ripples before they alias at range.
+      float fine=1.-smoothstep(.032,.105,w);
+      float roll=cos(weave.x);
+      float sheen=sin(weave.y)*fine;
+      float pleat=.917+.145*roll+.099*sheen;
+      float selvedge=smoothstep(.024,.068,min(y,.5-abs(x)));
+      color*=ink*pleat*mix(.76,1.,selvedge);
+      color+=vec3(.097,.051,.022)*light*max(0.,sheen+.42*roll-.63);
     }
     gl_FragColor=vec4(color,1.);
     #include <tonemapping_fragment>
@@ -188,7 +241,9 @@ export function bridgeStandards(
   const poles = sockets();
   const geo = standard();
   const socket = new T.InstancedBufferAttribute(new Float32Array(4 * poles.length), 4);
+  const badge = new T.InstancedBufferAttribute(new Uint8Array(poles.length), 1);
   geo.setAttribute("socket", socket.setUsage(T.DynamicDrawUsage));
+  geo.setAttribute("badgeIndex", badge.setUsage(T.DynamicDrawUsage));
   geo.instanceCount = 0;
   const material = new T.ShaderMaterial({
     side: T.DoubleSide,
@@ -220,10 +275,11 @@ export function bridgeStandards(
     for (let i = 0; i < poles.length; i++) {
       if (!(mask & (1 << i))) continue;
       const { a, b, dx, dz } = poles[i];
+      badge.setX(n, poles[i].badge);
       socket.setXYZW(n++, a, b, dx, dz);
     }
     geo.instanceCount = n;
-    if (n) socket.needsUpdate = true;
+    if (n) socket.needsUpdate = badge.needsUpdate = true;
   }
   return { clip, sight };
 }
