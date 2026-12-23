@@ -675,11 +675,13 @@ float gardenVisibility(vec2 d,float t){
   if(r2>=outer)return 1.;
   return smoothstep(.52*outer,outer,r2);
 }
-// On the outer rim a whole planter can envelop the camera. Clear its
-// stem and leaves together across the lens, tapering back to the usual
-// capsule before halfway to the player or 3.04 m, whichever comes first.
-float terraceVisibility(float depth,float t){
-  return smoothstep(.32,.49,max(t,depth/6.2));
+// Clear the whole lens inside a planter. Farther down the camera arm,
+// keep the central corridor clear from soil to crown so hanging branches
+// do not reappear in a ring as the player backs towards the rim.
+float terraceVisibility(float depth,float t,float side){
+  float z=max(t,depth/6.8);
+  float wing=smoothstep(1.48,2.45,abs(side));
+  return smoothstep(.32,.49,z)*max(wing,smoothstep(.79,.98,z));
 }
 uniform vec3 gardenFocus;
 ` +
@@ -699,7 +701,7 @@ uniform vec3 gardenFocus;
         #endif
         gardenAlpha=min(gardenAlpha,gardenVisibility(d,t));
         #ifdef AIE_RIM_PLANTER
-          gardenAlpha=min(gardenAlpha,terraceVisibility(vViewPosition.z,t));
+          gardenAlpha=min(gardenAlpha,terraceVisibility(vViewPosition.z,t,d.x));
         #endif
       }
       if (gardenAlpha < 1.) {

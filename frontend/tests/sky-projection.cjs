@@ -204,11 +204,16 @@ module.exports = function checkSkyProjection() {
       // 0 to 1.96 m from the lens. Do not erase scenery at a long zoom,
       // near the player or behind her. Cover every zoom and transition.
       float z=t*mix(.35,11.95,uv.y);
-      float visibility=terraceVisibility(z,t);
+      float wingX=4.8*(uv.y-.5);
+      float visibility=terraceVisibility(z,t,wingX);
       bool clearSight=body==0. && (t<.4 || keep==1.) &&
-        terraceVisibility(1.96*t,.29*t)==0. &&
-        (z<3.04 && t<.49 || visibility==1.) &&
-        visibility>=terraceVisibility(z*.99,t*.99);
+        terraceVisibility(1.96*t,.29*t,wingX)==0. &&
+        // Walking back from the pond puts the fir mid-arm. Avoid a
+        // halo on the centre line, keeping the two flanks in view.
+        terraceVisibility(4.85,.71,1.46*dir.x*t)==0. &&
+        terraceVisibility(4.85,.71,2.5*dir.x)==1. &&
+        (z<6.67 && t<.98 || visibility==1.) &&
+        visibility>=terraceVisibility(z*.99,t*.99,wingX);
       // A tree across the ray must vanish as one object. Trees behind
       // the traveller, off to the side or under a flyover stay intact.
       vec3 boom=vec3(6.*dir.x,1.3,3.*dir.y);

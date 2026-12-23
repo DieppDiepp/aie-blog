@@ -992,7 +992,7 @@ test("a fir at the observatory pond clears its bough and needles together, witho
   }
   assert.deepEqual(blockers, new Set([true, false]));
   assert.match(shader.fragmentShader, /#define AIE_RIM_PLANTER/);
-  assert.match(shader.fragmentShader, /#ifdef AIE_RIM_PLANTER\s+gardenAlpha=min\(gardenAlpha,terraceVisibility\(vViewPosition.z,t\)\);/);
+  assert.match(shader.fragmentShader, /#ifdef AIE_RIM_PLANTER\s+gardenAlpha=min\(gardenAlpha,terraceVisibility\(vViewPosition.z,t,d.x\)\);/);
   const plain = new T.MeshLambertMaterial();
   gardenSight(plain);
   const other = { ...T.ShaderLib.lambert, uniforms: {} };
