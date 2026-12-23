@@ -3163,8 +3163,68 @@ test("walk, aerial and distant tree resolutions fit their walking cull even in a
   assert.ok(bytes <= 18798);
 });
 
+test("palm stems keep their lean between walking, distant and flight meshes", () => {
+  const { forestTree } = lib("forest-art");
+  function axis(g) {
+    const { position, twig } = g.attributes;
+    const rings = [];
+    for (let i = 0; i < twig.count; i++) {
+      // Count the duplicated bark seam only once.
+      if (twig.getZ(i) !== 10 || twig.getX(i) === 255) continue;
+      if (twig.getX(i) === 0) rings.push([]);
+      rings.at(-1).push(new T.Vector3().fromBufferAttribute(position, i));
+    }
+    const centres = rings.map((ring) =>
+      ring.reduce((sum, p) => sum.add(p), new T.Vector3()).divideScalar(ring.length),
+    );
+    g.dispose();
+    return (y) => {
+      const end = centres.findIndex((p) => p.y >= y);
+      assert.ok(end > 0);
+      const a = centres[end - 1], b = centres[end];
+      return a.clone().lerp(b, (y - a.y) / (b.y - a.y));
+    };
+  }
+  for (const variant of [0, 1]) {
+    const axes = [true, false, "aerial"].map((detail) =>
+      axis(forestTree("lab", variant, detail)),
+    );
+    for (let i = 0; i <= 76; i++) {
+      const centres = axes.map((at) => at(i / 10));
+      for (const a of centres)
+        for (const b of centres)
+          assert.ok(a.distanceTo(b) < 0.1, "stem jumped at height " + i / 10);
+    }
+  }
+});
+
+test("all three palm fruits attach to the trunk below the moving fans", () => {
+  const { forestTree } = lib("forest-art");
+  for (const v of [0, 1]) {
+    const g = forestTree("lab", v, true);
+    const { position, twig } = g.attributes;
+    const point = (i) => new T.Vector3().fromBufferAttribute(position, i);
+    let root;
+    for (let i = 0; i < twig.count; i++)
+      if (twig.getZ(i) === 4 && twig.getX(i) === 0) root = point(i);
+    assert.ok(root);
+    const attachments = new Set();
+    for (const i of g.index.array) {
+      if (twig.getZ(i) !== 0) continue;
+      const p = point(i);
+      // The 0.185 m collar has six sides. Leave room for its lean.
+      if (p.y > root.y - 0.1 && p.y < root.y &&
+          Math.hypot(p.x - root.x, p.z - root.z) < 0.14)
+        attachments.add(i);
+    }
+    assert.equal(attachments.size, 3);
+    g.dispose();
+  }
+});
+
 test("both palm fans keep all fifteen anchors and tips across views, with continuous signed wing UVs", () => {
   const { forestTree } = lib("forest-art");
+  const area = new Map([[false, 0], [true, 0], ["aerial", 0]]);
   for (const variant of [0, 1]) {
     let reference;
     for (const detail of [false, true, "aerial"]) {
@@ -3190,6 +3250,11 @@ test("both palm fans keep all fifteen anchors and tips across views, with contin
       assert.equal(base.length, 1);
       assert.equal(tip.length, 15);
       assert.equal(tip.filter(([, y]) => y > 8).length, 6);
+      // A pair of flat rings made the crown read like a folded umbrella.
+      for (const upper of [true, false]) {
+        const heights = tip.map((p) => p[1]).filter((y) => (y > 8) === upper);
+        assert.ok(Math.max(...heights) - Math.min(...heights) > 1.5);
+      }
       const anchor = point(base[0]).toArray();
       if (!reference) reference = [anchor, ...tip];
       else assert.deepEqual([anchor, ...tip], reference);
@@ -3203,7 +3268,9 @@ test("both palm fans keep all fifteen anchors and tips across views, with contin
         const u = (i) => twig.getX(i) - twig.getX(a);
         const v = (i) => twig.getY(i) - twig.getY(a);
         assert.ok(Math.abs(u(b) * v(c) - u(c) * v(b)) > 500);
-        assert.ok(new T.Triangle(point(a), point(b), point(c)).getArea() > 0.005);
+        const face = new T.Triangle(point(a), point(b), point(c)).getArea();
+        assert.ok(face > 0.005);
+        area.set(detail, area.get(detail) + face);
       }
       assert.ok(sails.has(base[0]));
       const bytes = [g.index, ...Object.values(g.attributes)].reduce(
@@ -3217,6 +3284,10 @@ test("both palm fans keep all fifteen anchors and tips across views, with contin
       g.dispose();
     }
   }
+  // Potential cutout work for both prototypes, before instance scaling.
+  assert.ok(area.get(false) < 67);
+  assert.ok(area.get("aerial") < 80);
+  assert.ok(area.get(true) < 88);
 });
 
 test("distant stems and forks keep bark coordinates above and below the crown", () => {

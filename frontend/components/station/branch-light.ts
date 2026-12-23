@@ -161,7 +161,15 @@ float trunkCoverage(vec3 eyeFromTree,vec3 eyeFromPlayer,float scale){
       vec2 shift=vec2(.86,.48)*(flex*.032*sway+reed*.057*rustle)+crosswind*(flex*.038);
       // Sway is already in the parent frame. Project this point directly
       // instead of undoing the instance transform and applying it again.
-      shift+=palm*(.008*crosswind-.013*(1.-palm)*rustle*vec2(.86,.48));
+      if(twig.z==4.){
+        float wing=(twig.y-128.)/127.;
+        float roll=wing*rustle;
+        shift+=palm*(.008*crosswind-.013*(1.-palm)*rustle*vec2(.86,.48));
+        // The two wings twist in opposite directions about the rib.
+        sw.y+=.008*roll;
+        vec3 gust=normalMatrix*vec3(crosswind.x,0.,crosswind.y);
+        vNormal+=gust*(.19*roll+.08*palm*rustle);
+      }
       // A stiffer base, with wind pressure along the actual gust
       // direction. A pinned fern has zero response at the root.
       shift+=fern*(.034*crosswind-.028*(1.-fern)*rustle*vec2(.86,.48));

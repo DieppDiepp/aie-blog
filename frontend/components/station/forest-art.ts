@@ -279,6 +279,7 @@ export function forestTree(
     palette: Palette,
     n = 6,
     light = 1,
+    anchor?: Point,
   ) {
     const phase = 0.65 * p[0] + p[2];
     if (close && r > 0.32) {
@@ -352,7 +353,8 @@ export function forestTree(
       ),
     );
     fan(skirt, vertex(offset(p, 0, 0, -h * 0.85), palette[0], light), true);
-    fan(skirt, vertex(offset(p, phase, r * 0.16, h), palette[2], light));
+    const end = anchor ?? offset(p, phase, r * 0.16, h);
+    fan(skirt, vertex(end, palette[2], light));
   }
 
   const palm = id === "lab" && v !== 2;
@@ -374,18 +376,35 @@ export function forestTree(
   const head: Point = palm
     ? [v ? -0.52 : 0.56, 7.65, 0.12]
     : [0, acacia ? 8.46 : 8.12, 0];
+  // Sample one bowed trunk at every distance. The flight mesh must
+  // keep the same lean when it replaces a walking silhouette.
+  function palmStem(y: number): Point {
+    const t = y / head[1];
+    const bow = 4 * t * (1 - t);
+    return [
+      head[0] * t + (v ? 0.09 : -0.31) * bow,
+      y,
+      head[2] * t + (v ? 0.15 : -0.12) * bow,
+    ];
+  }
   if (aerial) {
-    trunk([foot, bend, [-0.21, 5.35, 0.08], head], [0.42, 0.28, 0.21, 0.16], 4);
+    trunk(
+      palm
+        ? [foot, palmStem(2.55), palmStem(5.1), head]
+        : [foot, bend, [-0.21, 5.35, 0.08], head],
+      [0.42, 0.28, 0.21, 0.16],
+      4,
+    );
   } else if (close) {
     const trunkPoints: Point[] = palm
       ? [
           foot,
           [0, 0.12, 0],
           [-0.04, 0.75, 0],
-          [-0.12, 2.1, 0],
-          [-0.25, 3.67, 0],
-          [-0.21, 5.24, 0.04],
-          [(head[0] - 0.23) * 0.44, 6.38, 0.07],
+          palmStem(2.1),
+          palmStem(3.67),
+          palmStem(5.24),
+          palmStem(6.38),
           head,
         ]
       : [
@@ -405,7 +424,7 @@ export function forestTree(
       true,
     );
   } else if (palm)
-    trunk([foot, [-0.24, 4.41, 0.02], head], [0.41, 0.28, 0.2], 3);
+    trunk([foot, palmStem(3.67), head], [0.41, 0.28, 0.2], 3);
   else if (pine || cypress)
     // Don't let the coarse stem pierce the thin upper tiers.
     trunk([foot, [0, 4.68, 0]], [0.41, 0.14], 3);
@@ -422,43 +441,51 @@ export function forestTree(
     for (let i = 0; i < 15; i++) {
       const upper = i >= 9;
       const angle =
-        (upper ? ((i - 9 + 0.32) * tau) / 6 : (i * tau) / 9) +
+        (upper ? ((i - 9 + 0.48) * tau) / 6 : (i * tau) / 9) +
         v +
-        0.08 * Math.sin(i * 5);
-      const radius = (upper ? 2.2 : 3.08) * (1 + 0.1 * Math.cos(i * 7.91));
-      const lift = upper
-        ? 2.47 + 0.37 * Math.sin(i * 5)
-        : 1.36 + Math.sin(i * 4) * 0.4;
-      const width = (upper ? 0.49 : 0.62) + 0.045 * Math.cos(i * 3.1);
+        0.13 * Math.sin(i * 5 + v);
+      // Young shoots stand higher, then lengthen and droop as they
+      // age. Keep the same angles and tip positions at every distance.
+      const age = Math.cos(2.42 * i + 1.46 * v);
       const twist = Math.sin(3.7 * i + v);
+      const exposure = (upper ? 1.14 : 1.08) - 0.22 * twist;
+      const green = upper
+        ? age > 0 ? 0x439547 : 0x539743
+        : age > 0 ? 0x276d44 : 0x398c43;
+      const radius = upper
+        ? 2.45 + 0.44 * age
+        : 2.98 + 0.26 * twist - 0.21 * Math.sin(angle) * (v ? -1 : 1);
+      const rise = upper ? 1.25 - 0.88 * age : -0.96 - 1.23 * age;
+      const arch = upper ? 1.24 + 0.24 * twist : 1.39 + 0.28 * twist;
+      const width = (upper ? 0.5 + 0.06 * age : 0.665) + 0.045 * twist;
       // A curved midrib rolls one side into the light. The lower tips
       // sweep down under the crown while the six central fans stand up.
-      function blade(t: number, side: number, tint: number, light: number) {
+      function blade(t: number, side: number, light: number) {
         const spread = 4 * t * (1 - t);
         const across = side * spread;
-        const fold = 0.17 * Math.abs(across);
-        const height =
-          lift * Math.sin(t * 2.65) +
-          (upper ? 0.33 : -1.97) * t * t +
-          0.19 * twist * across -
-          fold;
+        const fold = 0.23 * Math.abs(across);
+        const height = rise * t + arch * spread + 0.28 * twist * across - fold;
         const stem = offset(head, angle, radius * t, height);
         const edge = offset(
           stem,
           angle + Math.PI / 2,
-          width * across + 0.11 * spread * twist,
+          width * across + 0.27 * spread * twist,
         );
-        return vertex(edge, tint, light, 4, t, (128 + 127 * across) / 255);
+        const sun = exposure * (1 - 0.66 * (1 - t) * (1 - t));
+        return vertex(edge, green, light * sun, 4, t, (128 + 127 * across) / 255);
       }
 
-      const tip = blade(1, 0, leaf[1], upper ? 1.09 : 0.7);
+      const tip = blade(1, 0, upper ? 1.09 : 0.88);
       const shoulder = (t: number) => [
-        blade(t, -1, leaf[1], 0.87),
-        blade(t, 1, leaf[1], 1.09),
+        blade(t, -1, 0.87),
+        blade(t, 1, 1.09),
       ];
-      const crest = upper ? 0.55 : 0.43;
+      const crest = (upper ? 0.59 : 0.417) - 0.042 * age;
       if (!close) {
-        const [l, r] = shoulder(crest);
+        // Offset the two sides of the fold across the distant blade.
+        const skew = 0.08 * twist;
+        const l = blade(crest + skew, -1, 0.87);
+        const r = blade(crest - skew, 1, 1.09);
         indices.push(base, l, r, l, tip, r);
       } else if (aerial) {
         const [a, b] = shoulder(0.33),
@@ -469,7 +496,7 @@ export function forestTree(
         // shoulders so even the near palm fits in byte indices.
         const [a, b] = shoulder(upper ? 0.27 : 0.2);
         const [l, r] = shoulder(crest);
-        const spine = blade(crest, 0, leaf[2], 0.84);
+        const spine = blade(crest, 0, 1.4);
         const [c, d] = shoulder(upper ? 0.81 : 0.73);
         indices.push(
           base, a, b,
@@ -480,14 +507,20 @@ export function forestTree(
       }
     }
     if (close && !aerial)
-      for (let i = 0; i < 3; i++)
+      for (let i = 0; i < 3; i++) {
+        // Seat the stem of each fruit inside the collar. The blades
+        // can then lift away without leaving fruit floating below them.
+        const a = (i * tau) / 3 + v;
         cluster(
-          offset(head, (i * tau) / 3, 0.39, -0.37),
-          0.2,
-          0.32,
-          [0x54361f, 0x977240, 0xd6b253],
+          offset(head, a, 0.28, -0.22 - 0.071 * i),
+          0.21,
+          0.23,
+          [0x442524, 0xb7712c, 0xe4bc58],
           4,
+          0.98 - 0.092 * i,
+          offset(head, a, 0.11, -0.045),
         );
+      }
   } else if (pine || cypress) {
     const snowcap = 0xe3f6ff;
     // Blend a stripe of blue needles into the distant snow line. Near
