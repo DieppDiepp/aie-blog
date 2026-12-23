@@ -310,7 +310,7 @@ function petJoints(mesh) {
 test("streamed verge roots meet the painted contact marks and stay outside water and the walk under gusts", () => {
   const { assembly } = lib("assembly");
   const { woodlandDecor, vergeReach } = lib("woodland-decor");
-  const { paintVerge } = lib("verge");
+  const { paintVerge, vergeBeds } = lib("verge");
   const { deckY } = lib("deck-bounds");
   const { terrainHeight } = lib("terrain");
   const { inSpring } = lib("spring-water");
@@ -353,6 +353,9 @@ test("streamed verge roots meet the painted contact marks and stay outside water
         continue;
       }
       moving++;
+      // Cover the largest sideways sway and deepest dip together,
+      // even though they occur on opposite beats of the gust.
+      const lowest = p.y - 0.26 * reach;
       for (let j = 0; j < 8; j++) {
         const a = (j * Math.PI) / 4;
         const x = p.x + reach * Math.cos(a),
@@ -361,13 +364,28 @@ test("streamed verge roots meet the painted contact marks and stay outside water
           (x - bridge.site.x) * bridge.z - (z - bridge.site.z) * bridge.x;
         assert.ok(Math.abs(side) > bridge.half);
         assert.ok(
-          !inSpring(x, z) && p.y > deckY + terrainHeight(x, z),
+          !inSpring(x, z) && lowest > deckY + terrainHeight(x, z),
           "submerged petal or frond",
         );
         assert.ok(sphere.containsPoint(new T.Vector3(x, p.y, z)));
+        assert.ok(sphere.containsPoint(new T.Vector3(x, lowest, z)));
       }
     }
-    assert.ok(moving > 2600);
+    // Count every planted blade after packing, including the shorter
+    // two-face leaves. A fixed vertex minimum would penalize simplification.
+    let expected = 0;
+    for (const { plants } of vergeBeds(bridge)) {
+      for (const { flower, size } of plants) {
+        if (flower) {
+          const petals = bridge.site.id === "sky" && size >= 0.235 ? 8 : 6;
+          expected += petals + 5; // knee, heart and three leaf corners
+        } else {
+          const blades = size < 0.34 ? 3 : 4;
+          expected += 4 + (blades - 1) * (size < 0.31 ? 3 : 4);
+        }
+      }
+    }
+    assert.equal(moving, expected);
     let circles,
       fills = 0;
     paintVerge(
@@ -400,7 +418,7 @@ test("streamed verge roots meet the painted contact marks and stay outside water
     }
     disposeScene(mesh);
   }
-  assert.ok(bytes <= 276000 && triangles <= 13200);
+  assert.ok(bytes <= 259028 && triangles <= 12331);
 });
 
 test("each painted wildflower has one continuous cup with opposite petal edges and an attached stem", () => {
@@ -472,13 +490,65 @@ test("verge lighting keeps the static props, leaf ribs and pollen in one vertex-
   ]);
   const shader = { ...T.ShaderLib.lambert, uniforms: {} };
   mesh.material.onBeforeCompile(shader);
-  assert.deepEqual(Object.keys(shader.uniforms).sort(), ["vergeForce", "vergeTime"]);
+  assert.deepEqual(Object.keys(shader.uniforms).sort(), [
+    "vergeForce", "vergePetal", "vergeTime",
+  ]);
   assert.match(shader.vertexShader, /getHemisphereLightIrradiance/);
   assert.match(shader.vertexShader, /floor\(packedBud\*\.125\)\/31\./);
   assert.match(shader.fragmentShader, /pollen/);
   assert.match(shader.fragmentShader, /rib=along/);
   assert.doesNotMatch(shader.fragmentShader, /#include <lights_fragment_|sampler2D/);
   disposeScene(mesh);
+});
+
+test("four verge profiles share a shader and keep all 444 flower heads within the cutout budget", () => {
+  const { assembly } = lib("assembly");
+  const { woodlandDecor } = lib("woodland-decor");
+  const { corner } = lib("verge-light");
+  const shapes = {},
+    programs = new Set();
+  let area = 0,
+    heads = 0;
+  for (const { bridge } of woods) {
+    const { mesh } = assembly(woodlandDecor(bridge)).finish();
+    const shader = { ...T.ShaderLib.lambert, uniforms: {} };
+    mesh.material.onBeforeCompile(shader);
+    programs.add(shader.fragmentShader);
+    const shape = shader.uniforms.vergePetal.value;
+    shapes[bridge.site.id] = shape;
+    // Even the deepest cleft must leave the heart intact. No petal
+    // reaches the straight outer edge of its triangle.
+    assert.ok(shape.x > 1 && shape.y >= 0 && shape.y < 1);
+    assert.ok(shape.z >= 0 && shape.z <= 1);
+    mesh.updateMatrixWorld();
+    const { attributes, index } = mesh.geometry;
+    const { color, position } = attributes;
+    const code = (i) => color.array[4 * i + 3];
+    const cut = (i) => code(i) < 248 && (code(i) & 7) !== corner.plain;
+    for (let i = 0; i < color.count; i++)
+      if (cut(i) && (code(i) & 7) === corner.heart) heads++;
+    const triangle = new T.Triangle();
+    for (let i = 0; i < index.count; i += 3) {
+      const a = index.getX(i),
+        b = index.getX(i + 1),
+        c = index.getX(i + 2);
+      // Petal and leaf faces have at least two flexible corners.
+      // The stem shares only the heart with the cup.
+      if (Number(cut(a)) + Number(cut(b)) + Number(cut(c)) < 2) continue;
+      triangle.a.fromBufferAttribute(position, a).applyMatrix4(mesh.matrixWorld);
+      triangle.b.fromBufferAttribute(position, b).applyMatrix4(mesh.matrixWorld);
+      triangle.c.fromBufferAttribute(position, c).applyMatrix4(mesh.matrixWorld);
+      area += triangle.getArea();
+    }
+    disposeScene(mesh);
+  }
+  assert.equal(programs.size, 1);
+  assert.equal(heads, 444);
+  assert.ok(shapes.plaza.x < shapes.desk.x && shapes.desk.x < shapes.lab.x);
+  assert.ok(shapes.sky.x > shapes.lab.x && shapes.sky.z > shapes.lab.z);
+  assert.ok(shapes.desk.y > shapes.plaza.y);
+  // Proxy for potential overdraw, formerly 118.3 square metres.
+  assert.ok(area > 90 && area < 100);
 });
 
 test("map arrivals keep the four roadside props out of the centre and inside their walk colliders", () => {

@@ -20,6 +20,15 @@ export const corner = {
 // whole rigid triangles instead. Project them in metres after unpacking,
 // then reuse the existing varying for the surface type and coordinates.
 export const finish = { cap: 3, roof: 4, timber: 5 } as const;
+// Inverse squared petal width, depth of the notch and cool throat tint.
+// One shader for all islands, even while two verges are resident.
+const petalShape = {
+  plaza: new T.Vector3(3.15, 0.068, 0),
+  desk: new T.Vector3(3.96, 0.31, 0),
+  lab: new T.Vector3(5.93, 0, 0),
+  sky: new T.Vector3(7.7, 0, 1),
+};
+
 const part = corner;
 const bend = /* glsl */ `
   vSprig=vec2(0.);
@@ -42,9 +51,17 @@ const bend = /* glsl */ `
       float scale=modelMatrix[0].x;
       vec2 anchor=position.xz*scale+modelMatrix[3].xz;
       float pulse=sin(dot(anchor,vec2(1.31,.72))+1.82*vergeTime);
-      transformed.xz+=vergeForce*((.72+.28*pulse)*bend*${vergeReach}/scale);
+      // A gust bends the stem down and sideways. At most .95 sideways
+      // and .26 down fit inside the existing spherical reach. Both stop
+      // at the pinned base and use the same pulse for reflected light.
+      float gust=bend*dot(vergeForce,vergeForce);
+      float reach=${vergeReach}/scale;
+      transformed.xz+=vergeForce*((.68+.27*pulse)*bend*reach);
+      transformed.y+=reach*gust*(.12*pulse-.14);
+      vColor.rgb*=1.+.22*gust*pulse;
       vColor.a=1.;
-      if(kind==${part.petalL}.||kind==${part.petalR}.){
+      if(kind==${part.heart}.)vColor.a=0.;
+      else if(kind==${part.petalL}.||kind==${part.petalR}.){
         vSprig=vec2(kind==${part.petalL}. ? -1. : 1.,1.);
       }else if(kind>=${part.leafL}.&&kind<${part.plain}.){
         vec2 uv=kind==${part.leafL}. ? vec2(-1.,.34) :
@@ -102,32 +119,59 @@ const blossom = /* glsl */ `
     }
     diffuseColor.a=1.;
   }else if(vSprig.y>0.){
-    float arc=max(0.,along-.51);
-    float rim=2.62*across*across+4.3*arc*arc;
+    // Round the lip and indent the middle of each petal. Keep the
+    // silhouette when the folds and individual stamens become subpixel.
+    float arc=max(0.,along-.53);
+    float spine=max(0.,1.-8.9*across);
+    float rim=vergePetal.x*across*across+4.64*arc*arc+vergePetal.y*spine;
     if(rim>1.)discard;
-    float vein=1.-smoothstep(.014,.08,across);
-    float cup=smoothstep(.14,.74,along);
+    float cup=along*along;
     vec3 tint=diffuseColor.rgb;
     float light=max(tint.r,max(tint.g,tint.b));
-    vec3 pollen=light*mix(vec3(.94,.31,.025),vec3(1.18,.82,.21),
-      smoothstep(.04,.19,along+across*.22));
-    float pistil=1.-smoothstep(.16,.25,along-.24*across);
-    tint*=mix(vec3(.73,.38,.51),vec3(1.11,1.08,1.08),cup);
-    tint*=1.+detail*(.2*vein-.32*across+.15*rim);
-    diffuseColor.rgb=mix(tint,pollen,pistil)*(gl_FrontFacing?1.:.78);
+    float radial=cup+.29*across*across;
+    float fold=abs(fract(5.4*across-1.16*along)-.5);
+    float pollenRim=min(1.,radial*27.);
+    vec3 pollen=light*mix(vec3(.68,.17,.022),vec3(1.73,1.1,.28),pollenRim);
+    // Two staggered anthers per sector surround the granular centre.
+    vec2 pin=vec2(.58*across,along)-vec2(.06,.21+.106*vSprig.x);
+    float grain=max(0.,1.-836.*dot(pin,pin));
+    float pistil=clamp(1.95-29.*radial-3.2*along,0.,1.);
+    vec2 cell=fract(vec2(13.*along+5.*across,9.*across-4.*along))-.5;
+    float grit=max(0.,1.-7.*dot(cell,cell));
+    pollen*=1.+detail*(.77*grit-.1);
+    vec3 throat=mix(vec3(.82,.32,.47),vec3(.34,.54,1.12),vergePetal.z);
+    tint*=mix(throat,vec3(1.61,1.49,1.45),cup);
+    tint+=light*vec3(.22,.166,.17)*cup;
+    tint*=1.+detail*(.12-.34*fold-.41*across+.32*rim-.26*spine+.23*vSprig.x);
+    tint=mix(tint,pollen,pistil)+detail*grain*light*vec3(1.43,1.12,.42);
+    diffuseColor.rgb=tint*(gl_FrontFacing?1.:.86);
+    diffuseColor.a=1.;
   }else if(vSprig.y<0.){
-    float rib=along*8.-across*1.38;
-    float notch=abs(fract(rib)-.5);
-    float edge=4.65*along*(1.-along);
-    if(across>edge*(.96-detail*.54*notch))discard;
-    float vein=1.-smoothstep(.019,.105,across);
-    diffuseColor.rgb*=1.15-.47*across+detail*(.41*vein+.15-.54*notch);
+    // Evaluate the teeth at the leaf margin. Evaluating at the
+    // fragment instead could open holes between the rib and the edge.
+    float edge=3.18*along*(1.-along);
+    float acrossLeaf=abs(vSprig.x+edge*(.32*along-.13));
+    float rib=along*6.22+.39*along*along;
+    float tooth=abs(fract(rib-1.19*edge)-.5);
+    if(acrossLeaf>edge*(.91+detail*(.136-.53*tooth)))discard;
+    float notch=abs(fract(rib-1.19*acrossLeaf)-.5);
+    float vein=max(0.,1.-16.*acrossLeaf);
+    float lateral=max(0.,1.-11.*notch);
+    diffuseColor.rgb*=mix(vec3(.49,.68,.92),vec3(1.14,1.4,.96),along);
+    diffuseColor.rgb*=1.26-.58*acrossLeaf+detail*(.46*vein+.28*lateral-.41*notch+.21*vSprig.x);
+  }else if(diffuseColor.a<1.){
+    // Only the stem has zero Y and interpolates towards the heart.
+    // Keep it green right up to the shared flower vertex.
+    float light=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b));
+    diffuseColor.rgb=mix(light*vec3(.26,.58,.17),diffuseColor.rgb,diffuseColor.a*diffuseColor.a);
+    diffuseColor.a=1.;
   }
 `;
 
 export function vergeMaterial(
   wind: T.Uniform<number>,
   force: T.Uniform<T.Vector2>,
+  id: keyof typeof petalShape,
 ) {
   const paint = new T.MeshLambertMaterial({
     vertexColors: true,
@@ -135,6 +179,7 @@ export function vergeMaterial(
   });
   paint.onBeforeCompile = (shader) => {
     shader.uniforms.vergeTime = wind;
+    shader.uniforms.vergePetal = new T.Uniform(petalShape[id]);
     shader.uniforms.vergeForce = force;
     shader.vertexShader =
       `uniform float vergeTime;
@@ -152,7 +197,7 @@ export function vergeMaterial(
           "#include <project_vertex>\n" + daylight,
         );
     shader.fragmentShader =
-      "varying vec2 vSprig;\n" +
+      "varying vec2 vSprig;\nuniform vec3 vergePetal;\n" +
       shader.fragmentShader
         .replace(
           "#include <color_fragment>",

@@ -597,10 +597,10 @@ export function* woodlandDecor(
     const count = scale < 0.34 ? 3 : 4;
     for (let i = 0; i < count; i++) {
       const a = phase + (i * tau) / count + 0.13 * (i % 2);
-      const r = scale * (0.83 + 0.45 * random());
+      const r = scale * (0.77 + 0.45 * random());
       const dx = Math.sin(a) * r,
         dz = Math.cos(a) * r;
-      const curl = i % 2 ? 0.22 : -0.19;
+      const curl = i % 2 ? 0.21 : -0.17;
       const x = dx + curl * dz,
         z = dz - curl * dx;
       // An uphill blade must clear the slope even at full crosswind.
@@ -612,48 +612,57 @@ export function* woodlandDecor(
           oz + x * bridge.x - z * bridge.z,
         ) -
         oy;
-      const arch = Math.max(r * (0.54 + 0.38 * random()), rise + 0.22 * r);
+      const arch = Math.max(r * (0.41 + 0.46 * random()), rise + 0.22 * r);
+      // Keep a rolled blade on every fan. The two shorter outer leaves
+      // need just one fold and use the same vein coordinates.
+      const short = scale < 0.31 && i !== 0;
+      const left = short ? 0.43 : 0.32;
       const l = point(
-        0.32 * dx - 0.21 * dz,
-        0.73 * arch,
-        0.32 * dz + 0.21 * dx,
+        left * dx - 0.2 * dz,
+        (short ? 0.68 : 0.65) * arch,
+        left * dz + 0.2 * dx,
         leaf,
-        0.85,
-        scale * 0.24,
+        short ? 1.12 : 0.85,
+        scale * (short ? 0.4 : 0.24),
         tag.leafL,
       );
       const b = point(
-        0.51 * dx + 0.27 * dz,
-        0.91 * arch,
-        0.51 * dz - 0.27 * dx,
+        0.54 * dx + 0.24 * dz,
+        (short ? 0.81 : 0.93) * arch,
+        0.54 * dz - 0.24 * dx,
         leaf,
-        1.42,
-        scale * 0.51,
+        1.44,
+        scale * 0.55,
         tag.leafR,
-      );
-      const ridge = point(
-        0.72 * dx - 0.17 * dz,
-        arch,
-        0.72 * dz + 0.17 * dx,
-        tip,
-        0.65,
-        scale * 0.9,
-        tag.ridge,
       );
       const t = point(
         x,
-        Math.max(0.55 * arch, rise + 0.13 * r),
+        Math.max((short ? 0.8 : 0.57) * arch, rise + 0.13 * r),
         z,
         tip,
         1,
         scale * 1.39,
         tag.tip,
       );
-      indices.push(base, l, b, l, ridge, b, b, ridge, t);
+      indices.push(base, l, b);
+      if (short) {
+        indices.push(l, t, b);
+        continue;
+      }
+      const ridge = point(
+        0.69 * dx - 0.17 * dz,
+        arch,
+        0.69 * dz + 0.17 * dx,
+        tip,
+        0.65,
+        scale * 0.9,
+        tag.ridge,
+      );
+      indices.push(l, ridge, b, b, ridge, t);
     }
   }
   function wildflower(h: number, c: number, side: number) {
-    const r = h * (0.54 + random() * 0.14);
+    const r = h * (0.506 + random() * 0.143);
     const tilt = random() - 0.5;
     const phase = random() * tau;
     const dx = Math.sin(phase),
@@ -673,25 +682,25 @@ export function* woodlandDecor(
       0.83,
       flex * 0.38,
     );
-    const center = point(x, h, z, c, 0.73, flex, tag.heart);
+    const center = point(x, h, z, c, 0.87, flex, tag.heart);
     indices.push(a, b, center, a, center, knee);
 
     // Vary the open angle and point some of the cups toward the walk.
     // Large ice flowers have eight narrow rays, the others six broad ones.
     const count = id === "sky" && h >= 0.235 ? 8 : 6;
     const opening =
-      (id === "desk" ? 0.41 : id === "lab" ? 0.24 : 0.32) + tilt * 0.17;
+      (id === "desk" ? 0.47 : id === "lab" ? 0.28 : 0.36) + tilt * 0.17;
     for (let j = 0; j < count; j++) {
       const angle = phase + (tau * j) / count;
       const u = r * Math.sin(angle),
         v = r * Math.cos(angle);
-      const fold = j % 2 ? 0.102 : -0.085;
+      const fold = j % 2 ? 0.078 : -0.058;
       point(
         x + u,
         h +
           r * (opening + fold) +
-          (0.3 * side + tilt * 0.58) * u -
-          (0.35 + dx * 0.21) * v,
+          (0.4 * side + tilt * 0.56) * u -
+          (0.46 + dz * 0.2) * v,
         z + v,
         c,
         j % 2 ? 1.16 : 0.91,
@@ -728,10 +737,11 @@ export function* woodlandDecor(
   let step = 0;
   for (const { plants, depth } of vergeBeds(bridge)) {
     const tone = random() < 0.5 ? bloom : light;
+    const contrast = tone === bloom ? light : bloom;
     for (const { u, v, size, flower } of plants) {
       anchor(u, v);
       if (flower)
-        wildflower(size, random() < 0.28 ? light : tone, Math.sign(u));
+        wildflower(size, random() < 0.32 ? contrast : tone, Math.sign(u));
       else fern(size);
     }
     finishBed(depth, true);
@@ -760,7 +770,7 @@ export function* woodlandDecor(
   geometry.setIndex(new T.BufferAttribute(sorted, 1));
   surfaceNormals(geometry, 8);
   yield;
-  const mesh = new T.Mesh(geometry, vergeMaterial(wind, force));
+  const mesh = new T.Mesh(geometry, vergeMaterial(wind, force, id));
   mesh.name = "woodland-decor-" + id;
   packPosition(mesh);
   mesh.geometry.boundingSphere!.radius += vergeReach / mesh.scale.x;
