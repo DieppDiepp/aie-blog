@@ -625,6 +625,19 @@ test("lookout flowers clear the walk at full gust and the four lanterns match th
     const { position, uv, color } = mesh.geometry.attributes;
     const index = mesh.geometry.index;
     faces += index.count / 3;
+    if (mesh.material === material) {
+      // The atlas is transparent above the first blossoms. A thin
+      // upright spray may sample that row, the crease underneath may not.
+      assert.equal(position.count, 12 * 4 * 5);
+      assert.equal(index.count / 3, 12 * 24);
+      for (let i = 0; i < position.count; i += 5) {
+        const row = (v) => (2 * (1 - uv.getY(v))) % 1;
+        assert.ok(row(i + 1) > .2 && row(i + 1) < .3);
+        assert.ok(row(i + 4) < .05);
+        assert.ok(position.getY(i + 4) > position.getY(i + 1) + .06);
+        assert.ok(color.getW(i + 4) > color.getW(i + 1));
+      }
+    }
     for (let j = 0; j < index.count; j += 3) {
       const ids = [0, 1, 2].map((k) => index.getX(j + k));
       const points = ids.map((i) =>

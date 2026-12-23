@@ -65,13 +65,17 @@ export function lookoutGarden(
       const height = 0.47 + 0.24 * rand();
       const fall = 0.82 + 0.71 * rand();
       const sun = 0.88 - 0.085 * side + 0.09 * rand();
-      for (let col = 0; col <= 4; col++) {
-        const u = col / 4;
+      // Four columns leave room for an upright spray along the fold
+      // without adding a vertex or a triangle to the original strip.
+      const lean = rand() < 0.5 ? -1 : 1;
+      for (let col = 0; col <= 3; col++) {
+        const u = col / 3;
         const start = patch === 0 && bay === 1 ? 0.04 : -0.105;
         const end = patch === bay - 1 && bay === 3 ? 0.985 : 1.105;
         const t = (patch + start + u * (end - start)) / bay;
         const edge = (u - 0.5) ** 2 * 4;
-        const peak = height * (0.87 + 0.26 * rand() - 0.37 * edge);
+        const endCap = (bay === 1 && t < 0.05) || (bay === 3 && t > 0.98);
+        const peak = height * (0.69 + 0.34 * rand() - 0.39 * edge);
         const tip = fall * (0.86 + 0.24 * rand() - 0.34 * edge);
         const rise = 0.56 + 0.14 * rand();
         const column = xyz.length / 3;
@@ -81,22 +85,31 @@ export function lookoutGarden(
           v: number,
           light: number,
           sway: number,
+          link: number,
         ) {
-          const p = at(t, d);
+          const p = at(t, endCap ? 0.32 + 0.31 * (d - 0.32) : d);
           const i = xyz.length / 3;
           xyz.push(p.x, y, p.z);
           uv.push(row ? u : 1 - u, 1 - (row + 0.022 + 0.956 * v) / 2);
           const shade = sun * light;
           color.push(0.97 * shade, shade, 0.9 * shade + 0.027, sway);
-          if (col && i > column)
-            faces.push(i - 5, i - 4, i, i - 5, i, i - 1);
+          if (col && i > column) {
+            const j = column + link;
+            faces.push(j - 5, i - 5, i, j - 5, i, j);
+          }
         }
         // Pin the inside roots. Fold over a windblown ridge, then let the
         // outside shoots hang clear of the tapered ceramic return.
-        point(0.27, 0.046, 0.56, 0.48, 0);
-        point(rise, peak, 0.024 + 0.086 * rand(), 1.12, 0.91);
-        point(0.96 + 0.09 * rand(), 0.18 + peak * 0.22, 0.33, 0.88, 0.32);
-        point(1.04 + 0.19 * rand(), -tip, 0.99, 0.39, 1);
+        point(0.27, 0.046, 0.61, 0.48, 0, 0);
+        // Keep opaque foliage at the crease. Sampling the clear top of
+        // the atlas here used to reveal the soil through a long slit.
+        point(rise, peak, 0.211 + 0.057 * rand(), 0.97, 0.43, 0);
+        point(0.96 + 0.09 * rand(), 0.12 + peak * 0.22, 0.439, 0.76, 0.32, 1);
+        point(1.04 + 0.19 * rand(), -tip, 0.99, 0.39, 1, 2);
+        // Turn the transparent row upright and lean small clusters
+        // across the bed. Each tip now has its own wind displacement.
+        const lift = (0.194 + 0.184 * rand()) * (1 - 0.56 * edge);
+        point(rise + lean * (0.08 + 0.1 * rand()), peak + lift, 0.012, 1.14, 1, 1);
       }
     }
   }
