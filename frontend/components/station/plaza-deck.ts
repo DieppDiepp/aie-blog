@@ -1,5 +1,5 @@
 import { shoals, type springWater } from "./spring-water";
-import { stoneMean } from "./stone-paint";
+import { stoneMean, stoneSize } from "./stone-paint";
 import { islandDeck } from "./island-deck";
 import { railBounce } from "./well-rail";
 import { innerDrain, outerDrain } from "./court-paint";
@@ -115,30 +115,35 @@ export function deck(
       // slope for mip selection so the stone stays sharp on both edges.
       vec2 slopeX=dFdx(slab);
       vec2 slopeY=dFdy(slab);
-      vec4 sampleStone=textureGrad(strata,slab*.47+panelId*.374*(1.-step(.5,meadow)),slopeX*.47,slopeY*.47);
       float spread=sqrt(max(dot(slopeX,slopeX),dot(slopeY,slopeY)));
       float detail=1.-smoothstep(.025,.11,spread);
-      // Only sample the second layer where the projected veins are
-      // resolvable. Include the warp in the gradients before branching.
-      vec2 grainUV=mat2(.72,.68,-.68,.72)*slab*vec2(.18,.53)+sampleStone.r*.063;
-      vec2 dx=dFdx(grainUV),dy=dFdy(grainUV);
-      #ifndef STATION_COURT
-      vec2 shoreAxis=vec2(0.),islandUV=vec2(0.);
-      float bank=2.,wetSand=0.;
-      if(meadow>0. && spread<.25){
-        shoreAxis=walkwayAxis(eastSouth);
-        islandUV=toIsland(nearestWall.xy,shoreAxis);
-        if(radius2<841. && radius2>196. && spread<.21){
-          bank=coveDepth(islandUV,2.*eastSouth.y-1.);
-          if(abs(bank)<.61){
-            float blend=1.-smoothstep(.075,.21,spread);
-            float edge=.007+.51*spread;
-            float lip=1.-smoothstep(-edge,edge,bank);
-            spring=mix(spring,lip,blend*(1.-smoothstep(.16,.36,abs(bank))));
-            wetSand=washCove(bank,sampleStone,blend,diffuseColor.rgb);
-          }
+      #ifdef STATION_COURT
+        const bool earth=false;
+      #else
+      vec2 shoreAxis=walkwayAxis(eastSouth);
+      vec2 islandUV=toIsland(nearestWall.xy,shoreAxis);
+      float bank=2.,wetSand=0.,blend=0.;
+      if(radius2<841. && radius2>196. && spread<.21){
+        bank=coveDepth(islandUV,2.*eastSouth.y-1.);
+        if(abs(bank)<.61){
+          blend=1.-smoothstep(.075,.21,spread);
+          float edge=.007+.51*spread;
+          float lip=1.-smoothstep(-edge,edge,bank);
+          spring=mix(spring,lip,blend*(1.-smoothstep(.16,.36,abs(bank))));
         }
       }
+      bool earth=spring<=.001 && onTurf(meadow,radius2,bank,islandUV);
+      #endif
+      // Filter soil by its longer footprint with a small sharpening
+      // bias. Keep anisotropy for ceramic seams, wood and wet sand.
+      vec4 sampleStone;
+      if(earth)sampleStone=textureLod(strata,slab*.47,log2(max(1.,spread*${(stoneSize * 0.47 * 0.8).toFixed(2)})));
+      else sampleStone=textureGrad(strata,slab*.47+panelId*.374*(1.-step(.5,meadow)),slopeX*.47,slopeY*.47);
+      vec2 grainUV=mat2(.72,.68,-.68,.72)*slab*vec2(.18,.53)+sampleStone.r*.063;
+      vec2 dx=dFdx(grainUV),dy=dFdy(grainUV);
+      vec2 bladeLean=vec2(0.);
+      #ifndef STATION_COURT
+      if(abs(bank)<.61)wetSand=washCove(bank,sampleStone,blend,diffuseColor.rgb);
       #endif
       float closeUp=(1.-smoothstep(.095,.25,spread))*(1.-spring);
       vec4 sediment=vec4(${stoneMean.join(",")});
@@ -147,11 +152,16 @@ export function deck(
         // The turf reuses the fine stone sample budget. Measure the
         // footprint before wrapping. At 70 texels/m even the last
         // visible mip fits inside the 16 px gutter.
-        if(onTurf(meadow,radius2,bank,islandUV)){
+        if(earth){
           if(spread<.08){
             float mip=log2(max(1.,spread*70.));
             vec3 leaf=textureLod(map,turfUV(slab),mip).rgb;
-            diffuseColor.rgb=turfColor(diffuseColor.rgb,leaf,eastSouth,bank,spread,sampleStone.r);
+            // Read the painted soil before dusk or moonlight can change
+            // its vegetation mask. Preserve the shoreline correction.
+            vec3 soil=sampledDiffuseColor.rgb;
+            vec4 carpet=turfColor(soil,leaf,eastSouth,bank,spread,sampleStone.r);
+            diffuseColor.rgb+=diffuse*(carpet.rgb-soil);
+            bladeLean=turfLean(slab,carpet.a,crosswind,journey);
           }
         }else
         #endif
@@ -206,12 +216,12 @@ export function deck(
        bevel=mat2(n.y,-n.x,n.x,n.y)*bevel;
      }
      vec2 ripple=(sampleStone.gb-.5)*.18+(sediment.gb-.5)*.083;
-     vec2 incline=(bevel*.27+ripple)*clarity;
+     vec2 incline=(bevel*.27+ripple)*clarity+bladeLean;
      float guide=0.;
      if(spread<.15 && radius<16.)
        guide=courtFinish(map,slab,radius,turn,slopeX,slopeY,spread,diffuseColor.rgb,roughnessFactor,incline);
      #ifndef STATION_COURT
-     if(meadow>0. && closeUp>.001 && spring<.5)
+     if(!earth && meadow>0. && closeUp>.001 && spring<.5)
        incline+=walkwayFinish(islandUV,shoreAxis,eastSouth,slopeX,slopeY,chalk,closeUp,diffuseColor.rgb,roughnessFactor);
      #endif
      normal=normalize(normal+mat3(viewMatrix)*vec3(incline.x,0.,incline.y));
@@ -220,11 +230,11 @@ export function deck(
         .replace(
           "#include <lights_fragment_begin>",
           /* glsl */ `
-      // The water already reflects the live sky and sun. Shade its bed
-      // with diffuse light only. The well lamp never reaches the islands.
-      // Keep Three's derivatives above the branch and the full ceramic
-      // response under partially covered waterline and lily pixels.
-      if(spring<1.){
+      // Both dry earth and submerged soil are matte and out of reach
+      // of the well and room lamps. Share one diffuse sky lookup below.
+      // Keep derivatives above the branch and the full ceramic response
+      // under partial water coverage, lilies, plinths and paving.
+      if(spring<1. && !earth){
         #include <lights_fragment_begin>
       `,
         )
@@ -278,8 +288,7 @@ export function deck(
         outgoingLight+=vec3(1.,.54,.15)*gold*power*(.35+.25*emissive.r);
       }
       #ifndef STATION_COURT
-      if(spring>.001){
-        int island=int(eastSouth.x+2.*eastSouth.y);
+      if(earth || spring>.001){
         vec3 light=ambientLightColor;
         #if NUM_HEMI_LIGHTS > 0
           light+=getHemisphereLightIrradiance(hemisphereLights[0],normal);
@@ -294,8 +303,13 @@ export function deck(
           light+=getIBLIrradiance(normal);
         #endif
         vec3 bed=diffuseColor.rgb*(RECIPROCAL_PI*light)+totalEmissiveRadiance;
-        vec3 water=springLight(bed,slab,eye,spread,bank,flecks,island);
-        outgoingLight=mix(outgoingLight,water,spring);
+        if(earth){
+          outgoingLight=bed;
+        }else{
+          int island=int(eastSouth.x+2.*eastSouth.y);
+          vec3 water=springLight(bed,slab,eye,spread,bank,flecks,island);
+          outgoingLight=mix(outgoingLight,water,spring);
+        }
       }
       #endif
       #include <opaque_fragment>

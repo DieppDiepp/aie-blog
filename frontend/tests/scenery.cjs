@@ -499,7 +499,8 @@ test("the plaza samples the same deck in the fragment stage using continuous wor
   assert.equal(material.map, atlas);
   assert.equal(shader.vertexShader, T.ShaderLib.standard.vertexShader);
   assert.ok(source.includes(courtFinish));
-  assert.match(source, /if\(onTurf\(meadow,radius2,bank,islandUV\)\)/);
+  assert.match(source, /bool earth=spring<=\.001 && onTurf\(meadow,radius2,bank,islandUV\);/);
+  assert.match(source, /if\(earth\)sampleStone=textureLod\(strata,[^;]+;\s+else sampleStone=textureGrad\(strata,/);
   assert.equal(source.match(/textureLod\(map,turfUV\(/g)?.length, 1);
   assert.match(source, /if\(spread<\.08\)\{[^}]+textureLod\(map,turfUV\(slab\),mip\)/);
   assert.match(source, /\}else\s+#endif\s+sediment=mix\(sediment,textureGrad\(strata/);
@@ -513,7 +514,37 @@ test("the plaza samples the same deck in the fragment stage using continuous wor
   stone.dispose();
 });
 
-test("submerged pixels skip the ceramic highlights and keep one diffuse environment sample", () => {
+test("the meadow reads untinted soil before dusk and uses the shared wind and ship clock", () => {
+  const { deck } = require("./.compiled/plaza-deck");
+  const { springWater } = require("./.compiled/spring-water");
+  const { Crosswind } = require("./.compiled/crosswind");
+  const { skyLighting } = require("./.compiled/glazing");
+  const grass = new T.Group(), stone = new T.DataTexture(), map = new T.Texture();
+  const air = new Crosswind(), journey = new T.Uniform(12);
+  const water = springWater(skyLighting(map, new T.Vector3(1, 0, 0)), journey, air.force);
+  const floor = deck(grass, stone, water, () => map);
+  const shader = { ...T.ShaderLib.standard, uniforms: {} };
+  floor.onBeforeCompile(shader);
+  const source = shader.fragmentShader;
+  assert.equal(shader.uniforms.crosswind, air.force);
+  assert.equal(shader.uniforms.journey, journey);
+  air.advance(.6, false);
+  const still = air.force.value.clone();
+  assert.ok(still.length() > 0);
+  air.advance(.6, true);
+  assert.deepEqual(shader.uniforms.crosswind.value, still);
+  // At sunset the floor tint would turn ochre grass into a bare trail.
+  assert.match(source, /vec3 soil=sampledDiffuseColor\.rgb;\s+vec4 carpet=turfColor\(soil,/);
+  assert.match(source, /diffuseColor\.rgb\+=diffuse\*\(carpet\.rgb-soil\)/);
+  assert.match(source, /bladeLean=turfLean\(slab,carpet\.a,crosswind,journey\)/);
+  assert.doesNotMatch(shader.vertexShader, /turfLean/);
+  for (const mesh of grass.children) mesh.geometry.dispose();
+  floor.dispose();
+  map.dispose();
+  stone.dispose();
+});
+
+test("matte soil and submerged pixels share one diffuse lookup and leave wet edges on ceramic lighting", () => {
   const { deck } = require("./.compiled/plaza-deck");
   const group = new T.Group();
   const stone = new T.DataTexture();
@@ -522,8 +553,8 @@ test("submerged pixels skip the ceramic highlights and keep one diffuse environm
   const shader = { ...T.ShaderLib.standard, uniforms: {} };
   material.onBeforeCompile(shader);
   const source = shader.fragmentShader;
-  const branch = source.indexOf("if(spring<1.)");
-  const water = source.indexOf("if(spring>.001)");
+  const branch = source.indexOf("if(spring<1. && !earth)");
+  const water = source.indexOf("if(earth || spring>.001)");
   const physical = source.indexOf("#include <lights_physical_fragment>");
   assert.ok(physical >= 0 && physical < branch && water > branch);
   for (const chunk of [
@@ -538,6 +569,7 @@ test("submerged pixels skip the ceramic highlights and keep one diffuse environm
   const bed = source.slice(water);
   assert.equal(bed.match(/getIBLIrradiance\(normal\)/g)?.length, 1);
   assert.doesNotMatch(bed, /getIBLRadiance|textureGrad|pointLights/);
+  assert.match(bed, /if\(earth\)\{\s+outgoingLight=bed;\s+\}else\{/);
   assert.match(bed, /springLight\(bed,slab,/);
   assert.match(bed, /mix\(outgoingLight,water,spring\)/);
   for (const mesh of group.children) mesh.geometry.dispose();

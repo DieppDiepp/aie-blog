@@ -18,7 +18,18 @@ export const turfFinish = /* glsl */ `
     return center+pitch*(fract(tile)-.5);
   }
 
-  vec3 turfColor(vec3 ground,vec3 leaf,vec2 quadrant,float bank,float spread,float grain){
+  // A breeze turns the surface normal towards the light. The atlas
+  // stays fixed, including the contact marks beneath the shoots.
+  // Two travelling ripples complete whole turns on the 48-unit voyage.
+  vec2 turfLean(vec2 slab,float shoot,vec2 wind,float phase){
+    float pulse=sin(dot(slab,vec2(1.65,-1.24))-3.14159265*phase);
+    float eddy=sin(dot(slab,vec2(3.4,.83))-4.71238898*phase);
+    return -wind*shoot*(.36+.22*pulse+.14*eddy);
+  }
+
+  // RGB is the unlit dye. Alpha is only the response to wind, never
+  // the deck's coverage channel, which also identifies water.
+  vec4 turfColor(vec3 ground,vec3 leaf,vec2 quadrant,float bank,float spread,float grain){
     // Trails are paler than the rust on the dune island and less
     // green than the beds everywhere else.
     float rust=quadrant.x*quadrant.y;
@@ -34,6 +45,9 @@ export const turfFinish = /* glsl */ `
     vec3 south=mix(vec3(2.96,1.34,1.83),vec3(2.02,.48,.19),quadrant.x);
     vec3 petal=mix(north,south,quadrant.y);
     float bloom=leaf.b*smoothstep(.45,.63,grain);
-    return mix(ground,mix(grass,lit*petal,bloom),cover);
+    // The small grass between shoots catches a little wind too.
+    // Protect deep creases and the painted petals.
+    float shoot=min(.55,.16+leaf.g)*smoothstep(.09,.42,leaf.r)*(1.-leaf.b);
+    return vec4(mix(ground,mix(grass,lit*petal,bloom),cover),cover*shoot);
   }
 `;

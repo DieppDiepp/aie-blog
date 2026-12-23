@@ -99,7 +99,7 @@ module.exports = async function checkRecovery(browser, base) {
               code.slice(shore, code.indexOf("float washCove(", shore)) +
               code.slice(axis, code.indexOf("vec2 walkwayFinish(", axis));
           const turf = code.indexOf("bool onTurf(");
-          const tint = code.indexOf("vec3 turfColor(", turf);
+          const tint = code.indexOf("vec4 turfColor(", turf);
           if (turf >= 0 && tint > turf)
             window.turfGLSL = code.slice(turf, code.indexOf("}", tint) + 1);
           const rail = code.indexOf("float postAlignment(");

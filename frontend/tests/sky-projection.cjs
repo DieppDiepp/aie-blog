@@ -84,16 +84,24 @@ module.exports = function checkSkyProjection() {
       // the actual approach, cove, mip fade and all four palettes.
       vec2 patchUV=turfUV(delta*4.)*2048.;
       vec3 soil=quadrant==vec2(1.) ? vec3(.6,.24,.08) : vec3(.18,.4,.14);
-      vec3 bloom=turfColor(soil,vec3(1.),quadrant,1.,.01,.7);
-      bool turfOK=all(greaterThanEqual(patchUV,vec2(16.))) &&
+      vec4 bloom=turfColor(soil,vec3(1.),quadrant,1.,.01,.7);
+      vec4 shoot=turfColor(soil,vec3(.7,.5,0.),quadrant,1.,.01,.7);
+      vec2 turfWind=normalize(dir);
+      vec2 lean=turfLean(delta,shoot.a,turfWind,row*.125);
+      // Check the loop seam, zero wind and fixed flower centres.
+      // A shoot bending downwind tilts its upper normal upwind.
+      bool breezeOK=shoot.a>.5 && bloom.a==0. && dot(lean,turfWind)<0. &&
+        length(lean)<.4 && turfLean(delta,shoot.a,vec2(0.),a)==vec2(0.) &&
+        distance(lean,turfLean(delta,shoot.a,turfWind,row*.125+48.))<.0001;
+      bool turfOK=breezeOK && all(greaterThanEqual(patchUV,vec2(16.))) &&
         all(lessThanEqual(patchUV,vec2(240.))) &&
         // The outer probes reach 33.075 cm, just inside the dry fade.
         // Measure their colour and require no sample on the wet side.
         (bank>0. || !onTurf(1.,400.,bank,at)) &&
-        distance(turfColor(soil,vec3(1.),quadrant,bank,.01,.7),soil)<.0001 &&
+        distance(turfColor(soil,vec3(1.),quadrant,bank,.01,.7).rgb,soil)<.0001 &&
         !onTurf(1.,400.,1.,vec2(dir.x*1.35,20.)) &&
         !onTurf(0.,400.,1.,at) && onTurf(1.,400.,1.,vec2(dir.x*1.4,20.)) &&
-        distance(turfColor(soil,vec3(1.),quadrant,1.,.08,.7),soil)<.0001 &&
+        distance(turfColor(soil,vec3(1.),quadrant,1.,.08,.7).rgb,soil)<.0001 &&
         (quadrant.x>.5 ? (quadrant.y>.5 ? bloom.r>3.*bloom.g : bloom.b>bloom.g)
                        : (quadrant.y>.5 ? bloom.b>bloom.g : bloom.g>bloom.b));
       // Every row walks down the camera boom. Preserve the face, hands
