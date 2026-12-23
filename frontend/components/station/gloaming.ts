@@ -1,5 +1,6 @@
 import * as T from "three";
 import { entranceYaw } from "./atlas";
+import { outerDrain } from "./court-paint";
 import { stageLights } from "./rail-contact";
 import { lookoutLights } from "./lookout-border";
 import { piano } from "./piano-place";
@@ -69,7 +70,7 @@ export function plazaProbe() {
 // One small light map in the deck's existing UV space. Walkway lighting
 // does not introduce point lights or duplicate the ground geometry.
 export function nightDeck() {
-  return surface(512, (c) => {
+  const map = surface(512, (c) => {
     c.translate(256, 256);
     c.scale(256 / deckRadius, 256 / deckRadius);
     c.fillStyle = "#000";
@@ -163,13 +164,23 @@ export function nightDeck() {
     for (const x of [-1.54, 1.54])
       for (const z of [-1.54, 1.54])
         pool(table.x + x, table.z + z, 1.45, 1.45, x < 0 ? "#267477" : "#aa5b20");
-    for (const r of [9.45, lightTrack]) {
-      arc(r, 0.38, "#733206");
-      c.setLineDash([0.7, 0.19]);
-      arc(r, 0.125, "#ffb542");
-      c.setLineDash([]);
+    // This sheet carries only indirect light from the two channels.
+    // The grilles and step lights resolve at the actual lens footprint.
+    for (const r of [outerDrain, lightTrack]) {
+      const halo = c.createRadialGradient(0, 0, r - 1, 0, 0, r + 1);
+      halo.addColorStop(0, "#000000");
+      halo.addColorStop(0.5, "#804418");
+      halo.addColorStop(1, "#000000");
+      c.strokeStyle = halo;
+      c.lineWidth = 2;
+      c.beginPath();
+      traceCourse(c, r);
+      c.stroke();
     }
   });
+  // Smooth pools do not need four anisotropic samples at grazing angles.
+  map.anisotropy = 1;
+  return map;
 }
 
 // Keep references to the existing materials, including the leaf cutouts,

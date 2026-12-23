@@ -469,6 +469,9 @@ export function plaza(
   ) {
     pianoLacquer(casework, sky.uniforms);
     sunlight.receive(casework, "wall");
+    // The playable case is assembled after the initial lamp traversal.
+    // Like the distant instrument it lies beyond the glow of the core.
+    lamp.receive(casework);
     // The lid dial emits light. Only the foot of the same batch lies
     // under the instrument and receives its cached sun silhouette.
     if (inset) sunlight.receive(inset, "ground", "onPlinth");

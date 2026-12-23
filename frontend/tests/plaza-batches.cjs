@@ -143,6 +143,41 @@ test("both masonry and brushed metal reuse the atlas and gate fine relief by dep
     assert.ok(shader.fragmentShader.includes("normal=normalize(normal-detail"));
   }
 });
+test("late concert casework and the original island batches cull finite lamps before attenuation", (t) => {
+  const { pavilionLight } = require("./.compiled/pavilion-light");
+  const { plazaSun } = require("./.compiled/sun-pass");
+  const scene = new T.Scene();
+  const floor = new T.MeshStandardMaterial();
+  const sun = plazaSun({}, new T.Group(), floor, new T.Vector3(-16, 24, -9), false);
+  const lamp = pavilionLight();
+  const vista = require("./.compiled/piano-vista").pianoVista(scene).caster;
+  sun.receive(vista.material, "wall");
+  lamp.bind(scene);
+  const { lacquer } = require("./.compiled/grand-piano").grandPiano(scene, 8.6, 15.2);
+  t.after(() => {
+    floor.dispose();
+    disposeScene(scene);
+  });
+  sun.receive(lacquer, "wall");
+  lamp.receive(lacquer);
+  lamp.bind(scene);
+  const slots = [vista.material, lacquer].map((m) => {
+    const shader = { ...T.ShaderLib.standard, uniforms: {} };
+    m.onBeforeCompile(shader, {});
+    assert.equal(shader.uniforms.plazaDepth.value, sun.shadeMap);
+    const src = shader.fragmentShader;
+    const select = src.indexOf("pointLight.position = roomLamp.xyz");
+    const limit = src.indexOf("cutoff <= 0. || dot(gap,gap) < cutoff*cutoff");
+    const power = src.indexOf("getPointLightInfo(");
+    const shade = src.indexOf("if (directLight.visible) RE_Direct");
+    assert.ok(select > 0 && select < limit && limit < power && power < shade);
+    assert.equal(src.split("getPointLightInfo(").length, 2);
+    assert.match(src.slice(power, shade), /directLight.visible = false;/);
+    return shader.uniforms.roomLamp;
+  });
+  assert.equal(slots[0], slots[1]);
+});
+
 test("one local light slot covers every room without overlapping the core or changing the outdoor programs", () => {
   const { pavilionLight } = require("./.compiled/pavilion-light");
   const { zones } = require("./.compiled/zones");
@@ -804,17 +839,30 @@ test("night illumination follows the current deck diameter and ring of lamps", (
     else delete globalThis.document;
   });
   const scales = [],
-    origins = [];
+    origins = [],
+    halos = [];
+  let dashes = 0;
   const ctx = new Proxy(
     {
       scale: (x, y) => scales.push([x, y]),
       translate: (x, y) => origins.push([x, y]),
-      createRadialGradient: () => ({ addColorStop() {} }),
+      setLineDash: (pattern) => { if (pattern.length) dashes++; },
+      createRadialGradient: (x, y, a, u, v, b) => {
+        if (a > 1) halos.push([a, b]);
+        return { addColorStop() {} };
+      },
     },
     { get: (o, k) => o[k] || (() => {}) },
   );
   globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
-  nightDeck().dispose();
+  const map = nightDeck();
+  const { outerDrain } = require("./.compiled/court-paint");
+  const { lightTrack } = require("./.compiled/stage-inlay");
+  assert.equal(map.anisotropy, 1);
+  assert.equal(map.image.width, 512);
+  assert.equal(dashes, 0, "subpixel lamps must stay out of the coarse atlas");
+  assert.deepEqual(halos, [outerDrain, lightTrack].map((r) => [r - 1, r + 1]));
+  map.dispose();
   assert.deepEqual(scales[0], [256 / deckRadius, 256 / deckRadius]);
   const { stageLights } = require("./.compiled/rail-contact");
   const { lookoutLights } = require("./.compiled/lookout-border");

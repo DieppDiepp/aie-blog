@@ -6,7 +6,7 @@ import {
   outerDrain,
   plate,
 } from "./court-paint";
-import { brassBands } from "./stage-inlay";
+import { brassBands, lightPanels, lightTrack } from "./stage-inlay";
 import { piano } from "./piano-place";
 import { table } from "./chess-place";
 
@@ -40,6 +40,35 @@ export const courtFinish = /* glsl */ `
     return vec2(max(1.-smoothstep(14.5,16.,r),autumn),autumn);
   }
 
+  // Keep the 132 lights at their true width. One texel of the night
+  // atlas spans 41 cm, over three times the whole illuminated channel.
+  bool onLightTrack(float r){
+    return abs(r-${lightTrack})<.32;
+  }
+
+  float courseLight(vec2 p,float r,vec2 dx,vec2 dy,float fade,
+                    inout vec3 color,inout float roughness,inout vec2 slope){
+    vec2 radial=p/r;
+    vec2 tangent=vec2(radial.y,-radial.x);
+    float dr=max(.001,abs(dot(dx,radial))+abs(dot(dy,radial)));
+    float dt=max(.001,abs(dot(dx,tangent))+abs(dot(dy,tangent)));
+    float v=r-${lightTrack};
+    float edge=abs(v);
+    float panel=clamp((.151+.5*dr-edge)/dr,0.,1.)*fade;
+    // The brushed frame interrupts the glass at every joint.
+    float turn=atan(p.x,p.y==0.?.000001:p.y)/6.283185307;
+    float u=abs(fract(${lightPanels}.*turn+.5)-.5)*${(2 * Math.PI * lightTrack / lightPanels).toFixed(8)};
+    float lens=clamp((.055+.5*dr-edge)/dr,0.,min(1.,.11/dr))*
+               clamp((.345+.5*dt-u)/dt,0.,1.);
+    float lip=clamp((.014+.5*dr-abs(edge-.117))/dr,0.,min(1.,.028/dr));
+    float rivet=1.-smoothstep(.017,.029+.5*dt,abs(u-.393)+edge);
+    vec3 housing=mix(vec3(.055,.059,.07),vec3(.62,.305,.094),max(lip,rivet));
+    color=mix(color,mix(housing,vec3(.93,.54,.18),lens),panel);
+    slope=mix(slope,.29*lip*sign(v)*radial,panel);
+    roughness=mix(roughness,.38-.15*lip,panel);
+    return panel*(.54*lens+.13*rivet);
+  }
+
   float courtFinish(sampler2D atlas,vec2 p,float r,float turn,vec2 dx,vec2 dy,
                     float spread,inout vec3 color,inout float roughness,inout vec2 slope){
     bool inner=r<7.;
@@ -60,6 +89,11 @@ export const courtFinish = /* glsl */ `
       d=radius-(east?${recital.radius}:${chess.radius});
       width=east?${recital.width}:${chess.width};
     }
+    // A positive distance is outside the local stage. Blend the end
+    // of the track under the brass lip, never across either instrument.
+    float trackGlow=0.;
+    if(d>0. && onLightTrack(r))
+      trackGlow=courseLight(p,r,dx,dy,fade,color,roughness,slope);
     if(abs(d)<width*.5+spread){
       vec2 outward=local/radius;
       vec2 along=vec2(outward.y,-outward.x);
@@ -85,7 +119,7 @@ export const courtFinish = /* glsl */ `
       slope=mix(slope,outward*sign(d)*.33*lip,cover);
       color=mix(color,metal.rgb,cover);
       roughness=mix(roughness,.41-.17*lip,cover);
-      return (1.-metal.a)*cover;
+      return mix(trackGlow,1.-metal.a,cover);
     }
 
     if(abs(r-5.97)<.4){
@@ -104,7 +138,7 @@ export const courtFinish = /* glsl */ `
 
     // Seed whole tiles so no petal straddles a seam. Two reflected
     // motifs suggest windrows without individual planes or draw calls.
-    if(r<6.5 || spread>=.082) return 0.;
+    if(r<6.5 || spread>=.082 || (r>=16. && p.y>=-14.)) return trackGlow;
     vec2 tile=floor(p/1.5);
     float seed=fract(52.982*fract(dot(tile,vec2(.06711056,.00583715))+.273));
     // Wind carries the elder's amber leaves back down the outer tiles.
@@ -123,6 +157,6 @@ export const courtFinish = /* glsl */ `
       color=mix(color,petals.rgb,a);
       roughness=mix(roughness,.73,a);
     }
-    return 0.;
+    return trackGlow;
   }
 `;

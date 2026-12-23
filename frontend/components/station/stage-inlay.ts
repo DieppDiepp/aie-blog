@@ -15,6 +15,7 @@ export const brassBands = {
 // Break the old circular course just under each band, so the brass
 // border joins the light track instead of cutting through the stage.
 export const lightTrack = 18.6;
+export const lightPanels = 132;
 
 function crossing(site: { x: number; z: number }, radius: number) {
   const d = Math.hypot(site.x, site.z);

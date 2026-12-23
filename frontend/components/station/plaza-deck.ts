@@ -228,7 +228,7 @@ export function deck(
      vec2 ripple=(sampleStone.gb-.5)*.18+(sediment.gb-.5)*.083;
      vec2 incline=(bevel*.27+ripple)*clarity+bladeLean;
      float guide=0.;
-     if(spread<.15 && onApron(slab,radius))
+     if(spread<.15 && (onApron(slab,radius) || onLightTrack(radius)))
        guide=courtFinish(map,slab,radius,turn,slopeX,slopeY,spread,diffuseColor.rgb,roughnessFactor,incline);
      #ifndef STATION_COURT
      float pathLight=0.;

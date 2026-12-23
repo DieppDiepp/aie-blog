@@ -26,7 +26,20 @@ function lighting(source: string) {
         pointLight.decay = 1.65;
       }
     }
-    getPointLightInfo( pointLight, geometryPosition, directLight );`,
+    // The room and the core both have finite ranges. Reject in squared
+    // metres before distance attenuation, including the decay power.
+    // A zero cutoff retains Three's infinite point source convention.
+    {
+      vec3 gap = pointLight.position - geometryPosition;
+      float cutoff = pointLight.distance;
+      if (cutoff <= 0. || dot(gap,gap) < cutoff*cutoff) {
+        getPointLightInfo( pointLight, geometryPosition, directLight );
+      } else {
+        directLight.visible = false;
+        directLight.color = vec3(0.);
+        directLight.direction = vec3(0.);
+      }
+    }`,
     )
     // Only the first RE_Direct is the point-light loop. Skip specular and
     // diffuse work on the many fragments outside both finite light volumes.
@@ -83,5 +96,5 @@ export function pavilionLight() {
   function fade(amount: number) {
     tint.value.copy(color).multiplyScalar(amount);
   }
-  return { bind, enter, leave, view, fade };
+  return { bind, receive, enter, leave, view, fade };
 }

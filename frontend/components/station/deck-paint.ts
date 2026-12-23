@@ -85,6 +85,9 @@ export function paintDeck(c: Brush) {
     orbit(r, 0.32, "#817773");
     orbit(r, 0.24, "#c9aa81");
     orbit(r, 0.12, "#514e50");
+    // The 5 cm contacts cannot be resolved by the baked 10 cm texels.
+    // Only the distant garden trim still needs the dotted undercoat.
+    if (r === lightTrack) continue;
     c.setLineDash([0.05, 0.09]);
     orbit(r, 0.12, "#d8d5c5");
     c.setLineDash([]);

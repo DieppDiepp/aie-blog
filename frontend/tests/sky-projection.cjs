@@ -245,6 +245,24 @@ module.exports = function checkSkyProjection() {
           groundLeaves(bridge,radius)==vec2(0.) &&
           groundLeaves(vec2(deck.x,-10.),11.)==vec2(1.,0.);
       }
+      // Project the actual lane lights at both sides of the angle seam.
+      // Every other column probes a joint. Change pixel footprint between
+      // 2 mm and 14 cm, including subpixel coverage at the grazing edge.
+      bool courseOK;
+      {
+        float segment=mod(row,132.)+.5*mod(floor(uv.x*256.),2.);
+        float theta=(segment-66.)*6.28318530718/132.;
+        vec2 aim=vec2(sin(theta),cos(theta));
+        float pixel=.002+.138*uv.x;
+        vec2 dr=aim*pixel, dt=vec2(aim.y,-aim.x)*.005;
+        vec3 col=vec3(0.);
+        float coat=.8;
+        vec2 slope=vec2(0.);
+        float lamp=courseLight(aim*18.6,18.6,dr,dt,1.,col,coat,slope);
+        float expected=fract(segment)<.1?.54*min(1.,.11/pixel):0.;
+        courseOK=abs(lamp-expected)<.001 && coat<.4 &&
+          onLightTrack(18.6) && !onLightTrack(19.) && !onLightTrack(18.);
+      }
       // Check the two optical depths on both rings with oblique rays.
       // Cross the UV seam and clock wrap together, even at negative bays.
       bool chartOK;
@@ -301,7 +319,7 @@ module.exports = function checkSkyProjection() {
         distance(spun,axisN)<.0002 && abs(length(spun)-1.)<.0015 &&
         distance(spun.yz,row<254. ? vec2(-sin(3.*a),cos(3.*a)) : vec2(0.,1.))<.003 &&
         steady==vec3(18.17,.08,signZ*.136) && rod==vec3(-1.,0.,0.);
-      verdict=vec4(!packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!leavesOK ? .0625 : !chartOK ? .125 : !dockOK ? .25 : !orbit ? .5 : matchBank ? 0. : 1.,
+      verdict=vec4(!courseOK ? .125 : !packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!leavesOK ? .0625 : !chartOK ? .125 : !dockOK ? .25 : !orbit ? .5 : matchBank ? 0. : 1.,
         !lilyOK ? .0625 : !lensOK ? .125 : !pavingOK ? .1875 : !turfOK ? .25 : !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
     }`,
   );
@@ -326,6 +344,7 @@ module.exports = function checkSkyProjection() {
     if (buf[i + 1] && buf[i + 1] < 200) throw Error("Dial drift at sample " + i / 4);
     if (buf[i + 1]) throw Error("Shoreline drift at sample " + i / 4);
     if (!buf[i + 3]) throw Error("Wall shadow leaked at sample " + i / 4);
+    if (buf[i] && buf[i] < 48) throw Error("Light course flicker at sample " + i / 4);
     if (buf[i] && buf[i] < 90) throw Error("District panel drift at sample " + i / 4);
     if (buf[i] && buf[i] < 200) throw Error("Atlas hinge drift at sample " + i / 4);
     if (buf[i])
