@@ -1033,6 +1033,131 @@ test("the compressed bridge intervals preserve pitch, cover every lamp bay and m
   }
 });
 
+test("the promenade galleries meet the curb and fit the same shader as the bridge spars", () => {
+  const { coastPoint } = lib("archipelago");
+  const scene = new T.Scene(), paint = new T.ShaderMaterial();
+  const clip = lib("promenade-hull").promenadeHull(scene, paint);
+  const mesh = scene.getObjectByName("Promenade hull");
+  const g = mesh.geometry, { position, normal, uv } = g.attributes;
+  const budget = [g.index, ...Object.values(g.attributes), mesh.instanceMatrix]
+    .reduce((bytes, attr) => bytes + attr.array.byteLength, 0);
+  assert.equal(mesh.material, paint);
+  assert.ok(mesh.renderOrder > 90 && mesh.renderOrder < 100);
+  assert.ok(budget <= 20000 && g.index.count / 3 <= 720);
+  assert.ok(position.array instanceof Int16Array && normal.normalized);
+  const matrix = new T.Matrix4();
+  mesh.getMatrixAt(0, matrix);
+  const points = Array.from({ length: position.count }, (_, i) =>
+    new T.Vector3().fromBufferAttribute(position, i).applyMatrix4(matrix));
+  const panels = [];
+  for (let i = 0; i < shore.length; i++) {
+    if (bridges.some(({ rim }) => i >= rim.first && i < rim.first + rim.count))
+      continue;
+    const span = bridges.some(({ rim }) =>
+      i === rim.first - 1 || i === rim.first + rim.count);
+    const base = panels.length * 32;
+    panels.push(base);
+    const finishes = new Set();
+    for (let row = 0; row < 8; row++) {
+      const k = base + 4 * row;
+      const finish = uv.getY(k) / 2;
+      finishes.add(finish);
+      assert.ok(uv.getX(k + 2) >= 6 && uv.getX(k + 2) < 256);
+      for (let side = 0; side < 2; side++) {
+        const j = k + 2 * side;
+        assert.equal(uv.getY(j + 1), finish * 2 + 1);
+        assert.ok(points[j + 1].y < points[j].y);
+        if (row) assert.deepEqual(points[j], points[j - 3], "open cladding seam");
+        else {
+          const top = coastPoint((i + side) % shore.length, .43);
+          assert.ok(Math.hypot(top.x - points[j].x, top.z - points[j].z) < .008);
+          assert.ok(points[j].y > -.314 && points[j].y < -.26);
+        }
+      }
+    }
+    assert.equal(finishes.has(4), !span, "windows only on the occupied deck");
+    assert.ok(finishes.has(11) && finishes.has(3) && finishes.has(6));
+  }
+  assert.equal(panels.length * 32, position.count);
+  const full = g.index.array.slice(), n = new T.Vector3();
+  const faces = [];
+  for (let i = 0; i < full.length; i += 3) {
+    const tri = new T.Triangle(points[full[i]], points[full[i+1]], points[full[i+2]]);
+    const facing = tri.getNormal(new T.Vector3());
+    assert.ok(tri.getArea() > 1e-4 && facing.y < 0);
+    assert.ok(n.fromBufferAttribute(normal, full[i]).dot(facing) > .99);
+    faces.push({
+      plane: new T.Plane().setFromNormalAndCoplanarPoint(facing, tri.a),
+      bounds: new T.Box3().setFromPoints([tri.a, tri.b, tri.c]),
+    });
+  }
+  // Turn, cross to the other side, then go underneath as in scenic mode.
+  // An off-axis lens may see only the tip of an otherwise hidden balcony.
+  const camera = new T.PerspectiveCamera(42, .8, .1, 100);
+  const lens = new T.Frustum();
+  let smallest = Infinity;
+  for (let k = 0; k < 52; k++) {
+    camera.position.set(19 * Math.sin(k), k % 3 ? 2.6 : -6, 16 * Math.cos(k));
+    camera.lookAt(7 * Math.sin(k * .71), -.9, 17 * Math.cos(k * .57));
+    camera.updateMatrixWorld();
+    lens.setFromProjectionMatrix(matrix.multiplyMatrices(
+      camera.projectionMatrix, camera.matrixWorldInverse));
+    clip(lens, camera.position);
+    const version = g.index.version;
+    clip(lens, camera.position);
+    assert.equal(g.index.version, version, "stationary lens rewrote indices");
+    const count = g.drawRange.count;
+    assert.equal(mesh.visible, count > 0);
+    smallest = Math.min(smallest, count);
+    const indices = new Set(g.index.array.subarray(0, count));
+    for (let j = 0; j < faces.length; j++) {
+      if (indices.has(full[3 * j])) continue;
+      const { plane, bounds } = faces[j];
+      assert.ok(plane.distanceToPoint(camera.position) < 0 ||
+        !lens.intersectsBox(bounds), "visible strip lost at turn " + k);
+    }
+  }
+  assert.ok(smallest < full.length / 4);
+  clip({ intersectsBox: () => true }, new T.Vector3(0, -5, 0));
+  assert.deepEqual(g.index.array, full, "missing section after reopening the view");
+});
+
+test("W stays down around the chess and concert decks when turning off the lip", () => {
+  const { coastPoint } = lib("archipelago");
+  const first = bridges[0].rim.first + bridges[0].rim.count + 1;
+  const last = bridges[1].rim.first - 1;
+  for (let i = first; i < last; i++) {
+    const a = coastPoint(i, 0), b = coastPoint(i + 1, 0);
+    const dx = b.x - a.x, dz = b.z - a.z, length = Math.hypot(dx, dz);
+    const nx = dz / length, nz = -dx / length;
+    const x = .5 * (a.x + b.x), z = .5 * (a.z + b.z);
+    for (const tilt of [-.22, 0, .22])
+      for (const hz of [15, 60, 144, 240]) {
+        const label = [i, tilt, hz].join("/");
+        const w = new Walker({
+          ...spawn, x: x - .46 * nx, z: z - .46 * nz,
+          yaw: Math.atan2(-nx, -nz) + tilt,
+        });
+        w.keys.add("w", 0);
+        for (let j = 0; j < Math.ceil(.27 * hz); j++) {
+          w.step(1 / hz);
+          assert.equal(w.keys.directions, "w");
+          assert.ok(w.locomotionActive && onLand(w.pose.x, w.pose.z), label);
+        }
+        const along = (w.pose.x - x) * dx + (w.pose.z - z) * dz;
+        assert.ok(Math.abs(along) > .18 * length, label);
+        for (let j = 0; j < Math.ceil(.32 * hz); j++) w.step(1 / hz);
+        const touch = { ...w.pose };
+        w.pose.yaw += Math.PI;
+        for (let j = 0; j < Math.ceil(.18 * hz); j++) w.step(1 / hz);
+        assert.ok(Math.hypot(w.pose.x - touch.x, w.pose.z - touch.z) > .26, label);
+        w.keys.delete("w", 1000);
+        for (let j = 0; j < hz; j++) w.step(1 / hz);
+        assert.equal(w.locomotionActive, false, label);
+      }
+  }
+});
+
 test("bridge standards reuse lamp sockets and stay clear of the walk at full sail", () => {
   const scene = new T.Scene(), wind = new (lib("crosswind").Crosswind)();
   const { clip } = lib("bridge-standards").bridgeStandards(scene, wind, {

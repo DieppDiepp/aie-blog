@@ -239,9 +239,7 @@ export function islandEdges(land: T.Group, m: Finish, pane: Paint) {
   trim(land, m.brass, 0.24, 0.055, 0.43, 0.055, rims);
   trim(land, m.ivory, 0.43, 0.055, 0.43, -0.26, rims);
   trim(land, m.amber, 0.43, -0.26, 0.43, -0.314, rims);
-  trim(land, m.grey, 0.43, -0.314, 0.23, -0.62, rims);
-  trim(land, m.ink, 0.23, -0.62, -0.3, -2.3, rims);
-  trim(land, m.copper, -0.3, -2.3, -0.38, -2.44, rims);
+  // The packed promenade hull continues beneath the illuminated lip.
   // The core is enclosed below the plaza, including from the new gaps.
   part(
     land,

@@ -20,6 +20,7 @@ import { terrainHeight } from "./terrain";
 import { deckY, elderRadius } from "./deck-bounds";
 import { islandEdges, pavilionSlabs } from "./island-deck";
 import { promenadeEdge } from "./balcony";
+import { promenadeHull } from "./promenade-hull";
 import { domeShell } from "./astronomy/shell";
 import { domeShutters } from "./astronomy/shutters";
 import { pavilionStream, type PavilionReading } from "./pavilion-stream";
@@ -195,6 +196,7 @@ export function plaza(
   const easternDome = group(land);
   const pane = glazing(sky.uniforms);
   const lamps = islandEdges(land, palette, pane);
+  const skirt = promenadeHull(scene, hull.paint);
   floatingCrags(land, stone);
   const transit = skyway(scene, land, palette, sky.uniforms);
   const pool = reflectingPool(scene, land);
@@ -429,6 +431,7 @@ export function plaza(
       pool.clip(frustum);
       const exposed = screen(view);
       hull(frustum, exposed);
+      skirt(frustum, view.position);
       towers(frustum);
       falls(frustum, exposed);
       gates.clip(frustum);
