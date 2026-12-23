@@ -7,6 +7,7 @@ import {
   elderRadius,
   lampRadius,
 } from "./deck-bounds";
+import { paintTurf } from "./turf-paint";
 import { paintIsland } from "./island-paving";
 import { bridges, shore } from "./archipelago";
 import { apron, outerDrain, paintCourt } from "./court-paint";
@@ -160,6 +161,7 @@ export function paintDeck(c: Brush) {
   markGaps(c);
   c.restore();
   paintCourt(c);
+  paintTurf(c);
 }
 
 // The floor is opaque. Reserve half alpha in the unused parts of its

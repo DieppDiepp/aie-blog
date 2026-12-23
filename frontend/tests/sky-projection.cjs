@@ -24,6 +24,7 @@ module.exports = function checkSkyProjection() {
   if (!window.wallSunGLSL) throw Error("Missing sun and fill on the plaza walls");
   if (!window.trunkGLSL) throw Error("Missing tree projection");
   if (!window.gardenGLSL) throw Error("Missing garden projection");
+  if (!window.turfGLSL) throw Error("Missing island turf");
   if (!window.shoreGLSL) throw Error("Missing spring projection");
   if (!window.skyProjectionGLSL) throw Error("Missing station sky shader");
   add(
@@ -35,7 +36,7 @@ module.exports = function checkSkyProjection() {
   );
   add(
     gl.FRAGMENT_SHADER,
-    window.skyProjectionGLSL + window.shoreGLSL +
+    window.skyProjectionGLSL + window.shoreGLSL + window.turfGLSL +
       window.gardenGLSL + window.trunkGLSL + window.hillGLSL + window.panelGLSL + window.dockGLSL + window.workshopGLSL +
       `
     // An opaque blocker shades the key only. For the back side of a
@@ -79,6 +80,22 @@ module.exports = function checkSkyProjection() {
       vec2 delta=at.y*axis+at.x*vec2(axis.y,-axis.x);
       float bank=coveDepth(toIsland(delta,walkwayAxis(quadrant)),dir.y);
       bool matchBank=abs(bank-5.25*offset)<.003 && bank*offset>0.;
+      // Dry foliage shares the bottom-left atlas corner. Exercise
+      // the actual approach, cove, mip fade and all four palettes.
+      vec2 patchUV=turfUV(delta*4.)*2048.;
+      vec3 soil=quadrant==vec2(1.) ? vec3(.6,.24,.08) : vec3(.18,.4,.14);
+      vec3 bloom=turfColor(soil,vec3(1.),quadrant,1.,.01,.7);
+      bool turfOK=all(greaterThanEqual(patchUV,vec2(16.))) &&
+        all(lessThanEqual(patchUV,vec2(240.))) &&
+        // The outer probes reach 33.075 cm, just inside the dry fade.
+        // Measure their colour and require no sample on the wet side.
+        (bank>0. || !onTurf(1.,400.,bank,at)) &&
+        distance(turfColor(soil,vec3(1.),quadrant,bank,.01,.7),soil)<.0001 &&
+        !onTurf(1.,400.,1.,vec2(dir.x*1.35,20.)) &&
+        !onTurf(0.,400.,1.,at) && onTurf(1.,400.,1.,vec2(dir.x*1.4,20.)) &&
+        distance(turfColor(soil,vec3(1.),quadrant,1.,.08,.7),soil)<.0001 &&
+        (quadrant.x>.5 ? (quadrant.y>.5 ? bloom.r>3.*bloom.g : bloom.b>bloom.g)
+                       : (quadrant.y>.5 ? bloom.b>bloom.g : bloom.g>bloom.b));
       // Every row walks down the camera boom. Preserve the face, hands
       // and hem, including on grass whose opening is slightly narrower.
       // The same trunk seen over a metre to either side must stay solid.
@@ -172,7 +189,7 @@ module.exports = function checkSkyProjection() {
         distance(spun.yz,row<254. ? vec2(-sin(3.*a),cos(3.*a)) : vec2(0.,1.))<.003 &&
         steady==vec3(18.17,.08,signZ*.136) && rod==vec3(-1.,0.,0.);
       verdict=vec4(!packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!dockOK ? .25 : !orbit ? .5 : matchBank ? 0. : 1.,
-        !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
+        !turfOK ? .25 : !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
     }`,
   );
   gl.linkProgram(program);
@@ -184,6 +201,7 @@ module.exports = function checkSkyProjection() {
   gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, buf);
   if (gl.getError() !== gl.NO_ERROR) throw Error("Sky check failed to render");
   for (let i = 0; i < buf.length; i += 4) {
+    if (buf[i + 2] && buf[i + 2] < 90) throw Error("Turf drift at sample " + i / 4);
     if (buf[i + 2] && buf[i + 2] < 200) throw Error("Petal flight drift at sample " + i / 4);
     if (buf[i + 2]) throw Error("Foliage visibility drift at sample " + i / 4);
     if (buf[i + 1] && buf[i + 1] < 90) throw Error("Dock drift at sample " + i / 4);

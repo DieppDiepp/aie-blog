@@ -98,6 +98,10 @@ module.exports = async function checkRecovery(browser, base) {
             window.shoreGLSL =
               code.slice(shore, code.indexOf("float washCove(", shore)) +
               code.slice(axis, code.indexOf("vec2 walkwayFinish(", axis));
+          const turf = code.indexOf("bool onTurf(");
+          const tint = code.indexOf("vec3 turfColor(", turf);
+          if (turf >= 0 && tint > turf)
+            window.turfGLSL = code.slice(turf, code.indexOf("}", tint) + 1);
           const rail = code.indexOf("float postAlignment(");
           const gallery = code.indexOf("vec3 galleryBounce(", rail);
           if (rail !== -1 && gallery > rail)

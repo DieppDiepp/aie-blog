@@ -4,6 +4,7 @@ import { islandDeck } from "./island-deck";
 import { railBounce } from "./well-rail";
 import { innerDrain, outerDrain } from "./court-paint";
 import { courtFinish } from "./court-finish";
+import { turfFinish } from "./turf-finish";
 import { walkwayFinish } from "./walkway";
 import { deckRadius, deckY, islandRadius } from "./deck-bounds";
 import { localSheet, type LoadSheet } from "./scenery";
@@ -79,7 +80,7 @@ export function deck(
       "uniform sampler2D strata;\n" +
       (court ? "#define STATION_COURT\n" : shoals) +
       railBounce +
-      (court ? "" : polishedStone + walkwayFinish) +
+      (court ? "" : polishedStone + walkwayFinish + turfFinish) +
       courtFinish +
       "\n" +
       shader.fragmentShader
@@ -141,7 +142,21 @@ export function deck(
       #endif
       float closeUp=(1.-smoothstep(.095,.25,spread))*(1.-spring);
       vec4 sediment=vec4(${stoneMean.join(",")});
-      if(closeUp>.001)sediment=mix(sediment,textureGrad(strata,grainUV,dx,dy),closeUp);
+      if(closeUp>.001){
+        #ifndef STATION_COURT
+        // The turf reuses the fine stone sample budget. Measure the
+        // footprint before wrapping. At 70 texels/m even the last
+        // visible mip fits inside the 16 px gutter.
+        if(onTurf(meadow,radius2,bank,islandUV)){
+          if(spread<.08){
+            float mip=log2(max(1.,spread*70.));
+            vec3 leaf=textureLod(map,turfUV(slab),mip).rgb;
+            diffuseColor.rgb=turfColor(diffuseColor.rgb,leaf,eastSouth,bank,spread,sampleStone.r);
+          }
+        }else
+        #endif
+        sediment=mix(sediment,textureGrad(strata,grainUV,dx,dy),closeUp);
+      }
       float chalk=sampleStone.r-.5;
       float flecks=sampleStone.a-.54;
       float wear=smoothstep(.435,.499,joint)*(1.-meadow);

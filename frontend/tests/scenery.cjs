@@ -442,6 +442,47 @@ test("all 96 curved slabs meet the drains and the shader's wrapped tile grid", (
   assert.equal(paths.length, 0);
 });
 
+test("ground cover wraps inside the spare deck corner and keeps the deck silhouette clear", () => {
+  const { paintTurf, turf } = require("./.compiled/turf-paint");
+  const [width, height] = sizes.deck;
+  const { x, y, size, gutter } = turf;
+  const extent = size + 2 * gutter;
+  assert.ok(Math.hypot(width / 2 - x - extent / 2, y - height / 2 - extent / 2) > width / 2 + 48);
+  const c = new Paper(width, height).getContext("2d");
+  let clip = false, fills = 0;
+  const roots = new Set();
+  const key = (u, v) => [u.toFixed(5), v.toFixed(5)].join();
+  c.translate = (u, v) => assert.deepEqual([u, v], [gutter, height - extent + gutter]);
+  c.rect = (...args) => assert.deepEqual(args, [-gutter, -gutter, extent, extent]);
+  c.clip = () => { clip = true; };
+  c.fillRect = (...args) => {
+    assert.ok(clip);
+    assert.deepEqual(args, [-gutter, -gutter, extent, extent]);
+    assert.equal(c.fillStyle, "#bc0000");
+  };
+  c.moveTo = (u, v) => roots.add(key(u, v));
+  c.fill = () => {
+    assert.ok(clip);
+    fills++;
+  };
+  paintTurf(c);
+  assert.ok(fills > 1500 && fills < 3400);
+  let wrapped = 0;
+  for (const entry of roots) {
+    const [u, v] = entry.split(",").map(Number);
+    if (u < 0 || u >= size || v < 0 || v >= size) continue;
+    for (const dx of [-size, 0, size])
+      for (const dy of [-size, 0, size]) {
+        if (!dx && !dy) continue;
+        const a = u + dx, b = v + dy;
+        if (Math.min(a, b, size - a, size - b) < -gutter) continue;
+        assert.ok(roots.has(key(a, b)), "missing repeated sprig at " + entry);
+        wrapped++;
+      }
+  }
+  assert.ok(wrapped > 80);
+});
+
 test("the plaza samples the same deck in the fragment stage using continuous world gradients", () => {
   const { deck } = require("./.compiled/plaza-deck");
   const { courtFinish } = require("./.compiled/court-finish");
@@ -458,6 +499,10 @@ test("the plaza samples the same deck in the fragment stage using continuous wor
   assert.equal(material.map, atlas);
   assert.equal(shader.vertexShader, T.ShaderLib.standard.vertexShader);
   assert.ok(source.includes(courtFinish));
+  assert.match(source, /if\(onTurf\(meadow,radius2,bank,islandUV\)\)/);
+  assert.equal(source.match(/textureLod\(map,turfUV\(/g)?.length, 1);
+  assert.match(source, /if\(spread<\.08\)\{[^}]+textureLod\(map,turfUV\(slab\),mip\)/);
+  assert.match(source, /\}else\s+#endif\s+sediment=mix\(sediment,textureGrad\(strata/);
   assert.ok(source.indexOf("dFdy(slab)") < source.indexOf("guide=courtFinish(map,"));
   assert.match(source, /guide=courtFinish\(map,slab,radius,turn,slopeX,slopeY/);
   assert.doesNotMatch(courtFinish, /uniform\s+sampler|\b(?:dFdx|dFdy|texture|texture2D|fwidth)\(/);
