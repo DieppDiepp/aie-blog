@@ -69,10 +69,11 @@ export function boomHeight(distance: number, reach: number, natural: number) {
   const radius = Math.min(reach, 6.45);
   const t = Math.max(0, 1 - (distance / radius) ** 2);
   // A close full-body shot has little spare room above the hair.
-  // Start lifting earlier on contact, preserving both end positions
-  // and the gentle response of the long exploration boom.
+  // Lift earlier to clear the heel at close zoom. The cubic keeps
+  // the initial response at contact and flattens the overhead turn.
   const close = Math.max(0, Math.min(1, (4.75 - reach) / 1.8));
-  const lift = (t * t) / (1 - close + close * (t * t + 0.24 * (1 - t)));
+  const lift =
+    (t * t) / (1 - close + close * (t * t + 0.24 * (1 - t) ** 3));
   return natural + Math.max(0, radius - natural) * lift;
 }
 
@@ -87,7 +88,6 @@ function bridgeLead(
   arm: number,
   rise: number,
   natural: number,
-  halfHeight: number,
 ) {
   const lift = rise - natural;
   if (lift <= 0) return 0;
@@ -99,14 +99,8 @@ function bridgeLead(
   if (r2 >= 100) return 0;
   const ease = (v: number) => (v >= 1 ? 1 : v * v * (3 - 2 * v));
   const align = ease(towardWell / (0.9 * Math.hypot(target.x, target.z)));
-  // Fade out between 7 and 10 m from the well, before reaching the
-  // island. The last angle is the vertical span of the standing player.
-  const weight = align * ease((100 - r2) / 51) * ease(lift / 4.8);
-  const feet = Math.atan2(arm * 1.75, arm * arm + rise * (rise + 1.75));
-  return Math.min(
-    0.47 * weight,
-    Math.max(0, Math.atan(0.82 * halfHeight) - feet),
-  );
+  // Fade out between 7 and 10 m from the well, before reaching the island.
+  return 0.47 * align * ease((100 - r2) / 51) * ease(lift / 4.8);
 }
 
 // When the boom is almost vertical, a wall can clear the lens but
@@ -180,17 +174,26 @@ export function frameBoom(
     camera.position.y += lift;
   }
   camera.lookAt(target);
-  const halfHeight = Math.tan((camera.fov * Math.PI) / 360) / camera.zoom;
-  const lead = bridgeLead(target, ux, uz, distance, rise, natural, halfHeight);
-  if (lead) camera.rotateX(lead);
-  // At a lookout the boom has already reached its lower stop. Tilt the
-  // lens the remaining few degrees, keeping the feet inside the frame.
-  if (pitch < -0.13 && !lead && distance > 0.1) {
-    const vertical = camera.position.y - target.y;
-    const feet =
-      Math.atan2(vertical + 1.75, distance) - Math.atan2(vertical, distance);
-    const spare = Math.max(0, Math.atan(0.82 * halfHeight) - feet);
-    camera.rotateX(Math.min(spare, -pitch - 0.13));
+  // Ease through the stronger of the bridge and manual tilts. Dropping
+  // the manual tilt at the first hint of lift made the lens jump at a tangent.
+  const lead = Math.max(
+    bridgeLead(target, ux, uz, distance, rise, natural),
+    -pitch - 0.13,
+  );
+  if (lead > 0) {
+    // A steep view puts the trailing heel below the planted foot.
+    // Project a 64 cm backswing via the cross and dot products with the
+    // boom. Leave the key hints clear without reading the rig each frame.
+    const lift = Math.min(1, (rise - natural) / 1.2);
+    const swing = 0.64 * lift;
+    const y = camera.position.y - target.y;
+    const feet = Math.atan2(
+      distance * 1.75 + y * swing,
+      distance * (distance - swing) + y * (y + 1.75),
+    );
+    const halfHeight = Math.tan((camera.fov * Math.PI) / 360) / camera.zoom;
+    const spare = Math.atan((0.82 - 0.1 * lift) * halfHeight) - feet;
+    if (spare > 0) camera.rotateX(Math.min(spare, lead));
   }
   clearEaves(camera.position, target, rise, camera.aspect, camera.zoom);
 }

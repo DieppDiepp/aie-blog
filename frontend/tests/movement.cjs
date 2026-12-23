@@ -1353,6 +1353,24 @@ test("extending the view across the well toward the chess terrace never reverses
   }
 });
 
+test("looking up across the well tangent never drops the manual tilt", () => {
+  const { frameBoom } = require("./.compiled/boom");
+  const T = require("three");
+  const cam = new T.PerspectiveCamera(53, 16 / 9, 0.1, 200);
+  const pivot = new T.Vector3(0, 1.66, 5.2), q = new T.Quaternion();
+  const pitch = -0.26, reach = 6.95;
+  for (const side of [-1, 1]) {
+    for (let i = -120; i <= 120; i++) {
+      const yaw = side * (90 + i / 10) * Math.PI / 180;
+      const ux = Math.sin(yaw), uz = Math.cos(yaw);
+      const arm = boomLimit(pivot, ux, uz, reach * Math.cos(pitch));
+      frameBoom(cam, pivot, ux, uz, arm, reach, pitch);
+      if (i > -120) assert.ok(q.angleTo(cam.quaternion) < 0.012);
+      q.copy(cam.quaternion);
+    }
+  }
+});
+
 test("a turn at the well stays smooth at the widest phone zoom and keeps the boots in view", () => {
   const { frameBoom } = require("./.compiled/boom");
   const T = require("three");

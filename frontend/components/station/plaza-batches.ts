@@ -12,22 +12,39 @@ import { deckRadius, deckOpening, deckY } from "./deck-bounds";
 const hole = deckOpening + 0.04,
   shaft = 3.25;
 const levels = [-4.4, -2.9, -1.4, -0.7];
-function hiddenBelow(camera: T.Camera) {
+function hiddenBelow(camera: T.Camera, view: T.Frustum, hasPool: boolean) {
   if (!(camera instanceof T.PerspectiveCamera)) return -Infinity;
   const m = camera.matrixWorld.elements;
   const r = Math.hypot(m[12], m[14]);
   if (r <= hole || r > deckRadius - 0.1) return -Infinity;
+  // Only count on the opaque lily bed over the unbroken central deck
+  // and its north/south promenade. From a bridge the eye can be over air.
+  const lined =
+    hasPool &&
+    (r < 7.7 || (Math.abs(m[12]) < 3.5 && Math.abs(m[14]) < 20));
   const h = m[13] - deckY + 0.004;
   // Even the corners of an off-centre near plane must clear the floor.
   const p = camera.projectionMatrix.elements;
   if (
     h <=
-    0.01 +
+    (lined ? 0.15 : 0.01) +
       camera.near *
         (1 + (1 + Math.abs(p[8])) / p[0] + (1 + Math.abs(p[9])) / p[5])
   )
     return -Infinity;
-  return deckY - 0.004 - (h * (shaft + hole)) / (r - hole);
+  if (lined) {
+    // Every ray to a gallery must pass through the opening in the
+    // liner. Reject the entire stack when even the padded disc just
+    // above the bronze lip misses a plane. No per-material tests.
+    for (let i = 0; i < 6; i++) {
+      const { normal: n, constant } = view.planes[i];
+      const d = constant + 0.05 * n.y;
+      if (d < 0 && d * d > shaft * shaft * (n.x * n.x + n.z * n.z))
+        return 0;
+    }
+  }
+  const opening = lined ? shaft : hole;
+  return deckY - 0.004 - (h * (shaft + opening)) / (r - opening);
 }
 function band(a: T.Vector3, b: T.Vector3, c: T.Vector3) {
   const y = Math.max(a.y, b.y, c.y);
@@ -158,7 +175,15 @@ export function partition(
     tags,
     (x, z) => 2 * (levels.length + cell(x, z)) + 1,
   );
-  return partitionBy(geo, band, { tags, margin, ceilings: levels, record });
+  // Keep short runs of railing in one draw as the lifted camera
+  // brings several separated sections into the same view.
+  return partitionBy(geo, band, {
+    tags,
+    margin,
+    ceilings: levels,
+    record,
+    gapTriangles: 440,
+  });
 }
 
 // Classify each rigid triangle once. Both the rotating camera in the
@@ -560,6 +585,7 @@ export function plazaBatches(
   land: T.Group,
   shells?: ReturnType<typeof roomShells>,
   whenShaded: (done: () => void) => void = (done) => done(),
+  hasPool = false,
 ) {
   const cull: Array<(view: T.Frustum, hidden: number) => void> = [];
   const compact: T.BufferGeometry[] = [];
@@ -620,7 +646,7 @@ export function plazaBatches(
     if (current.equals(previous)) return false;
     previous.copy(current);
     frustum.setFromProjectionMatrix(current);
-    const hidden = hiddenBelow(camera);
+    const hidden = hiddenBelow(camera, frustum, hasPool);
     for (const update of cull) update(frustum, hidden);
     return true;
   };

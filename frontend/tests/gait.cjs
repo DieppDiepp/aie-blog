@@ -1081,6 +1081,64 @@ test("the train follows the hips without swinging across both tracks on every st
   }
 });
 
+test("a stride out of the well clears the controls and stays in frame at close zoom", (t) => {
+  const { frameBoom, boomLimit } = require("./.compiled/boom.js");
+  const { walkReach, walkFocus, walkMaxZoom } = require("./.compiled/lens.js");
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    pose = animateVisitor(rig);
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+
+  // Collect the rear outline of the actual boots in player space. Running
+  // reaches farther back, but a slower step can be closer to the ground.
+  const p = new T.Vector3(), outline = [];
+  for (const pace of [2, RUN, SPRINT]) {
+    const w = steady(pose, pace, false);
+    const dt = cycleLength(pace) / (pace * 48);
+    for (let i = 0; i < 48; i++) {
+      w.step(dt);
+      pose(w, i * dt * 1000, dt, false);
+      for (const { boot } of rig.limbs) {
+        const mesh = boot.children[0], pos = mesh.geometry.attributes.position;
+        mesh.updateWorldMatrix(true, false);
+        for (let j = 0; j < pos.count; j++) {
+          p.fromBufferAttribute(pos, j).applyMatrix4(mesh.matrixWorld);
+          if (p.z <= w.pose.z) outline.push([p.z - w.pose.z, p.y]);
+        }
+      }
+    }
+  }
+  outline.sort((a, b) => a[0] - b[0]);
+  const edge = [];
+  let lowest = Infinity;
+  for (const point of outline) {
+    if (point[1] >= lowest) continue;
+    lowest = point[1];
+    edge.push(point);
+  }
+  assert.ok(edge[0][0] < -0.6);
+  for (const aspect of [16 / 9, 390 / 844]) {
+    const cam = new T.PerspectiveCamera(53, aspect, 0.04, 300);
+    for (const zoom of [1, 1.46, walkMaxZoom]) {
+      const reach = walkReach(aspect, zoom);
+      const target = new T.Vector3(0, walkFocus(reach), 0);
+      for (const pitch of [0.147, -0.26]) {
+        for (let i = 0; i <= 120; i++) {
+          target.z = 5.2 + i * 0.05;
+          const arm = boomLimit(target, 0, -1, reach * Math.cos(pitch));
+          frameBoom(cam, target, 0, -1, arm, reach, pitch);
+          cam.updateMatrixWorld();
+          const floor = zoom === 1 && pitch > 0 ? -0.75 : -1;
+          for (const [z, y] of edge) {
+            const bottom = p.set(0, y, target.z + z).project(cam).y;
+            assert.ok(bottom >= floor, `foot at ${bottom} with zoom ${zoom}`);
+          }
+        }
+      }
+    }
+  }
+});
+
 test("both heels sweep a single arc across the rear camera during a running step", (t) => {
   const { frameBoom } = require("./.compiled/boom.js");
   const { walkFocus, walkReach, walkMaxZoom } = require("./.compiled/lens.js");

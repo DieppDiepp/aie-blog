@@ -385,7 +385,7 @@ export function plaza(
     if (part instanceof T.Mesh && !part.material.transparent)
       part.renderOrder = part.material === floor ? 90 : 10;
   }
-  const cull = plazaBatches(land, shells, whenShaded);
+  const cull = plazaBatches(land, shells, whenShaded, true);
   // barkView computed the full local box before choosing a detail level.
   packPosition(ancient.mesh, ancient.mesh.geometry.boundingBox);
   ancient.mesh.renderOrder = 10;

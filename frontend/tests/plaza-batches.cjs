@@ -597,6 +597,59 @@ test("the solid deck hides only lower galleries and releases them on descent and
   }
   disposeScene(root);
 });
+test("the pool hides deep gallery bands on departure and restores the view down the shaft", (t) => {
+  const root = new T.Group(), paint = metal(0x325775);
+  t.after(() => disposeScene(root));
+  for (const y of [-5.5, -3.6, -2.1, -1])
+    for (let i = 0; i < 24; i++) {
+      const a = i * Math.PI / 12;
+      box(root, paint, 2.8 * Math.sin(a), y, 2.8 * Math.cos(a), 0.1, 0.1, 0.1);
+    }
+  bake(root, "compact");
+  const cull = plazaBatches(root, undefined, undefined, true);
+  const mesh = root.children[0], g = mesh.geometry, index = g.index;
+  root.updateMatrixWorld(true);
+  const lens = new T.PerspectiveCamera(53, 16 / 9, 0.05, 200);
+  const frustum = new T.Frustum(), p = new T.Vector3(), crossing = p.clone();
+  function count() {
+    lens.updateMatrixWorld();
+    cull(lens);
+    assert.equal(index.version, 0);
+    return g.groups.reduce((n, group) => n + group.count, 0);
+  }
+  for (let turn = 0; turn < 8; turn++) {
+    const a = (turn + 0.5) * Math.PI / 4;
+    lens.position.set(5.08 * Math.sin(a), 8, 5.08 * Math.cos(a));
+    lens.lookAt(7.8 * Math.sin(a), 0, 7.8 * Math.cos(a));
+    assert.equal(count(), 0);
+    lens.lookAt(0, -2, 0);
+    assert.ok(count() > 0);
+  }
+  // Walk through the opening with a moving off-centre lens. Any visible
+  // corner whose ray clears the pool rim must still be submitted.
+  let visible = 0;
+  for (let i = 0; i <= 60; i++) {
+    lens.setViewOffset(1200, 800, (i % 4) * 100, 0, 900, 800);
+    lens.position.set(0, 4 - i * 0.1, 18 - i * 0.3);
+    lens.lookAt(0, -3, 0);
+    count();
+    frustum.setFromProjectionMatrix(
+      new T.Matrix4().multiplyMatrices(lens.projectionMatrix, lens.matrixWorldInverse),
+    );
+    for (let j = 0; j < index.count; j++) {
+      p.fromBufferAttribute(g.attributes.position, index.getX(j)).applyMatrix4(mesh.matrixWorld);
+      if (!frustum.containsPoint(p)) continue;
+      if (lens.position.y > 0.038) {
+        crossing.lerpVectors(p, lens.position, (0.038 - p.y) / (lens.position.y - p.y));
+        if (Math.hypot(crossing.x, crossing.z) > 2.97) continue;
+      }
+      assert.ok(g.groups.some(({ start, count }) => start <= j && j < start + count));
+      visible++;
+    }
+  }
+  assert.ok(visible > 100);
+});
+
 test("clustered static geometry shares immutable buffers, packs within 2mm and switches cameras without stale ranges", () => {
   const scene = new T.Scene();
   const root = group(scene);
