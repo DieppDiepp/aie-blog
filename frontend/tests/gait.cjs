@@ -479,6 +479,52 @@ test("the support ankle stays planted and the boot rolls clear of the deck at wa
     }
 });
 
+test("rear stride keeps planted heels parallel as weight passes over the supporting knee", () => {
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    pose = animateVisitor(rig);
+  const left = new T.Box3(),
+    right = new T.Box3(),
+    ankle = new T.Vector3(),
+    toe = new T.Vector3(),
+    knee = new T.Vector3();
+  for (const speed of [0.7, 1.6, 3.2, 4.5, RUN, SPRINT]) {
+    const w = steady(pose, speed, false);
+    const count = Math.max(96, Math.ceil((120 * cycleLength(speed)) / speed));
+    const dt = cycleLength(speed) / (speed * count);
+    const support = supportFraction(speed);
+    const { boot, calf } = rig.limbs[1];
+    w.stride = 0;
+    let contact, inner = Infinity, outer = -Infinity;
+    for (let i = 0; i < count; i++) {
+      if (i) w.step(dt);
+      pose(w, 1000 * i * dt, dt, false);
+      rig.body.updateMatrixWorld(true);
+      // Project the real geometry onto the horizontal screen axis.
+      // Include the raised heel and the ankle ornament as the feet pass.
+      for (const part of ["thigh", "calf", "boot"]) {
+        left.setFromObject(rig.limbs[0][part].children[0], true);
+        right.setFromObject(rig.limbs[1][part].children[0], true);
+        assert.ok(right.min.x - left.max.x > 0.003, part + " crossed at " + speed);
+      }
+      boot.getWorldPosition(ankle);
+      boot.localToWorld(toe.set(0, -0.09, 0.2));
+      calf.getWorldPosition(knee);
+      inner = Math.min(inner, knee.x);
+      outer = Math.max(outer, knee.x);
+      assert.ok(Math.abs(toe.x - ankle.x) < 0.005, "outward toe flick");
+      if (i / count <= support) {
+        contact ??= ankle.x;
+        assert.ok(Math.abs(ankle.x - contact) < 0.001, "sideways slide");
+      }
+    }
+    assert.ok(contact > 0.054 && contact < 0.061, "wide heel strike");
+    assert.ok(inner > 0.06 && outer < 0.078, "knee outside the stride");
+    if (speed >= 1.6) assert.ok(outer - inner > 0.003, "rigid knees");
+  }
+  require("./.compiled/parts").disposeScene(scene);
+});
+
 test("the skipping accent stays inside recovery and eases back to a low walk or a level sprint", () => {
   const { strideFoot } = require("./.compiled/gait");
   const flat = {},
@@ -516,7 +562,7 @@ test("the skipping accent stays inside recovery and eases back to a low walk or 
         hi = Math.max(hi, pos.y);
         for (const { arm, boot, thigh, s } of rig.limbs) {
           boot.getWorldPosition(pos);
-          assert.ok(s * pos.x > 0.057 && s * pos.x < 0.09);
+          assert.ok(s * pos.x > 0.052 && s * pos.x < 0.061);
           heel = Math.max(heel, pos.y);
           reach = Math.max(reach, arm.rotation.x);
           knee = Math.max(knee, -thigh.rotation.x);

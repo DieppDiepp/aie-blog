@@ -155,7 +155,7 @@ export function animateVisitor(
       1.004 -
       0.25 * crouch +
       0.06 * rise +
-      0.021 * floatBeat -
+      0.015 * floatBeat -
       dance.sink -
       stance -
       0.107 * run +
@@ -169,9 +169,14 @@ export function animateVisitor(
     body.position.set(x, ground + liftOff - 0.069 - 0.008 * rise, z);
     body.rotation.set(0, heading + spin, 0);
     const walkSway = carry * (1 - drive);
+    // Share a small weight transfer between the pelvis and the rib cage.
+    // Peak over the loaded leg, with less travel as the stride speeds up.
+    const weightShift = reduce
+      ? 0
+      : carry * ((0.015 - 0.009 * drive) * follow + 0.003 * drive * swing);
     const shoulder = 0.105 * swing;
     torso.position.set(
-      0.009 * swing + 0.021 * walkSway * follow + shift,
+      0.002 * swing + weightShift + shift,
       height,
       transfer,
     );
@@ -189,7 +194,7 @@ export function animateVisitor(
         0.18 * settle +
         0.11 * airborne,
       shoulder + 0.104 * idle.shoulder - 0.43 * curve - rest * 0.085,
-      -0.022 * swing - lean + 0.036 * idle.shoulder - 0.012 * idle.breath,
+      -0.014 * swing - lean + 0.036 * idle.shoulder - 0.012 * idle.breath,
     );
     headAngles.set(
       -torso.rotation.x * 0.74,
@@ -211,6 +216,7 @@ export function animateVisitor(
     reaction.step(walker, dt, reduce, rig.gaze, headAngles, look.reply, idle);
     head.rotation.copy(headAngles);
     if (walker.dance.busy || walker.dashing) rig.gaze.z = 0;
+    const grounded = (1 - airborne) * (1 - dash);
     for (let i = 0; i < legs.length; i++) {
       const { s, thigh, calf, boot, arm, forearm, foot } = legs[i];
       const t = (phase + (s === 1 ? 0 : 0.5)) % 1;
@@ -242,11 +248,20 @@ export function animateVisitor(
         airborne,
       );
       const hipHeight = height + 0.005 * s * idle.hip;
-      const gather = foot.gathered * (1 - airborne) * (1 - dash);
+      const gather = foot.gathered * grounded;
+      // Keep the stride on two narrow tracks. Blend per foot so the
+      // supporting ankle doesn't jump sideways when braking or restarting.
+      const walking = (1 - foot.gathered) * grounded;
+      const recover = T.MathUtils.smoothstep(foot.lift, 0, 0.27);
+      const lane = 0.06 - 0.0045 * drive - 0.003 * recover;
+      const hipX =
+        s * (0.089 - 0.008 * gather - 0.007 * walking) +
+        shift +
+        walking * weightShift;
       let ankle;
       if (terrain.active) {
         terrain.ankle(
-          s * (0.078 - 0.026 * gather),
+          s * (0.078 - 0.026 * gather + (lane - 0.078) * walking),
           forward + transfer,
           pitch,
           lift,
@@ -279,13 +294,10 @@ export function animateVisitor(
           : distance,
       );
       const knee = 2 * Math.acos(reach);
-      thigh.position.set(
-        s * (0.089 - 0.008 * gather) + shift,
-        hipHeight,
-        transfer,
-      );
+      thigh.position.set(hipX, hipHeight, transfer);
       const hipPitch = -Math.atan2(forward, drop) - knee * 0.5;
-      let hipRoll = s * T.MathUtils.lerp(-0.023 + 0.009 * run, -0.033, gather);
+      let hipRoll =
+        s * ((-0.023 + 0.009 * run) * (1 - grounded) - 0.033 * gather);
       // The bow points the free foot past the planted toes. A slight
       // turnout keeps the ankles clear as the knees bend.
       hipRoll += s < 0 ? 0.007 * rise : 0.048 * rise + 0.008 * point;
@@ -298,13 +310,32 @@ export function animateVisitor(
       hipRoll -= tilt;
       if (dance.clasp)
         hipRoll -= s * 0.033 * gather * dance.clasp * (1 / level - 1);
-      thigh.rotation.set(hipPitch, thigh.rotation.y, hipRoll);
+      // Rolling the hip alone moves the heel back out as the knee
+      // folds. The two 45 cm links lose sin²(knee/2) of that inset.
+      // Aim the shin inward by the missing amount without bowing the knee.
+      let yawIn = 0,
+        toeYaw = 0,
+        soleRoll = 0;
+      if (walking) {
+        const roll = (walking * (s * (lane - 0.082) - weightShift)) / 0.9;
+        hipRoll += roll;
+        yawIn = -roll * Math.sqrt(1 / level - 1);
+        // Counter the two small tilts in the boot's own pitch plane.
+        const turn = pitch - hipPitch;
+        const cos = Math.cos(turn),
+          sin = Math.sin(turn);
+        toeYaw = -(yawIn * cos + roll * sin);
+        soleRoll = yawIn * sin - roll * cos;
+      }
+      thigh.rotation.set(hipPitch, yawIn, hipRoll);
       calf.rotation.x = knee;
       boot.rotation.set(
         pitch - hipPitch - knee,
         (s > 0 ? 0.26 * rise + 0.23 * point : 0) +
-          (0.065 - 0.03 * gather) * s * (1 - run),
-        tilt * thigh.scale.x * calf.scale.x +
+          (0.065 - 0.03 * gather) * s * (1 - run) * (1 - walking) +
+          toeYaw,
+        soleRoll +
+          tilt * thigh.scale.x * calf.scale.x +
           (terrain.active ? terrain.roll : 0),
       );
       arm.scale.y = forearm.scale.y = 1;
