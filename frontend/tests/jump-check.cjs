@@ -173,13 +173,28 @@ module.exports = async function jumpCheck(t, browser, base) {
     const b = await phone.locator(selector).boundingBox();
     return { x: b.x + b.width / 2, y: b.y + b.height / 2, id };
   };
-  // Both charges must be readable without pressing or moving the button.
-  const chargeColors = () =>
-    phone.locator(".wc-charges").evaluate((el) =>
-      ["::before", "::after"].map((part) => getComputedStyle(el, part).backgroundColor),
-    );
-  const full = await chargeColors();
-  assert.equal(full[0], full[1]);
+  // Read the charge count, enabled state and paint in the same frame.
+  // Extra locator round trips between taps can outlast the cooldown on
+  // a slow renderer. Keep the snapshots until both presses have landed.
+  const chargeState = (count) =>
+    phone.waitForFunction((remaining) => {
+      const button = document.querySelector(".st-dash");
+      if (
+        button?.dataset.charges !== String(remaining) ||
+        button.disabled !== (remaining === 0) ||
+        !button.offsetWidth ||
+        getComputedStyle(button).visibility !== "visible"
+      )
+        return false;
+      const dots = button.querySelector(".wc-charges");
+      return {
+        colors: ["::before", "::after"].map(
+          (part) => getComputedStyle(dots, part).backgroundColor,
+        ),
+        ring: getComputedStyle(button.querySelector(".wc-ring")).opacity,
+      };
+    }, count);
+  const fullState = await chargeState(2);
   const stick = await center(".st-stick", 1);
   const jump = await center(".wc-jump", 2);
   const dash = await center(".st-dash", 3);
@@ -189,19 +204,19 @@ module.exports = async function jumpCheck(t, browser, base) {
   await touch("touchStart", [stick, jump]);
   await rise(phone);
   await touch("touchStart", [stick, jump, dash]);
-  await phone.waitForSelector('.st-dash[data-charges="1"]:enabled');
-  const half = await chargeColors();
-  assert.equal(half[0], full[0]);
-  assert.notEqual(half[1], full[1]);
+  const halfState = await chargeState(1);
   await touch("touchEnd", [dash]);
   await touch("touchStart", [stick, jump, dash]);
-  await phone.waitForSelector('.st-dash[data-charges="0"]:disabled');
-  assert.deepEqual(await chargeColors(), [half[1], half[1]]);
-  assert.equal(
-    await phone.locator(".wc-ring").evaluate((el) => getComputedStyle(el).opacity),
-    "1",
-  );
+  const emptyState = await chargeState(0);
   await touch("touchEnd", []);
+  const states = [fullState, halfState, emptyState];
+  const [full, half, empty] = await Promise.all(states.map((s) => s.jsonValue()));
+  await Promise.all(states.map((s) => s.dispose()));
+  assert.equal(full.colors[0], full.colors[1]);
+  assert.equal(half.colors[0], full.colors[0]);
+  assert.notEqual(half.colors[1], full.colors[1]);
+  assert.deepEqual(empty.colors, [half.colors[1], half.colors[1]]);
+  assert.equal(empty.ring, "1");
   await land(phone);
   await phone.waitForSelector(".st-dash:enabled");
   await phone.waitForFunction(
