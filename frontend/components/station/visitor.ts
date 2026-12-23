@@ -127,7 +127,8 @@ export function animateVisitor(
       !walker.airborne &&
       !walker.dashing &&
       !walker.dance.busy;
-    const still = atRest && !steps.striding && !settle;
+    const striding = steps.striding;
+    const still = atRest && !striding && !settle;
     idle.step(dt, still, reduce);
     const dance = moments.waltz;
     // Use resolved displacement, including any slide along a wall.
@@ -247,7 +248,7 @@ export function animateVisitor(
     for (let i = 0; i < legs.length; i++) {
       const { s, thigh, calf, boot, arm, forearm, foot } = legs[i];
       const t = (phase + (s === 1 ? 0 : 0.5)) % 1;
-      foot.step(t, pace, steps.striding, travel, dt, spring);
+      foot.step(t, pace, striding, travel, dt, spring, steps.speed);
       // The reference on the ground recedes by the distance travelled.
       // Resolve the ankle above it once the final foot pitch is known.
       let forward = T.MathUtils.lerp(

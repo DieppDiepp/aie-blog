@@ -532,6 +532,105 @@ test("both soles roll from heel to toe without dragging a planted pad", () => {
   require("./.compiled/parts").disposeScene(scene);
 });
 
+test("changing pace leaves the loaded pad on the deck without widening the stride", (t) => {
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    pose = animateVisitor(rig);
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  const pad = new T.Vector3(),
+    before = new T.Vector3(),
+    after = new T.Vector3();
+  for (const hz of [30, 60, 120]) {
+    const dt = 1 / hz;
+    for (const [from, to] of [
+      [0.4, 1.6],
+      [1.6, 0.4],
+      [2.15, RUN],
+      [RUN, 2.15],
+      [RUN, SPRINT],
+      [SPRINT, RUN],
+    ]) {
+      for (let start = 0; start < 12; start++) {
+        const reduced = start % 2 === 0;
+        const w = steady(pose, from, reduced);
+        w.stride = (start * Math.PI) / 12;
+        pose(w, 0, 0, reduced);
+        const feet = rig.limbs.map(({ boot }) => ({
+          boot,
+          height: sole(boot),
+          world: boot.children[0].matrixWorld.clone(),
+          slip: 0,
+        }));
+        w.stick.z = Math.min(1, to / RUN);
+        w.keys.clear();
+        if (to === SPRINT) w.keys.add("rmb");
+        for (let i = 1; i <= Math.ceil(0.34 * hz); i++) {
+          w.step(dt);
+          const stride = w.stride;
+          const z = w.pose.z;
+          pose(w, 1000 * i * dt, dt, reduced);
+          assert.equal(w.stride, stride);
+          assert.equal(w.pose.z, z);
+          for (const [j, foot] of feet.entries()) {
+            const { boot } = foot;
+            const height = sole(boot, pad);
+            const world = boot.children[0].matrixWorld;
+            // Track one vertex across both poses, even when the pivot
+            // transfers from heel to ball. Ignore the free swing.
+            if (height < 0.014 && foot.height < 0.014) {
+              before.copy(pad).applyMatrix4(foot.world);
+              after.copy(pad).applyMatrix4(world);
+              foot.slip += Math.hypot(before.x - after.x, before.z - after.z);
+            }
+            foot.height = height;
+            foot.world.copy(world);
+            const { x } = boot.getWorldPosition(before);
+            boot.localToWorld(after.set(0, -0.09, 0.2));
+            assert.ok(height >= 0, "sank into the floor");
+            assert.ok(Math.abs(after.x - x) < 0.005, "toe flared out");
+            assert.ok(x * rig.limbs[j].s > 0.051 && Math.abs(x) < 0.062);
+          }
+        }
+        for (const { slip } of feet)
+          assert.ok(slip < 0.022, `${from} to ${to} at ${hz} Hz slid ${slip} m`);
+      }
+    }
+  }
+});
+
+test("retiming a step survives a frozen frame and releases by the next full cycle", () => {
+  const { Footstep, strideFoot } = require("./.compiled/gait.js");
+  for (const [from, to] of [
+    [1.6, 0.4],
+    [0.4, RUN],
+    [RUN, 2.15],
+  ]) {
+    const foot = new Footstep(1);
+    const expected = {};
+    const dt = 1 / 60;
+    let phase = 0.12,
+      pace = from;
+    foot.step(phase, pace, true, 0, 0.3);
+    const anchor = foot.forward;
+    const frames = 60 + Math.ceil((60 * cycleLength(to)) / to);
+    for (let i = 0; i < frames; i++) {
+      phase = (phase + (to * dt) / cycleLength(to)) % 1;
+      pace += (to - pace) * (1 - Math.exp(-23 * dt));
+      foot.step(phase, pace, true, to * dt, dt, 0, to);
+      const { forward, lift, pitch } = foot;
+      if (i === 0) assert.ok(Math.abs(forward + to * dt - anchor) < 0.0001);
+      foot.step(phase, pace, true, 0, 0, 0, to);
+      assert.equal(foot.forward, forward);
+      assert.equal(foot.lift, lift);
+      assert.equal(foot.pitch, pitch);
+    }
+    strideFoot(expected, phase, pace);
+    assert.equal(foot.forward, expected.forward);
+    assert.equal(foot.lift, expected.lift);
+    assert.equal(foot.pitch, expected.pitch);
+  }
+});
+
 test("the ankle travels forward and the knee folds once as the toe leaves the deck", () => {
   const scene = new T.Scene(),
     rig = explorer(scene),

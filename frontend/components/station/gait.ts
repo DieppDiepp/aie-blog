@@ -209,6 +209,8 @@ export class Footstep implements Foot {
   pitch = 0;
   rollWeight = 0;
   private readonly rest: number;
+  private lastSpeed = 0;
+  private offset = 0;
   private driving = false;
   private age = 1;
   private delay = 0;
@@ -222,9 +224,34 @@ export class Footstep implements Foot {
 
   reset() {
     this.driving = this.launching = false;
+    this.offset = this.lastSpeed = 0;
     this.age = this.gathered = 1;
     this.forward = this.rest;
     this.lift = this.pitch = this.rollWeight = 0;
+  }
+
+  // A change in cycle length can move the loaded pad by a large part
+  // of a step. Keep it on the same patch of deck until the sole lifts,
+  // then let the free leg catch up without moving the footfall clock.
+  private followDeck(anchor: number, dt: number, changing: boolean) {
+    // A short walking step can pass close to the floor in mid-swing.
+    // Wait for the heel to roll into place before taking a new anchor.
+    if (!this.offset && (this.lift >= 0.016 || !this.rollWeight)) return;
+    const t = Math.min(1, Math.max(0, (this.lift - 0.004) / 0.012));
+    const air = Math.max(t * t * (3 - 2 * t), (1 - this.rollWeight) ** 2);
+    if (changing)
+      this.offset = this.offset * air + (anchor - this.forward) * (1 - air);
+
+    // When slowing down, the hips rise and the new step is shorter.
+    // Unload the toe once the leg trails by 26 cm and would have to
+    // stretch another 22 mm. Leave the front heel in place.
+    const excess = Math.min(-this.offset - 0.022, -anchor - 0.26);
+    const u = Math.min(1, Math.max(0, excess / 0.115));
+    const release = u * u * (3 - 2 * u);
+    this.lift = Math.max(this.lift, 0.018 * release * (2 - release));
+    this.offset *= Math.exp(-18 * dt * (air + release));
+    if (Math.abs(this.offset) < 0.0001) this.offset = 0;
+    this.forward += this.offset;
   }
 
   step(
@@ -234,6 +261,7 @@ export class Footstep implements Foot {
     travel: number,
     dt: number,
     spring = 0,
+    measuredSpeed = speed,
   ) {
     if (this.driving !== driving) {
       this.driving = driving;
@@ -249,8 +277,29 @@ export class Footstep implements Foot {
       this.start.pitch = this.pitch;
       this.start.rollWeight = this.rollWeight;
     }
-    if (driving) strideFoot(this, phase, speed, spring);
-    else {
+    if (driving) {
+      // A paused redraw must not discard the current deck contact.
+      if (!dt && this.offset) return;
+      const anchor = this.forward - travel;
+      strideFoot(this, phase, speed, spring);
+      const changed = Math.abs(measuredSpeed - this.lastSpeed) > 0.0001;
+      this.lastSpeed = measuredSpeed;
+      if (
+        travel > 0 &&
+        this.gathered === 0 &&
+        !this.launching &&
+        (changed || this.offset)
+      ) {
+        // The stride clock follows the actual speed. The pose eases into
+        // it over several frames. Only recapture during that transition.
+        this.followDeck(
+          anchor,
+          dt,
+          changed || Math.abs(measuredSpeed - speed) > 0.003,
+        );
+      } else this.offset = 0;
+    } else {
+      this.lastSpeed = this.offset = 0;
       this.forward = this.rest;
       this.lift = this.pitch = this.rollWeight = 0;
     }
