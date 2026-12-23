@@ -2336,7 +2336,8 @@ test("the deck folds four symmetric courts onto the same plinth without mixing w
 
 test("four island walks register their close bevels on the baked treads with just two continuous guide rails", () => {
   const { paintIsland } = lib("island-paving");
-  const { walkwayFinish, walkwayLayout } = lib("walkway");
+  const { walkwayFinish } = lib("walkway");
+  const { walkwayLayout } = lib("walkway-layout");
   const reference = woods.find(({ bridge }) => bridge.site.id === "lab").bridge;
   assert.doesNotMatch(walkwayFinish, /\b(?:texture\w*|dFdx|dFdy|fwidth)\s*\(/);
   let fills = 0;

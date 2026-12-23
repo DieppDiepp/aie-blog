@@ -4,6 +4,22 @@ const T = require("three");
 const { prepareScenery, localSheet } = require("./.compiled/scenery");
 const { sizes, sheets } = require("./.compiled/paint-sheets");
 
+test("the sheet painters share walkway dimensions without pulling the fragment shader into the worker", () => {
+  const painter = require.cache[require.resolve("./.compiled/paint-sheets")];
+  const seen = new Set();
+  function visit(mod) {
+    if (seen.has(mod)) return;
+    seen.add(mod);
+    for (const value of Object.values(mod.exports)) {
+      if (typeof value === "string")
+        assert.doesNotMatch(value, /\b(?:vec[234]|float)\s+\w+\s*\(/, mod.filename);
+    }
+    for (const child of mod.children) visit(child);
+  }
+  visit(painter);
+  assert.ok(seen.has(require.cache[require.resolve("./.compiled/island-paving")]));
+});
+
 test("scanline painters preserve the full stone, bark and reflection maps", () => {
   const { createHash } = require("node:crypto");
   const { stonePixels, stoneMean } = require("./.compiled/stone-paint");

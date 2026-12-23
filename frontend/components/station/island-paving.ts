@@ -9,7 +9,7 @@ import { reedBeds, springBlooms } from "./reed-beds";
 import type { Brush } from "./paint-paper";
 import type { bridges } from "./archipelago";
 import { scatter } from "./scatter";
-import { walkwayLayout } from "./walkway";
+import { walkwayLayout } from "./walkway-layout";
 import { paintVerge, toadstools, vergeLayout } from "./verge";
 import { paintPatches } from "./meadow-patches";
 
