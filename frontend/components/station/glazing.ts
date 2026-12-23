@@ -37,10 +37,10 @@ export function skyLighting(map: T.Texture, weights: T.Vector3) {
   return { skyAtlas: { value: map }, skyWeights: { value: weights } };
 }
 
-// A turn has 192 ticks, exactly divisible by the 48 roof sectors,
-// 32 glazing bars and 24 gallery bays. Tag the two cylindrical profiles
-// in spare latitude codes above the equator. Coordinates follow each
-// door when it slides and survive the plaza's world-space bake.
+// A turn has 192 ticks for the roof and gallery, 144 for the guard
+// so its 72 chords have equal widths. The two cylindrical profiles use
+// spare latitude codes above the equator. Coordinates follow each door
+// when it slides and survive the plaza's world-space bake.
 export function paneGrid(
   g: T.SphereGeometry | T.CylinderGeometry,
   guard = false,
@@ -55,7 +55,7 @@ export function paneGrid(
     // Sphere UVs shift at the pole. Count columns to preserve the seam.
     const u = (i % (cols + 1)) / cols,
       v = uv.getY(i);
-    ticks[i * 2] = Math.round(((start + u * arc) * 96) / Math.PI);
+    ticks[i * 2] = Math.round(((start + u * arc) * (guard ? 72 : 96)) / Math.PI);
     ticks[i * 2 + 1] = Math.round(
       dome
         ? ((g.parameters.thetaStart + (1 - v) * g.parameters.thetaLength) *
@@ -99,7 +99,7 @@ export function glazing(uniforms: ReturnType<typeof skyLighting>) {
        // +1 dome, 0 gallery, -1 archive guard, -2 bridge windbreak.
        float shape=1.-step(200.,uv.y)-step(224.,uv.y);
        grid=shape>0.?vec3(uv/vec2(6.,24.),shape):
-            vec3(uv.x/8.,(uv.y-200.+24.*shape)/16.,shape);
+            vec3(uv.x/(shape<0.?6.:8.),(uv.y-200.+24.*shape)/16.,shape);
        if(uv.y>=242.)grid=vec3(uv.x/8.,(uv.y-242.)/12.,-2.);
        vec4 mvPosition=viewMatrix*world;
        gl_Position=projectionMatrix*mvPosition;
@@ -140,7 +140,7 @@ export function glazing(uniforms: ReturnType<typeof skyLighting>) {
        vec2 skyCoord=skyProjection(ray);
        vec3 sheen=skyColor(skyCoord);
        float horizon=smoothstep(-.23,.13,ray.y);
-       // Both windings of a bridge sheet share one normal. Reflection
+       // Both faces of a guard or bridge sheet share one normal. Reflection
        // is sign invariant and Fresnel uses the absolute incidence.
        float fresnel=1.-min(1.,abs(dot(n,eye)));
        fresnel*=fresnel;
@@ -187,13 +187,13 @@ export function glazing(uniforms: ReturnType<typeof skyLighting>) {
          // Fine etched lines along the guard and the gallery sill. Keep
          // the centre clear for the book stacks, author and lab bench.
          float guard=step(.5,-grid.z);
-         float y=grid.y-mix(.164,.736,guard);
+         float y=grid.y-mix(.164,.785,guard);
          float line=strip(abs(y),mix(.0016,.006,guard),span.y);
          float echo=strip(abs(y+.012+.025*guard),mix(.0007,.002,guard),span.y);
          float trim=max(line,echo*.64);
          // The same compass cut is wider on the low archive guard.
          // Measure along each bay first so the etching keeps its shape.
-         float ratio=bridge ? .39 : mix(3.6,.87,guard);
+         float ratio=bridge ? .39 : mix(3.6,.78,guard);
          float blur=span.x+span.y*ratio;
          float detail=1.-smoothstep(.034,.112,blur);
          if(detail>0.){
@@ -213,6 +213,22 @@ export function glazing(uniforms: ReturnType<typeof skyLighting>) {
            color+=lamp*lamp*vec3(.74,.37,.091)*(.3+night);
            plate(color,alpha,vec3(.063,.107,.157),.49,seam);
            plate(color,alpha,brass,.89,max(glint,lock));
+         }else if(guard>.5){
+           // Recessed fasteners hold the edge of each pane against the
+           // hexagonal castings. Resolve the pins only at walking range.
+           if(detail>0. && edge.x<.15){
+             float row=min(abs(grid.y-.096),abs(grid.y-.945));
+             vec2 key=vec2(edge.x-.081,row*ratio);
+             float seat=strip(length(vec2(max(0.,key.x),key.y)),.028,blur)*detail;
+             float pin=strip(length(key),.011,blur);
+             plate(color,alpha,mix(brass*.68,vec3(.025,.047,.07),pin),.96,seat);
+           }
+           // Split lamps at the foot of each post graze the lower glass.
+           float base=1.-smoothstep(0.,.17,grid.y);
+           float pool=base*base*(1.-smoothstep(.075,.244,edge.x));
+           plate(color,alpha,brass,.68,strip(abs(grid.y-.025),.004,span.y));
+           color+=vec3(1.,.44,.075)*(.6+1.1*night)*pool;
+           alpha+=.16*pool*(1.-alpha);
          }
          plate(color,alpha,mix(color,brass,.72),.73,trim);
        }

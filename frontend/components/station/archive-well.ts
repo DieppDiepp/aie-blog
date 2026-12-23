@@ -1,8 +1,7 @@
 import * as T from "three";
 import { crownAssembly, type Finish } from "./crown";
 import { bake, box, drum, part, radial, rigidTools } from "./parts";
-import { wellRail } from "./well-rail";
-import { paneGrid } from "./glazing";
+import { wellGuard } from "./well-guard";
 import { miniatureSun } from "./archive-sun";
 import { races } from "./archive-races";
 import { clutchOpen } from "./shaft-flight";
@@ -10,7 +9,6 @@ import { clutchOpen } from "./shaft-flight";
 const tau = 2 * Math.PI;
 const depth = 6.12;
 const throat = 3.02;
-const rim = wellRail.radius;
 
 // A cutaway with a continuous wall behind the projecting galleries. The
 // pattern is periodic around the cylinder, including the last window bay.
@@ -103,42 +101,6 @@ function galleries(land: T.Group, m: Finish, front: { value: number }) {
     box(a, m.ink, 0, -3, 2.82, 0.22, 6, 0.28);
     box(a, m.copper, 0, -3, 2.68, 0.13, 6, 0.045);
     box(a, m.white, 0, -3, 2.65, 0.043, 6, 0.02);
-  });
-}
-
-// An uncapped guard, so an overhead shot sees straight through to the lamp.
-function railing(land: T.Group, m: Finish, glass: T.Material) {
-  const { box, ring } = rigidTools();
-  const curb = new T.LatheGeometry(
-    [
-      [4.59, -0.13],
-      [4.59, 0.08],
-      [4.63, 0.125],
-      [4.8, 0.125],
-      [4.85, 0.067],
-      [4.85, -0.13],
-    ].map(([r, h]) => new T.Vector2(r, h)),
-    96,
-  );
-  part(land, curb, m.ivory, 0, 0, 0);
-  part(
-    land,
-    paneGrid(new T.CylinderGeometry(rim, rim, 1.06, 96, 1, true), true),
-    glass,
-    0,
-    0.655,
-    0,
-  );
-  ring(land, m.brass, rim, wellRail.height, 0.043);
-  ring(land, m.ink, rim, wellRail.trim, 0.023);
-  ring(land, m.copper, 4.83, 0.08, 0.024);
-  radial(land, wellRail.posts, (post, i) => {
-    box(post, m.ink, 0, 0.62, rim, 0.075, 1.1, 0.1);
-    box(post, m.grey, 0, 0.205, rim, 0.146, 0.24, 0.164);
-    box(post, m.brass, 0, 1.044, rim, 0.119, 0.2, 0.145);
-    box(post, i % 3 ? m.copper : m.orange, 0, 1.04, 4.824, 0.077, 0.134, 0.026);
-    box(post, m.ink, 0, 0.074, 4.84, 0.395, 0.14, 0.07);
-    box(post, m.white, 0, wellRail.lampY, wellRail.lamp, 0.28, 0.044, 0.017);
   });
 }
 
@@ -316,7 +278,7 @@ export function archiveWell(
 ) {
   const clock = miniatureSun(scene);
   galleries(land, m, clock.front);
-  railing(land, m, glass);
+  wellGuard(land, m, glass);
   generator(land, m);
   crownAssembly(land, m);
   winding(land, clock);

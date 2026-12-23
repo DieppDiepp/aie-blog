@@ -986,6 +986,93 @@ function wellFixture() {
   return { scene, land, step, sun: scene.getObjectByName("Archive sun") };
 }
 
+test("the well curb has a solid ledge and both sides of the glass survive the descent", (t) => {
+  const { wellRail } = require("./.compiled/well-rail");
+  const { disposeScene } = require("./.compiled/parts");
+  const { scene, land } = wellFixture();
+  t.after(() => disposeScene(scene));
+  const ray = new T.Raycaster();
+  ray.far = 0.8;
+  for (let i = 0; i < wellRail.posts; i++) {
+    // Stay off the triangle seams and look between each pair of posts.
+    const a = ((i + 0.47) * 2 * Math.PI) / wellRail.posts;
+    const axis = new T.Vector3(Math.sin(a), 0, Math.cos(a));
+    function first(r, y, direction) {
+      ray.set(axis.clone().multiplyScalar(r).setY(y), direction);
+      const [hit] = ray.intersectObject(land);
+      assert.ok(hit, `missing face in bay ${i} from radius ${r} at ${y}`);
+      return hit.point;
+    }
+    const down = new T.Vector3(0, -1, 0);
+    const inward = axis.clone().negate();
+    assert.ok(Math.abs(first(4.69, 0.72, down).y - 0.125) < 0.003);
+    assert.ok(Math.abs(first(5.12, 0.03, inward).dot(axis) - 4.85) < 0.005);
+    assert.ok(Math.abs(first(4.21, 0.06, axis).dot(axis) - 4.59) < 0.005);
+    for (const p of [first(5.12, 0.6, inward), first(4.21, 0.6, axis)]) {
+      assert.ok(Math.abs(p.dot(axis) - wellRail.radius) < 0.005);
+    }
+  }
+});
+
+test("the well lamps meet the deck and their reflections without growing the guard budget", (t) => {
+  const { wellGuard } = require("./.compiled/well-guard");
+  const { wellRail } = require("./.compiled/well-rail");
+  const { deckY } = require("./.compiled/deck-bounds");
+  const { disposeScene } = require("./.compiled/parts");
+  const { glazing, skyLighting } = require("./.compiled/glazing");
+  const glass = glazing(skyLighting(new T.Texture(), new T.Vector3(1, 0, 0)));
+  const m = Object.fromEntries(
+    ["ink", "brass", "grey", "orange", "copper", "ivory"].map((name) => [
+      name,
+      new T.MeshStandardMaterial(),
+    ]),
+  );
+  m.white = lit(0xffffff);
+  const land = new T.Group();
+  t.after(() => disposeScene(land));
+  wellGuard(land, m, glass);
+  bake(land, "compact");
+  land.updateMatrixWorld(true);
+  const ray = new T.Raycaster();
+  ray.far = 0.5;
+  for (let i = 0; i < wellRail.posts; i++) {
+    const a = (i * 2 * Math.PI) / wellRail.posts;
+    const axis = new T.Vector3(Math.sin(a), 0, Math.cos(a));
+    ray.set(
+      axis.clone().multiplyScalar(5.2).setY(wellRail.lampY),
+      axis.clone().negate(),
+    );
+    const [port] = ray.intersectObject(land);
+    assert.equal(port?.object.material, m.white);
+    assert.ok(Math.abs(port.point.dot(axis) - wellRail.lamp) < 0.001);
+    ray.ray.origin.y = deckY + 0.01;
+    const [base] = ray.intersectObject(land);
+    assert.equal(base?.object.material, m.ink);
+  }
+  // Check the glass using the same six horizontal ticks per bay as the
+  // shader. Clamps at both ends must line up across the wraparound.
+  const pane = land.children.find((mesh) => mesh.material === glass);
+  const { position, uv } = pane.geometry.attributes;
+  for (let i = 0; i < uv.count; i++) {
+    const angle = (uv.getX(i) * 2 * Math.PI) / (6 * wellRail.posts);
+    const p = new T.Vector3().fromBufferAttribute(position, i);
+    const axis = new T.Vector3(Math.sin(angle), 0, Math.cos(angle));
+    assert.ok(p.setY(0).distanceTo(axis.multiplyScalar(wellRail.radius)) < 0.001);
+  }
+  let bytes = 0,
+    triangles = 0;
+  for (const { geometry: g } of land.children) {
+    for (const attr of [g.index, ...Object.values(g.attributes)]) {
+      bytes += attr.array.byteLength;
+    }
+    triangles += g.index.count / 3;
+  }
+  // The original one-sided guard used eight draws and 5,472 triangles.
+  assert.ok(land.children.length <= 8);
+  assert.ok(triangles <= 5472);
+  assert.ok(bytes <= 133534);
+});
+
 test("the open guard and lily basin leave a clear view of the four-storey shaft", () => {
   const { scene, land } = wellFixture();
   const ray = new T.Raycaster();
