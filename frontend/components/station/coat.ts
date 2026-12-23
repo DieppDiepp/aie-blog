@@ -93,6 +93,15 @@ export function coatMaterial(wake?: () => void) {
      float ripple(float lag){
        return dot(flow.zw, vec2(cos(lag),sin(lag)));
      }
+     // Shape the slit from its sewn edge. Clamping each fold to one
+     // minimum X stacked the last three pleats into a line on the lee
+     // side. Keep a tapered fan, with less wind at the bound edge.
+     float trainSeam(float x,float t,float front,float edge,float drive,float push,float flutter){
+       float slit=smoothstep(.16,.5,t)*smoothstep(.49,.96,-front);
+       float spread=.11+.092*smoothstep(.0,.17,drive)-.02*drive;
+       float fold=spread+.68*(1.-edge)+.16*push+.02*flutter;
+       return mix(x,fold,slit);
+     }
      void main(){
        vec3 p=position, normalLocal=normal;
        // Pin the hot ring to the nozzle. Only the free end of its plume
@@ -326,8 +335,7 @@ export function coatMaterial(wake?: () => void) {
            // Stream the train back and part the centre slit around the
            // returning heels, even when a gust blows the folds inward.
            p.z-=stride.z*t*(.19+.125*t);
-           float slit=smoothstep(.19,.52,t)*smoothstep(.51,.98,-front);
-           p.x+=skirtSide*slit*max(0.,min(.32,.46*stride.z)-max(0.,skirtSide*p.x));
+           p.x=skirtSide*trainSeam(skirtSide*p.x,t,front,edge,stride.z,skirtSide*sail,weight*wave);
            p.y+=.038*weight*wave+.117*flare+.14*abs(sail);
            normalLocal.y+=.23*weight*wave;
            normalLocal.x-=.19*wave*t;

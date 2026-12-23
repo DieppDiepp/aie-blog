@@ -24,6 +24,7 @@ module.exports = function checkSkyProjection() {
   if (!window.panelGLSL) throw Error("Missing hull panel decoder");
   if (!window.hillGLSL) throw Error("Missing atlas, petal or dial motion");
   if (!window.wallSunGLSL) throw Error("Missing sun and fill on the plaza walls");
+  if (!window.trainGLSL) throw Error("Missing skirt seam");
   if (!window.trunkGLSL) throw Error("Missing tree projection");
   if (!window.gardenGLSL) throw Error("Missing garden projection");
   if (!window.turfGLSL) throw Error("Missing island turf");
@@ -40,7 +41,7 @@ module.exports = function checkSkyProjection() {
   add(
     gl.FRAGMENT_SHADER,
     window.skyProjectionGLSL + window.shoreGLSL + window.causticGLSL + window.turfGLSL +
-      window.gardenGLSL + window.trunkGLSL + window.hillGLSL + window.panelGLSL +
+      window.trainGLSL + window.gardenGLSL + window.trunkGLSL + window.hillGLSL + window.panelGLSL +
       window.dockGLSL + window.workshopGLSL + window.chartGLSL + window.apronGLSL +
       `
     // An opaque blocker shades the key only. For the back side of a
@@ -223,6 +224,20 @@ module.exports = function checkSkyProjection() {
         trunkCoverage(trunk+vec3(0.,0.,1.4),boom,scale)==0. &&
         trunkCoverage(boom*1.3,boom,scale)==0. &&
         trunkCoverage(trunk+vec3(0.,14.,0.),boom,scale)==0.;
+      // Sweep the wind through both directions at every pace. Sample
+      // the last three pleats with their authored UVs. The old minimum
+      // width collapsed them onto one another on the sheltered side.
+      bool silkOK;
+      {
+        float wind=.125*cos(a), wave=sin(a);
+        float tip=trainSeam(.107+wind,1.,-.97,1.,uv.y,wind,wave);
+        float mid=trainSeam(.16+wind,1.,-.93,.94,uv.y,wind,wave);
+        float edge=trainSeam(.20+wind,1.,-.86,.88,uv.y,wind,wave);
+        silkOK=mid-tip>.027 && edge-mid>.019 &&
+          (uv.y<.18 || tip>.14) && tip<.25 &&
+          trainSeam(.21,0.,-1.,1.,uv.y,wind,wave)==.21 &&
+          trainSeam(.4,1.,-.14,.51,uv.y,wind,wave)==.4;
+      }
       // Sweep both edges through a complete turn and return, including
       // the spine. The loose leaf must stay above the two resting pages.
       float u=floor(row*.5)/127.;
@@ -352,7 +367,7 @@ module.exports = function checkSkyProjection() {
         distance(spun,axisN)<.0002 && abs(length(spun)-1.)<.0015 &&
         distance(spun.yz,row<254. ? vec2(-sin(3.*a),cos(3.*a)) : vec2(0.,1.))<.003 &&
         steady==vec3(18.17,.08,signZ*.136) && rod==vec3(-1.,0.,0.);
-      verdict=vec4(!courseOK ? .125 : !packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!leavesOK ? .0625 : !chartOK ? .125 : !dockOK ? .25 : !orbit ? .5 : matchBank ? 0. : 1.,
+      verdict=vec4(!silkOK ? .0625 : !courseOK ? .125 : !packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!leavesOK ? .0625 : !chartOK ? .125 : !dockOK ? .25 : !orbit ? .5 : matchBank ? 0. : 1.,
         !reflectionOK ? .03125 : !lilyOK ? .0625 : !lensOK ? .125 : !pavingOK ? .1875 : !turfOK ? .25 : !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
     }`,
   );
@@ -378,6 +393,7 @@ module.exports = function checkSkyProjection() {
     if (buf[i + 1] && buf[i + 1] < 200) throw Error("Dial drift at sample " + i / 4);
     if (buf[i + 1]) throw Error("Shoreline drift at sample " + i / 4);
     if (!buf[i + 3]) throw Error("Wall shadow leaked at sample " + i / 4);
+    if (buf[i] && buf[i] < 24) throw Error("Skirt seam collapsed at sample " + i / 4);
     if (buf[i] && buf[i] < 48) throw Error("Light course flicker at sample " + i / 4);
     if (buf[i] && buf[i] < 90) throw Error("District panel drift at sample " + i / 4);
     if (buf[i] && buf[i] < 200) throw Error("Atlas hinge drift at sample " + i / 4);

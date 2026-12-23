@@ -604,8 +604,10 @@ export function animateVisitor(
     );
     rig.skirt.rotation.set(
       -0.61 * torso.rotation.x - 0.46 * crouch,
-      0.04 * swing - 0.25 * drape.twist,
-      -0.052 * swing + 0.039 * idle.hip,
+      // The shoulders twist above the waist. Let the skirt trail the
+      // pelvis instead of adding that twist a second time at the ankles.
+      -0.07 * swing - 0.25 * drape.twist,
+      -0.014 * swing + 0.039 * idle.hip,
     );
     rig.skirt.scale.y = T.MathUtils.lerp(standingLength, 1, crouch);
     rig.fabric.uniforms.gather.value = crouch;

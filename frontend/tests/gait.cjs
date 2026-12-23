@@ -1045,6 +1045,42 @@ test("the rear stride stays narrow through a steering change and releases the le
   }
 });
 
+test("the train follows the hips without swinging across both tracks on every step", (t) => {
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    pose = animateVisitor(rig);
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  // Use the midpoint of the two painted tips as a lever to isolate
+  // motion of the waist from flutter at the bound edges in the shader.
+  const { position, tailoring } = rig.skirt.children[0].geometry.attributes;
+  const mid = new T.Vector3(), p = new T.Vector3();
+  let tips = 0;
+  for (let k = 0; k < position.count; k++) {
+    if (tailoring.getX(k) !== 100 || tailoring.getY(k) !== -101) continue;
+    mid.add(p.fromBufferAttribute(position, k));
+    tips++;
+  }
+  assert.equal(tips, 2);
+  mid.multiplyScalar(.5);
+  for (const reduced of [false, true]) {
+    for (const pace of [1.6, 3.2, 4.5, RUN, SPRINT]) {
+      const w = steady(pose, pace, reduced);
+      const n = 96, dt = cycleLength(pace) / (n * pace);
+      let lo = Infinity, hi = -Infinity;
+      w.stride = 0;
+      for (let i = 0; i < n; i++) {
+        w.step(dt);
+        pose(w, i * dt * 1000, dt, reduced);
+        const x = rig.skirt.localToWorld(p.copy(mid)).x - w.pose.x;
+        lo = Math.min(lo, x);
+        hi = Math.max(hi, x);
+      }
+      assert.ok(hi - lo < .09, "hem swung across the ankles at " + pace);
+      assert.ok(hi - lo > .015, "rigid hem at " + pace);
+    }
+  }
+});
+
 test("both heels sweep a single arc across the rear camera during a running step", (t) => {
   const { frameBoom } = require("./.compiled/boom.js");
   const { walkFocus, walkReach, walkMaxZoom } = require("./.compiled/lens.js");
