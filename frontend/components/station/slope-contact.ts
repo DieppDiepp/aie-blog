@@ -15,6 +15,7 @@ export class SlopeContact {
   private scale = 1;
   private weight = 0;
   private grade = 0;
+  private heelDamping = 0;
   private bend = 0;
   private cross = 0;
   active = false;
@@ -77,6 +78,14 @@ export class SlopeContact {
         rise;
       this.cross = (this.sample(0, 0.105) - this.sample(0, -0.105)) / 0.21;
     }
+    // Match the cubic lift in strideFoot. Damping a short walk like a
+    // run leaves too little clearance to level the foot on a side slope.
+    this.heelDamping =
+      0.73 *
+      run *
+      run *
+      run *
+      MathUtils.smoothstep(Math.abs(this.grade * this.weight), 0, 0.6);
     this.descent = MathUtils.clamp(-this.grade, 0, 0.76) * this.weight;
     return (
       this.weight *
@@ -106,8 +115,7 @@ export class SlopeContact {
       const rise = flat - ballDepth;
       const travel = (rollTravel - rise * step) / stretch;
       forward += walking * (travel - rollTravel + 0.085 * step);
-      // The bank already raises the trailing heel on the descent.
-      lift *= 1 - 0.73 * walking * MathUtils.smoothstep(Math.abs(step), 0, 0.6);
+      lift *= 1 - walking * this.heelDamping;
     }
     this.clearance = lift;
     // Pull in a reaching foot when the ground drops away from it.
@@ -143,7 +151,7 @@ export class SlopeContact {
     }
     // Level the free foot above a cross slope. Keep the sole aligned
     // until both edges have cleared the higher side of the track.
-    const level = free * MathUtils.smoothstep(lift, 0, 0.035);
+    const level = free * MathUtils.smoothstep(lift, 0, 0.03);
     this.roll = Math.atan(0.61 * this.cross) * weight * (1 - level);
     const sin = Math.sin(this.pitch),
       cos = Math.cos(this.pitch);

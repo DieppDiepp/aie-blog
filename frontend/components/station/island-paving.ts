@@ -1,6 +1,6 @@
 import {
   trailheads,
-  traceTrails,
+  trailRows,
   tarn,
   shoreRadius,
   waterline,
@@ -57,6 +57,88 @@ export const finishes = {
   },
 };
 
+// Follow the chart centreline. Wear each shoulder independently and
+// share its offsets between the three washes, including the loop seam.
+function paintTrails(
+  c: Brush,
+  marks: ReturnType<typeof trailheads>,
+  id: keyof typeof finishes,
+) {
+  const { trail, moss, joint, slabs } = finishes[id];
+  const random = scatter(2095 * id.charCodeAt(0));
+  const rows = trailRows(marks).map((points, path) => {
+    const last = points.length - 1;
+    const loop = path === 0;
+    const row = points.map(({ x, z }, i) => {
+      const a = points[i ? i - 1 : loop ? last - 1 : 0];
+      const b = points[i < last ? i + 1 : loop ? 1 : last];
+      const angle = Math.atan2(b.z - a.z, b.x - a.x);
+      const half = loop ? 0.69 : i === last ? 0.12 : 0.54;
+      return {
+        x,
+        z,
+        angle,
+        u: -Math.sin(angle),
+        v: Math.cos(angle),
+        left: half * (0.69 + 0.64 * random()),
+        right: half * (0.69 + 0.64 * random()),
+        leftWear: 0.34 + random(),
+        rightWear: 0.34 + random(),
+      };
+    });
+    if (loop) row[last] = row[0];
+    return row;
+  });
+
+  // Draw each layer in one fill so the forks don't darken twice.
+  for (const [d, color] of [
+    [0.46, moss + "59"],
+    [0.24, trail + "65"],
+    [0, trail + "b3"],
+  ] as const) {
+    c.beginPath();
+    for (const row of rows) {
+      for (let i = 0; i < row.length; i++) {
+        const p = row[i];
+        const r = p.left + d * p.leftWear;
+        const x = p.x + p.u * r,
+          z = p.z + p.v * r;
+        if (!i) c.moveTo(x, z);
+        else c.lineTo(x, z);
+      }
+      for (let i = row.length - 1; i >= 0; i--) {
+        const p = row[i];
+        const r = p.right + d * p.rightWear;
+        c.lineTo(p.x - p.u * r, p.z - p.v * r);
+      }
+      c.closePath();
+    }
+    c.fillStyle = color;
+    c.fill();
+  }
+
+  // Grit at the margins, pale scuffs on the compacted soil.
+  for (const [color, inner] of [
+    [joint + "83", false],
+    [slabs[0] + "b0", true],
+  ] as const) {
+    c.beginPath();
+    for (const row of rows) {
+      for (const p of row) {
+        const side = random() < 0.5 ? p.left : -p.right;
+        const offset = side * (inner ? 1.08 * random() : 0.68 + 0.74 * random());
+        const x = p.x + offset * p.u,
+          z = p.z + offset * p.v;
+        const r = 0.11 + 0.38 * random() ** 2;
+        c.moveTo(x + r * p.v, z - r * p.u);
+        c.ellipse(x, z, r, 0.06 + 0.12 * random(), p.angle, 0, tau);
+      }
+    }
+    c.fillStyle = color;
+    c.fill();
+  }
+}
+
 // One pass in the existing deck painter. Local +Z points down the
 // causeway, so the pavers meet both rails regardless of island heading.
 export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
@@ -67,7 +149,7 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
   c.save();
   c.translate(x, z);
   c.rotate(-Math.atan2(-x, -z));
-  function band(r: number, w: number, color: string) {
+  function band(r: number, w: number, color: string | CanvasGradient) {
     c.beginPath();
     c.arc(0, 0, r, 0, tau);
     c.strokeStyle = color;
@@ -107,7 +189,32 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
     c.clip();
   }
   clipBank();
-  band(radius - 1.15, 3.3, moss);
+  // Fade the island rim through the soil, with broken drifts of ochre,
+  // lichen or snow carried along the contour in the prevailing wind.
+  const border = c.createRadialGradient(0, 0, radius - 5, 0, 0, radius + 0.5);
+  border.addColorStop(0, moss + "00");
+  border.addColorStop(0.58, moss + "72");
+  border.addColorStop(1, moss);
+  band(radius - 2.25, 5.5, border);
+  const drift = scatter(701 * id.charCodeAt(0));
+  for (const color of [moss + "94", glow + "42", litter[1] + "54"]) {
+    c.beginPath();
+    for (let i = 0; i < 30; i++) {
+      const angle = tau * drift();
+      const edge = radius - 0.28 - 3.3 * drift();
+      for (let j = 0; j < 5; j++) {
+        const a = angle + 0.021 * j + 0.01 * drift();
+        const r = edge + 0.82 * drift() - 0.41;
+        const w = 0.15 + 0.63 * drift() ** 2;
+        const u = Math.sin(a),
+          v = Math.cos(a);
+        c.moveTo(r * u + w * v, r * v - w * u);
+        c.ellipse(r * u, r * v, w, 0.05 + 0.23 * drift(), -a, 0, tau);
+      }
+    }
+    c.fillStyle = color;
+    c.fill();
+  }
   c.restore();
   for (let i = 0; i < 94; i++) {
     const angle = random() * tau;
@@ -134,28 +241,9 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
       );
     if (rim) c.restore();
   }
-  clipBank();
-  // A rambling bridle trail and three little footpaths climbing the
-  // shoulders. The trail skirts the water and meets the entry drive.
-  c.beginPath();
-  traceTrails(c, marks);
-  c.lineCap = "round";
-  c.lineJoin = "round";
-  for (const [col, width] of [
-    [moss + "7a", 2.44],
-    [joint + "9a", 1.88],
-    [trail, 1.62],
-    [slabs[1] + "86", 1.13],
-  ] as const) {
-    c.lineWidth = width;
-    c.strokeStyle = col;
-    c.stroke();
-  }
-  c.setLineDash([0.29, 0.95, 0.52, 1.25]);
-  c.strokeStyle = slabs[0];
-  c.lineWidth = 0.22;
-  c.stroke();
-  c.setLineDash([]);
+  // Both the paths and the pond fit inside the island. Avoid a costly
+  // circular clip during the shoreline strokes and water mask pass.
+  paintTrails(c, marks, id);
 
   // Keep one outline for the mineral bands, the water and the shoreline.
   const pool = tarn(bridge);
@@ -373,7 +461,8 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
       );
   }
   // Scattered accents on the sunlit banks follow the same seed as
-  // the terrain colours. Keep the crossing and the pond clear.
+  // the terrain colours. Keep the crossing and the pond clear. Even
+  // the outer petals fit in the bleed (31.4 m + 1 m drift + 0.22 m).
   for (let i = 0; i < 154; i++) {
     const angle = random() * tau;
     const r = 8.9 + random() * 22.5;
@@ -396,7 +485,6 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
       );
     }
   }
-  c.restore();
   band((outside + inside) / 2, outside - inside, joint);
   for (let row = 0; row < 3; row++) {
     const h = (outside - inside) / 3;
@@ -470,21 +558,5 @@ export function paintIsland(c: Brush, bridge: (typeof bridges)[number]) {
   c.fillStyle = id === "lab" ? "#f3a14f" : accent;
   for (const sign of [-1, 1])
     c.fillRect(sign * stripe - 0.04, site.radius, 0.08, length);
-  for (let i = 0; i < 190; i++) {
-    const a = random() * tau;
-    const r = radius - 0.05 - Math.pow(random(), 2) * 3.5;
-    c.fillStyle = litter[i % 3];
-    c.beginPath();
-    c.ellipse(
-      r * Math.cos(a),
-      r * Math.sin(a),
-      0.05 + random() * 0.06,
-      0.035,
-      random() * tau,
-      0,
-      tau,
-    );
-    c.fill();
-  }
   c.restore();
 }

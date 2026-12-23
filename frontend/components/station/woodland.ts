@@ -1,61 +1,12 @@
 import { bridges } from "./archipelago";
 import { vergeLayout } from "./verge";
 import { scatter } from "./scatter";
-import { tarn, traceTrails, trailheads } from "./terrain";
+import { tarn, trailRows, trailheads } from "./terrain";
 import type { Position } from "./movement";
 
 type Bridge = (typeof bridges)[number];
 export function onIsland({ site, x, z }: Bridge, u: number, v: number) {
   return { x: site.x - u * z - v * x, z: site.z + u * x - v * z };
-}
-
-// Sample the same pen strokes the paving worker paints. No DOM or Three
-// objects here: shadows, navigation and rendering share the seed.
-function paths(marks: ReturnType<typeof trailheads>) {
-  const points: Position[] = [];
-  let u = 0,
-    v = 0;
-  function put(x: number, z: number) {
-    points.push({ x, z });
-    u = x;
-    v = z;
-  }
-  traceTrails(
-    {
-      moveTo: put,
-      closePath() {},
-      lineTo(x, z) {
-        put((u + x) / 2, (v + z) / 2);
-        put(x, z);
-      },
-      bezierCurveTo(a, b, c, d, x, z) {
-        const X = u,
-          Z = v;
-        for (let i = 1; i <= 18; i++) {
-          const t = i / 18,
-            s = 1 - t;
-          put(
-            X * s ** 3 + 3 * a * s * s * t + 3 * c * s * t * t + x * t ** 3,
-            Z * s ** 3 + 3 * b * s * s * t + 3 * d * s * t * t + z * t ** 3,
-          );
-        }
-      },
-      quadraticCurveTo(a, b, x, z) {
-        const X = u,
-          Z = v;
-        for (let i = 1; i <= 12; i++) {
-          const t = i / 12,
-            s = 1 - t;
-          put(
-            X * s * s + 2 * a * s * t + x * t * t,
-            Z * s * s + 2 * b * s * t + z * t * t,
-          );
-        }
-      },
-    },
-    marks,
-  );
-  return points;
 }
 
 type Tree = Position & {
@@ -68,7 +19,7 @@ type Tree = Position & {
 function plant(bridge: Bridge, i: number) {
   const rand = scatter(79201 + 311 * i),
     marks = trailheads(bridge),
-    trail = paths(marks),
+    trail = trailRows(marks).flat(),
     pool = tarn(bridge);
   const trees: Tree[] = [],
     local: Position[] = [];

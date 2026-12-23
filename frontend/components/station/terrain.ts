@@ -284,6 +284,58 @@ type TrailPen = Pick<
   CanvasPath,
   "moveTo" | "lineTo" | "closePath" | "bezierCurveTo" | "quadraticCurveTo"
 >;
+// Keep the same order and spacing for tree exclusion and the deck
+// painter. A move lifts the brush between the loop and each branch.
+export function trailRows(marks: ReturnType<typeof trailheads>) {
+  const paths: Pick<Point, "x" | "z">[][] = [];
+  let u = 0,
+    v = 0;
+  function put(x: number, z: number) {
+    paths[paths.length - 1].push({ x, z });
+    u = x;
+    v = z;
+  }
+  traceTrails(
+    {
+      moveTo(x, z) {
+        paths.push([]);
+        put(x, z);
+      },
+      closePath() {},
+      lineTo(x, z) {
+        put((u + x) / 2, (v + z) / 2);
+        put(x, z);
+      },
+      bezierCurveTo(a, b, c, d, x, z) {
+        const X = u,
+          Z = v;
+        for (let i = 1; i <= 18; i++) {
+          const t = i / 18,
+            s = 1 - t;
+          put(
+            X * s ** 3 + 3 * a * s * s * t + 3 * c * s * t * t + x * t ** 3,
+            Z * s ** 3 + 3 * b * s * s * t + 3 * d * s * t * t + z * t ** 3,
+          );
+        }
+      },
+      quadraticCurveTo(a, b, x, z) {
+        const X = u,
+          Z = v;
+        for (let i = 1; i <= 12; i++) {
+          const t = i / 12,
+            s = 1 - t;
+          put(
+            X * s * s + 2 * a * s * t + x * t * t,
+            Z * s * s + 2 * b * s * t + z * t * t,
+          );
+        }
+      },
+    },
+    marks,
+  );
+  return paths;
+}
+
 export function traceTrails(
   c: TrailPen,
   marks: ReturnType<typeof trailheads>,

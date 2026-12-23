@@ -357,27 +357,86 @@ test("interior washes skip the bank clip only when every brush stays inside", ()
   for (const bridge of bridges) {
     const c = new Paper(...sizes.deck).getContext("2d");
     const stack = [];
-    let clipped = false, washes = 0, ovals = 0;
-    c.save = () => stack.push(clipped);
-    c.restore = () => { clipped = stack.pop(); };
+    let clipped = false, washes = 0, ovals = 0, decals = 0;
+    let u = 0, v = 0, beforePond = true;
+    c.save = () => stack.push([clipped, u, v]);
+    c.restore = () => { [clipped, u, v] = stack.pop(); };
+    c.translate = (x, z) => {
+      if (x === bridge.site.x && z === bridge.site.z) return;
+      beforePond = false;
+      u += x;
+      v += z;
+    };
     c.clip = () => { clipped = true; };
-    c.createRadialGradient = (x, z, a, u, v, r) => {
+    // Check the full brush footprint, including the pond translation.
+    // The painter reserves 25 cm of the outer bleed for filtering.
+    const inside = (x, z, r) =>
+      assert.ok(Math.hypot(x + u, z + v) + r <= bridge.radius + 0.25);
+    c.createRadialGradient = (x, z, a, x2, z2, r) => {
       if (!clipped) {
-        assert.ok(Math.hypot(x, z) + r <= bridge.radius + 0.25);
-        washes++;
+        inside(x, z, a);
+        inside(x2, z2, r);
+        if (beforePond) washes++;
       }
       return { addColorStop() {} };
     };
     c.ellipse = (x, z, rx, ry) => {
-      if (clipped || rx < 0.5) return; // Loose petals on the outer rim.
-      assert.ok(Math.hypot(x, z) + Math.max(rx, ry) <= bridge.radius + 0.25);
-      ovals++;
+      if (clipped) return;
+      inside(x, z, Math.max(rx, ry));
+      if (beforePond && rx >= 0.5) ovals++;
+      if (!beforePond) decals++;
     };
     paintIsland(c, bridge);
     assert.ok(washes >= 64 && washes < 94);
     assert.equal(ovals, 4 * washes);
+    assert.ok(decals > 900, "keep the interior stamps out of the rim clip");
     assert.equal(stack.length, 0);
     assert.equal(clipped, false);
+  }
+});
+
+test("weathered trails keep both edges around the mapped route and join at the loop seam", () => {
+  const { paintIsland } = require("./.compiled/island-paving");
+  const { bridges } = require("./.compiled/archipelago");
+  const { trailheads, trailRows } = require("./.compiled/terrain");
+  for (const bridge of bridges) {
+    const rows = trailRows(trailheads(bridge));
+    assert.equal(rows.length, 4);
+    const c = new Paper(...sizes.deck).getContext("2d");
+    let paths;
+    const layers = [];
+    c.beginPath = () => { paths = []; };
+    c.moveTo = (x, z) => paths.push([{ x, z }]);
+    c.lineTo = (x, z) => paths.at(-1).push({ x, z });
+    c.fill = () => {
+      if (paths.length === rows.length && paths[0].length > 1) layers.push(paths);
+    };
+    paintIsland(c, bridge);
+    assert.equal(layers.length, 3, "one fill per ground wash, including junctions");
+    for (const [j, row] of rows.entries()) {
+      const widths = [];
+      for (const layer of layers) {
+        const path = layer[j], n = row.length;
+        assert.equal(path.length, 2 * n);
+        if (!j) {
+          assert.deepEqual(path[0], path[n - 1]);
+          assert.deepEqual(path[n], path[2 * n - 1]);
+        }
+        for (const [i, p] of row.entries()) {
+          const a = path[i], b = path[2 * n - 1 - i];
+          // The centre must lie between both edges, including the forks.
+          const left = Math.hypot(p.x - a.x, p.z - a.z);
+          const right = Math.hypot(p.x - b.x, p.z - b.z);
+          const width = Math.hypot(a.x - b.x, a.z - b.z);
+          assert.ok(Math.abs(left + right - width) < 1e-6);
+          assert.ok(Math.max(left, right) < 1.57, "outside the tree clearance");
+          if (j && i === n - 1) continue; // Tapered end past the loop.
+          assert.ok(Math.min(left, right) > 0.35);
+          if (layer === layers.at(-1)) widths.push(width);
+        }
+      }
+      assert.ok(Math.max(...widths) - Math.min(...widths) > 0.28);
+    }
   }
 });
 

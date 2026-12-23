@@ -2623,7 +2623,7 @@ function observeBank(t, id, offset, speed, reduce, inspect) {
         boot.updateWorldMatrix(true, false);
         const phase = (cycle + (s > 0 ? 0 : 0.5)) % 1;
         const knee = calf.rotation.x;
-        inspect(boot.matrixWorld.elements, knee, last[j], phase, dx, dz);
+        inspect(boot.matrixWorld.elements, knee, last[j], phase, dx, dz, boot);
         last[j] = knee;
       }
     }
@@ -2660,6 +2660,34 @@ test("the recovering foot levels out across a bank without turning its toe sidew
     });
     assert.ok(samples > 40);
     assert.ok(worst < 0.006, "sideways toe offset " + worst);
+  }
+});
+
+test("short steps release the bank as the foot passes the supporting knee", (t) => {
+  const { terrainHeight } = require("./.compiled/terrain");
+  const point = new T.Vector3();
+  for (const speed of [1.1, 2.15, 3.1]) {
+    const support = supportFraction(speed);
+    let worst = 0, gap = Infinity, samples = 0;
+    // A slow joystick walk spends longer on the ground. Measure mid-swing
+    // relative to toe-off, or the test would include a planted foot.
+    observeBank(t, "plaza", 0.36, speed, false, (m, knee, prev, phase, dx, dz, boot) => {
+      const swing = (phase - support) / (1 - support);
+      if (swing < 0.36 || swing > 0.53) return;
+      const x = 0.2 * m[8] - 0.09 * m[4], z = 0.2 * m[10] - 0.09 * m[6];
+      worst = Math.max(worst, Math.abs(x * dz - z * dx));
+      const mesh = boot.children[0], vertices = mesh.geometry.attributes.position;
+      mesh.updateWorldMatrix(false, false);
+      for (let i = 0; i < vertices.count; i++) {
+        if (vertices.getY(i) > -0.07) continue;
+        point.fromBufferAttribute(vertices, i).applyMatrix4(mesh.matrixWorld);
+        gap = Math.min(gap, point.y + 0.078 - terrainHeight(point.x, point.z));
+      }
+      samples++;
+    });
+    assert.ok(samples > 50);
+    assert.ok(worst < 0.005, "raised toe flares by " + worst + " m at " + speed);
+    assert.ok(gap > 0.009 && gap < 0.1, "tread clearance " + gap + " m at " + speed);
   }
 });
 
