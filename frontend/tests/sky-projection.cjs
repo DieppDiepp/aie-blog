@@ -25,7 +25,7 @@ module.exports = function checkSkyProjection() {
   if (!window.hillGLSL) throw Error("Missing atlas, petal or dial motion");
   if (!window.wallSunGLSL) throw Error("Missing sun and fill on the plaza walls");
   if (!window.trainGLSL) throw Error("Missing skirt seam");
-  if (!window.trunkGLSL) throw Error("Missing tree projection");
+  if (!window.trunkGLSL) throw Error("Missing tree fade");
   if (!window.gardenGLSL) throw Error("Missing garden projection");
   if (!window.turfGLSL) throw Error("Missing island turf");
   if (!window.causticGLSL) throw Error("Missing spring refraction");
@@ -193,7 +193,7 @@ module.exports = function checkSkyProjection() {
                        : (quadrant.y>.5 ? bloom.b>bloom.g : bloom.g>bloom.b));
       // Every row walks down the camera boom. Preserve the face, hands
       // and hem, including on grass whose opening is slightly narrower.
-      // The same trunk seen over a metre to either side must stay solid.
+      // Foliage outside the projected shoulder must stay solid.
       float t=uv.x+.5/256.;
       float wing=mod(row,2.)==0. ? 1.12 : 1.;
       vec2 torso=t*vec2(.56*wing,mix(-.8,1.42,uv.y));
@@ -215,15 +215,14 @@ module.exports = function checkSkyProjection() {
         terraceVisibility(4.85,.71,2.5*dir.x)==1. &&
         (z<6.67 && t<.98 || visibility==1.) &&
         visibility>=terraceVisibility(z*.99,t*.99,wingX);
-      // A tree across the ray must vanish as one object. Trees behind
-      // the traveller, off to the side or under a flyover stay intact.
-      vec3 boom=vec3(6.*dir.x,1.3,3.*dir.y);
-      vec3 trunk=mix(.11,.91,t)*boom+vec3(0.,1.8,0.);
-      float scale=.8+.76*uv.y;
-      bool intact=trunkCoverage(trunk,boom,scale)>.999 &&
-        trunkCoverage(trunk+vec3(0.,0.,1.4),boom,scale)==0. &&
-        trunkCoverage(boom*1.3,boom,scale)==0. &&
-        trunkCoverage(trunk+vec3(0.,14.,0.),boom,scale)==0.;
+      // Forest culling projects the camera arm once per tree in JS.
+      // Exercise every byte of the production fade and its reverse.
+      float phase=uv.x*256./255.;
+      float cover=trunkCoverage(phase);
+      bool intact=trunkCoverage(0.)==0. && trunkCoverage(1.)==1. &&
+        cover>=trunkCoverage(phase-1./255.) &&
+        abs(cover+trunkCoverage(1.-phase)-1.)<.00001 &&
+        abs(cover-phase*phase*(3.-2.*phase))<.00001;
       // Sweep the wind through both directions at every pace. Sample
       // the last three pleats with their authored UVs. The old minimum
       // width collapsed them onto one another on the sheltered side.

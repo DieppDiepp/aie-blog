@@ -3588,6 +3588,124 @@ test("walking silhouettes map every core triangle into the foliage atlas within 
   assert.ok(bytes <= 15882);
 });
 
+test("a trunk covers the camera arm as one object, never trees across the path or beyond the walker", () => {
+  // Same 256 x 256 boom, scale and quadrant sweep as the old vertex pass.
+  const { blocksTraveller } = lib("forest");
+  const eye = new T.Vector3();
+  const aim = new T.Vector3();
+  for (let row = 0; row < 256; row++) {
+    aim.set(row % 2 ? 6 : -6, 1.3, row & 2 ? 3 : -3);
+    const scale = .8 + .76 * row / 256;
+    for (let i = 1; i <= 256; i++) {
+      const t = .11 + .8 * i / 256;
+      const x = -t * aim.x, y = -t * aim.y - 1.8, z = -t * aim.z;
+      assert.ok(blocksTraveller(eye, aim, { x, y, z, scale }, false));
+      assert.ok(!blocksTraveller(eye, aim, { x, y, z: z - 1.4, scale }, true));
+      assert.ok(!blocksTraveller(eye, aim, { x, y: y - 14, z, scale }, true));
+      assert.ok(!blocksTraveller(eye, aim, {
+        x: -1.3 * aim.x, y: -1.3 * aim.y, z: -1.3 * aim.z, scale,
+      }, true));
+    }
+  }
+});
+
+test("the mill acacia clears on a stationary shoulder shot and returns cleanly after a turn", () => {
+  const idle = slots(), scene = new T.Scene();
+  const grove = lib("forest").forest(scene, () => {}, idle.defer, {
+    leaf: new T.Texture(), needles: new T.Texture(), bark: new T.Texture(),
+  });
+  const lab = woods.find((w) => w.bridge.site.id === "lab");
+  const tree = lab.trees.find((p) => dist(p, { x: 43.15, z: 44.272 }) < .01);
+  const at = new T.Vector3(39.9471, 4.51895, 45.2886);
+  const camera = new T.PerspectiveCamera(53, 16 / 9, .1, 180);
+  function aim(yaw) {
+    camera.position.set(
+      at.x + 6.875 * Math.sin(yaw), 5.53692, at.z + 6.875 * Math.cos(yaw),
+    );
+    camera.lookAt(at);
+    camera.updateMatrixWorld();
+  }
+  function coverage() {
+    for (const m of scene.children) {
+      if (!m.visible || !m.isInstancedMesh) continue;
+      for (let i = 0; i < m.count; i++) {
+        if (m.instanceMatrix.array[16 * i + 12] !== Math.fround(tree.x)) continue;
+        return m.geometry.getAttribute("trunkFade")?.getX(i) ?? 0;
+      }
+    }
+    return 1; // A fully screened tree no longer submits any triangles.
+  }
+  function step(reduce = false) {
+    grove.advance(at, 1 / 60, reduce);
+    grove.view(camera, at);
+    return coverage();
+  }
+  aim(2.23);
+  assert.equal(step(), 0);
+  aim(2.114);
+  let value = step();
+  assert.ok(value > 0 && value < 1, "start fading without a pop");
+  grove.view(camera, at);
+  assert.equal(coverage(), value, "a second pass consumes no extra time");
+  idle.flush(); // swap from the distant mesh during the fade
+  const previous = value;
+  value = step();
+  assert.ok(value > previous && value < 1, "continue on the near mesh");
+  const revision = grove.revision;
+  for (let i = 0; i < 12; i++) {
+    const next = step();
+    assert.ok(next >= value);
+    value = next;
+  }
+  assert.equal(value, 1);
+  assert.equal(grove.revision, revision, "no stationary frustum recheck");
+  const shadow = new T.ShaderMaterial();
+  const casters = grove.cast(shadow);
+  assert.ok(casters.some((m) => m.instanceMatrix.array.some(
+    (v, i) => i % 16 === 12 && v === Math.fround(tree.x),
+  )));
+  for (const m of casters) m.dispose();
+  shadow.dispose();
+
+  // Within the 8 cm release band a small correction must not flicker.
+  aim(2.16);
+  assert.equal(step(), 1);
+  aim(2.23);
+  value = step();
+  assert.ok(value > 0 && value < 1);
+  for (let i = 0; i < 12; i++) {
+    const next = step();
+    assert.ok(next <= value);
+    value = next;
+  }
+  assert.equal(value, 0);
+  // Once visible again, a small correction into that band stays solid.
+  aim(2.16);
+  assert.equal(step(), 0);
+  const fades = scene.children
+    .filter((m) => m.isInstancedMesh)
+    .map((m) => m.geometry.getAttribute("trunkFade"));
+  assert.equal(fades.reduce((n, a) => n + a.array.byteLength, 0), 312 + 78);
+  const versions = fades.map((a) => a.version);
+  for (let i = 0; i < 15; i++) step();
+  assert.deepEqual(fades.map((a) => a.version), versions);
+  // Turning back before the trunk disappears reverses the same fade.
+  aim(2.114);
+  step();
+  const partial = step();
+  aim(2.23);
+  value = step();
+  assert.ok(value > 0 && value < partial);
+  camera.aspect = 390 / 844;
+  camera.updateProjectionMatrix();
+  aim(2.114);
+  assert.equal(step(true), 1);
+  aim(2.23);
+  assert.equal(step(true), 0);
+  grove.dispose();
+  disposeScene(scene);
+});
+
 test("island culling matches testing all 312 crowns on fast turns and distant views", () => {
   const { terrainHeight } = lib("terrain");
   const { deckY } = lib("deck-bounds");

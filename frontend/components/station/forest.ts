@@ -15,6 +15,29 @@ import type { Petting } from "./pet-models";
 type Habitat = (typeof woods)[number];
 type Wildlife = typeof import("./wildlife");
 
+// Project each nearby root once for the entire tree. The footprint
+// includes the bark and a widening corridor for the traveller's shoulders.
+// Keep 8 cm of hysteresis at the outer edge when the camera settles.
+export function blocksTraveller(
+  eye: T.Vector3,
+  arm: T.Vector3,
+  tree: { x: number; y: number; z: number; scale: number },
+  screened: boolean,
+) {
+  const span2 = arm.x * arm.x + arm.z * arm.z;
+  if (span2 < 0.04 || span2 > 144) return false;
+  const dx = eye.x - tree.x,
+    dz = eye.z - tree.z;
+  const t = Math.max(0, (dx * arm.x + dz * arm.z) / span2);
+  if (t >= 1) return false;
+  const h = eye.y - tree.y - t * arm.y;
+  if (h < 0 || h > 7.2 * tree.scale) return false;
+  const r = 0.29 + 0.36 * tree.scale + 0.15 * t + (screened ? 0.08 : 0);
+  return (dx - t * arm.x) ** 2 + (dz - t * arm.z) ** 2 < r * r;
+}
+
+type SightLine = { eye: T.Vector3; arm: T.Vector3; dt: number };
+
 function canopy(
   scene: T.Scene,
   { bridge, trees }: Habitat,
@@ -35,6 +58,8 @@ function canopy(
       return {
         x,
         z,
+        y,
+        cover: 0,
         center,
         scale,
         matrix: new T.Matrix4()
@@ -83,7 +108,7 @@ function canopy(
     const slots = new Uint8Array(stand.length).fill(255);
     const update = instanceUpdates(mesh.instanceMatrix);
     let visible = 0;
-    function submit(bits: number) {
+    function assign(bits: number) {
       if (visible === bits) return;
       let added = bits & ~visible;
       visible = bits;
@@ -116,22 +141,63 @@ function canopy(
       }
       update(first, last);
     }
+    // One normalized byte per slot. A tree keeps its fade across slot
+    // compaction and near/far swaps. Never modify its transform or shadow.
+    const fade = new T.InstancedBufferAttribute(
+      new Uint8Array(stand.length),
+      1,
+      true,
+    );
+    fade.setUsage(T.DynamicDrawUsage);
+    mesh.geometry.setAttribute("trunkFade", fade);
+    function submit(bits: number, changed: number) {
+      if (visible === bits && !(changed & bits)) return;
+      assign(bits);
+      let dirty = false;
+      for (let i = 0; i < mesh.count; i++) {
+        const value = Math.round(stand[slots[i]].cover * 255);
+        if (fade.array[i] !== value) {
+          fade.array[i] = value;
+          dirty = true;
+        }
+      }
+      if (dirty) fade.needsUpdate = true;
+    }
     return { mesh, submit };
   }
   const far = batch(false);
   const silhouette = far.mesh.geometry;
   let aerial: T.BufferGeometry | undefined;
   let near: ReturnType<typeof batch> | undefined;
-  let close = 0;
+  // Each bit identifies the same tree in all three detail levels.
+  // Keep the frustum result separate from the transient camera cutaway.
+  // Finish only the pending stems on a still frame, then stop all uploads.
+  let lo = 0, hi = 0, close = 0;
+  let blocked = 0, hidden = 0, changing = 0;
+  function settle(dt: number) {
+    const changed = changing;
+    for (let bits = changed; bits; bits &= bits - 1) {
+      const bit = bits & -bits;
+      const tree = stand[31 - Math.clz32(bit)];
+      tree.cover = blocked & bit
+        ? Math.min(1, tree.cover + dt / 0.09)
+        : Math.max(0, tree.cover - dt / 0.15);
+      if (tree.cover === 1) hidden |= bit;
+      else hidden &= ~bit;
+      if (tree.cover === 1 || tree.cover === 0) changing &= ~bit;
+    }
+    far.submit(lo & ~hidden, changed);
+    near?.submit(hi & ~hidden, changed);
+  }
   function view(
     frustum: T.Frustum | null,
     at: Position,
     local: boolean,
     ready: boolean,
+    line: SightLine | null,
   ) {
-    let lo = 0,
-      hi = 0,
-      within = 0;
+    lo = hi = 0;
+    let within = 0, next = 0;
     if (frustum) {
       const planes = frustum.planes;
       project(planes);
@@ -155,20 +221,34 @@ function canopy(
           )
             continue trees;
         }
+        if (
+          line &&
+          (within & bit) &&
+          blocksTraveller(line.eye, line.arm, tree, !!(blocked & bit))
+        )
+          next |= bit;
         if (ready && (within & bit) !== 0) hi |= bit;
         else lo |= bit;
       }
     }
     close = within;
-    far.submit(lo);
-    near?.submit(hi);
+    changing |= next ^ blocked;
+    blocked = next;
+    settle(line?.dt ?? 1);
   }
   return {
     view,
+    resume(dt: number) {
+      if (changing) settle(dt);
+    },
     // All three lenses share the same matrices and draw calls. Keep the
     // lightweight silhouettes available for shadows and immediate return.
     prepareFlight() {
       aerial = forestTree(bridge.site.id, variant, "aerial");
+      aerial.setAttribute(
+        "trunkFade",
+        new T.InstancedBufferAttribute(new Uint8Array(stand.length), 1, true),
+      );
     },
     fly() {
       if (aerial) far.mesh.geometry = aerial;
@@ -242,8 +322,11 @@ export function forest(
     lastX = NaN;
   }
   const lastMatrix = new T.Matrix4();
+  const line: SightLine = { eye: new T.Vector3(), arm: new T.Vector3(), dt: 1 };
+  let step = 0;
   let revision = 0;
   let lastX = NaN,
+    lastY = NaN,
     lastZ = NaN,
     lastRegion = -1;
   const matrix = new T.Matrix4(),
@@ -313,6 +396,7 @@ export function forest(
       if (!reduce) wind.value += dt;
       if (flying) return;
       flying = true;
+      lastX = NaN; // Even the first still panorama restores any hidden trees.
       flightJob.build(prepareFlight(), () => {
         for (const group of groups)
           for (const stand of group.stands) stand.fly();
@@ -338,8 +422,10 @@ export function forest(
     },
     view(camera: T.Camera, at: T.Vector3, touch?: Petting) {
       sight(camera, at);
-      // Ambient animation and a breathing avatar leave the frustum and
-      // the horizontal detail radii unchanged. Still refresh the fade above.
+      const dt = step;
+      step = 0; // Consume each walking tick at most once across render passes.
+      // Away from the islands only horizontal movement affects the tree
+      // batches. Nearby, a jump can also take the sight line above a stem.
       matrix.multiplyMatrices(
         camera.projectionMatrix,
         camera.matrixWorldInverse,
@@ -347,9 +433,12 @@ export function forest(
       if (
         current === lastRegion &&
         at.x === lastX &&
+        (current < 0 || at.y === lastY) &&
         at.z === lastZ &&
         matrix.equals(lastMatrix)
       ) {
+        if (current >= 0 && dt > 0)
+          for (const stand of groups[current].stands) stand.resume(dt);
         // The animals can cross the edge of a stationary lens.
         inhabitants?.view(frustum, touch);
         return frustum;
@@ -357,8 +446,18 @@ export function forest(
       revision++;
       lastMatrix.copy(matrix);
       lastX = at.x;
+      lastY = at.y;
       lastZ = at.z;
+      const sameIsland = current === lastRegion;
       lastRegion = current;
+      const { eye, arm } = line;
+      // An island change or a photo cut without a walking tick is instant.
+      line.dt = sameIsland && dt > 0 ? dt : 1;
+      eye.setFromMatrixPosition(camera.matrixWorld);
+      arm.subVectors(eye, at);
+      const m = camera.matrixWorld.elements;
+      const depth = m[8] * arm.x + m[9] * arm.y + m[10] * arm.z;
+      const walking = !flying && depth > 0.1 && depth < 12;
       frustum.setFromProjectionMatrix(matrix);
       decor?.view(frustum);
       inhabitants?.view(frustum, touch);
@@ -369,7 +468,13 @@ export function forest(
         const local = current === i;
         const lens = local || frustum.intersectsSphere(bounds) ? frustum : null;
         for (const stand of stands)
-          stand.view(lens, at, local, ready && !airborne);
+          stand.view(
+            lens,
+            at,
+            local,
+            ready && !airborne,
+            local && walking ? line : null,
+          );
       }
       return frustum;
     },
@@ -394,6 +499,7 @@ export function forest(
           });
       }
       if (index === -1) return;
+      step = reduce || dt <= 0 ? 1 : dt;
       if (!reduce) wind.value += dt;
       if (!kit) {
         if (!pending && Date.now() >= retryAfter) {
