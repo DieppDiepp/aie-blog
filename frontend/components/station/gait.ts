@@ -277,19 +277,20 @@ export class Footstep implements Foot {
       this.start.pitch = this.pitch;
       this.start.rollWeight = this.rollWeight;
     }
+    // A paused redraw must not discard the current deck contact.
+    if (driving && !dt && this.offset) return;
+    const duration = this.launching ? 0.14 : driving ? 0.082 : 0.154;
+    this.age += dt;
+    const settled = this.age >= duration + this.delay;
     if (driving) {
-      // A paused redraw must not discard the current deck contact.
-      if (!dt && this.offset) return;
+      // A quick restart can land while the ankles are still separating.
+      // Keep the launch's own anchor until the first heel has settled.
+      const trackDeck = !this.launching || (settled && this.lift <= 0.006);
       const anchor = this.forward - travel;
       strideFoot(this, phase, speed, spring);
       const changed = Math.abs(measuredSpeed - this.lastSpeed) > 0.0001;
       this.lastSpeed = measuredSpeed;
-      if (
-        travel > 0 &&
-        this.gathered === 0 &&
-        !this.launching &&
-        (changed || this.offset)
-      ) {
+      if (travel > 0 && trackDeck && (changed || this.offset)) {
         // The stride clock follows the actual speed. The pose eases into
         // it over several frames. Only recapture during that transition.
         this.followDeck(
@@ -303,10 +304,7 @@ export class Footstep implements Foot {
       this.forward = this.rest;
       this.lift = this.pitch = this.rollWeight = 0;
     }
-    const duration = this.launching ? 0.14 : driving ? 0.082 : 0.154;
-    this.age += dt;
     this.gathered = driving ? 0 : 1;
-    const settled = this.age >= duration + this.delay;
     if (this.launching) {
       // Keep the original contact in deck space. The stored phase can
       // ask for a rear swing before the hips have even passed this foot.
@@ -328,7 +326,18 @@ export class Footstep implements Foot {
     // the ground. Resume from the current width on a quick reversal.
     this.gathered =
       this.start.gathered + (this.gathered - this.start.gathered) * f;
-    if (!driving) this.start.forward -= travel;
+    if (!this.launching && travel > 0) {
+      // Carry the loaded pad in deck space through braking and a quick
+      // restart. Let the raised foot follow the hips as it comes through.
+      // Full contact through 1 cm of clearance, free swing by 5 cm.
+      const grip = Math.min(1, Math.max(0, (0.05 - this.start.lift) / 0.04));
+      const step = travel * grip * grip;
+      this.start.forward -= step;
+      // Past the normal toe-off reach, ease the old pose up onto the
+      // toe instead of straightening the knee against the moving hips.
+      const trail = -this.start.forward - 0.43;
+      this.start.lift += 0.35 * Math.max(0, Math.min(step, trail));
+    }
     const distance = Math.abs(this.start.forward - this.forward);
     this.forward = this.start.forward + (this.forward - this.start.forward) * f;
     this.pitch = this.start.pitch + (this.pitch - this.start.pitch) * f;

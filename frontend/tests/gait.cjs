@@ -532,13 +532,45 @@ test("both soles roll from heel to toe without dragging a planted pad", () => {
   require("./.compiled/parts").disposeScene(scene);
 });
 
+// Compare one tread vertex in consecutive poses, including the frames
+// where the lowest pad changes from heel to ball. Ignore free swing.
+function trackPad({ s, boot, calf }) {
+  const pad = new T.Vector3(),
+    before = new T.Vector3(),
+    after = new T.Vector3();
+  let height = sole(boot);
+  const previous = boot.children[0].matrixWorld.clone();
+  return {
+    s,
+    boot,
+    calf,
+    slip: 0,
+    contacts: 0,
+    sample() {
+      const last = height;
+      height = sole(boot, pad);
+      const world = boot.children[0].matrixWorld;
+      if (height < 0.018) this.contacts++;
+      let slide = 0;
+      if (height < 0.014 && last < 0.014) {
+        before.copy(pad).applyMatrix4(previous);
+        after.copy(pad).applyMatrix4(world);
+        slide = Math.hypot(before.x - after.x, before.z - after.z);
+        this.slip += slide;
+      }
+      previous.copy(world);
+      assert.ok(height >= 0, "sank into the floor");
+      return slide;
+    },
+  };
+}
+
 test("changing pace leaves the loaded pad on the deck without widening the stride", (t) => {
   const scene = new T.Scene(),
     rig = explorer(scene),
     pose = animateVisitor(rig);
   t.after(() => require("./.compiled/parts").disposeScene(scene));
-  const pad = new T.Vector3(),
-    before = new T.Vector3(),
+  const before = new T.Vector3(),
     after = new T.Vector3();
   for (const hz of [30, 60, 120]) {
     const dt = 1 / hz;
@@ -555,12 +587,7 @@ test("changing pace leaves the loaded pad on the deck without widening the strid
         const w = steady(pose, from, reduced);
         w.stride = (start * Math.PI) / 12;
         pose(w, 0, 0, reduced);
-        const feet = rig.limbs.map(({ boot }) => ({
-          boot,
-          height: sole(boot),
-          world: boot.children[0].matrixWorld.clone(),
-          slip: 0,
-        }));
+        const feet = rig.limbs.map(trackPad);
         w.stick.z = Math.min(1, to / RUN);
         w.keys.clear();
         if (to === SPRINT) w.keys.add("rmb");
@@ -571,30 +598,77 @@ test("changing pace leaves the loaded pad on the deck without widening the strid
           pose(w, 1000 * i * dt, dt, reduced);
           assert.equal(w.stride, stride);
           assert.equal(w.pose.z, z);
-          for (const [j, foot] of feet.entries()) {
+          for (const foot of feet) {
             const { boot } = foot;
-            const height = sole(boot, pad);
-            const world = boot.children[0].matrixWorld;
-            // Track one vertex across both poses, even when the pivot
-            // transfers from heel to ball. Ignore the free swing.
-            if (height < 0.014 && foot.height < 0.014) {
-              before.copy(pad).applyMatrix4(foot.world);
-              after.copy(pad).applyMatrix4(world);
-              foot.slip += Math.hypot(before.x - after.x, before.z - after.z);
-            }
-            foot.height = height;
-            foot.world.copy(world);
+            foot.sample();
             const { x } = boot.getWorldPosition(before);
             boot.localToWorld(after.set(0, -0.09, 0.2));
-            assert.ok(height >= 0, "sank into the floor");
             assert.ok(Math.abs(after.x - x) < 0.005, "toe flared out");
-            assert.ok(x * rig.limbs[j].s > 0.051 && Math.abs(x) < 0.062);
+            assert.ok(x * foot.s > 0.051 && Math.abs(x) < 0.062);
           }
         }
         for (const { slip } of feet)
           assert.ok(slip < 0.022, `${from} to ${to} at ${hz} Hz slid ${slip} m`);
       }
     }
+  }
+});
+
+test("a quick W release and restart keeps the loaded foot steady under the hips", (t) => {
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    pose = animateVisitor(rig);
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  const before = new T.Vector3(),
+    after = new T.Vector3();
+  for (const hz of [30, 60, 120]) {
+    const dt = 1 / hz;
+    // Interrupt the hold before the trailing boot releases, during
+    // gathering, and just as the first of the two feet settles.
+    const delays = [1, 2, 4, Math.round(0.09 * hz), Math.round(0.19 * hz)];
+    for (const delay of new Set(delays))
+      for (let phase = 0; phase < 24; phase++) {
+        const reduce = phase % 2 === 0;
+        const w = new Walker({ ...spawn, x: 0, z: 20.7 });
+        w.keys.add("w");
+        w.velocity.z = -RUN;
+        for (let i = 0; i < 9; i++) {
+          w.step(0.1);
+          pose(w, i * 100, 0.1, reduce);
+        }
+        w.stride = (phase * Math.PI) / 24;
+        pose(w, 900, 0, reduce);
+        w.keys.delete("w");
+        for (let i = 1; i <= delay; i++) {
+          w.step(dt);
+          pose(w, 900 + i * dt * 1000, dt, reduce);
+        }
+        const feet = rig.limbs.map(trackPad);
+        w.keys.add("w");
+        for (let i = 1; i <= Math.ceil(0.28 * hz); i++) {
+          const z = w.pose.z;
+          w.step(dt);
+          assert.ok(w.pose.z < z, "held input stalled");
+          pose(w, 900 + (delay + i) * dt * 1000, dt, reduce);
+          assert.ok(Math.abs(rig.torso.position.x) < 0.011, "lateral lurch");
+          for (const f of feet) {
+            const { boot, s, calf } = f;
+            const slide = f.sample();
+            assert.ok(slide < 0.02, `skid of ${slide} m at ${hz} Hz`);
+            const knee = -s * calf.getWorldPosition(before).x;
+            const heel = boot.getWorldPosition(before).x;
+            assert.ok(Math.abs(before.z - w.pose.z) < 0.53, "heel dragged behind");
+            boot.localToWorld(after.set(0, -0.09, 0.2));
+            assert.ok(knee > 0.06 && knee < 0.078);
+            assert.ok(-s * heel > 0.05 && -s * heel < 0.063);
+            assert.ok(Math.abs(after.x - heel) < 0.005, "toe turned out");
+          }
+        }
+        const contacts = feet[0].contacts + feet[1].contacts;
+        assert.ok(contacts / hz >= 0.04, "lost support on restart");
+        for (const f of feet)
+          assert.ok(f.slip < 0.022, `slid ${f.slip} m after ${delay}/${hz} s`);
+      }
   }
 });
 
