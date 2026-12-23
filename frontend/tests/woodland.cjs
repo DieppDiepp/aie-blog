@@ -1081,7 +1081,10 @@ test("the four silhouette buffers stay light and returning reproduces every flow
     assert.deepEqual(first.index.array, second.index.array);
     for (const k of ["position", "color", "normal"])
       assert.deepEqual(first.attributes[k].array, second.attributes[k].array);
-    assert.ok(first.index.count >= 9000);
+    // Keep all dry beds. Each of the four floating clusters now
+    // needs 66 triangles after removing its second ring of vertices.
+    const dryFaces = { lab: 2669, desk: 2629, plaza: 2643, sky: 2658 };
+    assert.equal(first.index.count / 3, dryFaces[bridge.site.id] + 4 * 66);
     assert.ok(g.userData.farCount < (g.index.count + first.index.count) * 0.62);
     total += g.index.count + first.index.count;
     first.dispose();
@@ -1090,7 +1093,7 @@ test("the four silhouette buffers stay light and returning reproduces every flow
   }
   assert.ok(bytes <= 245000, "opening bytes " + bytes);
   // Includes the four water gardens in the same streamed buffers.
-  assert.equal(total, 24803 * 3);
+  assert.equal(total, 24371 * 3);
 });
 
 function windmill() {
@@ -1826,6 +1829,69 @@ test("petals share a moving calyx with a rooted stalk and keep a closed, upward-
   assert.deepEqual(counts, { 4: 292, 6: 146 });
 });
 
+test("floating leaves keep their slits, petal folds and pollen seams after packing", () => {
+  const { pad, lily, pollen, flower } = lib("hill-motion").hillPart;
+  const { deckY } = lib("deck-bounds");
+  for (const { bridge } of woods) {
+    const story = lib("island-stories").islandStory(bridge);
+    const { geometry: g, beds } = lib("assembly").assembly(story.meadow()).finish();
+    const mesh = new T.Mesh(g, story.mesh.material);
+    lib("plaza-batches").packPosition(mesh);
+    mesh.updateMatrixWorld();
+    const { color, position } = g.attributes;
+    const tag = (i) => color.array[4 * i + 3];
+    const at = (i) =>
+      new T.Vector3().fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+    for (const bed of beds) {
+      if (!bed.floating) {
+        // Short reeds must not enter the reserved corner range.
+        for (let i = bed.start; i < bed.end; i++) {
+          const code = tag(g.index.getX(i));
+          assert.ok(code < pad || code >= flower);
+        }
+        continue;
+      }
+      let i = bed.start;
+      function face(x, y, z) {
+        const [a, b, c] = g.index.array.subarray(i, i + 3);
+        i += 3;
+        assert.deepEqual([tag(a), tag(b), tag(c)], [x, y, z]);
+        const tri = new T.Triangle(at(a), at(b), at(c));
+        assert.ok(tri.getNormal(new T.Vector3()).y > 0);
+        assert.ok(tri.a.y > deckY + 0.009);
+        return [a, b, c];
+      }
+      function fan(code, sectors, slit) {
+        let hub, first, last;
+        for (let j = 0; j < sectors; j++) {
+          const [a, b, c] = face(code, code + j + 1, code + j + 2);
+          if (!j) [hub, first] = [a, b];
+          else assert.equal(b, last);
+          assert.equal(a, hub);
+          last = c;
+        }
+        const gap = at(first).distanceTo(at(last));
+        assert.ok(slit ? gap > 0.04 : gap < 0.002);
+      }
+      for (let leaf = 0; leaf < 3; leaf++) fan(pad, 12, true);
+      for (const count of [7, 5]) {
+        const base = g.index.getX(i);
+        for (let petal = 0; petal < count; petal++) {
+          const [root, l, r] = face(lily, lily + 1, lily + 2);
+          const [a, tip, b] = face(lily + 1, lily + 3, lily + 2);
+          assert.equal(root, base);
+          assert.deepEqual([a, b], [l, r]);
+          assert.ok(at(tip).y > Math.max(at(l).y, at(r).y));
+        }
+      }
+      fan(pollen, 6, false);
+      assert.equal(i, bed.end);
+    }
+    g.dispose();
+    disposeScene(story.mesh);
+  }
+});
+
 test("shore reeds fold towards the water with upward normals and stones stay seated in their shadows", () => {
   const { islandStory } = lib("island-stories"),
     { assembly } = lib("assembly"),
@@ -2032,7 +2098,7 @@ test("stems stay rooted above the terrain, the reed beds leave the springs clear
     g.dispose();
     disposeScene(story.mesh);
   }
-  assert.ok(bytes < 300000);
+  assert.ok(bytes <= 296611);
   assert.ok(totals[0] < 1100 * 512 && totals[1] < 560 * 512, totals.join(","));
   assert.ok(draws.every((v) => v < 1.15 * 512));
 });

@@ -98,6 +98,22 @@ module.exports = function checkSkyProjection() {
           distance(stepWave.xy-broad.xy,.092*push)<.00001 &&
           springFocus(vec4(0.),.01)<.05 && springFocus(vec4(1.,0.,0.,0.),.01)>.25;
       }
+      // Decode the same alpha bytes as the packed floating beds.
+      // Check both sides of every fold and the two ends of each fan.
+      bool lilyOK;
+      {
+        float j=mod(row,13.);
+        vec4 blade=lilyCorner(131.+j), base=lilyCorner(130.);
+        vec4 left=lilyCorner(145.), right=lilyCorner(146.);
+        vec4 tip=lilyCorner(147.), stamens=lilyCorner(149.+mod(row,7.));
+        float rise=lilyHeave(cos(a),sin(h));
+        lilyOK=blade.xy==vec2(j,1.) && base.xy==vec2(0.) &&
+          left.xy==vec2(-1.,.5) && right.xy==vec2(1.,.5) && tip.xy==vec2(0.,1.) &&
+          stamens.xy==vec2(mod(row,7.),1.) &&
+          base.z<blade.z && blade.z<left.z && right.z==left.z && left.z<tip.z &&
+          blade.w>left.w && left.w>stamens.w && stamens.w>-2.5 && blade.w<-2.1 &&
+          abs(rise)<.00701 && lilyHeave(-1.,-1.)<-.0069;
+      }
       // Dry foliage shares the bottom-left atlas corner. Exercise
       // the actual approach, cove, mip fade and all four palettes.
       vec2 patchUV=turfUV(delta*4.)*2048.;
@@ -215,7 +231,7 @@ module.exports = function checkSkyProjection() {
         distance(spun.yz,row<254. ? vec2(-sin(3.*a),cos(3.*a)) : vec2(0.,1.))<.003 &&
         steady==vec3(18.17,.08,signZ*.136) && rod==vec3(-1.,0.,0.);
       verdict=vec4(!packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!dockOK ? .25 : !orbit ? .5 : matchBank ? 0. : 1.,
-        !lensOK ? .125 : !turfOK ? .25 : !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
+        !lilyOK ? .0625 : !lensOK ? .125 : !turfOK ? .25 : !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
     }`,
   );
   gl.linkProgram(program);
@@ -227,6 +243,7 @@ module.exports = function checkSkyProjection() {
   gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, buf);
   if (gl.getError() !== gl.NO_ERROR) throw Error("Sky check failed to render");
   for (let i = 0; i < buf.length; i += 4) {
+    if (buf[i + 2] && buf[i + 2] < 24) throw Error("Lily fold drift at sample " + i / 4);
     if (buf[i + 2] && buf[i + 2] < 48) throw Error("Spring refraction drift at sample " + i / 4);
     if (buf[i + 2] && buf[i + 2] < 90) throw Error("Turf drift at sample " + i / 4);
     if (buf[i + 2] && buf[i + 2] < 200) throw Error("Petal flight drift at sample " + i / 4);

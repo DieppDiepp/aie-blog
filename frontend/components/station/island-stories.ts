@@ -134,7 +134,10 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       Math.min(255, Math.round(c.b * 255 * k)),
       corner ??
         (flexible && p[1] > 0
-          ? Math.round((part.flower - 1) * Math.max(0, 1 - p[1] / 0.797))
+          ? Math.min(
+              part.pad - 1,
+              Math.round((part.flower - 1) * Math.max(0, 1 - p[1] / 0.797)),
+            )
           : tag),
     );
     return j;
@@ -1328,100 +1331,86 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       lab: [0xa33842, 0xff7853, 0xffdb86],
     }[id];
     const frost = id === "sky";
-    flexible = true;
     for (const { pads, size } of springBlooms(bridge)) {
       const main = pads[0];
       base(
         bridge.site.x + main.u * outZ + main.v * outX,
         bridge.site.z - main.u * outX + main.v * outZ,
       );
-      // A shallow cup with a narrow slit, yellow-green veins and a
-      // turned-up lip. Leave the last segment open towards the stem.
+      // Twelve sectors per pad. Each rim vertex carries its sector
+      // number so the veins follow the curled sheet through a gust.
       for (const pad of pads) {
         const center: Point = [pad.u - main.u, 0, pad.v - main.v];
-        const n = pad === main ? 7 : 6;
         const hub = vertex(
           add(center, [0, 0.016, 0]),
-          frost ? 0x26477c : 0x1b5543,
+          frost ? 0x10557b : 0x11493c,
+          pad === main ? 0.44 : 1,
+          part.pad,
         );
-        for (let j = 0; j <= n; j++) {
-          const a = pad.turn - ((tau - 0.42) * j) / n;
-          const r = pad.radius * (j % 2 ? 0.96 : 1.03);
-          const mid = vertex(
-            add(center, radial(a, r * 0.74, 0.024)),
-            frost ? 0x47aab9 : 0x598746,
-            j % 2 ? 0.78 : 1.08,
-          );
+        const count = 12;
+        for (let j = 0; j <= count; j++) {
+          const a = pad.turn - ((tau - 0.3) * j) / count;
+          const r = pad.radius * (1.045 + 0.034 * Math.sin(3 * a + pad.turn));
           const lip = vertex(
-            add(center, radial(a, r, 0.038 + 0.021 * Math.sin(3 * a))),
-            frost ? 0xb9edff : 0xb9d65e,
+            add(center, radial(a, r, 0.035 + 0.015 * Math.sin(3 * a))),
+            frost ? 0x68c5d1 : pad === main ? 0x68a45d : 0x529852,
+            0.94 + 0.22 * Math.cos(2 * a) + 0.09 * Math.sin(5 * a),
+            part.pad + j + 1,
           );
-          if (j)
-            indices.push(
-              hub,
-              mid - 2,
-              mid,
-              mid - 2,
-              lip - 2,
-              mid,
-              mid,
-              lip - 2,
-              lip,
-            );
+          if (j) indices.push(hub, lip - 1, lip);
         }
       }
-      // Model the fold instead of relying on alpha cards at grazing angles.
+      // Petals overlap, but each has an independent pair of shoulders
+      // and a raised tip. The calyx is shared within each whorl.
       for (const inner of [false, true]) {
-        const count = inner ? 3 : 5;
-        const offset = main.turn + (inner ? 0.71 : 0);
-        const bottom = vertex([0, inner ? 0.104 : 0.045, 0], heart);
+        const count = inner ? 5 : 7;
+        const offset = main.turn + (inner ? 0.49 : 0);
+        const bottom = vertex(
+          [0, inner ? 0.058 : 0.022, 0],
+          heart,
+          1,
+          part.lily,
+        );
         for (let j = 0; j < count; j++) {
           const a = offset - (tau * j) / count;
-          const left = vertex(
-            radial(
-              a + Math.PI / count,
-              size * (inner ? 0.063 : 0.125),
-              inner ? 0.142 : 0.085,
-            ),
+          const span =
+            size * (inner ? 0.178 : 0.282) * (1 + 0.076 * Math.sin(4 * a));
+          const height = (inner ? 0.202 : 0.117) + 0.024 * Math.cos(3 * a);
+          const shoulder = radial(a, span * 0.59, inner ? 0.125 : 0.059);
+          const breadth = radial(a + Math.PI / 2, span * 0.563, 0.011);
+          const l = vertex(add(shoulder, breadth), blush, 1, part.lily + 1);
+          const r = vertex(
+            add(shoulder, breadth, -1),
             blush,
-          );
-          const ridge = vertex(
-            radial(a, size * (inner ? 0.078 : 0.135), inner ? 0.165 : 0.116),
-            blush,
-            1.21,
+            0.83,
+            part.lily + 2,
           );
           const peak = vertex(
-            radial(
-              a,
-              size * (inner ? 0.128 : 0.255),
-              0.05 + size * (inner ? 0.195 : 0.144),
-            ),
+            radial(a + 0.087, span, 0.022 + Math.min(0.227, size * height)),
             tip,
+            1,
+            part.lily + 3,
           );
-          const right = bottom + 1 + 3 * ((j + 1) % count);
-          indices.push(
-            bottom,
-            left,
-            ridge,
-            bottom,
-            ridge,
-            right,
-            left,
-            peak,
-            ridge,
-            ridge,
-            peak,
-            right,
-          );
+          indices.push(bottom, l, r, l, peak, r);
         }
       }
-      const core = vertex([0, 0.192, 0], frost ? 0xeaffff : 0xfff1a5);
-      for (let j = 0; j < 4; j++)
-        vertex(
-          radial(main.turn - (j * tau) / 4, 0.06 * size, 0.152),
-          frost ? 0x87e8ff : 0xf8a134,
+      // Repeat the last rim point at the seam. The petal coordinate
+      // advances through all six sectors and must never wind backwards.
+      const core = vertex(
+        [0, 0.08, 0],
+        frost ? 0x64b5ff : 0xff7621,
+        1,
+        part.pollen,
+      );
+      for (let j = 0; j <= 6; j++) {
+        const rim = vertex(
+          radial(main.turn - (j * tau) / 6, 0.062 * size, 0.148),
+          frost ? 0xefffff : 0xffe280,
+          1,
+          part.pollen + j + 1,
         );
-      cap(core + 1, 4, core);
+        if (j) indices.push(core, rim - 1, rim);
+      }
       meadow.record(ox, oz, true);
     }
     yield;

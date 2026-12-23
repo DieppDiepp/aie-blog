@@ -9,12 +9,15 @@ import {
 } from "./winter-light";
 import { codex, tiltCos, tiltSin } from "./arcade-finish";
 
-// The colour alpha byte carries stiffness, then eight sets of three
+// The alpha byte carries stiffness, water lilies, eight sets of three
 // petal tags and four sets of four grass corners. The next four tags
 // select masonry, ivy, paper and silk at the arcade. The mill reuses this
 // channel for six frond stations, two bay edges and eight ribs of three
 // points each. The fixed tag remains 255, also on unpainted geometry.
 export const hillPart = {
+  pad: 130,
+  lily: 144,
+  pollen: 148,
   flower: 157,
   blade: 181,
   grass: 196,
@@ -70,6 +73,23 @@ export const hillUniforms = /* glsl */ `
     float angle=turn*(3.14159265-2.*atan(p.y,max(.0001,p.x)));
     return vec2(cos(angle),sin(angle));
   }
+  // xy = sector and radius (petals use signed width and height),
+  // z = wind weight, w = material in the gap between falls and grass.
+  vec4 lilyCorner(float part){
+    if(part>=${k.lily}. && part<${k.pollen}.){
+      float code=part-${k.lily}.;
+      vec2 uv=code==0. ? vec2(0.) : code==3. ? vec2(0.,1.) : vec2(2.*code-3.,.5);
+      return vec4(uv,.03+.22*uv.y,-2.3);
+    }
+    bool core=part>=${k.pollen}.;
+    float code=part-(core ? ${k.pollen}. : ${k.pad}.);
+    vec2 uv=code>0. ? vec2(code-1.,1.) : vec2(0.);
+    float flex=core ? .063+.084*uv.y : .018+.031*uv.y;
+    return vec4(uv,flex,core ? -2.4 : -2.2);
+  }
+  float lilyHeave(float wave,float ripple){
+    return .004*wave+.003*ripple;
+  }
   ${petalFlight}
   vec3 hillRotate(vec3 v,vec3 axis,vec2 spin){
     return v*spin.x+cross(axis,v)*spin.y+axis*(dot(v,axis)*(1.-spin.x));
@@ -107,6 +127,13 @@ export const hillPose = /* glsl */ `
           if(corner>0.)vTuft=vec2(2.*corner-3.,-1.);
           flex=height*.125;
           objectNormal=normalize(vec3(objectNormal.x*.6,1.,objectNormal.z*.6));
+        }else if(part>=${k.pad}.){
+          vec4 lily=lilyCorner(part);
+          vTuft=lily.xy;
+          flex=lily.z;
+          vColor.a=lily.w;
+          if(part>=${k.lily}. && part<${k.pollen}.)
+            objectNormal=normalize(vec3(objectNormal.x*.76,1.,objectNormal.z*.76));
         }
         if(flex>0.){
           float swell=sin(dot(world.xz,vec2(.27,.19))+.91*t);
@@ -132,6 +159,11 @@ export const hillPose = /* glsl */ `
             // Catch the moving band of sunlight on the bent leaves.
             objectNormal.xz+=3.8*lean;
             vColor.rgb*=1.+.14*wave;
+          }else if(part>=${k.pad}. && part<${k.flower}.){
+            // Stay above the wet mask at the trough. The same swell lifts
+            // the centre and tips so the flower stays seated on the pad.
+            lift+=lilyHeave(wave,ripple);
+            objectNormal.xz+=.058*vec2(ripple,swell);
           }
           hillOffset=vec3(lean.x,lift,lean.y);
         }
@@ -328,6 +360,49 @@ export const hillPigment = /* glsl */ `
       float tip=smoothstep(.61,1.,lengthRatio);
       diffuseColor.rgb*=.76+seed*.33+.19*t+fine*(.42*vein+.64*mid);
       diffuseColor.rgb*=1.+vec3(.39,.31,.14)*tip*fine;
+    }else if(vColor.a<-2.1){
+      float t=vTuft.y;
+      float width=max(.001,fwidth(t));
+      if(vColor.a>-2.25){
+        // Convert the fan coordinate to a radial distance. Compensate
+        // for the chord between adjacent rim points before cutting it.
+        float sector=vTuft.x/max(t,.001);
+        float arc=fract(sector);
+        float r=t*(1.-.124*arc*(1.-arc));
+        float fold=fract(sector*1.67);
+        float edge=.955-.061*fold*(1.-fold);
+        float cell=sector+.14*r*r+.088*abs(fract(.25*sector+.65*r)-.5);
+        float spoke=abs(fract(cell+.5)-.5);
+        float pixel=fwidth(sector);
+        float fine=1.-smoothstep(.14,.7,pixel);
+        float vein=1.-smoothstep(.004,.024+.34*pixel,spoke);
+        float twig=abs(fract(7.4*r-2.2*spoke+floor(cell+.5)*.37)-.5);
+        float fork=(1.-smoothstep(.02,.119,twig))*(1.-smoothstep(.09,.44,spoke));
+        if(r>edge)discard;
+        float roll=smoothstep(.86,.95,r);
+        float scale=smoothstep(.05,.49,r)*fine;
+        float rib=scale*(.61*vein+.23*fork-.45*spoke);
+        diffuseColor.rgb*=.73+.28*r+rib;
+        diffuseColor.rgb+=diffuseColor.rgb*vec3(1.22,.81,.41)*roll;
+      }else if(vColor.a>-2.35){
+        // Trim the two folded triangles to a tapered, off-axis petal.
+        float side=vTuft.x;
+        float mid=abs(side);
+        float curve=t*(.955-t)*(2.54+.52*side);
+        float fine=1.-smoothstep(.14,.63,width+fwidth(side));
+        if(mid>curve)discard;
+        float fold=mid/max(.01,curve);
+        float line=1.-smoothstep(.008,.055,mid);
+        float grain=.15*abs(fract(4.1*side-.49*t)-.5)-.035;
+        diffuseColor.rgb*=.77+.48*t+fine*(.22*line+.42*fold*fold+grain-.35*side);
+      }else{
+        float sector=vTuft.x/max(t,.001);
+        float fine=1.-smoothstep(.1,.44,width+.42*fwidth(sector));
+        // A pair of stamens on each face of the pollen cup.
+        float ray=4.*abs(fract(2.*sector)-.5)-1.;
+        if(t>.84+.15*ray*fine)discard;
+        diffuseColor.rgb*=1.6+1.04*ray*t*fine;
+      }
     }else if(vColor.a>.35 && vColor.a<.95){
       if(vColor.a<.45){
         if(!gl_FrontFacing)discard;
