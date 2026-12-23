@@ -199,6 +199,74 @@ export function soleHeight(sin: number, cos: number) {
   );
 }
 
+// A reversal needs a short step on the trailing toe. The walker can
+// change direction immediately. Only the visible rig takes this arc,
+// without resetting the ordinary distance-based stride underneath it.
+export class PivotStep {
+  side = 0;
+  lag = 0;
+  weight = 0;
+  lift = 0;
+  reach = 0;
+  private age = 0;
+
+  reset() {
+    this.side = this.age = this.lag = this.weight = this.lift = this.reach = 0;
+  }
+
+  step(
+    dt: number,
+    previous: number,
+    heading: number,
+    aim: number,
+    dx: number,
+    dz: number,
+  ) {
+    if (!dt) return;
+    const loaded = this.weight === 1;
+    this.age += dt;
+    // Gather for 62 ms, stay over the toe until 100 ms and unfold
+    // over the next 100 ms. Both transfers clear the paving.
+    const gather = 0.062;
+    const t = Math.max(0, Math.min(1, this.age / gather, (0.2 - this.age) / 0.1));
+    this.weight = t * t * (3 - 2 * t);
+    this.lift = 4 * t * (1 - t);
+
+    // Follow the shortest arc. Leave out the usual steering lead until
+    // the legs open again, so the body doesn't recoil past its target.
+    const angle = (t ? heading : aim) - previous;
+    const rotation = Math.atan2(Math.sin(angle), Math.cos(angle));
+    // Sample the angular speed ramp at mid-frame. Brake over the
+    // remaining arc using v² = 2aθ to ease into the exit heading.
+    const peak = 26;
+    const cap = 10 + (peak - 10) * Math.min(1, (this.age - dt / 2) / gather);
+    const limit = Math.min(cap, Math.sqrt(2 * 525 * Math.abs(rotation))) * dt;
+    const turn = Math.max(-limit, Math.min(limit, rotation));
+    this.lag = (t ? aim - heading : 0) + (rotation - turn);
+    if (!t && !this.lag) {
+      this.reset();
+      return;
+    }
+
+    if (loaded && t === 1) {
+      // Transform the loaded toe into the new local frame. At this
+      // pitch the pad is on the inner edge, about 4 cm inboard of
+      // the ankle. Keep the ankle on its own lane.
+      const yaw = aim - this.lag;
+      const travel = dx * Math.sin(yaw) + dz * Math.cos(yaw);
+      const toe =
+        (this.reach + toeZ) * Math.cos(turn) +
+        this.side * 0.016 * Math.sin(turn) -
+        travel;
+      this.reach = Math.max(-0.585, Math.min(-0.16, toe - toeZ));
+    } else if (this.age <= gather + dt) {
+      // Place the toe at the turn radius v / ω, within leg reach.
+      const speed = Math.sqrt(dx * dx + dz * dz) / dt;
+      this.reach = -toeZ - Math.min(0.368, speed / peak);
+    }
+  }
+}
+
 // Remember the contact pose when movement ends. Smoothly changing gait
 // speed all the way to zero would rewind the swing and drag both boots
 // along the ground. Recover the unloaded foot first, then lift and

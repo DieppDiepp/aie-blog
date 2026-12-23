@@ -10,7 +10,14 @@ import { visitorShadow, type CapturePose } from "./visitor-shadow";
 import { HEADING_RESPONSE, RUN, SPRINT, type Walker } from "./movement";
 import { batchOutfit } from "./outfit";
 import { explorer } from "./visitorModel";
-import { Footstep, ankleTravel, arcInset, soleHeight, turnPivot } from "./gait";
+import {
+  Footstep,
+  PivotStep,
+  ankleTravel,
+  arcInset,
+  soleHeight,
+  turnPivot,
+} from "./gait";
 import { CompanionMoments } from "./companion-moments";
 import { clearShoulder } from "./companion";
 
@@ -36,6 +43,7 @@ export function animateVisitor(
   const idle = new RestPose();
   const reaction = new Reactions(rig.mood);
   const legs = limbs.map((limb) => ({ ...limb, foot: new Footstep(limb.s) }));
+  const pivot = new PivotStep();
   let previousTwist = 0;
   let previousPose: Walker["pose"] | undefined;
   let run = 0,
@@ -121,7 +129,6 @@ export function animateVisitor(
     const loading = Math.cos(2 * steps.stride - 1.24 * drive);
     const floatBeat = spring * 0.5 * (1 - loading);
     const breath = reduce ? 0 : Math.sin(now * 0.0026) * (1 - run);
-    const lean = reduce ? 0 : bank * run;
     const atRest =
       steps.speed < 0.05 &&
       !walker.airborne &&
@@ -170,6 +177,38 @@ export function animateVisitor(
       curvature = T.MathUtils.clamp(turning / Math.max(1, pace), -0.66, 0.66);
       azimuth += turning / HEADING_RESPONSE + turnPivot * curvature;
     }
+    // Only sharp changes of direction need a pivot. Sample the trailing
+    // leg before advancing either ankle. A jump or dash can still take
+    // over the pose without snapping the remaining angle in one frame.
+    if (arrived || steps !== walker || dance.weight || spin) {
+      pivot.reset();
+    } else {
+      if (
+        dt > 0 &&
+        !pivot.side &&
+        striding &&
+        !walker.dashing &&
+        !walker.airborne &&
+        Math.abs(rate) > 17
+      ) {
+        const [a, b] = legs;
+        pivot.side = a.foot.forward < b.foot.forward ? a.s : b.s;
+      }
+      if (pivot.side)
+        pivot.step(
+          dt,
+          body.rotation.y,
+          heading,
+          azimuth,
+          x - body.position.x,
+          z - body.position.z,
+        );
+    }
+    // The toe now defines the turn centre. A second correction for
+    // walking on concentric arcs would push the outside ankle out.
+    if (pivot.side) curvature = 0;
+    azimuth -= pivot.lag;
+    const gatherTurn = pivot.weight * grounded;
     // Hips settle on the support foot and rise through flight.
     const stance = terrain.stance(
       x,
@@ -182,6 +221,7 @@ export function animateVisitor(
     );
     const height =
       1.004 -
+      0.036 * gatherTurn -
       0.25 * crouch +
       0.06 * rise +
       0.015 * floatBeat -
@@ -209,6 +249,7 @@ export function animateVisitor(
       height,
       transfer,
     );
+    const lean = reduce ? 0 : bank * run * (1 - 0.58 * gatherTurn);
     const curve = lean * (1 - dash) * (1 - airborne);
     const rest = (1 - run) * (1 - dash) * (1 - airborne);
     torso.rotation.set(
@@ -259,7 +300,7 @@ export function animateVisitor(
         s > 0 ? 0.21 : -0.39,
         airborne,
       );
-      const lift = T.MathUtils.lerp(
+      let lift = T.MathUtils.lerp(
         foot.lift * (1 - dash) +
           (s > 0
             ? 0.141 * rise + 0.034 * 4 * point * (1 - point)
@@ -275,6 +316,14 @@ export function animateVisitor(
         s > 0 ? 0.27 : 1.03,
         airborne,
       );
+      if (gatherTurn) {
+        const planted = s === pivot.side;
+        forward += ((planted ? pivot.reach : 0.01) - forward) * gatherTurn;
+        pitch += ((planted ? 0.78 : 0.42) - pitch) * gatherTurn;
+        lift +=
+          ((planted ? 0 : 0.082) - lift) * gatherTurn +
+          (planted ? 0.03 : 0.047) * pivot.lift * grounded;
+      }
       const hipHeight = height + 0.005 * s * idle.hip;
       const gather = foot.gathered * grounded;
       // Keep the stride on two narrow tracks. Blend per foot so the
@@ -297,8 +346,9 @@ export function animateVisitor(
       // hillside so it sees the new contact at the ball and the toes.
       const sinPitch = Math.sin(pitch),
         cosPitch = Math.cos(pitch);
-      if (foot.rollWeight && grounded)
-        forward += foot.rollWeight * grounded * ankleTravel(sinPitch, cosPitch);
+      const rollWeight = foot.rollWeight + (1 - foot.rollWeight) * gatherTurn;
+      if (rollWeight && grounded)
+        forward += rollWeight * grounded * ankleTravel(sinPitch, cosPitch);
       let ankle = soleHeight(sinPitch, cosPitch);
       if (terrain.active) {
         terrain.ankle(
@@ -381,7 +431,7 @@ export function animateVisitor(
           (terrain.active ? terrain.roll : 0),
       );
       arm.scale.y = forearm.scale.y = 1;
-      const pump = s * swing;
+      const pump = s * swing * (1 - 0.54 * gatherTurn);
       let opening =
         s *
         (0.118 +
@@ -501,7 +551,7 @@ export function animateVisitor(
     }
     // Drive the cloth from the dancer's waist, independently of camera yaw.
     const twist = torso.rotation.y * dance.weight;
-    const sweep = spin + 0.56 * twist;
+    const sweep = spin - pivot.lag + 0.56 * twist;
     const delta = turn + sweep - previousTwist;
     previousTwist = sweep;
     drape.step(

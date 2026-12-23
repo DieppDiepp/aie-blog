@@ -912,6 +912,103 @@ test("turning along a curve keeps the loaded pad on the same patch of deck", (t)
   }
 });
 
+test("a reversal turns over the trailing toe without sweeping the feet out of the rear view", (t) => {
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    pose = animateVisitor(rig);
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  const toe = new T.Vector3(),
+    ankle = new T.Vector3(),
+    knee = new T.Vector3();
+  const arc = (d) => Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+  for (const hz of [30, 60, 120]) {
+    const dt = 1 / hz;
+    for (const speed of [2.15, RUN, SPRINT]) {
+      for (let phase = 0; phase < 16; phase++) {
+        const reduce = phase % 2 === 0;
+        const w = steady(pose, speed, reduce);
+        w.stride = (phase * Math.PI) / 8;
+        pose(w, 0, 0, reduce);
+        const feet = rig.limbs.map(trackPad);
+        w.stick.z = speed < RUN ? -speed / RUN : 0;
+        if (speed >= RUN) w.keys.add("w");
+        let yaw = rig.body.rotation.y,
+          rotation = 0,
+          planted = 0;
+        for (let i = 1; i <= Math.ceil(0.34 * hz); i++) {
+          const z = w.pose.z;
+          w.step(dt);
+          assert.ok(w.pose.z < z, "the first reverse input must move immediately");
+          const before = { ...w.pose },
+            stride = w.stride;
+          pose(w, i * dt * 1000, dt, reduce);
+          assert.deepEqual(w.pose, before);
+          assert.equal(w.stride, stride);
+          const turn = arc(rig.body.rotation.y - yaw);
+          assert.ok(turn <= 26.01 * dt, "single-frame spin");
+          rotation += turn;
+          yaw = rig.body.rotation.y;
+          for (const foot of feet) {
+            const { s, boot, calf } = foot;
+            const contacts = foot.contacts;
+            foot.sample();
+            if (i * dt <= 0.12 && foot.contacts > contacts) planted++;
+            boot.localToWorld(toe.set(0, -0.1, 0.2));
+            assert.ok(Math.abs(toe.x - w.pose.x) < 0.33, "wide toe sweep");
+            rig.body.worldToLocal(toe);
+            rig.body.worldToLocal(boot.getWorldPosition(ankle));
+            rig.body.worldToLocal(calf.getWorldPosition(knee));
+            assert.ok(s * ankle.x > 0.051 && s * ankle.x < 0.062);
+            assert.ok(s * knee.x > 0.061 && s * knee.x < 0.077);
+            assert.ok(Math.abs(toe.x - ankle.x) < 0.005, "splayed toe");
+          }
+        }
+        assert.ok(planted / hz >= 0.032, "pivot must have support");
+        for (const foot of feet)
+          assert.ok(
+            foot.slip < 0.06,
+            `slid ${foot.slip} m at ${speed} m/s, ${hz} Hz`,
+          );
+        assert.ok(arc(yaw - Math.PI) < 0.005 && rotation < Math.PI + 0.01);
+      }
+    }
+  }
+});
+
+test("a half-turn freezes on redraw, yields to dash or jump and clears on relocation", (t) => {
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    pose = animateVisitor(rig);
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  const dt = 1 / 60;
+  for (const action of ["dash", "jump"]) {
+    const w = steady(pose, RUN, false);
+    w.stick.z = -1;
+    for (let i = 0; i < 3; i++) {
+      w.step(dt);
+      pose(w, i * dt * 1000, dt, false);
+    }
+    const yaw = rig.body.rotation.y;
+    const feet = rig.limbs.map(({ boot }) =>
+      boot.getWorldPosition(new T.Vector3()),
+    );
+    pose(w, 2 * dt * 1000, 0, false);
+    assert.equal(rig.body.rotation.y, yaw);
+    for (const [i, { boot }] of rig.limbs.entries())
+      assert.ok(
+        boot.getWorldPosition(new T.Vector3()).distanceTo(feet[i]) < 1e-6,
+      );
+    assert.ok(w[action]());
+    w.step(dt);
+    pose(w, 3 * dt * 1000, dt, false);
+    assert.ok(Math.abs(rig.body.rotation.y - yaw) < 27 * dt);
+    assert.ok(action === "dash" ? w.dashing : w.airborne);
+    w.pose = { ...spawn, heading: 0.85 };
+    pose(w, 4 * dt * 1000, 0, false);
+    assert.equal(rig.body.rotation.y, w.pose.heading);
+  }
+});
+
 test("the rear stride stays narrow through a steering change and releases the lead on exit", (t) => {
   const scene = new T.Scene(),
     rig = explorer(scene),
