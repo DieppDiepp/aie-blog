@@ -1909,6 +1909,43 @@ test("each floating island offers more than ten times its former walkable area, 
     }
   }
 });
+test("all twelve hilltops keep their landmarks and a walkable gradient to the shore", () => {
+  const { clearings, terrainHeight } = lib("terrain");
+  for (const bridge of bridges) {
+    for (const hill of clearings(bridge)) {
+      const height = terrainHeight(hill.x, hill.z);
+      assert.ok(Math.abs(height - hill.height) < 0.01);
+      // The widest crystal footing extends 1.23 m below the summit.
+      for (let i = 0; i < 48; i++) {
+        const a = (i * Math.PI) / 24;
+        const r = 0.815 * hill.radius;
+        const ground = terrainHeight(
+          hill.x + r * Math.sin(a),
+          hill.z + r * Math.cos(a),
+        );
+        assert.ok(height - ground < 1.15);
+      }
+    }
+  }
+  const [deck, rim] = islandDeck(),
+    p = deck.attributes.position,
+    a = new T.Vector3(),
+    b = new T.Vector3(),
+    c = new T.Vector3();
+  let steepest = 0;
+  for (let i = 0; i < deck.index.count; i += 3) {
+    a.fromBufferAttribute(p, deck.index.getX(i));
+    b.fromBufferAttribute(p, deck.index.getX(i + 1)).sub(a);
+    c.fromBufferAttribute(p, deck.index.getX(i + 2)).sub(a);
+    const n = b.cross(c);
+    // Deck height is local Z. Inspect faces, not smoothed normals.
+    if (n.z) steepest = Math.max(steepest, Math.hypot(n.x, n.y) / Math.abs(n.z));
+  }
+  assert.ok(steepest > 0.4 && steepest < 0.8, "peak grade " + steepest);
+  deck.dispose();
+  rim.dispose();
+});
+
 test("the physical floor agrees with every hill and seam used by walking and tapping", () => {
   const { terrainHeight } = lib("terrain");
   const [g, ring] = islandDeck(),

@@ -158,8 +158,8 @@ export function strideFoot(
 // edge between these two pads lies flat, then about the toe.
 const ballZ = 0.176,
   toeZ = 0.209;
-const ballDepth = 0.112,
-  toeDepth = 0.107;
+export const ballDepth = 0.112;
+const toeDepth = 0.107;
 const padRun = toeZ - ballZ;
 const padRise = ballDepth - toeDepth;
 const edge = Math.hypot(padRun, padRise);

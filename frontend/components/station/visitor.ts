@@ -347,8 +347,11 @@ export function animateVisitor(
       const sinPitch = Math.sin(pitch),
         cosPitch = Math.cos(pitch);
       const rollWeight = foot.rollWeight + (1 - foot.rollWeight) * gatherTurn;
-      if (rollWeight && grounded)
-        forward += rollWeight * grounded * ankleTravel(sinPitch, cosPitch);
+      const rollTravel =
+        rollWeight && grounded
+          ? rollWeight * grounded * ankleTravel(sinPitch, cosPitch)
+          : 0;
+      forward += rollTravel;
       // Follow pressure across the ball-to-toe edge using the pitch
       // relative to the ground. Standing on a slope is not a toe-off.
       limbs[i].toeRoll = T.MathUtils.smoothstep(sinPitch, 0.03, 0.27);
@@ -361,10 +364,13 @@ export function animateVisitor(
           lift,
           hipHeight,
           ankle,
+          walking * (1 - gatherTurn),
+          rollTravel,
         );
         pitch = terrain.pitch;
         forward = terrain.forward - transfer;
         ankle = terrain.height;
+        lift = terrain.clearance;
       }
       const drop = hipHeight - ankle - lift;
       // The gathered ankles sit 29 mm inboard of their hips. Add the

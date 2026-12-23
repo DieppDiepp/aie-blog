@@ -2590,6 +2590,80 @@ test("the contact shadow follows the loaded toes on release and reversal", (t) =
   }
 });
 
+test("heel recovery stays below the hip and the loaded tread holds its place on hills", () => {
+  const { bridges } = require("./.compiled/archipelago.js");
+  const { clearings, terrainHeight } = require("./.compiled/terrain.js");
+  const rig = explorer(new T.Scene()),
+    pose = animateVisitor(rig),
+    w = new Walker({ ...spawn });
+  const now = new T.Vector3(),
+    before = new T.Vector3(),
+    previous = [new T.Matrix4(), new T.Matrix4()];
+  let contacts = 0;
+  function cross(bridge, dir, speed) {
+    const { site } = bridge,
+      hill = clearings(bridge)[0],
+      dx = hill.x - site.x,
+      dz = hill.z - site.z,
+      length = Math.hypot(dx, dz),
+      heading = Math.atan2(dx, dz) + (dir < 0 ? Math.PI : 0);
+    w.pose = { x: 0, z: 0, heading, yaw: heading + Math.PI };
+    const steps = { speed, striding: true, stride: 0, pose: w.pose };
+    const drift = [-1, -1];
+    for (let i = 0; i * speed <= 22 * 60; i++) {
+      const distance = (i * speed) / 60,
+        r = dir > 0 ? 8 + distance : 30 - distance;
+      w.pose.x = site.x + (dx * r) / length;
+      w.pose.z = site.z + (dz * r) / length;
+      steps.stride = (0.25 + distance / cycleLength(speed)) * 2 * Math.PI;
+      pose(w, (i * 1000) / 60, 1 / 60, false, undefined, steps);
+      // Exclude the warm-up and the solid landmark at the summit.
+      if (i < 28 || Math.abs(r - length) < hill.radius) {
+        drift.fill(-1);
+        continue;
+      }
+      for (const [j, { boot, thigh, s }] of rig.limbs.entries()) {
+        const mesh = boot.children[0],
+          pos = mesh.geometry.attributes.position;
+        mesh.updateWorldMatrix(true, false);
+        const gap = thigh.matrixWorld.elements[13] - boot.matrixWorld.elements[13];
+        assert.ok(gap > 0.05, "heel folded back to hip height " + gap);
+        const phase = (steps.stride / (2 * Math.PI) + (s > 0 ? 0 : 0.5)) % 1;
+        if (phase > supportFraction(speed)) {
+          drift[j] = -1;
+          continue;
+        }
+        if (drift[j] < 0) drift[j] = 0;
+        else {
+          // Compare the same vertex in both frames as pressure rolls to the toe.
+          let low = Infinity,
+            pad = 0;
+          for (let k = 0; k < pos.count; k++) {
+            if (pos.getY(k) > -0.07) continue;
+            now.fromBufferAttribute(pos, k).applyMatrix4(mesh.matrixWorld);
+            const clearance = now.y + 0.078 - terrainHeight(now.x, now.z);
+            if (clearance < low) {
+              pad = k;
+              low = clearance;
+            }
+          }
+          assert.ok(Math.abs(low) < 0.03, "lost contact " + low);
+          before.fromBufferAttribute(pos, pad).applyMatrix4(previous[j]);
+          now.fromBufferAttribute(pos, pad).applyMatrix4(mesh.matrixWorld);
+          drift[j] += Math.hypot(now.x - before.x, now.z - before.z);
+          assert.ok(drift[j] < 0.06, "sliding tread " + drift[j]);
+          contacts++;
+        }
+        previous[j].copy(mesh.matrixWorld);
+      }
+    }
+  }
+  for (const b of bridges)
+    for (const dir of [1, -1])
+      for (const speed of [2.15, RUN, SPRINT]) cross(b, dir, speed);
+  assert.ok(contacts > 1000);
+});
+
 test("planted heels and toes follow both sides of island hills, including pressure shadows", () => {
   const { bridges } = require("./.compiled/archipelago.js");
   const {

@@ -55,6 +55,18 @@ function smooth(v: number) {
   return t * t * (3 - 2 * t);
 }
 
+// Cap the rise from the nearest flat edge. Multiplying tapers alone
+// made slopes steeper than 1:1 where the tall hills met a short bank.
+// A soft minimum rounds the transition without shaving low foothills.
+function easeCrest(height: number, limit: number) {
+  const width = Math.min(height, 0.74);
+  const overlap = width - Math.abs(height - limit);
+  return (
+    Math.min(height, limit) -
+    (overlap > 0 ? (0.25 * overlap * overlap) / width : 0)
+  );
+}
+
 // A solid landing for the pavilion and a level approach. The widest hill
 // shoulders ease into small saddles and meet the sea cliffs at deck level.
 function relief(bridge: Bridge) {
@@ -63,7 +75,8 @@ function relief(bridge: Bridge) {
   return (x: number, z: number, r: number) => {
     const dx = x - bridge.site.x,
       dz = z - bridge.site.z;
-    if (r <= 9.6 || r >= bridge.radius - 1.34) return 0;
+    const verge = Math.min(r - 9.6, bridge.radius - 1.34 - r);
+    if (verge <= 0) return 0;
     const side = Math.abs(dx * bridge.z - dz * bridge.x);
     const lane =
       dx * bridge.x + dz * bridge.z < 0 ? smooth((side - 3.1) / 6) : 1;
@@ -72,8 +85,8 @@ function relief(bridge: Bridge) {
       v = -dx * bridge.x - dz * bridge.z;
     const pond = ((u - pool.x) / pool.rx) ** 2 + ((v - pool.z) / pool.rz) ** 2;
     if (pond <= 1.36 ** 2) return 0;
-    const bank =
-      pond >= 2.08 ** 2 ? 1 : smooth((Math.sqrt(pond) - 1.36) / 0.72);
+    const shoreDistance = Math.sqrt(pond) - 1.36;
+    const bank = smooth(shoreDistance / 0.72);
     let hill = 0,
       shoulder = 0;
     for (const p of markers) {
@@ -87,14 +100,20 @@ function relief(bridge: Bridge) {
     }
     const inner = smooth((r - 9.6) / 4.15);
     const outer = smooth((bridge.radius - 1.34 - r) / 4.45);
-    if (shoulder === 1) return lane * inner * outer * bank * hill;
-    const swell =
-      0.86 +
-      0.53 * Math.sin(0.25 * x + 0.093 * z) +
-      0.42 * Math.sin(0.37 * z - 0.1 * x) +
-      0.14 * Math.cos(0.44 * z + 0.53 * x);
-    return (
-      lane * inner * outer * bank * (hill + Math.max(0, swell) * (1 - shoulder))
+    if (shoulder < 1) {
+      const swell =
+        0.86 +
+        0.53 * Math.sin(0.25 * x + 0.093 * z) +
+        0.42 * Math.sin(0.37 * z - 0.1 * x) +
+        0.14 * Math.cos(0.44 * z + 0.53 * x);
+      hill += Math.max(0, swell) * (1 - shoulder);
+    }
+    // Ease in over the first metre. The pond distance is elliptical,
+    // so use its short axis for a conservative run to the water.
+    const ramp = verge < 1 ? 0.5 * verge * verge : verge - 0.5;
+    return easeCrest(
+      lane * inner * outer * bank * hill,
+      Math.min(0.56 * ramp, 0.49 * pool.rx * shoreDistance),
     );
   };
 }

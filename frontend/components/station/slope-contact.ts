@@ -1,4 +1,5 @@
 import { terrainProbe, mayTouchHills } from "./terrain";
+import { ballDepth } from "./gait";
 import { MathUtils } from "three";
 
 // Solve contact in local metres, then convert heights to the unscaled
@@ -20,6 +21,7 @@ export class SlopeContact {
   roll = 0;
   forward = 0;
   height = 0;
+  clearance = 0;
 
   private sample(forward: number, side: number) {
     return (
@@ -64,7 +66,7 @@ export class SlopeContact {
     }
     return (
       this.weight *
-      (Math.min(0.145, 0.28 * Math.abs(this.grade)) * run +
+      (Math.min(0.16, 0.33 * Math.abs(this.grade)) * Math.min(1, 2 * run) +
         Math.min(0.07, 0.071 * Math.abs(this.cross)))
     );
   }
@@ -76,18 +78,31 @@ export class SlopeContact {
     lift: number,
     hip: number,
     flat: number,
+    walking: number,
+    rollTravel: number,
   ) {
     const weight = this.weight;
     const step = this.grade * weight;
+    const stretchSquared = 1 + step * step;
+    const stretch = Math.sqrt(stretchSquared);
+    if (walking && step) {
+      // Rotate the ankle's heel-to-toe travel into the ground tangent.
+      // Bias both tracks uphill together to spare the downhill knee.
+      const rise = flat - ballDepth;
+      const travel = (rollTravel - rise * step) / stretch;
+      forward += walking * (travel - rollTravel + 0.085 * step);
+      // The bank already raises the trailing heel on the descent.
+      lift *= 1 - 0.73 * walking * MathUtils.smoothstep(Math.abs(step), 0, 0.6);
+    }
+    this.clearance = lift;
     // Pull in a reaching foot when the ground drops away from it.
     const drop =
-      hip - lift - flat - step * forward - this.cross * weight * side;
+      hip - lift - flat * stretch - step * forward - this.cross * weight * side;
     // Squared reach of the two leg segments, with a little knee flex.
     const excess = drop * drop + forward * forward - 0.79;
     if (step * forward < 0 && excess > 0) {
-      const slope = step * step + 1;
       const b = forward - step * drop;
-      const root = Math.sqrt(Math.max(0, b * b - slope * excess));
+      const root = Math.sqrt(Math.max(0, b * b - stretchSquared * excess));
       forward -=
         MathUtils.smoothstep(Math.abs(step), 0, 0.18) *
         Math.sign(b) *
@@ -99,6 +114,11 @@ export class SlopeContact {
     const slope = (toe - heel) / 0.284;
     const angle = Math.atan(slope);
     this.pitch = pitch - angle * weight;
+    // Ease out the heel flick before it can point the toes backwards.
+    if (walking && this.pitch > 1.1) {
+      const extra = this.pitch - 1.1;
+      this.pitch -= walking * (extra - extra / (1 + 3.8 * extra));
+    }
     this.roll = Math.atan(0.61 * this.cross) * weight;
     const sin = Math.sin(this.pitch),
       cos = Math.cos(this.pitch);
@@ -106,12 +126,12 @@ export class SlopeContact {
     // Rotate the sole landmarks used by ankleHeight, then lift the
     // ankle just enough to clear the highest tread contact.
     const heelY =
-      this.sample(forward - 0.112 * sin - 0.078 * cos, offset) +
-      0.112 * cos -
+      this.sample(forward - ballDepth * sin - 0.078 * cos, offset) +
+      ballDepth * cos -
       0.078 * sin;
     const ballY =
-      this.sample(forward - 0.112 * sin + 0.182 * cos, offset) +
-      0.112 * cos +
+      this.sample(forward - ballDepth * sin + 0.182 * cos, offset) +
+      ballDepth * cos +
       0.182 * sin;
     const toeY =
       this.sample(forward - 0.105 * sin + 0.213 * cos, offset) +
