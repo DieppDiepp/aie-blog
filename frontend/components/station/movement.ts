@@ -13,6 +13,7 @@ export type Pose = Position & { yaw: number; heading: number };
 export const spawn: Pose = { x: 0, z: 11, yaw: 0, heading: Math.PI };
 export { edge };
 const dist = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.z - b.z);
+export const HEADING_RESPONSE = 23;
 export const RUN = 7.4;
 export const SPRINT = 10.6;
 export const DASH_SECONDS = 0.22;
@@ -656,7 +657,7 @@ export class Walker {
       const turn = Math.atan2(dx, dz) - p.heading;
       p.heading +=
         Math.atan2(Math.sin(turn), Math.cos(turn)) *
-        (1 - Math.exp(-dt * (bursting ? 45 : 23)));
+        (1 - Math.exp(-dt * (bursting ? 45 : HEADING_RESPONSE)));
       if (!this.airborne)
         this.stride +=
           ((distance * 2 * Math.PI) / cycleLength(this.speed)) *

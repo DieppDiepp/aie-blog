@@ -7,10 +7,10 @@ import { Glance } from "./visitor-glance";
 import type { Crosswind } from "./crosswind";
 import { Drape } from "./drape";
 import { visitorShadow, type CapturePose } from "./visitor-shadow";
-import { RUN, SPRINT, type Walker } from "./movement";
+import { HEADING_RESPONSE, RUN, SPRINT, type Walker } from "./movement";
 import { batchOutfit } from "./outfit";
 import { explorer } from "./visitorModel";
-import { Footstep, ankleTravel, soleHeight } from "./gait";
+import { Footstep, ankleTravel, arcInset, soleHeight, turnPivot } from "./gait";
 import { CompanionMoments } from "./companion-moments";
 import { clearShoulder } from "./companion";
 
@@ -43,6 +43,7 @@ export function animateVisitor(
     sprint = 0,
     dash = 0,
     bank = 0,
+    steering = 0,
     previousHeading: number | undefined;
   function advance(
     walker: Walker,
@@ -60,7 +61,7 @@ export function animateVisitor(
     if (arrived) {
       previousPose = walker.pose;
       previousHeading = heading;
-      run = pace = dash = sprint = bank = 0;
+      run = pace = dash = sprint = bank = steering = 0;
       for (const leg of legs) leg.foot.reset();
       drape.clear();
       previousTwist = 0;
@@ -72,10 +73,23 @@ export function animateVisitor(
     const difference = heading - (previousHeading ?? heading);
     previousHeading = heading;
     const turn = Math.atan2(Math.sin(difference), Math.cos(difference));
-    bank +=
-      (T.MathUtils.clamp((turn / Math.max(dt, 0.001)) * 0.03, -0.24, 0.24) -
-        bank) *
-      ease(11);
+    const rate = turn / Math.max(dt, 0.001);
+    bank += (T.MathUtils.clamp(rate * 0.03, -0.24, 0.24) - bank) * ease(11);
+    // Preserve the turn on a paused, zero-time repaint.
+    if (dt > 0 && rate * bank > 0) {
+      const sign = Math.sign(bank);
+      const filtered = Math.abs(bank) / 0.03;
+      const current = sign * rate;
+      // The bank lingers after a quick pivot. Lead only while the
+      // current turn agrees with it, easing out ahead of the shoulders.
+      steering =
+        sign *
+        T.MathUtils.clamp(
+          current + 0.4 * (current - filtered),
+          0,
+          Math.min(2.5, filtered),
+        );
+    } else if (dt > 0) steering = 0;
     pace += (Math.min(SPRINT, steps.speed) - pace) * ease(23);
     const travel =
       arrived || walker.dashing || walker.airborne
@@ -97,7 +111,8 @@ export function animateVisitor(
     // The shoulders lead the hands slightly. During a walk the hips
     // rise over the planted leg, during a run they rise between steps.
     const drive = T.MathUtils.smoothstep(pace, 2.15, 5.6);
-    const carry = run * (1 - airborne) * (1 - dash);
+    const grounded = (1 - airborne) * (1 - dash);
+    const carry = run * grounded;
     // A lifted, toe-led running step. Preserve the ordinary contact
     // rhythm for footfalls and ripples, and level out into a sprint.
     const spring = reduce ? 0 : carry * drive * (1 - sprint);
@@ -144,12 +159,22 @@ export function animateVisitor(
       0.033 * rise -
       0.027 * point;
     const transfer = -0.126 * crouch;
+    // The navigation heading trails the tangent by one response time.
+    // Aim the rig and its ground probes together. Scripted walks and
+    // pirouettes already have their own turn and release curves.
+    let azimuth = heading + spin,
+      curvature = 0;
+    if (steering && steps === walker && !dance.weight) {
+      const turning = steering * grounded * T.MathUtils.smoothstep(pace, 0, 1.4);
+      curvature = T.MathUtils.clamp(turning / Math.max(1, pace), -0.66, 0.66);
+      azimuth += turning / HEADING_RESPONSE + turnPivot * curvature;
+    }
     // Hips settle on the support foot and rise through flight.
     const stance = terrain.stance(
       x,
       z,
       ground,
-      heading + spin,
+      azimuth,
       body.scale.y,
       run,
       liftOff,
@@ -170,7 +195,7 @@ export function animateVisitor(
       0.0045 * idle.breath +
       0.004 * idle.hip ** 2;
     body.position.set(x, ground + liftOff - 0.069 - 0.008 * rise, z);
-    body.rotation.set(0, heading + spin, 0);
+    body.rotation.set(0, azimuth, 0);
     const walkSway = carry * (1 - drive);
     // Share a small weight transfer between the pelvis and the rib cage.
     // Peak over the loaded leg, with less travel as the stride speeds up.
@@ -219,7 +244,6 @@ export function animateVisitor(
     reaction.step(walker, dt, reduce, rig.gaze, headAngles, look.reply, idle);
     head.rotation.copy(headAngles);
     if (walker.dance.busy || walker.dashing) rig.gaze.z = 0;
-    const grounded = (1 - airborne) * (1 - dash);
     for (let i = 0; i < legs.length; i++) {
       const { s, thigh, calf, boot, arm, forearm, foot } = legs[i];
       const t = (phase + (s === 1 ? 0 : 0.5)) % 1;
@@ -257,6 +281,13 @@ export function animateVisitor(
       const walking = (1 - foot.gathered) * grounded;
       const recover = T.MathUtils.smoothstep(foot.lift, 0, 0.27);
       const lane = 0.06 - 0.0045 * drive - 0.003 * recover;
+      let inset = 0;
+      if (curvature && walking) {
+        // A planted foot follows a concentric track of radius R - side*lane.
+        // Release the difference in step length as the heel recovers.
+        inset = walking * arcInset(foot.forward, curvature, s);
+        forward -= s * lane * curvature * walking * foot.rollWeight * foot.forward;
+      }
       const hipX =
         s * (0.089 - 0.008 * gather - 0.007 * walking) +
         shift +
@@ -270,7 +301,7 @@ export function animateVisitor(
       let ankle = soleHeight(sinPitch, cosPitch);
       if (terrain.active) {
         terrain.ankle(
-          s * (0.078 - 0.026 * gather + (lane - 0.078) * walking),
+          s * (0.078 - 0.026 * gather + (lane - 0.078) * walking) + inset,
           forward + transfer,
           pitch,
           lift,
@@ -327,7 +358,7 @@ export function animateVisitor(
         toeYaw = 0,
         soleRoll = 0;
       if (walking) {
-        const roll = (walking * (s * (lane - 0.082) - weightShift)) / 0.9;
+        const roll = (walking * (s * (lane - 0.082) - weightShift) + inset) / 0.9;
         hipRoll += roll;
         yawIn = -roll * Math.sqrt(1 / level - 1);
         // Counter the two small tilts in the boot's own pitch plane.

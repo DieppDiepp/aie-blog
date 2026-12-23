@@ -159,6 +159,22 @@ const padRun = toeZ - ballZ;
 const padRise = ballDepth - toeDepth;
 const edge = Math.hypot(padRun, padRise);
 
+// Keep the toe facing along the path instead of twisting it at the ankle.
+// Lead the turn from a point 5 cm ahead of the ankle, near the centre of
+// the roll. The remaining lateral motion is small even at heel strike.
+export const turnPivot = 0.05;
+
+export function arcInset(f: number, curvature: number, side: number) {
+  // For distance f from the hips, the arc departs from its tangent by
+  // curvature * f² / 2. The loaded pad adds its own lever arm. Integrate
+  // that arm over the step, switching pads near f = +35 mm and -90 mm.
+  const pad = Math.min(-0.078 * f + 0.009, ballZ * f, toeZ * f + 0.003);
+  // Centre the arc, bound the free heel and leave clearance between
+  // the two soles as the inside leg takes a shorter step.
+  const arc = Math.min(0.027, 0.5 * f * f + pad - turnPivot * f) - 0.008;
+  return curvature * arc + side * 0.012 * Math.abs(curvature);
+}
+
 // A point at (y=-depth, z) moves back by depth*sin + z*(1-cos)
 // around a fixed ankle. Move the ankle forward by that same distance.
 // At the toe pivot, include the extra length of the edge now on deck.

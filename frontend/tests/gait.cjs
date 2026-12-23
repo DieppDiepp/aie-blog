@@ -670,6 +670,111 @@ test("rear stride keeps planted heels parallel as weight passes over the support
   require("./.compiled/parts").disposeScene(scene);
 });
 
+test("turning along a curve keeps the loaded pad on the same patch of deck", (t) => {
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    pose = animateVisitor(rig);
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  const pad = new T.Vector3(),
+    a = new T.Vector3(),
+    b = new T.Vector3(),
+    previous = new T.Matrix4();
+  for (const [speed, rate, limit] of [
+    [1.6, 0.5, 0.01],
+    [2.15, 1.3, 0.024],
+    [RUN, 1.3, 0.012],
+    [SPRINT, 1.3, 0.012],
+    [RUN, 2.4, 0.021],
+  ]) {
+    for (const hz of [30, 60, 120]) {
+      const duration = (supportFraction(speed) * cycleLength(speed)) / speed;
+      const count = Math.ceil(duration * hz);
+      const dt = duration / count;
+      for (const sign of [-1, 1]) {
+        for (const { s, boot } of rig.limbs) {
+          const w = new Walker({ ...spawn, z: 17.3 });
+          if (speed < RUN) w.stick.z = -speed / RUN;
+          else w.keys.add("w");
+          if (speed === SPRINT) w.keys.add("rmb");
+          w.velocity.z = -speed;
+          function next() {
+            w.pose.yaw += sign * rate * dt;
+            w.step(dt);
+          }
+          const reduce = sign < 0;
+          const warm = Math.ceil(0.62 / dt);
+          for (let i = 0; i < warm - 1; i++) {
+            next();
+            pose(w, 1000 * i * dt, dt, reduce);
+          }
+          // Start on a heel strike, measuring the inner and the outer arc
+          // independently without interrupting the walker's steering.
+          next();
+          w.stride = s > 0 ? 0 : Math.PI;
+          let slip = 0;
+          for (let i = 0; i <= count; i++) {
+            if (i) next();
+            const saved = { ...w.pose },
+              stride = w.stride;
+            pose(w, 1000 * (warm + i) * dt, dt, reduce);
+            assert.deepEqual(w.pose, saved);
+            assert.equal(w.stride, stride);
+            const y = sole(boot, pad);
+            assert.ok(y >= 0 && y < 0.018);
+            const matrix = boot.children[0].matrixWorld;
+            if (i) {
+              a.copy(pad).applyMatrix4(previous);
+              b.copy(pad).applyMatrix4(matrix);
+              slip += Math.hypot(a.x - b.x, a.z - b.z);
+            }
+            previous.copy(matrix);
+          }
+          assert.ok(
+            slip < limit,
+            `slide ${slip} m at ${speed} m/s, ${sign * rate} rad/s, ${hz} Hz`,
+          );
+        }
+      }
+    }
+  }
+});
+
+test("the rear stride stays narrow through a steering change and releases the lead on exit", (t) => {
+  const scene = new T.Scene(),
+    rig = explorer(scene),
+    pose = animateVisitor(rig);
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  const heel = new T.Vector3(),
+    knee = new T.Vector3(),
+    toe = new T.Vector3();
+  for (const sign of [-1, 1]) {
+    const w = new Walker({ ...spawn, z: 20.7 });
+    w.keys.add("w");
+    for (let i = 0; i < 84; i++) {
+      if (i === 27) w.keys.add(sign > 0 ? "a" : "d");
+      w.step(1 / 60);
+      pose(w, (i * 1000) / 60, 1 / 60, false);
+      if (i < 27) continue;
+      const angle = rig.body.rotation.y;
+      assert.ok(sign * (angle - Math.PI) < Math.PI / 4 + 0.02);
+      if (i === 32) {
+        assert.ok(sign * (angle - w.pose.heading) > 0.04);
+        pose(w, (i * 1000) / 60, 0, false);
+        assert.equal(rig.body.rotation.y, angle);
+      }
+      for (const { boot, calf, s } of rig.limbs) {
+        rig.body.worldToLocal(boot.getWorldPosition(heel));
+        rig.body.worldToLocal(calf.getWorldPosition(knee));
+        rig.body.worldToLocal(boot.localToWorld(toe.set(0, -0.09, 0.2)));
+        assert.ok(Math.abs(toe.x - heel.x) < 0.005, "toe turned out");
+        assert.ok(s * heel.x > 0.045 && s * heel.x < 0.072, "heel swept out");
+        assert.ok(s * knee.x > 0.062 && s * knee.x < 0.082, "knee swept out");
+      }
+    }
+    assert.ok(Math.abs(rig.body.rotation.y - w.pose.heading) < 0.0001);
+  }
+});
+
 test("the recovering leg clears the deck without showing a vertical sole throughout the rear swing", () => {
   const scene = new T.Scene(),
     rig = explorer(scene),
