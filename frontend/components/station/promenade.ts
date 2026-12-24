@@ -80,9 +80,10 @@ export function promenade(
   slope = new T.Vector2(16 / 24, 9 / 24),
   deck?: T.Texture | null,
   sunStrength?: T.Uniform<number>,
+  wind?: T.Uniform<T.Vector2>,
 ) {
   const count = hosts.length + offsets.length;
-  const model = crewModel(scene, count, slope, deck, sunStrength);
+  const model = crewModel(scene, count, slope, deck, sunStrength, wind);
   const actors = Array.from({ length: count }, (_, i) => ({
     x: 0,
     z: 0,

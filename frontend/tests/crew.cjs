@@ -416,7 +416,7 @@ test("the wide lens shares distant outlines until a zoom, photograph or conversa
   const high = profiles.map((g) => g.drawRange.count);
   people.show(camera);
   const far = count();
-  assert.ok(far > 9500 && far < 9900);
+  assert.ok(far > 9100 && far <= 9110);
   for (const [i, g] of profiles.entries()) {
     assert.equal(g.drawRange.start, high[i]);
     assert.ok(g.drawRange.count + high[i] <= g.index.count);
@@ -424,7 +424,7 @@ test("the wide lens shares distant outlines until a zoom, photograph or conversa
   }
   people.show(camera, undefined, false, undefined, true);
   const full = count();
-  assert.ok(full > far + 4200 && full <= 14100);
+  assert.ok(full > far + 4300 && full <= 13500);
   people.show(camera);
   assert.equal(count(), far);
   camera.zoom = 1.2;
@@ -495,8 +495,8 @@ test("four full promenade turns keep the moving crowd within the landscape and p
   const samples = 1440;
   const player = new T.Vector3(0, 0, 11);
   for (const [aspect, limit, matrixBytes] of [
-    [16 / 9, 6800, 12400],
-    [390 / 844, 1660, 3750],
+    [16 / 9, 6350, 10400],
+    [390 / 844, 1520, 3200],
   ]) {
     const scene = new T.Scene(),
       people = promenade(scene);

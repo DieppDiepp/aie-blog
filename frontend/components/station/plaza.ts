@@ -507,7 +507,13 @@ export function plaza(
       reading.journal()?.entry ?? reading.entries()[0];
   sunlight.receive(update.fabric, "coat");
   sunlight.receive(update.portrait, "person");
-  const people = promenade(scene, sunlight.slope, floor.map, sunlight.strength);
+  const people = promenade(
+    scene,
+    sunlight.slope,
+    floor.map,
+    sunlight.strength,
+    air.force,
+  );
   for (const material of people.paints) sunlight.receive(material, "person");
   const glow = lanterns(scene);
   const daylight = new Daylight(

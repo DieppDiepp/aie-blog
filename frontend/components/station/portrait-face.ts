@@ -54,7 +54,11 @@ export function faceSurface(
   const heroine = avatar === "female" && !crowd;
   const count = crowd === "distant" ? 8 : crowd ? 16 : 32;
   const rows = crowd
-    ? [0, 2, 4, 6, 8, 9, 10, 11, 13].map((i) => profile[i])
+    ? [
+        [0.029, 0.013, 0.103, 0.084, 0],
+        [0.048, 0.051, 0.12, -0.012, 0],
+        ...[4, 6, 8, 9, 10, 11, 13].map((i) => profile[i]),
+      ]
     : heroine
       ? portraitRows
       : profile;
@@ -65,8 +69,9 @@ export function faceSurface(
         : w;
     // Open the planes below the fringe. Keep the iris and outer lash
     // on the same plane in three-quarter view, blending into the temples.
-    const cheeks = heroine
-      ? T.MathUtils.smoothstep(y, 0.048, 0.111) *
+    const cheeks = heroine || crowd
+      ? (heroine ? 1 : 0.6) *
+        T.MathUtils.smoothstep(y, 0.048, 0.111) *
         (1 - T.MathUtils.smoothstep(y, 0.152, 0.218))
       : 0;
     // Shift the facial landmarks together without moving any atlas tile.
@@ -74,6 +79,17 @@ export function faceSurface(
       ? T.MathUtils.smoothstep(y, 0.032, 0.069) *
         (1 - T.MathUtils.smoothstep(y, 0.153, 0.218))
       : 0;
+    // The crew's last ring is entirely under the opaque hair cap. Seal
+    // the forehead at a shared pole instead of leaving an open tube.
+    if (crowd && row === rows.length - 1) {
+      const pole = row * count;
+      position.push(0, y, (front + back) / 2);
+      uv.push(0.5, 1);
+      tone.push(65535, 65535, 65535);
+      for (let k = 0; k < count; k++)
+        indices.push(pole - count + k, pole - count + ((k + 1) % count), pole);
+      continue;
+    }
     for (let k = 0; k < count; k++) {
       // Spend 24 of the 32 arcs on the exposed half of the head.
       // The other eight only connect the jaw to the nape under the hair.
@@ -104,7 +120,7 @@ export function faceSurface(
         T.MathUtils.clamp(0.5 + (angle / Math.PI) * (1 - 0.077 * cheeks), 0, 1),
         (y - 0.024 + 0.006 * lift) / 0.256,
       );
-      const shade = 1 - Math.pow(Math.abs(x), 5) * 0.22;
+      const shade = 1 - Math.pow(Math.abs(x), 5) * (crowd ? 0.31 : 0.22);
       tone.push(65535 * shade, 65535 * shade ** 1.6, 65535 * shade ** 1.85);
       if (!row) continue;
       const j = count * row + k,

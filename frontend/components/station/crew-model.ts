@@ -7,7 +7,7 @@ import { crewCloth, forearm, gaiter, plain, pleats } from "./crew-cloth";
 import { crewShadow } from "./crew-shadow";
 import { fadeCrew, figure, shadow as shadowLayer } from "./crew-view";
 import { crewProfiles } from "./crew-profiles";
-import { crewHeads } from "./crew-head";
+import { crewHeads, portraitScale, portraitY } from "./crew-head";
 
 const ink = 0x252432,
   navy = 0x394153,
@@ -120,6 +120,7 @@ export function crewModel(
   slope?: T.Vector2,
   deck?: T.Texture | null,
   sunStrength?: T.Uniform<number>,
+  wind?: T.Uniform<T.Vector2>,
 ) {
   const fabric = new T.MeshStandardMaterial({ roughness: 0.82 });
   const shade = crewShadow(count, slope, deck, sunStrength),
@@ -154,7 +155,7 @@ export function crewModel(
   const sleeves = crewProfiles(sleeve(8), sleeve(6), remote(sleeve(4)));
   const tailored = sleeves.geometry;
   const bands = crewProfiles(cuff(8), cuff(6), remote(cuff(4)));
-  const heads = crewHeads(count);
+  const heads = crewHeads(count, wind);
   const shapes = [
     new T.BoxGeometry(),
     heads.geometry,
@@ -230,7 +231,7 @@ export function crewModel(
     shadow(root, 0xffffff, 0, 0, 0, 1, 1, 1);
     const fitted = i === 0 || i === 2 || i === 3 || i === 6;
     const width = fitted ? 0.392 : 0.46;
-    const neck = fitted ? 0.118 : 0.144;
+    const neck = fitted ? 0.104 : 0.128;
     const sleeve = i < 3 ? i + 4 : plain;
     cut(hips, navy, 0, 0, 0, width * 0.842, 0.302, 0.223);
     cut(chest, 0xffffff, 0, 0.296, 0, width, 0.602, 0.292, 0, 0, Math.min(i, 3));
@@ -280,8 +281,8 @@ export function crewModel(
     }
 
     // The sculpt and its portrait share the same hinge as the headgear.
-    const scale = i === 0 || i === 2 ? 1.16 : 1.095;
-    portrait(head, 0xffffff, 0, -0.016, 0, scale, scale, scale);
+    const scale = portraitScale(i);
+    portrait(head, 0xffffff, 0, portraitY, 0, scale, scale, scale);
     if (i === 0 || i === 3) {
       // Lacquer pins anchor the looped bun above the nape.
       oval(head, hair, 0, 0.316, -0.157, 0.204, 0.196, 0.184);
@@ -294,50 +295,58 @@ export function crewModel(
           0.247,
           0.388,
           -0.134,
-          0.042,
-          0.042,
-          0.026,
+          0.031,
+          0.031,
+          0.024,
           Math.PI / 4,
         );
-        detail(head, trim, 0.247, 0.336, -0.13, 0.019, 0.063, 0.016);
-      } else cut(head, hair, 0, 0.112, -0.21, 0.171, 0.356, 0.153, 0, 0.25);
-    } else if (i === 2 || i === 6) {
-      oval(head, hair, 0, 0.132, -0.143, 0.328, 0.34, 0.183);
-      if (i === 2)
-        for (const side of [-1, 1]) {
-          box(
-            head,
-            gold,
-            side * 0.156,
-            0.203,
-            0.113,
-            0.052,
-            0.052,
-            0.013,
-            Math.PI / 4,
-          );
-          detail(
-            head,
-            0x724797,
-            side * 0.156,
-            0.203,
-            0.122,
-            0.023,
-            0.023,
-            0.013,
-            Math.PI / 4,
-          );
-        }
-    } else if (i === 4) {
-      oval(head, hair, 0, 0.263, -0.071, 0.363, 0.232, 0.293);
+        detail(head, trim, 0.247, 0.339, -0.13, 0.016, 0.065, 0.016, -0.1);
+      }
+    } else if (i === 2) {
+      for (const side of [-1, 1]) {
+        box(
+          head,
+          gold,
+          side * 0.156,
+          0.203,
+          0.113,
+          0.044,
+          0.044,
+          0.013,
+          Math.PI / 4,
+        );
+        detail(
+          head,
+          0x724797,
+          side * 0.156,
+          0.203,
+          0.122,
+          0.023,
+          0.023,
+          0.013,
+          Math.PI / 4,
+        );
+      }
     } else if (i === 5) {
-      band(head, trim, 0, 0.29, 0, 0.371, 0.109, 0.378);
-      oval(head, trim, 0, 0.348, 0, 0.37, 0.142, 0.35);
+      band(head, ink, 0, 0.286, 0, 0.371, 0.093, 0.378);
+      oval(head, trim, 0, 0.342, 0, 0.393, 0.142, 0.411);
       oval(head, trim, 0, 0.251, 0.168, 0.32, 0.025, 0.227);
+      for (const k of [-1, 0, 1])
+        detail(
+          head,
+          gold,
+          k * 0.02,
+          0.295,
+          0.191 - Math.abs(k) * 0.007,
+          0.011,
+          0.035,
+          0.006,
+          -0.46,
+        );
     }
     if (i === 0) {
       // A russet cloth binding with gilded spine and a ribbon bookmark.
-      detail(head, gold, 0, 0.148, 0.174, 0.032, 0.007, 0.006);
+      detail(head, gold, 0, 0.148, 0.165, 0.032, 0.007, 0.006);
       const book = joint(chest, 0.071, 0.292, 0.174);
       book.rotation.z = -0.14;
       fixLocal(book);
@@ -351,32 +360,9 @@ export function crewModel(
       detail(book, trim, 0.065, -0.138, 0.021, 0.023, 0.062, 0.006);
     } else if (i === 1) {
       band(head, ink, 0, 0.278, 0, 0.383, 0.048, 0.37);
-      for (const side of [-1, 1]) {
-        band(
-          head,
-          0xb87a32,
-          side * 0.075,
-          0.274,
-          0.203,
-          0.115,
-          0.012,
-          0.115,
-          0,
-          Math.PI / 2,
-        );
-        detail(
-          head,
-          0x85dbe0,
-          side * 0.075 + 0.016,
-          0.256,
-          0.216,
-          0.023,
-          0.007,
-          0.004,
-          -0.53,
-        );
+      // Brass lugs fasten the housings to the band.
+      for (const side of [-1, 1])
         detail(head, gold, side * 0.147, 0.274, 0.156, 0.031, 0.022, 0.028);
-      }
       box(hips, 0x794734, 0.136, 0.071, 0.12, 0.143, 0.151, 0.088);
       box(hips, ink, 0.136, 0.108, 0.168, 0.149, 0.04, 0.018);
       detail(hips, gold, 0.136, 0.101, 0.18, 0.037, 0.05, 0.009);
@@ -399,35 +385,12 @@ export function crewModel(
           ink,
           s * 0.075,
           0.274,
-          0.169,
-          0.13,
-          0.064,
-          0.13,
+          0.176,
+          0.134,
+          0.066,
+          0.134,
           0,
           Math.PI / 2,
-        );
-        band(
-          head,
-          0x4396ab,
-          s * 0.075,
-          0.274,
-          0.206,
-          0.093,
-          0.016,
-          0.093,
-          0,
-          Math.PI / 2,
-        );
-        detail(
-          head,
-          linen,
-          s * 0.075 - 0.012,
-          0.287,
-          0.215,
-          0.016,
-          0.035,
-          0.004,
-          -0.51,
         );
       } else if (i === 2) {
         box(chest, ink, s * 0.092, 0.438, 0.16, 0.022, 0.26, 0.023, -s * 0.21);
@@ -436,32 +399,19 @@ export function crewModel(
         box(
           head,
           gold,
-          s * 0.142,
-          0.079,
-          0.021,
-          0.047,
-          0.047,
-          0.022,
+          s * 0.146,
+          0.1,
+          0.026,
+          0.023,
+          0.023,
+          0.019,
           Math.PI / 4,
         );
       }
       if (i === 0) {
-        for (let j = 0; j < 12; j++) {
-          const a = (j * Math.PI) / 6;
-          detail(
-            head,
-            j < 6 ? ink : gold,
-            s * 0.068 + 0.056 * Math.cos(a),
-            0.14 + 0.049 * Math.sin(a),
-            0.174,
-            0.005,
-            0.031,
-            0.005,
-            a,
-          );
-        }
-        detail(head, gold, s * 0.13, 0.149, 0.1, 0.006, 0.009, 0.151, 0, 0.04);
-        detail(head, gold, s * 0.132, 0.149, 0.173, 0.023, 0.01, 0.008);
+        // The wire fronts ride the portrait. Keep the temples in relief.
+        detail(head, gold, s * 0.13, 0.149, 0.082, 0.006, 0.007, 0.12, 0, 0.04);
+        detail(head, gold, s * 0.132, 0.149, 0.14, 0.023, 0.009, 0.008);
       } else if (i === 4 || i === 6) {
         oval(head, ink, s * 0.141, 0.151, 0, 0.084, 0.127, 0.122);
         oval(head, trim, s * 0.17, 0.151, 0, 0.042, 0.087, 0.089);

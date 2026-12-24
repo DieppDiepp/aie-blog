@@ -824,20 +824,20 @@ test("locks end in a shared point and their colour ramps stay clear of the greet
   const crew = crewModel(scene, 7);
   const head = scene.children.find((m) => m.geometry.attributes.haircut);
   const g = head.geometry;
-  const { uv, lockWeight, position } = g.attributes;
+  const { uv, headPart, position } = g.attributes;
   for (const far of [false, true]) {
     crew.distance(far);
     const { start, count } = g.drawRange;
     const used = new Set(g.index.array.subarray(start, start + count));
-    const locks = Array.from(used).filter((v) => lockWeight.getX(v));
+    const locks = Array.from(used).filter((v) => headPart.getX(v) === 1);
     const stride = far ? 7 : 13;
-    assert.equal(locks.length, 20 * stride);
+    assert.equal(locks.length, 22 * stride);
     const a = new T.Vector3(),
       b = new T.Vector3(),
       c = new T.Vector3();
     for (let j = start; j < start + count; j += 3) {
       const v = g.index.getX(j);
-      if (!lockWeight.getX(v)) continue;
+      if (headPart.getX(v) !== 1) continue;
       a.fromBufferAttribute(position, v);
       b.fromBufferAttribute(position, g.index.getX(j + 1));
       c.fromBufferAttribute(position, g.index.getX(j + 2));
@@ -845,19 +845,93 @@ test("locks end in a shared point and their colour ramps stay clear of the greet
     }
     for (const v of used) {
       const y = uv.getY(v);
-      if (lockWeight.getX(v)) assert.ok(y > 0.44);
+      if (headPart.getX(v) === 1) assert.ok(y > 0.44);
       else if (y < 0.44) assert.ok(y > 0.01 && y < 0.43);
     }
   }
+});
+
+test("the guides keep their own glasses through nods, distance and visibility changes", () => {
+  const { portraitScale, portraitY } = require("./.compiled/crew-head");
+  const scene = new T.Scene();
+  const { Crosswind } = require("./.compiled/crosswind");
+  const air = new Crosswind();
+  const crew = crewModel(scene, 2, undefined, undefined, undefined, air.force);
+  const [trim, head] = scene.children;
+  const g = head.geometry;
+  const { position, uv, headPart, panel } = g.attributes;
+  assert.ok(head.material.alphaTest > 0 && !head.material.transparent);
+  for (const far of [false, true]) {
+    crew.distance(far);
+    const { start, count } = g.drawRange;
+    const used = new Set(g.index.array.subarray(start, start + count));
+    const rims = [...used].filter((v) => headPart.getX(v) === 2);
+    assert.equal(rims.length, far ? 8 : 12);
+    const lenses = [...used].filter((v) => headPart.getX(v) === 3);
+    assert.equal(lenses.length, 8);
+    for (const v of lenses) {
+      assert.ok(Math.abs(position.getZ(v) * portraitScale(1) - 0.21) < 1e-5);
+      assert.ok(uv.getX(v) > 0 && uv.getX(v) < 0.125);
+      assert.ok(uv.getY(v) > 0 && uv.getY(v) < 0.25);
+    }
+    const scale = portraitScale(0);
+    for (const side of [-1, 1]) {
+      const half = rims.filter((v) => side * position.getX(v) > 0);
+      assert.equal(half.length, rims.length / 2);
+      for (const v of half) {
+        const x = scale * side * position.getX(v);
+        const y = scale * position.getY(v) + portraitY;
+        const z = scale * position.getZ(v);
+        const u = uv.getX(v) * 1024, t = uv.getY(v) * 512;
+        assert.ok(u > 7 && u < 121 && t > 7 && t < 121);
+        assert.ok(Math.abs(x - (0.005 + ((u - 8) / 112) * 0.126)) < 0.0001);
+        assert.ok(Math.abs(y - (t > 64 ? 0.198 : 0.082)) < 0.0001);
+        assert.ok(Math.abs(z - (0.165 - 0.025 * ((u - 8) / 112) ** 2)) < 0.0001);
+      }
+    }
+    for (const nod of [0, 1]) {
+      crew.pose(0, -4, 8, 1.02, 0, 0, 1, 1, 1, 3, false, nod);
+      crew.commit();
+      const inverse = new T.Matrix4(), part = new T.Matrix4();
+      head.getMatrixAt(0, inverse);
+      inverse.invert();
+      // The centre bridge and both temple pins still meet the new rims.
+      const joints = [];
+      for (let i = 0; i < trim.count; i++) {
+        trim.getMatrixAt(i, part);
+        part.premultiply(inverse);
+        const [x, y, z] = part.elements.slice(12, 15).map((f) => f * scale);
+        if (Math.abs(y + portraitY - 0.149) < 0.002 &&
+            Math.abs(z - (Math.abs(x) < 0.01 ? 0.165 : 0.14)) < 0.002)
+          joints.push(Math.round(Math.abs(x) * 1000));
+      }
+      assert.deepEqual(joints.sort((a, b) => a - b), [0, 132, 132]);
+    }
+  }
+  crew.hide(0);
+  crew.pose(1, 0, 0, 0, 0, 0, 0, 1);
+  crew.commit();
+  assert.equal(head.count, 1);
+  assert.equal(panel.getX(0), 0.25, "slot zero now belongs to Khoa");
+  const shader = { ...T.ShaderLib.basic, uniforms: {} };
+  head.material.onBeforeCompile(shader);
+  assert.ok(shader.vertexShader.includes("panel.x!=owner || panel.y!=.5"));
+  assert.ok(shader.vertexShader.includes("headPart<2.5 ? .125 : 0."));
+  assert.equal(shader.uniforms.crewWind, air.force);
+  air.advance(1, false);
+  const wind = air.force.value.clone();
+  assert.ok(wind.length() > 0);
+  air.advance(0.2, true);
+  assert.deepEqual(air.force.value, wind);
 });
 
 test("a full promenade keeps all seven people and their shadows below the submission budget", () => {
   const scene = new T.Scene();
   const crew = crewModel(scene, 7);
   for (const [level, faces, bytes] of [
-    [0, 13934, 21312],
-    [1, 9546, 21312],
-    [2, 6366, 14912],
+    [0, 13498, 19200],
+    [1, 9106, 19200],
+    [2, 6306, 14400],
   ]) {
     for (let i = 0; i < 7; i++)
       crew.pose(i, 2 * i, 0, 0, i, i > 2 ? 1 : 0, 1, 1, 1, 3, level === 2);
