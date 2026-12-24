@@ -16,9 +16,244 @@ const {
   MotionClock,
   RenderBudget,
   FrameQueue,
+  WalkSubmissions,
   PreviewClock,
   previewRate,
 } = require("./.compiled/cadence.js");
+function testGPU(lag = 0) {
+  const pending = new Set();
+  const waits = [];
+  const gl = {
+    SYNC_GPU_COMMANDS_COMPLETE: 1,
+    TIMEOUT_EXPIRED: 2,
+    CONDITION_SATISFIED: 3,
+    ALREADY_SIGNALED: 4,
+    WAIT_FAILED: 5,
+    now: 0,
+    peak: 0,
+    deleted: 0,
+    lost: false,
+    isContextLost: () => gl.lost,
+    fenceSync(kind, flags) {
+      const token = { when: gl.now + lag, kind, flags };
+      pending.add(token);
+      gl.peak = Math.max(gl.peak, pending.size);
+      return token;
+    },
+    clientWaitSync(token, flags, timeout) {
+      waits.push({ token, flags, timeout, oldest: pending.values().next().value });
+      return token.when <= gl.now ? gl.CONDITION_SATISFIED : gl.TIMEOUT_EXPIRED;
+    },
+    deleteSync(token) {
+      gl.deleted++;
+      pending.delete(token);
+    },
+  };
+  return { gl, pending, waits, queue: new WalkSubmissions(gl) };
+}
+
+test("outdoor paints poll only the oldest of two fences and never wait on the CPU", () => {
+  const { gl, pending, waits, queue } = testGPU(55);
+  const painted = [];
+  for (let i = 0; i <= 10; i++) {
+    gl.now = i * 10;
+    if (!queue.begin(gl.now, i ? 10 : 0)) continue;
+    painted.push([gl.now, queue.interval]);
+    queue.submitted();
+  }
+  assert.deepEqual(painted, [[0, 0], [10, 10], [60, 50], [70, 10]]);
+  assert.equal(gl.peak, 2);
+  assert.equal(waits.length, 9);
+  for (const { token, flags, timeout, oldest } of waits) {
+    assert.equal(token, oldest);
+    assert.equal(token.kind, gl.SYNC_GPU_COMMANDS_COMPLETE);
+    assert.equal(token.flags, 0);
+    assert.equal(flags, 0);
+    assert.equal(timeout, 0);
+  }
+  queue.reset();
+  assert.equal(pending.size, 0);
+  assert.equal(gl.deleted, painted.length);
+  assert.ok(queue.begin(10000, 0));
+  assert.equal(queue.interval, 0);
+  queue.submitted();
+  assert.equal(pending.size, 1);
+  queue.dispose();
+  queue.dispose();
+  assert.equal(pending.size, 0);
+  assert.equal(gl.deleted, painted.length + 1);
+});
+
+test("a fast GPU keeps every due paint at all supported refresh rates", () => {
+  for (const hz of [60, 90, 120, 144, 240])
+    for (const mode of ["light", "auto", "sharp"]) {
+      const { gl, queue } = testGPU(1000 / hz);
+      const clock = new Cadence();
+      for (let i = 0; i <= hz; i++) {
+        gl.now = (1000 * i) / hz;
+        const dt = clock.tickWorld(gl.now, i ? 1000 / hz : 0, i < hz / 2, mode);
+        if (dt < 0) continue;
+        assert.ok(queue.begin(gl.now, clock.motionInterval));
+        assert.equal(queue.interval, clock.motionInterval);
+        queue.submitted();
+      }
+      assert.equal(gl.peak, 2);
+      queue.dispose();
+    }
+});
+
+test("a slow GPU does not change a held W, turns around the well, braking or quality feedback", () => {
+  const { Walker, spawn } = require("./.compiled/movement");
+  function run(delay) {
+    const { gl, queue } = testGPU(delay);
+    const walker = new Walker({ ...spawn });
+    const clock = new Cadence();
+    const budget = new RenderBudget();
+    let paints = 0;
+    const path = [];
+    for (let i = 0; i <= 180; i++) {
+      gl.now = (1000 * i) / 60;
+      if (i === 1) walker.keys.add("w", gl.now);
+      if (i === 108) walker.keys.delete("w", gl.now);
+      if (i >= 70 && i < 96) walker.pose.yaw += 0.03;
+      const dt = clock.tickWorld(gl.now, i ? 1000 / 60 : 0, i < 120, "auto");
+      if (dt < 0) continue;
+      const paint = queue.begin(gl.now, clock.motionInterval);
+      walker.step(dt);
+      path.push({ ...walker.pose, keys: walker.keys.directions });
+      if (!paint) continue;
+      budget.present(queue.interval, true, "auto");
+      queue.submitted();
+      paints++;
+    }
+    assert.deepEqual(path.at(-1), path.at(-12));
+    assert.equal(path.at(-1).keys, "");
+    assert.ok(Math.abs(path[95].x) > 1);
+    queue.dispose();
+    return { path, paints, limited: budget.limited };
+  }
+  const fast = run(0);
+  const slow = run(120);
+  assert.deepEqual(slow.path, fast.path);
+  assert.ok(slow.paints < fast.paints / 2);
+  assert.equal(slow.limited, true);
+  assert.equal(fast.limited, false);
+});
+
+test("missing, failed or permanently pending WebGL sync cannot freeze the world", () => {
+  const unsupported = new WalkSubmissions({});
+  for (let i = 0; i < 10; i++) {
+    assert.ok(unsupported.begin(i, 1));
+    unsupported.submitted();
+  }
+  for (const mode of ["create", "null", "poll", "failed", "timeout", "delete"]) {
+    const { gl, queue, pending } = testGPU(Infinity);
+    const fail = () => { throw Error("sync unavailable"); };
+    queue.submitted();
+    if (mode === "create") gl.fenceSync = fail;
+    if (mode === "null") gl.fenceSync = () => null;
+    queue.submitted();
+    if (mode === "poll") gl.clientWaitSync = fail;
+    if (mode === "failed") gl.clientWaitSync = () => gl.WAIT_FAILED;
+    if (mode === "delete") {
+      gl.clientWaitSync = () => gl.ALREADY_SIGNALED;
+      gl.deleteSync = fail;
+    }
+    if (mode === "timeout") {
+      for (let i = 0; i < 15; i++)
+        assert.equal(queue.begin(3500 + i * 100, 100), false);
+    }
+    for (let i = 0; i < 8; i++) {
+      assert.ok(queue.begin(5010 + i * 16, 16), mode);
+      queue.submitted();
+    }
+    if (mode !== "delete") assert.equal(pending.size, 0, mode);
+    queue.dispose();
+  }
+});
+
+test("a cold shader gap between polls keeps the next reload protected", () => {
+  const { gl, queue, pending } = testGPU(5100);
+  queue.submitted();
+  queue.submitted();
+  assert.equal(queue.begin(2878, 17), false);
+  // No requests were made during this gap. The second poll is still busy.
+  gl.now = 4978;
+  assert.equal(queue.begin(4978, 2100), false);
+  assert.equal(pending.size, 2);
+  gl.now = 5128;
+  assert.equal(queue.begin(5128, 150), true);
+  queue.submitted();
+  assert.equal(pending.size, 2);
+  assert.equal(gl.deleted, 1);
+  queue.dispose();
+});
+
+test("only unseen ambient updates coalesce and never advance the first step", () => {
+  const { queue, gl } = testGPU(120);
+  queue.submitted();
+  queue.submitted();
+  const step = (ms, ambient = true) => {
+    gl.now = ms;
+    queue.begin(ms, 20);
+    return queue.step(0.02, ambient);
+  };
+  assert.equal(step(20), -1);
+  assert.equal(step(40), -1);
+  assert.equal(step(60), 0.06);
+  assert.equal(step(80), -1);
+  assert.equal(step(100, false), 0.02);
+  assert.equal(step(120), 0.02);
+  queue.submitted();
+  queue.reset();
+  assert.equal(step(140), 0.02);
+});
+
+test("a long GPU queue still triggers adaptive detail, a lone script stall does not", () => {
+  const { queue, gl } = testGPU(0);
+  const fence = gl.fenceSync;
+  let due = 0;
+  gl.fenceSync = (...args) => {
+    const token = fence(...args);
+    due = Math.max(due, gl.now) + 650;
+    token.when = due;
+    return token;
+  };
+  const budget = new RenderBudget();
+  for (let i = 0; i < 4; i++) {
+    assert.ok(queue.begin(600 * i, 600));
+    budget.present(queue.interval, true, "auto");
+  }
+  assert.equal(budget.limited, false);
+  for (let i = 0; i < 100; i++) {
+    gl.now = 2400 + i * 40;
+    if (!queue.begin(gl.now, 40)) continue;
+    budget.present(queue.interval, true, "auto");
+    queue.submitted();
+  }
+  assert.equal(budget.limited, true);
+  queue.dispose();
+});
+
+test("a context loss abandons its fences and a replacement starts with an empty queue", () => {
+  const lost = testGPU(Infinity);
+  lost.queue.submitted();
+  lost.queue.submitted();
+  assert.equal(lost.queue.begin(100, 17), false);
+  lost.gl.lost = true;
+  lost.queue.dispose();
+  assert.equal(lost.gl.deleted, 0);
+  const fresh = testGPU();
+  fresh.gl.clientWaitSync = () => fresh.gl.ALREADY_SIGNALED;
+  for (let i = 0; i < 5; i++) {
+    assert.equal(fresh.queue.begin(i * 16, 16), true);
+    assert.equal(fresh.queue.interval, 16);
+    fresh.queue.submitted();
+  }
+  assert.equal(fresh.gl.deleted, 3);
+  fresh.queue.dispose();
+});
+
 test("portrait resolution supersamples low-density screens within one QHD buffer and leaves motion history alone", () => {
   const budget = new RenderBudget();
   for (let i = 0; i < 50; ++i) budget.sample(44, true);

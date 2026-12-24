@@ -131,4 +131,101 @@ module.exports = async function walkEntry(browser, base) {
     release();
     await page.close();
   }
+  await walkPressure(browser, base);
 };
+
+// Stall only the outdoor fences. The simulation should sample W down and
+// up while the last submitted view is still on screen. No timing threshold
+// depends on the speed of the particular GPU running the test.
+async function walkPressure(browser, base) {
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    reducedMotion: "no-preference",
+  });
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  try {
+    await page.route("**/*", (route) =>
+      route.request().url().startsWith(base) ? route.continue() : route.abort(),
+    );
+    await page.addInitScript(() => {
+      Object.defineProperty(HTMLElement.prototype, "requestPointerLock", {
+        value: undefined,
+      });
+      const gl = WebGL2RenderingContext.prototype;
+      const fence = gl.fenceSync, poll = gl.clientWaitSync, free = gl.deleteSync;
+      const draw = gl.drawElements;
+      const pending = new Set();
+      const state = window.pressure = {
+        sent: 0, peak: 0, draws: 0, blocked: [], armed: false,
+      };
+      gl.drawElements = function (...args) {
+        if (this.canvas.matches?.(".st-world > canvas")) state.draws++;
+        return draw.apply(this, args);
+      };
+      gl.fenceSync = function (...args) {
+        const token = fence.apply(this, args);
+        if (token && this.canvas.matches?.(".st-world > canvas")) {
+          pending.add(token);
+          state.sent++;
+          state.peak = Math.max(state.peak, pending.size);
+        }
+        return token;
+      };
+      gl.deleteSync = function (token) {
+        pending.delete(token);
+        return free.call(this, token);
+      };
+      gl.clientWaitSync = function (token, flags, timeout) {
+        if (pending.has(token)) {
+          if (timeout || flags) throw Error("blocking WebGL wait");
+          if (state.armed && state.blocked.length < 12) {
+            state.blocked.push({
+              submitted: state.sent, draws: state.draws,
+              held: this.canvas.dataset.drive || "",
+              radar: document.querySelector(".st-compass span").style.transform,
+            });
+            const n = state.blocked.length;
+            if (n === 1 || n === 7)
+              queueMicrotask(() => window.dispatchEvent(
+                new KeyboardEvent(n === 1 ? "keydown" : "keyup", {
+                  code: "KeyW", key: "w",
+                }),
+              ));
+            return this.TIMEOUT_EXPIRED;
+          }
+        }
+        return poll.call(this, token, flags, timeout);
+      };
+    });
+    await page.goto(base + "#walk", { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => window.pressure.sent >= 4, null, {
+      timeout: 45000,
+    });
+    const origin = await page.evaluate(() => {
+      window.pressure.armed = true;
+      return document.querySelector(".st-compass span").style.transform;
+    });
+    await page.waitForFunction(() => {
+      const { blocked, sent } = window.pressure;
+      return blocked.length === 12 && sent > blocked.at(-1).submitted;
+    });
+    const { blocked, peak } = await page.evaluate(() => window.pressure);
+    assert.equal(peak, 2);
+    assert.equal(new Set(blocked.map((s) => s.submitted)).size, 1);
+    assert.equal(new Set(blocked.map((s) => s.draws)).size, 1);
+    assert.ok(blocked.some((s) => s.held === "w"));
+    assert.equal(blocked.at(-1).held, "");
+    assert.notEqual(blocked.at(-1).radar, origin, "live position froze with GPU");
+    await page.waitForFunction((from) =>
+      document.querySelector(".st-compass span").style.transform !== from, origin,
+    );
+    await page.reload({ waitUntil: "commit" });
+    await page.locator(".st-world[data-painted] > canvas").waitFor({ timeout: 45000 });
+    await page.waitForFunction(() => window.pressure.sent >= 3);
+    assert.equal(await page.locator("[data-walk-entry]").isVisible(), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}

@@ -60,6 +60,125 @@ export class FrameQueue {
   }
 }
 
+// The browser may accept a long run of WebGL commands faster than it
+// can present them. In particular, unloading the old page can wait for
+// that entire run. Keep two outdoor frames in flight, without waiting on
+// the main thread or changing the cadence of the walker.
+export class WalkSubmissions {
+  private gl?: WebGL2RenderingContext;
+  private readonly pending: WebGLSync[] = [];
+  private lastPoll?: number;
+  private stalled = 0;
+  private idle = 0;
+  private missed = 0;
+  interval = 0;
+
+  constructor(context: WebGLRenderingContext | WebGL2RenderingContext) {
+    if (
+      "fenceSync" in context &&
+      typeof context.fenceSync === "function" &&
+      typeof context.clientWaitSync === "function" &&
+      typeof context.deleteSync === "function"
+    )
+      this.gl = context;
+  }
+
+  private available(now: number) {
+    const gl = this.gl;
+    if (!gl || this.pending.length < 2) return true;
+    const oldest = this.pending[0];
+    try {
+      const state = gl.clientWaitSync(oldest, 0, 0);
+      if (state === gl.TIMEOUT_EXPIRED) {
+        // A cold shader can leave a multi-second gap between two RAFs.
+        // Only sustained polling indicates a stuck fence. One long gap
+        // must not switch off the limit for the rest of the visit.
+        if (this.lastPoll !== undefined)
+          this.stalled += Math.min(100, now - this.lastPoll);
+        this.lastPoll = now;
+        if (this.stalled < 1500) return false;
+      } else if (
+        state === gl.ALREADY_SIGNALED ||
+        state === gl.CONDITION_SATISFIED
+      ) {
+        gl.deleteSync(oldest);
+        this.pending.shift();
+        this.lastPoll = undefined;
+        this.stalled = 0;
+        return true;
+      }
+    } catch {
+      // Broken sync support must never keep the last frame on screen.
+    }
+    this.dispose();
+    return true;
+  }
+
+  // Only due paints reach here. Budget against actual submissions, never
+  // the quick CPU-only updates in between. A parked clock starts afresh.
+  begin(now: number, interval: number) {
+    if (!interval) this.missed = 0;
+    if (!this.available(now)) {
+      this.missed += interval;
+      return false;
+    }
+    // A sustained backlog is pressure even when presentations are over
+    // 500 ms apart. Preserve the usual exclusion for isolated JS stalls.
+    this.interval = this.missed ? Math.min(500, this.missed + interval) : interval;
+    this.missed = 0;
+    return true;
+  }
+
+  // Under pressure only, batch a few unobservable ambient updates.
+  // Input always gets its own dt, never the accumulated idle time.
+  step(dt: number, ambient: boolean) {
+    if (!ambient) {
+      this.idle = 0;
+      return dt;
+    }
+    this.idle += dt;
+    if (this.lastPoll !== undefined && this.idle < 0.05) return -1;
+    const seconds = Math.min(0.1, this.idle);
+    this.idle = 0;
+    return seconds;
+  }
+
+  submitted() {
+    const gl = this.gl;
+    if (!gl) return;
+    try {
+      const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (fence) {
+        this.pending.push(fence);
+        return;
+      }
+    } catch {
+      // Some implementations expose the API but cannot allocate a sync.
+    }
+    this.dispose();
+  }
+
+  reset() {
+    const gl = this.gl;
+    if (gl && !gl.isContextLost())
+      for (const fence of this.pending) {
+        try {
+          gl.deleteSync(fence);
+        } catch {
+          this.gl = undefined;
+        }
+      }
+    this.pending.length = 0;
+    this.missed = this.interval = this.idle = this.stalled = 0;
+    this.lastPoll = undefined;
+  }
+
+  dispose() {
+    this.reset();
+    this.gl = undefined;
+  }
+}
+
 export function previewRate(
   pavilion: "desk" | "lab" | "sky" | "plaza",
   quality: "auto" | "light" | "sharp",

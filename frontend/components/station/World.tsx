@@ -97,6 +97,7 @@ import {
   TourClock,
   previewRate,
   RenderBudget,
+  WalkSubmissions,
 } from "./cadence";
 import ArchiveControls, { type ArchiveDisplay } from "./ArchiveControls";
 import { foundryProbe } from "./foundry-light";
@@ -499,6 +500,7 @@ function MountedWorld({
     let stillFrame: number | undefined;
     let movingFrame: number | undefined;
     const gl = renderer.getContext();
+    const outdoors = walking ? new WalkSubmissions(gl) : null;
     if (walking) revealWalk(scene, el.parentElement!);
     const frames = new FrameQueue((now) => {
       // A driver reset makes shader creation return null immediately, but
@@ -831,6 +833,8 @@ function MountedWorld({
       const h = (height = Math.max(1, el.clientHeight));
       markers.width = w;
       markers.height = h;
+      // Resizing clears the canvas. The new viewport needs an immediate paint.
+      outdoors?.reset();
       resizeBuffer();
       if (shown === "lab" || shown === "sky" || shown === "desk")
         pane = measureInstrument(el);
@@ -1294,6 +1298,7 @@ function MountedWorld({
     // must still own the loss listener while those controls are absent.
     function contextLost() {
       frames.dispose();
+      outdoors?.dispose();
       preserve();
       onFailure("lost");
     }
@@ -1341,17 +1346,21 @@ function MountedWorld({
             !room && city?.holdingDance,
             room?.expressive,
           );
-      if (dt < 0) {
-        scheduleWalk();
-        return dt;
-      }
+      if (dt < 0) scheduleWalk();
+      return dt;
+    }
+    function walkResolution(
+      elapsed: number,
+      active: boolean,
+      live: boolean,
+      interval: number,
+    ) {
       // Keep adaptive resolution active while the open world is live.
       // A parked room can still redraw a label at reading resolution.
       const still = cadence.resting || (!!room?.detail?.active && !active);
       if (live || active || still)
-        beforePaint(cadence.motionInterval, live || active);
+        beforePaint(interval, live || active);
       else budget.sample(elapsed, false);
-      return dt;
     }
     function draw(now: number) {
       // Only compare consecutive frames of the same kind. A skipped
@@ -1573,6 +1582,7 @@ function MountedWorld({
         const readingPanel = room.detail?.active;
         const dt = walkDelta(now, elapsed, room.moving);
         if (dt < 0) return;
+        walkResolution(elapsed, room.moving, false, cadence.motionInterval);
         dirty = false;
         const held = room.path.waiting;
         const view = room.render(now, Math.min(dt, 0.075), reduce);
@@ -1757,13 +1767,25 @@ function MountedWorld({
       ) {
         return;
       }
-      const dt = city ? walkDelta(now, elapsed, active, focused) : 0;
+      let dt = city ? walkDelta(now, elapsed, active, focused) : 0;
       if (dt < 0) {
         movingFrame = previousMotion;
         stillFrame = previousStill;
         return;
       }
-      if (city) {
+      if (city && outdoors) {
+        // An entry or return from a different camera starts a new run.
+        if (!elapsed) outdoors.reset();
+        const submit = outdoors.begin(now, cadence.motionInterval);
+        const live = focused && !reduce;
+        dt = outdoors.step(dt, live && !active && !dirty);
+        if (dt < 0) {
+          movingFrame = previousMotion;
+          stillFrame = previousStill;
+          frames.request();
+          return;
+        }
+        if (submit) walkResolution(elapsed, active, live, outdoors.interval);
         dirty = false;
         city.reaction.voice = sound.phrase;
         const zone = city.render(dt, now, reduce);
@@ -1918,6 +1940,20 @@ function MountedWorld({
             lastProgress = progress;
           }
         }
+        if (!submit) {
+          // Movement, proximity and key releases have already advanced.
+          // Retry the latest pose, preserving both presentation clocks.
+          // A reduced or unfocused scene may otherwise park before its
+          // final sharp frame reaches the canvas.
+          movingFrame = previousMotion;
+          stillFrame = previousStill;
+          // Atlas can open between draws. Its live position and route
+          // follow the walker, but world pins belong to the visible view.
+          updateLabels(city.walker.pose, false);
+          if (!live) wake();
+          else frames.request();
+          return;
+        }
         const moved =
           !previousView.equals(camera.matrixWorld) || lastFov !== camera.fov;
         if (active && moved && meter && focused) {
@@ -1957,6 +1993,7 @@ function MountedWorld({
         display.current?.update(stage, machine.cycle);
       }
       renderer.render(scene, camera);
+      outdoors?.submitted();
       // The scene has now classified the actual lens, including view offsets.
       if (city) approachPiano(now);
       if (queuedPhoto) {
@@ -1967,9 +2004,9 @@ function MountedWorld({
       else if (machine)
         finishAction(machine.moving || machine.view.lens.moving);
     }
-    function updateLabels(pose: Pose) {
+    function updateLabels(pose: Pose, project = prefs.labels) {
       if (radarPath.current && city) drawTrail(radarPath.current, city.walker);
-      markers.update(pose, lastLift, current, !!requested, prefs.labels);
+      markers.update(pose, lastLift, current, !!requested, project);
     }
     function wake() {
       // A pending ambient timer cannot delay input or charge its idle time.
@@ -2959,6 +2996,7 @@ function MountedWorld({
     window.addEventListener("focus", resumeWalk);
     window.addEventListener("blur", cancelRestore);
     function visibility() {
+      outdoors?.reset();
       machine?.cycle.suspend();
       preview.reset();
       tourClock.reset();
@@ -2995,6 +3033,7 @@ function MountedWorld({
       window.removeEventListener("focus", resumeWalk);
       watchIdle(false);
       frames.dispose();
+      outdoors?.dispose();
       window.removeEventListener("blur", cancelRestore);
       panels.disconnect();
       observer.disconnect();
