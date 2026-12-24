@@ -31,7 +31,7 @@ module.exports = async function walkEntry(browser, base) {
         const art = sky?.querySelector(".ov-art");
         const front = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
         snapshots.push({
-          when,
+          when, at: performance.now(),
           cover: !!sky && sky.contains(front),
           status: !!label?.getClientRects().length,
           art: art && getComputedStyle(art, "::after").backgroundImage,
@@ -76,6 +76,8 @@ module.exports = async function walkEntry(browser, base) {
     release();
     for (const width of [1672, 900]) {
       if (width === 900) {
+        // Reproduce a reload with the world still streaming its near scenery.
+        await page.waitForTimeout(5000);
         pictures.length = 0;
         await page.setViewportSize({ width: 390, height: 812 });
         await page.reload({ waitUntil: "commit" });
@@ -89,8 +91,15 @@ module.exports = async function walkEntry(browser, base) {
         "islands",
       ]);
       assert.equal(await page.evaluate(() => window.wallPrograms), 1);
-      const samples = await page.evaluate(() => window.entrySamples);
+      const { samples, fcp } = await page.evaluate(() => ({
+        samples: window.entrySamples,
+        fcp: performance.getEntriesByName("first-contentful-paint", "paint")[0]?.startTime,
+      }));
       assert.deepEqual(samples.map((s) => s.when), ["initializing", "drawing"]);
+      // Relative order matters here, not the absolute speed of the test GPU.
+      const draw = samples[1].at;
+      assert.ok(fcp > 0 && fcp <= draw, "cover must paint before WebGL " +
+        JSON.stringify({ width, fcp, draw }));
       const path = "/station/1-" + width + ".webp";
       for (const frame of samples) {
         assert.ok(frame.cover && frame.status, JSON.stringify(frame));

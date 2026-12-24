@@ -764,6 +764,61 @@ test("the outer garden shares its repeated fixtures and keeps one worker bark ma
   disposeScene(root);
 });
 
+test("the flame tile keeps petal clusters above the hanging leaves within the startup budget", () => {
+  let strokes = 0, fills = 0, bottom = 0, bottomPetal = 0, petals = 0;
+  const brush = {
+    beginPath() {},
+    moveTo(x, y) { this.start = y; },
+    lineTo() {},
+    quadraticCurveTo() {},
+    stroke() { strokes++; },
+    fill() {
+      fills++;
+      const rgb = parseInt(this.fillStyle.slice(1), 16);
+      if ((rgb >> 16) > 2 * ((rgb >> 8) & 255)) {
+        bottomPetal = Math.max(bottomPetal, this.start);
+        petals++;
+      } else {
+        bottom = Math.max(bottom, this.start);
+      }
+    },
+  };
+  require("./.compiled/garden-paint").spray(brush, 291, true);
+  assert.ok(petals > 1000 && bottomPetal > 320);
+  assert.ok(bottom > bottomPetal + 50, "leave green tips below the flowers");
+  assert.ok(fills + strokes <= 6000, "flame sheet painting cost");
+});
+
+test("the elder spreads over the lookout without stacking oversized cutouts", () => {
+  const root = new T.Group();
+  const { crown, foliage } = require("./.compiled/foliage").foliageCanopy(() => new T.Texture());
+  const paint = lit(0xffffff);
+  const palette = { ink: paint, white: paint, amber: paint, brass: paint };
+  const { mesh } = require("./.compiled/elder").elder(root, crown, palette, paint);
+  root.updateMatrixWorld(true);
+  const bounds = new T.Box3(), tri = new T.Triangle();
+  let area = 0, faces = 0;
+  root.traverse((o) => {
+    if (!foliage.includes(o.material)) return;
+    bounds.expandByObject(o, true);
+    const { attributes: { position }, index } = o.geometry;
+    for (let i = 0; i < index.count; i += 3) {
+      tri.a.fromBufferAttribute(position, index.getX(i));
+      tri.b.fromBufferAttribute(position, index.getX(i + 1));
+      tri.c.fromBufferAttribute(position, index.getX(i + 2));
+      area += tri.getArea();
+      faces++;
+    }
+  });
+  assert.ok(bounds.min.y > 6 && bounds.max.y < 16);
+  const span = bounds.getSize(new T.Vector3());
+  assert.ok(span.x > 17 && span.z > 17);
+  assert.ok(area > 1100 && area < 1450, "combined leaf area " + area);
+  assert.equal(faces, 740);
+  assert.ok(mesh.geometry.userData.shadowCount <= 23328);
+  require("./.compiled/parts").disposeScene(root);
+});
+
 test("the whole outer canopy leaves room for the overhead camera", (t) => {
   const { garden } = require("./.compiled/plaza-garden.js");
   const original = Object.getOwnPropertyDescriptor(globalThis, "document");
@@ -2171,6 +2226,8 @@ test("a curving limb keeps bark grain, lighting and colour continuous across the
     assert.equal(along, uv.getY(j + 9));
     assert.ok(Math.abs((uv.getX(j + 9) - uv.getX(j)) * turn - 4) < 0.001);
   }
+  const grain = (along - uv.getY(0)) * 16;
+  assert.ok(grain > 1.6 && grain < 2.2, "elongated grain for a mature trunk");
   let freed = 0;
   bark.map.addEventListener("dispose", () => freed++);
   require("./.compiled/parts.js").disposeScene(tree);

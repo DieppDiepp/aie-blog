@@ -56,6 +56,20 @@ test("the ship's terraces, vaults and sails stay outside the playable surface an
     "packed skyline exceeds its mesh budget",
   );
   assert.ok(plants.length >= 65);
+  const hub = superstructure.sails;
+  const roof = plants.filter(([, y, z]) => Math.abs(z - hub.z) < 10 && y > 4 && y < 5);
+  assert.equal(roof.length, 12);
+  for (const [x, y, z] of roof) {
+    const dz = z - hub.z;
+    // The 18-sided roof has a slightly smaller inradius than the ellipse.
+    assert.ok((x / 11.7) ** 2 + (dz / 8.46) ** 2 < .97 && y < 4.42);
+    if (dz <= 0) continue;
+    for (const fin of [-1, 0, 1]) {
+      if (Math.abs(x - fin * 5.72) > 2.65) continue;
+      const front = (fin === 0 ? 5.85 : 3.92) + 2.235;
+      assert.ok(dz > front + .1, "shrub rooted in the sail");
+    }
+  }
   for (const [x, , z] of plants) assert.ok(!onLand(x, z));
   for (let i = 0; i < p.count; i++) {
     a.fromBufferAttribute(p, i).applyMatrix4(pose);
@@ -650,6 +664,8 @@ test("lookout flowers clear the walk at full gust and the four lanterns match th
         const row = (v) => (2 * (1 - uv.getY(v))) % 1;
         assert.ok(row(i + 1) > .2 && row(i + 1) < .3);
         assert.ok(row(i + 4) < .05);
+        assert.ok(row(i + 2) < .1 && row(i) - row(i + 2) > .5);
+        assert.ok(position.getY(i + 2) > .24);
         assert.ok(position.getY(i + 4) > position.getY(i + 1) + .06);
         assert.ok(color.getW(i + 4) > color.getW(i + 1));
       }
@@ -661,6 +677,10 @@ test("lookout flowers clear the walk at full gust and the four lanterns match th
       if (mesh.material === material) {
         const row = uv.getY(ids[0]) < .5;
         rows.add(row);
+        assert.ok(
+          !(ids.some((i) => i % 5 === 1) && ids.some((i) => i % 5 === 2)),
+          "do not stretch one strip of flowers across both raised edges",
+        );
         for (const i of ids) {
           assert.equal(uv.getY(i) < .5, row);
           if (color.getW(i) === 0) anchored++;

@@ -1,5 +1,6 @@
 import * as T from "three";
 import { packNormals, positionBox } from "./float-xyz";
+import type { foliageCanopy } from "./foliage";
 import { clipRanges } from "./plaza-batches";
 import { group, part } from "./parts";
 import { grow, type Limb } from "./wood";
@@ -20,14 +21,7 @@ type Palette = Record<
 
 export function elder(
   land: T.Group,
-  crown: (
-    p: T.Group,
-    x: number,
-    y: number,
-    z: number,
-    r: number,
-    i: number,
-  ) => void,
+  crown: ReturnType<typeof foliageCanopy>["crown"],
   palette: Palette,
   bark: T.Material,
 ) {
@@ -111,14 +105,20 @@ export function elder(
       : forward
         ? [0.36, 6 + i * 0.13, -0.31, 0.64]
         : [-0.41, 3.8 + i * 0.23, 0.19, 0.71];
-    const reach = (high ? 3.8 : 6.04) + rand() * 1.31;
-    const h = (high ? 12.93 : forward ? 10.48 : 9.34) + rand() * 1.07;
+    // Stagger the long arms independently of the upper tier without
+    // consuming the seeded sequence for the lanterns or branch grain.
+    const reach =
+      (high ? 3.8 : 6.04) + rand() * 1.31 +
+      (high ? 0.45 : 0.87) * Math.sin(3.81 * i + 0.66);
+    const h =
+      (high ? 12.93 : forward ? 10.48 : 9.34) + rand() * 1.07 +
+      0.44 * Math.cos(2.73 * i + 0.21);
     const bend = (i % 2 ? 1 : -1) * (0.29 + rand() * 0.3);
     function branch(r: number, y: number, angle: number, width: number): Limb {
       return [r * Math.sin(angle), y, r * Math.cos(angle), width];
     }
     const fork = branch(0.69 * reach, h - 1.94, a - bend * 0.16, 0.31);
-    const tip = branch(reach, h, a + 0.06, 0.095);
+    const tip = branch(reach, h, a + 0.06, 0.065);
     const elbow = branch(reach * 0.51, h - 2.24, a + bend * 0.33, 0.39);
     limb(
       [
@@ -126,7 +126,7 @@ export function elder(
         branch(1.93, start[1] + 1.75, a + bend, 0.49),
         elbow,
         fork,
-        branch(0.86 * reach, h - 1.52, a - bend * 0.24, 0.25),
+        branch(0.86 * reach, h - 0.96, a - bend * 0.36, 0.21),
         tip,
       ],
       10,
@@ -137,7 +137,9 @@ export function elder(
       branch(reach * 0.52, h - 0.69, a + bend, 0.11),
       branch(reach * 0.56, h - 0.22, a + bend * 1.4, 0.04),
     ]);
-    crown(tree, tip[0], h, tip[2], 1.93 + rand() * 0.56, i % 5 === 2 ? 2 : 1);
+    // Flatten the light-catching fans and keep a smaller, hanging
+    // tuft under each lateral fork, all on the existing three layers.
+    crown(tree, tip[0], h, tip[2], 1.64 + rand() * 0.54, i % 5 === 2 ? 2 : 1, true);
     for (const side of [-1, 1]) {
       const angle = a + side * (0.22 + rand() * 0.24);
       const end = branch(
@@ -146,11 +148,12 @@ export function elder(
         angle,
         0.06,
       );
+      const spur = branch(reach * 0.84, end[1] - 0.46, angle - side * 0.09, 0.086);
       limb(
         [
           fork,
-          branch(reach * 0.78, h - 1.52, angle - side * 0.13, 0.19),
-          branch(reach * 0.86, h - 1.12, angle, 0.12),
+          branch(reach * 0.74, h - 1.41, angle - side * 0.14, 0.16),
+          spur,
           end,
         ],
         6,
@@ -160,28 +163,29 @@ export function elder(
         end[0],
         end[1],
         end[2],
-        1.44 + rand() * 0.69,
+        1.28 + rand() * 0.57,
         side < 0 && i % 3 ? 0 : 1,
+        true,
       );
       crown(
         tree,
-        end[0] * 0.9,
-        end[1] - 0.66,
-        end[2] * 0.9,
-        1.28,
+        spur[0],
+        spur[1] - 0.12,
+        spur[2],
+        1.03,
         i % 3 ? 2 : 1,
       );
     }
     if (i < 7)
       pendant(fork[0], fork[1], fork[2], forward ? 0.92 : 1.85 + rand());
   }
-  crown(tree, 1, 13.98, 0, 2.54, 1);
-  crown(tree, -0.79, 13.72, -0.72, 2.38, 1);
+  crown(tree, 1, 13.98, 0, 2.43, 1, true);
+  crown(tree, -0.79, 13.72, -0.72, 2.19, 1, true);
   // Smaller upright shoots carry the shaded leaves under the outer flowers.
   shoots.forEach((shoot, i) => {
     const [x, y, z] = shoot[3];
     limb(shoot, 6);
-    crown(tree, x, y, z, 1.52 + rand() * 0.24, i % 3 === 0 ? 1 : 2);
+    crown(tree, x, y, z, 1.24 + rand() * 0.24, i % 3 === 0 ? 1 : 2, true);
   });
   return barkView(finish(), distant, ends);
 }

@@ -26,12 +26,12 @@ export function spray(c: Brush, seed: number, bloom: boolean) {
           "#c6d27a",
         ];
   const scarlet = [
-    "#75293b",
-    "#b43428",
-    "#dc4716",
-    "#fc711e",
-    "#ffab4d",
-    "#fff0a3",
+    "#8d152b",
+    "#cb2217",
+    "#f53b0a",
+    "#ff6410",
+    "#ff9c24",
+    "#ffe97a",
   ];
 
   function blade(
@@ -68,6 +68,74 @@ export function spray(c: Brush, seed: number, bloom: boolean) {
     c.lineTo(u, v);
     c.stroke();
   }
+  if (bloom) {
+    // Start each flowering branch inside the crown. Its bowed fronds
+    // hang below a spray of petals, leaving sky between the upper forks.
+    const tips = [
+      [111, 281, 0.77], [216, 362, 0.99], [368, 310, 0.83],
+      [108, 202, 0.74], [414, 224, 0.6], [283, 272, 1.07],
+      [140, 163, 0.87], [386, 142, 0.74], [258, 174, 1.08],
+      [202, 123, 0.83], [303, 108, 0.84], [206, 242, 0.86],
+    ];
+    for (const [x, y, scale] of tips) {
+      const side = x < 256 ? -1 : 1;
+      const jointX = (x + 256) * 0.5 - side * 27;
+      const jointY = (y + 291) * 0.5 + 14;
+      c.strokeStyle = "#473021";
+      twig(256, 291, jointX, jointY, 4.3);
+      twig(jointX, jointY, x, y, 2.9);
+      for (let j = -4; j <= 4; j++) {
+        const start = j * 0.47 + rand() * 0.28;
+        const length = (62 + 44 * rand()) * scale;
+        const shade = Math.floor(rand() * 3);
+        let u = x, v = y;
+        c.strokeStyle = greens[shade + 1];
+        for (let n = 0; n < 7; n++) {
+          const t = n / 6;
+          const theta = start * (1 - 0.36 * t);
+          const a = Math.PI / 2 + theta;
+          const xx = u + Math.cos(a) * length / 7;
+          const yy = v + Math.sin(a) * length / 7;
+          twig(u, v, xx, yy, 2.2 - t);
+          for (const s of [-1, 1]) {
+            const h = (16 + 10 * rand() - 6 * t) * scale;
+            const angle = a + s * (1.24 - 0.52 * t + rand() * 0.19);
+            const tone = shade + Math.round(rand() * 2 + t);
+            blade(xx, yy, h, h * 0.45, angle, greens[tone]);
+            if (s < 0)
+              blade(xx, yy, h * 0.91, h * 0.14, angle - 0.095, greens[tone + 1]);
+          }
+          u = xx;
+          v = yy;
+        }
+      }
+      for (let j = -4; j <= 4; j++) {
+        const a = j * 0.34 + rand() * 0.22;
+        const reach = (19 + rand() * 47) * scale;
+        const u = x + reach * Math.sin(a);
+        const v = y - reach * Math.cos(a) * 0.79;
+        c.strokeStyle = "#85401c";
+        twig(x, y, u, v, 2);
+        for (let b = 0; b < 3; b++) {
+          const px = u + (rand() - 0.5) * 35 * scale;
+          const py = v + (rand() - 0.5) * 26 * scale;
+          const phase = rand() * 6;
+          const radius = (8 + rand() * 13) * scale;
+          for (let m = 0; m < 5; m++) {
+            const angle = phase + (m * Math.PI * 2) / 5;
+            const light = Math.sin(angle) + Math.cos(angle) * 0.47;
+            const value = 0.61 + 1.48 * rand() + 0.46 * b - 0.81 * light;
+            const tone = Math.max(0, Math.min(4, Math.round(value)));
+            blade(px, py, radius, radius * 0.86, angle, scarlet[tone]);
+            if (light < 0)
+              blade(px, py, radius * 0.96, radius * 0.32, angle + 0.2, scarlet[tone + 1]);
+          }
+          blade(px, py, radius * 0.47, 3.2, -1.9, scarlet[5]);
+        }
+      }
+    }
+    return;
+  }
   c.strokeStyle = "#362b21";
   for (let i = 0; i < 11; i++) {
     const a = i * 2.4,
@@ -84,19 +152,16 @@ export function spray(c: Brush, seed: number, bloom: boolean) {
         1.4,
       );
   }
-  for (let k = 0; k < (bloom ? 144 : 166); k++) {
+  for (let k = 0; k < 166; k++) {
     const bearing = rand() * Math.PI * 2;
-    const sample = rand();
-    const radius = Math.sqrt(sample);
+    const radius = Math.sqrt(rand());
     const r =
-      (bloom ? 0.42 * radius + 0.58 * sample : radius) *
+      radius *
       (156 + 32 * Math.sin(5 * bearing) + 18 * Math.cos(7 * bearing));
     const x = 256 + r * Math.cos(bearing),
-      y = 258 + r * (bloom ? 0.85 : 0.94) * Math.sin(bearing);
+      y = 258 + r * 0.94 * Math.sin(bearing);
     const sun = (1 - y / 512) * 1.63 + 0.74 * (1 - x / 512) + rand() * 1.41;
     const level = Math.max(0, Math.floor(sun + k / 142) - 1);
-    const flowering =
-      bloom && k > 22 && rand() < 0.415 + 0.135 * (1 - y / 256);
     const rot = bearing + (rand() - 0.5) * 1.7;
     const length = Math.min(80, 232 - r) * (0.66 + rand() * 0.33);
     const spread = rand() * 0.64 + 0.48;
@@ -137,25 +202,6 @@ export function spray(c: Brush, seed: number, bloom: boolean) {
         a,
         greens[Math.min(6, level + 2)],
       );
-      if (flowering) {
-        // Leave gaps between blossoms so the underlying leaves show.
-        for (let b = 0; b < 3; b++) {
-          const px = x + u * 0.82 + rand() * 30 - 15,
-            py = y + v * 0.82 + rand() * 20 - 10;
-          for (let m = 0; m < 5; m++) {
-            const angle = a + m * 1.257;
-            const size = 7.75 + rand() * 8.75;
-            const red = Math.min(
-              4,
-              Math.floor(0.47 * level + rand() * 1.5 + b * 0.61),
-            );
-            blade(px, py, size, size * 0.75, angle, scarlet[red]);
-            if (Math.sin(angle) < 0)
-              blade(px, py, size, size * 0.28, angle + 0.24, scarlet[red + 1]);
-          }
-          blade(px, py, 6, 3.5, -1.1, scarlet[5]);
-        }
-      }
     }
   }
 }

@@ -62,8 +62,8 @@ export function lookoutGarden(
     // strips of the hanging garden sheet without crossing the gutter.
     for (let patch = 0; patch < bay; patch++) {
       const row = (patch + bay + (side > 0 ? 1 : 0)) % 2;
-      const height = 0.47 + 0.24 * rand();
-      const fall = 0.82 + 0.71 * rand();
+      const height = 0.32 + 0.15 * rand();
+      const fall = 0.76 + 0.62 * rand();
       const sun = 0.88 - 0.085 * side + 0.09 * rand();
       // Four columns leave room for an upright spray along the fold
       // without adding a vertex or a triangle to the original strip.
@@ -77,7 +77,7 @@ export function lookoutGarden(
         const endCap = (bay === 1 && t < 0.05) || (bay === 3 && t > 0.98);
         const peak = height * (0.69 + 0.34 * rand() - 0.39 * edge);
         const tip = fall * (0.86 + 0.24 * rand() - 0.34 * edge);
-        const rise = 0.56 + 0.14 * rand();
+        const rise = 0.43 + 0.135 * rand();
         const column = xyz.length / 3;
         function point(
           d: number,
@@ -100,16 +100,18 @@ export function lookoutGarden(
         }
         // Pin the inside roots. Fold over a windblown ridge, then let the
         // outside shoots hang clear of the tapered ceramic return.
-        point(0.27, 0.046, 0.61, 0.48, 0, 0);
+        point(0.32, 0.048, 0.63, 0.49, 0, 0);
         // Keep opaque foliage at the crease. Sampling the clear top of
         // the atlas here used to reveal the soil through a long slit.
-        point(rise, peak, 0.211 + 0.057 * rand(), 0.97, 0.43, 0);
-        point(0.96 + 0.09 * rand(), 0.12 + peak * 0.22, 0.439, 0.76, 0.32, 1);
+        point(rise, peak, 0.236 + 0.04 * rand(), 0.93, 0.34, 0);
+        // Root both sprays at the same inner anchor. Connecting their two
+        // raised edges stretched a few rows of petals across the soil.
+        point(0.91 + 0.11 * rand(), 0.24 + peak * 0.58, 0.064, 0.88, 0.6, 0);
         point(1.04 + 0.19 * rand(), -tip, 0.99, 0.39, 1, 2);
         // Turn the transparent row upright and lean small clusters
         // across the bed. Each tip now has its own wind displacement.
         const lift = (0.194 + 0.184 * rand()) * (1 - 0.56 * edge);
-        point(rise + lean * (0.08 + 0.1 * rand()), peak + lift, 0.012, 1.14, 1, 1);
+        point(rise + lean * (0.048 + 0.13 * rand()), peak + lift, 0.012, 1.14, 1, 1);
       }
     }
   }

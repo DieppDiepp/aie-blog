@@ -169,10 +169,12 @@ export function skyline(
     rz: number,
     n: number,
     offset: number,
+    first?: { angle: number; radius: number },
   ) {
     for (let i = 0; i < n; i++) {
-      const a = ((i + offset) * tau) / n;
-      const r = 1.21 + 0.4 * Math.cos(7.62 * i + offset);
+      const start = i === 0 ? first : undefined;
+      const a = start?.angle ?? ((i + offset) * tau) / n;
+      const r = start?.radius ?? 1.21 + 0.4 * Math.cos(7.62 * i + offset);
       crown(
         land,
         x + rx * Math.sin(a),
@@ -391,8 +393,10 @@ export function skyline(
     18,
   );
   finish();
-  hedge(0, 1.72, hub.z, 12.07, 8.59, 16, 0.71);
-  hedge(0, 4.26, hub.z, 10.79, 7.45, 12, 0.21);
+  hedge(0, 1.36, hub.z, 12.07, 8.59, 16, 0.71);
+  // The middle fin extends through the front edge of the upper roof.
+  // Set the first shrub just beside it instead of inside the shell.
+  hedge(0, 4.11, hub.z, 10.78, 8.09, 12, 0.21, { angle: 0.31, radius: 1.13 });
   for (const [j, height] of sailHeights.entries()) {
     const cx = (j - 1) * 5.72;
     // Cross section starts on the port edge and proceeds clockwise.

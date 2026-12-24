@@ -38,12 +38,14 @@ export function barkMaterial(map = barkTexture()) {
       // Root flares and upward facing forks retain more moisture.
       float damp = 1.-smoothstep(.26,3.86,altitude);
       float shelf = max(0.,dot(vNormal,up));
-      float bed = rind.a+.235*damp+.14*shelf+.19*(.46-vColor.r);
+      float bed = rind.a+.33*damp+.22*shelf+.22*(.52-vColor.r);
       float moss = smoothstep(.677,.913,bed);
       float fleck = smoothstep(.15,.41,rind.r+.16*(bed-.8));
-      vec3 growth = vec3(.19,.38,.125)*rind.r + vec3(.016,.029,.014)
-                   + fleck*vec3(.174,.187,.048);
-      diffuseColor.rgb *= mix(rind.rgb,growth,moss*.93);
+      vec3 growth = vec3(.29,.58,.156)*rind.r + vec3(.012,.023,.013)
+                   + fleck*vec3(.28,.39,.07);
+      // Keep the pigment contrast when mip filtering smooths the grooves.
+      vec3 fibre = rind.rgb*(.65+2.44*rind.r);
+      diffuseColor.rgb *= mix(fibre,growth,moss*.93);
       `,
       )
       .replace(
@@ -111,6 +113,9 @@ export function grow(
       density * Math.max(1, Math.floor(36 / (sides * density)));
     // Whole turns around the circumference make the two edge texels match.
     const wraps = Math.max(1, Math.round(knots[0][3] * 4));
+    // Stretch the grain along old, thick limbs. Keep the full number
+    // of wraps around each ring so the duplicated seam texels line up.
+    const rate = 0.74 - 0.39 * Math.min(1, knots[0][3]);
     let length = flutes[0];
     for (let i = 0; i <= steps; i++) {
       if (i) {
@@ -126,7 +131,7 @@ export function grow(
         next.copy(tangent);
       }
       const start = positions.length / 3;
-      length += center.distanceTo(last) * 0.68;
+      length += center.distanceTo(last) * rate;
       last.copy(center);
       normal.applyQuaternion(rotation.setFromUnitVectors(tangent, next));
       tangent.copy(next);
@@ -150,7 +155,9 @@ export function grow(
           .addScaledVector(binormal, r * Math.sin(angle));
         const a = start + j;
         positions.push(point.x, point.y, point.z);
-        paint.copy(shade).lerp(ridge, 0.33 + 0.56 * grain + (0.1 * i) / steps);
+        paint
+          .copy(shade)
+          .lerp(ridge, Math.min(1, 0.09 + 1.14 * grain + (0.12 * i) / steps));
         const ground = 0.5 + 0.5 * T.MathUtils.smoothstep(point.y, 0, 0.81);
         const occlusion = ground * joint;
         colors.push(

@@ -33,8 +33,8 @@ export function foliageCanopy(
       vec3 ray=w-cameraPosition;
       float facingSun=max(0.,dot(ray,normalize(vec3(-16.,24.,-9.))));
       float through=facingSun*facingSun/max(.001,dot(ray,ray));
-      vColor.rgb*=mix(vec3(.74,.85,1.06),vec3(1.18,1.1,.94),uv.y);
-      vColor.rgb+=vec3(.85,.57,.16)*through*through*diffuse.r*(.21+.79*uv.y);
+      vColor.rgb*=mix(vec3(.74,.86,1.11),vec3(1.34,1.21,.98),uv.y);
+      vColor.rgb+=vec3(1.,.74,.18)*through*diffuse.r*(.12+.94*uv.y);
       float wave=sin(w.x*.87+w.z*.54+.87*breeze);
       float flutter=sin(breeze*2.3-.91*w.z+.94*w.y+2.7*uv.x);
       float lift=smoothstep(.2,3.7,w.y);
