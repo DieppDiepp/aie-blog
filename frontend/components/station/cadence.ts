@@ -69,6 +69,7 @@ export class WalkSubmissions {
   private readonly pending: WebGLSync[] = [];
   private lastPoll?: number;
   private stalled = 0;
+  private reserveUntil = 0;
   private idle = 0;
   private missed = 0;
   interval = 0;
@@ -83,9 +84,7 @@ export class WalkSubmissions {
       this.gl = context;
   }
 
-  private available(now: number) {
-    const gl = this.gl;
-    if (!gl || this.pending.length < 2) return true;
+  private retire(gl: WebGL2RenderingContext, now: number) {
     const oldest = this.pending[0];
     try {
       const state = gl.clientWaitSync(oldest, 0, 0);
@@ -96,6 +95,9 @@ export class WalkSubmissions {
         if (this.lastPoll !== undefined)
           this.stalled += Math.min(100, now - this.lastPoll);
         this.lastPoll = now;
+        // Don't fill both slots with idle animation on a backed-up GPU.
+        // Leave one available for new input and less work for a reload.
+        if (this.stalled >= 100) this.reserveUntil = now + 1000;
         if (this.stalled < 1500) return false;
       } else if (
         state === gl.ALREADY_SIGNALED ||
@@ -116,11 +118,16 @@ export class WalkSubmissions {
 
   // Only due paints reach here. Budget against actual submissions, never
   // the quick CPU-only updates in between. A parked clock starts afresh.
-  begin(now: number, interval: number) {
+  begin(now: number, interval: number, ambient = false) {
     if (!interval) this.missed = 0;
-    if (!this.available(now)) {
-      this.missed += interval;
-      return false;
+    const limit = ambient && now < this.reserveUntil ? 1 : 2;
+    // At most two non-blocking polls when returning from movement.
+    // A failed poll disposes the queue, including any remaining fence.
+    while (this.gl && this.pending.length >= limit) {
+      if (!this.retire(this.gl, now)) {
+        this.missed += interval;
+        return false;
+      }
     }
     // A sustained backlog is pressure even when presentations are over
     // 500 ms apart. Preserve the usual exclusion for isolated JS stalls.
@@ -169,6 +176,7 @@ export class WalkSubmissions {
         }
       }
     this.pending.length = 0;
+    this.reserveUntil = 0;
     this.missed = this.interval = this.idle = this.stalled = 0;
     this.lastPoll = undefined;
   }

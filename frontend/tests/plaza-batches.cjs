@@ -133,16 +133,54 @@ test("both masonry and brushed metal reuse the atlas and gate fine relief by dep
     patina(material, stone, metal);
     const shader = { ...T.ShaderLib.standard, uniforms: {} };
     material.onBeforeCompile(shader, {});
-    assert.deepEqual(Object.keys(shader.uniforms), ["strata"]);
+    assert.deepEqual(Object.keys(shader.uniforms), ["strata", "brushedMetal"]);
+    assert.equal(shader.uniforms.brushedMetal.value, metal);
     assert.equal(shader.uniforms.strata.value, stone);
     assert.match(
       shader.fragmentShader,
       /smoothstep\(9\.,26\.,vViewPosition.z\)/,
     );
-    assert.match(shader.fragmentShader, /if\(detail>0\.\) fine=\(textureGrad/);
+    const source = shader.fragmentShader;
+    assert.ok(source.indexOf("dFdx(fineUV)") < source.indexOf("if(detail>0.)"));
+    assert.match(source, /if\(detail>0\.\)\{\s*vec4 grain=textureGrad/);
+    assert.equal(source.split("textureGrad(strata,").length, 2);
+    assert.match(source, /brushedMetal \? grain\.a-\.54 : grain\.r-\.5/);
     assert.ok(shader.fragmentShader.includes("normal=normalize(normal-detail"));
   }
 });
+test("the plaza links one wall finish while keeping separate stone and metal settings", () => {
+  const { patina } = require("./.compiled/limestone");
+  const { pavilionLight } = require("./.compiled/pavilion-light");
+  const { plazaSun } = require("./.compiled/sun-pass");
+  const land = new T.Group(), stone = new T.DataTexture();
+  const floor = new T.MeshStandardMaterial();
+  const walls = [true, false].map((metal) => {
+    const m = new T.MeshStandardMaterial({ vertexColors: true });
+    patina(m, stone, metal);
+    land.add(new T.Mesh(new T.BufferGeometry(), m));
+    return m;
+  });
+  const sun = plazaSun({}, land, floor, new T.Vector3(-16, 24, -9), false);
+  pavilionLight().bind(land);
+  const shaders = walls.map((wall) => {
+    const shader = { ...T.ShaderLib.standard, uniforms: {} };
+    wall.onBeforeCompile(shader, {});
+    return shader;
+  });
+  assert.equal(walls[0].customProgramCacheKey(), walls[1].customProgramCacheKey());
+  assert.equal(shaders[0].vertexShader, shaders[1].vertexShader);
+  assert.equal(shaders[0].fragmentShader, shaders[1].fragmentShader);
+  assert.deepEqual(shaders.map((s) => s.uniforms.brushedMetal.value), [true, false]);
+  for (const { uniforms } of shaders) {
+    assert.equal(uniforms.strata.value, stone);
+    assert.equal(uniforms.plazaDepth.value, sun.shadeMap);
+    assert.equal(uniforms.roomLamp, shaders[0].uniforms.roomLamp);
+  }
+  floor.dispose();
+  stone.dispose();
+  disposeScene(land);
+});
+
 test("late concert casework and the original island batches cull finite lamps before attenuation", (t) => {
   const { pavilionLight } = require("./.compiled/pavilion-light");
   const { plazaSun } = require("./.compiled/sun-pass");

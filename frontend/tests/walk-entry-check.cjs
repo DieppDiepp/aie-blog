@@ -47,8 +47,10 @@ module.exports = async function walkEntry(browser, base) {
         // Both floor variants should link once. Replacing the unfinished
         // worker canvases must not invalidate their program keys.
         const floors = (window.floorPrograms = []);
+        window.wallPrograms = 0;
         const source = gl.shaderSource;
         gl.shaderSource = function (shader, code) {
+          if (code.includes("uniform bool brushedMetal;")) window.wallPrograms++;
           if (code.includes("float courtFinish("))
             floors.push(code.includes("#define STATION_COURT") ? "court" : "islands");
           return source.call(this, shader, code);
@@ -86,6 +88,7 @@ module.exports = async function walkEntry(browser, base) {
         "court",
         "islands",
       ]);
+      assert.equal(await page.evaluate(() => window.wallPrograms), 1);
       const samples = await page.evaluate(() => window.entrySamples);
       assert.deepEqual(samples.map((s) => s.when), ["initializing", "drawing"]);
       const path = "/station/1-" + width + ".webp";
@@ -181,7 +184,7 @@ async function walkPressure(browser, base) {
           if (timeout || flags) throw Error("blocking WebGL wait");
           if (state.armed && state.blocked.length < 12) {
             state.blocked.push({
-              submitted: state.sent, draws: state.draws,
+              submitted: state.sent, draws: state.draws, pending: pending.size,
               held: this.canvas.dataset.drive || "",
               radar: document.querySelector(".st-compass span").style.transform,
             });
@@ -212,8 +215,15 @@ async function walkPressure(browser, base) {
     });
     const { blocked, peak } = await page.evaluate(() => window.pressure);
     assert.equal(peak, 2);
-    assert.equal(new Set(blocked.map((s) => s.submitted)).size, 1);
-    assert.equal(new Set(blocked.map((s) => s.draws)).size, 1);
+    // A slow startup may already have reserved a slot. The synthetic W
+    // can fill that one slot. No frame may pass two unsignalled fences.
+    const first = blocked[0];
+    assert.ok(first.pending === 1 || first.pending === 2);
+    assert.equal(blocked.at(-1).submitted - first.submitted, 2 - first.pending);
+    const full = blocked.filter((s) => s.pending === 2);
+    assert.ok(full.length >= 6);
+    assert.equal(new Set(full.map((s) => s.submitted)).size, 1);
+    assert.equal(new Set(full.map((s) => s.draws)).size, 1);
     assert.ok(blocked.some((s) => s.held === "w"));
     assert.equal(blocked.at(-1).held, "");
     assert.notEqual(blocked.at(-1).radar, origin, "live position froze with GPU");

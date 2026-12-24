@@ -1776,9 +1776,10 @@ function MountedWorld({
       if (city && outdoors) {
         // An entry or return from a different camera starts a new run.
         if (!elapsed) outdoors.reset();
-        const submit = outdoors.begin(now, cadence.motionInterval);
         const live = focused && !reduce;
-        dt = outdoors.step(dt, live && !active && !dirty);
+        const ambient = live && !active && !dirty;
+        const submit = outdoors.begin(now, cadence.motionInterval, ambient);
+        dt = outdoors.step(dt, ambient);
         if (dt < 0) {
           movingFrame = previousMotion;
           stillFrame = previousStill;

@@ -84,6 +84,53 @@ test("outdoor paints poll only the oldest of two fences and never wait on the CP
   assert.equal(gl.deleted, painted.length + 1);
 });
 
+test("a backed-up idle plaza reserves one slot for the first input, then recovers", () => {
+  const { gl, queue, pending, waits } = testGPU(220);
+  function frame(now, ambient = true) {
+    gl.now = now;
+    if (!queue.begin(now, 20, ambient)) return false;
+    queue.submitted();
+    return true;
+  }
+  assert.ok(frame(0) && frame(20));
+  for (let ms = 40; ms < 240; ms += 20) assert.equal(frame(ms), false);
+  assert.equal(pending.size, 1, "the newer frame is still running at 220 ms");
+  assert.ok(frame(240));
+  assert.equal(pending.size, 1);
+  assert.equal(frame(260), false);
+  assert.ok(frame(280, false), "W or a fresh camera update uses the spare slot");
+  assert.equal(pending.size, 2);
+  assert.equal(frame(300, false), false);
+  const prior = waits.length;
+  assert.ok(frame(510));
+  assert.equal(waits.length - prior, 2);
+  assert.equal(pending.size, 1);
+  assert.ok(frame(1550) && frame(1570), "a single slow compile does not persist");
+  assert.equal(pending.size, 2);
+  assert.equal(gl.peak, 2);
+  for (const w of waits) {
+    assert.equal(w.timeout, 0);
+    assert.equal(w.token, w.oldest);
+  }
+  queue.dispose();
+});
+
+test("a fresh viewport forgets the idle reserve, including after a lost context", () => {
+  for (const lost of [false, true]) {
+    const { gl, queue, waits } = testGPU(Infinity);
+    queue.submitted();
+    queue.submitted();
+    for (const now of [10, 70, 130]) assert.equal(queue.begin(now, 60, true), false);
+    gl.lost = lost;
+    queue.reset();
+    gl.lost = false;
+    queue.submitted();
+    assert.ok(queue.begin(140, 0, true));
+    assert.equal(waits.length, 3);
+    queue.dispose();
+  }
+});
+
 test("a fast GPU keeps every due paint at all supported refresh rates", () => {
   for (const hz of [60, 90, 120, 144, 240])
     for (const mode of ["light", "auto", "sharp"]) {
