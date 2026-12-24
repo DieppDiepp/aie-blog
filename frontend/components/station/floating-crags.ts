@@ -82,6 +82,8 @@ export function floatingCrags(land: T.Group, stone: T.DataTexture) {
     roughness: 0.89,
   });
   material.name = "Floating crags";
+  // The narrow opening lens sees the court but not the distant cliff faces.
+  material.userData.deferUntilVisible = true;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.strata = { value: stone };
     shader.vertexShader =

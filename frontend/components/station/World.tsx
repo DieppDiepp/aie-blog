@@ -1360,7 +1360,8 @@ function MountedWorld({
       stillFrame = undefined;
       const previousMotion = last ? movingFrame : undefined;
       movingFrame = undefined;
-      if (document.hidden || atlasOpen || scenery?.wait()) return;
+      if (document.hidden || atlasOpen) return;
+      if (scenery?.wait(basicOnly || room ? undefined : city?.prime)) return;
       city?.sunlight.prepare();
       if (
         !exhibit &&

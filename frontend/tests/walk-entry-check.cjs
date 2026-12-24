@@ -44,6 +44,15 @@ module.exports = async function walkEntry(browser, base) {
         sample("initializing");
         const gl = get.call(this, type, ...args);
         if (!gl) return gl;
+        // Both floor variants should link once. Replacing the unfinished
+        // worker canvases must not invalidate their program keys.
+        const floors = (window.floorPrograms = []);
+        const source = gl.shaderSource;
+        gl.shaderSource = function (shader, code) {
+          if (code.includes("float courtFinish("))
+            floors.push(code.includes("#define STATION_COURT") ? "court" : "islands");
+          return source.call(this, shader, code);
+        };
         // Ignore probe and shadow passes drawn into texture buffers.
         const draw = gl.drawElements;
         gl.drawElements = function (...args) {
@@ -73,6 +82,10 @@ module.exports = async function walkEntry(browser, base) {
       assert.equal(await page.locator("[data-walk-entry]").isVisible(), false);
       assert.ok(await page.locator(".st-camera").isVisible());
       assert.ok(await page.locator(".st-tune-key").isVisible());
+      assert.deepEqual(await page.evaluate(() => window.floorPrograms.sort()), [
+        "court",
+        "islands",
+      ]);
       const samples = await page.evaluate(() => window.entrySamples);
       assert.deepEqual(samples.map((s) => s.when), ["initializing", "drawing"]);
       const path = "/station/1-" + width + ".webp";

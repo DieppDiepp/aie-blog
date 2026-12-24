@@ -196,10 +196,13 @@ export function prepareScenery(launch: LaunchScenery, wake: () => void) {
     },
     // Start the grace period only once the CPU has finished assembling
     // the plaza. A blocked worker must never leave a blank station.
-    wait() {
+    wait(prime?: () => void) {
       if (pending && timer === undefined) {
         deadline = performance.now() + 3 * stallMs;
         timer = setTimeout(finish, grace());
+        // Only on the first visible wait, inside the existing deadline.
+        // A worker that already finished needs no speculative work.
+        prime?.();
       }
       return pending;
     },

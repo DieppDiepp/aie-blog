@@ -844,6 +844,61 @@ test("the walk cover survives texture passes and a graphics reset until the firs
   assert.equal(draws, 3);
 });
 
+test("the first scenery wait primes only opaque land with the walking lights and never replays on wake", (t) => {
+  const { primeLand } = require("./.compiled/plaza-shade");
+  const scene = new T.Scene();
+  const camera = new T.PerspectiveCamera();
+  const land = new T.Group();
+  scene.add(land, new T.DirectionalLight());
+  const wall = new T.MeshStandardMaterial();
+  const court = new T.Mesh(new T.BufferGeometry(), [wall, wall.clone()]);
+  const block = new T.Mesh(new T.BufferGeometry(), wall);
+  const glass = new T.MeshStandardMaterial({ transparent: true });
+  const hidden = block.clone();
+  hidden.visible = false;
+  const other = block.clone();
+  other.layers.set(1);
+  const branch = block.clone();
+  branch.add(new T.PointLight());
+  land.add(
+    court,
+    block,
+    hidden,
+    other,
+    branch,
+    new T.Mesh(),
+    new T.Mesh(undefined, glass),
+    new T.Mesh(undefined, [wall, glass]),
+  );
+  // The real cliff shader is outside the opening portrait lens.
+  const { floatingCrags } = require("./.compiled/floating-crags");
+  floatingCrags(land, new T.DataTexture());
+  const order = land.children.slice();
+  const events = [];
+  const renderer = {
+    compile(batch, lens, target) {
+      assert.equal(target, scene);
+      assert.equal(lens, camera);
+      assert.deepEqual(batch.children, [court, block]);
+      for (const mesh of batch.children) assert.equal(mesh.parent, land);
+      events.push("link");
+    },
+    getContext: () => ({ flush: () => events.push("flush") }),
+  };
+  const { job, worker } = harness(t);
+  const prime = () => primeLand(renderer, scene, camera, land);
+  assert.ok(job.wait(prime));
+  assert.ok(job.wait(prime));
+  const pixels = new Uint8Array(256 * 256 * 4);
+  worker.onmessage({ data: { id: "bark", pixels } });
+  assert.ok(job.wait(prime));
+  assert.deepEqual(events, ["link", "flush"]);
+  assert.deepEqual(land.children, order);
+  job.dispose();
+  assert.equal(job.wait(prime), false);
+  assert.deepEqual(events, ["link", "flush"]);
+});
+
 test("a direct walk shares its early painter with the arriving plaza and waits for the actual light bake", async (t) => {
   install(t, "document", { createElement: () => new Paper() });
   const { sceneryStart } = require("./.compiled/scenery-start");
@@ -901,7 +956,7 @@ test("a direct walk shares its early painter with the arriving plaza and waits f
     assert.equal(job.bark.image.data, pixels);
     assert.equal(stops, 1);
     assert.equal(wakes, 1);
-    assert.equal(job.wait(), false);
+    assert.equal(job.wait(() => assert.fail("late shader work")), false);
   } finally {
     job.dispose();
     job.stone.dispose();
