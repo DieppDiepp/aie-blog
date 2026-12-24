@@ -50,6 +50,22 @@
     display: flex;
   }
 }
+/* While the walk bundle is in flight the menu, light and sound controls
+   work, but the camera and walk settings do not yet have a renderer. */
+.st-top:has(.st-tune-key):not(:has(~ .st-world[data-painted]))
+  :is(.st-camera, .st-tune-key) {
+  display: none;
+}
+@media (max-width: 540px) {
+  .st-top:has(.st-tune-key):has(~ .st-loading) .st-logo {
+    font-size: 0;
+    gap: 0;
+  }
+  .st-top:has(.st-tune-key):has(~ .st-loading) .st-logo i {
+    width: 42px;
+    height: 19px;
+  }
+}
 .ov-sky[data-walk-entry] {
   z-index: 3;
 }

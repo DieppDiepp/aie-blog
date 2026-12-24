@@ -71,6 +71,8 @@ module.exports = async function walkEntry(browser, base) {
       }
       await page.locator(".st-world[data-painted] > canvas").waitFor({ timeout: 45000 });
       assert.equal(await page.locator("[data-walk-entry]").isVisible(), false);
+      assert.ok(await page.locator(".st-camera").isVisible());
+      assert.ok(await page.locator(".st-tune-key").isVisible());
       const samples = await page.evaluate(() => window.entrySamples);
       assert.deepEqual(samples.map((s) => s.when), ["initializing", "drawing"]);
       const path = "/station/1-" + width + ".webp";
@@ -84,6 +86,33 @@ module.exports = async function walkEntry(browser, base) {
     await page.locator(".ov-intro").waitFor();
     assert.equal(await page.locator(".ov-arrival").isVisible(), false);
     assert.equal(await page.locator(".st-world").count(), 0);
+
+    // Re-enter from the overview while all further chunks are held.
+    // The menu must stay usable even before the dynamic HUD CSS arrives.
+    await page.reload({ waitUntil: "networkidle" });
+    let resumeWalk;
+    const hold = new Promise((resume) => { resumeWalk = resume; });
+    await page.route("**/*.js*", async (route) => {
+      await hold;
+      await route.continue();
+    });
+    try {
+      await page.evaluate(() => { location.hash = "walk"; });
+      await page.locator("[data-walk-entry] .ov-arrival").waitFor();
+      await page.locator(".st-loading").waitFor({ state: "attached" });
+      for (const width of [320, 390, 844]) {
+        await page.setViewportSize({ width, height: 740 });
+        const menu = await page.locator(".st-top .st-menu").boundingBox();
+        assert.ok(menu && menu.x + menu.width <= width, "menu clipped at " + width);
+        assert.ok(await page.locator(".st-sound").isVisible());
+        assert.equal(await page.locator(".st-tune-key").isVisible(), false);
+        assert.equal(await page.locator(".st-camera").isVisible(), false);
+      }
+      await page.evaluate(() => { location.hash = "home"; });
+      await page.locator(".ov-intro").waitFor();
+    } finally {
+      resumeWalk();
+    }
     assert.deepEqual(errors, []);
   } finally {
     release();
