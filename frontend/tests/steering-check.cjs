@@ -24,10 +24,32 @@ module.exports = async (t, b, base) => {
       const a = new DOMMatrix(e.style.transform);
       return [a.m41 / 2, a.m42 / 2];
     });
+  // Walker.step consumes at most 100 ms per display frame. A slow
+  // software renderer can spend the entire wall-clock delay on one
+  // frame. Give braking and the stillness check their full frame time.
+  const frameTime = (ms) =>
+    p.evaluate((remaining) => {
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(Error("no frame progress")), 12000);
+        let last;
+        function frame(now) {
+          if (last !== undefined) remaining -= Math.min(now - last, 100);
+          if (remaining <= 0) {
+            clearTimeout(timer);
+            resolve();
+            return;
+          }
+          last = now;
+          requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+      });
+    }, ms);
+  const origin = await position();
   const settled = async (tag) => {
-    await w(760);
+    await frameTime(760);
     const a = await position();
-    await w(350);
+    await frameTime(350);
     const b = await position();
     assert.deepEqual(a, b, tag);
     assert.equal(await p.locator(".st-compass polyline[points]").count(), 0);
@@ -94,7 +116,11 @@ module.exports = async (t, b, base) => {
   await settled("map stop");
   assert.deepEqual(await position(), frozen);
   await k.press("r");
-  await w(250);
+  // A reset can land between two map paints.
+  await p.waitForFunction(([x, z]) => {
+    const m = new DOMMatrix(document.querySelector(".st-compass span").style.transform);
+    return m.m41 === 2 * x && m.m42 === 2 * z;
+  }, origin);
   await p.mouse.down({ button: "right" });
   await k.press("m");
   await p.locator(".st-atlas[open]").waitFor();
@@ -179,7 +205,7 @@ module.exports = async (t, b, base) => {
     const pos = await position();
     await k.up(stop);
     await k.down(key);
-    await w(400);
+    await frameTime(400);
     assert.deepEqual(await position(), pos, stop);
     assert.equal(await controls.getAttribute("data-drive"), null);
     await k.up(key);
@@ -206,10 +232,10 @@ module.exports = async (t, b, base) => {
       null,
       { timeout: 3000 },
     );
-    await w(300);
+    await frameTime(300);
     const point = await position();
     await k.down("d");
-    await w(300);
+    await frameTime(300);
     assert.deepEqual(await position(), point, kind);
     await k.up("d");
     if (kind === "compositionstart")
@@ -235,7 +261,7 @@ module.exports = async (t, b, base) => {
   await driving("");
   const cached = await position();
   await k.up("s");
-  await w(360);
+  await frameTime(360);
   assert.deepEqual(await position(), cached);
   assert.deepEqual(errors, []);
   await p.close();
