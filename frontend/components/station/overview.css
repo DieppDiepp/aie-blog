@@ -36,6 +36,67 @@
   );
   z-index: 1;
 }
+/* Deep links can only be identified in the browser. Preserve access
+   to the server-rendered links with scripts disabled or WebGL denied. */
+.ov-arrival {
+  display: none;
+}
+@media (scripting: enabled) {
+  .ov-sky:target .ov-pins,
+  .ov-sky:target ~ .ov-bottom {
+    display: none;
+  }
+  .ov-sky:target .ov-arrival {
+    display: flex;
+  }
+}
+.ov-sky[data-walk-entry] {
+  z-index: 3;
+}
+[data-walk-entry] .ov-arrival {
+  display: flex;
+}
+.st-world[data-painted] ~ [data-walk-entry],
+.st-loading[role="status"] ~ [data-walk-entry] .ov-arrival {
+  display: none;
+}
+.st-world:not([data-painted]):has(~ [data-walk-entry]) {
+  visibility: hidden;
+}
+.ov-arrival,
+.st-loading[role="status"]:has(~ [data-walk-entry]) {
+  position: absolute;
+  inset: auto 0 max(9svh, 32px);
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+  z-index: 4;
+  background: transparent;
+  color: #fff8eb;
+  font-weight: 600;
+  font-size: clamp(15px, 1.2vw, 20px);
+  text-shadow: 0 1px 5px #06172c;
+}
+.ov-arrival i {
+  width: 6px;
+  height: 1em;
+  margin-inline: 10px;
+  transform: skewX(-30deg);
+  background: var(--signal);
+  box-shadow: -10px 0 #ffac68, 10px 0 #ff6421;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ov-arrival i {
+    animation: ov-beacon 0.85s ease-in-out infinite alternate;
+  }
+  @keyframes ov-beacon {
+    from {
+      opacity: 0.48;
+      transform: translateX(-3px) skewX(-30deg);
+    }
+  }
+}
+
 .ov-scene {
   --stem: clamp(18px, 2.9svh, 34px);
   --width: clamp(min(124vw, 177.69svh), 100vw, 212svh);

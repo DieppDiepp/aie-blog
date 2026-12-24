@@ -111,7 +111,7 @@ import type { PhotoSession } from "./viewfinder";
 import { PhotoControls } from "./PhotoControls";
 import type { Period } from "./daylight";
 import { plaza } from "./plaza";
-import type { LaunchScenery } from "./scenery-start";
+import { revealWalk, type LaunchScenery } from "./scenery-start";
 import { prepareScenery } from "./scenery";
 import { rooms, siteName, zones, type Room, type Entry } from "./zones";
 
@@ -499,6 +499,7 @@ function MountedWorld({
     let stillFrame: number | undefined;
     let movingFrame: number | undefined;
     const gl = renderer.getContext();
+    if (walking) revealWalk(scene, el.parentElement!);
     const frames = new FrameQueue((now) => {
       // A driver reset makes shader creation return null immediately, but
       // webglcontextlost is queued and can arrive after the next frame.

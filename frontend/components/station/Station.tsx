@@ -34,12 +34,20 @@ import {
 } from "./daylight";
 import RackList from "./RackList";
 import { usePublicShelf } from "./PublicShelf";
-import Overview from "./Overview";
+import Overview, { StationSky } from "./Overview";
 import LibraryDrawer from "./LibraryDrawer";
 import type { Trip, Site } from "./atlas";
 import AtlasDialog from "./AtlasDialog";
 
-const World = dynamic(() => import("./World"), {
+const loadWorld = () => import("./World");
+// A direct walk needn't wait for hydration and the hash listener to
+// request the 3D bundle. Leave all other entries on the lazy path.
+if (typeof window !== "undefined" && window.location.hash === "#walk")
+  void loadWorld().catch(() => {
+    // A failed speculative request can still retry at mount.
+  });
+
+const World = dynamic(loadWorld, {
   ssr: false,
   loading: () => <div className="st-loading">Đang dựng trạm…</div>,
 });
@@ -692,7 +700,7 @@ export default function Station({
       data-arrival={pavilion}
       aria-label="AIE Knowledge Station"
     >
-      {!mapped && !pavilion && (
+      {!mapped && !pavilion && view !== "walk" && (
         <>
           {view === "desk" ? (
             <AuthorRoom
@@ -865,6 +873,7 @@ export default function Station({
           interruptTrip={interruptTrip}
         />
       )}
+      {view === "walk" && !failed && <StationSky entering />}
       {mapped && (
         <Overview
           articles={articles}

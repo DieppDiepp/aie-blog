@@ -73,6 +73,9 @@ async function screenshot(page, name) {
 test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
   const browser = await launchStationBrowser();
   t.after(() => browser.close());
+  await t.test("direct walk keeps its sky until the first visible 3D draw", async () =>
+    require("./walk-entry-check.cjs")(browser, base),
+  );
   await t.test("WebGL initialization and recovery", async () =>
     require("./graphics-recovery.cjs")(browser, base),
   );

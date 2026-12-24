@@ -815,6 +815,35 @@ test("matte soil and submerged pixels share one diffuse lookup and leave wet edg
   stone.dispose();
 });
 
+test("the walk cover survives texture passes and a graphics reset until the first onscreen draw", () => {
+  const { revealWalk } = require("./.compiled/scenery-start");
+  const scene = new T.Scene();
+  const surface = { dataset: { painted: "" } };
+  let target = {}, lost = false, draws = 0;
+  const renderer = {
+    getRenderTarget: () => target,
+    getContext: () => ({ isContextLost: () => lost }),
+  };
+  const after = (r) => {
+    assert.equal(r, renderer);
+    draws++;
+  };
+  scene.onAfterRender = after;
+  revealWalk(scene, surface);
+  assert.equal(surface.dataset.painted, undefined, "reused surface");
+  scene.onAfterRender(renderer);
+  assert.equal(surface.dataset.painted, undefined, "offscreen pass");
+  target = null;
+  lost = true;
+  scene.onAfterRender(renderer);
+  assert.equal(surface.dataset.painted, undefined, "context lost mid-draw");
+  lost = false;
+  scene.onAfterRender(renderer);
+  assert.equal(surface.dataset.painted, "");
+  assert.equal(scene.onAfterRender, after, "no ongoing frame work");
+  assert.equal(draws, 3);
+});
+
 test("a direct walk shares its early painter with the arriving plaza and waits for the actual light bake", async (t) => {
   install(t, "document", { createElement: () => new Paper() });
   const { sceneryStart } = require("./.compiled/scenery-start");

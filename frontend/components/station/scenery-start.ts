@@ -1,7 +1,22 @@
+import type { Scene } from "three";
 import type { SceneryPacket } from "./scenery.worker";
 
 type Inbox = { worker: Worker; packets: SceneryPacket[] };
 export type LaunchScenery = () => Worker | Inbox | undefined;
+
+// The scene can render into textures before the canvas. Keep the cover
+// through those passes and through a lost context, including on remount.
+export function revealWalk(scene: Scene, surface: HTMLElement) {
+  delete surface.dataset.painted;
+  const previous = scene.onAfterRender;
+  scene.onAfterRender = function (renderer, ...args) {
+    previous.call(this, renderer, ...args);
+    if (renderer.getRenderTarget() || renderer.getContext().isContextLost())
+      return;
+    scene.onAfterRender = previous;
+    surface.dataset.painted = "";
+  };
+}
 
 export function closeSheet(data: SceneryPacket) {
   if (data && typeof data === "object" && "image" in data)

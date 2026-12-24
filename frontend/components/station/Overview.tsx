@@ -64,6 +64,50 @@ function StationLens({ site }: { site: Site }) {
   );
 }
 
+// The fragment isn't sent to the server. The browser can match #walk
+// before hydration, then keep the exact same artwork until WebGL paints.
+export function StationSky({
+  entering = false,
+  failed = false,
+  children,
+}: {
+  entering?: boolean;
+  failed?: boolean;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div
+      className="ov-sky"
+      id={entering || failed ? undefined : "walk"}
+      data-walk-entry={entering ? "" : undefined}
+    >
+      <div className="ov-scene">
+        {/* Discover only the matching cover before the stylesheet paints. */}
+        <link
+          rel="preload"
+          as="image"
+          fetchPriority="high"
+          href="/station/1-900.webp"
+          media="(max-width: 600px)"
+        />
+        <link
+          rel="preload"
+          as="image"
+          fetchPriority="high"
+          href="/station/1-1672.webp"
+          media="(width > 600px)"
+        />
+        <div className="ov-art" aria-hidden="true" />
+        {children}
+      </div>
+      <div className="ov-arrival" role="status">
+        <i aria-hidden="true" />
+        Đang vào trạm…
+      </div>
+    </div>
+  );
+}
+
 type Props = {
   articles: Entry[];
   projectCount: number;
@@ -128,68 +172,50 @@ export default function Overview({
   }, [open, chart, showChart, hover, primary, failed]);
   return (
     <>
-      <div className="ov-sky">
-        <div className="ov-scene">
-          {/* Discover only the matching cover before the stylesheet paints. */}
-          <link
-            rel="preload"
-            as="image"
-            fetchPriority="high"
-            href="/station/1-900.webp"
-            media="(max-width: 600px)"
-          />
-          <link
-            rel="preload"
-            as="image"
-            fetchPriority="high"
-            href="/station/1-1672.webp"
-            media="(width > 600px)"
-          />
-          <div className="ov-art" aria-hidden="true" />
-          <SkyTraffic />
-          {hover && !chart && <StationLens key={hover} site={hover} />}
-          <nav aria-label="Các khu trên trạm" className="ov-pins">
-            {markers.map(([id, x, y], i) => (
-              <button
-                key={id}
-                className="st-pin"
-                type="button"
-                ref={(el) => {
-                  markerRefs.current[i] = el;
-                }}
-                data-site={id}
-                data-active={hover === id}
-                aria-label={rooms[id].name}
-                aria-keyshortcuts={hover === id ? "F" : undefined}
-                style={{ left: x + "%", top: y + "%" }}
-                onClick={() => open(id)}
-                onFocus={() => setHover(id)}
-                onBlur={() => setHover(null)}
-                onPointerEnter={(e) => {
-                  if (e.pointerType === "mouse") setHover(id);
-                }}
-                onPointerLeave={() =>
-                  setHover(
-                    markers.find(
-                      (_, j) =>
-                        markerRefs.current[j] === document.activeElement,
-                    )?.[0] ?? null,
-                  )
-                }
-              >
-                <span className="ov-sign">
-                  <svg aria-hidden="true" viewBox="0 0 24 24">
-                    <path d={symbols[id]} />
-                  </svg>
-                  {rooms[id].name}
-                  <kbd aria-hidden="true">F</kbd>
-                </span>
-                <i aria-hidden="true" />
-              </button>
-            ))}
-          </nav>
-        </div>
-      </div>
+      <StationSky failed={failed}>
+        <SkyTraffic />
+        {hover && !chart && <StationLens key={hover} site={hover} />}
+        <nav aria-label="Các khu trên trạm" className="ov-pins">
+          {markers.map(([id, x, y], i) => (
+            <button
+              key={id}
+              className="st-pin"
+              type="button"
+              ref={(el) => {
+                markerRefs.current[i] = el;
+              }}
+              data-site={id}
+              data-active={hover === id}
+              aria-label={rooms[id].name}
+              aria-keyshortcuts={hover === id ? "F" : undefined}
+              style={{ left: x + "%", top: y + "%" }}
+              onClick={() => open(id)}
+              onFocus={() => setHover(id)}
+              onBlur={() => setHover(null)}
+              onPointerEnter={(e) => {
+                if (e.pointerType === "mouse") setHover(id);
+              }}
+              onPointerLeave={() =>
+                setHover(
+                  markers.find(
+                    (_, j) =>
+                      markerRefs.current[j] === document.activeElement,
+                  )?.[0] ?? null,
+                )
+              }
+            >
+              <span className="ov-sign">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d={symbols[id]} />
+                </svg>
+                {rooms[id].name}
+                <kbd aria-hidden="true">F</kbd>
+              </span>
+              <i aria-hidden="true" />
+            </button>
+          ))}
+        </nav>
+      </StationSky>
       <div className="st-bottom ov-bottom">
         <div className="ov-intro">
           {!failed && (
