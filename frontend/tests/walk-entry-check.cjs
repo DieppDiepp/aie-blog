@@ -55,10 +55,27 @@ module.exports = async function walkEntry(browser, base) {
             floors.push(code.includes("#define STATION_COURT") ? "court" : "islands");
           return source.call(this, shader, code);
         };
+        // Keep pipeline creation and large image uploads out of the
+        // first on-screen draw sequence. Later streamed assets are fine.
+        const surface = this.parentElement;
+        const late = window.lateWork = [];
+        let drawing = false;
+        for (const op of ["linkProgram", "texSubImage2D"]) {
+          const fn = gl[op];
+          gl[op] = function (...args) {
+            if (drawing && !surface.hasAttribute("data-painted")) {
+              const image = args.at(-1);
+              if (op === "linkProgram" || image?.width * image?.height >= 1024 ** 2)
+                late.push(op);
+            }
+            return fn.apply(this, args);
+          };
+        }
         // Ignore probe and shadow passes drawn into texture buffers.
         const draw = gl.drawElements;
         gl.drawElements = function (...args) {
           if (this.getParameter(this.FRAMEBUFFER_BINDING) === null) {
+            drawing = true;
             sample("drawing");
             this.drawElements = draw;
           }
@@ -91,6 +108,7 @@ module.exports = async function walkEntry(browser, base) {
         "islands",
       ]);
       assert.equal(await page.evaluate(() => window.wallPrograms), 1);
+      assert.deepEqual(await page.evaluate(() => window.lateWork), []);
       const { samples, fcp } = await page.evaluate(() => ({
         samples: window.entrySamples,
         fcp: performance.getEntriesByName("first-contentful-paint", "paint")[0]?.startTime,

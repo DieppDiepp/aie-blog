@@ -844,6 +844,84 @@ test("the walk cover survives texture passes and a graphics reset until the firs
   assert.equal(draws, 3);
 });
 
+test("the first camera warms only visible groups and ready images after culling", (t) => {
+  const { primeFirstView } = require("./.compiled/plaza-shade");
+  install(t, "HTMLCanvasElement", class {});
+  install(t, "HTMLImageElement", class {});
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera();
+  const events = [];
+  const art = new T.CanvasTexture(new HTMLCanvasElement());
+  const photo = new T.Texture(Object.assign(new HTMLImageElement(), {
+    complete: true, naturalWidth: 1024,
+  }));
+  const loading = new T.Texture(new HTMLImageElement());
+  photo.needsUpdate = loading.needsUpdate = true;
+  const shared = new T.MeshBasicMaterial({ map: art });
+  const sky = new T.ShaderMaterial({
+    uniforms: {
+      sky: { value: photo }, again: { value: art }, pending: { value: loading },
+      depth: { value: new T.WebGLRenderTarget().texture },
+    },
+  });
+  const geometry = new T.PlaneGeometry();
+  const unused = new T.MeshBasicMaterial();
+  const slots = [unused, sky];
+  const sails = new T.InstancedMesh(geometry, slots, 1);
+  sails.setMatrixAt(0, new T.Matrix4());
+  const deck = new T.Mesh(new T.PlaneGeometry(), shared);
+  const hidden = deck.clone(), other = deck.clone(), distant = deck.clone();
+  const empty = new T.Mesh(new T.PlaneGeometry(), [unused]);
+  const branch = deck.clone();
+  branch.add(new T.PointLight());
+  other.layers.set(1);
+  hidden.visible = false;
+  const group = new T.Group();
+  group.position.z = -4;
+  distant.position.x = 50;
+  group.add(deck, hidden, other, distant, empty, branch, sails);
+  scene.add(group);
+  scene.updateMatrixWorld();
+  function cull() {
+    events.push("cull");
+    geometry.clearGroups();
+    geometry.addGroup(0, 3, 0);
+    geometry.addGroup(3, 3, 1);
+    geometry.setDrawRange(3, 3);
+  }
+  scene.onBeforeRender = cull;
+  let target = {};
+  const renderer = {
+    getContext: () => ({ isContextLost: () => false }),
+    getRenderTarget: () => target,
+    compile(batch, lens, rig) {
+      events.push("compile");
+      assert.equal(lens, camera);
+      assert.equal(rig, scene);
+      assert.equal(batch.children.length, 2);
+      const [first, second] = batch.children;
+      assert.equal(first, deck);
+      assert.equal(first.parent, group);
+      assert.ok(second.isInstancedMesh && second.geometry === geometry);
+      assert.deepEqual(second.material, [sky]);
+      assert.equal(sails.material, slots);
+      return new Set([shared, sky]);
+    },
+    initTexture(map) { events.push(map); },
+    info: { programs: [{ getUniforms: () => events.push("uniforms") }] },
+  };
+  primeFirstView(scene, camera);
+  scene.onBeforeRender(renderer, scene, camera);
+  target = null;
+  scene.onBeforeRender(renderer, scene, camera.clone());
+  assert.deepEqual(events, ["cull", "cull"]);
+  scene.onBeforeRender(renderer, scene, camera);
+  assert.equal(scene.onBeforeRender, cull);
+  scene.onBeforeRender(renderer, scene, camera);
+  assert.deepEqual(events.slice(2), ["cull", "compile", art, photo, "uniforms", "cull"]);
+  assert.equal(sails.parent, group);
+  assert.deepEqual(slots, [unused, sky]);
+});
+
 test("the first scenery wait primes only opaque land with the walking lights and never replays on wake", (t) => {
   const { primeLand } = require("./.compiled/plaza-shade");
   const scene = new T.Scene();

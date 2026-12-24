@@ -36,6 +36,107 @@ export function primeLand(
   renderer.getContext().flush();
 }
 
+// Compile just the first camera's visible leaves, after the plaza has
+// chosen its LODs and index groups. Never walk the hidden subtrees of
+// a mesh or borrow a light from its children for the compile pass.
+function openingBatch(scene: T.Scene, camera: T.Camera) {
+  const batch = new T.Group();
+  const frustum = new T.Frustum().setFromProjectionMatrix(
+    new T.Matrix4().multiplyMatrices(
+      camera.projectionMatrix,
+      camera.matrixWorldInverse,
+    ),
+  );
+  scene.traverseVisible((mesh) => {
+    if (
+      !(
+        mesh instanceof T.Mesh ||
+        mesh instanceof T.Points ||
+        mesh instanceof T.Line
+      ) ||
+      mesh.children.length ||
+      !mesh.layers.test(camera.layers) ||
+      !mesh.geometry.drawRange.count ||
+      (mesh instanceof T.InstancedMesh && !mesh.count) ||
+      (mesh.frustumCulled && !frustum.intersectsObject(mesh))
+    )
+      return;
+
+    const slots = mesh.material;
+    if (!Array.isArray(slots)) {
+      if (slots.visible) batch.children.push(mesh);
+      return;
+    }
+    // An empty group list on a material array means nothing is drawn.
+    // A vertical view may show only the sails, without the adjacent hull.
+    const { groups, drawRange }: T.BufferGeometry = mesh.geometry;
+    const active = slots.filter(
+      (slot, index) =>
+        slot.visible &&
+        groups.some(
+          (g) =>
+            g.materialIndex === index &&
+            g.count > 0 &&
+            g.start < drawRange.start + drawRange.count &&
+            g.start + g.count > drawRange.start,
+        ),
+    );
+    if (!active.length) return;
+    // Keep instancing and vertex layout intact. A temporary view also
+    // avoids swapping the live material array during shader callbacks.
+    batch.children.push(
+      active.length === slots.length
+        ? mesh
+        : Object.assign(Object.create(mesh), { material: active }),
+    );
+  });
+  return batch;
+}
+
+// A first shader lookup or a large canvas upload between opaque draws
+// can force the browser to wait for all the draws ahead of it. Queue
+// links together, upload ready images once, then let Three cache the
+// uniforms before submitting the scene. No extra scene or render pass.
+export function primeFirstView(scene: T.Scene, camera: T.Camera) {
+  const before = scene.onBeforeRender;
+  scene.onBeforeRender = function (...args) {
+    before.apply(this, args);
+    const [renderer, , lens] = args;
+    if (lens !== camera || renderer.getRenderTarget()) return;
+    scene.onBeforeRender = before;
+    if (renderer.getContext().isContextLost()) return;
+    const batch = openingBatch(scene, camera);
+    if (!batch.children.length) return;
+    const materials = renderer.compile(batch, camera, scene);
+    const maps = new Set<T.Texture>();
+    function include(value: unknown) {
+      if (
+        !(value instanceof T.Texture) ||
+        !value.version ||
+        value.isRenderTargetTexture
+      )
+        return;
+      const image = value.image;
+      if (
+        image instanceof HTMLCanvasElement ||
+        (image instanceof HTMLImageElement &&
+          image.complete &&
+          image.naturalWidth)
+      )
+        maps.add(value);
+    }
+    for (const material of materials) {
+      if ("map" in material) include(material.map);
+      if (material instanceof T.ShaderMaterial)
+        for (const uniform of Object.values(material.uniforms))
+          include(uniform.value);
+    }
+    for (const map of maps) renderer.initTexture(map);
+    // Include the floor programs linked by primeLand before this pass.
+    renderer.info.programs?.forEach((program) => program.getUniforms());
+  };
+}
+
 // Called immediately after the compact bake. Each finish has a contiguous
 // float position buffer and, on the lit surfaces, packed signed normals.
 export function shadeStructure(

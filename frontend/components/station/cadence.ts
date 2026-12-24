@@ -74,7 +74,10 @@ export class WalkSubmissions {
   private missed = 0;
   interval = 0;
 
-  constructor(context: WebGLRenderingContext | WebGL2RenderingContext) {
+  constructor(
+    context: WebGLRenderingContext | WebGL2RenderingContext,
+    private opening = false,
+  ) {
     if (
       "fenceSync" in context &&
       typeof context.fenceSync === "function" &&
@@ -98,13 +101,17 @@ export class WalkSubmissions {
         // Don't fill both slots with idle animation on a backed-up GPU.
         // Leave one available for new input and less work for a reload.
         if (this.stalled >= 100) this.reserveUntil = now + 1000;
-        if (this.stalled < 1500) return false;
+        // Early shader setup lets the CPU submit the first frame well
+        // before the GPU has finished its cold pipelines. Keep the normal
+        // broken-fence escape for every subsequent frame.
+        if (this.stalled < (this.opening ? 5000 : 1500)) return false;
       } else if (
         state === gl.ALREADY_SIGNALED ||
         state === gl.CONDITION_SATISFIED
       ) {
         gl.deleteSync(oldest);
         this.pending.shift();
+        this.opening = false;
         this.lastPoll = undefined;
         this.stalled = 0;
         return true;
@@ -120,7 +127,8 @@ export class WalkSubmissions {
   // the quick CPU-only updates in between. A parked clock starts afresh.
   begin(now: number, interval: number, ambient = false) {
     if (!interval) this.missed = 0;
-    const limit = ambient && now < this.reserveUntil ? 1 : 2;
+    // While the first frame is unfinished, keep slot two free for input.
+    const limit = ambient && (this.opening || now < this.reserveUntil) ? 1 : 2;
     // At most two non-blocking polls when returning from movement.
     // A failed poll disposes the queue, including any remaining fence.
     while (this.gl && this.pending.length >= limit) {
@@ -175,6 +183,7 @@ export class WalkSubmissions {
           this.gl = undefined;
         }
       }
+    if (this.pending.length) this.opening = false;
     this.pending.length = 0;
     this.reserveUntil = 0;
     this.missed = this.interval = this.idle = this.stalled = 0;

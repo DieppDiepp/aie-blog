@@ -114,6 +114,7 @@ import type { Period } from "./daylight";
 import { plaza } from "./plaza";
 import { revealWalk, type LaunchScenery } from "./scenery-start";
 import { prepareScenery } from "./scenery";
+import { primeFirstView } from "./plaza-shade";
 import { rooms, siteName, zones, type Room, type Entry } from "./zones";
 
 function panelTitle(room: Pavilion | null, tile: Surface) {
@@ -500,7 +501,8 @@ function MountedWorld({
     let stillFrame: number | undefined;
     let movingFrame: number | undefined;
     const gl = renderer.getContext();
-    const outdoors = walking ? new WalkSubmissions(gl) : null;
+    const primeWalk = walking && !basicOnly && !pavilion;
+    const outdoors = walking ? new WalkSubmissions(gl, primeWalk) : null;
     if (walking) revealWalk(scene, el.parentElement!);
     const frames = new FrameQueue((now) => {
       // A driver reset makes shader creation return null immediately, but
@@ -569,6 +571,7 @@ function MountedWorld({
           },
         )
       : null;
+    if (primeWalk) primeFirstView(scene, camera);
     let pocket: PocketReading | null = null;
     let opening: AbortController | null = null;
     let stage: ReturnType<typeof concert> | undefined;

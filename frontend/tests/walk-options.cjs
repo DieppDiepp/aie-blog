@@ -20,7 +20,7 @@ const {
   PreviewClock,
   previewRate,
 } = require("./.compiled/cadence.js");
-function testGPU(lag = 0) {
+function testGPU(lag = 0, opening = false) {
   const pending = new Set();
   const waits = [];
   const gl = {
@@ -49,7 +49,7 @@ function testGPU(lag = 0) {
       pending.delete(token);
     },
   };
-  return { gl, pending, waits, queue: new WalkSubmissions(gl) };
+  return { gl, pending, waits, queue: new WalkSubmissions(gl, opening) };
 }
 
 test("outdoor paints poll only the oldest of two fences and never wait on the CPU", () => {
@@ -215,6 +215,51 @@ test("missing, failed or permanently pending WebGL sync cannot freeze the world"
       queue.submitted();
     }
     if (mode !== "delete") assert.equal(pending.size, 0, mode);
+    queue.dispose();
+  }
+});
+
+test("a cold opening reserves an input slot and survives several seconds of GPU work", () => {
+  const { gl, pending, queue, waits } = testGPU(3600, true);
+  queue.reset(); // the initial canvas resize precedes any submission
+  queue.submitted();
+  for (gl.now = 50; gl.now < 3600; gl.now += 50) {
+    const input = gl.now === 250;
+    const paint = queue.begin(gl.now, 50, !input);
+    assert.equal(paint, input);
+    if (paint) queue.submitted();
+    assert.equal(pending.size, gl.now < 250 ? 1 : 2);
+  }
+  assert.equal(queue.begin(gl.now, 50, true), false, "second frame still busy");
+  assert.equal(pending.size, 1);
+  gl.now = 3850;
+  assert.ok(queue.begin(gl.now, 50, true));
+  queue.submitted();
+  assert.equal(pending.size, 1, "a slow first frame must not disable the queue");
+  assert.equal(gl.peak, 2);
+  assert.ok(waits.every((p) => !p.flags && !p.timeout && p.token === p.oldest));
+  queue.dispose();
+});
+
+test("the extra startup grace ends on a good fence or resize and always expires", () => {
+  for (const mode of ["cold", "warm", "resize"]) {
+    const { gl, queue, pending } = testGPU(Infinity, true);
+    queue.submitted();
+    if (mode === "resize") queue.reset();
+    if (mode === "warm") {
+      pending.values().next().value.when = 0;
+      assert.ok(queue.begin(0, 0, true));
+    }
+    if (mode !== "cold") {
+      queue.submitted();
+      assert.ok(queue.begin(10, 10, true), "normal two-frame cadence");
+      queue.submitted();
+    }
+    const limit = mode === "cold" ? 5000 : 1500;
+    for (let ms = 0; ms < limit; ms += 100)
+      assert.equal(queue.begin(ms + 100, 100, true), false, mode);
+    assert.ok(queue.begin(limit + 100, 100, true), mode);
+    assert.equal(pending.size, 0);
     queue.dispose();
   }
 });
