@@ -2,10 +2,27 @@ import { terrainProbe, mayTouchHills } from "./terrain";
 import { ballDepth } from "./gait";
 import { MathUtils } from "three";
 
+// A loaded toe can stay on one triangle as the heel or the other foot
+// crosses an edge. Keep independent search hints, never cached heights.
+function treadProbes() {
+  return {
+    heel: terrainProbe(),
+    toe: terrainProbe(),
+    rear: terrainProbe(),
+    ball: terrainProbe(),
+    tip: terrainProbe(),
+  };
+}
+
 // Solve contact in local metres, then convert heights to the unscaled
 // rig before bending the two links. Never change the walker's route.
 export class SlopeContact {
-  private readonly terrain = terrainProbe();
+  private readonly left = treadProbes();
+  private readonly right = treadProbes();
+  private readonly front = terrainProbe();
+  private readonly back = terrainProbe();
+  private readonly outer = terrainProbe();
+  private readonly inner = terrainProbe();
   private heading = NaN;
   private x = 0;
   private z = 0;
@@ -26,9 +43,13 @@ export class SlopeContact {
   height = 0;
   clearance = 0;
 
-  private sample(forward: number, side: number) {
+  private sample(
+    probe: ReturnType<typeof terrainProbe>,
+    forward: number,
+    side: number,
+  ) {
     return (
-      (this.terrain(
+      (probe(
         this.x + forward * this.ux + side * this.uz,
         this.z + forward * this.uz - side * this.ux,
       ) -
@@ -65,8 +86,8 @@ export class SlopeContact {
       this.ux = Math.sin(heading);
       this.uz = Math.cos(heading);
       // Estimate the required hip clearance before solving either knee.
-      const front = this.sample(0.42, 0),
-        back = this.sample(-0.42, 0);
+      const front = this.sample(this.front, 0.42, 0),
+        back = this.sample(this.back, -0.42, 0);
       this.grade = (front - back) / 0.84;
       // Blend the height under the hips with the ground under each foot
       // (36/32/32). This keeps the hips from following every crease as
@@ -76,7 +97,9 @@ export class SlopeContact {
       this.bend =
         Math.min(this.grade > 0 ? 0.19 : 0.175, 0.42 * Math.abs(this.grade)) -
         rise;
-      this.cross = (this.sample(0, 0.105) - this.sample(0, -0.105)) / 0.21;
+      this.cross =
+        (this.sample(this.outer, 0, 0.105) - this.sample(this.inner, 0, -0.105)) /
+        0.21;
     }
     // Match the cubic lift in strideFoot. Damping a short walk like a
     // run leaves too little clearance to level the foot on a side slope.
@@ -106,39 +129,46 @@ export class SlopeContact {
     swing: number,
   ) {
     const weight = this.weight;
-    const step = this.grade * weight;
-    const stretchSquared = 1 + step * step;
+    // Read the slope under the planted tread before applying heel roll.
+    // The hip probe can cross a ridge while the same foot is still loaded.
+    const tread = side < 0 ? this.left : this.right;
+    const contact = forward - rollTravel;
+    const heel = this.sample(tread.heel, contact - 0.096, side);
+    const toe = this.sample(tread.toe, contact + 0.188, side);
+    const slope = (toe - heel) / 0.284;
+    const tangent = slope * weight;
+    const stretchSquared = 1 + tangent * tangent;
     const stretch = Math.sqrt(stretchSquared);
-    if (walking && step) {
+    if (walking && tangent) {
       // Rotate the ankle's heel-to-toe travel into the ground tangent.
       // Bias both tracks uphill together to spare the downhill knee.
       const rise = flat - ballDepth;
-      const travel = (rollTravel - rise * step) / stretch;
-      forward += walking * (travel - rollTravel + 0.085 * step);
-      lift *= 1 - walking * this.heelDamping;
+      const travel = (rollTravel - rise * tangent) / stretch;
+      forward += walking * (travel - rollTravel + 0.085 * tangent);
     }
+    lift *= 1 - walking * this.heelDamping;
     this.clearance = lift;
     // Pull in a reaching foot when the ground drops away from it.
-    const drop =
-      hip - lift - flat * stretch - step * forward - this.cross * weight * side;
+    // Estimate the ground directly below the ankle on this same line.
+    // It already includes the height across the bank at this foot.
+    const floor = heel * weight + (forward - contact + 0.096) * tangent;
+    const drop = hip - lift - flat * stretch - floor;
     // Squared reach of the two leg segments, with a little knee flex.
     const excess = drop * drop + forward * forward - 0.79;
-    if (step * forward < 0 && excess > 0) {
-      const b = forward - step * drop;
+    if (tangent * forward < 0 && excess > 0) {
+      const b = forward - tangent * drop;
       const root = Math.sqrt(Math.max(0, b * b - stretchSquared * excess));
       forward -=
-        MathUtils.smoothstep(Math.abs(step), 0, 0.18) *
+        MathUtils.smoothstep(Math.abs(tangent), 0, 0.18) *
         Math.sign(b) *
         Math.min(Math.abs(forward), excess / (Math.abs(b) + root));
     }
     // Bring the trailing heel through sooner on a descent. The swing
     // envelope is zero at both ends of support, preserving the toe pivot.
     const free = walking * swing;
-    if (forward < 0 && step < 0) forward += 0.34 * step * forward * free;
+    if (forward < 0 && this.descent)
+      forward -= 0.34 * this.descent * forward * free;
     this.forward = forward;
-    const heel = this.sample(forward - 0.096, side);
-    const toe = this.sample(forward + 0.188, side);
-    const slope = (toe - heel) / 0.284;
     const angle = Math.atan(slope);
     this.pitch = pitch - angle * weight;
     // Follow the local tangent again as the heel comes in to land.
@@ -159,15 +189,15 @@ export class SlopeContact {
     // Rotate the sole landmarks used by ankleHeight, then lift the
     // ankle just enough to clear the highest tread contact.
     const heelY =
-      this.sample(forward - ballDepth * sin - 0.078 * cos, offset) +
+      this.sample(tread.rear, forward - ballDepth * sin - 0.078 * cos, offset) +
       ballDepth * cos -
       0.078 * sin;
     const ballY =
-      this.sample(forward - ballDepth * sin + 0.182 * cos, offset) +
+      this.sample(tread.ball, forward - ballDepth * sin + 0.182 * cos, offset) +
       ballDepth * cos +
       0.182 * sin;
     const toeY =
-      this.sample(forward - 0.105 * sin + 0.213 * cos, offset) +
+      this.sample(tread.tip, forward - 0.105 * sin + 0.213 * cos, offset) +
       0.105 * cos +
       0.213 * sin;
     const highToe = toeY - 0.029 * cos + 0.008 * sin;

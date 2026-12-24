@@ -42,7 +42,11 @@ export function animateVisitor(
   const headAngles = new T.Euler(0, 0, 0, head.rotation.order);
   const idle = new RestPose();
   const reaction = new Reactions(rig.mood);
-  const legs = limbs.map((limb) => ({ ...limb, foot: new Footstep(limb.s) }));
+  const legs = limbs.map((limb) => ({
+    ...limb,
+    foot: new Footstep(limb.s),
+    swingCorrection: 1 / (limb.thigh.scale.x * limb.calf.scale.x) - 1,
+  }));
   const pivot = new PivotStep();
   let previousTwist = 0;
   let previousPose: Walker["pose"] | undefined;
@@ -249,7 +253,7 @@ export function animateVisitor(
     // Peak over the loaded leg, with less travel as the stride speeds up.
     const weightShift = reduce
       ? 0
-      : carry * ((0.015 - 0.009 * drive) * follow + 0.003 * drive * swing);
+      : carry * ((0.015 - 0.009 * drive) * follow + 0.0015 * drive * swing);
     const shoulder = 0.105 * swing;
     torso.position.set(
       0.002 * swing + weightShift + shift,
@@ -271,12 +275,17 @@ export function animateVisitor(
         0.18 * settle +
         0.11 * airborne,
       shoulder + 0.104 * idle.shoulder - 0.43 * curve - rest * 0.085,
-      -0.014 * swing - lean + 0.036 * idle.shoulder - 0.012 * idle.breath,
+      // Soften the shoulder roll as cadence rises. Counter it with a
+      // small head tilt to keep the gaze steady over the loaded leg.
+      -(0.014 - 0.009 * drive) * swing -
+        lean +
+        0.036 * idle.shoulder -
+        0.012 * idle.breath,
     );
     headAngles.set(
       -torso.rotation.x * 0.74,
       -0.84 * shoulder + 0.88 * lean + 0.064 * breath,
-      lean * 0.42 - 0.009 * swing,
+      lean * 0.42 + 0.003 * swing,
     );
     // Carry momentum into a turn. The eyes lead the running line, the
     // outside elbow opens, and the shoulder unwinds behind the hips.
@@ -438,8 +447,12 @@ export function animateVisitor(
         const turn = pitch - hipPitch;
         const cos = Math.cos(turn),
           sin = Math.sin(turn);
-        toeYaw = -(yawIn * cos + roll * sin);
-        soleRoll = yawIn * sin - roll * cos;
+        // The narrow thigh and calf also scale the boot's lateral axis.
+        // Unwind that squeeze with the free foot. Keep the loaded tread
+        // on its original edge until it has rolled off the ground.
+        const align = 1 + (1 - rollWeight) * legs[i].swingCorrection;
+        toeYaw = -(yawIn * cos + roll * sin) * align;
+        soleRoll = (yawIn * sin - roll * cos) * align;
       }
       thigh.rotation.set(hipPitch, yawIn, hipRoll);
       calf.rotation.x = knee;

@@ -36,11 +36,15 @@ export function visitorShadow(
   // Only near a pool, retain the same twenty world points before the
   // sun projection. The viewing lens can change after the pose is set.
   let reflected: Float32Array | undefined;
-  function project(i: number, node: T.Group, reach: number) {
+  function project(
+    i: number,
+    node: T.Group,
+    reach: number,
+    floor = patch.position.y,
+  ) {
     sample.applyMatrix4(node.matrixWorld);
     if (reflected) sample.toArray(reflected, 3 * i);
-    const h =
-      (sample.y - scene.matrixWorld.elements[13] - patch.position.y) / sun.y;
+    const h = (sample.y - scene.matrixWorld.elements[13] - floor) / sun.y;
     const p = points[i].set(
       sample.x - patch.position.x - sun.x * h,
       sample.z - patch.position.z - sun.z * h,
@@ -350,14 +354,15 @@ export function visitorShadow(
   const patch = new T.Mesh(geometry, material);
   scene.add(patch);
   const sample = new T.Vector3();
-  function joint(index: number, node: T.Group, y = 0, z = 0) {
+  function joint(index: number, node: T.Group, y = 0, z = 0, floor?: number) {
     sample.set(0, y, z);
-    project(index, node, radii[index]);
+    project(index, node, radii[index], floor);
   }
   // Direct light projects along the sun. Contact darkening stays directly
   // below the tread, including when the heel rolls onto the toe or the
   // pianist raises the forefoot over the damper. XY are the two heels,
   // ZW the two forefeet. The pads share a 160 mm soft outer radius.
+  const heelZ = -0.099, ballZ = 0.17, toeTravel = 0.039;
   function pad(boot: T.Group, i: number, toe: boolean) {
     const at = toe ? 2 : 0;
     // Keep the pedal pivot fixed. On release move the forefoot contact
@@ -367,9 +372,9 @@ export function visitorShadow(
       sample.set(
         -s * 0.06 * toeRoll,
         -0.112 + 0.005 * toeRoll,
-        0.17 + 0.039 * toeRoll,
+        ballZ + toeTravel * toeRoll,
       );
-    } else sample.set(0, -0.105, -0.099);
+    } else sample.set(0, -0.105, heelZ);
     sample.applyMatrix4(boot.matrixWorld);
     // A heel can be several decimetres above or below the root on a
     // hillside. Measure pressure at the tread, not the standing point.
@@ -384,6 +389,7 @@ export function visitorShadow(
     pads[i].setComponent(at, x);
     pads[i].setComponent(at + 1, z);
     if (pressure) footprint.include(x, z, padRadius);
+    return floor - deckOffset;
   }
   const { body, torso, head, limbs, bot } = rig;
   // Parents precede their children, so each joint needs one matrix update.
@@ -416,10 +422,16 @@ export function visitorShadow(
       joint(k + 1, forearm);
       joint(k + 2, forearm, -0.39);
       joint(k + 3, calf);
-      joint(k + 4, boot, -0.064, -0.046);
-      joint(k + 5, boot, -0.075, 0.16);
-      pad(boot, i, false);
-      pad(boot, i, true);
+      const heel = pad(boot, i, false);
+      const toe = pad(boot, i, true);
+      // The root can be on the far side of a ridge. Interpolate the
+      // receiver at each end of the cast from the two existing probes.
+      const grade = onHills
+        ? (toe - heel) / (ballZ + toeTravel * limbs[i].toeRoll - heelZ)
+        : 0;
+      const rear = -0.046, front = 0.16;
+      joint(k + 4, boot, -0.064, rear, heel + (rear - heelZ) * grade);
+      joint(k + 5, boot, -0.075, front, heel + (front - heelZ) * grade);
     }
     joint(15, bot);
     drape();

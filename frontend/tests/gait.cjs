@@ -843,6 +843,38 @@ test("rear stride keeps planted heels parallel as weight passes over the support
   require("./.compiled/parts").disposeScene(scene);
 });
 
+test("both feet recover in line while the head steadies above the running step", (t) => {
+  const scene = new T.Scene(), rig = explorer(scene), pose = animateVisitor(rig);
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  const heel = new T.Vector3(), toe = new T.Vector3(), crown = new T.Vector3();
+  for (const reduce of [false, true]) {
+    for (const speed of [2.15, 3.1, 4.5, RUN, SPRINT]) {
+      const w = steady(pose, speed, reduce);
+      const n = 120, dt = cycleLength(speed) / (n * speed);
+      let farLeft = Infinity, farRight = -Infinity, skew = 0;
+      w.stride = 0;
+      for (let i = 0; i < n; i++) {
+        if (i) w.step(dt);
+        pose(w, i * dt * 1000, dt, reduce);
+        // Compare the centre line of the two ends of each tread in
+        // world space. Narrow parent joints compress local rotations.
+        for (const { boot } of rig.limbs) {
+          boot.localToWorld(heel.set(0, -0.105, -0.099));
+          boot.localToWorld(toe.set(0, -0.09, 0.2));
+          skew = Math.max(skew, Math.abs(toe.x - heel.x));
+        }
+        rig.head.localToWorld(crown.set(0, 0.14, 0));
+        farLeft = Math.min(farLeft, crown.x - w.pose.x);
+        farRight = Math.max(farRight, crown.x - w.pose.x);
+      }
+      assert.ok(skew < 0.0015, `heel-to-toe drift ${skew} at ${speed}`);
+      const sway = farRight - farLeft;
+      assert.ok(sway < (speed >= RUN ? 0.021 : 0.028), `head sway ${sway} at ${speed}`);
+      if (!reduce) assert.ok(sway > 0.009, "head frozen over the stride");
+    }
+  }
+});
+
 test("turning along a curve keeps the loaded pad on the same patch of deck", (t) => {
   const scene = new T.Scene(),
     rig = explorer(scene),
@@ -2752,7 +2784,8 @@ test("heel recovery stays below the hip and the loaded tread holds its place on 
           before.fromBufferAttribute(pos, pad).applyMatrix4(previous[j]);
           now.fromBufferAttribute(pos, pad).applyMatrix4(mesh.matrixWorld);
           drift[j] += Math.hypot(now.x - before.x, now.z - before.z);
-          assert.ok(drift[j] < 0.06, "sliding tread " + drift[j]);
+          assert.ok(drift[j] < 0.02,
+            `${site.id} at ${speed} m/s, direction ${dir}: slid ${drift[j]} m`);
           contacts++;
         }
         previous[j].copy(mesh.matrixWorld);
@@ -2761,7 +2794,9 @@ test("heel recovery stays below the hip and the loaded tread holds its place on 
   }
   for (const b of bridges)
     for (const dir of [1, -1])
-      for (const speed of [2.15, RUN, SPRINT]) cross(b, dir, speed);
+      // Short steps can leave the toes on level ground while the hips
+      // are already over the transition to a hill.
+      for (const speed of [1.1, 2.15, 3.1, RUN, SPRINT]) cross(b, dir, speed);
   assert.ok(contacts > 1000);
 });
 
@@ -2778,7 +2813,9 @@ test("planted heels and toes follow both sides of island hills, including pressu
     w = new Walker({ ...spawn });
   const pose = animateVisitor(rig);
   const shadow = visitorShadow(scene, rig, new T.Vector3(-16, 24, -9));
-  const pressure = scene.children.at(-1).material.uniforms.contact.value;
+  const patch = scene.children.at(-1);
+  const { contact: { value: pressure }, joints: { value: joints } } = patch.material.uniforms;
+  let loaded = 0, worst = 0;
   const p = new T.Vector3(),
     toes = new T.Vector3(),
     probe = terrainProbe();
@@ -2816,6 +2853,26 @@ test("planted heels and toes follow both sides of island hills, including pressu
             p.applyMatrix4(boot.matrixWorld);
             const distance = p.y + 0.078 - terrainHeight(p.x, p.z);
             const pad = pressure.getComponent(index + (toe ? 2 : 0));
+            // Compare each loaded end of the projected boot against the
+            // actual sun ray hitting the hillside. Iterate here only, the
+            // walking loop reuses the two pressure samples for this foot.
+            if (pad >= 0.99) {
+              if (toe) p.set(0, -0.075, 0.16);
+              else p.set(0, -0.064, -0.046);
+              p.applyMatrix4(boot.matrixWorld);
+              let x = p.x, z = p.z;
+              for (let n = 0; n < 8; n++) {
+                const h = (p.y + 0.063 - terrainHeight(x, z)) / 24;
+                x = p.x + 16 * h;
+                z = p.z + 9 * h;
+              }
+              const cast = joints[7 + 6 * index + Number(toe)];
+              worst = Math.max(worst, Math.hypot(
+                patch.position.x + cast.x - x,
+                patch.position.z + cast.y - z,
+              ));
+              loaded++;
+            }
             assert.ok(
               Math.abs(
                 pad - (1 - T.MathUtils.smoothstep(distance, 0.019, 0.133)),
@@ -2847,6 +2904,8 @@ test("planted heels and toes follow both sides of island hills, including pressu
     }
   }
   assert.ok(contacts > 600);
+  assert.ok(loaded > 1000);
+  assert.ok(worst < 0.07, "foot shadow detached by " + worst);
 });
 
 test("projected shadows skip flat spans and clear the old slope on returning to a pavilion", (t) => {
