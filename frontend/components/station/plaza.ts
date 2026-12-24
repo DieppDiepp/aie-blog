@@ -369,6 +369,7 @@ export function plaza(
     (mat, source) => {
       if (source === ivory) patina(mat, stone, false);
       if (
+        source === orange ||
         source === copper ||
         source === brass ||
         source === ink ||

@@ -276,8 +276,32 @@ test("passenger view and shuttle share one grade even when reduced motion is pau
   const shell = car.children.find((o) => o.material.name === "Skyway cabin");
   assert.equal(shell.material.uniforms.skyAtlas, sky.skyAtlas);
   assert.equal(shell.material.uniforms.skyWeights, sky.skyWeights);
-  assert.equal(car.children.length, 4, "one merged draw per finish");
-  assert.equal(car.children.filter((o) => o.material.vertexColors).length, 2);
+  assert.equal(car.children.length, 1, "all six cabin finishes share one draw");
+  assert.equal(shell.material.fog, true);
+  const { attributes, index } = shell.geometry;
+  const { position, normal, finish } = attributes;
+  const bytes = Object.values(attributes).reduce(
+    (n, attr) => n + attr.array.byteLength,
+    index.array.byteLength,
+  );
+  assert.ok(bytes <= 33000, "cabin mesh " + bytes);
+  assert.equal(index.count, 2724, "retain the windows, wheels, vents and lamps");
+  assert.equal(finish.itemSize, 1);
+  assert.ok(finish.array instanceof Uint8Array);
+  assert.equal(finish.count, position.count);
+  assert.equal(normal.count, position.count);
+  assert.ok(normal.array instanceof Int16Array && normal.normalized);
+  assert.equal(attributes.uv, undefined);
+  assert.deepEqual([...new Set(finish.array)].sort(), [0, 1, 2, 3, 4, 5]);
+  for (let i = 0; i < index.count; i += 3) {
+    const id = finish.getX(index.getX(i));
+    assert.equal(finish.getX(index.getX(i + 1)), id);
+    assert.equal(finish.getX(index.getX(i + 2)), id);
+  }
+  const paint = shell.material.uniforms.livery.value;
+  ["ivory", "ink", "orange", "white", "amber"].forEach((key, i) =>
+    assert.equal(paint[i], p[key].color),
+  );
   assert.ok(
     Object.values(p).every((m) => !m.vertexColors),
     "rail paints are shared with the deck",

@@ -11,7 +11,7 @@ import { sampleSky, type skyLighting } from "./glazing";
 
 type Paints = Record<
   "ivory" | "ink" | "orange" | "copper" | "grey" | "amber" | "white",
-  T.Material
+  T.MeshBasicMaterial | T.MeshStandardMaterial
 >;
 
 const turn = Math.PI * 2;
@@ -124,38 +124,53 @@ function viaduct(land: T.Group, p: Paints) {
   }
 }
 
-// Reflect the same sky as the glass domes. The far wall, lights and
-// seat backs sit at different depths behind a single opaque surface.
-function carriageGlass(sky: ReturnType<typeof skyLighting>) {
+// One finish index per vertex. The rail keeps its original paint objects,
+// while the moving car shares one sky lookup, fog pass and program. Each
+// triangle belongs entirely to the windows, one alloy or one lamp colour.
+function carriage(
+  sky: ReturnType<typeof skyLighting>,
+  paints: Paints[keyof Paints][],
+) {
+  const livery = paints.map((paint) => paint.color);
   return new T.ShaderMaterial({
     name: "Skyway cabin",
-    uniforms: sky,
+    fog: true,
+    uniforms: {
+      ...sky,
+      ...T.UniformsUtils.clone(T.UniformsLib.fog),
+      livery: { value: livery },
+    },
     vertexShader: /* glsl */ `
+      #include <fog_pars_vertex>
+      attribute float finish;
+      uniform vec3 livery[5];
+      flat varying vec4 coat;
       varying vec3 pane, eye, axis, localEye;
       void main(){
-        vec3 world=(modelMatrix*vec4(position,1.)).xyz;
+        vec4 world=modelMatrix*vec4(position,1.);
+        vec4 mvPosition=viewMatrix*world;
+        coat=vec4(livery[max(int(finish)-1,0)],finish);
         pane=position;
         axis=mat3(modelMatrix)*normal;
-        eye=cameraPosition-world;
+        eye=cameraPosition-world.xyz;
         localEye=eye*mat3(modelMatrix);
-        gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+        gl_Position=projectionMatrix*mvPosition;
+        #include <fog_vertex>
       }
     `,
     fragmentShader:
       sampleSky +
       /* glsl */ `
+      #include <fog_pars_fragment>
+      flat varying vec4 coat;
       varying vec3 pane, eye, axis, localEye;
-      // Soft edges on subpixel metalwork at the far side of the ring.
       float band(float x,float size){
         float aa=max(.004, .55*fwidth(x));
         return 1.-smoothstep(size-aa,size+aa,abs(x));
       }
-      void main(){
-        vec3 n=normalize(axis), v=normalize(eye);
-        vec3 ray=reflect(-v,n);
-        vec2 skyUV=skyProjection(ray);
-        float rim=pow(1.-clamp(dot(n,v),0.,1.),3.);
-        vec3 tint=skyColor(skyUV)*vec3(.32,.68,.79);
+      // The far wall, lights and seat backs sit at different depths
+      // behind a single opaque surface.
+      vec3 cabinGlass(vec3 tint,float rim){
         vec2 slope=localEye.xy/max(abs(localEye.z),.38*length(eye));
         vec2 wall=pane.xy-1.45*slope;
         vec2 seat=pane.xy-.38*slope;
@@ -171,51 +186,47 @@ function carriageGlass(sky: ReturnType<typeof skyLighting>) {
         float border=band(pane.y-.99,.062)+band(pane.y-1.88,.052);
         float endCap=smoothstep(3.13,3.37,abs(pane.x));
         vec3 col=mix(cabin,vec3(.003,.013,.027),max(endCap,min(1.,border)));
-        col+=tint*(.15+.52*rim+.2*smoothstep(1.38,1.89,pane.y));
-        float sun=pow(max(dot(ray,normalize(vec3(-16.,24.,-9.))),0.),180.);
-        col+=vec3(1.,.83,.55)*sun*(1.-skyWeights.z);
-        vec3 haze=skyWeights.x*vec3(.64,.77,.84)+skyWeights.y*vec3(1.,.48,.23)+skyWeights.z*vec3(.021,.036,.14);
-        gl_FragColor=vec4(mix(haze,col,exp(-.00014*dot(eye,eye))),1.);
+        return col+tint*(.15+.52*rim+.2*smoothstep(1.38,1.89,pane.y));
+      }
+      vec3 enamel(vec3 n,vec3 reflected,float rim,float facing){
+        vec3 sun=skyWeights.x*vec3(1.,.84,.59)+skyWeights.y*vec3(1.,.46,.19)+skyWeights.z*vec3(.17,.31,.65);
+        vec3 fill=skyWeights.x*vec3(.44,.51,.61)+skyWeights.y*vec3(.52,.36,.37)+skyWeights.z*vec3(.09,.13,.31);
+        vec3 base=coat.rgb*(fill*(.68+.32*n.y)+sun*(.83*facing));
+        // Recess the running gear and pick out the joints between
+        // doors. Fade the seals before they drop below a pixel.
+        float joint=abs(abs(pane.x)-2.645);
+        float line=band(joint-.505,.015)*(1.-smoothstep(.02,.14,fwidth(pane.x)));
+        float side=step(.45,pane.y)*(1.-step(2.15,pane.y))*(1.-abs(n.y));
+        base*=1.-.54*line*side;
+        float clearcoat=coat.a==1. ? .055 : .12;
+        return (base+reflected*(clearcoat+.29*rim))*(.54+.46*smoothstep(.22,.62,pane.y));
+      }
+      void main(){
+        vec3 col=coat.rgb;
+        if(coat.a<4.){
+          vec3 n=normalize(axis), v=normalize(eye);
+          vec3 ray=reflect(-v,n);
+          vec3 sky=skyColor(skyProjection(ray));
+          float rim=pow(1.-clamp(dot(n,v),0.,1.),3.);
+          vec3 light=normalize(vec3(-16.,24.,-9.));
+          if(coat.a==0.) col=cabinGlass(sky*vec3(.32,.68,.79),rim);
+          else col=enamel(n,sky,rim,max(0.,dot(n,light)));
+          float sun=pow(max(dot(ray,light),0.),coat.a==0. ? 180. : 64.);
+          col+=vec3(1.,.83,.55)*sun*(1.-skyWeights.z);
+        }else{
+          col*=1.+skyWeights.y*.28+skyWeights.z*.64;
+        }
+        gl_FragColor=vec4(col,1.);
         #include <colorspace_fragment>
+        #include <fog_fragment>
       }
     `,
   });
 }
 
-// The warning stripe and the dark panel use the same alloy. The two
-// lamp colours are unlit. Keep the deck's shared paint objects intact.
-function cabinColors(car: T.Group, first: T.Material, second: T.Material) {
-  if (
-    !(
-      (first instanceof T.MeshBasicMaterial &&
-        second instanceof T.MeshBasicMaterial) ||
-      (first instanceof T.MeshStandardMaterial &&
-        second instanceof T.MeshStandardMaterial &&
-        first.roughness === second.roughness &&
-        first.metalness === second.metalness)
-    )
-  )
-    return;
-  const finish = first.clone();
-  finish.vertexColors = true;
-  finish.color.setHex(0xffffff);
-  car.traverse((o) => {
-    if (
-      !(o instanceof T.Mesh) ||
-      (o.material !== first && o.material !== second)
-    )
-      return;
-    const c = o.material.color;
-    const n = o.geometry.attributes.position.count;
-    const colors = new T.Uint8BufferAttribute(new Uint8Array(n * 3), 3, true);
-    for (let i = 0; i < n; i++) colors.setXYZ(i, c.r, c.g, c.b);
-    o.geometry.setAttribute("color", colors);
-    o.material = finish;
-  });
-}
-
 function shuttle(car: T.Group, p: Paints, sky: ReturnType<typeof skyLighting>) {
-  const glass = carriageGlass(sky);
+  const paints = [p.ivory, p.ink, p.orange, p.white, p.amber];
+  const shell = carriage(sky, paints);
   // The nose faces the negative tangent. Bend the body in plan so the
   // wheel housings stay over the beam even in a close view from the rim.
   const stations = [
@@ -235,7 +246,7 @@ function shuttle(car: T.Group, p: Paints, sky: ReturnType<typeof skyLighting>) {
     [0.59, 2.14, p.ivory],
     [-0.59, 2.14, p.ivory],
     [-0.89, 1.97, p.ink],
-    [-0.93, 1.89, glass],
+    [-0.93, 1.89, shell],
     [-1.07, 0.98, p.ink],
     [-1.105, 0.92, p.ivory],
     [-1.08, 0.66, p.orange],
@@ -243,7 +254,7 @@ function shuttle(car: T.Group, p: Paints, sky: ReturnType<typeof skyLighting>) {
     [-0.88, 0.28, p.ink],
     [0.88, 0.28, p.orange],
     [1.08, 0.66, p.ivory],
-    [1.07, 0.98, glass],
+    [1.07, 0.98, shell],
     [0.93, 1.89, p.ivory],
   ];
   skin.forEach(([, , paint], j) => {
@@ -315,9 +326,14 @@ function shuttle(car: T.Group, p: Paints, sky: ReturnType<typeof skyLighting>) {
     box(car, p.ivory, x, 2.25, 0, 0.38, 0.099, 0.96).rotation.z = -0.11;
   for (const x of [-0.29, 0, 0.29])
     box(car, p.orange, x, 0.79, -1.109, 0.15, 0.26, 0.05).rotation.z = -0.43;
-  cabinColors(car, p.ink, p.orange);
-  cabinColors(car, p.white, p.amber);
-  bake(car, "compact");
+  car.traverse((o) => {
+    if (!(o instanceof T.Mesh)) return;
+    const slot = o.material === shell ? 0 : paints.indexOf(o.material) + 1;
+    const id = new Uint8Array(o.geometry.attributes.position.count).fill(slot);
+    o.geometry.setAttribute("finish", new T.BufferAttribute(id, 1));
+    o.material = shell;
+  });
+  bake(car, "painted");
   car.children.forEach(fixLocal);
 }
 

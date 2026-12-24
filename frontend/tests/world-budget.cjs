@@ -751,6 +751,24 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       assert.equal(attr.version, version);
     },
   );
+  await t.test("orange fins reuse the brushed wall program in the opening view", () => {
+    const finishes = new Map();
+    scene.traverse((o) => {
+      if (!o.isMesh) return;
+      for (const mat of [o.material].flat()) {
+        if (mat.isMeshStandardMaterial && mat.vertexColors)
+          finishes.set(mat.color.getHex(), mat);
+      }
+    });
+    const orange = finishes.get(0xd46022);
+    const copper = finishes.get(0xb87940);
+    assert.ok(orange && copper && orange !== copper);
+    assert.equal(orange.customProgramCacheKey(), copper.customProgramCacheKey());
+    const shader = { ...T.ShaderLib.standard, uniforms: {} };
+    orange.onBeforeCompile(shader, {});
+    assert.equal(shader.uniforms.brushedMetal.value, true);
+    assert.ok(shader.uniforms.strata.value.isTexture);
+  });
   function checkOpening() {
     // Even a prolonged stop at spawn must leave the offscreen pieces unbuilt.
     for (let i = 0; i < 15; i++)
@@ -760,7 +778,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     });
     const { draws, tris, bytes } = estimate(cam);
     assert.ok(
-      draws > 0 && draws <= (cam.aspect > 1 ? 79 : 66),
+      draws > 0 && draws <= (cam.aspect > 1 ? 76 : 66),
       "visible mesh draws " + draws,
     );
     assert.ok(
