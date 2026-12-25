@@ -4,7 +4,7 @@ import { islandDeck } from "./island-deck";
 import { railBounce } from "./well-rail";
 import { innerDrain, outerDrain } from "./court-paint";
 import { courtFinish } from "./court-finish";
-import { turfFinish } from "./turf-finish";
+import { turfFinish, turfTexels } from "./turf-finish";
 import { walkwayFinish } from "./walkway";
 import { deckRadius, deckY, islandRadius } from "./deck-bounds";
 import { localSheet, type LoadSheet } from "./scenery";
@@ -151,11 +151,11 @@ export function deck(
       if(closeUp>.001){
         #ifndef STATION_COURT
         // The turf reuses the fine stone sample budget. Measure the
-        // footprint before wrapping. At 70 texels/m even the last
+        // footprint before wrapping. At 51 texels/m even the last
         // visible mip fits inside the 16 px gutter.
         if(earth){
           if(spread<.08){
-            float mip=log2(max(1.,spread*70.));
+            float mip=log2(max(1.,spread*${turfTexels.toFixed(3)}));
             vec3 leaf=textureLod(map,turfUV(slab),mip).rgb;
             // Read the painted soil before dusk or moonlight can change
             // its vegetation mask. Preserve the shoreline correction.

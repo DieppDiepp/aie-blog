@@ -1,6 +1,11 @@
 import { bridges } from "./archipelago";
 import { turf } from "./turf-paint";
 
+// Keep a shoot in proportion to the low 3D fans. The same pitch sets
+// the mip footprint before wrapping, even as the deck atlas changes size.
+const u = 0.208, v = 0.089;
+export const turfTexels = turf.size * Math.hypot(u, v);
+
 // All four islands share the same approach width. Keep the paving,
 // plinth trim and wet sand on their original mineral finish.
 export const turfFinish = /* glsl */ `
@@ -10,7 +15,7 @@ export const turfFinish = /* glsl */ `
   }
 
   vec2 turfUV(vec2 slab){
-    const mat2 weave=mat2(.29,.12,-.12,.29);
+    const mat2 weave=mat2(${u},${v},-${v},${u});
     const vec2 pitch=vec2(${turf.size}.,-${turf.size}.)/2048.;
     const vec2 center=vec2(${turf.x}.,${2048 - turf.y}.)/2048.;
     vec2 tile=weave*slab;
@@ -37,14 +42,14 @@ export const turfFinish = /* glsl */ `
     float cover=smoothstep(.0,.069,root)*smoothstep(.33,.88,bank)
                *(1.-smoothstep(.026,.08,spread));
     float lit=max(ground.r,max(ground.g,ground.b));
-    vec3 grass=ground*(1.+1.43*(leaf.r-.503));
-    grass+=lit*leaf.g*vec3(.19,.48,.041);
+    vec3 grass=ground*(1.+1.65*(leaf.r-.503));
+    grass+=lit*leaf.g*vec3(.27,.54,.061);
     // Let the underlying soil break up the repeating blossom clusters.
     // Buttercup, frost, cherry and desert poppy.
     vec3 north=mix(vec3(2.32,1.68,.44),vec3(1.31,2.45,3.4),quadrant.x);
     vec3 south=mix(vec3(2.96,1.34,1.83),vec3(2.02,.48,.19),quadrant.x);
     vec3 petal=mix(north,south,quadrant.y);
-    float bloom=leaf.b*smoothstep(.45,.63,grain);
+    float bloom=leaf.b*smoothstep(.4,.61,grain);
     // The small grass between shoots catches a little wind too.
     // Protect deep creases and the painted petals.
     float shoot=min(.55,.16+leaf.g)*smoothstep(.09,.42,leaf.r)*(1.-leaf.b);

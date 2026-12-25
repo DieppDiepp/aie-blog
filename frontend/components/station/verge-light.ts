@@ -60,7 +60,12 @@ const bend = /* glsl */ `
       transformed.y+=reach*gust*(.12*pulse-.14);
       vColor.rgb*=1.+.22*gust*pulse;
       vColor.a=1.;
-      if(kind==${part.heart}.)vColor.a=0.;
+      // The only other moving plain corner is a flower's stem joint
+      // (bend < .31). Grass tips use consecutive even/odd stiffnesses.
+      if(kind==${part.plain}. && packedBud<160.){
+        vSprig=vec2(2.*mod(floor(packedBud*.125),2.)-1.,1.);
+        vColor.a=2.;
+      }else if(kind==${part.heart}.)vColor.a=0.;
       else if(kind==${part.petalL}.||kind==${part.petalR}.){
         vSprig=vec2(kind==${part.petalL}. ? -1. : 1.,1.);
       }else if(kind>=${part.leafL}.&&kind<${part.plain}.){
@@ -117,6 +122,20 @@ const blossom = /* glsl */ `
       vec3 cream=vec3(1.26,1.08,.79)*max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b));
       diffuseColor.rgb=mix(diffuseColor.rgb,cream,fleck*detail*smoothstep(.3,.86,-diffuseColor.a));
     }
+    diffuseColor.a=1.;
+  }else if(diffuseColor.a>1.0001){
+    // A fan tapers to one point at the soil. Curve the blades away
+    // from their neighbours, with staggered tips and a bright edge.
+    // Close the spaces first when the blades become subpixel.
+    float x=vSprig.x/max(.05,along);
+    float lane=3.5+3.43*(x+.16*(1.-x*x)*(along-.52));
+    float seed=fract(.618*floor(lane)+.08);
+    float t=along*(1.+.43*seed);
+    float edge=fract(lane)-.5;
+    float width=.50-.33*t*t;
+    if(t>1. || abs(edge)>mix(.50,width,detail))discard;
+    diffuseColor.rgb*=mix(vec3(.61,.80,.72),vec3(1.56,1.79,1.19),t)
+      *(.89+.29*seed+detail*(.25*edge+.28*max(0.,1.-14.*abs(edge))));
     diffuseColor.a=1.;
   }else if(vSprig.y>0.){
     // Round the lip and indent the middle of each petal. Keep the

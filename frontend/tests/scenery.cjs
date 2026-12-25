@@ -635,7 +635,8 @@ test("ground cover wraps inside the spare deck corner and keeps the deck silhoue
   const extent = size + 2 * gutter;
   assert.ok(Math.hypot(width / 2 - x - extent / 2, y - height / 2 - extent / 2) > width / 2 + 48);
   const c = new Paper(width, height).getContext("2d");
-  let clip = false, fills = 0;
+  let clip = false, fills = 0, curves = 0, centres = 0;
+  const inks = new Set();
   const roots = new Set();
   const key = (u, v) => [u.toFixed(5), v.toFixed(5)].join();
   c.translate = (u, v) => assert.deepEqual([u, v], [gutter, height - extent + gutter]);
@@ -647,12 +648,27 @@ test("ground cover wraps inside the spare deck corner and keeps the deck silhoue
     assert.equal(c.fillStyle, "#bc0000");
   };
   c.moveTo = (u, v) => roots.add(key(u, v));
+  c.quadraticCurveTo = (...points) => {
+    assert.ok(points.every(Number.isFinite));
+    curves++;
+  };
+  c.arc = (u, v, radius) => {
+    assert.ok(roots.has(key(u + radius, v)), "pollen must start a separate subpath");
+    centres++;
+  };
   c.fill = () => {
     assert.ok(clip);
+    inks.add(c.fillStyle);
     fills++;
   };
   paintTurf(c);
-  assert.ok(fills > 1500 && fills < 3400);
+  // The old painter needed 2,698 fills for this one corner. Bound calls
+  // separately from detail so dropping the shadow or the ribs cannot pass.
+  assert.ok(fills > 0 && fills <= 52);
+  assert.ok(curves >= 5300 && curves <= 5750);
+  assert.ok(centres >= 12);
+  for (const ink of ["#380000a6", "#f1a400", "#ffa400", "#ffe4ff", "#f4a300"])
+    assert.ok(inks.has(ink));
   let wrapped = 0;
   for (const entry of roots) {
     const [u, v] = entry.split(",").map(Number);
@@ -712,6 +728,11 @@ test("the plaza samples the same deck in the fragment stage using continuous wor
   assert.ok(source.includes(courtFinish));
   assert.match(source, /bool earth=spring<=\.001 && onTurf\(meadow,radius2,bank,islandUV\);/);
   assert.match(source, /if\(earth \|\| spring==1\.\)sampleStone=textureLod\(strata,[^;]+;\s+else sampleStone=textureGrad\(strata,/);
+  const { turfTexels } = require("./.compiled/turf-finish");
+  const { turf } = require("./.compiled/turf-paint");
+  assert.ok(turfTexels > 48 && turfTexels < 54);
+  assert.ok(turfTexels * 0.08 < turf.gutter / 2);
+  assert.ok(source.includes("spread*" + turfTexels.toFixed(3)));
   assert.equal(source.match(/textureLod\(map,turfUV\(/g)?.length, 1);
   assert.match(source, /if\(spread<\.08\)\{[^}]+textureLod\(map,turfUV\(slab\),mip\)/);
   assert.match(source, /\}else\s+#endif\s+sediment=mix\(sediment,textureGrad\(strata/);

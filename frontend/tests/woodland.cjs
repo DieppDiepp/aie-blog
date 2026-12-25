@@ -375,8 +375,9 @@ test("streamed verge roots meet the painted contact marks and stay outside water
     // two-face leaves. A fixed vertex minimum would penalize simplification.
     let expected = 0;
     for (const { plants } of vergeBeds(bridge)) {
-      for (const { flower, size } of plants) {
-        if (flower) {
+      for (const { flower, grass, size } of plants) {
+        if (grass) expected += 4;
+        else if (flower) {
           const petals = bridge.site.id === "sky" && size >= 0.235 ? 8 : 6;
           expected += petals + 5; // knee, heart and three leaf corners
         } else {
@@ -418,7 +419,66 @@ test("streamed verge roots meet the painted contact marks and stay outside water
     }
     disposeScene(mesh);
   }
-  assert.ok(bytes <= 259028 && triangles <= 12331);
+  assert.ok(bytes <= 243000 && triangles <= 11200);
+});
+
+test("grass fans stay paired on one root with opposite tip codes and one contact per clump", () => {
+  const { assembly } = lib("assembly");
+  const { woodlandDecor } = lib("woodland-decor");
+  const { paintVerge, vergeBeds } = lib("verge");
+  const { corner } = lib("verge-light");
+  let tufts = 0, ellipses = 0;
+  for (const { bridge } of woods) {
+    const beds = Array.from(vergeBeds(bridge));
+    assert.deepEqual(beds, Array.from(vergeBeds(bridge)));
+    const plants = beds.flatMap((bed) => bed.plants);
+    const clumps = plants.filter((plant) => plant.grass);
+    const { mesh } = assembly(woodlandDecor(bridge)).finish();
+    const { attributes, index } = mesh.geometry;
+    const { color, position } = attributes;
+    mesh.updateMatrixWorld();
+    const code = (i) => color.array[4 * i + 3];
+    const grass = (i) => code(i) < 160 && (code(i) & 7) === corner.plain;
+    const roots = new Map();
+    const point = (i) =>
+      new T.Vector3().fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+    for (let i = 0; i < index.count; i += 3) {
+      const ids = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+      if (!ids.some(grass)) continue;
+      const [base, left, right] = ids;
+      assert.equal(code(base), 255);
+      assert.ok(grass(left) && grass(right));
+      assert.ok([14, 18].includes(code(left) >> 3));
+      assert.equal(code(right) - code(left), 8);
+      const a = point(base), b = point(left), c = point(right);
+      assert.ok(a.y < b.y && a.y < c.y);
+      assert.ok(new T.Triangle(a, b, c).getNormal(new T.Vector3()).y > 0);
+      const widths = roots.get(base) ?? [];
+      widths.push(b.sub(c).setY(0).normalize());
+      roots.set(base, widths);
+    }
+    assert.equal(roots.size, clumps.length);
+    assert.ok(roots.size >= 120);
+    tufts += roots.size;
+    let circle = 0;
+    paintVerge({
+      beginPath() {},
+      moveTo() {},
+      ellipse() { circle++; },
+      fill() {},
+    }, bridge, "#335533");
+    assert.equal(circle, plants.length + plants.filter((p) => !p.grass && !p.flower).length);
+    ellipses += circle;
+    for (const [base, widths] of roots) {
+      const foot = point(base);
+      assert.equal(widths.length, 2);
+      assert.ok(Math.abs(widths[0].dot(widths[1])) < 0.03);
+      assert.ok(clumps.some(({ u, v }) => dist(foot, onIsland(bridge, u, v)) < 0.001));
+    }
+    disposeScene(mesh);
+  }
+  assert.equal(tufts, 534);
+  assert.ok(ellipses <= 1340);
 });
 
 test("each painted wildflower has one continuous cup with opposite petal edges and an attached stem", () => {
@@ -474,7 +534,12 @@ test("each painted wildflower has one continuous cup with opposite petal edges a
       assert.equal(petals.size, bridge.site.id === "sky" && size >= 0.235 ? 8 : 6);
       for (const faces of petals.values()) assert.equal(faces, 2);
     }
-    assert.ok(leaves >= 3 * flowers.length);
+    const foliage = Array.from(vergeBeds(bridge)).flatMap((bed) => bed.plants);
+    const expected = foliage.reduce(
+      (sum, p) => sum + (p.flower ? 1 : p.grass ? 0 : p.size < 0.34 ? 3 : 4),
+      0,
+    );
+    assert.equal(leaves, expected, "each broad leaf retains its terminal fold");
     disposeScene(mesh);
   }
 });
@@ -524,7 +589,10 @@ test("four verge profiles share a shader and keep all 444 flower heads within th
     const { attributes, index } = mesh.geometry;
     const { color, position } = attributes;
     const code = (i) => color.array[4 * i + 3];
-    const cut = (i) => code(i) < 248 && (code(i) & 7) !== corner.plain;
+    // Count the area of the new narrow grass fans too. Rigid surfaces
+    // and the moving knee of a flower stem are the only uncut corners.
+    const cut = (i) =>
+      code(i) < 248 && ((code(i) & 7) !== corner.plain || code(i) < 160);
     for (let i = 0; i < color.count; i++)
       if (cut(i) && (code(i) & 7) === corner.heart) heads++;
     const triangle = new T.Triangle();
@@ -703,7 +771,8 @@ test("the walking lens keeps every visible pet and flower, including the first f
     decor.mesh.updateMatrixWorld();
     assert.ok(plants.attributes.position.normalized);
     assert.ok(plants.attributes.position.array instanceof Int16Array);
-    assert.ok(plants.index.count > 3000 * 3);
+    const total = plants.index.count / 3;
+    assert.ok(total >= 2700 && total <= 2900, bridge.site.id + " verge " + total);
     const original = plants.index.array.slice();
     const world = Array.from(
       { length: plants.attributes.position.count },
@@ -809,7 +878,7 @@ test("the walking lens keeps every visible pet and flower, including the first f
     for (const obj of [decor.mesh, pets.root, reference.root])
       disposeScene(obj);
   }
-  assert.ok(vergeTriangles <= 665000, "verge work over 480 views: " + vergeTriangles);
+  assert.ok(vergeTriangles <= 580000, "verge work over 480 views: " + vergeTriangles);
 });
 
 test("cats and dogs blink independently, hiding their eye highlights until they reopen", () => {

@@ -661,6 +661,34 @@ export function* woodlandDecor(
       indices.push(l, ridge, b, b, ridge, t);
     }
   }
+  // Two inclined sprays share a buried root. The two tip codes on each
+  // fan also carry its handedness, so no UV or extra colour is needed.
+  function tuft(h: number) {
+    const root = point(0, -0.018, 0, leaf, 0.35);
+    const phase = tau * random();
+    // Frost and dry seed heads catch a different light from fern tips.
+    const highlight = id === "lab" ? 0xf7cb69 : id === "sky" ? 0xabede7 : tip;
+    for (let j = 0; j < 2; j++) {
+      const a = phase + j * 1.58;
+      const x = Math.cos(a) * h,
+        z = Math.sin(a) * h;
+      const wide = 0.425 + 0.2 * random();
+      const lean = 0.19 + 0.31 * random();
+      const bend = h < 0.2 ? 13 : 17; // stiffness 18/19 or 14/15
+      const top = positions.length / 3;
+      for (const sign of [-1, 1]) {
+        point(
+          sign * x * wide - lean * z,
+          h * (0.81 + 0.38 * random()),
+          sign * z * wide + lean * x,
+          highlight,
+          0.66 + 0.57 * random(),
+          (sign < 0 ? bend : bend - 1) / 31,
+        );
+      }
+      indices.push(root, top, top + 1);
+    }
+  }
   function wildflower(h: number, c: number, side: number) {
     const r = h * (0.506 + random() * 0.143);
     const tilt = random() - 0.5;
@@ -738,9 +766,10 @@ export function* woodlandDecor(
   for (const { plants, depth } of vergeBeds(bridge)) {
     const tone = random() < 0.5 ? bloom : light;
     const contrast = tone === bloom ? light : bloom;
-    for (const { u, v, size, flower } of plants) {
+    for (const { u, v, size, flower, grass } of plants) {
       anchor(u, v);
-      if (flower)
+      if (grass) tuft(size);
+      else if (flower)
         wildflower(size, random() < 0.32 ? contrast : tone, Math.sign(u));
       else fern(size);
     }
