@@ -4,6 +4,7 @@ import { waterGarden } from "./water-garden";
 import * as T from "three";
 import { fixLocal } from "./parts";
 import { pondFish } from "./pond-fish";
+import { solarImage, solarProjection } from "./archive-sun";
 
 const level = 0.025;
 const tau = 2 * Math.PI;
@@ -23,6 +24,7 @@ const waterFragment = /* glsl */ `
   uniform float phase;
   uniform vec2 lighting;
   uniform sampler2D contact;
+  ${solarProjection}
   ${waveField}
   void main() {
     vec2 p = vWorld.xz;
@@ -47,11 +49,21 @@ const waterFragment = /* glsl */ `
     vec3 ray = reflect(-eye, normal);
 
     // Trace the reflected ray to its closest approach to the central beam.
-    float t = clamp(-dot(p, ray.xz) / max(.001, dot(ray.xz, ray.xz)), 0., 10.);
-    float miss = length(p + ray.xz * t);
-    float beam = (1. - smoothstep(.16, 1.06, miss)) *
-                 (1. - smoothstep(2.6, 3.6, vWorld.y + ray.y * t));
-    float fresnel = pow(clamp(1. - dot(eye, normal), 0., 1.), 4.);
+    float rr=dot(ray.xz,ray.xz);
+    float pr=dot(p,ray.xz);
+    float t=clamp(-pr/max(.001,rr),0.,10.);
+    float miss=length(p+ray.xz*t);
+    float h=solarDisc.x-vWorld.y;
+    float beam=(1.-smoothstep(.09,.82,miss))*(1.-smoothstep(h-.46,h+.18,ray.y*t));
+    // Both images bend with the same waves. Broaden the solar limb
+    // before it becomes smaller than a pixel at the far bank.
+    float gap=solarMiss(r*r,-pr,ray.y,h);
+    float sun2=solarDisc.y*solarDisc.y;
+    float blurDisc=min(.73,.22+footprint*3.);
+    float discImage=1.-smoothstep(sun2-blurDisc,sun2+blurDisc,gap);
+    float fresnel=clamp(1.-dot(eye,normal),0.,1.);
+    fresnel*=fresnel;
+    fresnel*=fresnel;
     vec3 sky = mix(vec3(.088, .48, .67), vec3(.53, .84, 1.),
                    smoothstep(-.1, .28, ray.y));
     float depth = smoothstep(3., 3.55, r) * (1. - smoothstep(4.19, 4.65, r));
@@ -82,29 +94,36 @@ const waterFragment = /* glsl */ `
     // Carry the average glow beyond the last resolved filament.
     water+=vec3(.018,.031,.025)*shade*depth*(1.-detail);
     // Project the actual circular railing into the ripples.
-    float rr=max(.01,dot(ray.xz,ray.xz));
-    float pr=dot(p,ray.xz);
+    rr=max(.01,rr);
     float rimDistance=(sqrt(max(0.,pr*pr+rr*(4.74*4.74-r*r)))-pr)/rr;
     vec2 rim=p+ray.xz*rimDistance;
-    float azimuth=atan(rim.x,rim.y+.00001);
+    // Fold 24 posts without a longitude or a trigonometric seam.
+    // sin(12a) = 3 sin(4a) - 4 sin(4a)^3.
+    vec2 unit=normalize(rim);
+    float four=4.*unit.x*unit.y*(unit.y*unit.y-unit.x*unit.x);
+    float postDistance=abs(four*(3.-4.*four*four));
     float railY=rimDistance*ray.y;
     float blurY=min(.48,.42*fwidth(railY));
     float rail=(1.-smoothstep(.04,.14+blurY,abs(railY-1.155)))*(.18/(.18+blurY));
     // Finite arc width avoids flicker at the azimuth seam.
     float blurX=min(.66,1.25*length(fwidth(rim)));
-    float post=(1.-smoothstep(.08,.24+blurX,abs(sin(12.*azimuth))))*(.32/(.32+blurX));
+    float post=(1.-smoothstep(.08,.24+blurX,postDistance))*(.32/(.32+blurX));
     float reflection=smoothstep(.02,.22,railY)*(1.-smoothstep(1.08,1.24,railY));
     water=mix(water,vec3(.018,.04,.066),reflection*post*(.23+.6*fresnel));
     water=mix(water,vec3(.8,.42,.11)*shade,rail*(.29+.41*fresnel));
     water+=vec3(.4,.65,.62)*max(0.,pulse.z)*shade;
     vec3 sun = normalize(vec3(-16., 24., -9.));
-    float shine = pow(clamp(dot(ray, sun), 0., 1.), 86.);
+    float shine = 0.;
+    float facing = dot(ray,sun);
+    if(facing>.90)shine=pow(min(facing,1.),86.);
     water += vec3(1., .92, .69) * shade * (shine + sparkle * (.14 + .87 * detail));
     water = mix(water, vec3(1.22, .56, .083), beam * (.54 + .29 * wave.y));
     water += vec3(1., .76, .28) * beam * sparkle;
+    water += vec3(1.42,.74,.19)*discImage*(.76+.21*wave.x)
+           + vec3(.39,.117,.017)/(1.+1.92*gap);
     // Leave the submerged meshes visible through the clear centre,
     // with stronger reflections near grazing incidence and in sun glints.
-    float clear=depth*(1.-.93*fresnel)*(1.-.72*beam);
+    float clear=depth*(1.-.93*fresnel)*(1.-.72*max(beam,discImage));
     float shadow=texture2D(contact,p*.1+.5).r;
     water*=1.-shadow*vec3(.86,.69,.65);
     // Preserve mean coverage instead of exposing the bed abruptly at range.
@@ -116,7 +135,11 @@ const waterFragment = /* glsl */ `
   }
 `;
 
-export function reflectingPool(scene: T.Scene, land: T.Group) {
+export function reflectingPool(
+  scene: T.Scene,
+  land: T.Group,
+  disc = solarImage().disc,
+) {
   const waves = poolWaves();
   const lighting = { value: new T.Vector2() };
   const phase = { value: 0 };
@@ -139,6 +162,7 @@ export function reflectingPool(scene: T.Scene, land: T.Group) {
         phase,
         lighting,
         contact: { value: shadow },
+        solarDisc: disc,
       },
       transparent: true,
       depthWrite: true,

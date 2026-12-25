@@ -2,7 +2,7 @@ import * as T from "three";
 import { crownAssembly, type Finish } from "./crown";
 import { bake, box, drum, part, radial, rigidTools } from "./parts";
 import { wellGuard } from "./well-guard";
-import { miniatureSun } from "./archive-sun";
+import { miniatureSun, solarImage } from "./archive-sun";
 import { races } from "./archive-races";
 import { clutchOpen } from "./shaft-flight";
 
@@ -10,10 +10,17 @@ const tau = 2 * Math.PI;
 const depth = 6.12;
 const throat = 3.02;
 
+function turn(steps: number, ...profile: [number, number][]) {
+  return new T.LatheGeometry(
+    profile.map(([r, h]) => new T.Vector2(r, h)),
+    steps,
+  ).deleteAttribute("uv");
+}
+
 // A cutaway with a continuous wall behind the projecting galleries. The
 // pattern is periodic around the cylinder, including the last window bay.
 function galleries(land: T.Group, m: Finish, front: { value: number }) {
-  const { box, ring } = rigidTools();
+  const { box } = rigidTools();
   const panels = new T.ShaderMaterial({
     side: T.BackSide,
     uniforms: { front },
@@ -81,21 +88,16 @@ function galleries(land: T.Group, m: Finish, front: { value: number }) {
     0,
   ).rotation.x = -Math.PI / 2;
   // One continuous bent flange per floor. Open centre all the way down.
-  const profile = [
-    [3.05, -0.21],
-    [2.86, -0.17],
-    [2.8, -0.03],
-    [2.86, 0.018],
-    [3.05, 0.018],
-  ];
-  const flange = new T.LatheGeometry(
-    profile.reverse().map(([r, h]) => new T.Vector2(r, h)),
-    72,
-  );
+  // The lens is part of the flange profile, not a separate tube
+  // intersecting it. Match the two rims at all 72 angular samples.
+  const top = turn(72, [3.05, 0.018], [2.86, 0.018], [2.816, -0.017]);
+  const light = turn(72, [2.816, -0.017], [2.778, -0.043], [2.817, -0.069]);
+  const lower = turn(72, [2.817, -0.069], [2.86, -0.17], [3.05, -0.21]);
   for (let i = 0; i < 4; i++) {
     const y = (-i * depth) / 4;
-    part(land, flange, m.grey, 0, y, 0);
-    ring(land, m.amber, 2.8, y - 0.043, 0.022);
+    part(land, top, m.grey, 0, y, 0);
+    part(land, light, m.amber, 0, y, 0);
+    part(land, lower, m.grey, 0, y, 0);
   }
   radial(land, 8, (a) => {
     box(a, m.ink, 0, -3, 2.82, 0.22, 6, 0.28);
@@ -125,13 +127,27 @@ function winding(land: T.Group, clock: ReturnType<typeof miniatureSun>) {
         float angle=atan(local.z,local.x+.00001);
         vec3 c;
         if(local.y>.5){
-          float spoke=abs(sin(angle*16.));
-          float slot=smoothstep(.73,.91,spoke);
-          float trim=1.-smoothstep(.005,.013,abs(r-.65));
-          float arc=smoothstep(.46,.48,r)*(1.-smoothstep(.59,.603,r));
-          float glow=exp2(-6.9*r*r);
-          c=vec3(.044,.025,.032)+vec3(1.,.58,.18)*(arc*slot+trim);
-          c+=vec3(2.2,1.33,.41)*glow+vec3(.76,.67,.56)*(1.-smoothstep(.14,.27,r));
+          // Sixteen sectors index the actual shoes. An inner pair of
+          // indicators runs ahead of the opening pulse. Filter both axes
+          // in world units so a distant dial settles into a steady ring.
+          float cycle=angle*2.54647909;
+          float tooth=abs(fract(cycle+.5)-.5);
+          float pixel=max(.001,length(fwidth(local.xz)));
+          float focus=1.-smoothstep(.014,.073,pixel);
+          float major=1.-smoothstep(.034,.067+pixel,abs(r-.546));
+          float notch=1.-smoothstep(.16,.22+pixel,tooth);
+          float slot=mix(.38,notch,focus)*major;
+          float trim=1.-smoothstep(.003,.012+pixel,abs(r-.664));
+          float ticks=1.-smoothstep(.07,.21,abs(fract(cycle*5.+.5)-.5));
+          float ring=1.-smoothstep(.006,.028+pixel,abs(r-.706));
+          float rim=trim*(.011/(.011+pixel))+ring*ticks*focus;
+          float flare=.5+.5*cos(angle*2.-phase*6.);
+          float pilot=(1.-smoothstep(.005,.028+pixel,abs(r-.39)))*flare*flare;
+          float glow=exp2(-8.9*r*r);
+          vec3 brass=vec3(1.,.51,.093);
+          c=vec3(.027,.019,.025)+brass*(slot*(.83+.68*charge)+rim);
+          c+=vec3(2.34,1.23,.36)*glow+vec3(.76,.67,.56)*(1.-smoothstep(.14,.27,r));
+          c+=mix(brass,vec3(.09,.84,1.),charge)*pilot*1.7;
         } else {
           float h=local.y+.44;
           float sweep=cos(h*5.28-phase*4.);
@@ -170,28 +186,47 @@ function generator(land: T.Group, m: Finish) {
   drum(land, m.copper, 0, -4.9, 0, 1.4, 0.19);
   ring(land, m.brass, 1.37, -4.79, 0.069);
   ring(land, m.amber, 1.08, -4.795, 0.03);
+  const levels = [-4.28, -3.09, -1.9, -0.71];
   radial(land, 12, (a, i) => {
     box(a, i % 3 ? m.ivory : m.orange, 0, -4.82, 1.38, 0.44, 0.38, 0.41);
     box(a, m.ink, 0, -4.63, 1.38, 0.32, 0.07, 0.27);
     box(a, m.amber, 0, -4.59, 1.38, 0.24, 0.03, 0.11);
     box(a, m.copper, 0, -2.31, 0.586, 0.041, 5, 0.048);
     box(a, m.brass, 0, -2.31, 0.84, 0.059, 5, 0.067);
-    for (const y of [-4.28, -3.09, -1.9, -0.71]) {
+    for (const y of levels) {
       box(a, m.ink, 0, y, 0.952, 0.138, 0.24, 0.136);
       box(a, m.grey, 0, y, 1.01, 0.117, 0.146, 0.063);
       box(a, i % 3 ? m.white : m.orange, 0, y, 1.05, 0.078, 0.047, 0.02);
       if (i % 2 === 0) box(a, m.copper, 0, y, 0.7, 0.097, 0.13, 0.37);
     }
   });
-  for (const y of [-4.28, -3.09, -1.9, -0.71]) {
-    ring(land, m.copper, 0.91, y, 0.081);
-    ring(land, m.white, 0.91, y + 0.07, 0.035);
-    ring(land, m.ink, 0.895, y - 0.087, 0.046);
+  // Turn only the exposed profile. The previous three overlapping tubes
+  // left their inner faces buried, including behind the illuminated lip.
+  // Use the same segment count across finishes so the joints stay closed.
+  const liner = turn(36, [0.91, 0.102], [0.824, 0.06], [0.824, -0.11],
+    [0.92, -0.11], [0.944, -0.074]);
+  const flange = turn(36, [0.944, -0.074], [0.991, -0.043],
+    [0.991, 0.024], [0.954, 0.051]);
+  const lens = turn(36, [0.954, 0.051], [0.954, 0.084], [0.91, 0.102]);
+  for (const y of levels) {
+    part(land, liner, m.ink, 0, y, 0);
+    part(land, flange, m.copper, 0, y, 0);
+    part(land, lens, m.white, 0, y, 0);
   }
-  drum(land, m.ink, 0, 0.25, 0, 1.25, 0.32);
-  ring(land, m.brass, 1.24, 0.385, 0.057);
-  drum(land, m.grey, 0, 0.46, 0, 0.89, 0.13);
-  ring(land, m.amber, 0.79, 0.525, 0.045);
+
+  // Bevel the head of the spindle around the luminous dial, leaving a
+  // real gap under the shoe. The winding continues into the underside.
+  const seat = turn(48, [0.49, 0.09], [1.18, 0.09], [1.25, 0.16], [1.25, 0.34]);
+  const bezel = turn(48, [1.25, 0.34], [1.296, 0.36], [1.296, 0.401],
+    [1.261, 0.427], [1.212, 0.427]);
+  const shoulder = turn(48, [1.212, 0.427], [1.192, 0.403],
+    [0.89, 0.403], [0.89, 0.491], [0.844, 0.528]);
+  const rim = turn(48, [0.844, 0.528], [0.818, 0.552],
+    [0.782, 0.552], [0.758, 0.518]);
+  part(land, seat, m.ink, 0, 0, 0);
+  part(land, bezel, m.brass, 0, 0, 0);
+  part(land, shoulder, m.grey, 0, 0, 0);
+  part(land, rim, m.amber, 0, 0, 0);
   radial(land, 16, (a) => {
     box(a, m.copper, 0, 0.423, 1.03, 0.068, 0.04, 0.206);
   });
@@ -275,6 +310,7 @@ export function archiveWell(
   land: T.Group,
   m: Finish,
   glass: T.Material,
+  image = solarImage(),
 ) {
   const clock = miniatureSun(scene);
   galleries(land, m, clock.front);
@@ -304,6 +340,7 @@ export function archiveWell(
     inner.position.y = level - 0.67 * parting;
     outer.position.y = level + 0.46 * parting;
     clock.sun.scale.setScalar(1 + 0.14 * energy);
+    image.follow(clock.sun);
     inner.rotation.set(
       0.24 * tilt,
       spin * 2 + levelled * Math.PI * 0.5,

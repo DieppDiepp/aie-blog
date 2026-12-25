@@ -1043,7 +1043,7 @@ test("sustained very slow motion frames still reduce resolution, isolated stalls
   assert.ok(Math.abs(scale() - 0.7) < 1e-6);
 });
 
-function wellFixture() {
+function wellFixture(image) {
   const { archiveWell } = require("./.compiled/archive-well.js");
   const scene = new T.Scene();
   const land = group(scene);
@@ -1060,10 +1060,10 @@ function wellFixture() {
       "white",
     ].map((name) => [name, lit(0xffffff)]),
   );
-  const step = archiveWell(scene, land, m, lit(0xffccaa));
+  const step = archiveWell(scene, land, m, lit(0xffccaa), image);
   bake(land, "compact");
   scene.updateMatrixWorld();
-  return { scene, land, step, sun: scene.getObjectByName("Archive sun") };
+  return { scene, land, m, step, sun: scene.getObjectByName("Archive sun") };
 }
 
 test("the well curb has a solid ledge and both sides of the glass survive the descent", (t) => {
@@ -1210,6 +1210,66 @@ test("approaching the archive raises the sun independently of frame rate and red
     assert.ok(sun.position.y < start + 0.081);
   }
   assert.ok(Math.max(...heights) - Math.min(...heights) < 1e-6);
+});
+
+test("the well light and both reflected discs follow the sun through the same stroke", (t) => {
+  const { solarImage, solarProjection } = require("./.compiled/archive-sun");
+  const { deck } = require("./.compiled/plaza-deck");
+  const { reflectingPool } = require("./.compiled/well");
+  const { fixLocal, disposeScene } = require("./.compiled/parts");
+  const lamp = new T.PointLight();
+  fixLocal(lamp);
+  const image = solarImage(lamp);
+  const { scene, land, step, sun } = wellFixture(image);
+  scene.add(lamp);
+  const pool = reflectingPool(scene, land, image.disc);
+  const stone = new T.DataTexture();
+  const map = new T.Texture();
+  const floor = deck(land, stone, { uniforms: {} }, () => map, image.disc);
+  t.after(() => {
+    disposeScene(scene);
+    stone.dispose();
+    map.dispose();
+  });
+  for (const courtOnly of [true, false]) {
+    const shader = { ...T.ShaderLib.standard, uniforms: {} };
+    floor.userData.courtOnly = courtOnly;
+    floor.onBeforeCompile(shader);
+    assert.equal(shader.uniforms.solarDisc, pool.material.uniforms.solarDisc);
+    for (const code of [shader.fragmentShader, pool.material.fragmentShader]) {
+      assert.ok(code.includes(solarProjection));
+      assert.equal(code.match(/solarMiss\(/g).length, 2);
+    }
+  }
+  // Folding the rim must land on all 24 posts, including both sides
+  // of the longitude seam and the centres of the glass panes.
+  assert.doesNotMatch(pool.material.fragmentShader, /atan\(/);
+  const { wellRail } = require("./.compiled/well-rail");
+  for (let i = -720; i <= 720; i++) {
+    const angle = i * Math.PI / 720;
+    const x = Math.sin(angle), z = Math.cos(angle);
+    const four = 4 * x * z * (z * z - x * x);
+    const post = Math.abs(four * (3 - 4 * four * four));
+    const target = Math.abs(Math.sin(angle * wellRail.posts / 2));
+    assert.ok(Math.abs(post - target) < 1e-12);
+  }
+  const disk = pool.material.uniforms.solarDisc.value;
+  const world = new T.Vector3();
+  for (const near of [false, true]) {
+    step(0, true, near);
+    const rest = disk.clone();
+    for (const progress of [0, 0.13, 0.24, 0.28, 0.35, 0.56, 0.27, 0]) {
+      step(0, false, near, progress);
+      assert.equal(disk.x, sun.position.y);
+      assert.equal(disk.y, 0.72 * sun.scale.x);
+      assert.equal(lamp.getWorldPosition(world).y, disk.x);
+      assert.ok(disk.x >= rest.x);
+      if (progress >= 0.35) assert.ok(disk.x > rest.x + 0.36);
+    }
+    assert.ok(rest.equals(disk));
+    step(0.4, true, near, 0.5);
+    assert.ok(rest.equals(disk));
+  }
 });
 
 test("the archive levels its races, parts the two sets of jaws and sends one pulse down the winding", () => {
@@ -1395,6 +1455,9 @@ test("the corona keeps one clock with the emitter and bounds the glow even from 
   const p = g.attributes.position;
   const center = column.position.y,
     radius = g.boundingSphere.radius;
+  const { prominence } = require("./.compiled/archive-sun");
+  assert.ok(p.normalized && p.array instanceof Int16Array);
+  const strips = new Map();
   let area = 0;
   const points = [new T.Vector3(), new T.Vector3(), new T.Vector3()];
   for (let i = 0; i < g.index.count; i += 3) {
@@ -1403,17 +1466,50 @@ test("the corona keeps one clock with the emitter and bounds the glow even from 
     );
     assert.equal(a.z, b.z);
     assert.equal(b.z, c.z);
-    const scale = a.z === 0 ? (0.72 * 1.14) ** 2 : 3.52 - 0.532;
+    if (a.z < 0) {
+      // Encoded x is progress, not a spatial coordinate. Bound each
+      // triangle by half the full ribbon width times its longest edge.
+      const k = Math.round(-8 * a.z);
+      const u = Math.min(a.x, b.x, c.x), v = Math.max(a.x, b.x, c.x);
+      assert.ok(k > 0 && k <= 6 && u >= 0 && v <= 1 && v > u);
+      const section = strips.get(k) ?? new Map();
+      section.set(u, (section.get(u) ?? 0) + 1);
+      strips.set(k, section);
+      const arc = (v - u) * Math.PI;
+      const length = arc * Math.max(prominence.peak + prominence.lift -
+        (0.72 - prominence.depth), prominence.span + prominence.flare);
+      area += prominence.width * (length + 2 * prominence.width);
+      continue;
+    }
+    const scale = a.z === 0 ? (2 * 0.72 * 1.14) ** 2 : 3.52 - 0.532;
     area += b.sub(a).cross(c.sub(a)).length() * 0.5 * scale;
   }
-  // The old billboard always covered 20 square metres.
-  assert.ok(area < 11);
+  assert.equal(strips.size, 6);
+  for (const strip of strips.values()) {
+    assert.equal(strip.size, 9);
+    for (const triangles of strip.values()) assert.equal(triangles, 2);
+  }
+  assert.ok(area < 9.4, "additive area " + area);
   for (let i = 0; i <= 160; i++) {
     step(0.06, false, i >= 20, i / 160);
     assert.equal(glow.height.value, sun.position.y);
     for (let j = 0; j < p.count; j++) {
-      const r = Math.hypot(p.getX(j), p.getY(j));
-      if (p.getZ(j) === 0) {
+      if (p.getZ(j) < 0) {
+        // Any rotation preserves the distance to the spindle centre.
+        // Both feet stay under the packed photosphere at maximum reach.
+        const t = p.getX(j), angle = Math.PI * t;
+        const ball = 0.72 * sun.scale.x;
+        const root = ball - prominence.depth;
+        const high = root + Math.sin(angle) *
+          (prominence.peak + prominence.lift - root);
+        const far = Math.cos(angle) * (prominence.span + prominence.flare);
+        const extent = Math.hypot(high, far) + prominence.width;
+        assert.equal(Math.abs(p.getY(j)), 1);
+        if (t === 0 || t === 1) assert.ok(extent < ball - 0.005);
+        assert.ok(extent < 1.02, "inner bearing clearance");
+        assert.ok(Math.abs(sun.position.y - center) + extent < radius);
+      } else if (p.getZ(j) === 0) {
+        const r = 2 * Math.hypot(p.getX(j), p.getY(j));
         assert.ok(r > 0.9);
         assert.ok(
           Math.abs(sun.position.y - center) + r * 0.72 * sun.scale.x < radius,
@@ -1444,8 +1540,36 @@ test("two bearings, thirty-two shutters, plasma and beam need only four draws", 
     });
   }
   assert.equal(draws, 4);
-  assert.ok(faces <= 3900, faces);
-  assert.ok(bytes <= 61440, bytes);
+  assert.ok(faces <= 3790, faces);
+  assert.ok(bytes <= 60400, bytes);
+});
+
+test("each machined collar and the gallery lights close around the descent", (t) => {
+  const { scene, land, m } = wellFixture();
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  const ray = new T.Raycaster();
+  // Look between the rods. The eight gallery posts and tower feet
+  // can be closer to the lens than the flange being checked.
+  const grey = land.getObjectByProperty("material", m.grey);
+  const lens = land.getObjectByProperty("material", m.amber);
+  for (let i = 0; i < 12; i++) {
+    const angle = (i + 0.44) * Math.PI / 6;
+    const axis = new T.Vector3(Math.sin(angle), 0, Math.cos(angle));
+    const inward = axis.clone().negate();
+    for (let j = 0; j < 4; j++) {
+      for (const dy of [-0.084, -0.04, 0.02, 0.067, 0.09]) {
+        ray.set(axis.clone().multiplyScalar(2.1).setY(-0.71 - j * 1.19 + dy), inward);
+        const hit = ray.intersectObject(land)[0];
+        assert.ok(hit && hit.distance >= 1.10 && hit.distance < 1.20);
+      }
+      for (const dy of [-0.081, -0.055, -0.029, -0.012]) {
+        ray.set(axis.clone().multiplyScalar(2.1).setY(-j * 1.53 + dy), axis);
+        const lit = dy > -0.069 && dy < -0.017;
+        const hit = ray.intersectObject(lit ? lens : grey).find((h) => h.distance > 0.65);
+        assert.ok(hit && Math.abs(hit.distance - (lit ? 0.695 : 0.72)) < 0.006);
+      }
+    }
+  }
 });
 
 test("entrance cameras start on the walk lens and frame the extended instrument without moving the player", () => {

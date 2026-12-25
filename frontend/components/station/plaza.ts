@@ -32,6 +32,7 @@ import { floorRadius } from "./room-layout";
 import { roomFloor, scaleShell } from "./pavilion-size";
 import { indoorWalk } from "./room-walk";
 import { archiveWell } from "./archive-well";
+import { solarImage } from "./archive-sun";
 import { canopies } from "./canopies";
 import { windows } from "./windows";
 import { satellites } from "./satellites";
@@ -133,7 +134,7 @@ export function plaza(
   fill.position.set(4, 6, 14);
   scene.add(fill);
   const source = new T.PointLight(0xff8b14, 18, 7.8);
-  source.position.set(0, 3.2, 0);
+  const image = solarImage(source);
   scene.add(source);
   const land = group(scene);
   const load = scenery?.load;
@@ -143,12 +144,12 @@ export function plaza(
   const surfaceWhale = cloudWhale(scene, sky.uniforms, sea, breath);
   const ambient = new T.HemisphereLight(0xf1f7ff, 0x8792a6, 0.65);
   scene.add(ambient);
-  // Daylight animates colour and power, keeping every light in place.
+  // Only the centre light changes position, in sync with the archive.
   for (const light of [sun, fill, source, ambient]) fixLocal(light);
   const screen = islandScreen();
   const air = new Crosswind();
   const springs = springWater(sky.uniforms, sea.journey, air.force);
-  const floor = deck(land, stone, springs, load);
+  const floor = deck(land, stone, springs, load, image.disc);
   floor.addEventListener("dispose", () => {
     stone.dispose();
     springs.mirror.dispose();
@@ -203,11 +204,11 @@ export function plaza(
   const skirt = promenadeHull(scene, hull.paint);
   floatingCrags(land, stone);
   const transit = skyway(scene, land, palette, sky.uniforms);
-  const pool = reflectingPool(scene, land);
+  const pool = reflectingPool(scene, land, image.disc);
   const gates = portals(scene, { ink, brass, ivory, orange, white, grey });
   const petals = fallenPetals(scene, air.force);
   const standards = bridgeStandards(scene, air, sky.uniforms.skyWeights);
-  const motor = archiveWell(scene, land, palette, pane);
+  const motor = archiveWell(scene, land, palette, pane, image);
   const { box, drum, ring } = rigidTools();
   const shells = roomShells();
   const slabs = pavilionSlabs();

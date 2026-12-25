@@ -2,6 +2,7 @@ import { shoals, type springWater } from "./spring-water";
 import { stoneMean, stoneSize } from "./stone-paint";
 import { islandDeck } from "./island-deck";
 import { railBounce } from "./well-rail";
+import { solarImage, solarProjection } from "./archive-sun";
 import { innerDrain, outerDrain } from "./court-paint";
 import { courtFinish } from "./court-finish";
 import { turfFinish, turfTexels } from "./turf-finish";
@@ -62,6 +63,7 @@ export function deck(
   stone: T.DataTexture,
   water: ReturnType<typeof springWater>,
   load: LoadSheet = localSheet,
+  disc = solarImage().disc,
 ) {
   const map = load("deck");
   const material = new T.MeshStandardMaterial({
@@ -75,10 +77,12 @@ export function deck(
   material.onBeforeCompile = function (shader) {
     const court = this.userData.courtOnly;
     shader.uniforms.strata = { value: stone };
+    shader.uniforms.solarDisc = disc;
     if (!court) Object.assign(shader.uniforms, water.uniforms);
     shader.fragmentShader =
       "uniform sampler2D strata;\n" +
       (court ? "#define STATION_COURT\n" : shoals) +
+      solarProjection +
       railBounce +
       (court ? "" : polishedStone + walkwayFinish + turfFinish) +
       courtFinish +
@@ -269,12 +273,7 @@ export function deck(
         float grain=fract(dot(panelId,vec2(.314,.711)));
         float pore=chalk+flecks;
         float slope=(grain-.5)*.063+detail*pore*.023;
-        float streak=abs(dot(deckPoint,vec2(ray.z,-ray.x))+slope*6.);
-        float glint=1.-smoothstep(.03,.75+grain*.64,streak);
-        float height=radius*ray.y;
         float toward=-dot(deckPoint,ray.xz);
-        float face=smoothstep(.35,1.4,toward);
-        float gold=glint*face*(1.-smoothstep(1.,5.5,abs(height-2.65)));
         float grazing=1.-clamp(ray.y+slope,0.,1.);
         float sky=grazing*grazing*grazing;
         float power=gloss*(.5+.4*grain+.22*detail*pore);
@@ -284,11 +283,24 @@ export function deck(
           outgoingLight+=galleryBounce(nearestWall,ray,scatterLight,emissive.r,outgoingLight)*gloss;
         }
         #endif
-        if(radius<11.2 && spread<.15){
+        // A ray pointing away from the well cannot hit the guard or
+        // its light. Keep the whole calculation off the bridges.
+        if(radius<11.2 && spread<.15 && toward>0.){
           float channel=abs(radius-(radius<7.?${innerDrain}:${outerDrain}));
           float polish=mix(.24,1.,smoothstep(.145,.22,channel));
           polish*=1.-smoothstep(.48,.74,roughnessFactor);
-          outgoingLight+=railBounce(deckPoint,ray,toward,spread,slope,emissive.r,outgoingLight)*power*polish;
+          float polished=power*polish;
+          outgoingLight+=railBounce(deckPoint,ray,toward,spread,slope,emissive.r,outgoingLight)*polished;
+          // Share the rail's polish and roughness. The offset runs
+          // across the eye ray, leaving the projection along it intact.
+          vec2 chip=deckPoint+vec2(ray.z,-ray.x)*(slope*6.);
+          float h=solarDisc.x+${(-deckY).toFixed(3)}+slope*4.;
+          float miss=solarMiss(dot(chip,chip),toward,ray.y,h);
+          float size2=solarDisc.y*solarDisc.y;
+          float hot=1.-smoothstep(.12*size2,2.28*size2+.45*roughnessFactor,miss);
+          float reach=(1.-smoothstep(8.,11.2,radius))*(1.-smoothstep(.08,.15,spread));
+          vec3 tint=vec3(1.,.35,.049)/(1.+.67*miss)+vec3(1.,.71,.23)*hot;
+          outgoingLight+=tint*(reach*(.41+.46*emissive.r)*polished);
         }
         outgoingLight+=vec3(1.,.41,.09)*guide*(.33+1.65*emissive.r);
         // Light from the west clerestory grazes the polished floor.
@@ -296,7 +308,6 @@ export function deck(
         float shine=smoothstep(.895,1.,windowRay+.021*pore);
         outgoingLight+=vec3(.54,.39,.22)*shine*shine*power*(1.-emissive.r);
         outgoingLight+=vec3(.13,.22,.33)*sky*power*(1.-emissive.r);
-        outgoingLight+=vec3(1.,.54,.15)*gold*power*(.35+.25*emissive.r);
       }
       #ifndef STATION_COURT
       if(earth || spring>.001){
