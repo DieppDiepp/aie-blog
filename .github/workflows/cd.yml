@@ -1,7 +1,4 @@
-# CD stage 1: build the shippable Docker images and push them to GHCR.
-# This does NOT touch the VPS yet (deploy is added in a later step). It runs on
-# every push to main, in parallel with ci.yml. CI checks correctness fast;
-# CD produces the actual artifact to ship ("build once, run anywhere").
+# Build on GitHub, then pull the exact release on the shared VPS.
 name: CD
 
 on:
@@ -82,9 +79,7 @@ jobs:
           source: compose.prod.yml
           target: /home/${{ secrets.VPS_USER }}/aie-blog
 
-      # Pull the exact images for this commit and restart the stack. IMAGE_TAG
-      # is the git SHA, so the VPS runs the same bytes CI built and tested.
-      - name: Pull images and restart the stack
+      - name: Deploy and check the web and API containers
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.VPS_HOST }}
@@ -92,17 +87,22 @@ jobs:
           port: ${{ secrets.VPS_SSH_PORT }}
           key: ${{ secrets.VPS_SSH_KEY }}
           script: |
+            set -eu
             cd ~/aie-blog
             export IMAGE_TAG=${{ github.sha }}
-            docker compose -f compose.prod.yml --env-file .env.prod pull
-            docker compose -f compose.prod.yml --env-file .env.prod up -d
-            # Remove images no longer used by any container. Uses -a because old
-            # versions keep their SHA tag, so dangling-only prune would leave them
-            # and disk usage would grow with every deploy.
-            docker image prune -a -f
-            # Named tunnel: the public address is fixed (aiengineerblog.com), so
-            # there is no random URL to scrape. Just confirm the connector
-            # registered its edge connections in the Actions log.
-            sleep 8
+            compose() { docker compose -f compose.prod.yml --env-file .env.prod "$@"; }
+            # The database and tunnel have independent upgrade schedules.
+            # Never prune images belonging to other projects on this host.
+            compose pull api web
+            compose up -d --wait --wait-timeout 90
+            compose exec -T web node -e '
+              (async () => {
+                for (const path of ["/", "/api/studio/public"]) {
+                  const response = await fetch("http://127.0.0.1:3000" + path, { signal: AbortSignal.timeout(10000) });
+                  if (!response.ok) throw Error(path + " returned " + response.status);
+                  await response.arrayBuffer();
+                  console.log(path, response.status);
+                }
+              })().catch(error => { console.error(error); process.exit(1); });
+            '
             echo "=== Site: https://aiengineerblog.com ==="
-            docker compose -f compose.prod.yml logs cloudflared | grep -Ei 'registered tunnel connection|Connection .* registered' | tail -4 || true
