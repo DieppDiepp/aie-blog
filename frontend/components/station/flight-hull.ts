@@ -2,7 +2,7 @@ import * as T from "three";
 import { dockMotion, dockTools, dockPaint, dockSheet } from "./dock-finish";
 import { panelCoordinates } from "./skyline-panels";
 import { compassDeck } from "./compass-deck";
-import { gardenGlass, winterTerraces } from "./garden-glass";
+import { gardenGlass, gardenReflection, winterTerraces } from "./garden-glass";
 import { instanceUpdates } from "./instance-updates";
 import { flowerBed } from "./ship-layout";
 import { bridges } from "./archipelago";
@@ -270,13 +270,13 @@ export function hullPaint(
  varying vec2 panel;
  uniform float journey;
  ${panelCoordinates}
- ${gardens ? "" : dockMotion}
+ ${gardens ? sampleSky + gardenReflection : dockMotion}
  void main(){
   panel=panelCoordinates(uv);
   world=(instanceMatrix*vec4(position,1.)).xyz;
   mat3 axes=mat3(instanceMatrix);
   N=axes*(normal/vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2])));
-  ${gardens ? "" : "dockPose(world,N,panel,journey);"}
+  ${gardens ? "skyFill=winterSky(panel,world,N);" : "dockPose(world,N,panel,journey);"}
   vec4 mvPosition=viewMatrix*vec4(world,1.);
   gl_Position=projectionMatrix*mvPosition;
   #include <fog_vertex>
@@ -295,7 +295,8 @@ export function hullPaint(
  // the neighbouring stripe at cell edges. Once a pixel spans a whole
  // period its coverage is exactly 2*w, independent of camera phase.
  float strip(float d,float w,float aa){
-   return clamp((w+aa-abs(d))*.5/aa,0.,min(1.,w/aa));
+   // Clip the overlap in panel units, then normalise only once.
+   return clamp(w+aa-abs(d),0.,2.*min(w,aa))*(.5/aa);
  }
  float repeatLine(float d,float w,float aa){
    float r=min(.5,aa);
@@ -347,7 +348,13 @@ export function hullPaint(
   float frame=smoothstep(.01,.09,edge);
   vec3 sunDir=normalize(vec3(-16.,24.,-9.));
   float sun=max(.0,dot(n,sunDir));
-  float glint=pow(max(.0,dot(ray,sunDir)),48.);
+  // Fixed exponent shared by the hull panels and glass.
+  float spot=max(.0,dot(ray,sunDir));
+  float fourth=spot*spot;
+  fourth*=fourth;
+  float twelfth=fourth*fourth*fourth;
+  float glint=twelfth*twelfth;
+  glint*=glint;
   vec3 light=skyWeights.x*vec3(1.,.93,.83)+skyWeights.y*vec3(.97,.55,.32)+skyWeights.z*vec3(.12,.22,.45);
   vec3 shell=vec3(.041,.054,.074);
   vec3 glow=vec3(0.);
@@ -434,6 +441,17 @@ export function hullPaint(
     glow=gold*((.10+.62*heat)*ribs*vent+.17*rim+.55*seam*(1.-flange));
     glow+=gold*.74*strip(bay,.03,aa.x)*strip(v-.6,.084,aa.y);
   #ifdef GARDEN_DECK
+  }else if(kind==7. && u>1.5){
+    // Recess the illuminated expansion joints between two rolled edges.
+    float lip=strip(edge-.105,.067,aa.y);
+    float bead=strip(edge-.142,.018,aa.y);
+    float joint=repeatLine(dx,.022,aa.x);
+    float washer=strip(abs(dx)-.052,.021,aa.x)*strip(edge-.25,.048,aa.y);
+    float duct=strip(v-.5,.09,aa.y)*strip(dx,.265,aa.x);
+    shell=mix(vec3(.98,.91,.76),vec3(.24,.132,.034),lip);
+    shell*=1.-.61*joint-.84*washer-.85*duct;
+    glow=gold*(.6*bead+1.88*strip(v-.5,.029,aa.y)*strip(dx,.21,aa.x)+.19*washer);
+    frame=1.;
   }else if(kind==7.){
     // Flow lines on the tall vanes. u runs from the foot to the tip.
     float margin=min(v,1.-v);

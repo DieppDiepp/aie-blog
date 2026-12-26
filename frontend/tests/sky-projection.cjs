@@ -18,6 +18,7 @@ module.exports = function checkSkyProjection() {
     gl.attachShader(program, stage);
   }
   if (!window.apronGLSL) throw Error("Missing ground leaf field");
+  if (!window.winterGLSL) throw Error("Missing conservatory projection");
   if (!window.chartGLSL) throw Error("Missing navigation deck projection");
   if (!window.workshopGLSL) throw Error("Missing workshop parallax");
   if (!window.dockGLSL) throw Error("Missing dock motion");
@@ -44,7 +45,7 @@ module.exports = function checkSkyProjection() {
     window.skyProjectionGLSL + window.shoreGLSL + window.causticGLSL + window.turfGLSL +
       window.trainGLSL + window.gardenGLSL + window.trunkGLSL + window.hillGLSL +
       window.rushGLSL + window.panelGLSL +
-      window.dockGLSL + window.workshopGLSL + window.chartGLSL + window.apronGLSL +
+      window.dockGLSL + window.workshopGLSL + window.chartGLSL + window.winterGLSL + window.apronGLSL +
       `
     // An opaque blocker shades the key only. For the back side of a
     // plate, neither light should even sample the depth texture.
@@ -404,6 +405,21 @@ module.exports = function checkSkyProjection() {
       }
       // Check the two optical depths on both rings with oblique rays.
       // Cross the UV seam and clock wrap together, even at negative bays.
+      // Cross the zero pane in both directions, including negative
+      // coordinates. The same pot must reappear after one complete turn.
+      bool winterOK;
+      {
+        float upper=mod(row,2.);
+        vec2 pane=vec2((floor(uv.x*34.)-8.+.37)*(30./17.),uv.y);
+        vec2 slope=(uv*2.-1.)*2.38;
+        vec4 layers=gardenPlanes(pane,slope);
+        vec3 pot=gardenPot(pane.x,upper);
+        vec3 wrap=gardenPot(pane.x+30.,upper);
+        winterOK=distance(pane-layers.zw,slope*vec2(.34,.14))<.00002 &&
+          distance(pane-layers.xy,slope*vec2(1.,.53))<.00002 &&
+          abs(wrap.x-pot.x-17.)<.00002 && distance(pot.yz,wrap.yz)<.00002 &&
+          abs(fract(pot.x)-mix(.58,.05,upper))<.00002;
+      }
       bool chartOK;
       {
         float upper=mod(row,2.);
@@ -458,7 +474,7 @@ module.exports = function checkSkyProjection() {
         distance(spun,axisN)<.0002 && abs(length(spun)-1.)<.0015 &&
         distance(spun.yz,row<254. ? vec2(-sin(3.*a),cos(3.*a)) : vec2(0.,1.))<.003 &&
         steady==vec3(18.17,.08,signZ*.136) && rod==vec3(-1.,0.,0.);
-      verdict=vec4(!jointOK ? .03125 : !silkOK ? .0625 : !courseOK ? .125 : !packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!leavesOK ? .0625 : !chartOK ? .125 : !dockOK ? .25 : !orbit ? .5 : matchBank ? 0. : 1.,
+      verdict=vec4(!jointOK ? .03125 : !silkOK ? .0625 : !courseOK ? .125 : !packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!winterOK ? .03125 : !leavesOK ? .0625 : !chartOK ? .125 : !dockOK ? .25 : !orbit ? .5 : matchBank ? 0. : 1.,
         !rushOK ? .015625 : !reflectionOK ? .03125 : !lilyOK ? .0625 : !lensOK ? .125 : !pavingOK ? .1875 : !turfOK ? .25 : !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
     }`,
   );
@@ -479,6 +495,7 @@ module.exports = function checkSkyProjection() {
     if (buf[i + 2] && buf[i + 2] < 90) throw Error("Turf drift at sample " + i / 4);
     if (buf[i + 2] && buf[i + 2] < 200) throw Error("Petal flight drift at sample " + i / 4);
     if (buf[i + 2]) throw Error("Foliage visibility drift at sample " + i / 4);
+    if (buf[i + 1] && buf[i + 1] < 12) throw Error("Conservatory parallax drift at sample " + i / 4);
     if (buf[i + 1] && buf[i + 1] < 24) throw Error("Ground leaf drift at sample " + i / 4);
     if (buf[i + 1] && buf[i + 1] < 48) throw Error("Navigation deck drift at sample " + i / 4);
     if (buf[i + 1] && buf[i + 1] < 90) throw Error("Dock drift at sample " + i / 4);

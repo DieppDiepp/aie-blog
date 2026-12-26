@@ -267,6 +267,58 @@ test("the three glazed halls meet the roof, close at each end and keep the balco
   }
 });
 
+test("both conservatory ribs have four illuminated bays separate from the three sails", (t) => {
+  const scene = new T.Scene(), land = new T.Group();
+  t.after(() => {
+    lib("parts").disposeScene(scene);
+    lib("parts").disposeScene(land);
+  });
+  const { sails, conservatory } = lib("ship-layout").superstructure;
+  lib("skyline").skyline(scene, new T.ShaderMaterial(), land, () => {},
+    new T.MeshBasicMaterial(), new T.MeshBasicMaterial());
+  const mesh = scene.getObjectByName("Station superstructure");
+  const { attributes: { position, uv }, index } = mesh.geometry;
+  const pose = new T.Matrix4();
+  mesh.getMatrixAt(0, pose);
+  const sides = [new Set(), new Set()];
+  const triangles = [0, 0];
+  let vanes = 0;
+  for (let i = 0; i < index.count; i += 3) {
+    const a = index.getX(i);
+    if ((uv.getY(a) >> 12) !== 7) continue;
+    let side;
+    for (let k = i; k < i + 3; k++) {
+      const j = index.getX(k);
+      assert.equal(uv.getY(j) >> 12, 7);
+      const u = (uv.getX(j) - 256) / 2880;
+      const p = new T.Vector3().fromBufferAttribute(position, j).applyMatrix4(pose);
+      const zone = p.z < sails.z / 2 ? 2 : Number(p.z > 0);
+      if (k === i) side = zone;
+      assert.equal(zone, side, "finish selector cannot change inside a triangle");
+      if (side === 2) assert.ok(u >= 0 && u <= 1);
+      else {
+        assert.ok(u >= 2 && u <= 6);
+        assert.ok(Math.hypot(p.x - conservatory.x, p.z) < conservatory.radius);
+        sides[side].add(u);
+      }
+    }
+    if (side === 2) vanes++;
+    else triangles[side]++;
+  }
+  assert.equal(vanes, 60);
+  assert.deepEqual(triangles, [14, 14]);
+  for (const bays of sides) {
+    assert.equal(bays.size, 8);
+    assert.ok(bays.has(2) && bays.has(6));
+  }
+  const [dock, garden] = mesh.material;
+  assert.match(garden.vertexShader, /skyFill=winterSky/);
+  assert.doesNotMatch(dock.vertexShader, /winterSky/);
+  const panes = garden.fragmentShader.split("vec3 winterGlass(")[1].split("vec4 chartPlanes(")[0];
+  assert.equal((panes.match(/textureLod\(orchard/g) || []).length, 1);
+  assert.doesNotMatch(panes, /skyProjection\(/);
+});
+
 test("the two navigation decks close over 22 bays without a kink in the window normals", (t) => {
   const scene = new T.Scene(), land = new T.Group();
   t.after(() => {

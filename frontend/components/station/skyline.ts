@@ -77,12 +77,13 @@ export function skyline(
     bays: number,
     point: (i: number, k: number) => Point,
     vertical = false,
+    startBay = 0,
   ) {
     for (let i = 0; i <= n; i++) {
       const index = xyz.length / 3;
       for (let k = 0; k < 2; k++) {
         xyz.push(...point(i / n, k));
-        uv.push((6 * bays * i) / n, material * 2 + 1 - k);
+        uv.push(6 * (startBay + (bays * i) / n), material * 2 + 1 - k);
       }
       if (i) {
         const a = index - 2;
@@ -300,7 +301,7 @@ export function skyline(
     ];
     for (let i = 0; i < 4; i++) {
       sweep(
-        [steel, bronze, ivory, bronze][i],
+        [steel, bronze, sail, bronze][i],
         brace.length - 1,
         4,
         (t, k) => {
@@ -315,6 +316,8 @@ export function skyline(
           ];
         },
         true,
+        // The rib face shares the fin finish. The tall sails occupy U=0..1.
+        i === 2 ? 2 : 0,
       );
     }
   }

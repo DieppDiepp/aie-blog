@@ -75,6 +75,12 @@ module.exports = async function checkRecovery(browser, base) {
           const end = code.indexOf("float courtFinish(", start);
           if (start >= 0 && end > start) window.apronGLSL = code.slice(start, end);
         }
+        if (!window.winterGLSL) {
+          const start = code.indexOf("vec4 gardenPlanes(");
+          const end = code.indexOf("vec3 winterGlass(", start);
+          if (start >= 0 && end > start)
+            window.winterGLSL = code.slice(start, end);
+        }
         if (!window.chartGLSL) {
           const start = code.indexOf("vec4 chartPlanes(");
           const end = code.indexOf("vec3 compassGallery(", start);
