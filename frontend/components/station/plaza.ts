@@ -468,12 +468,13 @@ export function plaza(
   const needles = (load ?? localSheet)("needles");
   // Both passes borrow the same cutout. It lives as long as the plaza.
   floor.addEventListener("dispose", () => needles.dispose());
-  const woodland = forest(scene, wake, undefined, {
-    leaf,
-    needles,
-    bark: bark.map!,
-    crosswind: air.force,
-  });
+  const woodland = forest(
+    scene,
+    wake,
+    undefined,
+    { leaf, needles, bark: bark.map!, crosswind: air.force },
+    (leaves) => primeHorizon(renderer, scene, camera, leaves),
+  );
   for (const { mesh, frame } of stories)
     meadowWind(mesh.material, air, frame, leaf, stone, meadowStep);
   const sunlight = plazaSun(renderer, land, floor, sun.position, coarse, {
@@ -624,7 +625,7 @@ export function plaza(
     if (readHorizon && rooms.local) readHorizon = undefined;
     if (readHorizon) {
       if (gpu.drained && readHorizon()) readHorizon = undefined;
-    } else rooms.cachePrograms(gpu);
+    } else if (!woodland.cachePrograms(gpu)) rooms.cachePrograms(gpu);
   }
   const splitCourt = courtSurface(land, floor);
   // A saved position can already be at a door. Start the matching painter

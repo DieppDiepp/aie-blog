@@ -278,6 +278,97 @@ test("the bridge streams one household, keeps it across a turn and drops it on t
   disposeScene(scene);
 });
 
+test("a bridge queues woodland links before the verge enters view, even on a rapid turn", async () => {
+  const { forest } = lib("forest");
+  const { primeHorizon } = lib("plaza-shade");
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera();
+  const idle = slots();
+  const programs = [], batches = [], reads = [];
+  const renderer = {
+    info: { programs },
+    extensions: { has: () => false },
+    getContext: () => ({ isContextLost: () => false }),
+    compile(batch, lens, world) {
+      assert.equal(world, scene);
+      assert.equal(lens, camera);
+      batches.push(batch.children);
+      for (const mesh of batch.children)
+        programs.push({ getUniforms: () => reads.push(mesh) });
+    },
+  };
+  const grove = forest(scene, () => {}, idle.defer, undefined,
+    (leaves) => primeHorizon(renderer, scene, camera, leaves));
+  const available = { hasFrame: true, drained: true };
+  const busy = { hasFrame: true, drained: false };
+  const noPoll = { hasFrame: true, get drained() { assert.fail("extra poll"); } };
+  const { bridge } = woods.find((w) => w.bridge.site.id === "desk");
+  const move = (gap) => grove.advance(
+    onIsland(bridge, 0, bridge.radius + gap), 0.02, false,
+  );
+  const animals = () => scene.getObjectByName("Meadow companions");
+  const decor = () => scene.getObjectByName("woodland-decor-desk");
+  move(17.5);
+  assert.equal(idle.count, 0);
+  move(16);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(grove.cachePrograms(noPoll), false);
+  idle.flush();
+  assert.equal(grove.local, -1);
+  assert.equal(animals(), undefined);
+  assert.equal(decor(), undefined);
+  assert.equal(grove.cachePrograms({ hasFrame: false, drained: true }), false);
+  assert.equal(batches.length, 0);
+  assert.ok(grove.cachePrograms(noPoll));
+  assert.deepEqual(batches[0].map((m) => m.name),
+    ["woodland-decor-desk", "Meadow companions", "Meadow shadows"]);
+  assert.ok(grove.cachePrograms(busy));
+  assert.equal(reads.length, 0);
+  for (const count of [1, 2, 3]) {
+    assert.ok(grove.cachePrograms(available));
+    assert.equal(reads.length, count);
+  }
+  assert.equal(grove.cachePrograms(noPoll), false);
+  assert.deepEqual(reads, batches[0]);
+  move(14.4);
+  assert.equal(animals(), undefined);
+  move(14.3);
+  assert.equal(grove.local, woods.findIndex((w) => w.bridge === bridge));
+  assert.equal(decor(), batches[0][0]);
+  assert.equal(animals(), batches[0][1]);
+  move(17.9);
+  assert.equal(animals(), batches[0][1]);
+  move(18.1);
+  assert.equal(animals(), undefined);
+
+  // Turn away with unread links. Detached meshes must also be released.
+  move(16);
+  idle.flush();
+  assert.ok(grove.cachePrograms(noPoll));
+  let disposed = 0;
+  for (const mesh of batches[1])
+    mesh.material.addEventListener("dispose", () => disposed++);
+  move(19);
+  assert.equal(disposed, 3);
+  assert.equal(grove.cachePrograms(noPoll), false);
+  // A dash into the visible region never waits for a slow driver.
+  move(16);
+  idle.flush();
+  assert.ok(grove.cachePrograms(noPoll));
+  assert.ok(grove.cachePrograms(busy));
+  move(10);
+  assert.equal(animals(), batches[2][1]);
+  assert.equal(grove.cachePrograms(noPoll), false);
+  move(19);
+  move(0);
+  idle.flush();
+  assert.ok(animals());
+  assert.equal(grove.cachePrograms(noPoll), false);
+  assert.equal(reads.length, 3);
+  assert.equal(batches.length, 3);
+  grove.dispose();
+  disposeScene(scene);
+});
+
 const panorama = new T.Frustum(
   ...Array.from({ length: 6 }, () => new T.Plane(new T.Vector3(1, 0, 0), 1000)),
 );

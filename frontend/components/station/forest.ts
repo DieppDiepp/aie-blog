@@ -286,6 +286,7 @@ export function forest(
   wake: () => void,
   defer: Schedule = schedule,
   maps?: GroveMaps,
+  prime?: (leaves: T.Object3D[]) => (() => boolean) | undefined,
 ) {
   const job = preparation(defer);
   const paint = new T.MeshLambertMaterial({
@@ -332,7 +333,14 @@ export function forest(
     lastRegion = -1;
   const matrix = new T.Matrix4(),
     frustum = new T.Frustum();
+  // Only the bridge has a lead-in. A teleport directly to the island
+  // attaches each finished batch immediately, without an extra fence.
+  const reveal = 14.35;
+  const approach = prime ? 17 : reveal;
   let ready = false;
+  let prepared = -1;
+  let linked = false;
+  let read: (() => boolean) | undefined;
   let current = -1,
     kit: Wildlife | undefined,
     pending = false,
@@ -342,14 +350,15 @@ export function forest(
   let decor: import("./woodland-decor").WoodlandDecor | undefined;
   function release() {
     job.clear();
-    if (current >= 0) {
-      for (const stand of groups[current].stands) stand.release();
+    if (prepared >= 0) {
+      for (const stand of groups[prepared].stands) stand.release();
       // Even a same-frame return to the same camera needs its far trees
       // restored until the new set of prototypes is ready.
       lastX = NaN;
     }
-    current = -1;
-    ready = false;
+    prepared = current = -1;
+    linked = ready = false;
+    read = undefined;
     if (decor) {
       decor.mesh.removeFromParent();
       disposeScene(decor.mesh);
@@ -372,17 +381,17 @@ export function forest(
   }
   function prepare(module: Wildlife) {
     if (!ready) return;
-    const index = current,
+    const index = prepared,
       { bridge } = woods[index];
     job.build(module.woodlandDecor(bridge, wind, maps?.crosswind), (detail) => {
       decor = detail;
       lastX = NaN;
-      scene.add(decor.mesh);
+      if (current >= 0) scene.add(decor.mesh);
       wake();
       job.build(module.assemblePets(bridge, index, sunlight), (pets) => {
         inhabitants = pets;
         pets.advance(bridge.site, 0, true);
-        scene.add(pets.root);
+        if (current >= 0) scene.add(pets.root);
         wake();
       });
     });
@@ -423,6 +432,21 @@ export function forest(
     get local() {
       return current;
     },
+    // Borrow only the finished prop, animal and contact meshes. Link
+    // them outside the scene and let each drained frame resolve one
+    // program. Never hold up a visible batch waiting for a driver.
+    cachePrograms(gpu: { readonly hasFrame: boolean; readonly drained: boolean }) {
+      if (!prime || current >= 0 || !inhabitants || !decor || !gpu.hasFrame)
+        return false;
+      if (!linked) {
+        linked = true;
+        read = prime([decor.mesh, ...inhabitants.root.children]);
+        return true;
+      }
+      if (!read) return false;
+      if (gpu.drained && read()) read = undefined;
+      return true;
+    },
     view(camera: T.Camera, at: T.Vector3, touch?: Petting) {
       sight(camera, at);
       const dt = step;
@@ -443,7 +467,7 @@ export function forest(
         if (current >= 0 && dt > 0)
           for (const stand of groups[current].stands) stand.resume(dt);
         // The animals can cross the edge of a stationary lens.
-        inhabitants?.view(frustum, touch);
+        if (current >= 0) inhabitants?.view(frustum, touch);
         return frustum;
       }
       revision++;
@@ -462,8 +486,10 @@ export function forest(
       const depth = m[8] * arm.x + m[9] * arm.y + m[10] * arm.z;
       const walking = !flying && depth > 0.1 && depth < 12;
       frustum.setFromProjectionMatrix(matrix);
-      decor?.view(frustum);
-      inhabitants?.view(frustum, touch);
+      if (current >= 0) {
+        decor?.view(frustum);
+        inhabitants?.view(frustum, touch);
+      }
       for (let i = 0; i < groups.length; i++) {
         const { bounds, stands } = groups[i];
         // Keep updating distance hysteresis on the occupied island, even
@@ -488,11 +514,11 @@ export function forest(
       const index = woods.findIndex(
         ({ bridge: { site, radius } }, i) =>
           (site.x - at.x) ** 2 + (site.z - at.z) ** 2 <
-          (radius + (current === i ? 18 : 13)) ** 2,
+          (radius + (prepared === i ? 18 : approach)) ** 2,
       );
-      if (index !== current) {
+      if (index !== prepared) {
         release();
-        current = index;
+        prepared = index;
         if (index >= 0)
           job.build(treetops(index), () => {
             ready = true;
@@ -502,8 +528,23 @@ export function forest(
           });
       }
       if (index === -1) return;
-      step = reduce || dt <= 0 ? 1 : dt;
-      if (!reduce) wind.value += dt;
+      // Show the verge just before the next band of near trees enters
+      // the lens. A turn during preparation still costs no animal poses
+      // or extra meadow draws. Keep the wider 18 m exit for U-turns.
+      if (current < 0) {
+        const { site, radius } = woods[index].bridge;
+        const distance2 = (site.x - at.x) ** 2 + (site.z - at.z) ** 2;
+        if (distance2 < (radius + reveal) ** 2) {
+          current = index;
+          read = undefined;
+          if (decor) scene.add(decor.mesh);
+          if (inhabitants) scene.add(inhabitants.root);
+        }
+      }
+      if (current >= 0) {
+        step = reduce || dt <= 0 ? 1 : dt;
+        if (!reduce) wind.value += dt;
+      }
       if (!kit) {
         if (!pending && Date.now() >= retryAfter) {
           pending = true;
@@ -523,7 +564,7 @@ export function forest(
         }
         return;
       }
-      inhabitants?.advance(at, dt, reduce, greet);
+      if (current >= 0) inhabitants?.advance(at, dt, reduce, greet);
     },
   };
 }
