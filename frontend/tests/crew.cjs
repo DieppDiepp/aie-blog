@@ -89,7 +89,9 @@ function plazaPass(t) {
   view.lookAt(0, 0, 0);
   view.updateMatrixWorld();
   const patch = scene.children.find((m) => m.geometry.attributes.shadowBounds);
-  const boxes = scene.children.find((m) => m.geometry.type === "BoxGeometry");
+  const cloth = scene.children.find(
+    (m) => m.geometry.attributes.panel && !m.geometry.attributes.haircut,
+  );
   const root = new T.Matrix4();
   function step(p, dt) {
     people.advance(p, dt, false);
@@ -99,7 +101,7 @@ function plazaPass(t) {
     const e = root.elements;
     return { x: e[12], z: e[14], yaw: Math.atan2(e[8], e[10]) };
   }
-  return { step, boxes };
+  return { step, cloth };
 }
 
 test("a passer-by bends around either side of a traveller and keeps the loaded sole on the path", (t) => {
@@ -108,7 +110,7 @@ test("a passer-by bends around either side of a traveller and keeps the loaded s
     pad = new T.Vector3();
   for (const hz of [30, 60, 120]) {
     for (const offset of [-0.7, 0, 0.7]) {
-      const { step, boxes } = plazaPass(t);
+      const { step, cloth } = plazaPass(t);
       const p = {};
       commuter(0, 3.25, p);
       const scale = 1 + offset / Math.hypot(p.x, p.z);
@@ -116,9 +118,10 @@ test("a passer-by bends around either side of a traveller and keeps the loaded s
       p.z *= scale;
       let last = step(p, 0);
       const soles = [];
-      for (let i = 0; i < boxes.count; i++) {
-        boxes.getMatrixAt(i, matrix);
-        if (matrix.elements[13] < 0.22) soles.push(i);
+      const { panel } = cloth.geometry.attributes;
+      for (let i = 0; i < cloth.count; i++) {
+        if (panel.getX(i) === 0.9375 && panel.getY(i) === 0.3125)
+          soles.push(i);
       }
       assert.equal(soles.length, 14);
       const feet = soles
@@ -134,7 +137,7 @@ test("a passer-by bends around either side of a traveller and keeps the loaded s
         assert.ok(pace > 1 && pace < 1.5, "unexpected lunge");
         assert.ok(Math.cos(a.yaw - Math.atan2(dx, dz)) > 0.999, "crabbing");
         for (const foot of feet) {
-          boxes.getMatrixAt(foot.index, matrix);
+          cloth.getMatrixAt(foot.index, matrix);
           for (let j = 0; j < 2; j++) {
             pad.set(0, -0.5, j - 0.5).applyMatrix4(matrix);
             if (Math.abs(pad.y - deckY) > 1e-6) foot.pads[j] = null;
@@ -416,7 +419,7 @@ test("the wide lens shares distant outlines until a zoom, photograph or conversa
   const high = profiles.map((g) => g.drawRange.count);
   people.show(camera);
   const far = count();
-  assert.equal(far, 8878);
+  assert.equal(far, 8710);
   for (const [i, g] of profiles.entries()) {
     assert.equal(g.drawRange.start, high[i]);
     assert.ok(g.drawRange.count + high[i] <= g.index.count);
@@ -424,7 +427,7 @@ test("the wide lens shares distant outlines until a zoom, photograph or conversa
   }
   people.show(camera, undefined, false, undefined, true);
   const full = count();
-  assert.equal(full, 13186);
+  assert.equal(full, 13018);
   people.show(camera);
   assert.equal(count(), far);
   camera.zoom = 1.2;
@@ -495,8 +498,8 @@ test("four full promenade turns keep the moving crowd within the landscape and p
   const samples = 1440;
   const player = new T.Vector3(0, 0, 11);
   for (const [aspect, limit, matrixBytes] of [
-    [16 / 9, 6150, 10000],
-    [390 / 844, 1470, 3080],
+    [16 / 9, 6060, 9540],
+    [390 / 844, 1440, 2940],
   ]) {
     const scene = new T.Scene(),
       people = promenade(scene);

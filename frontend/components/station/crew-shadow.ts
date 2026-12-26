@@ -3,9 +3,18 @@ import { deckY } from "./deck-bounds";
 import { sole, treadDepth } from "./crew-step";
 import { ShadowFootprint, shadowVertex, receiver } from "./shadow-footprint";
 
+// One component carries a signed floor displacement and one pad's load.
+// Steps of 1/16384 m plus 8 bits of pressure fit exactly in a Float32.
+// Decode before interpolation so each shoe can turn independently
+// without adding a 17th vertex attribute.
+function tread(delta: number, gap: number) {
+  const load = 1 - T.MathUtils.smoothstep(gap, 0.003, 0.051);
+  return Math.round(delta * 16384) * 256 + Math.round(load * 255);
+}
+
 // Project the joints after animation, in metres relative to the root.
-// Each vec4 holds a pair of points. Matrix translation locates the
-// patch, but its axes stay in world space as the traveller turns.
+// The first six vec4s hold pairs of points, the last holds both treads.
+// The patch follows root translation but its axes stay in world space.
 type Joint = T.Object3D;
 type Pedestrian = {
   root: Joint;
@@ -50,18 +59,21 @@ export function crewShadow(
     attribute vec4 joint0,joint1,joint2,joint3,joint4,joint5,joint6;
     varying vec4 trunk,sleeves,knees;
     varying vec3 reach;
-    varying vec4 spine,leftArm,rightArm,leftLeg,rightLeg,wrists,sole;
+    varying vec4 spine,leftArm,rightArm,leftLeg,rightLeg,wrists,sole,pressure;
     vec2 along(vec4 segment){
       return vec2(dot(segment.xy,shadowAxis),dot(segment.zw,shadowAxis));
     }
     float first(vec2 p){return min(p.x,p.y);}
     void main(){
       spine=joint0;leftArm=joint1;rightArm=joint2;
-      leftLeg=joint3;rightLeg=joint4;wrists=joint5;sole=joint6;
+      leftLeg=joint3;rightLeg=joint4;wrists=joint5;
+      vec4 offsets=floor(joint6/256.);
+      pressure=(joint6-256.*offsets)/255.;
+      sole=offsets/16384.;
       ground=fitShadow(shadowBounds,instanceMatrix[3].xz);
       vec2 shoulder=(leftArm.xy+rightArm.xy)*.5;
       trunk=vec4(projectLine(spine.xy,shoulder),projectLine(shoulder,spine.zw),
-                 projectLine(leftLeg.zw,leftLeg.zw+sole.xy),projectLine(rightLeg.zw,rightLeg.zw+sole.xy));
+                 projectLine(leftLeg.zw,leftLeg.zw+sole.xy),projectLine(rightLeg.zw,rightLeg.zw+sole.zw));
       sleeves=vec4(projectLine(leftArm.xy,leftArm.zw),projectLine(rightArm.xy,rightArm.zw),
                    projectLine(leftArm.zw,wrists.xy),projectLine(rightArm.zw,wrists.zw));
       knees=vec4(projectLine(spine.xy,leftLeg.xy),projectLine(spine.xy,rightLeg.xy),
@@ -77,7 +89,7 @@ export function crewShadow(
       );
       float ankle=max(l.y,r.y);
       float legs=max(max(l.x,r.x),max(body.x,ankle))+.173;
-      float feet=ankle+max(0.,dot(sole.xy,shadowAxis))+.173;
+      float feet=max(ankle,max(l.y+dot(sole.xy,shadowAxis),r.y+dot(sole.zw,shadowAxis)))+.137;
       float u=dot(ground,shadowAxis);
       reach=vec3(u-upper,legs-u,feet-u);
       vec3 p=vec3(instanceMatrix[3].x+ground.x,-.064,instanceMatrix[3].z+ground.y);
@@ -87,9 +99,9 @@ export function crewShadow(
     ${receiver(deck)}
     varying vec4 trunk,sleeves,knees;
     varying vec3 reach;
-    varying vec4 spine,leftArm,rightArm,leftLeg,rightLeg,wrists,sole;
+    varying vec4 spine,leftArm,rightArm,leftLeg,rightLeg,wrists,sole,pressure;
     void main(){
-      float shade=0.,a=0.,b=0.;
+      float shade=0.,contact=0.;
       if(reach.x>=0.){
         vec2 shoulder=(leftArm.xy+rightArm.xy)*.5;
         shade=edge(line2(spine.xy,shoulder,trunk.x),.225,.092);
@@ -104,17 +116,26 @@ export function crewShadow(
         shade=max(shade,max(edge(thigh,.106,.065),edge(shin,.091,.052)));
       }
       if(reach.z>=0.){
-        a=edge(line2(leftLeg.zw,leftLeg.zw+sole.xy,trunk.z),.109,.062);
-        b=edge(line2(rightLeg.zw,rightLeg.zw+sole.xy,trunk.w),.109,.062);
+        // Carry a soft cast under the whole boot. A firmer contact patch
+        // transfers from heel to ball and vanishes during the swing.
+        vec2 d=vec2(line2(leftLeg.zw,leftLeg.zw+sole.xy,trunk.z),
+                    line2(rightLeg.zw,rightLeg.zw+sole.zw,trunk.w));
+        shade=max(shade,1.-smoothstep(.0009,.018225,min(d.x,d.y)));
+        vec2 load=mix(pressure.xz,pressure.yw,clamp(trunk.zw,0.,1.));
+        vec2 pads=load*load*(1.-smoothstep(.0004,.0081,d));
+        contact=max(pads.x,pads.y);
       }
-      float contact=max(a*sole.z,b*sole.w);
-      float alpha=castOpacity(max(shade*.4,max(a,b)*.41),.51*contact);
+      float alpha=castOpacity(shade*.4,.62*contact);
       gl_FragColor=vec4(.015,.028,.067,alpha*onDeck(alpha));
       #include <colorspace_fragment>
     }`,
   });
-  const v = new T.Vector3(),
-    w = new T.Vector3();
+  const v = new T.Vector3();
+  // Keep the endpoints under the round parts of the boot, but measure
+  // ground clearance at the actual heel and toe pivots used by the IK.
+  const heel = sole.center - sole.length / 2;
+  const inset = 0.031;
+  const span = sole.length - 2 * inset;
   function point(o: Joint, y = 0, z = 0) {
     v.set(0, y, z).applyMatrix4(o.matrixWorld);
     return v.y + 0.064;
@@ -130,48 +151,51 @@ export function crewShadow(
       points[k].setW(i, r);
     } else points[k].setXY(i, u, r);
   }
-  function place(i: number, person: Pedestrian) {
-    const { root, hips, head, limbs } = person;
+  // A guide can nod and breathe without changing either knee or boot.
+  // Retain only the leg bounds so a shorter pose can shrink the patch.
+  const legBounds = Array.from({ length: count }, () => new T.Vector4());
+  function placeLegs(i: number, { root, limbs }: Pedestrian) {
     footprint.reset();
+    for (let j = 0; j < 2; j++) {
+      const { calf, shoe } = limbs[j];
+      store(i, 3 + j, false, root, point(calf));
+      const m = shoe.matrixWorld.elements;
+      const height = point(shoe, -treadDepth, heel);
+      const rear = v.y - deckY;
+      const front = rear + sole.length * m[9];
+      const h = Math.max(0, height + inset * m[9]);
+      const rise = Math.max(0, height + (sole.length - inset) * m[9]) - h;
+      const x = v.x - root.position.x + inset * m[8] + h * slope.x;
+      const z = v.z - root.position.z + inset * m[10] + h * slope.y;
+      const dx = span * m[8] + rise * slope.x;
+      const dz = span * m[10] + rise * slope.y;
+      points[3 + j].setZ(i, x);
+      points[3 + j].setW(i, z);
+      points[6].setComponent(i, 2 * j, tread(dx, rear));
+      points[6].setComponent(i, 2 * j + 1, tread(dz, front));
+      footprint.include(x, z, 0.143);
+      footprint.include(x + dx, z + dz, 0.135);
+    }
+    legBounds[i].copy(footprint.bounds);
+  }
+  function place(i: number, person: Pedestrian, planted: boolean) {
+    if (planted) footprint.bounds.copy(legBounds[i]);
+    else placeLegs(i, person);
+    const { root, hips, head, limbs } = person;
     store(i, 0, false, root, point(hips));
     store(i, 0, true, root, point(head, 0.137));
-    // Both capsules share the walking direction. Inset the ends by
-    // 23 mm on each side to keep the soft edges close to the tread.
-    const frame = root.matrixWorld.elements;
-    const length = sole.length - 0.046;
-    w.set(frame[8] * length, 0, frame[10] * length);
     for (let j = 0; j < 2; j++) {
-      const { arm, elbow, calf, shoe } = limbs[j];
+      const { arm, elbow } = limbs[j];
       store(i, 1 + j, false, root, point(arm));
       store(i, 1 + j, true, root, point(elbow));
       store(i, 5, !!j, root, point(elbow, -0.301));
-      store(i, 3 + j, false, root, point(calf));
-      // Track pressure at the lower edge, even when the heel rises.
-      // The deck is slightly below the plane that receives the shadow.
-      const tilt = 0.5 * sole.length * Math.abs(shoe.matrixWorld.elements[9]);
-      const height = point(shoe, -treadDepth, sole.center) - tilt;
-      const gap = v.y - tilt - deckY;
-      v.x -= w.x * 0.5;
-      v.z -= w.z * 0.5;
-      store(i, 3 + j, true, root, Math.max(0, height));
-      const touch = 1 - T.MathUtils.smoothstep(gap, 0.003, 0.051);
-      if (j) points[6].setW(i, touch);
-      else points[6].setZ(i, touch);
     }
-    points[6].setXY(i, w.x, w.z);
-    // The chest starts halfway between the two arms. Soles extend
-    // beyond the animated ankles in the character's own direction.
+    // The chest starts halfway between the two shoulders.
     footprint.include(
       (points[1].getX(i) + points[2].getX(i)) * 0.5,
       (points[1].getY(i) + points[2].getY(i)) * 0.5,
       0.317,
     );
-    for (let leg = 3; leg <= 4; leg++)
-      footprint.include(
-        points[leg].getZ(i) + w.x,
-        points[leg].getW(i) + w.z,
-        0.171,
-      );
     const b = footprint.bounds;
     bounds.setXYZW(i, b.x, b.y, b.z, b.w);
   }

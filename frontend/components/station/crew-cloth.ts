@@ -223,14 +223,14 @@ function paintJacket(ctx: CanvasRenderingContext2D, id: number) {
   ctx.restore();
 }
 
-// The last quarter of the bottom row holds 16 smaller panels.
-// Each wraps once around a limb with a four-texel gutter. The plain
-// panel stays white for skin, hair and solid cloth of any colour.
+// Sixteen small panels fill the last quarter of the bottom row. The
+// leather shares a half-cell with the white swatch for unprinted parts.
 export const forearm = 7,
   plain = forearm + 7,
   gaiter = forearm + 8,
-  pleats = gaiter + 7;
-const commuter = pleats + 1;
+  pleats = gaiter + 7,
+  leather = pleats + 1;
+const commuter = leather + 1;
 export function jacket(i: number) {
   return i < 3 ? i : commuter + i - 3;
 }
@@ -293,6 +293,30 @@ function paintTailoring(ctx: CanvasRenderingContext2D, uniforms: number[][]) {
       ctx.restore();
     }
   }
+  // The welt and outsole follow the entire boot, including the heel.
+  // Keep the lower half of this tile white for skin and solid fabrics.
+  ctx.save();
+  ctx.translate(cellX(plain), cellY(plain));
+  const hide = ctx.createLinearGradient(0, 0, 0, 32);
+  hide.addColorStop(0, "#161427");
+  hide.addColorStop(0.32, "#333149");
+  hide.addColorStop(0.45, "#444259");
+  hide.addColorStop(0.66, "#242137");
+  hide.addColorStop(1, "#161527");
+  stripe("#161425", 0, 32);
+  ctx.fillStyle = hide;
+  ctx.fillRect(0, 0, 64, 22);
+  ctx.fillStyle = "#18172999";
+  ctx.fill(new Path2D("M10 4H23L18 16L9 21ZM54 4H41L46 16L55 21Z"));
+  ctx.strokeStyle = "#91829a";
+  ctx.lineWidth = 0.85;
+  ctx.stroke(new Path2D("M21 21Q32 5 43 21M11 8L19 14M53 8L45 14"));
+  ctx.fillStyle = "#c1b7d84d";
+  ctx.fill(new Path2D("M26 18Q30 12 36 16Q31 15 26 18Z"));
+  stripe("#a46c43", 22, 1.4);
+  stripe("#37283b", 23.4, 1.8);
+  ctx.restore();
+
   // One pleated hem is dyed by the three guides' individual coat colours.
   // This panel is upside down on the flared skirt.
   ctx.save();
@@ -373,7 +397,9 @@ export function crewCloth(
   const panel = geometry.getAttribute("panel");
   function select(slot: number, tile: number) {
     if (tile < forearm) return assign(slot, tile);
-    if (tile >= commuter) {
+    if (tile === leather) {
+      panel.setXY(slot, cellX(plain) / 1024, 1 - (cellY(plain) + 32) / 512);
+    } else if (tile >= commuter) {
       const index = tile - commuter;
       panel.setXY(slot, 0.75 + (index % 2) * 0.125, index < 2 ? 0.75 : 0.5);
     } else panel.setXY(slot, cellX(tile) / 1024, 1 - (cellY(tile) + 64) / 512);
@@ -390,9 +416,10 @@ export function crewCloth(
        if(panel.x>=.75 && panel.y>=.5){
          vMapUv=(vMapUv-vec2(5./1024.,5./512.))*(120./246.)+vec2(4./1024.,4./512.);
        } else if(panel.x>=.75){
-         // A solid part can be smaller than one pixel. Sample the white
-         // cell at its centre to avoid pulling in neighbouring mip colours.
-         if(panel.x==.9375 && panel.y==.25) vMapUv=vec2(32./1024.,32./512.);
+         // Sample the blank half-cell at its centre, never across the seam.
+         if(panel.x==.9375 && panel.y==.25) vMapUv=vec2(32./1024.,16./512.);
+         else if(panel.x==.9375 && panel.y==.3125)
+           vMapUv=(vMapUv-vec2(5./1024.,5./512.))*vec2(56.,26.)/246.+vec2(4./1024.,3./512.);
          else vMapUv=(vMapUv-vec2(5./1024.,5./512.))*(56./246.)+vec2(4./1024.,4./512.);
        }
        vMapUv+=panel;
@@ -404,13 +431,31 @@ export function crewCloth(
       .replace(
         "#include <beginnormal_vertex>",
         `#include <beginnormal_vertex>
+        bool boot = panel.x == .9375 && panel.y == .3125;
+        vec2 radial=vec2(0.);
+        float toe=0.;
+        if(boot && abs(position.y)<.49){
+          radial=normalize(position.xz);
+          // Ease the corners between the heel, toe and the sides. Axial
+          // samples are unchanged so both IK pivots stay on the surface.
+          radial*=1.+vec2(.13,.21)*radial.yx*radial.yx;
+          toe=max(0.,radial.y);
+          objectNormal=vec3(radial.x,position.y<0. ? -.09 : .28+.53*toe,radial.y);
+        }
         bool hem = panel.x == .9375 && panel.y == 0.;
         if(hem && abs(position.y)<.49) objectNormal=vec3(position.x,-.095,position.z);`,
       )
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
-        if(hem) {
+        if(boot){
+          // Flatten the tread, round the toe and draw the ankle back.
+          // Using the unit radius cancels the horizon profile's extra flare.
+          if(position.y<0.) transformed=vec3(.475*radial.x,-.5,.5*radial.y);
+          else if(position.y<.4) transformed=vec3(.5*radial.x,-.046-.155*toe,.522*radial.y-.004);
+          else if(position.y<.49) transformed=vec3(.455*radial.x,.32-.19*toe,.318*radial.y-.182);
+          else transformed=vec3(0.,.5,-.17);
+        } else if(hem) {
           transformed.xz *= position.y>.4 ? 1.474 : (position.y>0. ? .947 : 1.);
           if(position.y>.4) transformed.y = position.y>.49 ? .426 : .414;
         }`,

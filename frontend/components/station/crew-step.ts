@@ -7,10 +7,9 @@ export const halfStride = 0.71;
 export const sole = {
   center: 0.044,
   length: 0.245,
-  y: -0.087,
-  thickness: 0.027,
 };
-export const treadDepth = sole.thickness * 0.5 - sole.y;
+// Distance from the ankle pivot to the flat underside of the boot.
+export const treadDepth = 0.1005;
 const heel = sole.center - sole.length * 0.5;
 const toe = sole.center + sole.length * 0.5;
 

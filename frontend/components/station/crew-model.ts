@@ -1,6 +1,6 @@
 import * as T from "three";
 import { deckY } from "./deck-bounds";
-import { halfStride, promenadeLeg, sole } from "./crew-step";
+import { halfStride, promenadeLeg, sole, treadDepth } from "./crew-step";
 import { fixLocal } from "./parts";
 import { uploadPanels } from "./crew-sheet";
 import {
@@ -8,6 +8,7 @@ import {
   forearm,
   gaiter,
   jacket,
+  leather,
   plain,
   pleats,
 } from "./crew-cloth";
@@ -464,7 +465,7 @@ export function crewModel(
       if (i < 3)
         cut(thigh, navy, 0, -0.28, 0, fitted ? 0.151 : 0.17, 0.408, 0.168);
       else cut(thigh, navy, 0, -0.205, 0, fitted ? 0.172 : 0.19, 0.544, 0.2);
-      // Carry the boot and its trim on the lower leg, down to the heel.
+      // The gaiter follows the shin, the boot rolls with the foot.
       cut(
         calf,
         0xffffff,
@@ -478,19 +479,21 @@ export function crewModel(
         0,
         gaiter + (i % uniforms.length),
       );
-      // Roll the vamp towards the toe. Keep the sole level at the same
-      // contact height as the heel used by the projected shadow.
-      const boot = fitted ? 0.137 : 0.154;
-      oval(shoe, ink, 0, -0.028, 0.049, boot, 0.131, 0.292, Math.PI, 0.102);
-      box(
+      // One curved boot reaches both ground pivots. Its bottom ring
+      // spans local z = ±0.5 at y = -0.5, including on the far profile.
+      const height = 0.142;
+      cut(
         shoe,
-        ink,
+        0xffffff,
         0,
-        sole.y,
+        height / 2 - treadDepth,
         sole.center,
-        boot * 0.8,
-        sole.thickness,
+        fitted ? 0.137 : 0.154,
+        height,
         sole.length,
+        0,
+        0,
+        leather,
       );
       const arm = joint(chest, s * width * 0.466, 0.472, 0);
       const elbow = joint(arm, 0, -0.287, 0);
@@ -889,10 +892,11 @@ export function crewModel(
       const active = person.layers & actorsAffected(writes);
       if (!active) continue;
       let parts = person.parts;
-      if (!person.feetChanged && !repack)
+      const planted = !person.feetChanged && !repack;
+      if (planted)
         parts = parts === person.full ? person.upper : person.upperOutline;
       person.feetChanged = false;
-      if (active & shadowLayer) shade.place(parts[0].slot, person);
+      if (active & shadowLayer) shade.place(parts[0].slot, person, planted);
       const end = active & figure ? parts.length : 1;
       for (let j = active & shadowLayer ? 0 : 1; j < end; j++) {
         const part = parts[j];

@@ -72,10 +72,27 @@ test("planted guides keep ankle and shadow poses across breathing, turns and cro
   }
 });
 
+function bootAt(cloth, slot) {
+  const { panel } = cloth.geometry.attributes;
+  return panel.getX(slot) === 0.9375 && panel.getY(slot) === 0.3125;
+}
+
+// Match the vertex shader, including floor instead of truncation for
+// negative directions. Each pair describes one heel-to-toe segment.
+function castFoot(pair) {
+  const [x, z] = pair.map((v) => Math.floor(v / 256));
+  return {
+    dx: x / 16384,
+    dz: z / 16384,
+    heel: (pair[0] - x * 256) / 255,
+    toe: (pair[1] - z * 256) / 255,
+  };
+}
+
 test("guides rest on one hip while the waist, soles and foot shadows stay planted through a greeting", () => {
   const scene = new T.Scene(),
     crew = crewModel(scene, 3);
-  const [boxes, , trim, cloth, shadow] = scene.children;
+  const [, , trim, cloth, shadow] = scene.children;
   const { joint3, joint4, joint6 } = shadow.geometry.attributes;
   const hem = new T.Matrix4(),
     belt = new T.Matrix4(),
@@ -108,9 +125,10 @@ test("guides rest on one hip while the waist, soles and foot shadows stay plante
       max = Math.max(max, edge.x);
 
       const feet = [];
-      for (let j = 0; j < boxes.count; j++) {
-        boxes.getMatrixAt(j, sole);
-        if (sole.elements[13] < 0.2) feet.push(sole.toArray());
+      for (let j = 0; j < cloth.count; j++) {
+        if (!bootAt(cloth, j)) continue;
+        cloth.getMatrixAt(j, sole);
+        feet.push(sole.toArray());
       }
       assert.equal(feet.length, 2);
       assert.ok(Math.abs(feet[0][12] + feet[1][12]) < 1e-6);
@@ -130,7 +148,7 @@ test("guides rest on one hip while the waist, soles and foot shadows stay plante
 test("each commuter swings one hand opposite the same-side shoe with a distinct reach", () => {
   const scene = new T.Scene(),
     crew = crewModel(scene, 7);
-  const [boxes, , , cloth] = scene.children;
+  const [, , , cloth] = scene.children;
   const { panel } = cloth.geometry.attributes;
   const pose = new T.Matrix4();
   const ranges = new Set();
@@ -141,12 +159,11 @@ test("each commuter swings one hand opposite the same-side shoe with a distinct 
       crew.pose(i, 0, 0, 0, Math.PI * step, 1, 0, 0);
       crew.commit();
       let foot, wrist;
-      for (let j = 0; j < boxes.count; j++) {
-        boxes.getMatrixAt(j, pose);
-        const [x, y, z] = pose.elements.slice(12);
-        if (x > 0 && y < 0.2) foot = z;
-      }
       for (let j = 0; j < cloth.count; j++) {
+        if (bootAt(cloth, j)) {
+          cloth.getMatrixAt(j, pose);
+          if (pose.elements[12] > 0) foot = pose.elements[14];
+        }
         if (panel.getX(j) !== 0.9375 || panel.getY(j) !== 0.25) continue;
         cloth.getMatrixAt(j, pose);
         const [x, y, z] = pose.elements.slice(12);
@@ -297,7 +314,9 @@ test("both heel and toe roll onto the paving and keep contact shadows under all 
   camera.position.set(0, 7, 21);
   camera.lookAt(0, 0, 0);
   camera.updateMatrixWorld();
-  const boxes = scene.children.find((m) => m.geometry.type === "BoxGeometry");
+  const cloth = scene.children.find(
+    (m) => m.geometry.attributes.panel && !m.geometry.attributes.haircut,
+  );
   const pressure = scene.children.find((m) => m.geometry.attributes.joint6)
     .geometry.attributes.joint6;
   const mat = new T.Matrix4(),
@@ -308,25 +327,30 @@ test("both heel and toe roll onto the paving and keep contact shadows under all 
     crowd.advance({ x: 15, z: 15 }, 1 / 60, false);
     crowd.show(camera);
     if (!frame) {
-      // The soles are the only boxes below each shin. Read the actual
-      // instanced surfaces rather than the IK target or an ankle joint.
-      for (let i = 0; i < boxes.count; i++) {
-        boxes.getMatrixAt(i, mat);
-        if (mat.elements[13] < 0.22)
+      // Read the instanced boot surfaces rather than the IK targets.
+      for (let i = 0; i < cloth.count; i++) {
+        if (bootAt(cloth, i))
           feet.push({ i, last: new T.Matrix4(), states: new Set() });
       }
       assert.equal(feet.length, 14);
     }
     let grounded = 0;
     for (const [j, foot] of feet.entries()) {
-      boxes.getMatrixAt(foot.i, mat);
-      const pressureAtFoot = pressure.getComponent(j >> 1, 2 + (j & 1));
-      let loaded = 0,
-        lowest = Infinity;
+      cloth.getMatrixAt(foot.i, mat);
+      const k = 2 * (j & 1);
+      const cast = castFoot([
+        pressure.getComponent(j >> 1, k),
+        pressure.getComponent(j >> 1, k + 1),
+      ]);
+      let loaded = 0;
       for (const z of [-0.5, 0.5]) {
         pad.set(0, -0.5, z).applyMatrix4(mat);
         const gap = pad.y - deckY;
-        lowest = Math.min(lowest, gap);
+        const pressureAtPad = z < 0 ? cast.heel : cast.toe;
+        const load = 1 - T.MathUtils.smoothstep(gap, 0.003, 0.051);
+        assert.ok(Math.abs(pressureAtPad - load) <= 0.002);
+        if (gap < 1e-6) assert.equal(pressureAtPad, 1);
+        if (gap > 0.052) assert.equal(pressureAtPad, 0);
         assert.ok(gap > -1e-6 && gap < 0.25, "sole outside the step envelope");
         if (gap > 1e-6) continue;
         loaded |= z < 0 ? 1 : 2;
@@ -339,10 +363,7 @@ test("both heel and toe roll onto the paving and keep contact shadows under all 
             "sliding contact",
           );
       }
-      if (loaded) {
-        grounded++;
-        assert.equal(pressureAtFoot, 1);
-      } else if (lowest > 0.052) assert.equal(pressureAtFoot, 0);
+      if (loaded) grounded++;
       foot.states.add(loaded);
       foot.last.copy(mat);
       if (j % 2) {
@@ -597,7 +618,12 @@ test("cuffs, boot clasps and pleats stay on their own cloth cells after each rep
     crew.pose(i, 0, 0, 0, 0, i < 3 ? 0 : 1, 0, 0);
     crew.commit();
     const cells = new Array(16).fill(0);
+    let boots = 0;
     for (let slot = 0; slot < cloth.count; slot++) {
+      if (bootAt(cloth, slot)) {
+        boots++;
+        continue;
+      }
       const x = panel.getX(slot) * 1024,
         y = 512 - panel.getY(slot) * 512 - 64;
       if (x < 768 || y < 256) continue;
@@ -605,7 +631,8 @@ test("cuffs, boot clasps and pleats stay on their own cloth cells after each rep
       const cell = (x - 768) / 64 + (4 * (y - 256)) / 64;
       cells[cell]++;
     }
-    assert.ok(cells[7] > 0, "solid skin, hair or boots");
+    assert.equal(boots, 2);
+    assert.ok(cells[7] > 0, "solid skin or hair");
     assert.equal(cells[15], i < 3 ? 1 : 0, "guide's hem");
     for (let j = 0; j < 7; j++) {
       assert.equal(cells[j], i !== j ? 0 : i < 3 ? 2 : 4, "cuffs");
@@ -790,7 +817,9 @@ test("a passerby's shadow follows the feet, stays on the sun axis and repacks wi
     new T.Vector4().fromBufferAttribute(attrs["joint" + j], 1).toArray(),
   );
   assert.ok(ref[0][2] > ref[0][0] && ref[0][3] > ref[0][1]);
-  assert.ok(Math.abs(ref[6][2] - ref[6][3]) > 0.9);
+  const left = castFoot(ref[6]),
+    right = castFoot(ref[6].slice(2));
+  assert.ok(Math.abs(left.heel - right.heel) > 0.9);
   crew.hide(0);
   pose(1, Math.PI / 2, 8, -12);
   crew.commit();
@@ -803,7 +832,68 @@ test("a passerby's shadow follows the feet, stays on the sun axis and repacks wi
   }
   pose(1, Math.PI * 1.5);
   crew.commit();
-  assert.ok(Math.abs(attrs.joint6.getZ(0) - ref[6][2]) > 0.9);
+  const next = castFoot([attrs.joint6.getZ(0), attrs.joint6.getW(0)]);
+  assert.ok(Math.abs(next.heel - right.heel) > 0.9);
+});
+
+test("each shadow tracks its own boot through turns, changes of detail and the heel-to-toe roll", () => {
+  const { sole } = require("./.compiled/crew-step");
+  const scene = new T.Scene(),
+    sun = new T.Vector2(-0.67, 0.375),
+    crew = crewModel(scene, 7, sun);
+  const [, , , cloth, shadow] = scene.children;
+  const { joint3, joint4, joint6 } = shadow.geometry.attributes;
+  const matrix = new T.Matrix4(),
+    point = new T.Vector3();
+  const signs = new Set();
+  for (let frame = 0; frame < 90; frame++) {
+    const id = 3 + (frame % 4);
+    if (frame) crew.hide(3 + ((frame - 1) % 4));
+    crew.distance(frame % 3 !== 0, frame % 3 === 2);
+    const x = 4.7,
+      z = -2.9;
+    crew.pose(
+      id,
+      x,
+      z,
+      frame * 0.43,
+      frame * 0.19,
+      1,
+      0,
+      frame / 60,
+      1,
+      3,
+      frame % 3 === 2,
+      0,
+      0,
+      frame % 2 ? -0.5 : 0.7,
+    );
+    crew.commit();
+    let leg = 0;
+    for (let slot = 0; slot < cloth.count; slot++) {
+      if (!bootAt(cloth, slot)) continue;
+      const base = leg ? joint4 : joint3;
+      const { dx, dz } = castFoot([
+        joint6.getComponent(0, 2 * leg),
+        joint6.getComponent(0, 2 * leg + 1),
+      ]);
+      signs.add(Math.sign(dx) + "," + Math.sign(dz));
+      cloth.getMatrixAt(slot, matrix);
+      for (const end of [0, 1]) {
+        const at = (2 * end - 1) * (0.5 - 0.031 / sole.length);
+        point.set(0, -0.5, at).applyMatrix4(matrix);
+        const height = Math.max(0, point.y + 0.064);
+        const error = Math.hypot(
+          point.x - x + height * sun.x - base.getZ(0) - dx * end,
+          point.z - z + height * sun.y - base.getW(0) - dz * end,
+        );
+        assert.ok(error < 0.00005, "misaligned foot shadow " + error);
+      }
+      leg++;
+    }
+    assert.equal(leg, 2);
+  }
+  assert.equal(signs.size, 4);
 });
 
 test("moving crew stay inside the sunlight strip after a turn or a change of instance order", () => {
@@ -838,7 +928,7 @@ test("moving crew stay inside the sunlight strip after a turn or a change of ins
         points.push([b.getX(j), b.getY(j)], [b.getZ(j), b.getW(j)]);
       }
       const radii = [
-        0.317, 0.28, 0.177, 0.177, 0.177, 0.177, 0.171, 0.171, 0.171, 0.171,
+        0.317, 0.28, 0.177, 0.177, 0.177, 0.177, 0.171, 0.143, 0.171, 0.143,
         0.146, 0.146,
       ];
       radii.forEach((r, k) => inside(...points[k], r));
@@ -847,18 +937,16 @@ test("moving crew stay inside the sunlight strip after a turn or a change of ins
         (points[2][1] + points[4][1]) * 0.5,
         0.317,
       );
-      for (const k of [7, 9])
-        inside(
-          points[k][0] + points[12][0],
-          points[k][1] + points[12][1],
-          0.171,
-        );
+      for (const k of [7, 9]) {
+        const { dx, dz } = castFoot(points[k === 7 ? 12 : 13]);
+        inside(points[k][0] + dx, points[k][1] + dz, 0.135);
+      }
       area += (hi - lo) * (top - bot);
       submitted++;
     }
   }
   // The old fixed shadow plane covered 6.256 square metres per pedestrian.
-  assert.ok(submitted > 200 && area / submitted < 2.25, area / submitted);
+  assert.ok(submitted > 200 && area / submitted < 1.61, area / submitted);
 });
 
 const { crewVisibility } = require("./.compiled/crew-view.js");
@@ -1031,9 +1119,9 @@ test("a full promenade keeps all seven people and their shadows below the submis
   const scene = new T.Scene();
   const crew = crewModel(scene, 7);
   for (const [level, faces, bytes] of [
-    [0, 13186, 18624],
-    [1, 8878, 18624],
-    [2, 6198, 14016],
+    [0, 13018, 17728],
+    [1, 8710, 17728],
+    [2, 6030, 13120],
   ]) {
     for (let i = 0; i < 7; i++)
       crew.pose(i, 2 * i, 0, 0, i, i > 2 ? 1 : 0, 1, 1, 1, 3, level === 2);
