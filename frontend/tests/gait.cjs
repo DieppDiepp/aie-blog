@@ -2960,6 +2960,81 @@ test("the traveller stands on all 36 pond stones without moving the walk target"
   assert.equal(contact, 8 * count);
 });
 
+test("the survey guide's shadow spreads with altitude and skips empty paving in a single draw", () => {
+  const scene = new T.Scene(), rig = explorer(scene);
+  const w = new Walker({ ...spawn });
+  const sun = new T.Vector3(-16, 24, -9);
+  const cast = require("./.compiled/visitor-shadow").visitorShadow(scene, rig, sun);
+  const patch = scene.children.at(-1);
+  const { index, attributes, drawRange } = patch.geometry;
+  const version = attributes.position.version;
+  const { guide, bodyBounds, shadowBounds, shadowAxis, joints } = patch.material.uniforms;
+  const a = shadowAxis.value, b = bodyBounds.value, all = shadowBounds.value;
+  const g = guide.value, d = joints.value[15];
+  animateVisitor(rig)(w, 0, 0, true);
+  assert.equal(attributes.position.count, 25);
+  assert.equal(patch.geometry.groups.length, 0);
+
+  // Reconstruct both triangles from the submitted indices, not the
+  // conservative bounding sphere. Signed areas also check the winding.
+  function area(start, half) {
+    const p = attributes.position;
+    let sum = 0;
+    for (let j = start; j < start + 6; j += 3) {
+      const [i, k, l] = index.array.slice(j, j + 3);
+      for (const n of [i, k, l]) {
+        assert.equal(Math.abs(p.getX(n)), half);
+        assert.equal(Math.abs(p.getZ(n)), half);
+        assert.ok(Math.abs(p.getY(n)) < 1e-7);
+      }
+      const twice = (p.getZ(k) - p.getZ(i)) * (p.getX(l) - p.getX(i)) -
+        (p.getX(k) - p.getX(i)) * (p.getZ(l) - p.getZ(i));
+      assert.ok(twice > 0);
+      sum += twice / 2;
+    }
+    return sum;
+  }
+
+  let total = 0, covered = 0, split = 0;
+  for (let i = 0; i <= 120; i++) {
+    // Leave the shoulder for a high greeting, then return across the
+    // body shadow. Their two alphas must never compound.
+    const t = Math.sin(Math.PI * i / 120);
+    const h = 1.55 + t;
+    rig.bot.position.set(w.pose.x - 2.4 * t, h, w.pose.z + 1.4 * t);
+    cast();
+    const u = a.dot(d), v = a.cross(d);
+    const r = 0.19 + g.y;
+    assert.ok(Math.abs(g.x - sun.length() / sun.y) < 1e-7);
+    assert.ok(all.x <= u - r * g.x && all.z >= u + r * g.x);
+    assert.ok(all.y <= v - r && all.w >= v + r);
+    assert.equal(area(drawRange.start, 0.5), 1);
+    assert.ok(g.y > 0 && g.y < 0.19);
+    if (i === 0 || i === 120) {
+      assert.ok(g.y < 0.1 && g.z > 0.22);
+      assert.equal(g.w, 0);
+    }
+    if (i === 60) assert.ok(g.y > 0.16 && g.z < 0.18 && g.w > 0);
+    total += (all.z - all.x) * (all.w - all.y);
+    if (g.w) {
+      assert.equal(drawRange.count, 12);
+      assert.equal(area(drawRange.start + 6, 0.25), 0.25);
+      assert.ok(g.w >= r);
+      assert.ok(u + g.x * g.w < b.x || u - g.x * g.w > b.z ||
+        v + g.w < b.y || v - g.w > b.w);
+      covered += (b.z - b.x) * (b.w - b.y) + 4 * g.w ** 2 * g.x;
+      split++;
+    } else {
+      assert.equal(drawRange.count, 6);
+      covered += (all.z - all.x) * (all.w - all.y);
+    }
+  }
+  assert.ok(split > 60 && covered < 0.66 * total, [split, covered, total]);
+  assert.equal(index.version, 0);
+  assert.equal(attributes.position.version, version);
+  require("./.compiled/parts").disposeScene(scene);
+});
+
 test("projected shadows skip flat spans and clear the old slope on returning to a pavilion", (t) => {
   const terrain = require("./.compiled/terrain.js");
   const { bridges } = require("./.compiled/archipelago.js");
@@ -3006,12 +3081,15 @@ test("projected shadows skip flat spans and clear the old slope on returning to 
         T.MathUtils.lerp(z, hill.z, i / 20),
       );
       if (pos.array.some((h, k) => k % 3 === 1 && Math.abs(h) > 0.001)) {
+        assert.deepEqual(patch.geometry.drawRange, { start: 0, count: 96 });
+        assert.equal(patch.material.uniforms.guide.value.w, 0);
         sloped = true;
         break;
       }
     }
     assert.ok(sloped);
     at(x, z);
+    assert.ok(patch.geometry.drawRange.count <= 12);
     assert.equal(at(x, z), 1);
   }
 });

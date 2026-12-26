@@ -25,6 +25,12 @@ export function visitorShadow(
   const padRadius = 0.16;
   const deckOffset = 0.063;
   const footprint = new ShadowFootprint(-sun.x, -sun.z);
+  // A round shell with a 19 cm radius projects an ellipse along the
+  // sunlight. Only penumbra and density change with altitude, not the shell itself.
+  const shell = 0.19;
+  const stretch = sun.length() / sun.y;
+  const guide = new T.Vector4();
+  const bodyBounds = new T.Vector4();
   // Largest radius + blur touching each joint, in the order used below.
   const side = [0.162, 0.162, 0.136, 0.173, 0.121, 0.12];
   const radii = [0.278, 0.289, 0.289, ...side, ...side, 0.35];
@@ -205,10 +211,13 @@ export function visitorShadow(
       pads: { value: pads },
       shadowAxis: { value: footprint.axis },
       shadowBounds: { value: footprint.bounds },
+      bodyBounds: { value: bodyBounds },
+      guide: { value: guide },
     },
     vertexShader: `
       ${shadowVertex}
-      uniform vec4 shadowBounds;
+      uniform vec4 shadowBounds,bodyBounds,guide;
+      varying vec2 hull;
       uniform vec2 joints[16], trails[4];
       varying vec4 trunk, sleeves, legs, trains;
       varying vec3 pleat;
@@ -228,7 +237,19 @@ export function visitorShadow(
         return cross2(d,ground-a)*inversesqrt(max(.00001,dot(d,d)));
       }
       void main(){
-        ground=fitShadow(shadowBounds,modelMatrix[3].xz);
+        vec4 box=shadowBounds;
+        if(guide.w>0.){
+          box=bodyBounds;
+          // The second quad uses the four inner corners at +/- 1/4.
+          if(max(abs(position.x),abs(position.z))<.5){
+            vec2 centre=vec2(dot(shadowAxis,joints[15]),cross2(shadowAxis,joints[15]));
+            vec2 span=2.*guide.w*vec2(guide.x,1.);
+            box=vec4(centre-span,centre+span);
+          }
+        }
+        ground=fitShadow(box,modelMatrix[3].xz);
+        vec2 d=ground-joints[15];
+        hull=vec2(dot(shadowAxis,d)/guide.x,cross2(shadowAxis,d));
         if(dot(bookSpine.zw,bookSpine.zw)>0.){
           leftPage=page(boards.xy);
           rightPage=page(boards.zw);
@@ -257,7 +278,8 @@ export function visitorShadow(
       uniform vec4 bookSpine;
       varying vec3 leftPage,rightPage;
       uniform vec4 contact, pads[2];
-      uniform vec4 regions[4];
+      uniform vec4 regions[4],guide;
+      varying vec2 hull;
       float sheet(vec3 uv){
         vec2 corner=max(abs(uv.xy)-.50,vec2(0.));
         return uv.z*(1.-smoothstep(.02,.98,length(corner)));
@@ -308,13 +330,23 @@ export function visitorShadow(
           float paper=1.-(1.-sheet(leftPage))*(1.-sheet(rightPage));
           body=max(body,paper);
         }
-        float drone=1.0-smoothstep(0.05,0.35,length(ground-joints[15]));
-        float alpha=castOpacity(max(.42*body,max(.47*feet,.22*drone)),.62*ambient);
+        float drone=guide.z*edge(dot(hull,hull),${shell.toFixed(3)},guide.y);
+        float alpha=castOpacity(max(.42*body,max(.47*feet,drone)),.62*ambient);
         gl_FragColor=vec4(0.016,0.035,0.085,alpha*onDeck(alpha));
         #include <colorspace_fragment>
       }`,
   });
   const geometry = new T.PlaneGeometry(1, 1, 4, 4).rotateX(-Math.PI / 2);
+  // Keep one static index buffer. On flat decks all projected varyings
+  // are affine, so the four outer corners suffice. A distant companion
+  // gets its own quad in the same draw, skipping the empty floor between.
+  const grid = geometry.index!.array;
+  const gridSize = grid.length;
+  geometry.setIndex([
+    ...grid,
+    0, 20, 4, 20, 24, 4,
+    6, 16, 8, 16, 18, 8,
+  ]);
   const heights = geometry.attributes.position;
   const relief = Array.from({ length: heights.count }, () => terrainProbe());
   const solesAt = Array.from({ length: 4 }, () => terrainProbe());
@@ -353,6 +385,26 @@ export function visitorShadow(
     }
     if (changed) heights.needsUpdate = true;
     if (raised) sphere.radius += 1;
+  }
+  function drawReceiver() {
+    guide.w = 0;
+    if (raised) {
+      geometry.setDrawRange(0, gridSize);
+      return;
+    }
+    // Never blend two overlapping shadows. Keep the combined rectangle
+    // for intersections and for the culling sphere in all three modes.
+    const u = footprint.axis.dot(joints[15]);
+    const v = footprint.axis.cross(joints[15]);
+    const r = shell + guide.y + 0.002;
+    if (
+      u + stretch * r < bodyBounds.x ||
+      u - stretch * r > bodyBounds.z ||
+      v + r < bodyBounds.y ||
+      v - r > bodyBounds.w
+    )
+      guide.w = r;
+    geometry.setDrawRange(gridSize, guide.w ? 12 : 6);
   }
   const sphere = (geometry.boundingSphere = new T.Sphere());
   const patch = new T.Mesh(geometry, material);
@@ -438,14 +490,21 @@ export function visitorShadow(
       joint(k + 4, boot, -0.064, rear, heel + (rear - heelZ) * grade);
       joint(k + 5, boot, -0.075, front, heel + (front - heelZ) * grade);
     }
-    joint(15, bot);
     drape();
     read(book);
+    bodyBounds.copy(footprint.bounds);
+    const altitude = bot.position.y - patch.position.y - deckOffset;
+    const flight = T.MathUtils.smoothstep(altitude, 1.2, 2.78);
+    const blur = 0.074 + 0.113 * flight;
+    guide.set(stretch, blur, 0.24 - 0.088 * flight, 0);
+    radii[15] = Math.max(0.35, (shell + blur + 0.002) * stretch);
+    joint(15, bot);
     fit(regions[3], cloth, clothReach);
     fit(regions[0], upper, upperReach);
     fit(regions[1], legs, legReach);
     fit(regions[2], soles, soleReach);
     footprint.sphere(sphere);
     conform();
+    drawReceiver();
   };
 }
