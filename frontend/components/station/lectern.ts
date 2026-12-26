@@ -4,7 +4,7 @@ import { finishes } from "./instrument-finishes";
 import { focusDepth, type InstrumentSample } from "./instrument-frame";
 import { assembly } from "./assembly";
 import { bindJournal, journalBoard, type Leaf } from "./journal";
-import { alloy } from "./metalwork";
+import { alloy, studioSurface } from "./metalwork";
 import { bake, box, drum, group, part } from "./parts";
 
 export { journal } from "./journal";
@@ -17,7 +17,9 @@ const size = 0.366,
 // Two opposed pairs of folding diamonds share the centre pin. Carry the
 // spine on rigid links even while the covers pitch and the pages advance.
 function linkage(root: T.Group, spine: T.Group) {
-  const { m, weld } = alloy();
+  const { m, weld, stock } = alloy();
+  const lift = new T.Uniform(0);
+  studioSurface(stock, lift);
   const foot = group(root);
   box(foot, m.void, 0, 0.003, 0, 0.475, 0.007, 0.35);
   box(foot, m.carbon, 0, 0.008, 0, 0.47, 0.006, 0.345);
@@ -42,7 +44,7 @@ function linkage(root: T.Group, spine: T.Group) {
     drum(pen, m.copper, 0, y, 0, 0.0096, 0.004, 12);
   box(pen, m.copper, 0, -0.059, -0.01, 0.004, 0.052, 0.003);
   part(pen, new T.ConeGeometry(0.008, 0.032, 8), m.copper, 0, 0.105, 0);
-  weld(foot);
+  weld(foot, "lectern");
   const saddle = group(spine, 0, 0, -setback / size);
   saddle.name = "Spine pivot";
   saddle.scale.setScalar(1 / size);
@@ -95,6 +97,7 @@ function linkage(root: T.Group, spine: T.Group) {
     }),
   );
   return (rise: number, travel: number) => {
+    lift.value = smoothstep(rise, 0.045, 0.26);
     frame.rotation.x = Math.atan2(travel, rise);
     const h = Math.hypot(rise, travel) / links.length;
     const span = Math.sqrt(Math.max(0, length * length - h * h));
@@ -140,6 +143,7 @@ export function lecternWindow(interior: T.Group) {
     metalness: 0.11,
     emissive: 0x1c1210,
   });
+  studioSurface(paint);
   stand.traverse((item) => {
     if (!(item instanceof T.Mesh)) return;
     const { geometry, material } = item;
@@ -160,6 +164,29 @@ export function lecternWindow(interior: T.Group) {
   };
 }
 
+// Preserve the original swatches and BRDF. The pages, dial lights
+// and dynamic print textures are separate basic materials. A soft
+// contact tint settles the bottom of the cut paper into its cover.
+function bindSurfaces(model: T.Group, paper: T.Material) {
+  model.traverse((item) => {
+    if (!(item instanceof T.Mesh)) return;
+    const { geometry, material } = item;
+    if (!(material instanceof T.MeshStandardMaterial)) return;
+    if (!material.vertexColors) studioSurface(material);
+    const pos = geometry.attributes.position;
+    const rgb = new Uint8Array(pos.count * 3).fill(255);
+    if (material === paper && item.parent?.name.startsWith("journal-")) {
+      for (let i = 0; i < pos.count; i++) {
+        const shade = 1 - smoothstep(pos.getZ(i), 0.029, 0.105);
+        rgb[3 * i] = 255 - Math.round(36 * shade);
+        rgb[3 * i + 1] = 255 - Math.round(68 * shade);
+        rgb[3 * i + 2] = 255 - Math.round(92 * shade);
+      }
+    }
+    geometry.setAttribute("color", new T.BufferAttribute(rgb, 3, true));
+  });
+}
+
 export function installJournal(interior: T.Group, first?: Leaf) {
   return assembly(assembleLectern(interior, first)).finish();
 }
@@ -168,7 +195,9 @@ export function* assembleLectern(interior: T.Group, first?: Leaf) {
   root.name = "Studio lectern";
   const model = group(root);
   model.scale.setScalar(size);
-  const book = yield* bindJournal(model, finishes(), first);
+  const m = finishes();
+  const book = yield* bindJournal(model, m, first);
+  bindSurfaces(model, m.ivory);
   yield;
   const carry = linkage(root, book.spine);
   function update(

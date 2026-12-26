@@ -134,6 +134,77 @@ test("the author and article are selectable on the worktop without blocking the 
   disposeScene(room);
 });
 
+test("approaching the studio adds no standard program for paper edges or moving links", (t) => {
+  const { pavilionLight } = require("./.compiled/pavilion-light.js");
+  const { lecternWindow } = require("./.compiled/lectern.js");
+  const { room, device, pages, enter } = mount();
+  t.after(() => disposeScene(room));
+  const lamp = pavilionLight();
+  const window = lecternWindow(room);
+  lamp.bind(room);
+  const surfaces = room.getObjectsByProperty("isMesh", true)
+    .filter((mesh) => mesh.material.isMeshStandardMaterial);
+  assert.ok(surfaces.includes(room.getObjectByName("paint")));
+  assert.ok(surfaces.includes(room.getObjectByName("metal")));
+  assert.ok(surfaces.some((mesh) => mesh.parent.name === "Window lectern"));
+  const programs = new Set();
+  const metals = new Set();
+  let seat;
+  for (const { geometry, material } of surfaces) {
+    const { color, position, normal, finish } = geometry.attributes;
+    assert.ok(color.normalized && color.itemSize === 3);
+    assert.equal(color.count, position.count);
+    assert.equal(normal.count, position.count);
+    assert.ok(material.vertexColors && !material.map);
+    const shader = { ...T.ShaderLib.standard, uniforms: {} };
+    material.onBeforeCompile(shader, {});
+    assert.ok(shader.uniforms.roomLamp);
+    const lift = shader.uniforms.lecternLift;
+    programs.add(JSON.stringify([
+      material.customProgramCacheKey(), shader.vertexShader, shader.fragmentShader,
+      material.side, material.transparent, material.flatShading,
+    ]));
+    if (!finish) {
+      assert.equal(lift.value, -1);
+      continue;
+    }
+    assert.equal(lift.value, 0);
+    assert.equal(finish.count, position.count);
+    assert.match(shader.fragmentShader, /metalnessFactor = surface.x/);
+    assert.match(shader.fragmentShader, /stripLight/);
+    for (let i = 0; i < finish.count; i++) {
+      metals.add(finish.getX(i));
+      if (!finish.getZ(i)) continue;
+      assert.ok(!seat || seat === geometry, "only the foot receives the shadow");
+      seat = geometry;
+    }
+  }
+  assert.equal(programs.size, 1);
+  assert.ok(metals.size >= 4 && seat);
+  const base = surfaces.find((mesh) => mesh.geometry === seat);
+  const shader = { ...T.ShaderLib.standard, uniforms: {} };
+  base.material.onBeforeCompile(shader, {});
+  const lift = shader.uniforms.lecternLift;
+  const render = enter(1.5);
+  window.detail(true);
+  render(0.5);
+  assert.equal(lift.value, 1);
+  render(0);
+  assert.equal(lift.value, 0);
+  for (const page of pages) {
+    assert.ok(page.material.map.isCanvasTexture && !page.material.vertexColors);
+    const block = page.parent.children.find((m) => m.material?.color.getHex() === 0xffe2ae);
+    const { color, position } = block.geometry.attributes;
+    const tones = new Set();
+    for (let i = 0; i < position.count; i++) {
+      tones.add(color.getZ(i));
+      if (position.getZ(i) > 0.1) assert.equal(color.getZ(i), 1);
+      else assert.ok(color.getZ(i) < color.getX(i));
+    }
+    assert.equal(tones.size, 2);
+  }
+});
+
 test("both diamonds keep their pin joints on the binding and clear the desk through all poses", () => {
   const { room, device, enter } = mount();
   const pivot = room.getObjectByName("Spine pivot");

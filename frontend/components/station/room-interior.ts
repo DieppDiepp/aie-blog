@@ -12,6 +12,7 @@ import { pavilionScale } from "./zones";
 import { screenTravel } from "./instrument-frame";
 import { assembly } from "./assembly";
 import { packPosition, sharePackedVertices } from "./plaza-batches";
+import { studioSurface } from "./metalwork";
 import { furnishing } from "./room-art-batch";
 import { roomSheet, type Interior } from "./room-art-sheets";
 
@@ -644,9 +645,16 @@ export function* assembleRoom(id: Interior, atlas: T.Texture) {
   }
   yield;
   const room = yield* build("Interior · " + id);
+
   // Keep the moving display strips and pickable prints in room space.
   // Decode the fixed furniture through its mesh transform, as on the dome.
   for (const mesh of room.children) {
+    if (
+      desk &&
+      mesh instanceof T.Mesh &&
+      mesh.material instanceof T.MeshStandardMaterial
+    )
+      studioSurface(mesh.material);
     if (
       !(mesh instanceof T.Mesh) ||
       mesh.userData.slide ||

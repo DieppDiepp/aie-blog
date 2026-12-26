@@ -30,6 +30,29 @@ module.exports = async function plaza(t, browser, base) {
     const gl = WebGL2RenderingContext.prototype;
     const create = gl.bufferData,
       change = gl.bufferSubData;
+    // Follow the actual room program through the window and into the
+    // studio. Counting only material objects misses shader variants.
+    if (desk) {
+      const source = gl.shaderSource, locate = gl.getUniformLocation, set = gl.uniform1f;
+      const slots = new WeakSet();
+      const usage = window.studio = { fragments: 0, paint: false, lift: false };
+      gl.shaderSource = function (shader, code) {
+        if (code.includes("uniform float lecternLift;")) usage.fragments++;
+        return source.apply(this, arguments);
+      };
+      gl.getUniformLocation = function (program, name) {
+        const loc = locate.apply(this, arguments);
+        if (loc && name === "lecternLift") slots.add(loc);
+        return loc;
+      };
+      gl.uniform1f = function (loc, value) {
+        if (slots.has(loc)) {
+          if (value < 0) usage.paint = true;
+          else usage.lift = true;
+        }
+        return set.apply(this, arguments);
+      };
+    }
     window.uploaded = 0;
     window.gaps = [];
     // Three galleries × four sliding leaves. Culling can move the desk
@@ -94,6 +117,9 @@ module.exports = async function plaza(t, browser, base) {
     '.st-world[data-inside="desk"][data-entered="true"]',
   );
   await inside.waitFor({ timeout: 45000 });
+  assert.deepEqual(await page.evaluate(() => window.studio), {
+    fragments: 1, paint: true, lift: true,
+  });
   const opening = await page.evaluate(() => window.gaps.slice());
   assert.ok(opening.some((d) => d > closed + 0.1 && d < 4.98));
   assert.ok(Math.abs(opening.at(-1) - 2.48 * 2.05) < 0.001);

@@ -1,6 +1,70 @@
 import * as T from "three";
 import { bake, drum, part } from "./parts";
 
+const toolGrain = /* glsl */ `
+      vec3 cell = fract(floor(mill * vec3(185., 950., 430.)) * .1031);
+      cell += dot(cell,cell.yzx + 33.33);
+      float grain = fract((cell.x+cell.y)*cell.z) - .5;
+      // Suppress subpixel grain as the camera pulls away.
+      grain /= 1. + 280. * length(fwidth(mill));
+      diffuseColor.rgb *= 1. + grain * .105;
+      roughnessFactor = max(.16,surface.y + grain * .095);`;
+const stripLights = /* glsl */ `
+      vec3 refl = reflect(-normalize(vViewPosition),normal);
+      float bevel = smoothstep(.04,.55,abs(normal.x)+abs(normal.y));
+      vec2 stripe = abs(vec2(refl.x + .43 + refl.y*.28,refl.y-.35+refl.x*.22));
+      vec2 band = 1. - smoothstep(vec2(.014),vec2(.04+surface.y*.4),stripe);
+      vec3 stripLight = vec3(1.,.54,.23)*band.x + vec3(.78,.89,1.)*band.y;
+      outgoingLight += stripLight * mix(vec3(.085),diffuseColor.rgb,surface.x) * (1.6+bevel);
+      outgoingLight += diffuseColor.rgb * (.09 + .15*max(normal.y,0.));`;
+
+// The desk, distant book and working lift enter the same window in
+// succession. Specialise by uniform so approaching the binding doesn't
+// demand two more PBR programs. Only welded parts carry a finish stream.
+// Ordinary paint ignores that attribute in the fragment shader.
+export function studioSurface(
+  material: T.MeshStandardMaterial,
+  lift = new T.Uniform(-1),
+) {
+  material.vertexColors = true;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.lecternLift = lift;
+    shader.vertexShader =
+      "attribute vec3 finish; varying vec3 surface; varying vec3 mill;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nsurface = finish; mill = position;",
+      );
+    shader.fragmentShader =
+      "uniform float lecternLift; varying vec3 surface; varying vec3 mill;\n" +
+      shader.fragmentShader
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `#include <roughnessmap_fragment>
+          if (lecternLift >= 0.) {${toolGrain}
+          }`,
+        )
+        .replace(
+          "#include <metalnessmap_fragment>",
+          `#include <metalnessmap_fragment>
+          if (lecternLift >= 0.) metalnessFactor = surface.x;`,
+        )
+        .replace(
+          "#include <opaque_fragment>",
+          `if (lecternLift >= 0.) {${stripLights}
+            // Only the stationary plate receives the book's shadow.
+            // The ink pen and the front inlay sit outside its footprint.
+            if (surface.z > 0.) {
+              vec2 d = abs(mill.xz) - vec2(.176, .103);
+              float penumbra = smoothstep(.0, .056, length(max(d, 0.)));
+              outgoingLight *= mix(.57, 1., max(lecternLift, penumbra));
+            }
+          }
+          #include <opaque_fragment>`,
+        );
+  };
+}
+
 // All pieces of a rigid link share a single draw. Keep the finish on the
 // vertices so the bare steel, painted shell and lamps can share geometry.
 const finishes = {
@@ -49,14 +113,7 @@ export function alloy() {
       shader.fragmentShader
         .replace(
           "#include <roughnessmap_fragment>",
-          `#include <roughnessmap_fragment>
-      vec3 cell = fract(floor(mill * vec3(185., 950., 430.)) * .1031);
-      cell += dot(cell,cell.yzx + 33.33);
-      float grain = fract((cell.x+cell.y)*cell.z) - .5;
-      // Suppress subpixel grain as the camera pulls away.
-      grain /= 1. + 280. * length(fwidth(mill));
-      diffuseColor.rgb *= 1. + grain * .105;
-      roughnessFactor = max(.16,surface.y + grain * .095);`,
+          `#include <roughnessmap_fragment>${toolGrain}`,
         )
         .replace(
           "#include <metalnessmap_fragment>",
@@ -64,14 +121,7 @@ export function alloy() {
         )
         .replace(
           "#include <opaque_fragment>",
-          `
-      vec3 refl = reflect(-normalize(vViewPosition),normal);
-      float bevel = smoothstep(.04,.55,abs(normal.x)+abs(normal.y));
-      vec2 stripe = abs(vec2(refl.x + .43 + refl.y*.28,refl.y-.35+refl.x*.22));
-      vec2 band = 1. - smoothstep(vec2(.014),vec2(.04+surface.y*.4),stripe);
-      vec3 stripLight = vec3(1.,.54,.23)*band.x + vec3(.78,.89,1.)*band.y;
-      outgoingLight += stripLight * mix(vec3(.085),diffuseColor.rgb,surface.x) * (1.6+bevel);
-      outgoingLight += diffuseColor.rgb * (.09 + .15*max(normal.y,0.));
+          `${stripLights}
       // Project the two capsules onto the sliding panels. Their motion
       // is symmetric, so both sides use the same four joint coordinates.
       if(surface.z > .9){
@@ -119,7 +169,7 @@ export function alloy() {
       rough: Math.round(rough * 255),
     });
   }
-  const masks = { plain: 0, housing: 85, pinion: 170, loader: 255 };
+  const masks = { plain: 0, lectern: 32, housing: 85, pinion: 170, loader: 255 };
   function weld(body: T.Group, shadow: keyof typeof masks = "plain") {
     // All placements now share one material. bake preserves traversal
     // order within a batch, including mirrored copies of the same tool.
@@ -153,7 +203,7 @@ export function alloy() {
       out.setAttribute("finish", new T.BufferAttribute(finish, 3, true));
     });
   }
-  return { m, weld, hingeShadow, fingers, clearance };
+  return { m, stock, weld, hingeShadow, fingers, clearance };
 }
 export type Metals = ReturnType<typeof alloy>["m"];
 
