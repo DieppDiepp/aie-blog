@@ -187,15 +187,23 @@ async function bridgeHorizon(browser, base) {
       const gl = WebGL2RenderingContext.prototype;
       const shaders = new WeakMap(), programs = new WeakMap();
       const markers = ["attribute vec2 bankSheet", "vec4 terraceWorld", "attribute float trunkFade"];
-      const state = window.horizon = { sent: 0, links: [] };
-      for (const op of ["shaderSource", "attachShader", "linkProgram", "fenceSync"]) {
+      const standards = new WeakSet();
+      let active;
+      const state = window.horizon = { sent: 0, links: [], standards: [] };
+      for (const op of ["shaderSource", "attachShader", "linkProgram", "fenceSync",
+                        "useProgram", "drawElementsInstanced"]) {
         const run = gl[op];
         gl[op] = function (a, b) {
           if (this.canvas.matches?.(".st-world > canvas")) {
             if (op === "shaderSource") {
               const marker = markers.findIndex((text) => b.includes(text));
               if (marker >= 0) shaders.set(a, marker);
+              if (b.includes("float insignia(")) standards.add(a);
             }
+            if (op === "attachShader" && standards.has(b)) standards.add(a);
+            if (op === "useProgram") active = a;
+            if (op === "drawElementsInstanced" && standards.has(active))
+              state.standards.push([state.sent, this.isEnabled(this.BLEND)]);
             if (op === "attachShader" && shaders.has(b)) programs.set(a, shaders.get(b));
             if (op === "linkProgram" && programs.has(a))
               state.links.push([programs.get(a), state.sent]);
@@ -216,10 +224,12 @@ async function bridgeHorizon(browser, base) {
       window.horizon.sent >= sent + 24 &&
       document.querySelector(".st-compass span").style.transform !== pose, from,
     );
-    const links = await page.evaluate(() => {
+    const { links, standards } = await page.evaluate(() => {
       window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyW", key: "w" }));
-      return window.horizon.links;
+      return window.horizon;
     });
+    assert.ok(standards.length > 0 && standards.every(([, blend]) => blend));
+    assert.equal(new Set(standards.map(([frame]) => frame)).size, standards.length);
     assert.deepEqual(links.sort(), [[0, 1], [1, 1], [2, 1]]);
     assert.deepEqual(errors, []);
   } finally {

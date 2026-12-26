@@ -219,11 +219,17 @@ const fragmentShader = /* glsl */ `
       float pin=min(side+.38*abs(abs(badge.y)-.548),.34*abs(side-.384)+abs(badge.y));
       float line=min(stitch-.012,min(trim-.004,pin-.022));
       float gold=(1.-smoothstep(-w,w,line))*(1.-smoothstep(.026,.092,w));
+      float roll=cos(weave.x);
+      float sheen=sin(weave.y);
+      // Laid gold thread catches a narrow highlight along the moving
+      // fold. Fade the individual stitches before the spacing aliases.
+      float strand=abs(fract(17.*x+32.*y)-.5);
+      float resolve=1.-smoothstep(.08,.23,17.*aa.x+32.*aa.y);
+      float glint=max(0.,.62*roll+.38*sheen);
+      brass*=.87+.52*glint*glint+.49*resolve*(strand-.25);
       ink=mix(ink,brass,gold);
       float signet=insignia(badge);
       ink=mix(ink,paper,1.-smoothstep(-w,w,signet));
-      float roll=cos(weave.x);
-      float sheen=sin(weave.y);
       float pleat=.892+.184*roll+.154*sheen;
       float selvedge=smoothstep(.024,.068,min(y,.5-side));
       color*=ink*pleat*mix(.71,1.,selvedge);
@@ -280,7 +286,11 @@ export function bridgeStandards(
   geo.instanceCount = 0;
   const material = new T.ShaderMaterial({
     side: T.DoubleSide,
-    blending: T.NoBlending,
+    // A stable blend state avoids first-use pipeline work when a pole
+    // enters the camera arm. Fully visible instances output alpha one.
+    transparent: true,
+    blending: T.NormalBlending,
+    depthWrite: true,
     forceSinglePass: true,
     fog: true,
     uniforms: {
@@ -294,7 +304,7 @@ export function bridgeStandards(
   });
   const mesh = new T.Mesh(geo, material);
   mesh.name = "Bridge standards";
-  mesh.renderOrder = 10;
+  mesh.renderOrder = -1;
   mesh.frustumCulled = mesh.matrixAutoUpdate = mesh.visible = false;
   scene.add(mesh);
   const eye = new T.Vector3(), arm = new T.Vector3();
@@ -320,10 +330,10 @@ export function bridgeStandards(
     const changed = last !== layout;
     if (!changed && !fading) return;
     last = layout;
-    // A solid standard belongs in the depth pass, behind any glazing.
-    // Both states use the same shader. Blend only on the short approach.
-    material.transparent = fading !== 0;
-    material.blending = fading ? T.NormalBlending : T.NoBlending;
+    // Solid fabric writes depth before the station glass (order 0).
+    // When it nears the lens, let the glass show through the cloth.
+    // Change sorting only. Keep the material and GPU pipeline intact.
+    mesh.renderOrder = fading ? 10 : -1;
     let n = 0, dirty = false;
     for (let pass = 0; pass < 2; pass++) {
       const mask = pass ? fading : solid;

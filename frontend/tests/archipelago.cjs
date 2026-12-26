@@ -1672,8 +1672,10 @@ test("a passing standard fades continuously after the distant badges without re-
     assert.ok(fade <= last && last - fade < .05);
     for (let j = 0; j < n - 1; j++) assert.equal(visibility.getX(j), 1);
     const partial = fade > 0 && fade < 1;
-    assert.equal(material.transparent, partial);
-    assert.equal(material.blending, partial ? T.NormalBlending : T.NoBlending);
+    assert.equal(material.transparent, true);
+    assert.equal(material.blending, T.NormalBlending);
+    assert.equal(material.depthWrite, true);
+    assert.equal(scene.children[0].renderOrder, partial ? 10 : -1);
     assert.equal(material.version, initialVersion);
     if (i < 30) assert.equal(fade, 1, "ghost at the side of the approach");
     if (partial) {
@@ -1692,6 +1694,42 @@ test("a passing standard fades continuously after the distant badges without re-
   assert.equal(g.instanceCount, 6);
 });
 
+test("reversing at every bridge keeps one blend pipeline and restores depth ahead of glass", (t) => {
+  const scene = new T.Scene(), camera = new T.Camera();
+  t.after(() => lib("parts").disposeScene(scene));
+  const { mesh, clip } = lib("bridge-standards").bridgeStandards(
+    scene, new (lib("crosswind").Crosswind)(), { value: new T.Vector3(1,0,0) },
+  );
+  const boxes = [];
+  clip({ intersectsBox: box => !!boxes.push(box) }, camera);
+  const { material, geometry } = mesh;
+  const { visibility } = geometry.attributes;
+  const version = material.version;
+  for (const box of boxes) {
+    const centre = box.getCenter(new T.Vector3());
+    const one = { intersectsBox: b => b === box };
+    for (const distance of [8, 5, 3, 5, 8]) {
+      camera.position.copy(centre).x += distance;
+      camera.updateMatrixWorld();
+      clip(one, camera);
+      assert.equal(mesh.visible, distance > 3);
+      assert.equal(geometry.instanceCount, distance > 3 ? 1 : 0);
+      assert.equal(mesh.material, material);
+      assert.ok(material.transparent && material.depthWrite && material.depthTest);
+      assert.equal(material.blending, T.NormalBlending);
+      assert.equal(material.version, version);
+      if (!mesh.visible) continue;
+      const alpha = visibility.getX(0);
+      if (distance === 5) {
+        assert.ok(alpha > 0 && alpha < 1 && mesh.renderOrder > 0);
+      } else {
+        assert.equal(alpha, 1);
+        assert.ok(mesh.renderOrder < 0);
+      }
+    }
+  }
+});
+
 test("the bridge batch keeps the wind, night lighting and frustum masks in sync", () => {
   const scene = new T.Scene(), wind = new (lib("crosswind").Crosswind)();
   const sky = { value: new T.Vector3(0, 1, 0) };
@@ -1699,7 +1737,8 @@ test("the bridge batch keeps the wind, night lighting and frustum masks in sync"
   const mesh = scene.children[0];
   const camera = new T.PerspectiveCamera();
   assert.equal(mesh.material.forceSinglePass, true);
-  assert.equal(mesh.material.transparent, false);
+  assert.equal(mesh.material.transparent, true);
+  assert.equal(mesh.material.blending, T.NormalBlending);
   assert.equal(mesh.material.depthWrite, true);
   assert.doesNotMatch(mesh.material.fragmentShader, /discard|gardenVisibility/);
   const { uniforms } = mesh.material;
