@@ -1,4 +1,5 @@
 import * as T from "three";
+import { deckY } from "./deck-bounds";
 import type { Finish } from "./crown";
 import { paneGrid } from "./glazing";
 import { part, radial, ring } from "./parts";
@@ -19,15 +20,30 @@ function turned(profile: [number, number][], sides = 4 * bays, start = 0) {
   ).deleteAttribute("uv");
 }
 
-// Flush inlays share a template per finish. No buried backs or side
-// faces on the two bolt heads, the flutes or the three lamp lenses.
-function inlays(rows: [number, number, number, number, number][]) {
+type Edge = [halfWidth: number, y: number, z: number];
+type Face = [x: number, bottom: Edge, top: Edge];
+
+function strip(x: number, y: number, z: number, w: number, h: number): Face {
+  return [x, [w / 2, y - h / 2, z], [w / 2, y + h / 2, z]];
+}
+
+// Join the flat inserts and folded metal of each finish in one template.
+// The two end caps follow the same convex section as the exposed faces.
+function panels(faces: Face[], section: Edge[] = []) {
   const positions: number[] = [], indices: number[] = [];
-  for (const [x, y, z, w, h] of rows) {
+  for (const [x, bottom, top] of faces) {
     const i = positions.length / 3;
-    for (const v of [-0.5, 0.5])
-      for (const u of [-0.5, 0.5]) positions.push(x + u * w, y + v * h, z);
+    for (const [w, y, z] of [bottom, top])
+      positions.push(x - w, y, z, x + w, y, z);
     indices.push(i, i + 1, i + 2, i + 2, i + 1, i + 3);
+  }
+  for (const sign of [-1, 1]) {
+    const i = positions.length / 3;
+    for (const [w, y, z] of section) positions.push(sign * w, y, z);
+    for (let j = i + 1; j + 1 < i + section.length; j++) {
+      if (sign < 0) indices.push(i, j, j + 1);
+      else indices.push(i, j + 1, j);
+    }
   }
   const g = new T.BufferGeometry();
   g.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
@@ -89,29 +105,37 @@ export function wellGuard(land: T.Group, m: Finish, glass: T.Material) {
     [0.031, 1.17],
   ]);
   const lamp = wellRail.lamp - rim;
-  const ports = inlays([
-    [-0.124, wellRail.lampY, lamp, 0.044, 0.044],
-    [0, wellRail.lampY, lamp, 0.178, 0.044],
-    [0.124, wellRail.lampY, lamp, 0.044, 0.044],
+  const ports = panels([
+    strip(-0.124, wellRail.lampY, lamp, 0.044, 0.044),
+    strip(0, wellRail.lampY, lamp, 0.178, 0.044),
+    strip(0.124, wellRail.lampY, lamp, 0.044, 0.044),
   ]);
-  const hardware = inlays([
-    [-0.016, 0.636, 0.05, 0.009, 0.624],
-    [0.016, 0.636, 0.05, 0.009, 0.624],
-    [0, 1.021, 0.086, 0.029, 0.021],
-    [0, 1.078, 0.086, 0.029, 0.021],
-    [0, 0.208, 0.093, 0.074, 0.015],
+
+  // The base is buried in the deck and the return disappears into the
+  // coping. Spend those faces on a brushed lip catching the sun instead.
+  const base = deckY - 0.006;
+  const toe: Edge = [0.196, base, lamp - 0.005];
+  const lip: Edge = [0.17, wellRail.lampY + 0.041, lamp - 0.005];
+  const crest: Edge = [0.161, sill + 0.021, lamp - 0.032];
+  const seatBack: Edge = [0.165, sill - 0.007, lamp - 0.093];
+  const housing = panels(
+    [[0, toe, lip], [0, crest, seatBack]],
+    [[0.196, base, lamp - 0.093], toe, lip, crest, seatBack],
+  );
+  const hardware = panels([
+    strip(-0.016, 0.636, 0.05, 0.009, 0.624),
+    strip(0.016, 0.636, 0.05, 0.009, 0.624),
+    strip(0, 1.021, 0.086, 0.029, 0.021),
+    strip(0, 1.078, 0.086, 0.029, 0.021),
+    strip(0, 0.208, 0.093, 0.074, 0.015),
+    [0, lip, crest],
   ]);
-  const housing = new T.BoxGeometry(0.391, 0.23, 0.074);
-  const vertices = housing.attributes.position;
-  for (let i = 0; i < vertices.count; i++)
-    if (vertices.getY(i) > 0) vertices.setX(i, 0.85 * vertices.getX(i));
-  housing.computeVertexNormals();
   radial(land, bays, (post, i) => {
     part(post, foot, m.ink, 0, 0, rim);
     part(post, stem, m.grey, 0, 0, rim);
     part(post, clamp, i % 3 ? m.orange : m.copper, 0, 0, rim);
     part(post, hardware, m.brass, 0, 0, rim);
-    part(post, housing, m.ink, 0, 0.031, wellRail.lamp - 0.042);
+    part(post, housing, m.ink, 0, 0, rim);
     part(post, ports, m.white, 0, 0, rim);
   });
 }

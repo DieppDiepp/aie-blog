@@ -226,6 +226,40 @@ test("cycle survives blocked or malformed storage without mutating unrelated set
   }
   assert.equal(data.get("aie.muted"), "true");
 });
+test("opposite well lamps share one fixed glint at the height of the glass", (t) => {
+  const { wellRail } = require("./.compiled/well-rail");
+  const scene = new T.Scene();
+  t.after(() => disposeScene(scene));
+  const glow = lanterns(scene);
+  const [{ geometry, material }] = scene.children;
+  const { fixture, radiance } = geometry.attributes;
+  assert.ok(material.depthTest && !material.depthWrite);
+  assert.ok(geometry.instanceCount <= 167);
+  const ports = [];
+  for (let i = 0; i < fixture.count; i++) {
+    const x = fixture.getX(i), z = fixture.getZ(i);
+    // Catch stale free-floating halos even if they retain a setback.
+    if (Math.abs(Math.hypot(x, z) - wellRail.lamp) > 0.1) continue;
+    assert.equal(radiance.getW(i), 0);
+    assert.ok(Math.abs(fixture.getY(i) - wellRail.lampY) < 1e-6);
+    assert.ok(fixture.getW(i) <= 0.421);
+    ports.push(new T.Vector2(x, z));
+  }
+  assert.equal(ports.length * 2, wellRail.posts);
+  for (let i = 0; i < wellRail.posts; i++) {
+    const a = 2 * Math.PI * i / wellRail.posts;
+    const target = new T.Vector2(Math.sin(a), Math.cos(a)).multiplyScalar(wellRail.lamp);
+    const opposite = target.clone().negate();
+    const matches = ports.filter((p) => Math.min(p.distanceTo(target), p.distanceTo(opposite)) < 1e-5);
+    assert.equal(matches.length, 1, `missing or doubled port ${i}`);
+  }
+  glow(0, 1);
+  glow.advance(1, false);
+  glow(1, 0);
+  assert.equal(fixture.version, 0);
+  assert.equal(radiance.version, 0);
+});
+
 test("the lit promenade has one batch, skips daytime, and releases its light map", () => {
   const scene = new T.Scene();
   const glow = lanterns(scene);

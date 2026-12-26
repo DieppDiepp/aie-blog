@@ -1125,9 +1125,25 @@ test("the well lamps meet the deck and their reflections without growing the gua
     const [port] = ray.intersectObject(land);
     assert.equal(port?.object.material, m.white);
     assert.ok(Math.abs(port.point.dot(axis) - wellRail.lamp) < 0.001);
+    // The brass lip is exposed to both the sunlight and the street.
+    ray.ray.origin.y = wellRail.lampY + 0.056;
+    const [lip] = ray.intersectObject(land);
+    assert.equal(lip?.object.material, m.brass);
+    assert.ok(lip.face.normal.y > 0.5 && lip.face.normal.dot(axis) > 0.5);
     ray.ray.origin.y = deckY + 0.01;
     const [base] = ray.intersectObject(land);
     assert.equal(base?.object.material, m.ink);
+
+    // Both sides close against the curb, even from grazing angles.
+    const tangent = new T.Vector3(axis.z, 0, -axis.x);
+    for (const side of [-1, 1]) {
+      const at = axis.clone().multiplyScalar(wellRail.lamp - 0.019);
+      at.y = wellRail.lampY;
+      ray.set(at.addScaledVector(tangent, side * 0.35), tangent.clone().multiplyScalar(-side));
+      const [cap] = ray.intersectObject(land);
+      assert.equal(cap?.object.material, m.ink);
+      assert.ok(cap.face.normal.dot(ray.ray.direction) < -0.9);
+    }
   }
   // Check the glass using the same six horizontal ticks per bay as the
   // shader. Clamps at both ends must line up across the wraparound.
@@ -1149,8 +1165,8 @@ test("the well lamps meet the deck and their reflections without growing the gua
   }
   // The original one-sided guard used eight draws and 5,472 triangles.
   assert.ok(land.children.length <= 8);
-  assert.ok(triangles <= 5472);
-  assert.ok(bytes <= 133534);
+  assert.ok(triangles <= 5136);
+  assert.ok(bytes <= 112720);
 });
 
 test("the open guard and lily basin leave a clear view of the four-storey shaft", () => {

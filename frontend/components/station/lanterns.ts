@@ -4,11 +4,12 @@ import { lookoutBanks, lookoutLights } from "./lookout-border";
 import { gripOffset, lanternY, postInset, spans, stageLights } from "./rail-contact";
 import * as T from "three";
 import { entranceYaw } from "./atlas";
+import { wellRail } from "./well-rail";
 import { zones, pavilionScale } from "./zones";
 
-// One camera-facing quad per fixture. Offset the halo to the front of its
-// glass, not the centre inside the opaque housing. Keep normal depth testing
-// so the engine, visitors and closed doors still block the light.
+// Raised lamps use billboards in front of the glass. Flush well lights
+// lie in the plane of each lens so the streak foreshortens with the bar.
+// Both keep depth testing against visitors, the railing and the engine.
 const vertexShader = /* glsl */ `
   uniform float drift;
   attribute vec4 fixture;
@@ -17,6 +18,30 @@ const vertexShader = /* glsl */ `
   varying vec3 tint;
   void main() {
     vec3 center = fixture.xyz;
+    // Opposite ports share a quad. At most one faces the camera, and
+    // both are dark across the tangent or anywhere inside the shaft.
+    if (radiance.w == 0.) {
+      vec2 normalXZ = center.xz / ${wellRail.lamp};
+      float side = dot(cameraPosition.xz, normalXZ);
+      float front = abs(side) - ${wellRail.lamp};
+      if (front <= .003) {
+        gl_Position = vec4(2., 2., 2., 1.);
+        return;
+      }
+      normalXZ *= sign(side);
+      center.xz = normalXZ * ${wellRail.lamp};
+      vec3 view = cameraPosition - center;
+      float range2 = dot(view, view);
+      float gain = smoothstep(0., .48, front * inversesqrt(range2));
+      gain *= smoothstep(.18, 1.1, range2);
+      // Lift 3 mm off the diffuser to keep the depth test stable.
+      center.xz += .003 * normalXZ + vec2(normalXZ.y, -normalXZ.x) * (position.x * fixture.w);
+      center.y += position.y * .19;
+      local = position.xy;
+      tint = radiance.rgb * (gain / 64.);
+      gl_Position = projectionMatrix * (modelViewMatrix * vec4(center, 1.));
+      return;
+    }
     float flicker = 1.;
     if (radiance.w < 0.) {
       float t = drift + 7. * center.x + center.y;
@@ -70,11 +95,19 @@ export function lanterns(scene: T.Scene) {
       1.28,
     );
     colors.push(1, 0.58, 0.21, 0.21);
-    if (i % 3) {
-      // Only the lit white rail inserts on the central engine.
-      positions.push(4.89 * s, 0.51, 4.89 * c, 0.53);
-      colors.push(0.64, 0.41, 0.21, 0.055);
-    }
+  }
+
+  // Zero setback denotes a recessed port. Its opposite is selected
+  // in the vertex shader, without changing instance buffers per frame.
+  for (let i = 0; i < wellRail.posts / 2; i++) {
+    const a = (i * tau) / wellRail.posts;
+    positions.push(
+      wellRail.lamp * Math.sin(a),
+      wellRail.lampY,
+      wellRail.lamp * Math.cos(a),
+      0.42,
+    );
+    colors.push(1.02, 0.58, 0.22, 0);
   }
 
   for (const zone of zones) {
