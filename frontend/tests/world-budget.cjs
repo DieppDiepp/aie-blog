@@ -345,6 +345,32 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     );
   }
   assert.ok(scene.getObjectByName("Skyship falls").material.transparent);
+  await t.test("all 50 lanterns keep their amber edges through the outdoor bake", () => {
+    const { lanternY } = lib("rail-contact");
+    const point = new T.Vector3();
+    let batches = 0, lower = 0, upper = 0;
+    scene.updateMatrixWorld(true);
+    scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (!m.isMeshBasicMaterial || !m.vertexColors || m.color.getHex() !== 0xfff4bf) return;
+      batches++;
+      const { position, color } = o.geometry.attributes;
+      assert.equal(color.count, position.count);
+      for (let i = 0; i < position.count; i++) {
+        if (color.getZ(i) === 1) continue;
+        point.fromBufferAttribute(position, i).applyMatrix4(o.matrixWorld);
+        const height = point.y - lanternY;
+        assert.ok(Math.abs(Math.abs(height) - 0.118) < 0.002, "tinted an unrelated light");
+        if (height < 0) lower++;
+        else upper++;
+      }
+    });
+    assert.equal(batches, 1);
+    assert.equal(lower, 50 * 4);
+    assert.equal(upper, 50 * 4);
+  });
+
   await t.test(
     "one packed glazing draw keeps the gallery, dome and rail separate in the shared atlas",
     () => {

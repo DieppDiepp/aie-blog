@@ -18,7 +18,7 @@ import { relic } from "./relic";
 import { elder } from "./elder";
 import { terrainHeight } from "./terrain";
 import { deckY, elderRadius } from "./deck-bounds";
-import { islandEdges, pavilionSlabs } from "./island-deck";
+import { islandEdges, pavilionSlabs, tintLanterns } from "./island-deck";
 import { promenadeEdge } from "./balcony";
 import { promenadeHull } from "./promenade-hull";
 import { domeShell } from "./astronomy/shell";
@@ -359,7 +359,10 @@ export function plaza(
   const towers = skyline(scene, hull.paint, land, crown, bark, eaves.material);
   hangingGardens(land, eaves.material, crown);
   lookoutGarden(land, eaves.material, palette, lamps);
-  bake(land, "compact", shells.merged);
+  bake(land, "compact", (geometry, sources, paint) => {
+    shells.merged(geometry, sources);
+    if (paint === white) tintLanterns(geometry, sources, lamps.diffuser);
+  });
   // Already a single indexed batch in land space. Keep its packed
   // normals and do not recopy the whole rim through the plaza bake.
   const leaf = foliage[0].map!;
@@ -384,8 +387,14 @@ export function plaza(
   // island walls through them. Keep the reflective floor after the walls
   // and before the sky (100). Preserve the glass and water ordering.
   for (const part of land.children) {
-    if (part instanceof T.Mesh && !part.material.transparent)
+    if (part instanceof T.Mesh && !part.material.transparent) {
+      // Doors outside the static batch still use plain, untinted ivory.
+      if (part.material === white) {
+        part.material = white.clone();
+        part.material.vertexColors = true;
+      }
       part.renderOrder = part.material === floor ? 90 : 10;
+    }
   }
   const cull = plazaBatches(land, shells, whenShaded, true);
   // barkView computed the full local box before choosing a detail level.

@@ -1547,9 +1547,68 @@ test("the bridge lantern clears the sill, seals above the glass and fits inside 
     const hit = ray.intersectObject(cap)[0];
     assert.ok(hit && hit.point.y > diffuser.boundingBox.max.y);
   }
-  assert.ok(triangles <= 70);
+  assert.ok(triangles <= 54);
   for (const g of Object.values(lamp)) g.dispose();
   cap.material.dispose();
+});
+
+test("folded lanterns seal the stem and panes, tinting only their own glass in the shared batch", (t) => {
+  const { bridgeLantern, mountLantern, tintLanterns } = lib("island-deck");
+  const { lanternY } = lib("rail-contact");
+  const { bake, disposeScene, lit, metal } = lib("parts");
+  const lamp = bridgeLantern(), land = new T.Group();
+  t.after(() => disposeScene(land));
+  const paint = { ink: metal(0x253244), brass: metal(0xe8a55c), white: lit(0xfff4bf) };
+  mountLantern(land, paint, lamp, 0, 0);
+  const ray = new T.Raycaster();
+  ray.far = 0.29;
+  // Sample each side of the socket, both halves of each cut pane
+  // and the join at the eaves. A hit on the far wall cannot pass.
+  for (let i = 0; i < 48; i++) {
+    const a = (i + 0.25) * Math.PI / 24;
+    const axis = new T.Vector3(Math.sin(a), 0, Math.cos(a));
+    for (const y of [0.622, 0.631, 0.69, 0.711, 0.73, 0.758, lanternY, 0.868, 0.947, 0.966]) {
+      ray.set(axis.clone().multiplyScalar(0.3).setY(y), axis.clone().negate());
+      const [hit] = ray.intersectObject(land);
+      assert.ok(hit, `gap at sample ${i}, height ${y}`);
+      if (y === lanternY && i % 12 === 0)
+        assert.equal(hit.object.material, paint.white);
+    }
+  }
+
+  // Interleave a plain ivory insert. Its colour and the palette used
+  // by moving doors must survive the compact bake unchanged.
+  land.add(new T.Mesh(new T.PlaneGeometry(0.2, 0.1), paint.white));
+  mountLantern(land, paint, lamp, 2, 0);
+  bake(land, "compact", (geo, parts, material) => {
+    if (material === paint.white) tintLanterns(geo, parts, lamp.diffuser);
+  });
+  assert.equal(land.children.length, 3);
+  assert.equal(paint.white.vertexColors, false);
+  const batch = land.children.find((m) => m.material === paint.white);
+  const { position, color } = batch.geometry.attributes;
+  assert.ok(color.normalized && color.array instanceof Uint8Array);
+  assert.equal(position.count, color.count);
+  let edges = 0, centres = 0, plain = 0;
+  for (let i = 0; i < position.count; i++) {
+    const y = position.getY(i);
+    const rgb = new T.Vector3().fromBufferAttribute(color, i);
+    if (y > 0.5 && Math.abs(y - lanternY) > 0.1) {
+      assert.ok(rgb.x > rgb.y && rgb.y > rgb.z);
+      edges++;
+    } else {
+      assert.deepEqual(rgb.toArray(), [1, 1, 1]);
+      if (y > 0.5) centres++;
+      else plain++;
+    }
+  }
+  assert.deepEqual([edges, centres, plain], [16, 8, 4]);
+  let bytes = 0;
+  for (const { geometry } of land.children)
+    for (const attr of [geometry.index, ...Object.values(geometry.attributes)])
+      bytes += attr.array.byteLength;
+  // Two lamps and a four-vertex plain insert, including its colour.
+  assert.ok(bytes <= 2 * 1278 + 72, `lantern buffers: ${bytes}`);
 });
 
 test("bridge sight lines keep diagonal approaches and reject exits through a rail", (t) => {
@@ -2167,7 +2226,16 @@ test("the six stage lanterns and forty bridge lights align with one packed night
     grey: housing, ink: housing, brass: housing, copper: housing,
     ivory: housing, amber: housing, white,
   };
-  islandEdges(land, paints, housing);
+  const head = islandEdges(land, paints, housing);
+  // Allow a few millimetres of depth margin beyond the actual housing.
+  let radius = 0;
+  for (const g of [head.collar, head.diffuser, head.hood]) {
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      if (p.getY(i) < 0.62) continue; // pinstripe down the shaft
+      radius = Math.max(radius, Math.hypot(p.getX(i), p.getY(i) - lanternY, p.getZ(i)));
+    }
+  }
   land.updateMatrixWorld(true);
   const glow = lib("lanterns").lanterns(night);
   const batch = night.children[0];
@@ -2195,7 +2263,8 @@ test("the six stage lanterns and forty bridge lights align with one packed night
       n++;
       const stage = stageLights.some(({ x, z }) => Math.hypot(x - p.x, z - p.z) < 1e-5);
       assert.ok(Math.abs(fixture.getW(i) - (stage ? 0.83 : 0.51)) < 1e-5);
-      assert.ok(Math.abs(radiance.getW(i) / 512 - 0.12) < 0.001);
+      const setback = radiance.getW(i) / 512;
+      assert.ok(setback >= radius && setback < radius + 0.01);
       assert.ok(radiance.getX(i) > radiance.getZ(i));
     }
     assert.equal(n, 1);

@@ -174,46 +174,99 @@ function sleeve(base: number, top: number, height: number) {
   return g;
 }
 
-// Six fluted faces frame a frosted lens. The two ribs sit just clear
-// of the glass, between the rolled collar and the rim of the blue cap.
-// All four tools share the existing rail materials and batch ranges.
+// A square brass socket and a low blue hood cradle the glass. Turn
+// the centre course an eighth of a turn so each window is a kite.
+// All four sides share their seam vertices, including at the eaves.
 export function bridgeLantern() {
-  const sides = 6;
-  function turn(...points: [number, number][]) {
-    return new T.LatheGeometry(
-      points.map(([r, y]) => new T.Vector2(r, y)),
-      sides,
-      Math.PI / sides,
-    );
+  function ring(r: number, y: number, turn = 0) {
+    const points: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const a = turn + i * Math.PI / 2;
+      points.push(r * Math.sin(a), y, r * Math.cos(a));
+    }
+    return points;
   }
-  const housing = turn([0.132, 0.041], [0.078, 0.65]);
-  const collar = turn([0.077, 0.626], [0.157, 0.701], [0.094, 0.743]);
-  const diffuser = turn([0.096, lanternY - 0.112], [0.117, lanternY + 0.112]);
+  function tool(points: number[], faces: number[]) {
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(points, 3));
+    g.setIndex(faces);
+    g.computeVertexNormals();
+    return g;
+  }
+  function band(low: number, high: number) {
+    const faces: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      faces.push(low + i, low + j, high + i, high + i, low + j, high + j);
+    }
+    return faces;
+  }
+  const bevel = Math.PI / 4;
 
-  // One shared apex. Under the projecting lip the cap returns towards
-  // the glass, so no open underside is visible while leaning at the rail.
-  const points = [0, 1.068, 0];
-  const faces: number[] = [];
-  for (let i = 0; i < sides; i++) {
-    const a = ((i + 0.5) * 2 * Math.PI) / sides;
-    const x = Math.sin(a),
-      z = Math.cos(a);
-    const j = 1 + i * 2,
-      next = 1 + ((i + 1) % sides) * 2;
-    points.push(0.16 * x, 0.962, 0.16 * z, 0.078 * x, 0.928, 0.078 * z);
-    faces.push(0, j, next, j + 1, next + 1, j, j, next + 1, next);
+  // Both open ends of the stem are buried, even at the four corners.
+  const housing = tool(
+    [...ring(0.126, 0.041, bevel), ...ring(0.079, 0.687, bevel)],
+    band(0, 4),
+  );
+  const low = ring(0.088, lanternY - 0.118);
+  const waist = ring(0.116, lanternY + 0.022, bevel);
+  const high = ring(0.112, lanternY + 0.118);
+  const glass: number[] = [];
+  const brass = [...band(0, 4), ...band(4, 8)];
+  const frame = [
+    ...ring(0.054, 0.625),
+    ...ring(0.132, 0.694),
+    ...low,
+    ...waist,
+  ];
+  const lid = [...ring(0.168, 0.982), ...high, ...waist, 0, 1.033, 0];
+  const roof = band(4, 0);
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4, k = (i + 3) % 4;
+    glass.push(i, 4 + i, 4 + k, 4 + k, 4 + i, 8 + i);
+    brass.push(8 + i, 8 + j, 12 + i);
+    roof.push(i, j, 12, 8 + i, 4 + j, 4 + i);
   }
-  for (const sign of [-1, 1]) {
-    const j = points.length / 3;
-    for (const [x, y] of [[0.094, 0.718], [0.127, 0.958]])
-      points.push(x * sign, y, 0.011 * sign, x * sign, y, -0.011 * sign);
-    faces.push(j, j + 1, j + 2, j + 2, j + 1, j + 3);
+  // Two tapered inlays, facing along the bridge, end inside the socket.
+  for (const side of [-1, 1]) {
+    const i = frame.length / 3;
+    frame.push(
+      0, 0.16, 0.086 * side,
+      0.015 * side, 0.65, 0.061 * side,
+      -0.015 * side, 0.65, 0.061 * side,
+    );
+    brass.push(i, i + 1, i + 2);
   }
-  const hood = new T.BufferGeometry();
-  hood.setAttribute("position", new T.Float32BufferAttribute(points, 3));
-  hood.setIndex(faces);
-  hood.computeVertexNormals();
-  return { housing, collar, diffuser, hood };
+  return {
+    housing,
+    collar: tool(frame, brass),
+    diffuser: tool([...low, ...waist, ...high], glass),
+    hood: tool(lid, roof),
+  };
+}
+
+// Keep the original ivory of the other fixtures in this static batch.
+// Tint only the glass tools. Linear RGB fades towards amber at the
+// socket and the upper edge, leaving a bright filament at the fold.
+export function tintLanterns(
+  geometry: T.BufferGeometry,
+  sources: T.BufferGeometry[],
+  diffuser: T.BufferGeometry,
+) {
+  const positions = diffuser.attributes.position;
+  const lens = new Uint8Array(positions.count * 3).fill(255);
+  for (let i = 0; i < positions.count; i++) {
+    const y = positions.getY(i);
+    if (y < lanternY - 0.1) lens.set([249, 91, 31], 3 * i);
+    if (y > lanternY + 0.1) lens.set([234, 125, 65], 3 * i);
+  }
+  const colors = new Uint8Array(geometry.attributes.position.count * 3).fill(255);
+  let offset = 0;
+  for (const source of sources) {
+    if (source === diffuser) colors.set(lens, offset);
+    offset += source.attributes.position.count * 3;
+  }
+  geometry.setAttribute("color", new T.BufferAttribute(colors, 3, true));
 }
 
 export function mountLantern(

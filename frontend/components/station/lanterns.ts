@@ -56,8 +56,10 @@ const vertexShader = /* glsl */ `
       gl_Position = vec4(2., 2., 2., 1.);
       return;
     }
-    eye.xyz *= 1. - max(0.,radiance.w) / (512. * depth);
+    // Size first, then move all four corners along their eye rays.
+    // Clearing the housing must not magnify the halo on a close pass.
     eye.xy += position.xy * min(fixture.w, depth * .32);
+    eye.xyz *= 1. - max(0.,radiance.w) / (512. * depth);
     local = position.xy;
     tint = radiance.rgb * (gain / 64.) * flicker;
     gl_Position = projectionMatrix * eye;
@@ -127,9 +129,12 @@ export function lanterns(scene: T.Scene) {
     }
   }
 
+  // The hood and brass socket extend 21.7 and 22.7 cm from the
+  // luminous centre. Allow room for either, even on a steep approach.
+  const clearance = 0.23;
   for (const { x, z } of [...lookoutLights, ...stageLights]) {
     positions.push(x, lanternY, z, 0.83);
-    colors.push(1, 0.55, 0.17, 0.12);
+    colors.push(1, 0.55, 0.17, clearance);
   }
 
   // Carry the glints across the causeways. Use smaller lenses than
@@ -141,7 +146,7 @@ export function lanterns(scene: T.Scene) {
       for (let i = 0; i <= n; i++) {
         const at = start + postInset + ((length - 2 * postInset) * i) / n;
         positions.push(x * at + z * rail, lanternY, z * at - x * rail, 0.51);
-        colors.push(0.86, 0.48, 0.17, 0.12);
+        colors.push(0.86, 0.48, 0.17, clearance);
       }
     }
   }
