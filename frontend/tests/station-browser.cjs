@@ -70,9 +70,21 @@ async function screenshot(page, name) {
     await page.screenshot({ path: name + ".png" });
 }
 
-test("station interactions in Chrome", { timeout: 420000 }, async (t) => {
+// SwiftShader renders the full 3D world on the runner CPU. Share one
+// production build across runners, with each scenario executed exactly once.
+const shard = process.env.STATION_SHARD ?? "1/1";
+assert.match(shard, /^[1-9]\d*\/[1-9]\d*$/);
+const [part, count] = shard.split("/").map(Number);
+assert.ok(part <= count && Number.isSafeInteger(count));
+test("station interactions in Chrome " + shard, async (suite) => {
   const browser = await launchStationBrowser();
-  t.after(() => browser.close());
+  suite.after(() => browser.close());
+  let index = 0;
+  const t = {
+    test(name, run) {
+      if (index++ % count === part - 1) return suite.test(name, run);
+    },
+  };
   await t.test("direct walk keeps its sky until the first visible 3D draw", async () =>
     require("./walk-entry-check.cjs")(browser, base),
   );

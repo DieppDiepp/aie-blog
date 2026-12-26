@@ -95,10 +95,11 @@ jobs:
             # Never prune images belonging to other projects on this host.
             compose pull api web
             compose up -d --wait --wait-timeout 90
+            # Next standalone listens on the container address used by the tunnel.
             compose exec -T web node -e '
               (async () => {
                 for (const path of ["/", "/api/studio/public"]) {
-                  const response = await fetch("http://127.0.0.1:3000" + path, { signal: AbortSignal.timeout(10000) });
+                  const response = await fetch("http://web:3000" + path, { signal: AbortSignal.timeout(10000) });
                   if (!response.ok) throw Error(path + " returned " + response.status);
                   await response.arrayBuffer();
                   console.log(path, response.status);

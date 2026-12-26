@@ -46,13 +46,43 @@ jobs:
       - name: Build (type-checks and compiles the whole app)
         run: npm run build
 
-      - name: Check controls, sound and touch UI in Chrome
-        timeout-minutes: 5
+      - name: Prepare the standalone site for browser tests
         run: |
           cp -r public .next/standalone/
           cp -r .next/static .next/standalone/.next/
           mkdir -p .next/standalone/content
           cp -r content/. .next/standalone/content/
+          tar -czf browser.tar.gz .next/standalone node_modules/playwright-core node_modules/three
+      - uses: actions/upload-artifact@v4
+        with:
+          name: station-browser
+          path: frontend/browser.tar.gz
+          retention-days: 1
+          compression-level: 0
+
+  browser:
+    needs: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/download-artifact@v4
+        with:
+          name: station-browser
+          path: frontend
+      - name: Check controls, sound and touch UI in Chrome
+        working-directory: frontend
+        env:
+          STATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: |
+          tar -xzf browser.tar.gz
           HOSTNAME=127.0.0.1 PORT=3418 node .next/standalone/server.js &
           server=$!
           trap 'kill "$server"' EXIT
