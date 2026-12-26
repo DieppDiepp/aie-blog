@@ -174,6 +174,30 @@ export const shoals = /* glsl */ `
     return image*(.143/width)*(1.-smoothstep(.026,.086,spread));
   }
 
+  // A rounded triangle in turns. The cubic has zero derivative on
+  // both folds, so highlights follow the crest without snapping.
+  vec2 springPulse(vec2 turn){
+    vec2 t=4.*abs(fract(turn)-.5)-1.;
+    return t*(1.5-.5*t*t);
+  }
+
+  vec2 springSwell(vec2 p,float phase,float spread){
+    if(spread>=.32)return vec2(0.);
+    // Two slow crosscurrents bend the crests before the fine ripples
+    // fade out. In one voyage the currents turn 8 and -12 times.
+    float turns=phase*.159154943;
+    vec2 curl=springPulse(mat2(.424,.343,-.237,.491)*p+turns*vec2(1./3.,-.5));
+    vec2 crest=mat2(.8292,-.6971,.624,1.15545)*p+vec2(turns,-turns);
+    vec2 roll=springPulse(crest+.25+.256*curl+.107*curl.yx);
+    return (.58*roll+.39*curl.yx)*(1.-smoothstep(.075,.32,spread));
+  }
+
+  // sin(a+b) and cos(a+b) share the two axial phases. Keep the
+  // opposite diagonal independent to avoid a grid of bright cells.
+  vec2 springDiagonal(vec2 s,vec2 c){
+    return vec2(s.x*c.y+c.x*s.y,c.x*c.y-s.x*s.y);
+  }
+
   vec3 springSlope(vec2 p,vec2 roll,vec2 wind,vec2 impulse,float phase,float spread){
     // The travelling fronts distort both the sky and the light below.
     // Frequencies must close after 48*pi, when the voyage clock wraps.
@@ -182,13 +206,14 @@ export const shoals = /* glsl */ `
     if(spread<.125){
       const mat2 axes=mat2(.96,-.28,.28,.96);
       vec2 q=axes*(p+tilt*2.13+.126*roll.yx);
-      vec4 wave=vec4(q.x*11.2,q.y*9.5,(q.x+q.y)*13.34,(q.x-q.y)*8.12)
-               +phase*vec4(-1.75,1.25,-2.5,1.75)+roll.yxxy*vec4(.57,-.75,1.54,-1.7);
-      vec4 ripple=sin(wave);
-      vec2 slope=transpose(axes)*(ripple.xy+.41*vec2(ripple.z+ripple.w,ripple.z-ripple.w));
+      vec3 wave=vec3(q.x*11.2,q.y*9.5,(q.x-q.y)*8.12)
+               +phase*vec3(-1.75,1.25,1.75)+roll.yxx*vec3(.57,-.75,-1.7);
+      vec3 s=sin(wave),c=cos(wave);
+      vec2 diagonal=springDiagonal(s.xy,c.xy);
+      vec2 slope=transpose(axes)*(s.xy+.41*vec2(s.z+diagonal.x,diagonal.x-s.z));
       vec2 pressure=vec2(.56)+.58*abs(wind);
       tilt+=(1.-smoothstep(.032,.125,spread))*.022*slope*pressure;
-      if(spread<.086)light=springFocus(cos(wave)*vec4(.84,.75,.78,.82),spread);
+      if(spread<.086)light=springFocus(vec4(c.xy,diagonal.y,c.z)*vec4(.84,.75,.78,.82),spread);
     }
     return vec3(tilt,light);
   }
@@ -196,14 +221,9 @@ export const shoals = /* glsl */ `
   ${pavilionReflection}
   vec3 springLight(vec3 bed,vec2 p,vec3 eye,float spread,float bank,float grit,int island,
                    vec2 wall,vec2 axis){
-    // One ship clock. Change the pressure on two fixed wave trains instead
-    // of rotating the wave field around the world origin on a wind shift.
+    // Wind changes pressure without rotating crests around the world origin.
     float phase=journey*3.14159265;
-    vec2 roll=vec2(0.);
-    if(spread<.56){
-      vec2 crest=vec2(dot(p,vec2(3.8,2.1)),dot(p,vec2(-2.9,4.7)));
-      roll=sin(crest+vec2(phase,-phase))*(1.-smoothstep(.16,.56,spread));
-    }
+    vec2 roll=springSwell(p,phase,spread);
     float chop=1.-smoothstep(.032,.125,spread);
     vec4 foot=disturbance(p);
     vec3 wave=springSlope(p,roll,crosswind,foot.xy,phase,spread);
@@ -226,10 +246,10 @@ export const shoals = /* glsl */ `
     float day=skyWeights.x+.58*skyWeights.y;
     // The submerged shelf shows through the branches. Ripple normals
     // displace the trunks and the canopy together with the reflected sky.
-    vec3 surface=mix(bed*vec3(.59,.98,1.02),skyLight,.095+.74*fresnel);
-    surface*=1.-grove*vec3(.54,.405,.33);
+    vec3 surface=mix(bed*vec3(.41,.845,.96),skyLight,.134+.71*fresnel);
+    surface*=1.-grove*vec3(.67,.535,.48);
     surface+=vec3(1.,.83,.52)*gleam*day*(1.-grove)*(1.-hall.a);
-    surface+=mix(vec3(.34,.82,.77),vec3(.94,.63,.31),skyWeights.y)*(.025+day)*(.29*net+.29*max(0.,foot.z));
+    surface+=mix(vec3(.34,.82,.77),vec3(.94,.63,.31),skyWeights.y)*(.025+day)*(.54*net+.29*max(0.,foot.z));
     if(abs(bank)<.44 && spread<.125){
       // The first line stays on the boot boundary. A broken, fainter
       // second ripple laps up the shelf without displacing that line.

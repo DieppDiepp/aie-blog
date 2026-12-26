@@ -694,6 +694,18 @@ test("spring refraction reuses the travelling surface and adds no texture reads"
   assert.match(shoals, /float net=wave\.z\*smoothstep\(\.025,\.75,-bank\)/);
 });
 
+test("four pond wave directions share three oscillators and fade with pixel coverage", () => {
+  const { shoals } = require("./.compiled/spring-water");
+  const swell = shoals.slice(shoals.indexOf("vec2 springPulse("), shoals.indexOf("vec3 springSlope("));
+  const slope = shoals.slice(shoals.indexOf("vec3 springSlope("), shoals.indexOf("vec3 springLight("));
+  assert.match(shoals, /roll=springSwell\(p,phase,spread\)/);
+  assert.match(swell, /if\(spread>=\.32\)return vec2\(0\.\)/);
+  assert.doesNotMatch(swell.replace(/\/\/[^\n]*/g, ""), /\b(?:sin|cos)\s*\(/);
+  assert.match(slope, /vec3 wave=/);
+  assert.deepEqual(slope.match(/\b(?:sin|cos)\(/g), ["sin(", "cos("]);
+  assert.match(slope, /springDiagonal\(s\.xy,c\.xy\)/);
+});
+
 test("pond reflections reuse the local approach, rippled ray and existing sky sample", () => {
   const { shoals } = require("./.compiled/spring-water");
   const { pavilionReflection } = require("./.compiled/spring-reflection");

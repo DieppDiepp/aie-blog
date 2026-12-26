@@ -89,15 +89,29 @@ module.exports = function checkSkyProjection() {
       // impulse must still tip the surface beyond the fine ripple LOD.
       bool lensOK;
       {
-        vec2 swell=vec2(sin(a),cos(a));
         vec2 wind=normalize(dir);
-        vec2 push=swell*.32;
+        vec2 push=vec2(sin(a),cos(a))*.32;
         float phase=row*.3;
+        float lap=phase+48.*3.14159265;
+        vec2 swell=springSwell(delta,phase,.006);
+        vec2 repeatSwell=springSwell(delta,lap,.006);
         vec3 nearWave=springSlope(delta,swell,wind,push,phase,.006);
-        vec3 looped=springSlope(delta,swell,wind,push,phase+48.*3.14159265,.006);
+        vec3 looped=springSlope(delta,repeatSwell,wind,push,lap,.006);
         vec3 broad=springSlope(delta,swell,wind,vec2(0.),phase,.125);
         vec3 stepWave=springSlope(delta,swell,wind,push,phase,.125);
-        lensOK=distance(nearWave,looped)<.003 && length(nearWave.xy)<.14 &&
+        // Flat, parallel swells used to repeat after just one fast
+        // cycle. The slow crosscurrents must still be moving then.
+        vec2 origin=springSwell(vec2(0.),0.,.006);
+        vec2 cycle=springSwell(vec2(0.),6.28318531,.006);
+        vec2 angles=vec2(a,h);
+        vec2 diagonal=springDiagonal(sin(angles),cos(angles));
+        // The two native trig evaluations round differently from the
+        // sum identity (up to .00038 on SwiftShader). Stay below 1/1024.
+        lensOK=distance(diagonal,vec2(sin(a+h),cos(a+h)))<.0006 &&
+          distance(origin,cycle)>.1 && distance(swell,repeatSwell)<.00025 &&
+          all(lessThanEqual(abs(swell),vec2(1.))) &&
+          springSwell(delta,phase,.32)==vec2(0.) &&
+          distance(nearWave,looped)<.003 && length(nearWave.xy)<.14 &&
           nearWave.z>=0. && nearWave.z<=1. && broad.z==0. && stepWave.z==0. &&
           distance(stepWave.xy-broad.xy,.092*push)<.00001 &&
           springFocus(vec4(0.),.01)<.05 && springFocus(vec4(1.,0.,0.,0.),.01)>.25;
