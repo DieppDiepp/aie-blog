@@ -13,7 +13,6 @@ const dyes = [
   ["#0c5360", "#22a697", "#8cf3d9"],
   ["#733624", "#f37628", "#ffbc4f"],
   ["#422857", "#783e81", "#cfb4ff"],
-  ["#182741", "#345874", "#90c9ce"],
 ];
 
 function paintPanel(
@@ -137,6 +136,93 @@ function paintPanel(
   ctx.restore();
 }
 
+// Four smaller cuts share the former commuter tile. The satchel strap
+// follows the jacket around both sides of the UV seam at the spine.
+function paintJacket(ctx: CanvasRenderingContext2D, id: number) {
+  const [base, inset, silk, lining] = [
+    ["#246b7b", "#123753", "#efac49", "#ffefd4"],
+    ["#38578b", "#162c53", "#f79342", "#96bedf"],
+    ["#863e46", "#43203b", "#ffc460", "#ffe3ae"],
+    ["#337666", "#16334b", "#ffcd72", "#e1ecda"],
+  ][id];
+  const courier = id === 0 || id === 2;
+  function patch(color: string, path: string) {
+    ctx.fillStyle = color;
+    ctx.fill(new Path2D(path));
+  }
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, 256, 256);
+  ctx.clip();
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, 256, 256);
+  patch(
+    inset,
+    "M0 0H256V77L196 53L128 110L60 53L0 77ZM0 178L128 208L256 178V256H0Z",
+  );
+  patch(silk, "M0 74L61 50L62 54L0 78ZM256 74L195 50L194 54L256 78Z");
+  // The service vest opens onto an ivory shirt. The flight jackets
+  // cross high on the chest with a brighter band under the collar.
+  if (courier) {
+    patch(lining, "M93 0H163L128 139Z");
+    patch(inset, "M116 23H140L134 50L137 87L128 121L119 87L122 50Z");
+    patch(silk, "M128 49L133 62L128 90L123 62Z");
+  } else {
+    patch(lining, "M74 0H182L161 59L128 95L95 59Z");
+    patch(silk, "M84 16H172L156 47L125 69L100 49Z");
+    patch(inset, "M87 60L127 88L170 51L131 110V209H123V108Z");
+  }
+  for (const sign of [-1, 1]) {
+    ctx.save();
+    ctx.translate(128, 0);
+    ctx.scale(sign, 1);
+    patch(inset, "M88 57L67 100L82 134L72 186L40 213L53 138L46 107Z");
+    patch("#fff6dd38", "M39 80L44 123L15 164L38 120ZM42 135L38 163L5 192Z");
+    patch("#10152c54", "M44 119L44 151L12 168ZM39 168L36 197L11 201Z");
+    patch(silk, "M19 169L44 153L44 159L20 175Z");
+    if (courier) {
+      patch(inset, "M26 13L48 50L31 61L39 73L0 151Z");
+      patch(silk, "M35 59L43 72L3 147L36 72L30 62Z");
+    } else {
+      patch(lining, "M17 92L42 83L40 97L17 105Z");
+      patch(silk, "M16 106L40 98L39 103L16 111Z");
+    }
+    ctx.restore();
+  }
+  // Brushed snaps in pairs and the station bars on the shoulder yoke.
+  ctx.fillStyle = light;
+  for (const x of [117, 139])
+    for (let y = 144; y < 196; y += 21) ctx.fillRect(x - 2, y, 4, 7);
+  for (const x of [0, 256]) {
+    ctx.save();
+    ctx.translate(x, 0);
+    patch(
+      lining,
+      "M-16 56L-11 31H-5L-10 56ZM-6 56L-1 31H5L0 56ZM4 56L9 31H15L10 56Z",
+    );
+    if (courier) {
+      patch("#321f2a", "M-51 13H-38L35 206H21Z");
+      patch("#955039", "M-49 13H-40L33 206H23Z");
+      patch("#efa94b", "M-24 98L-9 88L-5 99L-20 109Z");
+    }
+    ctx.restore();
+  }
+  if (courier) {
+    patch("#442334", "M168 15L182 16L95 208L79 208Z");
+    patch("#9b4c33", "M170 15L180 16L93 208L82 208Z");
+    patch(light, "M112 135L130 149L125 157L108 143Z");
+  }
+  // Soft occlusion where the vest meets the belt and under the collar.
+  const folds = ctx.createLinearGradient(0, 24, 0, 208);
+  folds.addColorStop(0, "#1612297a");
+  folds.addColorStop(0.28, "#ffecac18");
+  folds.addColorStop(0.6, "#ffecac00");
+  folds.addColorStop(1, "#15132792");
+  ctx.fillStyle = folds;
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.restore();
+}
+
 // The last quarter of the bottom row holds 16 smaller panels.
 // Each wraps once around a limb with a four-texel gutter. The plain
 // panel stays white for skin, hair and solid cloth of any colour.
@@ -144,6 +230,10 @@ export const forearm = 7,
   plain = forearm + 7,
   gaiter = forearm + 8,
   pleats = gaiter + 7;
+const commuter = pleats + 1;
+export function jacket(i: number) {
+  return i < 3 ? i : commuter + i - 3;
+}
 
 function cellX(tile: number) {
   return 768 + ((tile - forearm) % 4) * 64;
@@ -207,7 +297,9 @@ function paintTailoring(ctx: CanvasRenderingContext2D, uniforms: number[][]) {
   // This panel is upside down on the flared skirt.
   ctx.save();
   ctx.translate(cellX(pleats), cellY(pleats));
-  stripe("#4c355c", 0, 12);
+  // Carry the folded ribbon directly on the hem so it can never open
+  // a gap when the cloth moves or switches to the simpler profiles.
+  stripe("#282037", 0, 12);
   for (let i = 0; i < 8; i++) {
     const x = 4 + 7 * i;
     const fold = ctx.createLinearGradient(x, 0, x + 7, 0);
@@ -221,8 +313,10 @@ function paintTailoring(ctx: CanvasRenderingContext2D, uniforms: number[][]) {
     ctx.fillStyle = "#fff6d2";
     ctx.fill(new Path2D(`M${x + 0.4} 14l3 -3 3 3 -3 2Z`));
   }
-  stripe("#4c355c", 14, 1);
-  stripe("#fff2ce", 15, 0.8);
+  stripe("#fffddd", 8.5, 1.35);
+  stripe("#625483", 10, 1);
+  stripe("#302343", 12, 1.5);
+  stripe("#fff2ce", 14, 0.85);
   const waist = ctx.createLinearGradient(0, 23, 0, 59);
   waist.addColorStop(0, "#1a143800");
   waist.addColorStop(0.72, "#1a143825");
@@ -243,7 +337,15 @@ function coatSheet(uniforms: number[][]) {
   for (let tile = 0; tile < 7; tile++) {
     ctx.save();
     ctx.translate((tile % 4) * 256, tile < 4 ? 0 : 256);
-    paintPanel(ctx, tile % 4, tile >= 4);
+    if (tile === 3) {
+      ctx.scale(0.5, 0.5);
+      for (let i = 0; i < 4; i++) {
+        ctx.save();
+        ctx.translate((i % 2) * 256, i < 2 ? 0 : 256);
+        paintJacket(ctx, i);
+        ctx.restore();
+      }
+    } else paintPanel(ctx, tile % 4, tile >= 4);
     ctx.restore();
   }
   paintTailoring(ctx, uniforms);
@@ -271,7 +373,10 @@ export function crewCloth(
   const panel = geometry.getAttribute("panel");
   function select(slot: number, tile: number) {
     if (tile < forearm) return assign(slot, tile);
-    panel.setXY(slot, cellX(tile) / 1024, 1 - (cellY(tile) + 64) / 512);
+    if (tile >= commuter) {
+      const index = tile - commuter;
+      panel.setXY(slot, 0.75 + (index % 2) * 0.125, index < 2 ? 0.75 : 0.5);
+    } else panel.setXY(slot, cellX(tile) / 1024, 1 - (cellY(tile) + 64) / 512);
   }
   const material = new T.MeshStandardMaterial({
     map: coatSheet(uniforms),
@@ -282,7 +387,9 @@ export function crewCloth(
     shader.vertexShader = mapPanel(
       shader.vertexShader,
       `
-       if(panel.x>=.75 && panel.y<.5){
+       if(panel.x>=.75 && panel.y>=.5){
+         vMapUv=(vMapUv-vec2(5./1024.,5./512.))*(120./246.)+vec2(4./1024.,4./512.);
+       } else if(panel.x>=.75){
          // A solid part can be smaller than one pixel. Sample the white
          // cell at its centre to avoid pulling in neighbouring mip colours.
          if(panel.x==.9375 && panel.y==.25) vMapUv=vec2(32./1024.,32./512.);
@@ -292,8 +399,8 @@ export function crewCloth(
     `,
     )
       // The three inverted hems share the sleeve mesh. Continue the flare
-      // past its widest ring to meet the brass rim. The top stays inside
-      // the belt and the underside closes just below the edging.
+      // past its widest ring. The top stays inside the belt and the
+      // underside closes just below the woven edge.
       .replace(
         "#include <beginnormal_vertex>",
         `#include <beginnormal_vertex>
@@ -304,7 +411,7 @@ export function crewCloth(
         "#include <begin_vertex>",
         `#include <begin_vertex>
         if(hem) {
-          transformed.xz *= position.y>.4 ? 1.448 : (position.y>0. ? .947 : 1.);
+          transformed.xz *= position.y>.4 ? 1.474 : (position.y>0. ? .947 : 1.);
           if(position.y>.4) transformed.y = position.y>.49 ? .426 : .414;
         }`,
       );

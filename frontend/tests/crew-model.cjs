@@ -72,6 +72,98 @@ test("planted guides keep ankle and shadow poses across breathing, turns and cro
   }
 });
 
+test("guides rest on one hip while the waist, soles and foot shadows stay planted through a greeting", () => {
+  const scene = new T.Scene(),
+    crew = crewModel(scene, 3);
+  const [boxes, , trim, cloth, shadow] = scene.children;
+  const { joint3, joint4, joint6 } = shadow.geometry.attributes;
+  const hem = new T.Matrix4(),
+    belt = new T.Matrix4(),
+    sole = new T.Matrix4();
+  const waist = new T.Vector3(),
+    edge = new T.Vector3();
+  const frame = new T.Vector4();
+  for (let i = 0; i < 3; i++) {
+    if (i) crew.hide(i - 1);
+    let min = Infinity,
+      max = -Infinity,
+      last,
+      planted;
+    for (let n = 0; n <= 180; n++) {
+      const t = n / 60;
+      const nod = t < 1 ? Math.sin(t * Math.PI) ** 2 : 0;
+      crew.pose(i, 0, 0, 0, 0, 0, 1, t, 1, 3, n > 90, nod);
+      crew.commit();
+      trim.getMatrixAt(0, belt);
+      cloth.getMatrixAt(0, hem);
+      waist.set(0, -0.174 / 0.412, 0).applyMatrix4(hem);
+      assert.ok(
+        waist.distanceTo(new T.Vector3().setFromMatrixPosition(belt)) < 1e-6,
+      );
+      assert.ok(Math.abs(waist.x) > 0.02 && Math.abs(waist.x) < 0.04);
+      edge.set(0, 0.414, 0).applyMatrix4(hem);
+      if (last !== undefined) assert.ok(Math.abs(edge.x - last) < 0.0012);
+      last = edge.x;
+      min = Math.min(min, edge.x);
+      max = Math.max(max, edge.x);
+
+      const feet = [];
+      for (let j = 0; j < boxes.count; j++) {
+        boxes.getMatrixAt(j, sole);
+        if (sole.elements[13] < 0.2) feet.push(sole.toArray());
+      }
+      assert.equal(feet.length, 2);
+      assert.ok(Math.abs(feet[0][12] + feet[1][12]) < 1e-6);
+      const contact = [
+        feet,
+        ...[joint3, joint4, joint6].map((a) =>
+          frame.fromBufferAttribute(a, 0).toArray(),
+        ),
+      ];
+      if (!n) planted = contact;
+      else assert.deepEqual(contact, planted);
+    }
+    assert.ok(max - min > 0.015 && max - min < 0.035);
+  }
+});
+
+test("each commuter swings one hand opposite the same-side shoe with a distinct reach", () => {
+  const scene = new T.Scene(),
+    crew = crewModel(scene, 7);
+  const [boxes, , , cloth] = scene.children;
+  const { panel } = cloth.geometry.attributes;
+  const pose = new T.Matrix4();
+  const ranges = new Set();
+  for (let i = 3; i < 7; i++) {
+    if (i > 3) crew.hide(i - 1);
+    const distances = [];
+    for (let step = 0; step < 2; step++) {
+      crew.pose(i, 0, 0, 0, Math.PI * step, 1, 0, 0);
+      crew.commit();
+      let foot, wrist;
+      for (let j = 0; j < boxes.count; j++) {
+        boxes.getMatrixAt(j, pose);
+        const [x, y, z] = pose.elements.slice(12);
+        if (x > 0 && y < 0.2) foot = z;
+      }
+      for (let j = 0; j < cloth.count; j++) {
+        if (panel.getX(j) !== 0.9375 || panel.getY(j) !== 0.25) continue;
+        cloth.getMatrixAt(j, pose);
+        const [x, y, z] = pose.elements.slice(12);
+        // The open hand and ear share a dye. Only the hand swings below
+        // the belt, on the same side as the sole we're watching.
+        if (x > 0.13 && y > 0.55 && y < 1.1) wrist = z;
+      }
+      assert.ok(foot * wrist < 0, "arm and leg should counter-swing");
+      distances.push(wrist);
+    }
+    const reach = Math.abs(distances[1] - distances[0]);
+    assert.ok(reach > 0.39 && reach < 0.65, String(reach));
+    ranges.add(Math.round(reach * 100));
+  }
+  assert.equal(ranges.size, 4);
+});
+
 test("both cuff profiles close their caps with flat outward normals and no degenerate faces", () => {
   const scene = new T.Scene(),
     crew = crewModel(scene, 7);
@@ -444,8 +536,18 @@ test("portraits and jacket panels follow the speaker when visibility compacts th
     const panel = visible(head, "panel");
     assert.deepEqual(panel, [(i % 4) / 4, i < 4 ? 0.5 : 0]);
     const cloth = visible(coat, "panel");
-    assert.equal(cloth[2], Math.min(i, 3) / 4);
-    assert.equal(cloth[3], 0.5);
+    // The three guides keep full panels. Travellers occupy four distinct
+    // corners in the upper right tile, even if only one of them is in view.
+    const jacket = [
+      [0, 0.5],
+      [0.25, 0.5],
+      [0.5, 0.5],
+      [0.75, 0.75],
+      [0.875, 0.75],
+      [0.75, 0.5],
+      [0.875, 0.5],
+    ];
+    assert.deepEqual(cloth.slice(2, 4), jacket[i]);
     const cut = visible(head, "haircut");
     tiles.push({ panel, cloth, cut });
     const before = [
@@ -506,7 +608,7 @@ test("cuffs, boot clasps and pleats stay on their own cloth cells after each rep
     assert.ok(cells[7] > 0, "solid skin, hair or boots");
     assert.equal(cells[15], i < 3 ? 1 : 0, "guide's hem");
     for (let j = 0; j < 7; j++) {
-      assert.equal(cells[j], i === j ? 2 : 0, "forearms");
+      assert.equal(cells[j], i !== j ? 0 : i < 3 ? 2 : 4, "cuffs");
       assert.equal(cells[8 + j], i === j ? 2 : 0, "gaiters");
     }
     const before = panel.version;
@@ -929,9 +1031,9 @@ test("a full promenade keeps all seven people and their shadows below the submis
   const scene = new T.Scene();
   const crew = crewModel(scene, 7);
   for (const [level, faces, bytes] of [
-    [0, 13498, 19200],
-    [1, 9106, 19200],
-    [2, 6306, 14400],
+    [0, 13186, 18624],
+    [1, 8878, 18624],
+    [2, 6198, 14016],
   ]) {
     for (let i = 0; i < 7; i++)
       crew.pose(i, 2 * i, 0, 0, i, i > 2 ? 1 : 0, 1, 1, 1, 3, level === 2);

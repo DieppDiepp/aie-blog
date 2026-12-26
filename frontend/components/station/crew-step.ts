@@ -23,6 +23,7 @@ export function promenadeLeg(
   phase: number,
   walk: number,
   curve = 1 / orbitRadius,
+  hipShift = 0,
 ) {
   // One step per unit of phase, two per cycle. Start transferring
   // weight onto the new heel before the trailing toe leaves the deck.
@@ -52,7 +53,8 @@ export function promenadeLeg(
     cy = Math.cos(yaw);
   // Avoid subtracting nearly equal cosines as a detour straightens.
   const chord = lane * (Math.abs(curve) > 1e-5 ? sy / curve : reach);
-  const x = (-chord * sy) / (1 + cy);
+  // Take the load on one hip without dragging either contact sideways.
+  const x = (-chord * sy) / (1 + cy) - hipShift;
   const z =
     chord +
     Math.sign(thigh.position.x) * 0.044 * (1 - walk) +

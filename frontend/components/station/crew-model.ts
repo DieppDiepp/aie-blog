@@ -3,7 +3,14 @@ import { deckY } from "./deck-bounds";
 import { halfStride, promenadeLeg, sole } from "./crew-step";
 import { fixLocal } from "./parts";
 import { uploadPanels } from "./crew-sheet";
-import { crewCloth, forearm, gaiter, plain, pleats } from "./crew-cloth";
+import {
+  crewCloth,
+  forearm,
+  gaiter,
+  jacket,
+  plain,
+  pleats,
+} from "./crew-cloth";
 import { crewShadow } from "./crew-shadow";
 import { fadeCrew, figure, shadow as shadowLayer } from "./crew-view";
 import { crewProfiles } from "./crew-profiles";
@@ -13,6 +20,10 @@ const ink = 0x252432,
   navy = 0x394153,
   linen = 0xffefd4,
   gold = 0xffb643;
+const hemLength = 0.412,
+  hemDrop = 0.174; // waistband to the centre of the inverted panel
+const supportHip = [-0.031, 0.035, -0.024];
+const armSwing = [0.29, 0.39, 0.34, 0.32];
 const uniforms = [
   // jacket, trim, skin, hair, height scale
   [0x157d7c, 0x73e1cc, 0xec996e, 0x462532, 0.98],
@@ -208,16 +219,18 @@ export function crewModel(
         mount.rotation.set(pitch, 0, roll);
         mount.updateMatrix();
         totals[shape]++;
+        const local = mount.matrix.clone();
         parts.push({
           shape,
           slot: 0,
           parent,
-          local: mount.matrix.clone(),
+          local,
           aligned: roll === 0 && pitch === 0,
           color,
           tile,
         });
         if (!fine) outline.push(parts[parts.length - 1]);
+        return local;
       };
     }
     const box = primitive(0),
@@ -232,9 +245,41 @@ export function crewModel(
     const fitted = i === 0 || i === 2 || i === 3 || i === 6;
     const width = fitted ? 0.392 : 0.46;
     const neck = fitted ? 0.104 : 0.128;
-    const sleeve = i < 3 ? i + 4 : plain;
-    cut(hips, navy, 0, 0, 0, width * 0.842, 0.302, 0.223);
-    cut(chest, 0xffffff, 0, 0.296, 0, width, 0.602, 0.292, 0, 0, Math.min(i, 3));
+    // Repeat the wearer's cuff on the rolled sleeve above the elbow.
+    const sleeve = i < 3 ? i + 4 : forearm + (i % uniforms.length);
+    // One continuous panel, including the embroidered edge. Pivot at the
+    // waistband rather than moving the feet when a guide shifts weight.
+    const flare = fitted ? 0.493 : 0.541;
+    let hem: T.Matrix4 | undefined;
+    if (i < 3) {
+      hem = cut(
+        hips,
+        coat,
+        0,
+        0.095 - hemDrop,
+        0,
+        flare,
+        hemLength,
+        0.359,
+        Math.PI,
+        0,
+        pleats,
+      );
+    } else cut(hips, navy, 0, 0, 0, width * 0.842, 0.302, 0.223);
+    // Tuck the jacket into the belt even as the shoulders counter-rotate.
+    cut(
+      chest,
+      0xffffff,
+      0,
+      0.326,
+      0,
+      width,
+      0.542,
+      0.292,
+      0,
+      0,
+      jacket(i % uniforms.length),
+    );
     // The belt and its pouch stay with the hips when the wearer turns.
     band(hips, ink, 0, 0.095, 0, width * 0.92, 0.058, 0.286);
     detail(hips, gold, 0, 0.095, 0.144, 0.063, 0.04, 0.018);
@@ -271,14 +316,6 @@ export function crewModel(
     }
     box(chest, gold, 0, 0.507, 0.134, 0.052, 0.052, 0.046, Math.PI / 4);
     detail(chest, coat, 0, 0.507, 0.161, 0.035, 0.035, 0.014, Math.PI / 4);
-    if (i < 3) {
-      // Flare the hem over both planted legs. The matching brass border
-      // sits proud of the cloth, even on the six-sided walking profile.
-      const skirt = fitted ? 0.493 : 0.541;
-      cut(hips, coat, 0, -0.079, 0, skirt, 0.412, 0.359, Math.PI, 0, pleats);
-      band(hips, ink, 0, -0.236, 0, skirt * 1.07, 0.037, 0.386);
-      piping(hips, gold, 0, -0.245, 0, skirt * 1.082, 0.009, 0.391);
-    }
 
     // The sculpt and its portrait share the same hinge as the headgear.
     const scale = portraitScale(i);
@@ -460,7 +497,7 @@ export function crewModel(
       const thick = fitted ? 0.137 : 0.159;
       cut(
         arm,
-        i < 3 ? 0xffffff : coat,
+        0xffffff,
         0,
         -0.114,
         0,
@@ -517,25 +554,25 @@ export function crewModel(
         oval(
           elbow,
           glove,
-          -s * 0.005,
-          -0.335,
-          0.009,
-          0.052,
-          0.155,
-          0.079,
-          -s * 0.12,
-          0.19,
+          -s * 0.011,
+          -0.334,
+          0.008,
+          0.05,
+          0.152,
+          0.077,
+          -s * 0.275,
+          0.15,
         );
         detail(
           elbow,
           glove,
-          -s * 0.016,
-          -0.326,
-          0.042,
+          -s * 0.023,
+          -0.323,
+          0.041,
           0.02,
-          0.056,
+          0.057,
           0.022,
-          -s * 0.26,
+          -s * 0.41,
           -0.16,
         );
       }
@@ -557,12 +594,34 @@ export function crewModel(
       }
       return { s, thigh, calf, shoe, arm, elbow, held };
     });
+    // When a guide breathes or nods on the spot the legs, belt and
+    // pouch keep their slots. A change in visibility forces a full write.
+    function followsTorso(part: (typeof parts)[number]) {
+      if (part.parent === hips) return part.local === hem;
+      for (const limb of limbs)
+        if (
+          part.parent === limb.thigh ||
+          part.parent === limb.calf ||
+          part.parent === limb.shoe
+        )
+          return false;
+      return true;
+    }
     return {
       root,
       hips,
+      upper: hem ? parts.filter(followsTorso) : parts,
+      upperOutline: hem ? outline.filter(followsTorso) : outline,
+      feetChanged: true,
       chest,
       head,
       parts,
+      hem,
+      flare,
+      // Rest on one leg, opposite the book or binoculars. Keep a different
+      // swing in the shoulders even when two people share the same path.
+      support: supportHip[i] ?? 0,
+      swingArc: armSwing[i - 3] ?? 0.33,
       full: parts,
       outline,
       limbs,
@@ -695,20 +754,39 @@ export function crewModel(
     const steps = stride / Math.PI;
     const step = steps - 2 * Math.floor(steps * 0.5);
     if (!planted) {
+      person.feetChanged = true;
       root.position.set(x, deckY, z);
       root.rotation.y = yaw;
+      hips.position.x = person.support * (1 - walk);
       hips.position.y = 0.941 - 0.009 * walk - 0.046 * swing * swing;
     }
     // Carry the shoulders over the supporting foot at mid-stance.
     // The opposite head roll keeps the horizon steady. Greeting bends
     // only the upper body so the shoe contacts do not need a new solve.
     const weight = sine * walk;
+    const settle = hips.position.x * (1 - 0.6 * attention);
+    if (person.hem) {
+      // The collar leads the breath. The fabric follows a little later,
+      // while the seam at y = 0.095 remains fixed in the pelvis frame.
+      const s =
+        0.78 * settle +
+        0.025 * Math.sin(time * 2.12 + index * 4 - 0.85) -
+        0.038 * greeting;
+      const c = Math.sqrt(1 - s * s);
+      const e = person.hem.elements;
+      e[0] = -person.flare * c;
+      e[1] = -person.flare * s;
+      e[4] = hemLength * s;
+      e[5] = -hemLength * c;
+      e[12] = hemDrop * s;
+      e[13] = 0.095 - hemDrop * c;
+    }
     chest.position.y = 0.005 * breath;
     chest.rotation.set(
       0.04 * walk + 0.068 * greeting,
       0.09 * swing +
         attention * (index === 1 ? 0.21 : index === 0 ? -0.16 : -0.08),
-      0.016 * breath * (1 - walk) - 0.038 * weight,
+      0.014 * breath * (1 - walk) - 0.044 * weight + settle,
     );
     head.rotation.set(
       (index === 0 ? 0.25 : index === 2 ? -0.18 : 0.02) * (1 - attention) +
@@ -721,24 +799,40 @@ export function crewModel(
         0.08 * swing +
         attention * (index === 1 ? -0.065 : index === 0 ? 0.25 : 0.235),
       (index === 2 ? -0.063 : index === 0 ? 0.065 : 0) * attention +
-        0.024 * weight,
+        0.03 * weight -
+        0.65 * settle,
     );
     for (let k = 0; k < limbs.length; k++) {
       const { s, arm, elbow, held } = limbs[k];
       if (!planted) {
         const phase = s > 0 ? step : step < 1 ? step + 1 : step - 1;
-        promenadeLeg(limbs[k], size, hips.position.y, phase, walk, curve);
+        promenadeLeg(
+          limbs[k],
+          size,
+          hips.position.y,
+          phase,
+          walk,
+          curve,
+          hips.position.x,
+        );
       }
       if (!held) {
+        // Lead with the upper arm. The sleeve catches up as the heel
+        // rolls through, then relaxes on the way back past the pocket.
+        const reach = s * (person.swingArc * swing + 0.036 * weight);
         arm.rotation.set(
-          0.182 + s * 0.364 * swing,
-          -s * 0.089,
-          s * (0.161 + 0.013 * breath - 0.073 * walk),
+          0.157 + reach - 0.082 * greeting,
+          -s * (0.13 - 0.18 * reach),
+          s * (0.18 + 0.014 * breath - 0.071 * walk + 0.035 * greeting),
         );
-        // Let the elbow trail the shoulder through each step.
         hinge(
           elbow,
-          -0.454 - 0.041 * breath + s * (0.083 * swing - 0.128 * weight),
+          -0.46 -
+            0.043 * breath +
+            0.32 * reach -
+            s * 0.128 * weight -
+            0.125 * greeting +
+            0.062 * walk,
         );
       }
     }
@@ -791,10 +885,13 @@ export function crewModel(
     if (!writes && !dirty) return;
     if (dirty) layout(dirty);
     for (let i = 0; i < people.length; i++) {
-      const person = people[i],
-        parts = person.parts;
+      const person = people[i];
       const active = person.layers & actorsAffected(writes);
       if (!active) continue;
+      let parts = person.parts;
+      if (!person.feetChanged && !repack)
+        parts = parts === person.full ? person.upper : person.upperOutline;
+      person.feetChanged = false;
       if (active & shadowLayer) shade.place(parts[0].slot, person);
       const end = active & figure ? parts.length : 1;
       for (let j = active & shadowLayer ? 0 : 1; j < end; j++) {
