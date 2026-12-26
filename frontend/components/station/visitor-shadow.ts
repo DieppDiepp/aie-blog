@@ -1,4 +1,5 @@
 import { journalCover as cover } from "./pocket-journal";
+import { bankAt } from "./reed-beds";
 import { deckY } from "./deck-bounds";
 import { mayTouchHills, terrainHeight, terrainProbe } from "./terrain";
 import * as T from "three";
@@ -317,6 +318,7 @@ export function visitorShadow(
   const heights = geometry.attributes.position;
   const relief = Array.from({ length: heights.count }, () => terrainProbe());
   const solesAt = Array.from({ length: 4 }, () => terrainProbe());
+  let bank: ReturnType<typeof bankAt>;
   let onHills = false;
   let raised = false;
   function conform() {
@@ -340,6 +342,8 @@ export function visitorShadow(
       const v = T.MathUtils.lerp(bounds.y, bounds.w, heights.getZ(i) + 0.5);
       const x = patch.position.x + axis.x * u - axis.y * v;
       const z = patch.position.z + axis.y * u + axis.x * v;
+      // Only the tread probes follow small stones. The broad receiver
+      // stays on the ground, with contact on the crown shaded in place.
       const h = Math.fround(relief[i](x, z) - patch.position.y - deckOffset);
       if (h !== 0) raised = true;
       if (heights.getY(i) !== h) {
@@ -379,7 +383,7 @@ export function visitorShadow(
     // A heel can be several decimetres above or below the root on a
     // hillside. Measure pressure at the tread, not the standing point.
     const floor = onHills
-      ? solesAt[i + at](sample.x, sample.z)
+      ? solesAt[i + at](sample.x, sample.z) + (bank?.(sample.x, sample.z) ?? 0)
       : patch.position.y + deckOffset;
     const height = sample.y - scene.matrixWorld.elements[13] - floor - deckY;
     const pressure = 1 - T.MathUtils.smoothstep(height, 0.019, 0.133);
@@ -409,6 +413,7 @@ export function visitorShadow(
       body.position.z + 0.32,
     );
     onHills = mayTouchHills(body.position.x, body.position.z, 1.12);
+    bank = onHills ? bankAt(body.position.x, body.position.z) : undefined;
     for (const node of nodes) node.updateWorldMatrix(false, false);
     reflected = capture?.(body.position);
     footprint.reset();

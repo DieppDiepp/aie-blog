@@ -588,6 +588,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       const story = scene.getObjectByName("Island story lab");
       story.material.onBeforeCompile(shader, {});
       const step = shader.uniforms.meadowStep.value;
+      const focus = shader.uniforms.gardenFocus.value;
       const observe = (view = cam) => {
         scene.onBeforeRender(null, scene, view);
         return step.z;
@@ -598,10 +599,15 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       assert.equal(observe(), 1);
       assert.equal(step.x, city.walker.pose.x);
       assert.equal(step.y, city.walker.pose.z);
+      const floor = lib("terrain").terrainHeight(step.x, step.y);
+      assert.ok(Math.abs(step.w - floor + 0.07) < 0.01);
       const photo = city.frame();
       photo.subject = false;
       assert.equal(observe(city.compose(photo)), 0);
+      assert.equal(focus.lengthSq(), 0);
+      assert.equal(step.lengthSq(), 0);
       assert.equal(observe(city.compose(null)), 1);
+      assert.ok(focus.z > 0.1);
       city.render(1 / 60, 17, true);
       assert.equal(observe(), 0);
       assert.ok(city.walker.jump());
@@ -609,6 +615,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       assert.ok(observe() > 0 && step.z < 1);
       for (let i = 0; i < 9; i++) city.render(1 / 60, 51 + i * 17, false);
       assert.equal(observe(), 0);
+      assert.ok(step.w > floor + 0.3);
       city.reset();
       city.render(0, 0, false);
       assert.equal(observe(), 0);

@@ -710,6 +710,16 @@ float gardenVisibility(vec2 d,float t){
   if(r2>=outer)return 1.;
   return smoothstep(.52*outer,outer,r2);
 }
+// Ground cover needs a boot-sized opening at the far end of the
+// camera arm. Lift the bottom of the cut above the waterline, retaining
+// the full capsule at the lens and for foliage at shoulder height.
+float meadowVisibility(vec2 d,float t,float h){
+  if(abs(d.x)>=.06+.94*t)return 1.;
+  float low=smoothstep(.38,.78,t)*(1.-smoothstep(.58,.93,h));
+  d.x*=1.+1.65*low;
+  d.y=max(d.y,2.26*t*low*(1.-smoothstep(.235,.44,h)));
+  return gardenVisibility(d,t);
+}
 // Clear the whole lens inside a planter. Farther down the camera arm,
 // keep the central corridor clear from soil to crown so hanging branches
 // do not reappear in a ring as the player backs towards the rim.
@@ -731,10 +741,12 @@ uniform vec3 gardenFocus;
         float t = vViewPosition.z / gardenFocus.z;
         vec2 d = vViewPosition.xy - gardenFocus.xy * t;
         #ifdef AIE_GRASS_FAN
-          // Grass should part around the hem without clearing an entire bed.
-          if (AIE_GRASS_FAN) d*=vec2(1.12,1.);
+          if (AIE_GRASS_FAN) d.x*=1.12;
+          float h=cameraPosition.y-dot(vViewPosition,viewMatrix[1].xyz)-meadowStep.w;
+          gardenAlpha=meadowVisibility(d,t,h);
+        #else
+          gardenAlpha=min(gardenAlpha,gardenVisibility(d,t));
         #endif
-        gardenAlpha=min(gardenAlpha,gardenVisibility(d,t));
         #ifdef AIE_RIM_PLANTER
           gardenAlpha=min(gardenAlpha,terraceVisibility(vViewPosition.z,t,d.x));
         #endif
@@ -745,7 +757,8 @@ uniform vec3 gardenFocus;
       }`,
       );
   };
-  return (camera: T.Camera, target: T.Vector3) => {
-    focus.copy(target).applyMatrix4(camera.matrixWorldInverse).negate();
+  return (camera: T.Camera, target: T.Vector3, visible = true) => {
+    if (visible) focus.copy(target).applyMatrix4(camera.matrixWorldInverse).negate();
+    else focus.set(0, 0, 0);
   };
 }

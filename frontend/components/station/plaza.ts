@@ -418,7 +418,7 @@ export function plaza(
     clipped = -1;
     wake();
   });
-  const meadowStep = new T.Uniform(new T.Vector3());
+  const meadowStep = new T.Uniform(new T.Vector4());
   let meadowPressure = 0;
   // The station's origin stays fixed. Rebuilding its matrix would force
   // all 25 baked island batches to recalculate their world transforms.
@@ -428,17 +428,17 @@ export function plaza(
   const instrument = pianoVista(scene);
   scene.onBeforeRender = (_renderer, _scene, view) => {
     // Photos can hide the traveller without advancing the walk clock.
-    meadowStep.value.set(
-      walker.pose.x,
-      walker.pose.z,
-      subject.visible && !indoors ? meadowPressure : 0,
-    );
-    springs.mirror.sight(view, subject.visible && !indoors);
+    const outdoors = subject.visible && !indoors;
+    const foot = update.body.position;
+    // The origin is on the central plaza, clear of every meadow.
+    if (outdoors) meadowStep.value.set(foot.x, foot.z, meadowPressure, foot.y);
+    else meadowStep.value.set(0, 0, 0, 0);
+    springs.mirror.sight(view, outdoors);
     gardenView(view, target);
     standards.sight(view, target);
     const frustum = woodland.view(view, target, update.moments);
     instrument.view(view, frustum);
-    for (const story of stories) story.sight(view, target);
+    for (const story of stories) story.sight(view, target, outdoors);
     // Stems, clouds and drive lights animate entirely inside fixed bounds.
     // Reuse the forest's lens test while the moving animals still update.
     if (clipped !== woodland.revision) {

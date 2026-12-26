@@ -223,7 +223,16 @@ module.exports = function checkSkyProjection() {
       float z=t*mix(.35,11.95,uv.y);
       float wingX=4.8*(uv.y-.5);
       float visibility=terraceVisibility(z,t,wingX);
+      // At the feet, leave the waterline and off-axis reeds intact.
+      // Preserve the whole corridor closer to the lens and above the waist.
+      float nearT=.78+.22*t;
+      vec2 bankEdge=vec2(dir.x*.55*nearT,1.38*nearT);
       bool clearSight=body==0. && (t<.4 || keep==1.) &&
+        meadowVisibility(vec2(0.),nearT,.23*uv.y)==1. &&
+        meadowVisibility(bankEdge,nearT,.58)==1. &&
+        meadowVisibility(vec2(.2,1.31)*nearT,nearT,.45)==0. &&
+        meadowVisibility(torso,t,1.)==gardenVisibility(torso,t) &&
+        meadowVisibility(vec2(0.),.37*t,.13)==0. &&
         terraceVisibility(1.96*t,.29*t,wingX)==0. &&
         // Walking back from the pond puts the fir mid-arm. Avoid a
         // halo on the centre line, keeping the two flanks in view.
@@ -286,7 +295,14 @@ module.exports = function checkSkyProjection() {
         vec3 ridge=rushCorner(4.*level+3.);
         vec2 line=mix(vec2(0.),tip.xy,uv.x);
         float side=mod(row,2.)<1. ? -1. : 1.;
-        rushOK=left.xy==vec2(-1.,.39) && right.xy==vec2(1.,.55) &&
+        float h=.2+.65*uv.y;
+        float foot=rushLift(h,0.,-.039);
+        float relaxed=rushLift(h,.16,.002);
+        float bend=rushLift(h,.16*t,.002);
+        rushOK=h+foot>0. && h+foot<.06 &&
+          relaxed==.002 && bend>=foot-.0001 && bend<=relaxed+.0001 &&
+          rushLift(h,.16*t+.001,.002)>=bend-.0001 &&
+          left.xy==vec2(-1.,.39) && right.xy==vec2(1.,.55) &&
           ridge.xy==vec2(-.64,.76) &&
           tip.xy==vec2(0.,1.) && abs(tip.z-.12*level)<.0001 &&
           abs(left.z-.39*tip.z)<.0001 && abs(right.z-.55*tip.z)<.0001 &&

@@ -1,4 +1,4 @@
-import type { bridges } from "./archipelago";
+import { bridges } from "./archipelago";
 import { tarn, shoreRadius, waterline } from "./terrain";
 import { scatter } from "./scatter";
 
@@ -72,5 +72,55 @@ export function* reedBeds(bridge: (typeof bridges)[number]) {
         rock,
       };
     }
+  }
+}
+
+// A smooth tread over each five-sided pebble keeps the foot from
+// switching normals at every triangle seam. Use the same seed, axes and
+// crown height as the rendered shore, independent of streaming order.
+type Bridge = (typeof bridges)[number];
+function bankStones(b: Bridge) {
+  const stones: { x: number; z: number; ux: number; uz: number; height: number }[] = [];
+  for (const { u, v, size, heading, rock } of reedBeds(b)) {
+    if (!rock) continue;
+    const c = Math.cos(heading), s = Math.sin(heading);
+    const ux = -b.z * c - b.x * s, uz = b.x * c - b.z * s;
+    stones.push({
+      x: b.site.x - b.z * u - b.x * v + 0.08 * size * ux,
+      z: b.site.z + b.x * u - b.z * v + 0.08 * size * uz,
+      ux: ux / size, uz: uz / size,
+      height: 0.382 * size,
+    });
+  }
+  return (x: number, z: number) => {
+    let top = 0;
+    for (let i = 0; i < stones.length; i++) {
+      const p = stones[i], dx = x - p.x, dz = z - p.z;
+      if (dx * dx + dz * dz > 0.36) continue;
+      const a = dx * p.ux + dz * p.uz;
+      const across = dz * p.ux - dx * p.uz;
+      const r2 = a * a + 2.4 * across * across;
+      if (r2 < 1) top = Math.max(top, p.height * (1 - r2) * (1 - 0.3 * r2));
+    }
+    return top;
+  };
+}
+type Bank = ReturnType<typeof bankStones>;
+const banks = bridges.map((bridge) => {
+  const site = tarn(bridge);
+  return {
+    bridge,
+    x: bridge.site.x - bridge.z * site.x - bridge.x * site.z,
+    z: bridge.site.z + bridge.x * site.x - bridge.z * site.z,
+    probe: undefined as Bank | undefined,
+  };
+});
+
+// Check the shore once per pose, outside the ankle and shadow probes.
+export function bankAt(x: number, z: number) {
+  for (const bank of banks) {
+    const dx = x - bank.x, dz = z - bank.z;
+    if (dx * dx + dz * dz <= 10 * 10)
+      return (bank.probe ??= bankStones(bank.bridge));
   }
 }

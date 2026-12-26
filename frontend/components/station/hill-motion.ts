@@ -57,7 +57,7 @@ export const hillUniforms = /* glsl */ `
   uniform vec3 hillOrigin;
   uniform vec2 hillFace;
   uniform vec2 millTurn;
-  uniform vec3 meadowStep;
+  uniform vec4 meadowStep;
   float folioLift(float t){
     return .115*sin(.94*t+2.09*${k.folio - k.books}.);
   }
@@ -96,6 +96,12 @@ export const hillUniforms = /* glsl */ `
     vec2 uv=corner==0. ? vec2(-1.,.39) : corner==1. ? vec2(1.,.55) :
             corner==2. ? vec2(0.,1.) : vec2(-.64,.76);
     return vec3(uv,level*.12*uv.y);
+  }
+  // Keep the fixed roots and fold only the portion above the sole.
+  // This contact depends on geometry, even when wind is paused.
+  float rushLift(float h,float d2,float lift){
+    float press=1.-smoothstep(.026,.16,d2);
+    return mix(lift,min(lift,-.93*h),press);
   }
   float lilyHeave(float wave,float ripple){
     return .004*wave+.003*ripple;
@@ -160,16 +166,17 @@ export const hillPose = /* glsl */ `
           if(part>=${k.blade}. || part<${k.pad}.){
             // Tips part around the traveller. Blend with wind rather
             // than adding a displacement outside the culled bed.
-            if(meadowStep.z>0.){
-              vec2 delta=world.xz-meadowStep.xy;
-              float d2=dot(delta,delta);
-              if(d2<.56){
+            vec2 delta=world.xz-meadowStep.xy;
+            float d2=dot(delta,delta);
+            if(d2<.56){
+              if(meadowStep.z>0.){
                 float press=meadowStep.z*(1.-smoothstep(.025,.56,d2));
                 vec2 away=delta*inversesqrt(.007+d2);
                 lean=mix(lean,MEADOW_REACH*away,press);
                 lift=mix(lift,-.039,press);
                 vColor.rgb*=1.-.21*press;
               }
+              if(part<${k.pad}.)lift=rushLift(world.y-meadowStep.w,d2,lift);
             }
             // Catch the moving band of sunlight on the bent leaves.
             objectNormal.xz+=3.8*lean;
@@ -477,8 +484,13 @@ export const hillPigment = /* glsl */ `
         totalEmissiveRadiance+=vec3(.98,.49,.081)*(piping+.81*badge);
       }
     }else if(vColor.a< -1.5 && vColor.a> -1.95){
-      float y=cameraPosition.y-dot(vViewPosition,viewMatrix[1].xyz);
-      outcropStone(vTuft,vColor.a,y,diffuseColor.rgb);
+      vec3 here=cameraPosition-vViewPosition*mat3(viewMatrix);
+      outcropStone(vTuft,vColor.a,here.y,diffuseColor.rgb);
+      // A crown can be smaller than one cell of the ground shadow.
+      // Shade it in place so the edge cannot project across an ankle.
+      vec2 gap=here.xz-meadowStep.xy;
+      float shade=1.-smoothstep(.012,.123,dot(gap,gap));
+      diffuseColor.rgb*=1.-.42*shade*smoothstep(-.28,-.03,here.y-meadowStep.w);
     }else if(vColor.a>.95 && vTuft.y>0.){
       vec2 cut=rushBlade(vTuft);
       float pixel=fwidth(vTuft.x)+fwidth(vTuft.y);

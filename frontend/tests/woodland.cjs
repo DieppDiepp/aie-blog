@@ -2237,7 +2237,7 @@ test("stems stay rooted above the terrain, the reed beds leave the springs clear
     lib("island-gardens").gardenSight(mat);
     const air = new (lib("crosswind").Crosswind)(),
       leaf = new T.Texture();
-    const pressure = new T.Uniform(new T.Vector3());
+    const pressure = new T.Uniform(new T.Vector4());
     const stone = new T.Texture();
     meadowWind(mat, air, story.frame, leaf, stone, pressure);
     const shader = { ...T.ShaderLib.lambert, uniforms: {} };
@@ -2266,7 +2266,9 @@ test("stems stay rooted above the terrain, the reed beds leave the springs clear
       shader.fragmentShader,
       /#define AIE_GRASS_FAN \(vColor.a < -2.5\)/,
     );
-    assert.match(shader.fragmentShader, /if \(AIE_GRASS_FAN\) d\*=/);
+    assert.match(shader.fragmentShader, /if \(AIE_GRASS_FAN\) d\.x\*=/);
+    assert.match(shader.fragmentShader, /gardenAlpha=meadowVisibility\(d,t,h\)/);
+    assert.match(shader.vertexShader, /lift=rushLift\(world\.y-meadowStep\.w,d2,lift\)/);
     assert.match(shader.vertexShader, /flex=vTuft\.y\*/);
     const { fixed, grass, blade, vault } = lib("hill-motion").hillPart;
     const stiff = g.attributes.color;

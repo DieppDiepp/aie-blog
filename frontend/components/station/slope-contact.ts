@@ -1,4 +1,5 @@
 import { terrainProbe, mayTouchHills } from "./terrain";
+import { bankAt } from "./reed-beds";
 import { ballDepth } from "./gait";
 import { MathUtils } from "three";
 
@@ -23,6 +24,8 @@ export class SlopeContact {
   private readonly back = terrainProbe();
   private readonly outer = terrainProbe();
   private readonly inner = terrainProbe();
+  private bank: ReturnType<typeof bankAt>;
+  private support = 0;
   private heading = NaN;
   private x = 0;
   private z = 0;
@@ -48,14 +51,9 @@ export class SlopeContact {
     forward: number,
     side: number,
   ) {
-    return (
-      (probe(
-        this.x + forward * this.ux + side * this.uz,
-        this.z + forward * this.uz - side * this.ux,
-      ) -
-        this.y) /
-      this.scale
-    );
+    const x = this.x + forward * this.ux + side * this.uz;
+    const z = this.z + forward * this.uz - side * this.ux;
+    return (probe(x, z) + (this.bank?.(x, z) ?? 0) - this.y) / this.scale;
   }
 
   stance(
@@ -78,6 +76,10 @@ export class SlopeContact {
       this.y !== ground ||
       this.scale !== scale
     ) {
+      this.bank = bankAt(x, z);
+      // Let the knees absorb most of a fast step over a stone. Standing
+      // still, lift the hips with both feet, keeping the camera level.
+      this.support = (this.bank?.(x, z) ?? 0) / scale;
       this.heading = heading;
       this.x = x;
       this.z = z;
@@ -113,7 +115,8 @@ export class SlopeContact {
     return (
       this.weight *
       (this.bend * Math.min(1, 3 * run) +
-        Math.min(0.07, 0.071 * Math.abs(this.cross)))
+        Math.min(0.07, 0.071 * Math.abs(this.cross)) -
+        this.support * (0.78 - 0.53 * run))
     );
   }
 

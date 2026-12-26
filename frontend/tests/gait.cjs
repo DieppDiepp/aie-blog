@@ -2908,6 +2908,58 @@ test("planted heels and toes follow both sides of island hills, including pressu
   assert.ok(worst < 0.07, "foot shadow detached by " + worst);
 });
 
+test("the traveller stands on all 36 pond stones without moving the walk target", () => {
+  const { bridges } = require("./.compiled/archipelago.js");
+  const { bankAt, reedBeds } = require("./.compiled/reed-beds.js");
+  const { terrainHeight } = require("./.compiled/terrain.js");
+  const { visitorShadow } = require("./.compiled/visitor-shadow.js");
+  const scene = new T.Scene(), rig = explorer(scene);
+  const pose = animateVisitor(rig), w = new Walker({ ...spawn });
+  const shadow = visitorShadow(scene, rig, new T.Vector3(-16, 24, -9));
+  const patch = scene.children.at(-1), p = new T.Vector3();
+  const pressure = patch.material.uniforms.contact.value;
+  let count = 0, contact = 0;
+  assert.equal(bankAt(0, 0), undefined);
+  for (const b of bridges) {
+    for (const { u, v, size, rock } of reedBeds(b)) {
+      if (!rock) continue;
+      const x = b.site.x - u * b.z - v * b.x;
+      const z = b.site.z + u * b.x - v * b.z;
+      const bank = bankAt(x, z);
+      assert.ok(bank);
+      assert.ok(Math.abs(bank(x, z) - 0.382 * size) < 0.004);
+      count++;
+      for (let i = 0; i < 8; i++) {
+        const heading = i * Math.PI / 4;
+        Object.assign(w.pose, { x, z, heading });
+        pose(w, 0, 0, true);
+        shadow();
+        assert.equal(w.pose.x, x);
+        assert.equal(w.pose.z, z);
+        // The ground grid must not stretch from the rock over either ankle.
+        if (b.site.id === "desk") {
+          for (let k = 0; k < patch.geometry.attributes.position.count; k++)
+            assert.ok(patch.geometry.attributes.position.getY(k) < 0.06);
+        }
+        for (const { boot } of rig.limbs) {
+          const mesh = boot.children[0], pos = mesh.geometry.attributes.position;
+          mesh.updateWorldMatrix(true, false);
+          let gap = Infinity;
+          for (let j = 0; j < pos.count; j++) {
+            if (pos.getY(j) > -0.07) continue;
+            p.fromBufferAttribute(pos, j).applyMatrix4(mesh.matrixWorld);
+            gap = Math.min(gap, p.y + 0.078 - terrainHeight(p.x, p.z) - bank(p.x, p.z));
+          }
+          assert.ok(Math.abs(gap) < 0.021, b.site.id + " bank clearance " + gap);
+        }
+        if (Math.max(...pressure.toArray()) > 0.75) contact++;
+      }
+    }
+  }
+  assert.equal(count, 36);
+  assert.equal(contact, 8 * count);
+});
+
 test("projected shadows skip flat spans and clear the old slope on returning to a pavilion", (t) => {
   const terrain = require("./.compiled/terrain.js");
   const { bridges } = require("./.compiled/archipelago.js");

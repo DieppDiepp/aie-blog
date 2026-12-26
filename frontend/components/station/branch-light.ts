@@ -20,7 +20,7 @@ export function meadowWind(
   frame: HillFrame,
   leaf: T.Texture,
   stone: T.Texture,
-  step: T.Uniform<T.Vector3>,
+  step: T.Uniform<T.Vector4>,
 ) {
   const sight = paint.onBeforeCompile;
   paint.onBeforeCompile = function (shader, renderer) {
@@ -68,6 +68,7 @@ export function meadowWind(
        uniform vec2 hillFace;
        uniform float groveWind;
        #ifdef USE_COLOR_ALPHA
+         uniform vec4 meadowStep;
          #define AIE_GRASS_FAN (vColor.a < -2.5)
        #endif
       ` +
