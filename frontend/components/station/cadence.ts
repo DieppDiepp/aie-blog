@@ -67,6 +67,7 @@ export class FrameQueue {
 export class WalkSubmissions {
   private gl?: WebGL2RenderingContext;
   private readonly pending: WebGLSync[] = [];
+  private fenced = false;
   private lastPoll?: number;
   private stalled = 0;
   private reserveUntil = 0;
@@ -144,6 +145,25 @@ export class WalkSubmissions {
     return true;
   }
 
+  get hasFrame() {
+    return this.fenced;
+  }
+
+  // Optional room work can use spare time after begin(). Never consume
+  // a fence or alter the input budget. A full queue needs no extra poll.
+  get drained() {
+    const gl = this.gl;
+    if (!gl || !this.fenced || this.pending.length > 1 || gl.isContextLost())
+      return false;
+    if (!this.pending.length) return true;
+    try {
+      const state = gl.clientWaitSync(this.pending[0], 0, 0);
+      return state === gl.ALREADY_SIGNALED || state === gl.CONDITION_SATISFIED;
+    } catch {
+      return false;
+    }
+  }
+
   // Under pressure only, batch a few unobservable ambient updates.
   // Input always gets its own dt, never the accumulated idle time.
   step(dt: number, ambient: boolean) {
@@ -165,6 +185,7 @@ export class WalkSubmissions {
       const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       if (fence) {
         this.pending.push(fence);
+        this.fenced = true;
         return;
       }
     } catch {
@@ -185,6 +206,7 @@ export class WalkSubmissions {
       }
     if (this.pending.length) this.opening = false;
     this.pending.length = 0;
+    this.fenced = false;
     this.reserveUntil = 0;
     this.missed = this.interval = this.idle = this.stalled = 0;
     this.lastPoll = undefined;

@@ -1789,7 +1789,10 @@ function MountedWorld({
           frames.request();
           return;
         }
-        if (submit) walkResolution(elapsed, active, live, outdoors.interval);
+        if (submit) {
+          if (primeWalk) city.cachePavilion(outdoors);
+          walkResolution(elapsed, active, live, outdoors.interval);
+        }
         dirty = false;
         city.reaction.voice = sound.phrase;
         const zone = city.render(dt, now, reduce);

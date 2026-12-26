@@ -36,18 +36,15 @@ export function primeLand(
   renderer.getContext().flush();
 }
 
-// Compile just the first camera's visible leaves, after the plaza has
-// chosen its LODs and index groups. Never walk the hidden subtrees of
-// a mesh or borrow a light from its children for the compile pass.
-function openingBatch(scene: T.Scene, camera: T.Camera) {
+// Borrow only visible leaves and active index groups, never the lights
+// attached to a mesh. Detached rooms don't have world coordinates yet.
+function visibleBatch(
+  root: T.Object3D,
+  camera: T.Camera,
+  frustum?: T.Frustum,
+) {
   const batch = new T.Group();
-  const frustum = new T.Frustum().setFromProjectionMatrix(
-    new T.Matrix4().multiplyMatrices(
-      camera.projectionMatrix,
-      camera.matrixWorldInverse,
-    ),
-  );
-  scene.traverseVisible((mesh) => {
+  root.traverseVisible((mesh) => {
     if (
       !(
         mesh instanceof T.Mesh ||
@@ -58,7 +55,7 @@ function openingBatch(scene: T.Scene, camera: T.Camera) {
       !mesh.layers.test(camera.layers) ||
       !mesh.geometry.drawRange.count ||
       (mesh instanceof T.InstancedMesh && !mesh.count) ||
-      (mesh.frustumCulled && !frustum.intersectsObject(mesh))
+      (frustum && mesh.frustumCulled && !frustum.intersectsObject(mesh))
     )
       return;
 
@@ -93,6 +90,45 @@ function openingBatch(scene: T.Scene, camera: T.Camera) {
   return batch;
 }
 
+// Queue the room's links with the actual outdoor lights while the
+// visitor is on the bridge. Never render, upload the atlas, inspect
+// uniforms or wait for a link here. The next frame submits the work.
+export function primePavilion(
+  renderer: T.WebGLRenderer,
+  scene: T.Scene,
+  camera: T.Camera,
+  room: T.Group,
+) {
+  if (!renderer.compile || renderer.getContext().isContextLost()) return;
+  const batch = visibleBatch(room, camera);
+  if (!batch.children.length) return;
+  const programs = renderer.info.programs;
+  const first = programs?.length;
+  renderer.compile(batch, camera, scene);
+  if (!programs || first === undefined || first === programs.length) return;
+  const parallel = "KHR_parallel_shader_compile";
+  const extension = renderer.extensions.has(parallel)
+    ? renderer.extensions.get(parallel)
+    : null;
+  const gl = renderer.getContext();
+  // Three appends new links to the list. Snapshot the references because
+  // disposing any material can move the last program into its place.
+  const links = programs.slice(first);
+  let index = 0;
+  return () => {
+    const link = links[index];
+    if (gl.isContextLost() || !programs.includes(link)) return true;
+    if (extension) {
+      if (!gl.getProgramParameter(link.program, extension.COMPLETION_STATUS_KHR))
+        return false;
+    }
+    // The outdoor queue is clear. Let Three cache just one ready link's
+    // uniforms and attributes before the next frame starts submitting.
+    link.getUniforms();
+    return ++index === links.length;
+  };
+}
+
 // A first shader lookup or a large canvas upload between opaque draws
 // can force the browser to wait for all the draws ahead of it. Queue
 // links together, upload ready images once, then let Three cache the
@@ -105,7 +141,13 @@ export function primeFirstView(scene: T.Scene, camera: T.Camera) {
     if (lens !== camera || renderer.getRenderTarget()) return;
     scene.onBeforeRender = before;
     if (renderer.getContext().isContextLost()) return;
-    const batch = openingBatch(scene, camera);
+    const frustum = new T.Frustum().setFromProjectionMatrix(
+      new T.Matrix4().multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      ),
+    );
+    const batch = visibleBatch(scene, camera, frustum);
     if (!batch.children.length) return;
     const materials = renderer.compile(batch, camera, scene);
     const maps = new Set<T.Texture>();

@@ -84,6 +84,36 @@ test("outdoor paints poll only the oldest of two fences and never wait on the CP
   assert.equal(gl.deleted, painted.length + 1);
 });
 
+test("opportunistic room links reuse the last outdoor fence without consuming a slot", () => {
+  const { gl, queue, pending, waits } = testGPU(45);
+  assert.equal(queue.hasFrame, false);
+  assert.equal(queue.drained, false);
+  queue.submitted();
+  assert.equal(queue.hasFrame, true);
+  assert.equal(queue.drained, false);
+  gl.now = 50;
+  assert.ok(queue.drained);
+  assert.equal(gl.deleted, 0);
+  assert.equal(pending.size, 1);
+  gl.lost = true;
+  assert.equal(queue.drained, false);
+  gl.lost = false;
+  queue.submitted();
+  assert.equal(queue.drained, false);
+  assert.equal(waits.length, 2);
+  assert.ok(waits.every((w) => w.flags === 0 && w.timeout === 0));
+  assert.ok(queue.begin(51, 16));
+  assert.equal(pending.size, 1);
+  gl.clientWaitSync = () => { throw Error("broken sync"); };
+  assert.equal(queue.drained, false);
+  assert.equal(new WalkSubmissions({}).drained, false);
+  queue.reset();
+  assert.equal(queue.hasFrame, false);
+  assert.equal(queue.drained, false);
+  queue.dispose();
+  assert.equal(pending.size, 0);
+});
+
 test("a backed-up idle plaza reserves one slot for the first input, then recovers", () => {
   const { gl, queue, pending, waits } = testGPU(220);
   function frame(now, ambient = true) {

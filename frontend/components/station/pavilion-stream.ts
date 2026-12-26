@@ -72,6 +72,7 @@ export function pavilionStream(
   reading?: PavilionReading,
   source = roomSource,
   display?: (id: Pavilion, room: T.Group) => () => void,
+  prime?: (room: T.Group) => (() => boolean) | undefined,
 ) {
   const outline = observatoryOutline(scene, skySite, count);
   let kit: ReturnType<typeof source.current>;
@@ -88,15 +89,18 @@ export function pavilionStream(
   let prepared: LocalRoom | undefined;
   let generation = 0;
   let onIsland = false;
+  let warming: { room: T.Group; read?: () => boolean } | undefined;
   let conceal: (() => void) | undefined;
   function expose(id: Pavilion, local: LocalRoom) {
     if (local.dome || !display || conceal) return;
+    warming = undefined;
     conceal = display(id, local.room);
     wake();
   }
   function release() {
     generation++;
     onIsland = false;
+    warming = undefined;
     conceal?.();
     conceal = undefined;
     pending?.();
@@ -227,6 +231,7 @@ export function pavilionStream(
           assemble(() => {
             if (device && !device.advance()) return false;
             if (onIsland) expose(next, local);
+            else if (!visit && prime) warming = { room: local.room };
             return true;
           });
         }
@@ -295,6 +300,7 @@ export function pavilionStream(
   }
   function enter(id: Pavilion) {
     if (region !== id) release();
+    warming = undefined;
     generation++;
     pending?.();
     pending = undefined;
@@ -322,6 +328,20 @@ export function pavilionStream(
   return {
     approach,
     prepare,
+    // Optional work only. Neither room readiness nor entry waits for it.
+    cachePrograms(gpu: { readonly hasFrame: boolean; readonly drained: boolean }) {
+      // Don't let a saved bridge position add the room to primeFirstView.
+      if (!warming || !prime || !gpu.hasFrame) return;
+      if (!warming.read) {
+        // Bind the same hooks as display without moving the lamp.
+        bind(warming.room);
+        warming.read = prime(warming.room);
+        if (!warming.read) warming = undefined;
+        // The upcoming outdoor fence will also cover our link requests.
+        return;
+      }
+      if (gpu.drained && warming.read()) warming = undefined;
+    },
     // Never block the first exterior frame or wait for a worker. Once
     // the camera is moving, finish small batches along the approach.
     advance(dt: number) {

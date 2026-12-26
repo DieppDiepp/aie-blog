@@ -17,7 +17,7 @@ const { roomLoader, roomSource } = require("./.compiled/room-loader");
 test.before(() =>
   Promise.all(["desk", "lab", "plaza", "sky"].map(roomSource.load)),
 );
-function setup(t, launch, shutters, reading, source = roomSource) {
+function setup(t, launch, shutters, reading, source = roomSource, view = {}) {
   const scene = new T.Scene(),
     sky = new T.Group(),
     loc = site("sky");
@@ -52,6 +52,8 @@ function setup(t, launch, shutters, reading, source = roomSource) {
     shutters,
     reading,
     source,
+    view.display,
+    view.prime,
   );
   t.after(() => {
     stream.dispose();
@@ -284,7 +286,7 @@ test("evicting the observatory retains its two-draw outline and restores the par
   assert.deepEqual(painted, ["sky", "sky"]);
   again.dome.leave();
 });
-function workers(t, reading, source) {
+function workers(t, reading, source, view) {
   const list = [];
   const original = global.document;
   const noop = () => {};
@@ -318,7 +320,7 @@ function workers(t, reading, source) {
     list.push(painter);
     return painter;
   };
-  const state = setup(t, launch, undefined, reading, source);
+  const state = setup(t, launch, undefined, reading, source, view);
   function finish(painter = list.at(-1)) {
     const image = {
       width: 1024,
@@ -339,6 +341,157 @@ function workers(t, reading, source) {
   }
   return { ...state, finish, list };
 }
+
+test("a bridge links the complete room once without drawing it or changing the lamp", (t) => {
+  const { primePavilion } = require("./.compiled/plaza-shade");
+  const { bridges } = require("./.compiled/archipelago");
+  const camera = new T.PerspectiveCamera();
+  const linked = [], shown = [];
+  const renderer = {
+    info: { programs: [] },
+    getContext: () => ({ isContextLost: () => false }),
+    compile(batch, lens, rig) {
+      assert.equal(lens, camera);
+      assert.equal(rig, scene);
+      assert.ok(batch.children.length > 4);
+      const room = bindings.at(-1);
+      assert.equal(room.parent, null);
+      assert.ok(batch.children.includes(room.getObjectByName("print")));
+      for (const leaf of batch.children) {
+        assert.ok(leaf.isMesh && !leaf.children.length);
+        for (let node = leaf; node !== room; node = node.parent)
+          assert.ok(node.visible);
+      }
+      linked.push(room);
+    },
+  };
+  const { stream, scene, jobs, finish, bindings } = workers(t, undefined, undefined, {
+    prime: (room) => primePavilion(renderer, scene, camera, room),
+    display(id, room) {
+      shown.push(room);
+      scene.add(room);
+      return () => room.removeFromParent();
+    },
+  });
+  for (const { site, x, z, start } of bridges) {
+    if (site.id === "sky") continue;
+    const bridge = { x: x * (start + 1), z: z * (start + 1) };
+    const count = linked.length;
+    stream.approach(bridge);
+    finish();
+    jobs.shift().run();
+    stream.approach(hub);
+    while (jobs.length) jobs.shift().run();
+    assert.equal(linked.length, count);
+
+    stream.approach(bridge);
+    finish();
+    while (jobs.length) jobs.shift().run();
+    stream.approach(bridge);
+    assert.ok(stream.ready);
+    stream.cachePrograms({ hasFrame: false, drained: false });
+    assert.equal(linked.length, count, "leave the first walk frame alone");
+    stream.cachePrograms({ hasFrame: true, drained: false });
+    stream.cachePrograms({ hasFrame: true, drained: true });
+    assert.equal(linked.length, count + 1);
+    assert.equal(shown.length, count);
+    stream.approach(landing(site));
+    stream.approach(bridge);
+    stream.approach(landing(site));
+    assert.equal(shown.length, count + 1);
+    const visit = stream.enter(site.id);
+    assert.equal(visit.room, linked[count]);
+    assert.equal(visit.room, shown[count]);
+    assert.equal(visit.room.parent, scene);
+    stream.park(site.id, visit);
+    stream.approach(hub);
+    assert.equal(visit.room.parent, null);
+  }
+  assert.equal(linked.length, 3);
+  stream.approach(landing(site("desk")));
+  finish();
+  while (jobs.length) jobs.shift().run();
+  assert.equal(shown.length, 4);
+  assert.equal(linked.length, 3);
+  renderer.getContext = () => ({ isContextLost: () => true });
+  primePavilion(renderer, scene, camera, shown.at(-1));
+  assert.equal(linked.length, 3);
+});
+
+test("only new, finished links are inspected, at most one per spare frame", () => {
+  const { primePavilion } = require("./.compiled/plaza-shade");
+  const room = new T.Group();
+  room.add(new T.Mesh(new T.BoxGeometry(), new T.MeshBasicMaterial()));
+  const visits = [], checked = [];
+  const link = (program) => ({ program, getUniforms: () => visits.push(program) });
+  let ready = false, lost = false;
+  const renderer = {
+    info: { programs: [link(0)] },
+    extensions: { has: () => true, get: () => ({ COMPLETION_STATUS_KHR: 99 }) },
+    getContext: () => ({
+      isContextLost: () => lost,
+      getProgramParameter(program, key) {
+        assert.equal(key, 99);
+        checked.push(program);
+        return ready;
+      },
+    }),
+    compile: () => renderer.info.programs.push(link(1), link(2)),
+  };
+  const start = () => primePavilion(renderer, new T.Scene(), new T.Camera(), room);
+  const step = start();
+  assert.deepEqual(checked, []);
+  assert.equal(step(), false);
+  assert.deepEqual(visits, []);
+  ready = true;
+  assert.equal(step(), false);
+  assert.deepEqual(visits, [1]);
+  assert.equal(step(), true);
+  assert.deepEqual(visits, [1, 2]);
+  const reset = start();
+  lost = true;
+  assert.equal(reset(), true);
+  lost = false;
+  const evicted = start();
+  renderer.info.programs.splice(-2);
+  assert.equal(evicted(), true);
+  renderer.extensions.has = () => false;
+  const serial = start();
+  assert.equal(serial(), false);
+  assert.equal(serial(), true);
+  assert.deepEqual(visits, [1, 2, 1, 2]);
+  assert.deepEqual(checked, [1, 1, 2]);
+  disposeScene(room);
+});
+
+test("GPU pressure cannot delay the windows or let a late link outlive its room", (t) => {
+  const { bridges } = require("./.compiled/archipelago");
+  const { x, z, start } = bridges.find((b) => b.site.id === "desk");
+  let links = 0;
+  const { stream, finish, jobs } = workers(t, undefined, undefined, {
+    display: () => () => {},
+    prime: () => () => { links++; return false; },
+  });
+  const available = { hasFrame: true, drained: true };
+  for (const action of ["island", "enter", "leave"]) {
+    stream.approach({ x: x * (start + 2), z: z * (start + 2) });
+    finish();
+    while (jobs.length) jobs.shift().run();
+    const before = links;
+    stream.cachePrograms(available);
+    assert.equal(links, before, "a frame must be submitted after linking");
+    stream.cachePrograms({ hasFrame: true, drained: false });
+    assert.equal(links, before);
+    stream.cachePrograms(available);
+    assert.ok(stream.ready);
+    if (action === "island") stream.approach(landing(site("desk")));
+    if (action === "enter") stream.park("desk", stream.enter("desk"));
+    if (action === "leave") stream.approach(hub);
+    stream.cachePrograms(available);
+    assert.equal(links, before + 1);
+    stream.approach(hub);
+  }
+});
 
 test("guided trips warm the destination alone even when a shortcut touches the well and a second bridge", (t) => {
   const { Walker, spawn } = require("./.compiled/movement");

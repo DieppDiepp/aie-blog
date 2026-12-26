@@ -13,7 +13,7 @@ import { gardenSight, islandGardens } from "./island-gardens";
 import { limestone, patina } from "./limestone";
 import { pavilionLight } from "./pavilion-light";
 import { plazaSun } from "./sun-pass";
-import { primeLand, shadeStructure } from "./plaza-shade";
+import { primeLand, primePavilion, shadeStructure } from "./plaza-shade";
 import { relic } from "./relic";
 import { elder } from "./elder";
 import { terrainHeight } from "./terrain";
@@ -572,6 +572,7 @@ export function plaza(
         room.removeFromParent();
       };
     },
+    (room) => primePavilion(renderer, scene, camera, room),
   );
   lamp.bind(scene);
   const splitCourt = courtSurface(land, floor);
@@ -1345,6 +1346,7 @@ export function plaza(
     skyWeights: sky.uniforms.skyWeights,
     sunlight,
     prime: () => primeLand(renderer, scene, camera, land),
+    cachePavilion: rooms.cachePrograms,
     shaft(dt: number, reduce: boolean, progress: number, lens: T.Camera) {
       motor(dt, reduce, true, progress);
       // The walking lens stays parked. Cull against the travelling lens
