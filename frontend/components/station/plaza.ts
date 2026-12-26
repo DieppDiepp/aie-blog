@@ -435,7 +435,6 @@ export function plaza(
     else meadowStep.value.set(0, 0, 0, 0);
     springs.mirror.sight(view, outdoors);
     gardenView(view, target);
-    standards.sight(view, target);
     const frustum = woodland.view(view, target, update.moments);
     instrument.view(view, frustum);
     for (const story of stories) story.sight(view, target, outdoors);
@@ -453,7 +452,7 @@ export function plaza(
       gates.clip(frustum);
       clipLandings(frustum);
       petals.clip(frustum);
-      standards.clip(frustum);
+      standards.clip(frustum, view, outdoors ? target : undefined);
       for (const story of stories) story.clip(view.position, frustum);
       meadows.view(frustum);
       if (cull(view)) splitCourt?.();

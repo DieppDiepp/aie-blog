@@ -1500,7 +1500,7 @@ test("bridge standards reuse lamp sockets and stay clear of the walk at full sai
     value: new T.Vector3(1, 0, 0),
   });
   const boxes = [];
-  clip({ intersectsBox: box => !!boxes.push(box) });
+  clip({ intersectsBox: box => !!boxes.push(box) }, new T.Camera());
   assert.equal(scene.children.length, 1);
   const geo = scene.children[0].geometry;
   const { position, socket, uv } = geo.attributes;
@@ -1552,19 +1552,109 @@ test("bridge standards reuse lamp sockets and stay clear of the walk at full sai
   assert.ok(hem > 1.25 && hem < 1.4);
 });
 
-test("the lens can turn through a standard without moving the mast or hiding the traveller", () => {
+test("all eight standards clear the walking camera as a unit, including the outer zoom", (t) => {
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(53, 1.6, .05, 240);
+  t.after(() => lib("parts").disposeScene(scene));
+  const { clip } = lib("bridge-standards").bridgeStandards(scene, new (lib("crosswind").Crosswind)(),
+    { value: new T.Vector3(1, 0, 0) });
+  const { geometry: g } = scene.children[0];
+  const { socket } = g.attributes;
+  const boxes = [];
+  clip({ intersectsBox: box => !!boxes.push(box) }, camera);
+  const { frameBoom } = lib("boom");
+  const { walkReach, walkFocus } = lib("lens");
+  for (let i = 0; i < boxes.length; i++) {
+    const box = boxes[i], { x, z } = bridges[i >> 1];
+    const frame = { intersectsBox: b => b === box };
+    const centre = box.getCenter(new T.Vector3());
+    const radial = x * centre.x + z * centre.z;
+    // Stand in the lane, a few paces past this mast. Swing the camera
+    // so it looks straight through the hanging badge to the shoulders.
+    const r = radial + (i % 2 ? 2.6 : -2.6);
+    const target = new T.Vector3(r * x, 0, r * z);
+    const dir = centre.clone().sub(target).setY(0).normalize();
+    for (const aspect of [1.6, 390 / 844]) for (const zoom of [1, .74]) {
+      const reach = walkReach(aspect, zoom);
+      target.y = walkFocus(reach);
+      camera.aspect = aspect;
+      frameBoom(camera, target, dir.x, dir.z, reach * Math.cos(.147), reach, .147);
+      camera.updateMatrixWorld();
+      const pose = camera.matrixWorld.clone();
+      clip(frame, camera, target);
+      assert.equal(g.instanceCount, 0, "blocked by standard " + i);
+      assert.deepEqual(camera.matrixWorld, pose);
+    }
+    // When looking down from the sky the same fixture remains legible.
+    camera.position.copy(target).y += 27;
+    camera.updateMatrixWorld();
+    clip(frame, camera, target);
+    assert.equal(g.instanceCount, 1);
+    assert.ok(Math.abs(x * socket.getX(0) + z * socket.getY(0) - radial) < .00001);
+  }
+});
+
+test("a passing standard fades continuously after the distant badges without re-uploading the poles", (t) => {
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera();
+  t.after(() => lib("parts").disposeScene(scene));
+  const { clip } = lib("bridge-standards").bridgeStandards(scene, new (lib("crosswind").Crosswind)(),
+    { value: new T.Vector3(1, 0, 0) });
+  const { geometry: g } = scene.children[0];
+  const { visibility, socket, badgeIndex } = g.attributes;
+  let first;
+  const all = { intersectsBox: box => { first ??= box; return true; } };
+  clip(all, camera);
+  const centre = first.getCenter(new T.Vector3());
+  // Face inward along the laboratory bridge. Keep the other islands
+  // in the batch, excluding the second lamp behind the camera.
+  const facing = { intersectsBox: box => box === first || box.min.x < 0 || box.min.z < 0 };
+  const { x, z } = bridges[0];
+  const radius = x * centre.x + z * centre.z;
+  const badge = badgeIndex.getX(0);
+  const target = new T.Vector3();
+  let last = 1, uploads, steps = 0;
+  const material = scene.children[0].material;
+  const initialVersion = material.version;
+  for (let i = 0; i <= 96; i++) {
+    const at = radius + 7.5 - .05 * i;
+    camera.position.set(at * x, 2.65, at * z);
+    camera.updateMatrixWorld();
+    target.set((at - 6.9) * x, 1.66, (at - 6.9) * z);
+    clip(facing, camera, target);
+    const n = g.instanceCount;
+    const fade = n === 7 ? visibility.getX(n - 1) : 0;
+    assert.ok(fade <= last && last - fade < .05);
+    for (let j = 0; j < n - 1; j++) assert.equal(visibility.getX(j), 1);
+    const partial = fade > 0 && fade < 1;
+    assert.equal(material.transparent, partial);
+    assert.equal(material.blending, partial ? T.NormalBlending : T.NoBlending);
+    assert.equal(material.version, initialVersion);
+    if (i < 30) assert.equal(fade, 1, "ghost at the side of the approach");
+    if (partial) {
+      assert.equal(badgeIndex.getX(n - 1), badge);
+      uploads ??= socket.version;
+      assert.equal(socket.version, uploads);
+      const version = visibility.version;
+      clip(facing, camera, target);
+      assert.equal(visibility.version, version);
+      steps++;
+    }
+    last = fade;
+  }
+  assert.ok(steps >= 40);
+  assert.equal(last, 0);
+  assert.equal(g.instanceCount, 6);
+});
+
+test("the bridge batch keeps the wind, night lighting and frustum masks in sync", () => {
   const scene = new T.Scene(), wind = new (lib("crosswind").Crosswind)();
   const sky = { value: new T.Vector3(0, 1, 0) };
-  const { sight, clip } = lib("bridge-standards").bridgeStandards(scene, wind, sky);
+  const { clip } = lib("bridge-standards").bridgeStandards(scene, wind, sky);
   const mesh = scene.children[0];
-  const shader = { uniforms: {}, fragmentShader: mesh.material.fragmentShader };
-  mesh.material.onBeforeCompile(shader);
-  assert.ok(shader.fragmentShader.includes("gardenVisibility(d,t)"));
   const camera = new T.PerspectiveCamera();
-  camera.position.set(-10, 2, 8);
-  camera.updateMatrixWorld();
-  sight(camera, new T.Vector3(-10, 1.3, 4));
-  assert.ok(shader.uniforms.gardenFocus.value.distanceTo(new T.Vector3(0, .7, 4)) < 1e-5);
+  assert.equal(mesh.material.forceSinglePass, true);
+  assert.equal(mesh.material.transparent, false);
+  assert.equal(mesh.material.depthWrite, true);
+  assert.doesNotMatch(mesh.material.fragmentShader, /discard|gardenVisibility/);
   const { uniforms } = mesh.material;
   assert.equal(uniforms.skyWeights, sky);
   assert.equal(uniforms.voyage, wind.clock);
@@ -1578,18 +1668,18 @@ test("the lens can turn through a standard without moving the mast or hiding the
   const { geometry: g } = mesh, socket = g.attributes.socket;
   const east = { intersectsBox: box => box.min.x > 0 };
   const west = { intersectsBox: box => box.max.x < 0 };
-  clip(east);
+  clip(east, camera);
   assert.equal(g.instanceCount, 4);
   const version = socket.version;
-  clip(east);
+  clip(east, camera);
   assert.equal(socket.version, version);
-  clip(west);
+  clip(west, camera);
   assert.ok(socket.version > version);
   for (let i = 0; i < 4; i++) assert.ok(socket.getX(i) < 0);
-  clip({ intersectsBox: () => false });
+  clip({ intersectsBox: () => false }, camera);
   assert.equal(mesh.visible, false);
   assert.equal(g.instanceCount, 0);
-  clip(east);
+  clip(east, camera);
   assert.equal(mesh.visible, true);
   for (let i = 0; i < 4; i++) assert.ok(socket.getX(i) > 0);
 });
@@ -1608,7 +1698,7 @@ test("both faces carry the destination seal when culling changes the instance or
   assert.match(shader, /dot\(cameraPosition\.xz-socket\.xy,fore\)>0\.\) printUV\.x=1\.-uv\.x/);
   for (const mask of [255, 68, 153, 34, 129, 255]) {
     let i = 0;
-    clip({ intersectsBox: () => !!(mask & (1 << i++)) });
+    clip({ intersectsBox: () => !!(mask & (1 << i++)) }, new T.Camera());
     const indices = [];
     for (let j = 0; j < 8; j++) if (mask & (1 << j)) indices.push(j);
     assert.equal(mesh.geometry.instanceCount, indices.length);

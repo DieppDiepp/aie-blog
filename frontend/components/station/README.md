@@ -423,6 +423,8 @@ Dưới ba cánh buồm phía bắc có hai tầng hoa tiêu nhìn thấy từ q
 
 Nhà kính giữa hai cầu phía tây là cảnh quan ngoài đường đi. Ba mái vòm có hai đầu kính khép kín. Mỗi tầng kính có 17 cụm cây sau 30 ô cửa. Hàng cây gần kính và dãy đèn phía trong có độ sâu riêng, nối liên tục qua mép vòng. Shader tính màu trời phản chiếu ở đỉnh rồi nội suy trên mặt kính. Hai sườn đỡ dùng chung mã vật liệu với cánh buồm, U từ 2 đến 6 cho sườn và từ 0 đến 1 cho buồm. Các dải hoa trên ba ban công dùng chung vật liệu và gió của dây leo ở giếng. `skyline-panels.ts` lưu tọa độ trong hai số nguyên 16 bit. U từ 256 trở lên dành cho kiến trúc phía trên, V dành 4 bit cho loại bề mặt và 12 bit cho vị trí trong tấm. Thân tàu vẫn dùng cặp byte ban đầu. Kiểm tra cả hai cách giải mã bằng shader thật trong `tests/sky-projection.cjs`.
 
+Đầu cầu có cờ hiệu thêu biểu tượng từng đảo trên nền xanh đêm. `bridge-standards.ts` tính khoảng cách từ cụm cờ tới ống kính và đường ngắm nhân vật. Khi che tầm nhìn, cả cột và vải mờ dần cùng nhau. Cờ khuất hoàn toàn được loại khỏi lượt vẽ. Cờ đang mờ xếp sau các cờ còn rõ trong cùng một lượt vẽ hai mặt. Độ che không phụ thuộc gió, tránh chớp khi đứng yên.
+
 Giếng nằm trên đảo giữa. Thư viện, phòng tác giả, phòng thí nghiệm và đài quan sát nằm ở bốn đảo bên. Bốn cây cầu rộng 2,72 m trong phạm vi nhân vật có thể chạy. Bàn cờ ở sân phía tây nam và cây cổ thụ ở đầu bắc. Vành vườn bên ngoài là cảnh nền.
 
 - Bên dưới mỗi đảo có sáu dãy cửa sổ, dùng chung ảnh với các phòng phía trên. Dãy cửa thay hẳn các mặt tường cũ. Mặt sàn, trần và đèn ở diềm mái đã bỏ các mặt khuất bên trong bệ. `tests/archipelago.cjs` kiểm tra độ kín của vỏ đảo và hướng mặt sàn, trần, đèn bằng tia nhìn.
