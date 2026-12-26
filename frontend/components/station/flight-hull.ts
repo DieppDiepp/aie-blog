@@ -401,6 +401,14 @@ export function hullPaint(
       float slash=repeatLine(fract(x*9.)-.5,.267,(aa.x+.11*aa.y)*9.);
       float logo=strip(x-2.27778,.16667,aa.x+.11*aa.y)*strip(v-.455,.275,aa.y);
       shell=mix(shell,vec3(.94,.142,.026),slash*logo);
+    }else if(n.y>.999 && abs(world.y+.68)<.005){
+      // The four level planting shelves lie between radii 30.5 and 35.12.
+      // Shade the inner return under the bank, keeping the outer rim
+      // sunlit. Reuse the existing satin grain at the edge of the wash.
+      float openSky=smoothstep(.4,.91,v+(.5-grain.r)*.11);
+      float occlusion=.24+.76*openSky;
+      shell*=occlusion;
+      glint*=occlusion;
     }
   }else if(kind==2.){
     shell=vec3(.62,.26,.076)*(.57+.57*v);

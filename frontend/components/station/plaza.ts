@@ -202,7 +202,6 @@ export function plaza(
   const pane = glazing(sky.uniforms);
   const lamps = islandEdges(land, palette, pane);
   const skirt = promenadeHull(scene, hull.paint);
-  floatingCrags(land, stone);
   const transit = skyway(scene, land, palette, sky.uniforms);
   const pool = reflectingPool(scene, land, image.disc);
   const gates = portals(scene, { ink, brass, ivory, orange, white, grey });
@@ -363,8 +362,9 @@ export function plaza(
     shells.merged(geometry, sources);
     if (paint === white) tintLanterns(geometry, sources, lamps.diffuser);
   });
-  // Already a single indexed batch in land space. Keep its packed
-  // normals and do not recopy the whole rim through the plaza bake.
+  // Both rims already use indexed batches in land space. Keep their
+  // packed normals and avoid copying them through the plaza bake.
+  floatingCrags(land, stone);
   const leaf = foliage[0].map!;
   const gardenView = islandGardens(land, leaf, air);
   const whenShaded = shadeStructure(

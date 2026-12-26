@@ -624,6 +624,53 @@ test("island banks follow the last walking ring and stop inside the ledge above 
   assert.equal(shader.uniforms.strata.value, stone);
 });
 
+test("the packed island rock grain keeps its scale over the crest and down the bridge returns", (t) => {
+  const land = new T.Group();
+  const stone = new T.DataTexture();
+  lib("floating-crags").floatingCrags(land, stone);
+  t.after(() => {
+    stone.dispose();
+    lib("parts").disposeScene(land);
+  });
+  lib("plaza-batches").plazaBatches(land);
+  assert.equal(land.children.length, 1);
+  const [mesh] = land.children;
+  const g = mesh.geometry;
+  const { position, normal, bankSheet } = g.attributes;
+  assert.ok(normal.array instanceof Int16Array && normal.normalized);
+  assert.ok(bankSheet.array instanceof Int16Array && !bankSheet.normalized);
+  assert.equal(bankSheet.count, position.count);
+  assert.ok([g.index, ...Object.values(g.attributes)].reduce(
+    (sum, a) => sum + a.array.byteLength, 0,
+  ) <= 32 * 1024);
+  const point = (k) => new T.Vector3().fromBufferAttribute(position, k)
+    .applyMatrix4(mesh.matrix);
+  const uv = (k) => new T.Vector2().fromBufferAttribute(bankSheet, k)
+    .multiplyScalar(1 / 768);
+  for (let i = 0; i < g.index.count; i += 3) {
+    const [a, b, c] = g.index.array.subarray(i, i + 3);
+    const ab = point(b).sub(point(a)), ac = point(c).sub(point(a));
+    const u = uv(b).sub(uv(a)), v = uv(c).sub(uv(a));
+    const ratio = v.cross(u) / ab.clone().cross(ac).length();
+    assert.ok(ratio > .9 && ratio < 1.12, "folded or squashed stone at " + i);
+    // A thin, sheared triangle can have the right area. Compare the
+    // singular values of the surface-to-sheet map as well as its sign.
+    const A = ab.lengthSq(), B = ac.lengthSq(), C = ab.dot(ac);
+    const trace = (B * u.lengthSq() + A * v.lengthSq() - 2 * C * u.dot(v))
+      / (A * B - C * C);
+    const largest = .5 * (trace + Math.sqrt(Math.max(0, trace ** 2 - 4 * ratio ** 2)));
+    assert.ok(largest < 2 && ratio ** 2 / largest > .5, "stretched grain at " + i);
+  }
+  const shader = { ...T.ShaderLib.standard, uniforms: {} };
+  const [paint] = mesh.material;
+  assert.equal(paint.roughness, 1);
+  assert.equal(paint.metalness, 0);
+  paint.onBeforeCompile(shader);
+  assert.match(shader.fragmentShader, /radiance\+=iblIrradiance\*RECIPROCAL_PI/);
+  assert.doesNotMatch(shader.fragmentShader, /#include <lights_fragment_maps>/);
+  assert.equal((shader.fragmentShader.match(/texture2D\(strata,/g) ?? []).length, 1);
+});
+
 test("the cropped terrace atlas keeps a filtering margin around the painted shoots", (t) => {
   const land = new T.Group();
   const { plant } = lib("plaza-vines").terraces(() => new T.Texture());
