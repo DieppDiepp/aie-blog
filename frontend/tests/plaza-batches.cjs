@@ -965,6 +965,51 @@ test("night illumination follows the current deck diameter and ring of lamps", (
   );
 });
 
+test("the plaza keeps 16-bit occlusion inputs and uploads byte directions only for rough opaque masonry", () => {
+  const land = new T.Group();
+  const finishes = [metal(0x253244), metal(0xb87940, 0.65, 0.25)];
+  for (const material of finishes) {
+    for (let i = 0; i < 18; i++) {
+      const part = box(land, material, i, 2, 0, 0.7, 1, 0.3);
+      part.rotation.set(0.123 * i, 0.21 * i, 0.37 * i);
+    }
+  }
+  bake(land, "compact");
+  const [rough, gloss] = land.children.map((mesh) => mesh.geometry);
+  let finish;
+  const ready = shadeStructure(land, [], undefined, (surfaces, done) => {
+    assert.equal(surfaces[0].normal, rough.attributes.normal.array);
+    finish = done;
+    return true;
+  });
+  const original = rough.attributes.normal;
+  const glossBytes = gloss.attributes.normal.array.slice();
+  plazaBatches(land, undefined, ready);
+  assert.equal(rough.attributes.normal, original);
+  assert.ok(original.array instanceof Int16Array);
+  const before = rough.toNonIndexed();
+  const tints = [rough, gloss].map((g) =>
+    new Uint8Array(g.attributes.position.count * 3).fill(198),
+  );
+  finish(tints);
+  const after = rough.toNonIndexed();
+  const packed = rough.attributes.normal;
+  assert.ok(packed.normalized && packed.array instanceof Int8Array);
+  assert.equal(packed.array.byteLength, 3 * rough.attributes.position.count);
+  assert.deepEqual(after.attributes.position.array, before.attributes.position.array);
+  assert.ok(after.attributes.color.array.every((v) => v === 198));
+  assert.deepEqual(gloss.attributes.normal.array, glossBytes);
+  const source = new T.Vector3(), decoded = new T.Vector3();
+  for (let i = 0; i < after.attributes.normal.count; i++) {
+    source.fromBufferAttribute(before.attributes.normal, i);
+    decoded.fromBufferAttribute(after.attributes.normal, i);
+    assert.ok(source.angleTo(decoded) < T.MathUtils.degToRad(0.32));
+  }
+  before.dispose();
+  after.dispose();
+  disposeScene(land);
+});
+
 test("packed end caps keep every corner, hard normal, shadow tint and culling span after sharing centre vertices", () => {
   const {
     packPosition,

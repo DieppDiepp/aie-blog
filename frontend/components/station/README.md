@@ -185,7 +185,7 @@ Sau khi sửa điều khiển, chạy `npm run test:walk` trong frontend. Chạy
 - `well.ts` ước tính phần mặt nước ứng với một điểm ảnh. Ở góc thấp hoặc từ xa, các vệt sáng mảnh hòa vào ánh sáng nền, phản chiếu lan can dịu dần và sóng lớn vẫn chuyển động. Khi tới gần, các vảy cá và gân cánh hoa hiện rõ. `tests/pond.cjs` kiểm tra đường bơi, chuyển góc nhìn, nhụy hoa và dung lượng bộ đệm.
 - `plaza-sky.ts` giữ dải chân trời từ −30° đến 30°. Bên dưới, tia nhìn gặp tầng mây cách sàn 80 m. Tàu đi hết một chu kỳ 96 giây thì vân mây dịch đúng một ô 144 m. Phía trên, phép chiếu lập thể giữ các ngôi sao tròn khi ngước lên. Hai phần dùng lại các kênh nhiễu của đá lát, không tải thêm ảnh. Sàn quản lý vòng đời của ảnh này.
 - `cloud-sea.ts` chỉ tính lại màu mây khi đổi ánh sáng hoặc đích vẽ. Đường cong bậc ba xấp xỉ sRGB trên màn hình, giữ màu tuyến tính khi chuyển cảnh. Mỗi phần tư giây của lần cá voi trồi lên đã có sẵn số cụm hơi nước cần vẽ. `tests/cloud-whale.cjs` kiểm tra rìa mây ở hai mức thu nhỏ, màu, nhịp phun hơi và chế độ giảm chuyển động.
-- `portals.ts` chỉ vẽ biển hiệu và khung cửa trên ảnh dùng chung. Ô giữa mỗi cánh để trống, nhìn thẳng vào phòng 3D và giảm khoảng 28% diện tích phải tô trên cánh cửa khi nhìn chính diện. Mỗi lối vào có bốn cánh chạy trên hai ray. Kiểm tra cả hành trình cửa trong khung hình trước khi vẽ. Gộp các thay đổi ma trận khi trượt hoặc đổi thứ tự nhóm cửa, giữ độ mở kể cả lúc quay đi rồi quay lại.
+- `portals.ts` chỉ vẽ biển hiệu và khung cửa trên ảnh dùng chung. `portal-paint.ts` vẽ viền đồng, nền men và chốt trên cùng ảnh 768 × 512. Chốt nằm trong dải 15 pixel ở mỗi mép để không chắn tầm nhìn vào phòng. Ô giữa mỗi cánh để trống, nhìn thẳng vào phòng 3D và giảm khoảng 28% diện tích phải tô trên cánh cửa khi nhìn chính diện. Mỗi lối vào có bốn cánh chạy trên hai ray. Kiểm tra cả hành trình cửa trong khung hình trước khi vẽ. Gộp các thay đổi ma trận khi trượt hoặc đổi thứ tự nhóm cửa, giữ độ mở kể cả lúc quay đi rồi quay lại.
 
 ## Tổng quan và thư viện
 
@@ -358,6 +358,8 @@ Mở /#lab rồi bấm F hoặc Thử Physics QA. Trong hộp thoại, F ném b�
 - `glassRange` giữ thứ tự vẽ kính trong suốt. Kiểm tra vùng nhìn theo nhóm tối đa 16 khối, mỗi khối 12 tam giác. Tách nhóm khi khoảng cách vượt 16 m để tránh gộp cả khoảng trống giữa các đảo.
 - `glazing.ts` lấy màu của bầu trời đang hiển thị theo hướng phản xạ của mái vòm, kính chắn và thấu kính. Phần phản chiếu không bao gồm nhân vật hoặc tòa nhà đối diện. Chỉ `plaza-sky.ts` quản lý vòng đời của ảnh bầu trời.
 - Sau khi chia vùng hiển thị và tính bóng, `plaza-batches.ts` tìm lại đỉnh trùng nhau trên đáy trụ, đường nối và các chi tiết tĩnh. Trạm chỉ dùng chung đỉnh khi tọa độ, pháp tuyến và màu đã đóng gói đều khớp, bỏ qua lưới có UV hoặc thuộc tính riêng. Tam giác giữ nguyên thứ tự để mở đúng cửa và loại các vùng ngoài khung hình. Bài kiểm tra so từng thuộc tính trước và sau khi gộp.
+- Sau bước gộp, trạm nén riêng pháp tuyến của các bề mặt nhám có màu đỉnh xuống ba byte. Thành phần lớn nhất theo trị tuyệt đối được đưa về 127 hoặc −127. Shader chuẩn hóa hướng trước khi nội suy, sai lệch góc dưới 0,32°. Kim loại bóng, kính, các lưới có UV hoặc thuộc tính riêng vẫn giữ định dạng cũ.
+- `tests/plaza-check.cjs` đo các lần cấp bộ đệm WebGL đến hết khung đầu ở cùng góc nhìn từ quảng trường. Lượng dữ liệu giảm từ 3.833.998 xuống 3.611.743 byte. Phép đo không bao gồm ảnh. Phần sau của bài kiểm thử bắt đầu trên đảo tác giả, đi tới bằng W, bấm F để vào và Esc để ra. Bài kiểm thử nhận diện đúng bốn cánh cửa theo vị trí dù góc nhìn làm đổi thứ tự vẽ.
 
 ## Ngắm cảnh AFK
 

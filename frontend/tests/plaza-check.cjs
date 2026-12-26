@@ -1,10 +1,9 @@
 const assert = require("node:assert/strict");
 
-// Start just outside the writing room. Observe the real buffer used by the
-// four leaves of each doorway, without exposing the scene to the page.
 module.exports = async function plaza(t, browser, base) {
   const page = await browser.newPage({
     viewport: { width: 1280, height: 800 },
+    reducedMotion: "no-preference",
   });
   t.after(() => page.close());
   page.setDefaultTimeout(14000);
@@ -15,12 +14,15 @@ module.exports = async function plaza(t, browser, base) {
       errors.push(msg.text());
   });
   await page.addInitScript(() => {
-    const yaw = Math.atan2(14, 3);
+    // Keep the original plaza camera for a comparable cold upload. The
+    // author room is now a bridge and an island away from this viewpoint.
+    const desk = sessionStorage.getItem("test.deskApproach");
+    const yaw = desk ? Math.atan2(53, -36) : Math.atan2(14, 3);
     sessionStorage.setItem(
       "aie.pose",
       JSON.stringify({
-        x: -14 + 7.2 * Math.sin(yaw),
-        z: 7 + 7.2 * Math.cos(yaw),
+        x: desk ? -53 + 11.65 * Math.sin(yaw) : -14 + 7.2 * Math.sin(yaw),
+        z: desk ? 36 + 11.65 * Math.cos(yaw) : 7 + 7.2 * Math.cos(yaw),
         heading: Math.PI + yaw,
         yaw,
       }),
@@ -29,65 +31,86 @@ module.exports = async function plaza(t, browser, base) {
     const create = gl.bufferData,
       change = gl.bufferSubData;
     window.uploaded = 0;
-    window.panels = [];
-    // Three pavilions × four panels × 16 matrix elements.
-    const capture = (data) => {
-      if (
-        data instanceof Float32Array &&
-        data.length === 192 &&
-        data[15] === 1 &&
-        data[191] === 1
-      )
-        window.panels.push(Array.from(data));
+    window.gaps = [];
+    // Three galleries × four sliding leaves. Culling can move the desk
+    // to a different slot, so identify it by the centre of the inner pair.
+    const capture = (data, start = 0, count = 0) => {
+      if (!(data instanceof Float32Array) || data.length !== 192) return;
+      const end = count ? start + count : data.length;
+      for (let i = start; i + 64 <= end; i += 64) {
+        const x = (data[i + 12] + data[i + 44]) / 2;
+        const z = (data[i + 14] + data[i + 46]) / 2;
+        if (x < -40 && z > 25 && data[i + 15] === 1 && data[i + 47] === 1)
+          window.gaps.push(
+            Math.hypot(data[i + 12] - data[i + 44], data[i + 14] - data[i + 46]),
+          );
+      }
     };
     gl.bufferData = function (...args) {
-      if (this.canvas.closest?.(".st-world")) {
-        window.uploaded += args[1]?.byteLength ?? 0;
+      const surface = this.canvas.closest?.(".st-world");
+      if (surface) {
+        // Freeze the counter at the first canvas paint. A faster runner
+        // may stream another island before the test process reads it.
+        if (!surface.hasAttribute("data-painted"))
+          window.uploaded += typeof args[1] === "number" ? args[1] : args[1].byteLength;
         capture(args[1]);
       }
       return create.apply(this, args);
     };
     gl.bufferSubData = function (...args) {
-      if (this.canvas.closest?.(".st-world")) capture(args[2]);
+      if (this.canvas.closest?.(".st-world"))
+        capture(args[2], args[3], args[4]);
       return change.apply(this, args);
     };
   });
   await page.goto(base + "#walk", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(
     () =>
+      document.querySelector(".st-world[data-painted]") &&
       document.querySelector(".st-compass span")?.style.transform &&
-      window.panels.length,
+      window.gaps.length,
   );
   const uploaded = await page.evaluate(() => window.uploaded);
   assert.ok(
     uploaded > 0 && uploaded < 3700000,
     "plaza geometry upload " + uploaded,
   );
+
+  // Start the second visit just outside interaction range. F drives
+  // the opening as the camera follows the traveller through the door.
+  await page.evaluate(() => sessionStorage.setItem("test.deskApproach", "1"));
+  await page.setViewportSize({ width: 880, height: 530 });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator(".st-world[data-painted] > canvas").waitFor();
   const entrance = page.locator('.st-interact[aria-label="Phòng tác giả"]');
   assert.equal(await entrance.count(), 0);
   await page.keyboard.down("w");
   await entrance.waitFor();
   await page.keyboard.up("w");
-  await page.waitForFunction(() =>
-    window.panels.some((data) => {
-      // The desk is the second doorway mounted from the zone list.
-      const i = 4 * 16 + 12;
-      return (
-        Math.hypot(data[i] - data[i + 32], data[i + 2] - data[i + 34]) > 2.47
-      );
-    }),
+  const closed = await page.evaluate(() => window.gaps.at(-1));
+  assert.ok(Math.abs(closed - 0.5 * 2.05) < 0.001);
+  await page.keyboard.press("f");
+  const inside = page.locator(
+    '.st-world[data-inside="desk"][data-entered="true"]',
   );
+  await inside.waitFor({ timeout: 45000 });
+  const opening = await page.evaluate(() => window.gaps.slice());
+  assert.ok(opening.some((d) => d > closed + 0.1 && d < 4.98));
+  assert.ok(Math.abs(opening.at(-1) - 2.48 * 2.05) < 0.001);
   if (process.env.STATION_SCREENSHOTS)
     await page.screenshot({ path: "plaza-desk.png" });
+  await page.keyboard.press("Escape");
+  await page.locator('.st-world[data-inside="desk"]').waitFor({
+    state: "detached",
+    timeout: 45000,
+  });
+  await page.waitForFunction(
+    (gap) => Math.abs(window.gaps.at(-1) - gap) < 0.001,
+    closed,
+  );
+  await entrance.waitFor();
   await page.keyboard.down("s");
   await entrance.waitFor({ state: "detached" });
   await page.keyboard.up("s");
-  await page.waitForFunction(() => {
-    const data = window.panels.at(-1),
-      i = 4 * 16 + 12;
-    return (
-      Math.hypot(data[i] - data[i + 32], data[i + 2] - data[i + 34]) < 0.501
-    );
-  });
   assert.deepEqual(errors, []);
 };

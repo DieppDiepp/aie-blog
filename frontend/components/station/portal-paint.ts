@@ -28,35 +28,63 @@ const finishes = {
 function emblem(c: CanvasRenderingContext2D, id: Entrance) {
   const [ink, tint, brass] = finishes[id];
   const { jamb, lintel } = enamelTiles(id);
-  function stroke(d: string, color: string, width: number) {
+  function stroke(d: string, color: string | CanvasGradient, width: number) {
     c.strokeStyle = color;
     c.lineWidth = width;
     c.stroke(new Path2D(d));
   }
   function panel(w: number, h: number) {
-    const g = c.createLinearGradient(0, 0, w, h);
-    g.addColorStop(0, ink);
-    g.addColorStop(0.43, tint);
-    g.addColorStop(1, ink);
-    c.fillStyle = g;
+    // Recess the enamel into a folded metal casing. Keep the broad
+    // highlights legible when the jamb is only a few pixels wide.
+    const trim = c.createLinearGradient(0, 0, w * 0.55, h);
+    trim.addColorStop(0, "#673728");
+    trim.addColorStop(0.14, brass);
+    trim.addColorStop(0.29, "#fff3c2");
+    trim.addColorStop(0.5, "#b26d39");
+    trim.addColorStop(0.79, brass);
+    trim.addColorStop(1, "#613729");
+    c.fillStyle = "#161d2a";
     c.fillRect(0, 0, w, h);
-    c.strokeStyle = brass;
-    c.lineWidth = 2;
-    c.strokeRect(4, 4, w - 8, h - 8);
+    c.fillStyle = trim;
+    c.fillRect(2, 2, w - 4, h - 4);
+    const field = c.createLinearGradient(0, h * 0.25, w, h * 0.32);
+    field.addColorStop(0, ink);
+    field.addColorStop(0.32, tint);
+    field.addColorStop(0.6, ink);
+    field.addColorStop(1, "#151e2b");
+    c.fillStyle = field;
+    c.fillRect(7, 7, w - 14, h - 14);
+    c.strokeStyle = "#160f21b0";
+    c.lineWidth = 3;
+    c.strokeRect(8, 8, w - 16, h - 16);
+    c.strokeStyle = trim;
+    c.lineWidth = 1.5;
+    c.strokeRect(11, 11, w - 22, h - 22);
+    for (const x of [15, w - 15]) {
+      for (const y of [15, h - 15]) {
+        c.fillStyle = "#171825";
+        c.fillRect(x - 2, y, 5, 4);
+        c.fillStyle = brass;
+        c.fillRect(x - 2, y - 2, 4, 4);
+      }
+    }
+    return trim;
   }
   c.save();
   c.translate(lintel[0], lintel[1]);
-  panel(lintel[2], lintel[3]);
+  const rail = panel(lintel[2], lintel[3]);
   c.lineCap = "round";
   c.lineJoin = "round";
-  stroke("M9 28H85L97 40L85 52H9 M263 28H187L175 40L187 52H263", brass, 2);
+  stroke("M13 28H85L97 40L85 52H13 M259 28H187L175 40L187 52H259", rail, 3);
   stroke("M20 40H84 M252 40H188", "#ffecba", 3);
   c.translate(136, 40);
-  c.fillStyle = ink;
-  const jewel = new Path2D("M-32 0L0-32L32 0L0 32Z");
+  const jewel = new Path2D("M-35 0L0-35L35 0L0 35Z");
+  c.fillStyle = "#101923";
   c.fill(jewel);
-  c.strokeStyle = brass;
+  c.strokeStyle = "#fff1bd";
   c.stroke(jewel);
+  stroke("M-27 3L0 30L27 3", "#b37144", 3);
+  stroke("M-27 -3L0 -30L27 -3", brass, 2);
   c.translate(-20, -20);
   c.scale(40 / 24, 40 / 24);
   stroke(symbols[id], "#fff6d9", 1.75);
@@ -64,14 +92,14 @@ function emblem(c: CanvasRenderingContext2D, id: Entrance) {
 
   c.save();
   c.translate(jamb[0], jamb[1]);
-  panel(jamb[2], jamb[3]);
+  const inlay = panel(jamb[2], jamb[3]);
   c.lineJoin = "round";
   c.lineCap = "round";
   if (id === "plaza") {
     // Spines under nested arches, fanning into an open book.
     stroke(
-      "M12 426V90Q12 53 41 26Q70 53 70 90V426 M22 416V104Q22 80 41 58Q60 80 60 104V416",
-      brass,
+      "M17 426V90Q17 53 41 26Q65 53 65 90V426 M25 416V104Q25 80 41 58Q57 80 57 104V416",
+      inlay,
       3,
     );
     stroke(
@@ -82,7 +110,7 @@ function emblem(c: CanvasRenderingContext2D, id: Entrance) {
     stroke("M41 162L52 187L41 212L30 187Z", "#ffeabd", 4);
   } else if (id === "desk") {
     // A climbing copper vine and pairs of porcelain leaves.
-    stroke("M41 448C-49 350 126 237 41 156Q-3 104 43 32", brass, 4);
+    stroke("M41 448C-37 350 115 237 41 156Q-3 104 43 32", inlay, 5);
     for (const [y, side] of [
       [109, 1],
       [215, -1],
@@ -92,14 +120,16 @@ function emblem(c: CanvasRenderingContext2D, id: Entrance) {
       c.save();
       c.translate(side > 0 ? 28 : 55, y);
       c.scale(side, 1);
-      c.fillStyle = "#ffe1c4";
+      c.fillStyle = "#fff0cc";
       c.fill(new Path2D("M0 12Q0 -23 37 -43Q37 -2 0 12"));
+      c.fillStyle = "#cb8152";
+      c.fill(new Path2D("M0 12Q13 -14 37 -43Q37 -2 0 12"));
       c.restore();
     }
   } else {
     stroke(
       "M18 17V138L60 183V293L18 338V459 M41 56V123L67 149 M41 420V353L67 327",
-      brass,
+      inlay,
       5,
     );
     stroke("M16 224L42 198 M16 257L42 231 M16 290L42 264", brass, 12);
@@ -162,6 +192,16 @@ export function entrancePaint() {
   c.fillRect(11, 251, 138, 2);
   c.restore();
 
+  // The latch and its strike plate stay on the solid 15-pixel stiles.
+  // Never paint a highlight into the open view of the room.
+  for (const x of [1, 146]) {
+    inset(x, 230, 13, 47, 4, "#1a171b");
+    inset(x + 2, 232, 9, 41, 3, "#ae6d37");
+    inset(x + 3, 233, 7, 36, 2, "#ffe6a5");
+    inset(x + 3, 242, 7, 21, 2, "#3b4150");
+    c.fillStyle = "#99fff2";
+    c.fillRect(x + 4, 244, 5, 8);
+  }
   // Brushed kickplate and recessed vents below the sightline.
   inset(8, 443, 144, 45, 8, brass);
   inset(11, 446, 138, 39, 6, "#19252e");

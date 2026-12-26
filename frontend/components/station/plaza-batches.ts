@@ -581,6 +581,37 @@ function glassRange(geo: T.BufferGeometry) {
   };
 }
 
+// MeshStandardMaterial normalizes directions before interpolation. Scale
+// the largest component to the edge of the signed byte cube, so only two
+// components incur rounding error (at most 0.32 degrees). Keep the full
+// precision source for occlusion, seam matching and sharper highlights.
+function packRoughNormals(geometry: T.BufferGeometry) {
+  const { normal, position, color } = geometry.attributes;
+  if (
+    !color ||
+    Object.keys(geometry.attributes).length !== 3 ||
+    !(position.array instanceof Int16Array) ||
+    !(normal instanceof T.BufferAttribute) ||
+    !normal.normalized ||
+    normal.itemSize !== 3 ||
+    !(normal.array instanceof Int16Array) ||
+    Object.keys(geometry.morphAttributes).length
+  )
+    return;
+  const source = normal.array;
+  const data = new Int8Array(source.length);
+  for (let i = 0; i < source.length; i += 3) {
+    const x = source[i],
+      y = source[i + 1],
+      z = source[i + 2];
+    const k = 127 / Math.max(1, Math.abs(x), Math.abs(y), Math.abs(z));
+    data[i] = Math.round(x * k);
+    data[i + 1] = Math.round(y * k);
+    data[i + 2] = Math.round(z * k);
+  }
+  geometry.setAttribute("normal", new T.BufferAttribute(data, 3, true));
+}
+
 export function plazaBatches(
   land: T.Group,
   shells?: ReturnType<typeof roomShells>,
@@ -588,7 +619,7 @@ export function plazaBatches(
   hasPool = false,
 ) {
   const cull: Array<(view: T.Frustum, hidden: number) => void> = [];
-  const compact: T.BufferGeometry[] = [];
+  const compact: { geometry: T.BufferGeometry; rough: boolean }[] = [];
   for (const mesh of land.children) {
     if (!(mesh instanceof T.Mesh)) continue;
     const mat = mesh.material as T.Material;
@@ -625,12 +656,21 @@ export function plazaBatches(
       !mat.transparent &&
       geo.attributes.position.count >= 256
     )
-      compact.push(geo);
+      compact.push({
+        geometry: geo,
+        rough:
+          mat instanceof T.MeshStandardMaterial &&
+          mat.roughness >= 0.4 &&
+          mat.vertexColors &&
+          !mat.normalMap &&
+          !mat.displacementMap,
+      });
   }
   whenShaded(() => {
-    for (const geometry of compact) {
+    for (const { geometry, rough } of compact) {
       const vertices = sharePackedVertices(geometry);
       if (vertices) shells?.remap(geometry.index!, vertices);
+      if (rough) packRoughNormals(geometry);
     }
   });
   const frustum = new T.Frustum(),
