@@ -42,8 +42,15 @@ export function springWater(
   const strike = new T.Vector4(0, 0, 0, 0),
     previous = new T.Vector4(0, 0, 0, 0);
   const foot = new T.Vector3();
+  // Keep room for shoreline filtering outside the largest cove.
+  const rim = waterline * (cove.round + cove.lobe + cove.inlet) + 0.1;
   const mirror = springMirror(
-    pools.map(({ bridge, pool }) => onIsland(bridge, pool.x, pool.z)),
+    pools.map(({ bridge, pool }) => ({
+      ...onIsland(bridge, pool.x, pool.z),
+      across: { x: -bridge.z * pool.rx * rim, z: bridge.x * pool.rx * rim },
+      along: { x: bridge.x * pool.rz * rim, z: bridge.z * pool.rz * rim },
+    })),
+    () => strike.w + previous.w,
   );
   const uniforms = {
     ...mirror.uniforms,

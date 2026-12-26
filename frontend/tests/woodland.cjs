@@ -2897,9 +2897,120 @@ test("spring reflections meet the moving heels, toes and guide through either ca
   map.dispose();
 });
 
+test("the dry bridge approach skips reflection uploads but a photo over the pond can see the same pose", () => {
+  const { springWater } = lib("spring-water");
+  const map = new T.Texture();
+  const water = springWater(
+    lib("glazing").skyLighting(map, new T.Vector3(1, 0, 0)),
+    { value: 0 },
+  );
+  const { springWeight, springImage, strike, previous } = water.uniforms;
+  const camera = new T.PerspectiveCamera(53, 1.6, 0.1, 300);
+  function aim(eye, at, height) {
+    camera.position.set(eye.x, height, eye.z);
+    camera.lookAt(at.x, 0.8, at.z);
+    camera.updateMatrixWorld();
+    water.mirror.sight(camera, true);
+    return springWeight.value;
+  }
+  function stand(at) {
+    const pose = water.mirror.capture(at);
+    for (let i = 0; i < 20; i++)
+      pose.set([at.x, 0.1 + i * 0.08, at.z], 3 * i);
+    pose[1] = 0.9;
+    pose[7] = 1.7;
+    return pose;
+  }
+  for (const { bridge } of woods) {
+    const pool = lib("terrain").tarn(bridge);
+    const texture = springImage.value;
+    const version = texture.version;
+    // Walking along the boards changes pose and perspective every step.
+    for (let offset = 6; offset >= -6; offset--) {
+      const at = onIsland(bridge, 0, pool.z + offset);
+      const pose = stand(at);
+      pose[15] += 0.22 * Math.sin(offset);
+      const eye = onIsland(bridge, 0, pool.z + offset + 4.5);
+      assert.equal(aim(eye, at, 2.55), 0);
+    }
+    assert.equal(texture.version, version, "uploaded a dry frame");
+
+    const path = onIsland(bridge, 0, pool.z);
+    stand(path);
+    const overWater = onIsland(bridge, pool.x, pool.z);
+    assert.equal(aim(overWater, path, 1.2), 1);
+    assert.ok(texture.version > version);
+    const photo = texture.version;
+    const behind = onIsland(bridge, 0, pool.z + 4.5);
+    assert.equal(aim(behind, path, 2.55), 0);
+    assert.equal(aim(overWater, path, 1.2), 1);
+    assert.equal(texture.version, photo, "discarded a reusable pose");
+
+    // Allow extra displacement while the two previous steps decay.
+    const u = Math.sign(pool.x);
+    const shoulder = onIsland(bridge, u, pool.z);
+    const lens = onIsland(bridge, u, pool.z + 4.5);
+    stand(shoulder);
+    assert.equal(aim(lens, shoulder, 2.55), 0);
+    strike.value.w = previous.value.w = 1;
+    assert.equal(aim(lens, shoulder, 2.55), 1);
+    water.reset(0);
+  }
+  water.mirror.dispose();
+  map.dispose();
+});
+
+test("the four coves keep reflected joints at glancing angles and with a rolled lens", () => {
+  const { deckY } = lib("deck-bounds");
+  const { springWater, inSpring } = lib("spring-water");
+  const { waterline, shoreRadius, tarn } = lib("terrain");
+  const map = new T.Texture();
+  const { mirror, uniforms } = springWater(
+    lib("glazing").skyLighting(map, new T.Vector3(1, 0, 0)),
+    { value: 0 },
+  );
+  const camera = new T.PerspectiveCamera(53, 1.6, 0.1, 300);
+  for (const { bridge } of woods) {
+    const pool = tarn(bridge);
+    const centre = onIsland(bridge, pool.x, pool.z);
+    // Cast from the reflected head to a real point just inside the
+    // irregular waterline, then place the lens on the same ray.
+    for (let i = 0; i < 24; i++) {
+      const angle = (i * Math.PI) / 12;
+      const r = waterline * shoreRadius(angle) - 0.001;
+      const hit = onIsland(
+        bridge,
+        pool.x + pool.rx * r * Math.cos(angle),
+        pool.z + pool.rz * r * Math.sin(angle),
+      );
+      assert.ok(inSpring(hit.x, hit.z));
+      const outward = new T.Vector3(hit.x - centre.x, 0, hit.z - centre.z)
+        .normalize()
+        .applyAxisAngle(new T.Vector3(0, 1, 0), i % 2 ? 0.5 : -0.5);
+      const at = new T.Vector3(hit.x, 1.7, hit.z).addScaledVector(outward, 3);
+      const pose = mirror.capture(at);
+      for (let j = 0; j < 20; j++) pose.set([at.x, 0.9, at.z], j * 3);
+      at.toArray(pose, 6);
+      at.y = 2 * deckY - at.y;
+      const contact = new T.Vector3(hit.x, deckY, hit.z);
+      camera.position.copy(at).lerp(contact, 1.2 + (i % 4) * 0.52);
+      camera.lookAt(contact);
+      camera.rotateZ(angle);
+      camera.updateMatrixWorld();
+      mirror.sight(camera, true);
+      assert.ok(uniforms.springWeight.value > 0, bridge.site.id + " " + i);
+    }
+  }
+  mirror.dispose();
+  map.dispose();
+});
+
 test("the pond image fades at the bank approach and never draws through the back of a lens", () => {
   const { springMirror, reflectedVisitor } = lib("spring-mirror");
-  const mirror = springMirror([{ x: 3, z: 0 }]);
+  const mirror = springMirror(
+    [{ x: 3, z: 0, across: { x: 4, z: 0 }, along: { x: 0, z: 6 } }],
+    () => 0,
+  );
   const camera = new T.PerspectiveCamera();
   const { springWeight, springImage } = mirror.uniforms;
   const pose = mirror.capture({ x: 3, z: 0 });

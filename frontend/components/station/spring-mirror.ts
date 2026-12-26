@@ -6,6 +6,7 @@ import type { Position } from "./movement";
 // Resolving all the limb distances in the floor shader instead made the
 // cost scale with the area of water on screen, even on a distant bank.
 const size = 48;
+const crownRadius = 0.187;
 function silhouette(points: Float32Array) {
   const pixels = new Uint8Array(size * size * 4);
   const map = new T.DataTexture(pixels, size, size);
@@ -80,18 +81,20 @@ function silhouette(points: Float32Array) {
     // shoulder/elbow/wrist/knee/heel/toe, guide and four cloth samples.
     for (let i = 3; i <= 9; i += 6) {
       stroke(0, i + 3, 0.091, 0.058, 0xe3ab93);
-      stroke(i + 3, i + 4, 0.054, 0.032, 0xe3ab93, 0xe8d3c8);
+      stroke(i + 3, i + 4, 0.054, 0.032, 0xabb8e0, 0xdde5ff);
       stroke(i + 4, i + 5, 0.034, 0.044, 0xe8d3c8);
       stroke(i, i + 1, 0.078, 0.046, 0xaebcfc, 0x817249);
       stroke(i + 1, i + 2, 0.046, 0.036, 0x868edd, 0x0f2052);
     }
     stroke(0, 1, 0.141, 0.16, 0x070b27, 0x030921);
     for (let i = 16; i <= 17; i++) {
-      stroke(0, i + 2, 0.114, 0.062, 0x272e66, 0x7d92de);
-      stroke(i + 2, i + 2, 0.072, 0.072, 0x101747);
+      // The two ivory pleats flare out below the waist. Keep their
+      // indigo hems separate when a stride parts them over the water.
+      stroke(0, i + 2, 0.108, 0.087, 0x191d54, 0xb9c9ff);
+      stroke(i + 2, i + 2, 0.079, 0.079, 0x172461);
       stroke(2, i, 0.094, 0.048, 0xb0ccfc, 0x3268f6);
     }
-    stroke(1, 2, 0.083, 0.187, 0x8fadec, 0xd4e2ff);
+    stroke(1, 2, 0.083, crownRadius, 0x8fadec, 0xd4e2ff);
     if (ink[6] > ink[18]) stroke(1, 1, 0.089, 0.089, 0x050b37);
     stroke(15, 15, 0.149, 0.149, 0xf96214);
     stroke(15, 15, 0.105, 0.105, 0x02283a);
@@ -100,10 +103,23 @@ function silhouette(points: Float32Array) {
   return { map, frame, paint };
 }
 
+// Two horizontal half-axes contain the coves, including the feathered bank.
+type Spring = Position & { across: Position; along: Position };
+
+function span2(pool: Spring, x: number, z: number) {
+  return (
+    (pool.across.x * x + pool.across.z * z) ** 2 +
+    (pool.along.x * x + pool.along.z * z) ** 2
+  );
+}
+
 // Reflect the actual pose already sampled for sunlight, in metres on a
 // camera-facing plane at hip depth. Photos can move the lens or hide
 // the subject without advancing the animation clock.
-export function springMirror(centres: readonly Position[]) {
+export function springMirror(
+  centres: readonly Spring[],
+  impulses: () => number,
+) {
   const pose = new Float32Array(20 * 3);
   const points = new Float32Array(20 * 2);
   const { map, frame, paint } = silhouette(points);
@@ -114,7 +130,9 @@ export function springMirror(centres: readonly Position[]) {
     springWeight: weight,
   };
   let strength = 0;
+  let pool: Spring | undefined;
   function reset() {
+    pool = undefined;
     strength = 0;
     weight.value = 0;
   }
@@ -124,15 +142,45 @@ export function springMirror(centres: readonly Position[]) {
       const centre = centres[i];
       const d2 = (centre.x - x) ** 2 + (centre.z - z) ** 2;
       if (d2 >= 121) continue;
+      pool = centre;
       strength = 1 - T.MathUtils.smoothstep(d2, 81, 121);
       return pose;
     }
   }
 
   const point = new T.Vector3();
+  // For slope s the shader samples s*(depth + bend.z) + bend.xy.
+  // Before hip depth, bound both bend terms by the longest wave path.
+  // Further back, the short path is constant, so a single ray bounds
+  // that side of the reflected image for every remaining depth.
+  function misses(
+    pool: Spring,
+    view: T.Matrix4,
+    axis: 0 | 1,
+    edge: number,
+    tilt: number,
+  ) {
+    const centre = point.getComponent(axis);
+    const side = Math.sign(centre);
+    const m = view.elements;
+    const nx = side * m[axis],
+      nz = side * m[axis + 8];
+    const depth = frame.z;
+    const near = tilt * 4.1;
+    const reach = (Math.max(0, edge + near) * depth) / (depth - near);
+    const gap = Math.abs(centre) - reach;
+    if (gap <= 0 || gap * gap <= span2(pool, nx, nz)) return false;
+
+    const far = tilt * 0.28;
+    const slope = Math.max(0, edge + far) / (depth - far);
+    const at = Math.abs(centre) + slope * point.z;
+    return (
+      at > 0 && at * at > span2(pool, nx + slope * m[2], nz + slope * m[10])
+    );
+  }
   function sight(camera: T.Camera, visible: boolean) {
     weight.value = 0;
-    if (!visible || !strength || camera.matrixWorld.elements[13] <= deckY)
+    if (!visible || !pool || camera.matrixWorld.elements[13] <= deckY)
       return;
     const view = camera.matrixWorldInverse;
     let depth = 0,
@@ -165,6 +213,20 @@ export function springMirror(centres: readonly Position[]) {
       depth,
       1 / (Math.max(right - left, top - bottom) + 0.6),
     );
+    // Bound the painted strokes, the antialias fringe, linear filtering
+    // and subpixel reuse. A photo can move the eye without a new pose.
+    const pad = crownRadius + 1.6 / (size * frame.w);
+    // springSlope: swell < .047, fine wind ripples < .065 and up to
+    // two unit fronts. Reflection into view space preserves this bound.
+    const tilt = 0.12 + 0.092 * impulses();
+    point.set(pool.x, deckY, pool.z).applyMatrix4(view);
+    const u = (point.x > 0 ? right : -left) + pad;
+    const v = (point.y > 0 ? top : -bottom) + pad;
+    if (
+      misses(pool, view, 0, u, tilt) ||
+      misses(pool, view, 1, v, tilt)
+    )
+      return;
     paint();
     weight.value =
       strength *
