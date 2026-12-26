@@ -56,6 +56,8 @@ export function animateVisitor(
     dash = 0,
     bank = 0,
     steering = 0,
+    flight = 0,
+    reach = 0,
     previousHeading: number | undefined;
   function advance(
     walker: Walker,
@@ -294,7 +296,29 @@ export function animateVisitor(
     headAngles.x += 0.029 * idle.breath;
     headAngles.y += rest * 0.126;
     const lastLook = look.yaw;
-    look.step(dt, (previewAngle ?? yaw) - heading, atRest, bot.visible, reduce);
+    const company = moments.enabled ? moments.company : undefined;
+    const target = company?.lift ?? 0;
+    // Lift before crossing a face and settle more slowly after passing.
+    // A map jump or a reduced-motion pose needs no catching up.
+    if (arrived || reduce || !company) flight = target;
+    else if (flight !== target) {
+      flight += (target - flight) * ease(target > flight ? 18 : 7);
+      if (Math.abs(flight - target) < 0.0001) flight = target;
+    }
+    const extension = company?.reach ?? 0;
+    if (arrived || reduce || !company) reach = extension;
+    else if (reach !== extension) {
+      reach += (extension - reach) * ease(10);
+      if (Math.abs(reach - extension) < 0.0001) reach = extension;
+    }
+    look.step(
+      dt,
+      (previewAngle ?? yaw) - heading,
+      atRest,
+      bot.visible,
+      reduce,
+      flight,
+    );
     headAngles.y += look.yaw - 0.072 * idle.shoulder * (1 - look.reply);
     headAngles.x += look.pitch;
     rig.gaze.copy(look.eyes);
@@ -646,36 +670,51 @@ export function animateVisitor(
     rig.fabric.uniforms.temple.value = moments.quiet.temple;
     if (!bot.visible) return;
     const salute = reduce ? 0 : dance.salute;
-    rig.fabric.uniforms.guideLids.value = Math.max(look.pulse, salute);
+    const answer = reduce
+      ? 0
+      : (company?.reply ?? 0) * flight * (1 - dance.weight) * (1 - run);
+    rig.fabric.uniforms.guideLids.value = Math.max(look.pulse, salute, answer);
     const hover = reduce ? 0 : Math.sin(now * 0.003);
     rig.fabric.uniforms.guideThrust.value = reduce
       ? 0
-      : 0.16 - 0.09 * hover + 0.24 * run + 0.37 * dash + 0.14 * airborne;
-    const side = 0.756 + 0.064 * hover + 0.428 * dance.weight;
-    const trail = run * 0.229 + dash * 0.404;
+      : Math.min(
+          1,
+          0.16 -
+            0.09 * hover +
+            0.24 * run +
+            0.37 * dash +
+            0.14 * airborne +
+            0.42 * Math.max(0, target - flight),
+        );
+    const side =
+      T.MathUtils.lerp(0.756 + 0.428 * dance.weight, 0.93, flight) + 0.064 * hover;
+    const trail = (run * 0.229 + dash * 0.404) * (1 - 0.72 * flight);
     // Keep the guide clear of the leading shoulder on sideways dashes.
     const lag = Math.max(-0.11, trail * Math.sin(heading - yaw));
-    const depth = trail * Math.cos(heading - yaw);
+    const depth = trail * Math.cos(heading - yaw) + reach * flight;
     bot.position.set(
       x - (side + lag) * Math.cos(yaw) - depth * Math.sin(yaw),
-      1.557 +
-        0.23 * dance.weight -
-        0.156 * salute +
-        0.064 * hover -
-        0.16 * dash +
-        liftOff * 0.46,
+      T.MathUtils.lerp(
+        1.557 + 0.23 * dance.weight - 0.156 * salute + 0.064 * hover - 0.16 * dash,
+        2.56 - 0.118 * (company?.tuck ?? 0) + 0.032 * hover - 0.034 * answer,
+        flight,
+      ) + liftOff * 0.46,
       z + (side + lag) * Math.sin(yaw) - depth * Math.cos(yaw),
     );
     clearShoulder(bot.position, steps.pose, liftOff);
     bot.position.y += ground;
     bot.rotation.set(
       0.34 * salute +
+        0.26 * flight +
+        0.28 * answer +
         0.058 * hover +
         0.147 * run +
         look.reply * 0.1 -
         look.pulse * 0.17,
       yaw + 0.594 + 0.101 * hover + 0.95 * look.reply,
-      -0.23 * lean - 0.124 * dash - 0.21 * look.reply,
+      -0.23 * lean - 0.124 * dash - 0.21 * look.reply - 0.11 * answer,
+      // Nod around the guide's local axle, even after a half orbit.
+      "YXZ",
     );
   }
   return Object.assign(advance, {
@@ -708,6 +747,7 @@ export function visitor(
   ) {
     pose(walker, now, dt, reduce, undefined, steps);
     perform?.();
+    outfit?.fitGuide(rig.bot.position);
     shadow(moments.volume);
   }
   // Slightly warmer bounce on the visitor keeps dark fabrics readable

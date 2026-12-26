@@ -105,7 +105,18 @@ export function promenade(
     lastX = 0,
     lastZ = 0,
     ready = false;
-  function advance(p: Position, dt: number, reduced: boolean) {
+  // One stable signal for the companion, independent of camera yaw and
+  // which of the seven actors currently survive frustum culling.
+  const company = { lift: 0, reach: 0, tuck: 0, reply: 0 };
+  function advance(
+    p: Position,
+    dt: number,
+    reduced: boolean,
+    pitch = 0,
+    boom = Infinity,
+  ) {
+    let nearest = Infinity;
+    company.reply = 0;
     const stepping = ready && !reduced && dt > 0;
     const vx = stepping ? (p.x - lastX) / dt : 0;
     const vz = stepping ? (p.z - lastZ) / dt : 0;
@@ -126,6 +137,9 @@ export function promenade(
       const x = p.x - actor.x,
         z = p.z - actor.z;
       const d = Math.sqrt(x * x + z * z);
+      // Reserve the whole conversation radius for hosts. Use the path
+      // before the sidestep so yielding never makes the drone dip again.
+      nearest = Math.min(nearest, host ? d - 0.56 : d);
       if (!host) {
         // The tangent points along (z,-x). Read the approach before a
         // sidestep shifts the walker and ease off as the visitor passes.
@@ -196,6 +210,15 @@ export function promenade(
         const phase = (time - actor.arrived - 0.19) / 0.72;
         const dip = phase > 0 && phase < 1 ? 4 * phase * (1 - phase) : 0;
         actor.greeting = dip * dip;
+        // Answer on the way up from the bow, once per greeting.
+        const answer = (phase - 0.54) * 1.25;
+        if (answer > 0 && answer < 1) {
+          const nod = 4 * answer * (1 - answer);
+          // A commuter on the inner ring can pass within greeting
+          // distance. Reserve the reply for the actual talking range.
+          const close = 1 - T.MathUtils.smoothstep(d, 2.48, 2.92);
+          company.reply = Math.max(company.reply, nod * nod * close);
+        }
         const delta = facing - actor.yaw;
         actor.yaw += Math.atan2(Math.sin(delta), Math.cos(delta)) * weight;
         actor.attention += ((actor.nearby ? 1 : 0) - actor.attention) * weight;
@@ -204,6 +227,23 @@ export function promenade(
     lastX = p.x;
     lastZ = p.z;
     ready = true;
+    company.lift = 1 - T.MathUtils.smoothstep(nearest, 2.36, 3.85);
+    // Viewed from above, rising alone would put the visor back over the
+    // speaker. Follow the tilt out over the meeting point, never the yaw.
+    company.tuck = company.reach = 0;
+    if (company.lift) {
+      // When zooming in, leave room under the top navigation for the fin.
+      // Use the requested boom, not wall collisions that change abruptly.
+      company.tuck =
+        (1 - T.MathUtils.smoothstep(boom, 2.87, 5.12)) *
+        T.MathUtils.smoothstep(pitch, -0.065, 0.135);
+      company.reach = Math.max(
+        3.24 * company.tuck,
+        T.MathUtils.smoothstep(pitch, 0.15, 0.58) *
+          T.MathUtils.clamp(nearest + 0.71, 1.8, 3.06),
+      );
+    }
+    return company;
   }
   const lens = crewLens(slope);
   let distant = false,

@@ -712,6 +712,134 @@ test("each guide greets the approaching visitor once, independently of frame rat
   }
 });
 
+test("on desktop and phone the companion clears each guide's face across the conversation range", (t) => {
+  const { explorer } = require("./.compiled/visitorModel.js");
+  const { animateVisitor } = require("./.compiled/visitor.js");
+  const { CompanionMoments } = require("./.compiled/companion-moments.js");
+  const { walkFocus, walkReach } = require("./.compiled/lens.js");
+  const { frameBoom, boomLimit } = require("./.compiled/boom.js");
+  const scene = new T.Scene();
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  const crowd = promenade(scene);
+  const head = scene.children.find((o) => o.geometry?.attributes.haircut);
+  const rig = explorer(scene);
+  const w = new Walker({ ...spawn });
+  const moments = new CompanionMoments();
+  moments.enabled = true;
+  const animate = animateVisitor(rig, moments);
+  const lens = new T.PerspectiveCamera(53, 1.6, 0.1, 280);
+  const target = new T.Vector3();
+  function advance(dt, time, reduced, pitch, boom) {
+    moments.company = crowd.advance(w.pose, dt, reduced, pitch, boom);
+    animate(w, time * 1000, dt, reduced);
+    rig.bot.updateWorldMatrix(true, false);
+  }
+  function aim(aspect, zoom, pitch = 0.147) {
+    lens.aspect = aspect;
+    lens.updateProjectionMatrix();
+    const { x, z, yaw } = w.pose;
+    const u = Math.sin(yaw), v = Math.cos(yaw);
+    const reach = walkReach(aspect, zoom);
+    target.set(x, walkFocus(reach), z);
+    const arm = boomLimit(w.pose, u, v, reach * Math.cos(pitch));
+    frameBoom(lens, target, u, v, arm, reach, pitch);
+    lens.updateMatrixWorld();
+    crowd.show(lens, undefined, false, rig.body.position);
+  }
+  // Use the actual glass, fin and face vertices, excluding hair and
+  // spectacles. The atlas identifies the speaker after instance packing.
+  const point = new T.Vector3();
+  const face = new T.Box2(), drone = new T.Box2();
+  const matrix = new T.Matrix4();
+  function bounds(box, mesh, transform, part) {
+    const pos = mesh.geometry.attributes.position;
+    const tags = mesh.geometry.attributes.headPart;
+    box.makeEmpty();
+    for (let i = 0; i < pos.count; i++) {
+      if (tags && tags.getX(i) !== part) continue;
+      point.fromBufferAttribute(pos, i).applyMatrix4(transform).project(lens);
+      box.expandByPoint(point);
+    }
+  }
+  function overlap(index) {
+    const { panel } = head.geometry.attributes;
+    let slot = 0;
+    while (slot < head.count &&
+      (panel.getX(slot) !== index * 0.25 || panel.getY(slot) !== 0.5)) slot++;
+    if (slot === head.count) return -1;
+    head.getMatrixAt(slot, matrix);
+    bounds(face, head, matrix, 0);
+    if (face.max.x < -1 || face.min.x > 1 || face.max.y < -1 || face.min.y > 1) return -1;
+    bounds(drone, rig.bot.children[0], rig.bot.matrixWorld);
+    return Number(face.intersectsBox(drone));
+  }
+  let visible = 0, aligned = 0;
+  for (const [i, host] of hosts.entries()) {
+    for (const d of [1.2, 1.65, 2.48, 2.91]) {
+      w.pose = {
+        ...landing(meeting(host)),
+        x: host.x + Math.sin(host.yaw) * d,
+        z: host.z + Math.cos(host.yaw) * d,
+      };
+      for (let j = -10; j <= 10; j++) {
+        w.pose.yaw = host.yaw + j * 0.14;
+        for (const pitch of [-0.26, 0.147, 0.31, 0.57, 0.9, 1.18]) {
+          for (const aspect of [16 / 9, 390 / 844]) {
+            for (const zoom of [1, 1.8, 2.6]) {
+              advance(0, 0, true, pitch, walkReach(aspect, zoom));
+              aim(aspect, zoom, pitch);
+              const blocked = overlap(i);
+              if (blocked < 0) continue;
+              visible++;
+              if (pitch === 0.147 && zoom > 1 && drone.max.x > -1)
+                assert.ok(drone.max.y < 0.82, "fin behind navigation");
+              if (drone.max.x > face.min.x && drone.min.x < face.max.x) aligned++;
+              assert.equal(blocked, 0, [host.name, d, pitch, aspect, zoom, j].join(" "));
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.ok(visible > 6000 && aligned > 1050, [visible, aligned].join("/"));
+});
+
+test("a single answering bow follows a host, with no reaction from passers or reduced motion", () => {
+  for (const hz of [30, 60, 144]) {
+    const { crowd } = greetingView();
+    const point = meeting(hosts[0]);
+    const signal = crowd.advance(spawn, 0, false);
+    assert.deepEqual(signal, { lift: 0, reach: 0, tuck: 0, reply: 0 });
+    let count = 0, active = false, peak = 0, time = 0;
+    for (let i = 0; i < 2 * hz; i++) {
+      assert.equal(crowd.advance(point, 1 / hz, false), signal);
+      assert.equal(signal.lift, 1);
+      if (signal.reply > 0 && !active) count++;
+      active = signal.reply > 0;
+      if (signal.reply > peak) {
+        peak = signal.reply;
+        time = i / hz;
+      }
+    }
+    assert.equal(count, 1);
+    assert.ok(peak > 0.99 && Math.abs(time - 0.867) <= 1 / hz);
+    crowd.advance(spawn, 1 / hz, false);
+    for (let i = 0; i < hz * 2; i++) {
+      crowd.advance(point, 1 / hz, true);
+      assert.equal(signal.reply, 0);
+      assert.equal(signal.lift, 1);
+    }
+    const passer = {};
+    const solo = greetingView().crowd;
+    for (let i = 0; i < hz; i++) {
+      commuter(3, (i + 1) / hz, passer);
+      const { lift, reply } = solo.advance(passer, 1 / hz, false);
+      assert.equal(lift, 1);
+      assert.equal(reply, 0);
+    }
+  }
+});
+
 test("a greeting survives a portrait repack and yields to photos, conversation and reduced motion", () => {
   const { crowd, head, smile, show } = greetingView();
   const host = hosts[2];

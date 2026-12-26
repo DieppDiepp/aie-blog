@@ -484,6 +484,58 @@ test("a glance cues the guide without moving the walker or stepping the hem, and
   assert.ok(rig.fabric.uniforms.guideLids.value === 0);
 });
 
+test("the companion banks in local space and settles without changing the visitor's heading", (t) => {
+  const scene = new T.Scene();
+  const rig = explorer(scene);
+  const w = new Walker({ ...spawn });
+  const moments = new CompanionMoments();
+  const animate = animateVisitor(rig, moments);
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  const forward = new T.Vector3();
+  const { guideLids, guideThrust } = rig.fabric.uniforms;
+  const company = { lift: 1, reach: 0, tuck: 0, reply: 1 };
+  moments.enabled = true;
+  moments.company = company;
+  let height;
+  for (const hz of [30, 60, 144]) {
+    for (const yaw of [0, Math.PI / 2, Math.PI, Math.PI * 4.5]) {
+      w.pose = { ...spawn, yaw };
+      const before = { ...w.pose };
+      animate(w, 0, 0, false);
+      rig.bot.getWorldDirection(forward);
+      assert.ok(forward.y < -0.45, "the nod must not invert after an orbit");
+      assert.equal(guideLids.value, 1);
+      assert.ok(rig.bot.position.y > 2.5);
+      const high = rig.bot.position.y;
+      assert.deepEqual(w.pose, before);
+      animate(w, 0, 0, true);
+      assert.equal(guideLids.value, 0);
+      assert.equal(guideThrust.value, 0);
+      company.lift = company.reply = 0;
+      let last = rig.bot.position.y;
+      for (let frame = 0; frame < hz * 2; frame++) {
+        animate(w, 0, 1 / hz, false);
+        const y = rig.bot.position.y;
+        if (frame + 1 === hz / 2) {
+          height ??= y;
+          assert.ok(Math.abs(height - y) < 1e-6);
+          assert.ok(y < high && y > 1.557);
+        }
+        assert.ok(y <= last + 1e-6 && last - y < 7 / hz);
+        last = y;
+      }
+      assert.equal(last, 1.557);
+      company.lift = company.reply = 1;
+      animate(w, 0, 1 / hz, false);
+      assert.ok(guideThrust.value > 0.3 && guideThrust.value <= 1);
+      moments.enabled = false;
+      animate(w, 0, 1 / hz, false);
+      assert.equal(rig.bot.position.y, 1.557);
+      moments.enabled = true;
+    }
+  }
+});
+
 test("the survey guide is sealed at the visor and bearings within its original mesh budget", (t) => {
   const scene = new T.Scene(),
     rig = explorer(scene);

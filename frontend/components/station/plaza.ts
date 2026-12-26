@@ -978,6 +978,15 @@ export function plaza(
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
+    lens.step(dt, reduce);
+    const reach = walkReach(camera.aspect, lens.value);
+    update.moments.company = people.advance(
+      staging?.steps.pose ?? walker.pose,
+      dt,
+      reduce,
+      pitch,
+      reach,
+    );
     update(walker, now, dt, reduce, staging?.pose, staging?.steps);
     update.moments.enabled = false;
     springs.advance(dt, reduce, walker, update.rig.limbs);
@@ -988,8 +997,6 @@ export function plaza(
         terrainHeight(endpoint.x, endpoint.z) - 0.04,
         endpoint.z,
       );
-    lens.step(dt, reduce);
-    const reach = walkReach(camera.aspect, lens.value);
     // Retain the boots in frame at the closest setting. Keep the camera
     // above the deck even when looking up on a wide lens.
     const focus = walkFocus(reach);
@@ -1014,7 +1021,6 @@ export function plaza(
     frameBoom(camera, target, ux, uz, distance, reach, pitch);
     camera.updateMatrixWorld();
     if (staging) target.copy(update.body.position).y += 1.28;
-    people.advance(staging?.steps.pose ?? walker.pose, dt, reduce);
     people.show(
       staging?.view ?? camera,
       undefined,

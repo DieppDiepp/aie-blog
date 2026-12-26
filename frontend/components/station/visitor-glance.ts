@@ -32,6 +32,7 @@ export class Glance {
     still: boolean,
     guide: boolean,
     reduce: boolean,
+    flight = 0,
   ) {
     if (reduce) {
       this.reset();
@@ -66,11 +67,13 @@ export class Glance {
       -1,
       1,
     );
-    const vertical = -0.32 * glance + 0.13 * front * settle - 0.21 * shift;
+    const vertical =
+      (0.49 * flight - 0.32) * glance + 0.13 * front * settle - 0.21 * shift;
     this.eyes.x += (horizontal - this.eyes.x) * ease(27);
     this.eyes.y += (vertical - this.eyes.y) * ease(23);
     this.eyes.z = lidFrame(this.blink);
     this.yaw += (turn - this.yaw) * ease(still ? 6.7 : 15);
-    this.pitch += (0.119 * glance + 0.047 * shift - this.pitch) * ease(8.1);
+    this.pitch +=
+      ((0.119 - 0.26 * flight) * glance + 0.047 * shift - this.pitch) * ease(8.1);
   }
 }

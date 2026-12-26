@@ -582,6 +582,34 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     },
   );
   await t.test(
+    "the overhead guide stays in the walking batch and releases its extra bounds at spawn",
+    () => {
+      const { hosts, meeting } = lib("crew");
+      const { bot, body } = city.actor;
+      const mesh = body.getObjectByName("Traveller tailoring");
+      const { boundingSphere: bounds, index } = mesh.geometry;
+      const center = new T.Vector3();
+      const initial = bounds.radius;
+      for (const host of hosts) {
+        city.arrive(lib("atlas").landing(meeting(host)));
+        city.render(0, 0, true);
+        assert.ok(bot.position.y > 2.45);
+        const saved = { ...city.walker.pose };
+        city.rotate(0, 480);
+        city.render(0, 0, true);
+        body.localToWorld(center.copy(bounds.center));
+        assert.ok(bounds.radius >= center.distanceTo(bot.position) + 0.31);
+        assert.ok(bounds.radius > initial);
+        assert.deepEqual(city.walker.pose, saved);
+        assert.equal(mesh.geometry.index, index);
+        city.reset();
+        city.render(0, 0, true);
+        assert.equal(bounds.radius, initial);
+        assert.equal(bot.position.y, 1.557);
+      }
+    },
+  );
+  await t.test(
     "only a visible, grounded traveller parts the meadow and hidden portraits leave no imprint",
     () => {
       const shader = { ...T.ShaderLib.lambert, uniforms: {} };

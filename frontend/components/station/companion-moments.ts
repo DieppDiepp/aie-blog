@@ -37,6 +37,12 @@ export class CompanionMoments {
   article?: () => Entry | undefined;
   enabled = false;
   welcome = 0;
+  company?: Readonly<{
+    lift: number;
+    reach: number;
+    tuck: number;
+    reply: number;
+  }>;
   step(
     w: Walker,
     dt: number,

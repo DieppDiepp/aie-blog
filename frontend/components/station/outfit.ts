@@ -133,7 +133,19 @@ export function batchOutfit(
   mesh.name = "Traveller tailoring";
   // The stride, airborne pose, ponytail and hovering guide all follow the
   // body. The untransformed geometry has no meaningful object-space bounds.
-  geometry.boundingSphere = new T.Sphere(new T.Vector3(0, 1, 0), 2.35);
+  const radius = 2.35;
+  const bounds = new T.Sphere(new T.Vector3(0, 1, 0), radius);
+  geometry.boundingSphere = bounds;
+  // The drone and body are siblings. Only extend the wardrobe bound
+  // while the guide is beyond the usual shoulder orbit. Body yaw leaves
+  // the centre unchanged and its largest scale is one.
+  function fitGuide(at: T.Vector3) {
+    const dx = at.x - body.position.x,
+      dy = at.y - body.position.y - body.scale.y,
+      dz = at.z - body.position.z;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    bounds.radius = d2 > (radius - 0.32) ** 2 ? Math.sqrt(d2) + 0.32 : radius;
+  }
   function bind(target: T.Mesh, joints: (T.Object3D | undefined)[]) {
     target.onBeforeRender = (_renderer, _scene, camera) => {
       for (let i = 0; i < joints.length; i++) {
@@ -173,5 +185,5 @@ export function batchOutfit(
     o.geometry.dispose();
   }
   body.add(mesh);
-  return Object.assign(mesh, { fitPortrait });
+  return Object.assign(mesh, { fitPortrait, fitGuide });
 }
