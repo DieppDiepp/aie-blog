@@ -69,6 +69,42 @@ export const courtFinish = /* glsl */ `
     return panel*(.54*lens+.13*rivet);
   }
 
+  // A 16 mm mortar line between the 1.5 m square slabs. Integrate
+  // coverage along each axis before joining them at the corner. The
+  // width comes from world coordinates, never the wrapped tile UV.
+  float tileJoint(vec2 gap,vec2 pixel){
+    vec2 w=max(pixel,vec2(.001));
+    vec2 cover=clamp((.008+.5*w-gap)/w,vec2(0.),min(vec2(1.),.016/w));
+    return cover.x+cover.y-cover.x*cover.y;
+  }
+
+  // Every other crossing seats a bronze socket in the stone. Keep
+  // the lip, the countersink and the centre flush at the same LOD.
+  void tileSocket(vec2 p,float r,float spread,
+                  inout vec3 color,inout float roughness,inout vec2 slope){
+    if(r<10. || r>14.3 || spread>=.066)return;
+    vec2 d=p-3.*floor(p/3.+.5);
+    vec2 dist=abs(d);
+    float rim=max(max(dist.x,dist.y),.735*(dist.x+dist.y));
+    if(rim>.13)return;
+    float aa=max(.002,spread*.54);
+    float fade=1.-smoothstep(.023,.066,spread);
+    float cover=(1.-smoothstep(.088-aa,.088+aa,rim))*fade;
+    float lip=1.-smoothstep(.073-aa,.073+aa,rim);
+    float bowl=length(d);
+    float well=1.-smoothstep(.044-aa,.044+aa,bowl);
+    float cap=1.-smoothstep(.029-aa,.029+aa,bowl);
+    vec3 graphite=vec3(.038,.045,.058);
+    // A recessed slot breaks the highlight across the centre plug.
+    float slot=(1.-smoothstep(.005-aa,.005+aa,abs(dot(d,vec2(.8,.6)))))*
+               (1.-smoothstep(.015-aa,.015+aa,bowl));
+    vec3 bronze=vec3(.53,.252,.068);
+    color=mix(color,mix(graphite,bronze,lip*(1.-well)+cap*(1.-slot)),cover);
+    vec2 radial=d/max(.012,bowl);
+    slope=mix(slope,radial*(.41*lip-.64*well+.32*cap),cover);
+    roughness=mix(roughness,.43-.17*lip+.14*well,cover);
+  }
+
   float courtFinish(sampler2D atlas,vec2 p,float r,float turn,vec2 dx,vec2 dy,
                     float spread,inout vec3 color,inout float roughness,inout vec2 slope){
     bool inner=r<7.;
@@ -121,6 +157,8 @@ export const courtFinish = /* glsl */ `
       roughness=mix(roughness,.41-.17*lip,cover);
       return mix(trackGlow,1.-metal.a,cover);
     }
+
+    tileSocket(p,r,spread,color,roughness,slope);
 
     if(abs(r-5.97)<.4){
       // Fold each quarter-turn into a pair of waymarks either side

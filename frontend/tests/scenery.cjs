@@ -722,6 +722,32 @@ test("pond reflections reuse the local approach, rippled ray and existing sky sa
   assert.equal(water.match(/skyColor\(/g).length, 1);
 });
 
+test("ceramic grain uses the same continuous footprint across grout and the court split", () => {
+  const { deck } = require("./.compiled/plaza-deck");
+  const { stoneSize } = require("./.compiled/stone-paint");
+  const group = new T.Group();
+  const stone = new T.DataTexture(), atlas = new T.Texture();
+  const floor = deck(group, stone, { uniforms: {} }, () => atlas);
+  for (const court of [false, true]) {
+    floor.userData.courtOnly = court;
+    const shader = { ...T.ShaderLib.standard, uniforms: {} };
+    floor.onBeforeCompile(shader);
+    const src = shader.fragmentShader;
+    assert.equal(src.includes("#define STATION_COURT"), court);
+    const mip = src.match(/float stoneMip=log2\(max\(1\.,spread\*([\d.]+)\)\);/);
+    assert.ok(mip && Math.abs(Number(mip[1]) - stoneSize * 0.47 * 0.8) < 0.005);
+    assert.ok(src.indexOf("dFdy(slab)") < mip.index);
+    assert.match(src, /if\(meadow==0\.\)sampleStone=textureLod\(strata,slab\*\.47\+panelId\*\.374,stoneMip\)/);
+    assert.match(src, /if\(meadow==0\.\)sediment=mix\(sediment,textureLod\(strata,grainUV,stoneMip\),closeUp\)/);
+    assert.match(src, /if\(!roundCourt && radius<16\.\)\{\s+float line=tileJoint\(\(\.5-edge\)\*1\.5,pixel\)/);
+    assert.ok(src.includes("tileSocket(p,r,spread,color,roughness,slope);"));
+  }
+  for (const mesh of group.children) mesh.geometry.dispose();
+  floor.dispose();
+  atlas.dispose();
+  stone.dispose();
+});
+
 test("the plaza samples the same deck in the fragment stage using continuous world gradients", () => {
   const { deck } = require("./.compiled/plaza-deck");
   const { courtFinish } = require("./.compiled/court-finish");

@@ -355,6 +355,35 @@ module.exports = function checkSkyProjection() {
           groundLeaves(bridge,radius)==vec2(0.) &&
           groundLeaves(vec2(deck.x,-10.),11.)==vec2(1.,0.);
       }
+      // Sweep a real 16 mm joint across a pixel. Compare against
+      // interval intersection, then check a corner and both axes.
+      bool jointOK;
+      {
+        float footprint=.001+.139*uv.y;
+        float offset=.08*uv.x;
+        float hi=min(.008,offset+.5*footprint);
+        float lo=max(-.008,offset-.5*footprint);
+        float weight=max(0.,hi-lo)/footprint;
+        vec2 pixel=vec2(footprint,.01), gap=vec2(offset,.75);
+        float x=tileJoint(gap,pixel);
+        jointOK=abs(x-weight)<.0001 && abs(tileJoint(gap.yx,pixel.yx)-x)<.0001 &&
+            abs(tileJoint(vec2(offset),pixel.xx)-x*(2.-x))<.0001;
+
+        // Follow the bronze lip through a complete turn at positive
+        // and negative crossings. Skip alternate corners and far mips.
+        vec2 n=vec2(cos(6.2831853*uv.x),sin(6.2831853*uv.x));
+        vec2 pos=vec2(row<128.?12.:-12.,3.)+.058*n;
+        vec3 ink=vec3(0.);
+        vec2 lean=vec2(0.);
+        float finish=.85;
+        tileSocket(pos,length(pos),.003,ink,finish,lean);
+        jointOK=jointOK && ink.r>ink.g && ink.g>ink.b && finish<.4 && dot(n,lean)>.3;
+        ink=vec3(0.);
+        tileSocket(pos,length(pos),.07,ink,finish,lean);
+        tileSocket(pos+vec2(0.,1.5),length(pos+vec2(0.,1.5)),.003,ink,finish,lean);
+        tileSocket(vec2(0.,15.),15.,.003,ink,finish,lean);
+        jointOK=jointOK && ink==vec3(0.);
+      }
       // Project the actual lane lights at both sides of the angle seam.
       // Every other column probes a joint. Change pixel footprint between
       // 2 mm and 14 cm, including subpixel coverage at the grazing edge.
@@ -429,7 +458,7 @@ module.exports = function checkSkyProjection() {
         distance(spun,axisN)<.0002 && abs(length(spun)-1.)<.0015 &&
         distance(spun.yz,row<254. ? vec2(-sin(3.*a),cos(3.*a)) : vec2(0.,1.))<.003 &&
         steady==vec3(18.17,.08,signZ*.136) && rod==vec3(-1.,0.,0.);
-      verdict=vec4(!silkOK ? .0625 : !courseOK ? .125 : !packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!leavesOK ? .0625 : !chartOK ? .125 : !dockOK ? .25 : !orbit ? .5 : matchBank ? 0. : 1.,
+      verdict=vec4(!jointOK ? .03125 : !silkOK ? .0625 : !courseOK ? .125 : !packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!leavesOK ? .0625 : !chartOK ? .125 : !dockOK ? .25 : !orbit ? .5 : matchBank ? 0. : 1.,
         !rushOK ? .015625 : !reflectionOK ? .03125 : !lilyOK ? .0625 : !lensOK ? .125 : !pavingOK ? .1875 : !turfOK ? .25 : !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
     }`,
   );
@@ -456,6 +485,7 @@ module.exports = function checkSkyProjection() {
     if (buf[i + 1] && buf[i + 1] < 200) throw Error("Dial drift at sample " + i / 4);
     if (buf[i + 1]) throw Error("Shoreline drift at sample " + i / 4);
     if (!buf[i + 3]) throw Error("Wall shadow leaked at sample " + i / 4);
+    if (buf[i] && buf[i] < 12) throw Error("Court joint or socket drift at sample " + i / 4);
     if (buf[i] && buf[i] < 24) throw Error("Skirt seam collapsed at sample " + i / 4);
     if (buf[i] && buf[i] < 48) throw Error("Light course flicker at sample " + i / 4);
     if (buf[i] && buf[i] < 90) throw Error("District panel drift at sample " + i / 4);

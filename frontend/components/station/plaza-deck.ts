@@ -139,10 +139,13 @@ export function deck(
       bool earth=spring<=.001 && onTurf(meadow,radius2,bank,islandUV);
       bool paved=meadow>0. && spring<.5 && onWalkway(islandUV);
       #endif
-      // Use the wider footprint on soil and submerged gravel. Keep
-      // anisotropy for ceramic seams, wood and wet sand.
       vec4 sampleStone;
-      if(earth || spring==1.)sampleStone=textureLod(strata,slab*.47,log2(max(1.,spread*${(stoneSize * 0.47 * 0.8).toFixed(2)})));
+      // Stone layers on the square and circular tiles share one
+      // footprint. Neither the jump between panel IDs nor the offset
+      // from the first sample may widen it at a grout line.
+      float stoneMip=log2(max(1.,spread*${(stoneSize * 0.47 * 0.8).toFixed(2)}));
+      if(meadow==0.)sampleStone=textureLod(strata,slab*.47+panelId*.374,stoneMip);
+      else if(earth || spring==1.)sampleStone=textureLod(strata,slab*.47,stoneMip);
       else sampleStone=textureGrad(strata,slab*.47+panelId*.374*(1.-step(.5,meadow)),slopeX*.47,slopeY*.47);
       vec2 grainUV=mat2(.72,.68,-.68,.72)*slab*vec2(.18,.53)+sampleStone.r*.063;
       vec2 dx=dFdx(grainUV),dy=dFdy(grainUV);
@@ -153,6 +156,8 @@ export function deck(
       float closeUp=(1.-smoothstep(.095,.25,spread))*(1.-spring);
       vec4 sediment=vec4(${stoneMean.join(",")});
       if(closeUp>.001){
+        if(meadow==0.)sediment=mix(sediment,textureLod(strata,grainUV,stoneMip),closeUp);
+        else
         #ifndef STATION_COURT
         // The turf reuses the fine stone sample budget. Measure the
         // footprint before wrapping. At 51 texels/m even the last
@@ -186,7 +191,13 @@ export function deck(
       float clarity=1.-smoothstep(.0135,.0855,max(pixel.x,pixel.y));
       float tooth=.29*chalk+.28*flecks+.29*(sediment.r-.5);
       diffuseColor.rgb*=.98+tooth*(1.+.85*meadow-.94*spring);
-      diffuseColor.rgb*=1.-.088*fissure-.23*wear*clarity;
+      float seamShade=.23*wear*clarity;
+      if(!roundCourt && radius<16.){
+        float line=tileJoint((.5-edge)*1.5,pixel);
+        float local=(1.-smoothstep(14.,16.,radius))*closeUp;
+        seamShade=mix(seamShade,.075*wear*clarity+.56*line,local);
+      }
+      diffuseColor.rgb*=1.-.088*fissure-seamShade;
       if(roundCourt){
         // The baked swatches carry the light, these narrow joints catch
         // the sun without colouring the whole edge of each curved tile.
