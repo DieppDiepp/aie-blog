@@ -1267,7 +1267,8 @@ test("the four silhouette buffers stay light and returning reproduces every flow
       assert.deepEqual(first.attributes[k].array, second.attributes[k].array);
     // Keep all dry beds. Each of the four floating clusters now
     // needs 66 triangles after removing its second ring of vertices.
-    const dryFaces = { lab: 2669, desk: 2629, plaza: 2643, sky: 2658 };
+    // Each shore saves 30 triangles on reeds and spends 18 on stones.
+    const dryFaces = { lab: 2657, desk: 2617, plaza: 2631, sky: 2646 };
     assert.equal(first.index.count / 3, dryFaces[bridge.site.id] + 4 * 66);
     assert.ok(g.userData.farCount < (g.index.count + first.index.count) * 0.62);
     total += g.index.count + first.index.count;
@@ -1277,7 +1278,7 @@ test("the four silhouette buffers stay light and returning reproduces every flow
   }
   assert.ok(bytes <= 245000, "opening bytes " + bytes);
   // Includes the four water gardens in the same streamed buffers.
-  assert.equal(total, 24371 * 3);
+  assert.equal(total, 24323 * 3);
 });
 
 function windmill() {
@@ -2105,7 +2106,7 @@ test("shore reeds fold towards the water with upward normals and stones stay sea
     { assembly } = lib("assembly"),
     { packPosition } = lib("plaza-batches"),
     { reedBeds } = lib("reed-beds"),
-    { fixed, flower } = lib("hill-motion").hillPart;
+    { fixed, rush, vault } = lib("hill-motion").hillPart;
   const { deckY } = lib("deck-bounds"),
     { terrainHeight } = lib("terrain");
   let shoots = 0, pebbles = 0;
@@ -2124,15 +2125,16 @@ test("shore reeds fold towards the water with upward normals and stones stay sea
     const ids = g.index.array;
     const coast = Array.from(reedBeds(bridge));
     for (const { start, end } of beds) {
-      const faces = (end - start) / 3;
-      if (faces !== 12 && faces !== 13) continue;
-      const rock = faces === 13;
+      const rock = tag(ids[start]) === vault;
+      const reed = tag(ids[start + 1]) < rush + 32;
+      if (!rock && !reed) continue;
+      assert.equal(end - start, (rock ? 15 : 10) * 3);
       const group = Array.from(new Set(ids.subarray(start, end))).sort((a, b) => a - b);
       const roots = group.slice(0, rock ? 5 : 1);
       const hub = new T.Vector3();
       for (const i of roots) {
         const p = at(i);
-        assert.equal(tag(i), fixed);
+        assert.equal(tag(i), rock ? vault : fixed);
         assert.ok(p.y < deckY + terrainHeight(p.x, p.z));
         hub.add(p);
       }
@@ -2144,23 +2146,51 @@ test("shore reeds fold towards the water with upward normals and stones stay sea
       coast.splice(spot, 1);
       if (rock) {
         pebbles++;
-        assert.ok(group.every((i) => tag(i) === fixed));
+        // Only the three stone pigments of the vault tag are rigid.
+        const mineral = { sky: 0, lab: 1, plaza: 2, desk: 2 }[bridge.site.id];
+        assert.ok(
+          group.every((i) => tag(i) === vault && color.array[i * 4 + 2] === mineral),
+        );
+        assert.equal(group.length, 11);
+        const dome = group.at(-1);
+        for (const i of group.slice(5, 10)) {
+          assert.ok(at(dome).y > at(i).y, "flat pebble");
+          assert.ok(normal.getY(i) > 0, "inverted shoulder");
+        }
+        assert.ok(normal.getY(dome) > 0.85);
         continue;
       }
       shoots++;
+      assert.equal(group.length, 15);
       for (const i of group.slice(1)) {
-        assert.ok(tag(i) < flower);
+        assert.ok(tag(i) > rush && tag(i) < rush + 32);
         assert.ok(normal.getY(i) > 0, "leaf shaded from below");
       }
-      let curled = 0;
-      for (let i = start; i < end; i += 6) {
-        const [base, r, l, a, b, tip] = ids.subarray(i, i + 6);
-        assert.equal(base, roots[0]);
-        assert.equal(a, l);
-        assert.equal(b, r);
-        if (at(tip).y < Math.min(at(l).y, at(r).y)) curled++;
+      for (let i = start; i < end; i += 3) {
+        const corners = Array.from(ids.subarray(i, i + 3), at);
+        const face = new T.Triangle(...corners);
+        assert.ok(face.getNormal(new T.Vector3()).y > 0, "inverted reed face");
       }
-      assert.equal(curled, 3);
+      let cursor = start;
+      for (let j = 0; j < 4; j++) {
+        const [base, r, l, a, b, next] = ids.subarray(cursor, cursor + 6);
+        assert.deepEqual([base, a, b], [roots[0], l, r]);
+        assert.equal((tag(l) - rush) % 4, 0);
+        assert.equal(tag(r), tag(l) + 1);
+        cursor += 6;
+        if (j < 2) {
+          assert.equal(tag(next), tag(l) + 2);
+          assert.ok(at(next).y > Math.max(at(l).y, at(r).y));
+        } else {
+          const [roll, right, tip] = ids.subarray(cursor, cursor + 3);
+          assert.deepEqual([roll, right], [next, r]);
+          assert.equal(tag(roll), tag(l) + 3);
+          assert.equal(tag(tip), tag(l) + 2);
+          assert.ok(at(tip).y < Math.min(at(roll).y, at(r).y));
+          cursor += 3;
+        }
+      }
+      assert.equal(cursor, end);
     }
     assert.equal(coast.length, 0);
     g.dispose();
@@ -2168,6 +2198,19 @@ test("shore reeds fold towards the water with upward normals and stones stay sea
   }
   assert.equal(shoots, 60);
   assert.equal(pebbles, 36);
+});
+
+test("shore fans share the hillside interpolant and leave no stiffness tags on landmarks", () => {
+  const { hillPart, rushLeaf, hillPigment } = lib("hill-motion");
+  assert.match(hillPigment, /rushBlade\(vTuft\)/);
+  assert.doesNotMatch(rushLeaf, /\b(?:sampler\w*|texture\w*|uniform|varying)\b/);
+  for (const { bridge } of woods) {
+    const { mesh } = lib("island-stories").islandStory(bridge);
+    const bytes = mesh.geometry.attributes.color.array;
+    for (let i = 3; i < bytes.length; i += 4)
+      assert.ok(bytes[i] >= hillPart.pad, "reed tags are reserved for the streamed shore");
+    disposeScene(mesh);
+  }
 });
 
 test("stems stay rooted above the terrain, the reed beds leave the springs clear and gusts fit the same draw ranges", () => {
@@ -2225,12 +2268,12 @@ test("stems stay rooted above the terrain, the reed beds leave the springs clear
     );
     assert.match(shader.fragmentShader, /if \(AIE_GRASS_FAN\) d\*=/);
     assert.match(shader.vertexShader, /flex=vTuft\.y\*/);
-    const { fixed, grass, blade } = lib("hill-motion").hillPart;
+    const { fixed, grass, blade, vault } = lib("hill-motion").hillPart;
     const stiff = g.attributes.color;
     for (let i = 0; i < stiff.count; i++) {
       const tag = stiff.array[i * 4 + 3];
       assert.ok(
-        tag === fixed || tag <= grass,
+        tag === fixed || tag <= grass || (tag === vault && stiff.array[i * 4 + 2] <= 2),
         "grass interpreted as machinery",
       );
     }
@@ -2263,7 +2306,7 @@ test("stems stay rooted above the terrain, the reed beds leave the springs clear
         const code = stiff.array[v * 4 + 3];
         const pinned = code >= blade && code <= grass && (code - blade) % 4 < 2;
         if (pinned) assert.ok(lift < 0);
-        else if (code !== fixed) {
+        else if (code !== fixed && code !== vault) {
           if (!bed.floating) moving++;
           assert.ok(lift > 0, "buried tip");
         }
@@ -2310,7 +2353,7 @@ test("stems stay rooted above the terrain, the reed beds leave the springs clear
     g.dispose();
     disposeScene(story.mesh);
   }
-  assert.ok(bytes <= 296611);
+  assert.ok(bytes <= 293671);
   assert.ok(totals[0] < 1100 * 512 && totals[1] < 560 * 512, totals.join(","));
   assert.ok(draws.every((v) => v < 1.15 * 512));
 });

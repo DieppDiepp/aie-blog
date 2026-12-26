@@ -105,8 +105,7 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
     oy = deckY + terrainHeight(x, z);
   }
   const meadow = buildMeadow ? meadowLayout(bridge, positions, far) : undefined;
-  let flexible = false,
-    tag: number = part.fixed;
+  let tag: number = part.fixed;
   let frame: HillFrame | undefined;
   // Root a blade or flower once. Sampling terrain at every petal bent
   // flowers into the hillside and produced detached tips on a bank.
@@ -132,13 +131,7 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       Math.min(255, Math.round(c.r * 255 * k)),
       Math.min(255, Math.round(c.g * 255 * k)),
       Math.min(255, Math.round(c.b * 255 * k)),
-      corner ??
-        (flexible && p[1] > 0
-          ? Math.min(
-              part.pad - 1,
-              Math.round((part.flower - 1) * Math.max(0, 1 - p[1] / 0.797)),
-            )
-          : tag),
+      corner ?? tag,
     );
     return j;
   }
@@ -1179,7 +1172,6 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       rand = scatter(seed);
       ox = bridge.site.x + u * outZ + v * outX;
       oz = bridge.site.z - u * outX + v * outZ;
-      flexible = !stone;
       if (stone) {
         oy = deckY + terrainHeight(ox, oz);
         stoneBud([0, 0.04, 0], 0.29, 0.25, theme[0], theme[1], 5);
@@ -1288,73 +1280,92 @@ function* storyGeometry(bridge: Bridge, buildMeadow = false) {
       lab: [0x52703c, 0x9bba57, 0xffc65b],
       sky: [0x215664, 0x6fbeb2, 0xc3edec],
     }[id];
-    const cobble = {
-      desk: [0x504844, 0xb79788, 0x909276],
-      plaza: [0x644232, 0xc79565, 0xaa9b6b],
-      lab: [0x6b3e30, 0xd5986b, 0xb37653],
-      sky: [0x334557, 0x83a2b3, 0xa7c6c3],
-    }[id];
+    // Share the weathered hillside stone, including its distance
+    // cutoff, instead of painting each pebble as a single flat tint.
+    const mineral = (id === "sky" ? 0 : id === "lab" ? 1 : 2) / 255;
     const ripple = scatter(77 + id.charCodeAt(0) * 113);
     for (const { u, v, size, heading, rock } of reedBeds(bridge)) {
       base(
         bridge.site.x + u * outZ + v * outX,
         bridge.site.z - u * outX + v * outZ,
       );
-      flexible = !rock;
       if (rock) {
-        // Low wet flanks and a tilted, weathered face. The narrow end
-        // of the pebble follows the grain painted on the bank.
+        // A shaded waterline, a lighter shoulder and one off-centre
+        // crown. Keep the long axis on the painted contact ellipse.
         const start = positions.length / 3;
         const along = Math.cos(heading),
           side = Math.sin(heading);
         for (const top of [false, true]) {
           for (let j = 0; j < 5; j++) {
-            const a = (-tau * j) / 5 + (top ? 0.15 : 0);
-            const r = size * (top ? 0.61 : 1.04) * (0.9 + 0.19 * ripple());
+            const a = (-tau * j) / 5 + (top ? 0.37 : 0);
+            const r = size * (top ? 0.73 : 1.03) * (0.9 + 0.19 * ripple());
             const tangent = r * Math.cos(a),
               across = 0.63 * r * Math.sin(a);
             const h = top
-              ? size * (0.31 + 0.136 * ripple()) + tangent * 0.21
-              : -0.12;
-            vertex(
+              ? size * (0.17 + 0.083 * ripple()) + tangent * 0.103
+              : -0.09;
+            print(
               [
                 tangent * along - across * side,
                 h,
                 tangent * side + across * along,
               ],
-              top ? cobble[j === 2 || j === 3 ? 2 : 1] : cobble[0],
-              top ? 0.85 + 0.23 * ripple() : 0.52 + 0.17 * ripple(),
+              part.vault,
+              top ? 0.49 + 0.34 * ripple() : 0.19 * ripple(),
+              top ? (j === 2 || j === 3 ? 0.47 : 0.32) : 0.03,
+              mineral,
             );
           }
         }
         join(start, start + 5, 5);
-        for (let j = 1; j < 4; j++)
-          indices.push(start + 5, start + 5 + j, start + 6 + j);
+        const dome = print(
+          [0.14 * size * along, 0.382 * size, 0.14 * size * side],
+          part.vault,
+          0.89,
+          id === "plaza" ? 0.54 : 0.72,
+          mineral,
+        );
+        cap(start + 5, 5, dome);
         meadow.record(ox, oz);
         continue;
       }
-      const baseIndex = vertex([0, -0.038, 0], 0x233d34);
-      for (let j = 0; j < 6; j++) {
-        const outer = j >= 3;
-        const a = heading + j * 2.4;
-        const h = size * ((outer ? 0.5 : 0.83) + 0.36 * ripple());
-        const lean = (outer ? 0.246 : 0.116) + 0.103 * ripple();
-        const middle = radial(
+      // Two upright fans and two lower ones share a buried root.
+      // The outer pair has an extra fold so their tips arc down
+      // gradually. All three blades on a fan bend together.
+      const baseIndex = vertex([0, -0.057, 0], 0x193931);
+      for (let j = 0; j < 4; j++) {
+        const outer = j >= 2;
+        const a = heading + (j % 2) * 2.82 + (outer ? 1.57 : 0);
+        const h = size * ((outer ? 0.56 : 0.85) + 0.31 * ripple());
+        const lean = (outer ? 0.31 : 0.17) + 0.12 * ripple();
+        const width = (outer ? 0.103 : 0.082) + 0.032 * ripple();
+        const wing = radial(a + Math.PI / 2, width, width * 0.14);
+        const code = part.rush + 4 * Math.min(7, Math.round(h * 9));
+        const left = radial(
           a,
-          lean * (outer ? 0.47 : 0.29),
-          h * (outer ? 0.93 : 0.59),
+          lean * (outer ? 0.31 : 0.27),
+          h * (outer ? 0.65 : 0.49),
         );
-        const width = (outer ? 0.052 : 0.034) + 0.023 * ripple();
-        const edge = radial(a + Math.PI / 2, width, width * 0.27);
-        const l = vertex(add(middle, edge, -1), rush[0], 0.83);
-        const r = vertex(add(middle, edge), rush[1]);
-        const turn = (j % 2 ? 1 : -1) * (outer ? 0.21 : 0.08);
+        const right = radial(
+          a,
+          lean * (outer ? 0.57 : 0.37),
+          h * (outer ? 0.91 : 0.6),
+        );
+        const l = vertex(add(left, wing, -1), rush[0], 1.54, code);
+        const r = vertex(add(right, wing), rush[1], 1.08, code + 1);
+        const turn = (j % 2 ? 1 : -1) * (outer ? 0.14 : 0.18);
         const tip = vertex(
-          radial(a + turn, lean, h * (outer ? 0.74 : 1)),
+          radial(a + turn, lean, h * (outer ? 0.72 : 1)),
           rush[2],
-          outer ? 0.89 : 1.06,
+          outer ? 0.85 : 1.06,
+          code + 2,
         );
-        indices.push(baseIndex, r, l, l, r, tip);
+        indices.push(baseIndex, r, l);
+        if (outer) {
+          const ridge = radial(a + turn * 0.53, lean * 0.76, h * 0.89);
+          const roll = vertex(add(ridge, wing, -0.64), rush[1], 0.93, code + 3);
+          indices.push(l, r, roll, roll, r, tip);
+        } else indices.push(l, r, tip);
       }
       meadow.record(ox, oz);
     }

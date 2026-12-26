@@ -86,6 +86,11 @@ module.exports = async function checkRecovery(browser, base) {
           const end = code.indexOf("}", start);
           if (start >= 0 && end > start) window.panelGLSL = code.slice(start, end + 1);
         }
+        if (!window.rushGLSL) {
+          const start = code.indexOf("vec2 rushBlade(");
+          const end = code.indexOf("}", start);
+          if (start >= 0 && end > start) window.rushGLSL = code.slice(start, end + 1);
+        }
         // Capture the page, petals and the pivot used by the rotating dials.
         if (!window.hillGLSL) {
           const start = code.indexOf("float pageTurn(");

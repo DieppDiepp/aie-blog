@@ -22,6 +22,7 @@ module.exports = function checkSkyProjection() {
   if (!window.workshopGLSL) throw Error("Missing workshop parallax");
   if (!window.dockGLSL) throw Error("Missing dock motion");
   if (!window.panelGLSL) throw Error("Missing hull panel decoder");
+  if (!window.rushGLSL) throw Error("Missing reed silhouettes");
   if (!window.hillGLSL) throw Error("Missing atlas, petal or dial motion");
   if (!window.wallSunGLSL) throw Error("Missing sun and fill on the plaza walls");
   if (!window.trainGLSL) throw Error("Missing skirt seam");
@@ -41,7 +42,8 @@ module.exports = function checkSkyProjection() {
   add(
     gl.FRAGMENT_SHADER,
     window.skyProjectionGLSL + window.shoreGLSL + window.causticGLSL + window.turfGLSL +
-      window.trainGLSL + window.gardenGLSL + window.trunkGLSL + window.hillGLSL + window.panelGLSL +
+      window.trainGLSL + window.gardenGLSL + window.trunkGLSL + window.hillGLSL +
+      window.rushGLSL + window.panelGLSL +
       window.dockGLSL + window.workshopGLSL + window.chartGLSL + window.apronGLSL +
       `
     // An opaque blocker shades the key only. For the back side of a
@@ -272,6 +274,27 @@ module.exports = function checkSkyProjection() {
         lifted.y>=sheet.y-.002 && pageTurn(0.)==0. && pageTurn(5.15)==1. &&
         (turn!=1. || abs(lifted.x+sheet.x)<.002) &&
         (turn!=0. || abs(lifted.x-sheet.x)<.002);
+      // Test the actual packed reed decoder and the three silhouettes.
+      // Staggered shoulders and the lower fold follow the tip.
+      // The centre must stay connected across the triangle seam.
+      bool rushOK;
+      {
+        float level=mod(row,8.);
+        vec3 left=rushCorner(4.*level);
+        vec3 right=rushCorner(4.*level+1.);
+        vec3 tip=rushCorner(4.*level+2.);
+        vec3 ridge=rushCorner(4.*level+3.);
+        vec2 line=mix(vec2(0.),tip.xy,uv.x);
+        float side=mod(row,2.)<1. ? -1. : 1.;
+        rushOK=left.xy==vec2(-1.,.39) && right.xy==vec2(1.,.55) &&
+          ridge.xy==vec2(-.64,.76) &&
+          tip.xy==vec2(0.,1.) && abs(tip.z-.12*level)<.0001 &&
+          abs(left.z-.39*tip.z)<.0001 && abs(right.z-.55*tip.z)<.0001 &&
+          abs(ridge.z-.76*tip.z)<.0001 &&
+          rushBlade(line).x<=0. && rushBlade(vec2(side*.44,.55)).x<0. &&
+          rushBlade(vec2(side*.285,.55)).x>.03 &&
+          rushBlade(vec2(side*.34,.81)).x>0.;
+      }
       // Visit each petal at 256 ages, including both sides of the
       // recycle point. A gust must stay inside the swept hill box.
       float seed=mod(row,72.);
@@ -391,7 +414,7 @@ module.exports = function checkSkyProjection() {
         distance(spun.yz,row<254. ? vec2(-sin(3.*a),cos(3.*a)) : vec2(0.,1.))<.003 &&
         steady==vec3(18.17,.08,signZ*.136) && rod==vec3(-1.,0.,0.);
       verdict=vec4(!silkOK ? .0625 : !courseOK ? .125 : !packedOK ? .25 : !fold ? .5 : ok ? 0. : 1.,!leavesOK ? .0625 : !chartOK ? .125 : !dockOK ? .25 : !orbit ? .5 : matchBank ? 0. : 1.,
-        !reflectionOK ? .03125 : !lilyOK ? .0625 : !lensOK ? .125 : !pavingOK ? .1875 : !turfOK ? .25 : !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
+        !rushOK ? .015625 : !reflectionOK ? .03125 : !lilyOK ? .0625 : !lensOK ? .125 : !pavingOK ? .1875 : !turfOK ? .25 : !drift ? .5 : clearSight && intact ? 0. : 1.,wallTest(ray) ? 1. : 0.);
     }`,
   );
   gl.linkProgram(program);
@@ -403,6 +426,7 @@ module.exports = function checkSkyProjection() {
   gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, buf);
   if (gl.getError() !== gl.NO_ERROR) throw Error("Sky check failed to render");
   for (let i = 0; i < buf.length; i += 4) {
+    if (buf[i + 2] && buf[i + 2] < 6) throw Error("Reed fan drift at sample " + i / 4);
     if (buf[i + 2] && buf[i + 2] < 12) throw Error("Pavilion reflection drift at sample " + i / 4);
     if (buf[i + 2] && buf[i + 2] < 24) throw Error("Lily fold drift at sample " + i / 4);
     if (buf[i + 2] && buf[i + 2] < 40) throw Error("Spring refraction drift at sample " + i / 4);

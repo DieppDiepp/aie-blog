@@ -7,6 +7,7 @@ import {
   hillUniforms,
   hillLight,
   hillPigment,
+  rushLeaf,
   hillPose,
   type HillFrame,
 } from "./hill-motion";
@@ -59,6 +60,7 @@ export function meadowWind(
       `varying vec2 vTuft;
        ${palmLeaflet}
        ${millFinish}
+       ${rushLeaf}
        uniform sampler2D strata;
        ${arcadeFinish}
        uniform sampler2D hillLeaf;

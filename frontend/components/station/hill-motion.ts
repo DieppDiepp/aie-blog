@@ -9,12 +9,13 @@ import {
 } from "./winter-light";
 import { codex, tiltCos, tiltSin } from "./arcade-finish";
 
-// The alpha byte carries stiffness, water lilies, eight sets of three
+// The alpha byte carries reed corners, water lilies, eight sets of three
 // petal tags and four sets of four grass corners. The next four tags
 // select masonry, ivy, paper and silk at the arcade. The mill reuses this
 // channel for six frond stations, two bay edges and eight ribs of three
 // points each. The fixed tag remains 255, also on unpainted geometry.
 export const hillPart = {
+  rush: 0,
   pad: 130,
   lily: 144,
   pollen: 148,
@@ -87,6 +88,15 @@ export const hillUniforms = /* glsl */ `
     float flex=core ? .063+.084*uv.y : .018+.031*uv.y;
     return vec4(uv,flex,core ? -2.4 : -2.2);
   }
+  // Four successive alpha codes for each height. The shared buried
+  // root is fixed at (0,0). Positive Y distinguishes reeds from petals.
+  vec3 rushCorner(float part){
+    float level=floor((part-${k.rush}.)*.25);
+    float corner=part-${k.rush}.-4.*level;
+    vec2 uv=corner==0. ? vec2(-1.,.39) : corner==1. ? vec2(1.,.55) :
+            corner==2. ? vec2(0.,1.) : vec2(-.64,.76);
+    return vec3(uv,level*.12*uv.y);
+  }
   float lilyHeave(float wave,float ripple){
     return .004*wave+.003*ripple;
   }
@@ -108,7 +118,7 @@ export const hillPose = /* glsl */ `
       float t=groveWind;
       vColor.a=1.;
       if(part<=${k.grass}.){
-        float flex=1.-part/${k.flower - 1}.;
+        float flex;
         if(part>=${k.blade}.){
           float code=part-${k.blade}.;
           float style=floor(code*.25);
@@ -134,6 +144,11 @@ export const hillPose = /* glsl */ `
           vColor.a=lily.w;
           if(part>=${k.lily}. && part<${k.pollen}.)
             objectNormal=normalize(vec3(objectNormal.x*.76,1.,objectNormal.z*.76));
+        }else{
+          vec3 rush=rushCorner(part);
+          vTuft=rush.xy;
+          flex=rush.z;
+          objectNormal=normalize(vec3(objectNormal.x*.61,1.,objectNormal.z*.61));
         }
         if(flex>0.){
           float swell=sin(dot(world.xz,vec2(.27,.19))+.91*t);
@@ -142,7 +157,7 @@ export const hillPose = /* glsl */ `
           float gust=MEADOW_REACH*flex*wave;
           vec2 lean=vec2(.86,.48)*(.48*gust)+crosswind*(.51*MEADOW_REACH*flex);
           float lift=-.07*gust;
-          if(part>=${k.blade}.){
+          if(part>=${k.blade}. || part<${k.pad}.){
             // Tips part around the traveller. Blend with wind rather
             // than adding a displacement outside the culled bed.
             if(meadowStep.z>0.){
@@ -341,6 +356,21 @@ export const hillLight = /* glsl */ `
   #endif
 `;
 
+// Signed distance to the nearest of three blades, and signed distance
+// to its midrib. The shorter leaves curl out of the fold at different
+// heights. Keep both tips inside the narrowing upper triangle.
+export const rushLeaf = /* glsl */ `
+  vec2 rushBlade(vec2 uv){
+    float t=uv.y;
+    float x=uv.x+.43*t*(1.-t)*(1.-2.*t);
+    float spread=t*(1.36-1.03*t);
+    float flank=abs(x)-spread;
+    float wing=abs(flank)-.282*(1.-t*t*(x<0.?2.32:1.8));
+    float centre=abs(x)-.277*(1.-t*t*t);
+    return centre<wing ? vec2(centre,x) : vec2(wing,x<0.?-flank:flank);
+  }
+`;
+
 // The same interpolant distinguishes the spillways, globe and blossoms.
 export const hillPigment = /* glsl */ `
   #ifdef USE_COLOR_ALPHA
@@ -449,6 +479,15 @@ export const hillPigment = /* glsl */ `
     }else if(vColor.a< -1.5 && vColor.a> -1.95){
       float y=cameraPosition.y-dot(vViewPosition,viewMatrix[1].xyz);
       outcropStone(vTuft,vColor.a,y,diffuseColor.rgb);
+    }else if(vColor.a>.95 && vTuft.y>0.){
+      vec2 cut=rushBlade(vTuft);
+      float pixel=fwidth(vTuft.x)+fwidth(vTuft.y);
+      float fine=1.-smoothstep(.085,.61,pixel);
+      // Merge tiny slits in the distance without extending the tips.
+      if(cut.x>.061*(1.-fine)*(1.-vTuft.y))discard;
+      float line=1.-smoothstep(.01,.058,abs(cut.y));
+      float rim=smoothstep(-.065,0.,cut.x);
+      diffuseColor.rgb*=.91+fine*(1.3*cut.y+.52*line+.28*rim);
     }else if(vTuft.y<0.){
       // The pollen and folds follow the turning flower rather than the
       // screen. Fade the ridges when a head spans only a few pixels.
