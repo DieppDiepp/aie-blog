@@ -691,6 +691,7 @@ test("a query changes the code, weights and notebook together without replacing 
         {
           fillText: (line) => lines.push(line),
           createRadialGradient: () => ({ addColorStop() {} }),
+          createLinearGradient: () => ({ addColorStop() {} }),
         },
         { get: (obj, key) => obj[key] ?? (() => {}) },
       );
@@ -956,6 +957,7 @@ test("close-up textures use the existing atlas UVs and preserve the words on the
     {
       fillText: (line) => lines.push(line),
       createRadialGradient: () => ({ addColorStop() {} }),
+      createLinearGradient: () => ({ addColorStop() {} }),
     },
     { get: (obj, key) => obj[key] ?? (() => {}) },
   );

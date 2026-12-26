@@ -91,8 +91,9 @@ function visibleBatch(
 }
 
 // Queue the room's links with the actual outdoor lights while the
-// visitor is on the bridge. Never render, upload the atlas, inspect
-// uniforms or wait for a link here. The next frame submits the work.
+// visitor is on the bridge. Let a normal outdoor fence cover the links.
+// Canvas uploads between draws can stall all the opaque work ahead of
+// them. Spread the atlas and visible pages over separate, drained frames.
 export function primePavilion(
   renderer: T.WebGLRenderer,
   scene: T.Scene,
@@ -100,7 +101,20 @@ export function primePavilion(
   room: T.Group,
 ) {
   if (!renderer.compile || renderer.getContext().isContextLost()) return;
-  return linkBatch(renderer, scene, camera, visibleBatch(room, camera));
+  const prints: T.CanvasTexture[] = [];
+  const batch = visibleBatch(room, camera);
+  const read = linkBatch(renderer, scene, camera, batch, prints);
+  if (!prints.length) return read ? { read } : undefined;
+
+  let next = 0;
+  return {
+    read,
+    upload() {
+      if (renderer.getContext().isContextLost()) return true;
+      renderer.initTexture(prints[next++]);
+      return next === prints.length;
+    },
+  };
 }
 
 // When the camera is pressed against the well, the first frame can be
@@ -132,11 +146,22 @@ function linkBatch(
   scene: T.Scene,
   camera: T.Camera,
   batch: T.Group,
+  prints?: T.CanvasTexture[],
 ) {
   if (!batch.children.length) return;
   const programs = renderer.info.programs;
   const first = programs?.length;
-  renderer.compile(batch, camera, scene);
+  const materials = renderer.compile(batch, camera, scene);
+  // A room can reuse all the current shaders and still have new images.
+  // Use exactly the material slots selected by visibleBatch. The blank
+  // verso and any inactive covers stay on the CPU until they are needed.
+  if (prints) {
+    for (const material of materials) {
+      const map = "map" in material && material.map;
+      if (map instanceof T.CanvasTexture && map.version && !prints.includes(map))
+        prints.push(map);
+    }
+  }
   if (!programs || first === undefined || first === programs.length) return;
   const parallel = "KHR_parallel_shader_compile";
   const extension = renderer.extensions.has(parallel)

@@ -184,20 +184,23 @@ test("adjacent books reuse local corners and normals without bleeding across sta
   disposeScene(room);
 });
 
-test("floor contact shadows land on the fitted cabinets and piers within the paint budget", () => {
+test("floor and desk contact shadows land on the fittings within the paint budget", () => {
   const { paintRoom } = require("./.compiled/room-paint");
   const { wallBays } = require("./.compiled/room-layout");
   for (const id of rooms) {
     const stack = [],
-      centers = [];
+      centers = [],
+      worktop = [];
     let transform = new T.Matrix4(),
       paints = 0,
-      finished = false;
+      tile = 0,
+      woodPaints = 0;
     const stamp = () => {
-      if (!finished) paints++;
+      if (tile === 0) paints++;
+      if (tile === 1) woodPaints++;
     };
     const gradient = () => ({ addColorStop() {} });
-    // Track the canvas transform for the first (floor) tile only.
+    // Track the first two tiles (floor and worktop) in atlas pixels.
     const brush = new Proxy(
       {
         save() {
@@ -205,7 +208,7 @@ test("floor contact shadows land on the fitted cabinets and piers within the pai
         },
         restore() {
           transform = stack.pop();
-          if (!stack.length) finished = true;
+          if (!stack.length) tile++;
         },
         translate(x, y) {
           transform.multiply(new T.Matrix4().makeTranslation(x, y, 0));
@@ -217,13 +220,21 @@ test("floor contact shadows land on the fitted cabinets and piers within the pai
           transform.multiply(new T.Matrix4().makeRotationZ(a));
         },
         createRadialGradient(x, y, r, X, Y, R) {
-          if (!finished && R === 1)
-            centers.push(new T.Vector3(X, Y, 0).applyMatrix4(transform));
+          if (tile < 2 && R === 1)
+            (tile ? worktop : centers).push(
+              new T.Vector3(X, Y, 0).applyMatrix4(transform),
+            );
           return gradient();
         },
         createLinearGradient: gradient,
         fill: stamp,
-        fillRect: stamp,
+        fillRect(x, y, w, h) {
+          stamp();
+          if (tile === 1 && w < 1 && h < 1)
+            worktop.push(
+              new T.Vector3(x + w / 2, y + h / 2, 0).applyMatrix4(transform),
+            );
+        },
         stroke: stamp,
       },
       { get: (o, k) => o[k] ?? (() => {}) },
@@ -248,18 +259,28 @@ test("floor contact shadows land on the fitted cabinets and piers within the pai
         -Math.sin(a) * 2.59 * pavilionScale,
         -Math.cos(a) * 2.59 * pavilionScale,
       ]);
-    for (const [x, z] of feet) {
+    function check(x, z, y, shadows) {
       const ray = new T.Raycaster(
-        new T.Vector3(x, 0.025, z),
+        new T.Vector3(x, y, z),
         new T.Vector3(0, -1, 0),
       );
       const hit = ray.intersectObject(print)[0];
-      assert.ok(hit, id + " floor at " + [x, z]);
+      assert.ok(hit, id + " surface at " + [x, y, z]);
       const pixel = new T.Vector3(hit.uv.x * 1024, (1 - hit.uv.y) * 1024, 0);
       assert.ok(
-        centers.some((p) => p.distanceTo(pixel) < 0.01),
+        shadows.some((p) => p.distanceTo(pixel) < 0.01),
         id + " missing contact at " + pixel.toArray(),
       );
+    }
+    for (const [x, z] of feet) check(x, z, 0.025, centers);
+    if (id === "desk") {
+      assert.ok(woodPaints > 0 && woodPaints < 1400, "worktop paints " + woodPaints);
+      const contacts = [
+        [-0.24 + 0.187 * Math.sin(0.095), -1.238 + 0.187 * Math.cos(0.095)],
+        [-0.825, -1.103], [-0.999, -1.479], [0.438, -1.026],
+        [0.419, -1.483], [1.065, -1.395], [1.035, -1.097], [-0.795, -1.479],
+      ];
+      for (const [x, z] of contacts) check(x, z, 0.858, worktop);
     }
     disposeScene(room);
   }

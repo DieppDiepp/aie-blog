@@ -2,7 +2,7 @@ import { paintFloor } from "./room-floor";
 import { labChart, labComparison } from "./lab-chart";
 import { paintAttention, surfaces, type Surface } from "./attention-desk";
 import type { Brush } from "./paint-paper";
-import type { Interior } from "./room-layout";
+import { benchZ, tileInset, type Interior } from "./room-layout";
 export type { Interior };
 
 // A single mipmapped sheet for this visit. All dimensions are pixels,
@@ -92,7 +92,26 @@ export function paintRoom(c: Brush, id: Interior, detail?: Surface, row = 0) {
     },
   );
   print("wood", lab ? "#868c92" : "#ae7044", () => {
-    for (let i = 0; i < 4700; i++) {
+    if (desk) {
+      const boards = ["#875033", "#a76941", "#975632", "#b46b43"];
+      for (let i = 0; i < boards.length; i++) {
+        const y = 75 * i;
+        c.fillStyle = boards[i];
+        c.fillRect(0, y, 1024, 75);
+        const knot = 110 + rand() * 800;
+        for (let j = 0; j < 36; j++) {
+          const t = (j + rand()) / 36;
+          const v = y + t * 75;
+          c.strokeStyle = j % 3 ? "#32142344" : "#ffe3a43d";
+          c.lineWidth = 0.45 + rand();
+          c.beginPath();
+          c.moveTo(0, v);
+          c.bezierCurveTo(knot - 80, v, knot, v + 10 * Math.sin(t * Math.PI * 2), 1024, v);
+          c.stroke();
+        }
+      }
+    }
+    for (let i = 0; i < (desk ? 990 : 4700); i++) {
       const x = rand() * 1080 - 100,
         y = rand() * 300;
       c.fillStyle = rand() < 0.35 ? "#2c1c1930" : "#f9da971f";
@@ -101,9 +120,52 @@ export function paintRoom(c: Brush, id: Interior, detail?: Surface, row = 0) {
     for (const y of [75, 150, 225]) path([0, y, 1024, y], "#380f0e5b", 1);
     spill(767, 169, 355, 215, "#ffca836d");
     if (desk) {
-      spill(311, 85, 166, 78, "#391f1bd6");
-      spill(515, 202, 204, 87, "#492821b8");
-      spill(837, 97, 99, 73, "#1e1c1cd2");
+      // The worktop is a horizontal atlas insert, separate from the
+      // scaled shell. Use metres and the UV inset from room-art-batch.
+      const [, , w, h] = tiles.wood;
+      c.save();
+      c.translate(w / 2, h / 2);
+      c.scale((w - 2 * tileInset) / 2.511, (h - 2 * tileInset) / 0.819);
+      c.translate(0, -benchZ);
+      spill(0.715, -1.312, 0.66, 0.52, "#ffda8975");
+      spill(-0.22, -1.238, 0.63, 0.35, "#78bfd553");
+      function foot(x: number, z: number, width: number, depth: number, yaw = 0) {
+        c.save();
+        c.translate(x, z);
+        c.rotate(-yaw);
+        for (const edge of [0.042, 0.024, 0.012, 0.005]) {
+          c.fillStyle = edge > 0.02 ? "#25101c24" : "#1c0f1e41";
+          c.fillRect(
+            -width / 2 - edge,
+            -depth / 2 - edge,
+            width + edge * 2,
+            depth + edge * 2,
+          );
+        }
+        c.restore();
+      }
+      // The laptop base is offset from its hinge. Keep the journal's
+      // shadow under the stationary foot when the pantograph lifts.
+      foot(
+        -0.24 + 0.187 * Math.sin(0.095),
+        -1.238 + 0.187 * Math.cos(0.095),
+        0.758,
+        0.423,
+        0.095,
+      );
+      foot(-0.825, -1.103, 0.377, 0.281, 0.23);
+      foot(-0.999, -1.479, 0.236, 0.212);
+      foot(0.438, -1.026, 0.475, 0.35);
+      for (const [x, z, radius] of [
+        [0.419, -1.483, 0.143],
+        [1.065, -1.395, 0.134],
+        [1.035, -1.097, 0.084],
+        [-0.795, -1.479, 0.082],
+      ]) {
+        spill(x, z, radius * 1.8, radius * 1.7, "#210d1df0");
+        spill(x, z, radius * 1.32, radius * 1.26, "#1b1125f8");
+      }
+      c.restore();
     }
   });
   function graph(offsetX: number, offsetY: number, scale: number) {

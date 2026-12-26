@@ -363,6 +363,10 @@ test("a bridge links the complete room once without drawing it or changing the l
           assert.ok(node.visible);
       }
       linked.push(room);
+      return new Set(batch.children.flatMap((leaf) => leaf.material));
+    },
+    initTexture(map) {
+      assert.ok(map.isCanvasTexture);
     },
   };
   const { stream, scene, jobs, finish, bindings } = workers(t, undefined, undefined, {
@@ -418,6 +422,109 @@ test("a bridge links the complete room once without drawing it or changing the l
   assert.equal(linked.length, 3);
 });
 
+test("study atlas and open pages reach the GPU on separate free bridge frames", (t) => {
+  const { primePavilion } = require("./.compiled/plaza-shade");
+  const { bridges } = require("./.compiled/archipelago");
+  const { x, z, start, length } = bridges.find((b) => b.site.id === "desk");
+  const bridge = { x: x * (start + 1), z: z * (start + 1) };
+  const bank = { x: x * (start + 0.8 * length), z: z * (start + 0.8 * length) };
+  const camera = new T.PerspectiveCamera(), sent = [], shown = [], disposed = [];
+  const renderer = {
+    info: { programs: [] }, // all programs already linked
+    getContext: () => ({ isContextLost: () => false }),
+    compile: (batch) => new Set(batch.children.flatMap((leaf) => leaf.material)),
+    initTexture(map) {
+      sent.push(map);
+      map.addEventListener("dispose", () => disposed.push(map));
+    },
+  };
+  const { stream, scene, jobs, finish, bindings } = workers(t, undefined, undefined, {
+    prime: (room) => primePavilion(renderer, scene, camera, room),
+    display(id, room) {
+      shown.push(room);
+      return () => {};
+    },
+  });
+  const available = { hasFrame: true, drained: true };
+  for (const count of [3, 1, 0]) {
+    stream.approach(bridge);
+    finish();
+    while (jobs.length) jobs.shift().run();
+    assert.ok(stream.ready);
+    const before = sent.length;
+    stream.cachePrograms({ hasFrame: false, drained: true });
+    stream.cachePrograms(available); // link only
+    const room = bindings.at(-1);
+    const far = { hasFrame: true, get drained() { assert.fail("unnecessary poll"); } };
+    stream.cachePrograms(far);
+    assert.equal(sent.length, before);
+    stream.approach(bank);
+    for (let i = 0; i < count; i++) {
+      stream.cachePrograms({ hasFrame: true, drained: false });
+      assert.equal(sent.length, before + i, "busy GPU");
+      stream.cachePrograms(available);
+      assert.equal(sent.length, before + i + 1);
+      stream.approach(bridge);
+      stream.cachePrograms(far);
+      stream.approach(bank);
+    }
+    if (count === 3) {
+      stream.cachePrograms(available);
+      const maps = sent.slice(before);
+      assert.equal(new Set(maps).size, 3);
+      assert.equal(maps[0], room.getObjectByName("print").material.map);
+      assert.deepEqual(maps.slice(1).map((m) => [m.image.width, m.image.height]),
+        [[768, 1040], [768, 1040]]);
+    }
+    if (count !== 1) {
+      stream.approach(landing(site("desk")));
+      assert.equal(shown.at(-1), room);
+      stream.cachePrograms(available);
+    }
+    stream.approach(hub);
+    stream.cachePrograms(available);
+    assert.equal(sent.length, before + count, "never upload after exposure or eviction");
+    assert.deepEqual(new Set(disposed), new Set(sent));
+    assert.equal(disposed.length, sent.length);
+  }
+});
+
+test("bridge queues a shared print once, skips hidden slots and stops on context loss", () => {
+  const { primePavilion } = require("./.compiled/plaza-shade");
+  const room = new T.Group(), events = [];
+  const atlas = new T.CanvasTexture({}), page = new T.CanvasTexture({});
+  const ink = (map) => new T.MeshBasicMaterial({ map });
+  const geometry = new T.PlaneGeometry();
+  geometry.addGroup(0, 6, 0);
+  room.add(new T.Mesh(geometry, [ink(atlas), ink(new T.CanvasTexture({}))]));
+  room.add(new T.Mesh(geometry, ink(atlas)), new T.Mesh(geometry, ink(page)));
+  let lost = false;
+  const renderer = {
+    info: { programs: [] },
+    extensions: { has: () => false },
+    getContext: () => ({ isContextLost: () => lost }),
+    compile(batch) {
+      renderer.info.programs.push({ getUniforms: () => events.push("uniforms") });
+      return new Set(batch.children.flatMap((leaf) => leaf.material));
+    },
+    initTexture: (map) => events.push(map),
+  };
+  const start = () => primePavilion(renderer, new T.Scene(), new T.Camera(), room);
+  const step = start();
+  assert.deepEqual(events, []);
+  assert.equal(step.read(), true);
+  assert.deepEqual(events, ["uniforms"]);
+  assert.equal(step.upload(), false);
+  assert.deepEqual(events, ["uniforms", atlas]);
+  assert.equal(step.upload(), true);
+  assert.deepEqual(events, ["uniforms", atlas, page]);
+  const interrupted = start();
+  lost = true;
+  assert.equal(interrupted.upload(), true);
+  assert.equal(events.length, 3);
+  disposeScene(room);
+});
+
 test("only new, finished links are inspected, at most one per spare frame", () => {
   const { primePavilion } = require("./.compiled/plaza-shade");
   const room = new T.Group();
@@ -436,9 +543,12 @@ test("only new, finished links are inspected, at most one per spare frame", () =
         return ready;
       },
     }),
-    compile: () => renderer.info.programs.push(link(1), link(2)),
+    compile() {
+      renderer.info.programs.push(link(1), link(2));
+      return new Set();
+    },
   };
-  const start = () => primePavilion(renderer, new T.Scene(), new T.Camera(), room);
+  const start = () => primePavilion(renderer, new T.Scene(), new T.Camera(), room).read;
   const step = start();
   assert.deepEqual(checked, []);
   assert.equal(step(), false);
@@ -470,7 +580,7 @@ test("GPU pressure cannot delay the windows or let a late link outlive its room"
   let links = 0;
   const { stream, finish, jobs } = workers(t, undefined, undefined, {
     display: () => () => {},
-    prime: () => () => { links++; return false; },
+    prime: () => ({ read() { links++; return false; } }),
   });
   const available = { hasFrame: true, drained: true };
   for (const action of ["island", "enter", "leave"]) {

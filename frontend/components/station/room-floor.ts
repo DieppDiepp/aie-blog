@@ -71,17 +71,44 @@ export function paintFloor(
         x < span;
         x += w
       ) {
-        c.fillStyle = rand() > 0.48 ? "#fff9dd0b" : "#0a10211a";
+        const tone = rand();
+        c.fillStyle = desk
+          ? tone < 0.25
+            ? "#200d2442"
+            : tone < 0.6
+              ? "#38101920"
+              : "#ffbc6e21"
+          : tone > 0.48
+            ? "#fff9dd0b"
+            : "#0a10211a";
         c.fillRect(x, y, w, h);
-        rule([x, y + h, x, y, x + w, y], "#060d1c80");
-        rule([x + 1, y + h - 1, x + w - 1, y + h - 1], "#e8dbbe25");
+        rule([x, y + h, x, y, x + w, y], desk ? "#130e20b0" : "#060d1c80");
+        rule([x + 1, y + h - 1, x + w - 1, y + h - 1], desk ? "#ffd4974a" : "#e8dbbe25");
+        if (desk) {
+          // Bend the grain around one centre per plank. Stroke the
+          // fibres together so the painter can yield a finished sheet sooner.
+          const bend = (tone - 0.5) * 5;
+          c.strokeStyle = "#35112150";
+          c.lineWidth = 0.65;
+          c.beginPath();
+          for (let j = 0; j < 4; j++) {
+            const v = y + 2.3 + j * 2.27;
+            c.moveTo(x + 1, v);
+            c.bezierCurveTo(
+              x + 23, v + bend,
+              x + 49, v - bend + (j - 1.5) * 0.72,
+              x + w, v + bend * 0.33,
+            );
+          }
+          c.stroke();
+        }
       }
     }
     c.restore();
   } else {
     repeat(16, () => rule([0, 69, 0, 224], "#0d1426b0"));
   }
-  for (let i = 0; i < (desk ? 740 : 440); i++) {
+  for (let i = 0; i < (desk ? 365 : 440); i++) {
     c.fillStyle = rand() < 0.5 ? "#050c221c" : "#fff2cd13";
     c.fillRect(
       rand() * width - half,
@@ -89,6 +116,26 @@ export function paintFloor(
       rand() * (sky ? 2 : desk ? 44 : 13) + 1,
       sky ? 1.5 : 0.7,
     );
+  }
+
+  if (desk) {
+    // Pools of light from the high windows soften toward the central
+    // aisle. Bake into the existing floor below the brass and contact shade.
+    c.save();
+    c.rotate(-0.41);
+    const reflection = c.createLinearGradient(-219, 0, 147, 0);
+    reflection.addColorStop(0, "#cedfff00");
+    reflection.addColorStop(0.24, "#ffe0a46e");
+    reflection.addColorStop(0.64, "#ffd69337");
+    reflection.addColorStop(1, "#ffa25f00");
+    c.fillStyle = reflection;
+    for (const y of [-98, -40, 18, 76]) {
+      c.fillRect(-219, y, 366, 48);
+      c.fillRect(-219, y + 50, 366, 2);
+    }
+    c.restore();
+    spill(135, 16, 107, 159, "#779bd63f");
+    spill(9, -1.23 * metre, 85, 53, "#ffac5e47");
   }
 
   // Reflected skylight between ribs, and a patinated brass threshold.

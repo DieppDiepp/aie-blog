@@ -52,6 +52,8 @@ export function nearbyPavilion(point: Position, previous?: Pavilion) {
   return keep;
 }
 
+type BridgeWork = { read?: () => boolean; upload?: () => boolean };
+
 type LocalRoom = {
   room: T.Group;
   journal?: ReturnType<typeof installJournal>;
@@ -72,7 +74,7 @@ export function pavilionStream(
   reading?: PavilionReading,
   source = roomSource,
   display?: (id: Pavilion, room: T.Group) => () => void,
-  prime?: (room: T.Group) => (() => boolean) | undefined,
+  prime?: (room: T.Group) => BridgeWork | undefined,
 ) {
   const outline = observatoryOutline(scene, skySite, count);
   let kit: ReturnType<typeof source.current>;
@@ -89,7 +91,8 @@ export function pavilionStream(
   let prepared: LocalRoom | undefined;
   let generation = 0;
   let onIsland = false;
-  let warming: { room: T.Group; read?: () => boolean } | undefined;
+  let nearBank = false;
+  let warming: { room: T.Group; work?: BridgeWork } | undefined;
   let conceal: (() => void) | undefined;
   function expose(id: Pavilion, local: LocalRoom) {
     if (local.dome || !display || conceal) return;
@@ -99,7 +102,7 @@ export function pavilionStream(
   }
   function release() {
     generation++;
-    onIsland = false;
+    onIsland = nearBank = false;
     warming = undefined;
     conceal?.();
     conceal = undefined;
@@ -191,9 +194,12 @@ export function pavilionStream(
     // Prepare on the bridge but spend the extra draws only once on the
     // island. Keep the view intact when backing away from the door.
     if (next && next !== "sky" && display && !conceal) {
-      const { site, radius } = bridges.find((b) => b.site.id === next)!;
-      onIsland =
-        (point.x - site.x) ** 2 + (point.z - site.z) ** 2 <= radius ** 2;
+      const { site, radius, length } = bridges.find((b) => b.site.id === next)!;
+      const distance2 = (point.x - site.x) ** 2 + (point.z - site.z) ** 2;
+      // Leave the plaza and the first woodland batches their own frames.
+      // A passer-by at the mouth of a bridge needs no room textures.
+      nearBank = distance2 <= (radius + length * 0.4) ** 2;
+      onIsland = distance2 <= radius ** 2;
       if (onIsland && prepared && !interior.busy) expose(next, prepared);
     }
   }
@@ -332,15 +338,24 @@ export function pavilionStream(
     cachePrograms(gpu: { readonly hasFrame: boolean; readonly drained: boolean }) {
       // Don't let a saved bridge position add the room to primeFirstView.
       if (!warming || !prime || !gpu.hasFrame) return;
-      if (!warming.read) {
+      const work = warming.work;
+      if (!work) {
         // Bind the same hooks as display without moving the lamp.
         bind(warming.room);
-        warming.read = prime(warming.room);
-        if (!warming.read) warming = undefined;
+        warming.work = prime(warming.room);
+        if (!warming.work) warming = undefined;
         // The upcoming outdoor fence will also cover our link requests.
         return;
       }
-      if (gpu.drained && warming.read()) warming = undefined;
+      if (work.read) {
+        if (!gpu.drained || !work.read()) return;
+        work.read = undefined;
+        if (work.upload) return;
+      } else if (work.upload) {
+        // Don't even poll the fence while the visitor is far away.
+        if (!nearBank || !gpu.drained || !work.upload()) return;
+      }
+      warming = undefined;
     },
     // Never block the first exterior frame or wait for a worker. Once
     // the camera is moving, finish small batches along the approach.
