@@ -1,11 +1,10 @@
 import * as T from "three";
 import type { Focus } from "./chess-study";
-import { table } from "./chess-place";
+import { boardY as surface, squareSide, table } from "./chess-place";
 import type { Color, Square } from "chess.js";
 import type { wizardChess } from "./wizard-chess";
 
 export type Field = Pick<DOMRectReadOnly, "x" | "y" | "width" | "height">;
-const surface = 1.05;
 const target = new T.Vector3(table.x, surface, table.z);
 export function chessCamera(origin: T.PerspectiveCamera, side: Color) {
   const start = origin.clone(),
@@ -158,8 +157,8 @@ export function chessCamera(origin: T.PerspectiveCamera, side: Color) {
     ray.setFromCamera(tmp.set(x, y), view);
     if (!ray.ray.intersectPlane(plane, v)) return;
     board.root.worldToLocal(v);
-    const file = Math.floor(4 + v.x / 0.36),
-      rank = Math.floor(4 - v.z / 0.36);
+    const file = Math.floor(4 + v.x / squareSide),
+      rank = Math.floor(4 - v.z / squareSide);
     const square =
       file >= 0 && file < 8 && rank >= 0 && rank < 8
         ? ((String.fromCharCode(97 + file) + (rank + 1)) as Square)

@@ -1,7 +1,7 @@
 import * as T from "three";
 import type { Color, Square } from "chess.js";
 import { deckY } from "./deck-bounds";
-import { table } from "./chess-place";
+import { boardY, pieceReach, table } from "./chess-place";
 import { fixLocal } from "./parts";
 import type { Position } from "./movement";
 import { chessCamera, type Field } from "./chess-camera";
@@ -33,10 +33,10 @@ export function chessSession(
   failed: (failed: boolean) => void,
 ) {
   const model = wizardChess(true, deckY);
-  const target = new T.Vector3(table.x, 1.05, table.z);
+  const target = new T.Vector3(table.x, boardY, table.z);
   // The sphere lives in camera space. Give the outside corners some
   // lead time before the first piece enters the picture on a pan.
-  const approach = new T.Sphere(new T.Vector3(), table.radius + 0.45);
+  const approach = new T.Sphere(new T.Vector3(), pieceReach + 0.45);
   const relative = approach.center;
   const projection = new T.Matrix4();
   const frame = new T.Frustum();

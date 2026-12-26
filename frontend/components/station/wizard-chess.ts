@@ -1,5 +1,5 @@
 import * as T from "three";
-import { tablePost } from "./chess-place";
+import { boardY as surface, squareSide as side, tablePost } from "./chess-place";
 import { rigidSphere } from "./float-xyz";
 import { closedCylinder } from "./closed-cylinder";
 import { paradePieces } from "./chess-parade";
@@ -12,8 +12,6 @@ import {
 } from "./chess-inlay";
 import { bake, fixLocal, group, part } from "./parts";
 
-const side = 0.36;
-const surface = 1.05;
 const tau = 2 * Math.PI;
 const opening = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 type Point = [number, number, number];

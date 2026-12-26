@@ -1,4 +1,5 @@
 import * as T from "three";
+import { boardY, pieceReach } from "./chess-place";
 
 // Eight-sided profiles share a vertex order, so the entire position fits
 // one instanced draw. The same profile index also selects the normal field.
@@ -78,41 +79,61 @@ const ranks: Record<string, Row[]> = {
     [0, 51.06],
   ],
 };
-function profile(code: string) {
-  const rows = ranks[code];
-  const geo = new T.LatheGeometry(
-    rows.map(([r, y]) => new T.Vector2(r * 0.01, y * 0.01)),
-    8,
-  );
-  const pos = geo.attributes.position;
-  for (let j = 0; j < pos.count; j++) {
-    const row = j % rows.length;
-    const odd = Math.floor(j / rows.length) % 2;
-    const notch =
-      odd && row === 8 && (code === "r" || code === "q" || code === "k")
-        ? 0.036
-        : 0;
-    pos.setY(j, pos.getY(j) - notch);
-    pos.setZ(j, pos.getZ(j) + (rows[row][2] ?? 0) * 0.01);
-  }
-  if (code === "n" || code === "r" || code === "q" || code === "k")
-    geo.computeVertexNormals();
-  return geo;
+
+// Wrap the last sector onto the first and share a single vertex at
+// each pole. Split meridians left a lighting seam down the raised
+// crowns and zero-length normals at the poles.
+const sectors = 8;
+const rings = ranks.p.length - 2;
+const top = 1 + sectors * rings;
+function vertex(sector: number, row: number) {
+  if (row === 0) return 0;
+  if (row > rings) return top;
+  return (sector % sectors) * rings + row;
 }
+
+function profile(code: string, faces: T.BufferAttribute) {
+  const rows = ranks[code];
+  const pos = new T.BufferAttribute(new Float32Array(3 * (top + 1)), 3);
+  const crown = code === "r" || code === "q" || code === "k";
+  for (let i = 0; i < sectors; i++) {
+    const angle = (i * 2 * Math.PI) / sectors;
+    const x = Math.sin(angle), z = Math.cos(angle);
+    for (let j = 1; j <= rings; j++) {
+      const [radius, y, forward = 0] = rows[j];
+      const notch = crown && i % 2 === 1 && j === rings ? 3.6 : 0;
+      pos.setXYZ(
+        vertex(i, j),
+        x * radius * 0.01,
+        (y - notch) * 0.01,
+        (z * radius + forward) * 0.01,
+      );
+    }
+  }
+  const [, height, offset = 0] = rows[rings + 1];
+  pos.setXYZ(top, 0, height * 0.01, offset * 0.01);
+  const shape = new T.BufferGeometry();
+  shape.setAttribute("position", pos);
+  // Use only the full shell to light all three levels. Including the
+  // coarse faces would overweight the four cardinal directions.
+  shape.setIndex(faces);
+  shape.computeVertexNormals();
+  return shape;
+}
+
 export function paradePieces() {
-  const pawn = profile("p");
   // All lenses share the same lathe. Across the islands, keep the
   // cardinal samples of each tier, including the knight's muzzle.
   // Each pole needs one triangle per sector, not two coincident tips.
   const indices: number[] = [];
   function shell(rows: number[], stride = 1) {
-    const step = ranks.p.length * stride;
-    for (let i = 0; i < 8 / stride; i++) {
+    for (let i = 0; i < sectors; i += stride) {
       for (let j = 1; j < rows.length; j++) {
-        const a = i * step + rows[j - 1],
-          d = i * step + rows[j];
-        if (j > 1) indices.push(a, a + step, d);
-        if (j < rows.length - 1) indices.push(d + step, d, a + step);
+        const a = vertex(i, rows[j - 1]);
+        const b = vertex(i + stride, rows[j - 1]);
+        const c = vertex(i + stride, rows[j]), d = vertex(i, rows[j]);
+        if (a !== b) indices.push(a, b, d);
+        if (c !== d) indices.push(c, d, b);
       }
     }
   }
@@ -123,8 +144,15 @@ export function paradePieces() {
   const split = indices.length;
   shell([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
   const full = indices.length - split;
-  // All three ranges reference only 90 vertices.
-  pawn.setIndex(new T.Uint8BufferAttribute(indices, 1));
+  const index = new T.Uint8BufferAttribute(indices, 1);
+  const faces = new T.BufferAttribute(index.array.subarray(split), 1);
+  const pawn = profile("p", faces);
+  pawn.setIndex(index);
+  const levels = new Uint8Array(top + 1);
+  for (let i = 0; i < sectors; i++)
+    for (let j = 1; j <= rings; j++) levels[vertex(i, j)] = j;
+  levels[top] = rings + 1;
+  pawn.setAttribute("tier", new T.BufferAttribute(levels, 1));
   function profileDetail(far: boolean, skyline = false) {
     if (skyline) pawn.setDrawRange(0, smallest);
     else if (far) pawn.setDrawRange(smallest, split - smallest);
@@ -132,22 +160,23 @@ export function paradePieces() {
   }
   profileDetail(false);
   const variants = "rnbqk";
-  const shapes = Array.from(variants, profile);
+  const shapes = Array.from(variants, (code) => profile(code, faces));
   pawn.morphAttributes.position = shapes.map((g) => g.attributes.position);
   pawn.morphAttributes.normal = shapes.map((g) => g.attributes.normal);
   const material = new T.MeshStandardMaterial({
-    roughness: 0.51,
-    metalness: 0.23,
+    roughness: 0.45,
+    metalness: 0.13,
   });
   // The foot and collar land at the same profile rows for every rank.
   // Keep the little gold rims legible without spending geometry on hoops.
   material.onBeforeCompile = (shader) => {
     const common = "varying float rankRow;\n";
     shader.vertexShader =
+      "attribute float tier;\n" +
       common +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nrankRow=9.*uv.y;",
+        "#include <begin_vertex>\nrankRow=tier;",
       );
     shader.fragmentShader =
       common +
@@ -155,11 +184,21 @@ export function paradePieces() {
         "#include <color_fragment>",
         `
       #include <color_fragment>
-      float band=min(abs(rankRow-1.82),abs(rankRow-5.58));
-      float aa=clamp(.5*fwidth(rankRow),.02,1.);
-      float brass=(1.-smoothstep(.18-aa,.18+aa,band))*min(1.,.31/aa);
+      // Integrate both thin rims over the projected pixel. This
+      // keeps their coverage bounded even in an aerial view.
+      float span=max(.001,fwidth(rankRow));
+      vec2 gap=abs(rankRow-vec2(1.82,5.58));
+      vec2 bands=clamp((.18+.5*span-gap)/span,vec2(0.),vec2(min(1.,.36/span)));
+      float brass=bands.x+bands.y;
       diffuseColor.rgb*=.55+.45*smoothstep(.2,1.1,rankRow);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.94,.48,.106),brass);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.46,.11),brass);
+    `,
+      ).replace(
+        "#include <metalnessmap_fragment>",
+        `
+      #include <metalnessmap_fragment>
+      roughnessFactor-=.17*brass;
+      metalnessFactor+=.68*brass;
     `,
       );
   };
@@ -169,20 +208,28 @@ export function paradePieces() {
   const weights = sample.morphTargetInfluences!;
   const color = new T.Color(),
     matrix = new T.Matrix4();
+  // A union of spheres in FEN order drifts towards the first rank.
+  // Use the board centre for every position, even after a capture.
+  const bounds = new T.Sphere(new T.Vector3(0, boardY, 0), pieceReach);
   function place(pieces: T.Group[]) {
+    let rise = 0;
     pieces.forEach((piece, i) => {
       const code: string = piece.userData.piece;
       const rank = code.toLowerCase();
       weights.fill(0);
       if (rank !== "p") weights[variants.indexOf(rank)] = 1;
       figures.setMorphAt(i, sample);
+      rise = Math.max(rise, piece.position.y - boardY);
       matrix.makeRotationY(piece.rotation.y).setPosition(piece.position);
       figures.setMatrixAt(i, matrix);
-      figures.setColorAt(i, color.setHex(rank === code ? 0x24344b : 0xffe4aa));
+      figures.setColorAt(i, color.setHex(rank === code ? 0x253956 : 0xf4e5c6));
       piece.visible = false;
     });
     figures.count = pieces.length;
-    figures.boundingSphere = null;
+    // A return to walking can catch a knight or a castle mid-hop.
+    bounds.radius = pieceReach + rise;
+    figures.boundingSphere = bounds;
+    figures.boundingBox = null;
     figures.instanceMatrix.needsUpdate = true;
     if (figures.instanceColor) figures.instanceColor.needsUpdate = true;
     if (figures.morphTexture) figures.morphTexture.needsUpdate = true;

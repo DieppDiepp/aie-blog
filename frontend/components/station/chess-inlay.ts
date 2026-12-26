@@ -1,4 +1,5 @@
 import * as T from "three";
+import { boardY } from "./chess-place";
 
 // Painted into the shared vertex buffers, independent of team colour.
 export function gilding(tint: number) {
@@ -209,7 +210,7 @@ export function boardShade() {
   function update(pieces: T.Group[]) {
     data.fill(0);
     for (const piece of pieces) {
-      const rise = piece.position.y - 1.05;
+      const rise = piece.position.y - boardY;
       if (rise >= 0.54 || piece.scale.x < 0.01) continue;
       const scale = size / 3;
       const cx = (piece.position.x + 0.009 + rise * 0.14) * scale + size * 0.5;

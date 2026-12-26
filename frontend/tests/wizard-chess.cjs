@@ -465,6 +465,102 @@ test("all three promenade ranges preserve the rank silhouettes without degenerat
   require("./.compiled/parts").disposeScene(board.root);
 });
 
+test("the promenade shells close across every seam and stay inside their animated bounds", () => {
+  const board = wizardChess(true);
+  const proxy = board.root.getObjectByName("Promenade chessmen");
+  const g = proxy.geometry;
+  const sample = new T.Mesh(g, proxy.material);
+  const vertex = new T.Vector3(), matrix = new T.Matrix4();
+  assert.equal(g.attributes.position.count, 66);
+  for (const normal of [g.attributes.normal, ...g.morphAttributes.normal])
+    for (let i = 0; i < normal.count; i++)
+      assert.ok(
+        Math.abs(vertex.fromBufferAttribute(normal, i).length() - 1) < 1e-5,
+      );
+  for (const distance of [18, 32, 80]) {
+    board.detail(distance);
+    const { start, count } = g.drawRange;
+    const edges = new Map();
+    for (let j = start; j < start + count; j += 3) {
+      for (let k = 0; k < 3; k++) {
+        const a = g.index.getX(j + k), b = g.index.getX(j + (k + 1) % 3);
+        const key = Math.min(a, b) * 256 + Math.max(a, b);
+        edges.set(key, (edges.get(key) ?? 0) + 1);
+      }
+    }
+    for (const n of edges.values()) assert.equal(n, 2);
+  }
+
+  function checkBounds() {
+    assert.ok(proxy.visible);
+    for (let i = 0; i < proxy.count; i++) {
+      proxy.getMorphAt(i, sample);
+      proxy.getMatrixAt(i, matrix);
+      for (let j = 0; j < g.attributes.position.count; j++) {
+        sample.getVertexPosition(j, vertex).applyMatrix4(matrix);
+        assert.ok(proxy.boundingSphere.containsPoint(vertex));
+      }
+    }
+    return proxy.boundingSphere.radius;
+  }
+  const rest = checkBounds();
+  board.detail(0);
+  board.move("b1", "a3", 0.5);
+  board.detail(18);
+  assert.ok(checkBounds() > rest);
+  board.setPosition("k6q/8/8/8/8/8/8/Q6K w - - 0 1");
+  assert.equal(checkBounds(), rest);
+  require("./.compiled/parts").disposeScene(board.root);
+});
+
+test("the portrait walk to the library never carves or draws chessmen behind the camera", () => {
+  const { chessSession } = require("./.compiled/chess-session");
+  const { table, boardY } = require("./.compiled/chess-place");
+  const { Walker, spawn } = require("./.compiled/movement");
+  const { walkReach, walkFocus } = require("./.compiled/lens");
+  const { boomLimit, frameBoom } = require("./.compiled/boom");
+  const scene = new T.Scene();
+  const camera = new T.PerspectiveCamera(53, 390 / 844, 0.1, 280);
+  const noop = () => {};
+  const session = chessSession(scene, camera, { play: noop }, noop, noop, noop);
+  const proxy = scene.getObjectByName("Promenade chessmen");
+  scene.updateMatrixWorld(true);
+  const cone = new T.Frustum(), projection = new T.Matrix4();
+  function inFrame() {
+    camera.updateMatrixWorld();
+    projection.multiplyMatrices(
+      camera.projectionMatrix,
+      camera.matrixWorldInverse,
+    );
+    return cone.setFromProjectionMatrix(projection).intersectsObject(proxy);
+  }
+  const yaw = 0.91, pitch = 0.147, reach = walkReach(camera.aspect, 1);
+  const ux = Math.sin(yaw), uz = Math.cos(yaw);
+  const target = new T.Vector3();
+  const w = new Walker({
+    ...spawn, x: -2.3, z: 9.35, yaw, heading: Math.PI + yaw,
+  });
+  w.keys.add("w");
+  w.keys.add("touchSprint");
+  for (let i = 0; i < 240; i++) {
+    const { x, z } = w.pose;
+    const d = boomLimit(w.pose, ux, uz, reach * Math.cos(pitch));
+    target.set(x, walkFocus(reach), z);
+    frameBoom(camera, target, ux, uz, d, reach, pitch);
+    assert.equal(inFrame(), false, "unexpected draw at step " + i);
+    assert.equal(session.nearby(camera, false, w.pose), false);
+    assert.ok(proxy.visible);
+    w.step(1 / 60);
+  }
+  assert.ok(w.pose.x < -18);
+  scene.traverse((m) => assert.ok(!m.isMesh || !m.userData.square));
+  camera.position.set(table.x, 2, table.z + 13);
+  camera.lookAt(table.x, boardY, table.z);
+  assert.ok(inFrame());
+  session.dispose();
+  require("./.compiled/parts").disposeScene(scene);
+});
+
 test("a distant walk releases even a partial chess set, turns and photographs keep it warm, and a stationary arrival finishes", () => {
   const { chessSession } = require("./.compiled/chess-session");
   const { table } = require("./.compiled/chess-place");
