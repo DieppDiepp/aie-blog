@@ -12,7 +12,7 @@ import type { installLab } from "./lab-instrument";
 import type { libraryIndex } from "./library-carousel";
 import type { Entry } from "./zones";
 import type { Leaf } from "./journal";
-import type { installJournal } from "./lectern";
+import type { installJournal, lecternWindow } from "./lectern";
 import { requestSheet } from "./pavilion-paint";
 import { prepareGlobes } from "./astronomy/globes";
 
@@ -57,6 +57,7 @@ type BridgeWork = { read?: () => boolean; upload?: () => boolean };
 type LocalRoom = {
   room: T.Group;
   journal?: ReturnType<typeof installJournal>;
+  window?: ReturnType<typeof lecternWindow>;
   bench?: ReturnType<typeof assembly<ReturnType<typeof installLab>>>;
   dome?: ReturnType<typeof observatoryRoom>;
   library?: ReturnType<typeof libraryIndex>;
@@ -92,6 +93,8 @@ export function pavilionStream(
   let generation = 0;
   let onIsland = false;
   let nearBank = false;
+  let distance2 = 0;
+  const printRange = 24 ** 2;
   let warming: { room: T.Group; work?: BridgeWork } | undefined;
   let conceal: (() => void) | undefined;
   function expose(id: Pavilion, local: LocalRoom) {
@@ -103,6 +106,7 @@ export function pavilionStream(
   function release() {
     generation++;
     onIsland = nearBank = false;
+    distance2 = 0;
     warming = undefined;
     conceal?.();
     conceal = undefined;
@@ -137,7 +141,7 @@ export function pavilionStream(
     if (!code) throw new Error("Room code is still loading");
     return code;
   }
-  function build(id: Pavilion): LocalRoom {
+  function build(id: Pavilion, distant = false): LocalRoom {
     const { common, device } = builders(id);
     // A direct arrival can skip preparation. F during a crossing finishes
     // the same buffers and hands their atlas to the completed room.
@@ -157,13 +161,16 @@ export function pavilionStream(
     }
     // Keep tools in their local coordinate system until the final moving
     // assembly has been baked. Only complete rooms reach the windows.
-    if (warm && device.id === "desk")
+    if (warm && device.id === "desk") {
+      const window = distant ? device.tools.lecternWindow(room) : undefined;
       return {
         room,
+        window,
         lectern: assembly(
-          device.tools.assembleLectern(room, reading?.journal()),
+          device.tools.assembleLectern(window?.rig ?? room, reading?.journal()),
         ),
       };
+    }
     if (warm && device.id === "plaza")
       return {
         room,
@@ -175,6 +182,29 @@ export function pavilionStream(
       return { room, bench };
     }
     return { room };
+  }
+  function study(local: LocalRoom) {
+    const { window, lectern } = local;
+    if (!window || !lectern) return;
+    if (local.journal) {
+      // Don't chatter between representations at the edge of the path.
+      const close = distance2 <= (window.rig.visible ? 18 : 15) ** 2;
+      if (close) warming = undefined;
+      window.detail(close);
+    } else if (distance2 <= printRange && !interior.busy) {
+      // Finish behind the window. F can take over this same generator
+      // between any two steps, without ever showing a partial binding.
+      const step = () => {
+        if (!lectern.advance()) return interior.queue(step);
+        local.journal = lectern.finish();
+        const { root } = local.journal;
+        bind(root);
+        if (prime) warming = { room: root };
+        study(local);
+        wake();
+      };
+      interior.queue(step);
+    }
   }
   function approach(point: Position, destination?: Position) {
     const next = nearbyPavilion(point, region);
@@ -193,14 +223,15 @@ export function pavilionStream(
     prepare(next);
     // Prepare on the bridge but spend the extra draws only once on the
     // island. Keep the view intact when backing away from the door.
-    if (next && next !== "sky" && display && !conceal) {
+    if (next && next !== "sky" && display && (!conceal || prepared?.window)) {
       const { site, radius, length } = bridges.find((b) => b.site.id === next)!;
-      const distance2 = (point.x - site.x) ** 2 + (point.z - site.z) ** 2;
+      distance2 = (point.x - site.x) ** 2 + (point.z - site.z) ** 2;
       // Leave the plaza and the first woodland batches their own frames.
       // A passer-by at the mouth of a bridge needs no room textures.
       nearBank = distance2 <= (radius + length * 0.4) ** 2;
       onIsland = distance2 <= radius ** 2;
       if (onIsland && prepared && !interior.busy) expose(next, prepared);
+      if (conceal && prepared?.window) study(prepared);
     }
   }
   function prepare(next: Pavilion | undefined, visit = false) {
@@ -226,14 +257,16 @@ export function pavilionStream(
         while (!work.advance()) {
           if (performance.now() >= until) return false;
         }
-        prepared = build(next);
+        prepared = build(next, !visit && distance2 > printRange);
         if (prepared.dome) {
           const dome = prepared.dome;
           assemble((until) => prepareGlobes(until) && dome.prepare());
           wake();
         } else {
           const local = prepared;
-          const device = local.bench ?? local.library ?? local.lectern;
+          const device = local.window
+            ? undefined
+            : local.bench ?? local.library ?? local.lectern;
           assemble(() => {
             if (device && !device.advance()) return false;
             if (onIsland) expose(next, local);
@@ -319,6 +352,7 @@ export function pavilionStream(
     }
     // A direct map arrival or an immediate F can beat either idle task.
     const local = prepared ?? build(id);
+    local.window?.detail(true);
     // An occupied room stays under the visit’s control. Its window
     // display survives the return walk until we cross the bridge.
     prepared = local.dome ? local : undefined;
@@ -338,10 +372,11 @@ export function pavilionStream(
     cachePrograms(gpu: { readonly hasFrame: boolean; readonly drained: boolean }) {
       // Don't let a saved bridge position add the room to primeFirstView.
       if (!warming || !prime || !gpu.hasFrame) return;
+      if (conceal && distance2 > printRange) return;
       const work = warming.work;
       if (!work) {
         // Bind the same hooks as display without moving the lamp.
-        bind(warming.room);
+        if (!conceal) bind(warming.room);
         warming.work = prime(warming.room);
         if (!warming.work) warming = undefined;
         // The upcoming outdoor fence will also cover our link requests.

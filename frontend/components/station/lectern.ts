@@ -3,9 +3,9 @@ import { worktopApproach } from "./worktop-lens";
 import { finishes } from "./instrument-finishes";
 import { focusDepth, type InstrumentSample } from "./instrument-frame";
 import { assembly } from "./assembly";
-import { bindJournal, type Leaf } from "./journal";
+import { bindJournal, journalBoard, type Leaf } from "./journal";
 import { alloy } from "./metalwork";
-import { box, drum, group, part } from "./parts";
+import { bake, box, drum, group, part } from "./parts";
 
 export { journal } from "./journal";
 
@@ -108,11 +108,63 @@ function linkage(root: T.Group, spine: T.Group) {
   };
 }
 
+function deskMount(interior: T.Group) {
+  return group(interior, 0.438, 0.856, -1.026);
+}
+
+// At the bank the whole journal spans only a few pixels. Keep its open
+// boards, gilt trim, ribbon and pen in the furniture's paint shader. No
+// screen-sized sheets or articulated links until the visitor approaches.
+export function lecternWindow(interior: T.Group) {
+  const rig = group(interior);
+  rig.visible = false;
+  const stand = deskMount(interior);
+  stand.name = "Window lectern";
+  const m = finishes();
+  box(stand, m.dark, 0, 0.006, 0, 0.475, 0.012, 0.35);
+  box(stand, m.gold, 0, 0.043, 0, 0.065, 0.068, 0.046);
+  box(stand, m.dark, 0.296, 0.009, -0.04, 0.018, 0.018, 0.179).rotation.y =
+    0.14;
+  const spread = group(stand, 0, 0.096);
+  spread.scale.setScalar(size);
+  spread.rotation.x = -Math.PI / 2 + 0.226;
+  for (const side of [-1, 1]) {
+    const board = group(spread);
+    board.rotation.y = side * -0.15;
+    journalBoard(board, m, side);
+  }
+  box(spread, m.red, 0.48, -0.409, 0.114, 0.061, 0.189, 0.011);
+  const paint = new T.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.56,
+    metalness: 0.11,
+    emissive: 0x1c1210,
+  });
+  stand.traverse((item) => {
+    if (!(item instanceof T.Mesh)) return;
+    const { geometry, material } = item;
+    const count = geometry.attributes.position.count;
+    const rgb = new T.BufferAttribute(new Uint16Array(3 * count), 3, true);
+    for (let i = 0; i < count; i++)
+      rgb.setXYZ(i, material.color.r, material.color.g, material.color.b);
+    geometry.setAttribute("color", rgb);
+    item.material = paint;
+  });
+  bake(stand, "painted");
+  return {
+    rig,
+    detail(active: boolean) {
+      rig.visible = active;
+      stand.visible = !active;
+    },
+  };
+}
+
 export function installJournal(interior: T.Group, first?: Leaf) {
   return assembly(assembleLectern(interior, first)).finish();
 }
 export function* assembleLectern(interior: T.Group, first?: Leaf) {
-  const root = group(interior, 0.438, 0.856, -1.026);
+  const root = deskMount(interior);
   root.name = "Studio lectern";
   const model = group(root);
   model.scale.setScalar(size);

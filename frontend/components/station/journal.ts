@@ -148,6 +148,16 @@ export function foldPage(geometry: T.PlaneGeometry, turn: number, tilt = 0.15) {
   }
   attrs.needsUpdate = true;
 }
+// The studio window and the moving journal share the binding dimensions.
+export function journalBoard(panel: T.Group, m: Binding, side: number) {
+  const x = side * 0.302;
+  box(panel, m.blue, x, 0, 0, 0.596, 0.827, 0.056);
+  for (const y of [-0.38, 0.38])
+    box(panel, m.gold, x, y, 0.032, 0.577, 0.024, 0.023);
+  box(panel, m.ivory, x, 0, 0.067, 0.55, 0.744, 0.075);
+  return x;
+}
+
 export function journal(p: T.Group, m: Binding, first?: Leaf) {
   return assembly(bindJournal(p, m, first)).finish();
 }
@@ -161,12 +171,8 @@ export function* bindJournal(p: T.Group, m: Binding, first?: Leaf) {
   print(face, first);
   let current = first;
   const covers = [-1, 1].map((side) => {
-    const panel = group(spine),
-      x = side * 0.302;
-    box(panel, m.blue, x, 0, 0, 0.596, 0.827, 0.056);
-    for (const y of [-0.38, 0.38])
-      box(panel, m.gold, x, y, 0.032, 0.577, 0.024, 0.023);
-    box(panel, m.ivory, x, 0, 0.067, 0.55, 0.744, 0.075);
+    const panel = group(spine);
+    const x = journalBoard(panel, m, side);
     for (let i = 0; i < 4; i++)
       box(
         panel,

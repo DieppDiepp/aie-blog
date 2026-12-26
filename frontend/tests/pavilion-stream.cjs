@@ -422,7 +422,7 @@ test("a bridge links the complete room once without drawing it or changing the l
   assert.equal(linked.length, 3);
 });
 
-test("study atlas and open pages reach the GPU on separate free bridge frames", (t) => {
+test("the bridge warms only furniture, then prints one page per free path frame", (t) => {
   const { primePavilion } = require("./.compiled/plaza-shade");
   const { bridges } = require("./.compiled/archipelago");
   const { x, z, start, length } = bridges.find((b) => b.site.id === "desk");
@@ -446,7 +446,9 @@ test("study atlas and open pages reach the GPU on separate free bridge frames", 
     },
   });
   const available = { hasFrame: true, drained: true };
-  for (const count of [3, 1, 0]) {
+  const target = site("desk");
+  const path = (r) => ({ x: target.x - r * x, z: target.z - r * z });
+  for (const count of [3, 2, 1, 0]) {
     stream.approach(bridge);
     finish();
     while (jobs.length) jobs.shift().run();
@@ -464,9 +466,26 @@ test("study atlas and open pages reach the GPU on separate free bridge frames", 
       assert.equal(sent.length, before + i, "busy GPU");
       stream.cachePrograms(available);
       assert.equal(sent.length, before + i + 1);
-      stream.approach(bridge);
-      stream.cachePrograms(far);
-      stream.approach(bank);
+      if (i === 0) {
+        stream.approach(bridge);
+        stream.cachePrograms(far);
+        stream.approach(bank);
+        stream.cachePrograms(available);
+        stream.approach(path(31));
+        stream.cachePrograms(available);
+        assert.equal(room.getObjectByName("Studio lectern"), undefined);
+        assert.equal(sent.length, before + 1, "no page upload on the bridge");
+        if (count > 1) {
+          stream.approach(path(23));
+          while (jobs.length) jobs.shift().run();
+          assert.ok(room.getObjectByName("Studio lectern"));
+          stream.cachePrograms(available); // link hidden detail
+        }
+      } else {
+        stream.approach(path(26));
+        stream.cachePrograms(far);
+        stream.approach(path(22));
+      }
     }
     if (count === 3) {
       stream.cachePrograms(available);
@@ -476,16 +495,92 @@ test("study atlas and open pages reach the GPU on separate free bridge frames", 
       assert.deepEqual(maps.slice(1).map((m) => [m.image.width, m.image.height]),
         [[768, 1040], [768, 1040]]);
     }
-    if (count !== 1) {
+    if (count !== 1 && count !== 2) {
       stream.approach(landing(site("desk")));
       assert.equal(shown.at(-1), room);
       stream.cachePrograms(available);
     }
     stream.approach(hub);
     stream.cachePrograms(available);
-    assert.equal(sent.length, before + count, "never upload after exposure or eviction");
+    assert.equal(sent.length, before + count, "never upload after the corresponding reveal or eviction");
     assert.deepEqual(new Set(disposed), new Set(sent));
     assert.equal(disposed.length, sent.length);
+  }
+});
+
+test("one open book behind glass, with stable boards, hysteresis and immediate F takeover", (t) => {
+  const { bridges } = require("./.compiled/archipelago");
+  const { x, z, site } = bridges.find((b) => b.site.id === "desk");
+  const path = (r) => ({ x: site.x - r * x, z: site.z - r * z });
+  let room;
+  const { stream, scene, jobs, finish } = workers(t, undefined, undefined, {
+    display(_, node) {
+      room = node;
+      node.position.set(site.x, 0.5, site.z);
+      node.rotation.y = entranceYaw(site);
+      scene.add(node);
+      return () => node.removeFromParent();
+    },
+  });
+  const visible = () => {
+    const meshes = [];
+    room.traverseVisible((item) => {
+      if (item.isMesh) meshes.push(item);
+    });
+    return meshes;
+  };
+  for (const steps of [0, 2, 100]) {
+    stream.approach(path(41));
+    finish();
+    while (jobs.length) jobs.shift().run();
+    stream.approach(path(32));
+    const stand = room.getObjectByName("Window lectern");
+    const [book] = stand.children;
+    assert.equal(stand.children.length, 1);
+    assert.ok(visible().includes(book));
+    assert.equal(book.geometry.index.count / 3, 144);
+    assert.equal(book.material.map, null);
+    assert.ok(book.geometry.attributes.color.normalized);
+    assert.equal(room.getObjectByName("Studio lectern"), undefined);
+    const total = visible().length;
+    stream.approach(path(23));
+    for (let i = 0; i < steps && jobs.length; i++) jobs.shift().run();
+    assert.equal(visible().length, total, "no partial bindings");
+    if (steps === 100) {
+      for (const [r, near] of [[16, false], [14, true], [17, true], [19, false]]) {
+        stream.approach(path(r));
+        assert.equal(visible().includes(book), !near);
+        assert.equal(visible().length, total + (near ? 20 : 0));
+      }
+    }
+    const local = stream.enter("desk");
+    const existing = room.getObjectByName("Studio lectern");
+    local.journal ??= local.lectern.finish();
+    if (existing) assert.equal(existing, local.journal.root);
+    while (jobs.length) jobs.shift().run();
+    assert.equal(visible().length, total + 20);
+    assert.ok(!visible().includes(book));
+    assert.equal(room.getObjectsByProperty("name", "Studio lectern").length, 1);
+    room.updateWorldMatrix(true, true);
+    const sides = room.getObjectsByProperty("name", "journal-author");
+    assert.equal(sides.length, 2);
+    for (const [i, panel] of sides.entries()) {
+      const point = new T.Vector3((i ? 1 : -1) * 0.302 + 0.275, 0.372, 0.1045);
+      panel.localToWorld(point);
+      const packed = book.geometry.attributes.position;
+      const v = new T.Vector3();
+      let error = Infinity;
+      for (let k = 0; k < packed.count; k++)
+        error = Math.min(error, book.localToWorld(v.fromBufferAttribute(packed, k)).distanceTo(point));
+      assert.ok(error < 1e-6, "ivory block stays on the same hinge");
+    }
+    let released = 0;
+    book.geometry.addEventListener("dispose", () => released++);
+    stream.park("desk", local);
+    stream.approach(path(26));
+    assert.ok(visible().includes(book));
+    stream.approach(hub);
+    assert.equal(released, 1);
   }
 });
 
