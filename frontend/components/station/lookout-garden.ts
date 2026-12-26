@@ -3,7 +3,7 @@ import { part } from "./parts";
 import { scatter } from "./scatter";
 import { mountLantern, type bridgeLantern } from "./island-deck";
 import { lookoutBanks, lookoutLights } from "./lookout-border";
-import { vineAttributes } from "./plaza-vines";
+import { vineAttributes, vineV } from "./plaza-vines";
 
 type Finish = Record<"white" | "ivory" | "brass" | "ink", T.Material>;
 
@@ -90,7 +90,7 @@ export function lookoutGarden(
           const p = at(t, endCap ? 0.32 + 0.31 * (d - 0.32) : d);
           const i = xyz.length / 3;
           xyz.push(p.x, y, p.z);
-          uv.push(row ? u : 1 - u, 1 - (row + 0.022 + 0.956 * v) / 2);
+          uv.push(row ? u : 1 - u, vineV(row, v));
           const shade = sun * light;
           color.push(0.97 * shade, shade, 0.9 * shade + 0.027, sway);
           if (col && i > column) {

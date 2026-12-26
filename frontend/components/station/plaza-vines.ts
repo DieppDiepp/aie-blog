@@ -31,6 +31,18 @@ export function vineAttributes(
   );
 }
 
+// Five samples along the lower outline of each atlas row. Drop is
+// measured from the top inset, so the painted tips and the geometry
+// taper together. Mirror the samples as a pair at the opposite rail.
+export const vineHem = [
+  [[0.015, 0.54], [0.235, 0.86], [0.41, 0.61], [0.685, 1], [0.985, 0.54]],
+  [[0.015, 0.62], [0.236, 0.96], [0.55, 0.75], [0.876, 1], [0.985, 0.62]],
+] as const;
+
+export function vineV(row: number, drop: number) {
+  return 1 - (row + 0.022 + 0.956 * drop) / 2;
+}
+
 export function terraces(
   load: LoadSheet = localSheet,
   air = new Crosswind(),
@@ -81,21 +93,33 @@ export function terraces(
     h: number,
     row: number,
   ) {
-    const geo = new T.PlaneGeometry(1, 1, 7, 3);
-    const { position, uv } = geo.attributes;
-    const colors = new Float32Array(position.count * 4);
-    for (let i = 0; i < position.count; i++) {
-      const u = uv.getX(i),
-        v = 1 - uv.getY(i);
-      const a = angle + ((u - 0.5) * width) / radius;
-      const lip = v === 0 ? -0.18 : 0.06 + 0.068 * Math.sin(v * 4);
-      const r = radius + lip;
-      position.setXYZ(i, r * Math.sin(a), y + h * (0.32 - v), r * Math.cos(a));
-      uv.setXY(i, angle < 0 ? 1 - u : u, 1 - (row + 0.022 + 0.956 * v) / 2);
-      const light = 0.83 + 0.15 * Math.cos(a + 0.25) - 0.3 * v;
-      colors.set([light, light + 0.01, light + 0.05, v * v], 4 * i);
+    const positions: number[] = [],
+      uv: number[] = [],
+      colors: number[] = [],
+      faces: number[] = [];
+    // One crease across the ledge. The roots start under the canopy,
+    // the leading edge catches the sun and the curtain hangs below it.
+    for (const [u, end] of vineHem[row]) {
+      const offset = (angle < 0 ? 0.5 - u : u - 0.5) * width;
+      const a = angle + offset / radius;
+      const sn = Math.sin(a),
+        cs = Math.cos(a);
+      const sun = 0.85 + 0.14 * Math.cos(a + 0.25);
+      const first = positions.length / 3;
+      for (const v of [0, 0.32, end]) {
+        const r = radius + (v === 0 ? -0.18 : 0.06 + 0.068 * Math.sin(v * 4));
+        const p = positions.length / 3;
+        positions.push(r * sn, y + h * (0.32 - v), r * cs);
+        uv.push(u, vineV(row, v));
+        const light = sun * (1 - v * 0.36);
+        colors.push(light, light, light + 0.058 * v, v * v);
+        if (first && p > first) faces.push(p - 4, p - 3, p, p - 4, p, p - 1);
+      }
     }
-    vineAttributes(geo, uv.array, colors);
+    const geo = new T.BufferGeometry();
+    geo.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+    vineAttributes(geo, uv, colors);
+    geo.setIndex(faces);
     part(parent, geo, material, 0, 0, 0);
   }
   return {
@@ -175,14 +199,16 @@ export function hangingGardens(
           );
         }
         const flip = (side > 0) !== (i % 2 === 1);
-        for (let j = 0; j <= 4; j++) {
-          const u = j / 4;
+        const hem = vineHem[row];
+        for (let j = 0; j < hem.length; j++) {
+          const [tex, end] = hem[flip ? j : hem.length - 1 - j];
+          const u = flip ? tex : 1 - tex;
           const a = bearing + ((u - 0.5) * width) / 35.6;
           const sn = Math.sin(a),
             cs = Math.cos(a);
           const edge = 4 * (u - 0.5) ** 2;
           const rise = 0.22 + 0.51 * rand() - 0.54 * edge;
-          const light = (0.78 - 0.16 * sn - 0.09 * cs) * (1 - 0.37 * edge);
+          const light = (0.84 - 0.15 * sn - 0.09 * cs) * (1 - 0.26 * edge);
           // The end columns tuck back against the bank. The middle
           // columns droop independently, keeping the strands unequal.
           const length = h * (0.91 + 0.22 * rand() - 0.37 * edge);
@@ -191,10 +217,10 @@ export function hangingGardens(
           function leaf(r: number, y: number, v: number, k: number) {
             const p = positions.length / 3;
             positions.push(site.x + r * sn, y, site.z + r * cs);
-            uv.push(flip ? u : 1 - u, 1 - (row + 0.022 + 0.956 * v) / 2);
-            const tint = light * (1 - v * 0.55);
+            uv.push(tex, vineV(row, v));
+            const tint = light * (1 - v * 0.43);
             colors.push(
-              tint * (cold ? 0.31 : 0.83),
+              tint * (cold ? 0.31 : 0.95),
               tint * (cold ? 0.96 : 1),
               tint * (cold ? 1.37 : 0.95) + 0.042,
               k === 3 ? 1 : 0,
@@ -204,7 +230,8 @@ export function hangingGardens(
           leaf(33.82, -0.45, 0.68, 0);
           leaf(peak, rise, 0.055 + 0.081 * rand(), 1);
           leaf(35.57 + 0.15 * rand(), -0.55, 0.39 + 0.11 * rand(), 2);
-          leaf(tip, -length, 1, 3);
+          // Never pull a free tip up into the lamp rail.
+          leaf(tip, -Math.max(1.02, length * end), end, 3);
         }
       }
     }

@@ -572,6 +572,93 @@ test("island banks follow the last walking ring and stop inside the ledge above 
   assert.equal(shader.uniforms.strata.value, stone);
 });
 
+test("the cropped terrace atlas keeps a filtering margin around the painted shoots", (t) => {
+  const land = new T.Group();
+  const { plant } = lib("plaza-vines").terraces(() => new T.Texture());
+  plant(land, "desk");
+  t.after(() => lib("parts").disposeScene(land));
+  // Read the actual hem after UV packing, including the mirrored side.
+  const rows = [];
+  for (const { geometry } of land.children) {
+    const { uv } = geometry.attributes;
+    const row = Number(uv.getY(0) < 0.5);
+    const top = (1 - uv.getY(0)) * 576;
+    const tips = [];
+    for (let i = 2; i < uv.count; i += 3)
+      tips.push([uv.getX(i) * 576, (1 - uv.getY(i)) * 576]);
+    tips.sort((a, b) => a[0] - b[0]);
+    rows[row] = { top, tips };
+  }
+
+  const pollen = [0, 0];
+  let scale = 1, offset = 0, marks = 0, margin = Infinity;
+  function point(x, y) {
+    const { top, tips } = rows[Number(offset > 0)];
+    x *= scale;
+    y = offset + y * scale;
+    const j = tips.findIndex(([u]) => u >= x);
+    assert.ok(j > 0, "brush crosses the side seam");
+    const [a, b] = tips[j - 1], [c, d] = tips[j];
+    const hem = b + ((d - b) * (x - a)) / (c - a);
+    margin = Math.min(margin, x - tips[0][0], tips.at(-1)[0] - x, y - top, hem - y);
+  }
+  lib("garden-paint").trailingFlowers({
+    save() {}, restore() {}, beginPath() {},
+    scale(x, y) { assert.equal(x, y); scale = x; },
+    translate(x, y) { assert.equal(x, 0); offset += y * scale; },
+    moveTo: point, lineTo: point,
+    quadraticCurveTo(x, y, u, v) { point(x, y); point(u, v); },
+    arc(x, y, r) {
+      pollen[Number(offset > 0)]++;
+      for (const dx of [-r, r]) for (const dy of [-r, r]) point(x + dx, y + dy);
+    },
+    fill() { marks++; },
+    stroke() { marks++; },
+  });
+  assert.ok(margin >= 5, "minimum atlas clearance in pixels: " + margin);
+  assert.ok(pollen[0] >= 160 && pollen[1] > pollen[0]);
+  assert.ok(marks <= 8000, "worker and synchronous fallback share a paint budget");
+});
+
+test("hanging gardens taper without bridging the gaps between conservatory bays", (t) => {
+  const land = new T.Group();
+  const { material, plant } = lib("plaza-vines").terraces(() => new T.Texture());
+  const { conservatory } = lib("ship-layout").superstructure;
+  const crown = () => {};
+  t.after(() => lib("parts").disposeScene(land));
+  for (const id of ["plaza", "desk", "core"]) plant(land, id);
+  lib("plaza-vines").hangingGardens(land, material, crown);
+  lib("winter-garden").winterGarden(land, conservatory.x, crown, material);
+  const a = new T.Vector3(), b = a.clone(), c = a.clone();
+  let faces = 0, area = 0;
+  for (const mesh of land.children) {
+    const { index, attributes: { position, uv } } = mesh.geometry;
+    assert.equal(mesh.material, material);
+    for (let i = 0; i < index.count; i += 3) {
+      const [j, k, l] = [0, 1, 2].map(d => index.getX(i + d));
+      const row = uv.getY(j) < 0.5;
+      assert.equal(uv.getY(k) < 0.5, row);
+      assert.equal(uv.getY(l) < 0.5, row);
+      if (mesh.name === "West garlands") {
+        const bay = Math.floor(j / 15);
+        assert.equal(Math.floor(k / 15), bay);
+        assert.equal(Math.floor(l / 15), bay);
+      }
+      a.fromBufferAttribute(position, j);
+      b.fromBufferAttribute(position, k);
+      c.fromBufferAttribute(position, l);
+      const size = b.sub(a).cross(c.sub(a)).length() / 2;
+      assert.ok(size > 1e-6);
+      area += size;
+      faces++;
+    }
+  }
+  assert.ok(faces <= 1350);
+  assert.ok(area < 810, "unscaled area of cutout sheets: " + area);
+  lib("parts").bake(land, "compact");
+  assert.equal(land.children.length, 1);
+});
+
 test("hanging flowers leave each spillway open, with fixed roots and windblown tips", (t) => {
   const land = new T.Group();
   const { terraces, hangingGardens } = lib("plaza-vines");

@@ -206,82 +206,116 @@ export function spray(c: Brush, seed: number, bloom: boolean) {
   }
 }
 
-// Two varieties on one cutout sheet. Reuse the same plant across the
-// curved eaves, varying the reach of the tendrils and the angle of the lip.
+// Two rows of the same 576 px sheet. The hanging shoots overlap in depth,
+// with cool back leaves, a sunlit fold, then clusters of flowers.
 export function trailingFlowers(c: Brush) {
-  c.scale(1.5, 1.5);
   const rand = scatter(8877);
-  function oval(
-    x: number,
-    y: number,
-    r: number,
-    w: number,
-    a: number,
-    color: string,
-  ) {
-    c.beginPath();
-    c.ellipse(x, y, r, w, a, 0, Math.PI * 2);
-    c.fillStyle = color;
-    c.fill();
-  }
+  c.save();
+  c.scale(1.5, 1.5);
   for (let row = 0; row < 2; row++) {
-    c.save();
-    c.translate(0, row * 192);
-    const colors = row
-      ? ["#0d261b", "#1f4121", "#51682a", "#819333", "#c4be69"]
-      : ["#0b2422", "#1a3828", "#39532d", "#668439", "#aabd66"];
-    const flower = row
-      ? ["#ad561a", "#e8952a", "#ffdc79"]
-      : ["#9c2857", "#e63a62", "#ff8290"];
-    const buds = [];
-    for (let i = 0; i < 78; i++) {
-      const base = 18 + rand() * 348;
-      const depth = Math.min(1, (base - 6) * 0.035, (378 - base) * 0.035);
-      const y = 19 + rand() * 23;
-      const reach = (24 + 50 * rand() + 84 * Math.pow(rand(), 8)) * depth;
-      let x = base;
-      const count = Math.ceil(reach / 5);
-      for (let j = 0; j < count; j++) {
-        const v = y + (Math.min(135, reach) * j) / count;
-        x = Math.max(17, Math.min(367, x + Math.sin(i + j * 0.7) * 2));
-        const s = 1 - (0.52 * j) / count;
-        const a = 0.48 + rand() * 0.61;
-        for (const side of [-1, 1]) {
-          const px = x + side * 4.5 * s;
-          const shade = rand() + 0.68 * (1 - j / count) + (0.77 * i) / 78;
-          oval(px, v + 2, 8 * s, 3.1 * s, side * a, colors[0]);
-          oval(
-            px,
-            v,
-            7.5 * s,
-            2.9 * s,
-            side * a,
-            colors[Math.min(4, Math.floor(shade * 2))],
-          );
-          if (i > 52 && rand() < 0.115) {
-            for (let f = 0; f < 3; f++)
-              buds.push([px + rand() * 12 - 6, v + rand() * 10 - 5, s]);
+    if (row) c.translate(0, 192);
+    const leaves = row
+      ? ["#18392f", "#275038", "#4d7034", "#77963b", "#a4bc57", "#e4db8c"]
+      : ["#123c37", "#1c5345", "#356f4b", "#608f48", "#98b957", "#d6da88"];
+    const petals = row
+      ? ["#b95122", "#ef852b", "#ffb439", "#ffe587", "#fff7cf"]
+      : ["#942453", "#d52e60", "#ff5682", "#ffabb0", "#fff0ba"];
+    // Broad, forked banks of rose flowers and longer trails of gold.
+    const drops = row
+      ? [91, 63, 148, 76, 119, 60, 81, 153, 97]
+      : [59, 127, 85, 66, 100, 154, 74, 127, 49];
+    const blooms: [number, number, number][] = [];
+    function leaf(x: number, y: number, u: number, v: number, light: number) {
+      const a = x + u * 0.42,
+        b = y + v * 0.42;
+      const w = 0.33 + rand() * 0.34;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.quadraticCurveTo(a + v * w, b - u * w, x + u, y + v);
+      c.quadraticCurveTo(a - v * w, b + u * w, x, y);
+      c.fillStyle = leaves[light];
+      c.fill();
+      if (light < 2) return;
+      // One plane of the folded leaf catches the sky.
+      c.beginPath();
+      c.moveTo(x, y);
+      c.quadraticCurveTo(a + v * w, b - u * w, x + u, y + v);
+      c.fillStyle = leaves[light + 1];
+      c.fill();
+    }
+    const lanes = [0, -1, 1, -0.5, 0.5];
+    for (let i = 0; i < drops.length; i++) {
+      const start = 32 + i * 40 + (rand() - 0.5) * 9;
+      const angle = (rand() - 0.5) * 0.48;
+      for (let k = 0; k < lanes.length; k++) {
+        const lane = lanes[k];
+        const top = 22 + rand() * 10;
+        const span = drops[i] * (k ? 0.43 + 0.49 * rand() : 1);
+        const steps = Math.ceil(span / 7);
+        const arch = lane * (9 + rand() * 13) + (rand() - 0.5) * 15;
+        let lastX = 0, lastY = 0;
+        for (let j = steps; j >= 0; j--) {
+          const t = j / steps;
+          const bend = arch * Math.sin(3.2 * t) + angle * t * span;
+          const x = Math.max(29, Math.min(355, start + bend + 11 * lane));
+          const y = top + t * (span - 17);
+          if (j !== steps) {
+            c.beginPath();
+            c.moveTo(lastX, lastY);
+            c.lineTo(x, y);
+            c.strokeStyle = leaves[1];
+            c.lineWidth = 2.2 - t;
+            c.stroke();
           }
+          lastX = x;
+          lastY = y;
+          const size = (1 - 0.56 * t) * (0.82 + 0.32 * rand());
+          for (const sign of [-1, 1]) {
+            const dx = sign * (8 + 11 * rand()) * size;
+            const dy = (rand() * 18 + 12 * t - 5) * size;
+            const light = Math.floor(0.28 + (1 - t) + 0.46 * k + rand() * 1.87);
+            leaf(x, y, dx, dy, Math.min(4, light));
+          }
+          // Leave gaps near the rim between the yellow racemes.
+          const fertile = k >= 2 || (row && k === 0 && t > 0.45);
+          if (fertile && rand() < (row && t < 0.45 ? 0.09 : 0.16))
+            blooms.push([x, y, 0.54 + 0.52 * size]);
         }
       }
     }
-    for (const [x, y, s] of buds) {
-      const size = 2.4 * s + 0.69;
-      for (let i = 0; i < 5; i++) {
-        const a = i * Math.PI * 0.4;
-        oval(
-          x + size * Math.cos(a),
-          y + size * Math.sin(a),
-          size * 1.35,
-          size * 0.86,
-          a,
-          flower[i === 4 ? 2 : i > 1 ? 0 : 1],
-        );
+
+    const lobes = row ? 3 : 5;
+    const n = row ? 8 : 5;
+    for (const [x, y, scale] of blooms) {
+      const sun = rand() * 0.63 + Math.max(0, 1 - y / 115) * 0.37;
+      for (let j = n - 1; j >= 0; j--) {
+        const a = j * 2.4 + x;
+        const spread = row ? 8 - j * 0.64 : Math.sqrt(j) * 5;
+        const px = x + spread * Math.cos(a) * scale;
+        const fall = row ? 3.6 * j - 4 : 4 * Math.sin(a) * Math.sqrt(j);
+        const py = y + fall * scale;
+        const r = (5.4 + 3 * rand() - j * 0.46) * scale;
+        // Folded bracts around a pinpoint of warm pollen.
+        for (let p = 0; p < lobes; p++) {
+          const b = (2 * Math.PI * p) / lobes + 0.45 * rand() + a * 0.37;
+          const u = r * Math.cos(b),
+            v = r * Math.sin(b);
+          c.beginPath();
+          c.moveTo(px, py);
+          c.quadraticCurveTo(px + u + v, py + v - u, px + u, py + v);
+          c.quadraticCurveTo(px + u - v, py + v + u, px, py);
+          const lit = sun + 0.51 * rand() - (0.47 * v) / r - 0.05 * j;
+          c.fillStyle = petals[Math.min(3, Math.max(0, Math.floor(2.37 * lit)))];
+          c.fill();
+        }
+        c.beginPath();
+        c.arc(px, py, r * 0.21, 0, 2 * Math.PI);
+        c.fillStyle = petals[j >= 3 ? 3 : 4];
+        c.fill();
       }
-      oval(x, y, 1.22, 1.02, 0, "#ffefa0");
     }
-    c.restore();
   }
+  c.restore();
 }
 
 // A whorl seen from the end of a branch. The same pointed silhouette

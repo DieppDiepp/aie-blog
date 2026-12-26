@@ -1,5 +1,5 @@
 import * as T from "three";
-import { vineAttributes } from "./plaza-vines";
+import { vineAttributes, vineHem, vineV } from "./plaza-vines";
 import { part } from "./parts";
 import { scatter } from "./scatter";
 import type { foliageCanopy } from "./foliage";
@@ -49,22 +49,34 @@ export function winterGarden(
       const row = (level + (bay % 3 === 0 ? 1 : 0)) % 2;
       const h = (level === 2 ? 0.62 : 0.71) + rand() * 0.83;
       const curve = rand() * 0.38;
-      for (let j = 0; j < 3; j++) {
-        const offset = (j - 1) * w;
-        const end = h * (0.71 + 0.29 * rand());
-        for (let i = 0; i < 3; i++) {
+      const flip = (bay + level) % 2 === 0;
+      // Keep three random heights per bay. The following crowns depend
+      // on the same seed sequence as the balcony below them.
+      const left = rand(), middle = rand(), right = rand();
+      const sun = 0.91 - 0.15 * sz - 0.09 * sx;
+      const start = points.length / 3;
+      for (const [u, end] of vineHem[row]) {
+        const t = flip ? 1 - 2 * u : 2 * u - 1;
+        const offset = t * w;
+        const fall = middle + ((t < 0 ? left : right) - middle) * Math.abs(t);
+        const drop = h * (0.71 + 0.29 * fall) * end;
+        const first = points.length / 3;
+        function sprig(d: number, dy: number, v: number, sway: number) {
           const k = points.length / 3;
-          const depth = lip + [-0.42, 0.156 + curve * 0.33, 0.18 + curve][i];
           points.push(
-            x + sx * depth + sz * offset,
-            y + [0.27, 0.15, -end][i],
-            sz * depth - sx * offset,
+            x + sx * (lip + d) + sz * offset,
+            y + dy,
+            sz * (lip + d) - sx * offset,
           );
-          const light = (0.88 - 0.19 * sz) * [1, 0.93, 0.49][i];
-          color.push(light, light + 0.008, light + 0.034, i === 2 ? 1 : 0);
-          uv.push(j * 0.49 + 0.01, 1 - 0.5 * (row + [0.023, 0.268, 0.97][i]));
-          if (j && i) faces.push(k - 4, k - 3, k, k - 4, k, k - 1);
+          const light = sun * (1 - 0.4 * v);
+          color.push(light, light, light + 0.052 * v, sway);
+          uv.push(u, vineV(row, v));
+          if (first > start && k > first)
+            faces.push(k - 4, k - 3, k, k - 4, k, k - 1);
         }
+        sprig(-0.42, 0.27, 0, 0);
+        sprig(0.156 + curve * 0.33, 0.15, 0.26, 0);
+        sprig(0.18 + curve, -drop, end, 1);
       }
     }
   }

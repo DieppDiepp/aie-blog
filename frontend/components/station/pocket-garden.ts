@@ -1,5 +1,5 @@
 import * as T from "three";
-import { vineAttributes } from "./plaza-vines";
+import { vineAttributes, vineV } from "./plaza-vines";
 import { grow, type Limb } from "./wood";
 import { scatter } from "./scatter";
 import { part } from "./parts";
@@ -134,7 +134,7 @@ export function pocketGarden(
         const v = k === 0 ? 0.81 : k === 1 ? tips : 1;
         const p = positions.length / 3;
         positions.push(soilX * sn * r, y, soilZ * cs * r);
-        uv.push(i % 3 ? 1 - u : u, 1 - (row + 0.022 + 0.956 * v) / 2);
+        uv.push(i % 3 ? 1 - u : u, vineV(row, v));
         const shade = k === 1 ? 0.9 - s * (0.1 * sn + 0.06 * cs) : 0.41;
         colors.push(shade, shade, shade + 0.04, k === 1 ? 1 : 0);
         if (j && k) indices.push(p - 4, p - 3, p, p - 4, p, p - 1);
