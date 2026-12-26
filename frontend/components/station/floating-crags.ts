@@ -167,5 +167,7 @@ export function floatingCrags(land: T.Group, stone: T.DataTexture) {
           `,
         );
   };
-  land.add(new T.Mesh(geometry, material));
+  const mesh = new T.Mesh(geometry, material);
+  land.add(mesh);
+  return mesh;
 }

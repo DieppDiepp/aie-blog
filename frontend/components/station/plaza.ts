@@ -13,7 +13,12 @@ import { gardenSight, islandGardens } from "./island-gardens";
 import { limestone, patina } from "./limestone";
 import { pavilionLight } from "./pavilion-light";
 import { plazaSun } from "./sun-pass";
-import { primeLand, primePavilion, shadeStructure } from "./plaza-shade";
+import {
+  primeHorizon,
+  primeLand,
+  primePavilion,
+  shadeStructure,
+} from "./plaza-shade";
 import { relic } from "./relic";
 import { elder } from "./elder";
 import { terrainHeight } from "./terrain";
@@ -195,7 +200,7 @@ export function plaza(
     air.force,
   );
   promenadeEdge(land, palette);
-  const { gallery, lookout } = windows();
+  const { gallery, lookout, finish: windowPaint } = windows();
   // The two largest glazed roofs bookend the batch. A camera focused
   // on the central bridges can skip both without another glass draw.
   const easternDome = group(land);
@@ -364,7 +369,7 @@ export function plaza(
   });
   // Both rims already use indexed batches in land space. Keep their
   // packed normals and avoid copying them through the plaza bake.
-  floatingCrags(land, stone);
+  const crags = floatingCrags(land, stone);
   const leaf = foliage[0].map!;
   const gardenView = islandGardens(land, leaf, air);
   const whenShaded = shadeStructure(
@@ -575,6 +580,52 @@ export function plaza(
     (room) => primePavilion(renderer, scene, camera, room),
   );
   lamp.bind(scene);
+
+  let firstOutdoor = true;
+  let readHorizon: (() => boolean) | undefined;
+  function cacheOutdoor(gpu: Parameters<typeof rooms.cachePrograms>[0]) {
+    if (!gpu.hasFrame) return;
+    if (firstOutdoor) {
+      firstOutdoor = false;
+      // Check the last submitted lens, before advancing the walk. The
+      // normal arrival already saw the horizon. Leave it and any room
+      // arrivals on the existing path, with no additional scene scan.
+      const { x, z } = camera.position;
+      if (
+        camera.matrixWorld.elements[9] > 0.42 &&
+        x * x + z * z < 100 &&
+        !rooms.local
+      ) {
+        // The wall panels were merged before sector culling. Borrow
+        // their baked geometry, not the original window templates.
+        const panels = land.children.filter((part) => {
+          if (!(part instanceof T.Mesh)) return false;
+          const paint = part.material;
+          return Array.isArray(paint)
+            ? paint.length === 1 && paint[0] === windowPaint
+            : paint === windowPaint;
+        });
+        readHorizon = primeHorizon(renderer, scene, camera, [
+          gates.slides,
+          ...panels,
+          crags,
+          gardenView.mesh,
+          stories[0].mesh,
+          woodland.treeline,
+          standards.mesh,
+          ...transit.car.children,
+        ]);
+        if (readHorizon) return;
+      }
+    }
+    // A fast crossing can reach the streaming region before the queue
+    // drains. Give the room priority and leave any outstanding lookups
+    // to the renderer rather than waiting or polling twice.
+    if (readHorizon && rooms.local) readHorizon = undefined;
+    if (readHorizon) {
+      if (gpu.drained && readHorizon()) readHorizon = undefined;
+    } else rooms.cachePrograms(gpu);
+  }
   const splitCourt = courtSurface(land, floor);
   // A saved position can already be at a door. Start the matching painter
   // before the first shadow and shader passes monopolise the UI thread.
@@ -1346,7 +1397,7 @@ export function plaza(
     skyWeights: sky.uniforms.skyWeights,
     sunlight,
     prime: () => primeLand(renderer, scene, camera, land),
-    cachePavilion: rooms.cachePrograms,
+    cacheOutdoor,
     shaft(dt: number, reduce: boolean, progress: number, lens: T.Camera) {
       motor(dt, reduce, true, progress);
       // The walking lens stays parked. Cull against the travelling lens

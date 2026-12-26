@@ -100,7 +100,39 @@ export function primePavilion(
   room: T.Group,
 ) {
   if (!renderer.compile || renderer.getContext().isContextLost()) return;
-  const batch = visibleBatch(room, camera);
+  return linkBatch(renderer, scene, camera, visibleBatch(room, camera));
+}
+
+// When the camera is pressed against the well, the first frame can be
+// almost vertical. As the boom extends, the whole far shore becomes
+// visible in two or three frames. Link its permanent, already-built
+// meshes as a batch before Three starts drawing the bridge. A zero
+// instance count or empty index groups here are temporary culling state.
+export function primeHorizon(
+  renderer: T.WebGLRenderer,
+  scene: T.Scene,
+  camera: T.Camera,
+  leaves: T.Object3D[],
+) {
+  if (!renderer.compile || renderer.getContext().isContextLost()) return;
+  const batch = new T.Group();
+  for (const mesh of leaves) {
+    if (
+      mesh instanceof T.Mesh &&
+      !mesh.children.length &&
+      mesh.layers.test(camera.layers)
+    )
+      batch.children.push(mesh);
+  }
+  return linkBatch(renderer, scene, camera, batch);
+}
+
+function linkBatch(
+  renderer: T.WebGLRenderer,
+  scene: T.Scene,
+  camera: T.Camera,
+  batch: T.Group,
+) {
   if (!batch.children.length) return;
   const programs = renderer.info.programs;
   const first = programs?.length;

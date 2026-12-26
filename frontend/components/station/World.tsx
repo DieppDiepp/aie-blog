@@ -1790,7 +1790,7 @@ function MountedWorld({
           return;
         }
         if (submit) {
-          if (primeWalk) city.cachePavilion(outdoors);
+          if (primeWalk) city.cacheOutdoor(outdoors);
           walkResolution(elapsed, active, live, outdoors.interval);
         }
         dirty = false;

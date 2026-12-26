@@ -237,6 +237,7 @@ function canopy(
     settle(line?.dt ?? 1);
   }
   return {
+    silhouette: far.mesh,
     view,
     resume(dt: number) {
       if (changing) settle(dt);
@@ -409,6 +410,8 @@ export function forest(
     light(sun: MeadowSun) {
       sunlight = sun;
     },
+    // All distant stands share one finish and the same instance layout.
+    treeline: groups[0].stands[0].silhouette,
     get revision() {
       return revision;
     },

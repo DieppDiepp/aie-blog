@@ -981,6 +981,36 @@ test("the first camera warms only visible groups and ready images after culling"
   assert.deepEqual(slots, [unused, sky]);
 });
 
+test("island links retain hidden instances but never borrow lights or a different layer", () => {
+  const { primeHorizon } = require("./.compiled/plaza-shade");
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera();
+  const prototype = new T.Mesh(new T.BoxGeometry(), new T.MeshBasicMaterial());
+  const canopy = new T.InstancedMesh(prototype.geometry, prototype.material, 4);
+  canopy.count = 0;
+  canopy.visible = false;
+  const room = prototype.clone(), other = prototype.clone();
+  room.add(new T.PointLight());
+  other.layers.set(1);
+  scene.add(canopy, room, other);
+  let lost = true, calls = 0;
+  const renderer = {
+    info: {},
+    getContext: () => ({ isContextLost: () => lost }),
+    compile(batch) {
+      calls++;
+      assert.deepEqual(batch.children, [canopy]);
+      assert.equal(canopy.parent, scene);
+    },
+  };
+  primeHorizon(renderer, scene, camera, [canopy, room, other]);
+  lost = false;
+  primeHorizon(renderer, scene, camera, [room, other]);
+  assert.equal(calls, 0);
+  primeHorizon(renderer, scene, camera, [canopy, room, other]);
+  assert.equal(calls, 1);
+  assert.ok(!canopy.visible && !canopy.count);
+});
+
 test("the first scenery wait primes only opaque land with the walking lights and never replays on wake", (t) => {
   const { primeLand } = require("./.compiled/plaza-shade");
   const scene = new T.Scene();

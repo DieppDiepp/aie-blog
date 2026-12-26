@@ -355,7 +355,7 @@ export function skyway(
     car.rotation.z = railGrade(a);
   }
   place();
-  return (dt: number, reduce: boolean, passengerAngle?: number) => {
+  function move(dt: number, reduce: boolean, passengerAngle?: number) {
     car.visible = passengerAngle === undefined;
     if (passengerAngle !== undefined) {
       a = ((passengerAngle % turn) + turn) % turn;
@@ -366,5 +366,6 @@ export function skyway(
     a -= dt * 0.066;
     if (a < 0) a += turn;
     place();
-  };
+  }
+  return Object.assign(move, { car });
 }

@@ -116,6 +116,68 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
     );
   }
   await t.test(
+    "resuming above the well links the far shore only after the first outdoor frame",
+    () => {
+      const rig = new T.Scene();
+      const lens = new T.PerspectiveCamera(53, 760 / 442, 0.1, 200);
+      const links = [], reads = [], batches = [];
+      const renderer = {
+        info: { programs: links },
+        extensions: { has: () => false },
+        getContext: () => ({ isContextLost: () => false }),
+        compile(group, view, world) {
+          assert.equal(view, lens);
+          assert.equal(world, rig);
+          const batch = group.children;
+          batches.push(batch);
+          for (const obj of batch) {
+            assert.ok(obj.isMesh && obj.parent !== group);
+            links.push({ getUniforms: () => reads.push(obj) });
+          }
+        },
+      };
+      const yaw = 0.974;
+      const outside = lib("plaza").plaza(
+        rig, lens, { x: -6.43, z: -4.36, yaw, heading: Math.PI + yaw },
+        "day", preferences, renderer, true, noop, noop,
+      );
+      try {
+        const gpu = { hasFrame: false, drained: false };
+        outside.cacheOutdoor(gpu);
+        outside.render(0, 0, true);
+        rig.updateMatrixWorld();
+        rig.onBeforeRender(renderer, rig, lens);
+        assert.equal(batches.length, 0);
+        assert.ok(lens.matrixWorld.elements[9] > 0.7);
+        gpu.hasFrame = true;
+        for (let i = 0; i < 12; i++) outside.cacheOutdoor(gpu);
+        assert.equal(batches.length, 1);
+        const batch = batches[0];
+        assert.ok(batch.length <= 8);
+        const gates = rig.getObjectByName("Pavilion doors");
+        assert.ok(!gates.visible && !gates.count && batch.includes(gates));
+        assert.ok(batch.some((o) => o.name.startsWith("Treeline ") && !o.count));
+        assert.ok(batch.some((o) => o.name.startsWith("Island story ") && !o.visible));
+        const finishes = batch.flatMap((o) => o.material);
+        for (const name of ["Floating crags", "Island gardens", "Skyway cabin"])
+          assert.ok(finishes.some((m) => m.name === name), name);
+        assert.ok(finishes.some((m) => m.isMeshBasicMaterial && m.alphaTest && m.vertexColors));
+        assert.equal(reads.length, 0);
+        gpu.drained = true;
+        for (let i = 0; i < batch.length; i++) {
+          outside.cacheOutdoor(gpu);
+          assert.equal(reads.length, i + 1);
+        }
+        outside.cacheOutdoor(gpu);
+        assert.equal(batches.length, 1);
+        assert.deepEqual(reads, batch);
+      } finally {
+        outside.disposeRooms();
+        lib("parts").disposeScene(rig);
+      }
+    },
+  );
+  await t.test(
     "restoring a doorway starts one painter before the first frame and cancels on return",
     () => {
       const doors = lib("zones").zones;
@@ -1738,6 +1800,37 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
         }
       }
       city.reset();
+    },
+  );
+  await t.test(
+    "walking out of the well releases the heel margin without a second pitch spike",
+    () => {
+      const w = city.walker;
+      const last = new T.Quaternion(), heel = new T.Vector3();
+      for (const aspect of [16 / 9, 390 / 844]) {
+        cam.aspect = aspect;
+        cam.updateProjectionMatrix();
+        for (const { x, z, site } of lib("archipelago").bridges) {
+          const yaw = Math.atan2(-x, -z);
+          city.arrive({ x: x * 5.28, z: z * 5.28, yaw, heading: yaw + Math.PI });
+          city.render(0, 0, false);
+          last.copy(cam.quaternion);
+          w.keys.add("w");
+          let previous = 0;
+          for (let i = 1; i <= 82; i++) {
+            city.render(1 / 60, i * 1000 / 60, false);
+            const degrees = last.angleTo(cam.quaternion) * 180 / Math.PI;
+            last.copy(cam.quaternion);
+            assert.ok(degrees < 2.05, site.id + " pitch step " + degrees);
+            assert.ok(Math.abs(degrees - previous) < 0.4, site.id + " pitch jerk");
+            previous = degrees;
+            heel.set(w.pose.x - 0.64 * x, -0.08, w.pose.z - 0.64 * z).project(cam);
+            assert.ok(heel.y > -0.73, site.id + " trailing foot " + heel.y);
+          }
+          assert.ok(w.pose.x * x + w.pose.z * z > 14);
+          w.suspendControls();
+        }
+      }
     },
   );
   await t.test(

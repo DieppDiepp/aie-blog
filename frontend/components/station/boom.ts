@@ -189,15 +189,19 @@ export function frameBoom(
   camera.lookAt(target);
   // Ease through the stronger of the bridge and manual tilts. Dropping
   // the manual tilt at the first hint of lift made the lens jump at a tangent.
+  const manual = -pitch - 0.13;
   const lead = Math.max(
     bridgeLead(target, ux, uz, distance, rise, natural),
-    -pitch - 0.13,
+    manual,
   );
   if (lead > 0) {
     // A steep view puts the trailing heel below the planted foot.
     // Project a 64 cm backswing via the cross and dot products with the
     // boom. Leave the key hints clear without reading the rig each frame.
-    const lift = Math.min(1, (rise - natural) / 1.2);
+    // Keep the full trailing step until the last 60 cm of lift. Releasing
+    // this margin earlier let the view pitch forward twice at the bridge.
+    const release = Math.max(0, 1 - (rise - natural) / 0.6);
+    const lift = 1 - release * release;
     const swing = 0.64 * lift;
     const y = camera.position.y - target.y;
     const feet = Math.atan2(
@@ -206,7 +210,15 @@ export function frameBoom(
     );
     const halfHeight = Math.tan((camera.fov * Math.PI) / 360) / camera.zoom;
     const spare = Math.atan((0.82 - 0.1 * lift) * halfHeight) - feet;
-    if (spare > 0) camera.rotateX(Math.min(spare, lead));
+    if (spare > 0) {
+      // Join the two limits with matching slopes (2/5 on each side of
+      // equality). The correction is always below both, and a deliberate
+      // upward tilt still gets the full angle allowed by the feet.
+      const low = Math.min(spare, lead);
+      const ratio = low / Math.max(spare, lead);
+      const eased = low * (1 - ratio * ratio / 5);
+      camera.rotateX(Math.max(Math.min(manual, spare), eased));
+    }
   }
   clearEaves(camera.position, target, rise, camera.aspect, camera.zoom);
 }

@@ -596,10 +596,11 @@ export function islandGardens(land: T.Group, leaf: T.Texture, air: Crosswind) {
     alphaTest: 0.36,
   });
   material.name = "Island gardens";
-  land.add(new T.Mesh(geo, material));
+  const mesh = new T.Mesh(geo, material);
+  land.add(mesh);
   const sight = gardenSight(material);
   terraceLight(material, air);
-  return sight;
+  return Object.assign(sight, { mesh });
 }
 function terraceLight(material: T.MeshLambertMaterial, air: Crosswind) {
   const sight = material.onBeforeCompile;

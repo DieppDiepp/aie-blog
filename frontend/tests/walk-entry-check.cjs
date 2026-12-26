@@ -162,7 +162,70 @@ module.exports = async function walkEntry(browser, base) {
     await page.close();
   }
   await walkPressure(browser, base);
+  await bridgeHorizon(browser, base);
 };
+
+// Restore a steep view of the deck facing the library. The first few
+// steps uncover the cliffs, terraces and trees almost simultaneously.
+// Observe when the actual programs link, independent of driver speed.
+async function bridgeHorizon(browser, base) {
+  const page = await browser.newPage({
+    viewport: { width: 760, height: 442 },
+    reducedMotion: "no-preference",
+  });
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  try {
+    await page.route("**/*", (route) =>
+      route.request().url().startsWith(base) ? route.continue() : route.abort(),
+    );
+    await page.addInitScript(() => {
+      const yaw = 0.974;
+      sessionStorage.setItem("aie.pose", JSON.stringify({
+        x: -6.43, z: -4.36, yaw, heading: Math.PI + yaw,
+      }));
+      const gl = WebGL2RenderingContext.prototype;
+      const shaders = new WeakMap(), programs = new WeakMap();
+      const markers = ["attribute vec2 bankSheet", "vec4 terraceWorld", "attribute float trunkFade"];
+      const state = window.horizon = { sent: 0, links: [] };
+      for (const op of ["shaderSource", "attachShader", "linkProgram", "fenceSync"]) {
+        const run = gl[op];
+        gl[op] = function (a, b) {
+          if (this.canvas.matches?.(".st-world > canvas")) {
+            if (op === "shaderSource") {
+              const marker = markers.findIndex((text) => b.includes(text));
+              if (marker >= 0) shaders.set(a, marker);
+            }
+            if (op === "attachShader" && shaders.has(b)) programs.set(a, shaders.get(b));
+            if (op === "linkProgram" && programs.has(a))
+              state.links.push([programs.get(a), state.sent]);
+            if (op === "fenceSync") state.sent++;
+          }
+          return run.apply(this, arguments);
+        };
+      }
+    });
+    await page.goto(base + "#walk", { waitUntil: "commit" });
+    await page.waitForFunction(() => window.horizon.sent >= 12, null, { timeout: 45000 });
+    const from = await page.evaluate(() => {
+      const pose = document.querySelector(".st-compass span").style.transform;
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyW", key: "w" }));
+      return { pose, sent: window.horizon.sent };
+    });
+    await page.waitForFunction(({ pose, sent }) =>
+      window.horizon.sent >= sent + 24 &&
+      document.querySelector(".st-compass span").style.transform !== pose, from,
+    );
+    const links = await page.evaluate(() => {
+      window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyW", key: "w" }));
+      return window.horizon.links;
+    });
+    assert.deepEqual(links.sort(), [[0, 1], [1, 1], [2, 1]]);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
 
 // Stall only the outdoor fences. The simulation should sample W down and
 // up while the last submitted view is still on screen. No timing threshold

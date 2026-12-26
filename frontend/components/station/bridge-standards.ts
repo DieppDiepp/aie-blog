@@ -347,5 +347,5 @@ export function bridgeStandards(
     if (n && changed) socket.needsUpdate = badge.needsUpdate = true;
     if (dirty) opacity.needsUpdate = true;
   }
-  return { clip };
+  return { clip, mesh };
 }

@@ -211,5 +211,5 @@ export function portals(scene: T.Scene, trim: Trim) {
     slides.count = 4 * visible;
     slides.visible = visible > 0;
   }
-  return { mount, update, seek, clip };
+  return { mount, update, seek, clip, slides };
 }
