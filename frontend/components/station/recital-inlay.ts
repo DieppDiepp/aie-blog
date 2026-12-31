@@ -1,5 +1,5 @@
 import * as T from "three";
-import { legs, seatZ } from "./piano-case";
+import { recitalEnamel } from "./piano-lacquer";
 
 // A shallow bevel closes the 8 mm gap to the plaza. Share the lip
 // vertices with the face. The enamel draw has no normal or UV buffer.
@@ -29,30 +29,12 @@ const marquetry = /* glsl */ `
   varying vec3 rosePoint, roseEye;
   uniform vec3 skyWeights;
   uniform int recitalNotes;
-  float brassLine(float offset,float width,float pixel){
-    float edge=width+.5*pixel;
-    return clamp((edge-abs(offset))/pixel,0.,min(1.,2.*width/pixel));
-  }
+  ${recitalEnamel}
   vec3 recitalRose(vec2 p,vec2 dx,vec2 dy){
     float r=length(p);
     vec2 radial=p/max(r,.001);
     float pixel=max(.001,abs(dot(radial,dx))+abs(dot(radial,dy)));
-    vec3 view=normalize(roseEye);
-    float rim=1.-clamp(view.y,0.,1.);
-    vec3 tint=vec3(.047,.092,.181)*skyWeights.x+vec3(.115,.047,.067)*skyWeights.y+
-              vec3(.008,.024,.067)*skyWeights.z;
-    // Soft pools under the casters and the bench remain when the sun sets.
-    vec2 wheel=vec2(abs(p.x),p.y)-vec2(${legs[0][0]},${legs[0][1]});
-    vec2 tail=p-vec2(${legs[2][0]},${legs[2][1]});
-    vec2 foot=abs(vec2(p.x,p.y-(${seatZ})))-vec2(.265,.118);
-    float gap=min(dot(foot,foot),min(dot(wheel,wheel),dot(tail,tail)));
-    float uncovered=smoothstep(.38,1.56,r);
-    float sheen=max(0.,dot(view,vec3(.77,.36,-.52)));
-    sheen*=sheen;
-    sheen*=sheen;
-    vec3 enamel=tint*(.37+.7*uncovered+.84*rim*rim)+
-                vec3(.26,.32,.42)*sheen*sheen*uncovered*(1.-.8*skyWeights.z);
-    enamel*=.24+.76*smoothstep(0.,.038,gap);
+    vec3 enamel=pianoEnamel(p,r,normalize(roseEye));
     float accent=brassLine(r-.887,.003,pixel)*.27;
     vec3 brass=mix(vec3(.86,.49,.17),vec3(.45,.22,.061),skyWeights.z);
     if(r>1.22){

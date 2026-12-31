@@ -44,6 +44,7 @@ import { satellites } from "./satellites";
 import { promenade } from "./promenade";
 import { pianoLacquer } from "./piano-lacquer";
 import { pianoVista } from "./piano-vista";
+import { byPiano } from "./piano-place";
 import type { Host } from "./crew";
 import { Viewfinder } from "./viewfinder";
 import { Daylight, type Period } from "./daylight";
@@ -447,7 +448,13 @@ export function plaza(
     springs.mirror.sight(view, outdoors);
     gardenView(view, target);
     const frustum = woodland.view(view, target, update.moments);
-    instrument.view(view, frustum);
+    instrument.view(
+      view,
+      frustum,
+      view === camera && !byPiano(walker.pose, true)
+        ? renderer.domElement?.height
+        : undefined,
+    );
     for (const story of stories) story.sight(view, target, outdoors);
     // Stems, clouds and drive lights animate entirely inside fixed bounds.
     // Reuse the forest's lens test while the moving animals still update.
@@ -629,15 +636,16 @@ export function plaza(
         woodland.local < 0 &&
         (walker.pose.x - spawn.x) ** 2 + (walker.pose.z - spawn.z) ** 2 < 100
       ) {
-        // The eastern dome enters the first pan just before the piano.
-        // Borrow only the baked lens and parked planets, never the
-        // room, detailed gears, concert or individually carved pieces.
+        // The first pan sweeps past the dome and piano to the far doors.
+        // Borrow the permanent meshes, including closed leaves culled
+        // to zero instances. The rooms and playable grand stay lazy.
         readHorizon = primeHorizon(renderer, scene, camera, [
           chess.caster,
           chess.figures,
           instrument.caster,
           rooms.planets,
           telescope,
+          gates.slides,
         ]);
       }
       if (readHorizon) return;
@@ -646,6 +654,7 @@ export function plaza(
     // drains. Give the room priority and leave any outstanding lookups
     // to the renderer rather than waiting or polling twice.
     if (readHorizon && rooms.local) readHorizon = undefined;
+    if (!rooms.local && instrument.cachePrograms(gpu)) return;
     if (readHorizon) {
       if (gpu.drained && readHorizon()) readHorizon = undefined;
     } else if (!woodland.cachePrograms(gpu)) rooms.cachePrograms(gpu);

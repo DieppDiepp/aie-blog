@@ -78,7 +78,15 @@ function silhouette() {
     color.setHex(ebony);
     for (const y of [bottom, top])
       for (const p of rim) vertex(p.x * scale, y, p.y * scale, lid);
-    sides(start, n);
+    if (lid) {
+      // A single narrow brass binding reads from either side of the
+      // hinge. Keep its colour out of the two dark lacquer faces.
+      color.setHex(0xb37d46);
+      const band = xyz.length / 3;
+      for (const y of [bottom, top])
+        for (const p of rim) vertex(p.x * scale, y, p.y * scale, true);
+      sides(band, n);
+    } else sides(start, n);
     const base = xyz.length / 3;
     // Separate copper face so the ebony sides don't interpolate its colour.
     if (!lid) {
@@ -98,10 +106,15 @@ function silhouette() {
     [-0.43, 0.886],
   ])
     block(gold, x, 0.926, length / 2 - 0.365, 0.054, 0.05, length);
-  for (const [x, z] of legs) block(ebony, x, 0.327, z, 0.111, 0.652, 0.111);
+  for (const [x, z] of legs) {
+    block(ebony, x, 0.327, z, 0.111, 0.652, 0.111);
+    block(gold, x, 0.116, z, 0.122, 0.049, 0.122);
+  }
   block(gold, -0.406, 1.31, -0.097, 0.037, 0.946, 0.037, -0.407);
   block(ebony, 0, 0.731, -0.575, 1.537, 0.127, 0.26);
   block(0xfff7e8, 0, 0.8, -0.583, 1.227, 0.009, 0.176);
+  block(ebony, 0, 0.87, -0.477, 1.487, 0.15, 0.026);
+  block(gold, 0, 0.939, -0.496, 1.419, 0.011, 0.008);
   // Each octave resolves into a pair of dark groups from across the plaza.
   color.setHex(ebony);
   for (let i = 0; i < 7; i++) {
@@ -126,39 +139,29 @@ function silhouette() {
       block(ebony, side * 0.265, 0.201, seatZ + t * 0.118, 0.051, 0.386, 0.051);
   }
   block(ebony, 0, 0.419, seatZ, 0.67, 0.14, 0.357);
-  // Inlay and deck share an edge, not two almost coplanar surfaces.
-  function orbit(inner: number, outer: number, n: number, lid: boolean) {
-    color.setHex(ebony);
-    const centre = lid ? -1 : vertex(0, 0.008, 0);
+  // The plinth inlay is filtered in the lacquer pass. Spend the saved
+  // rim vertices on the dial underneath the raised lid as well as above.
+  color.setHex(0x17213a);
+  const hub = vertex(0, 0.008, 0);
+  for (let i = 0; i < 36; i++) {
+    const a = (2 * Math.PI * i) / 36;
+    const j = vertex(1.733 * Math.cos(a), 0.008, -1.733 * Math.sin(a));
+    indices.push(hub, j, hub + 1 + ((i + 1) % 36));
+  }
+  color.setHex(gold);
+  for (const bottom of [false, true]) {
     const start = xyz.length / 3;
-    for (let i = 0; i < n; i++) {
-      const a = (2 * Math.PI * i) / n,
-        x = Math.cos(a),
-        z = -Math.sin(a);
-      if (!lid) {
-        color.setHex(ebony);
-        const j = vertex(inner * x, 0.008, inner * z);
-        indices.push(centre, j, start + 3 * ((i + 1) % n));
-      }
-      color.setHex(gold);
-      const j = vertex(
-        (lid ? 0.16 : 0) + inner * x,
-        lid ? 0.055 : 0.008,
-        (lid ? 0.06 : 0) + inner * z,
-        lid,
-      );
-      vertex(
-        (lid ? 0.16 : 0) + outer * x,
-        lid ? 0.055 : 0.008,
-        (lid ? 0.06 : 0) + outer * z,
-        lid,
-      );
-      const k = start + (lid ? 2 : 3) * ((i + 1) % n) + (lid ? 0 : 1);
-      quad(j, j + 1, k + 1, k);
+    const y = bottom ? -0.002 : 0.045;
+    for (let i = 0; i < 12; i++) {
+      const a = (2 * Math.PI * i) / 12;
+      const x = Math.cos(a), z = -Math.sin(a);
+      const j = vertex(0.16 + 0.312 * x, y, 0.06 + 0.312 * z, true);
+      vertex(0.16 + 0.354 * x, y, 0.06 + 0.354 * z, true);
+      const k = start + 2 * ((i + 1) % 12);
+      if (bottom) quad(j, k, k + 1, j + 1);
+      else quad(j, j + 1, k + 1, k);
     }
   }
-  orbit(1.686, 1.733, 36, false);
-  orbit(0.32, 0.36, 20, true);
   const geo = new T.BufferGeometry();
   geo.setAttribute("position", new T.Float32BufferAttribute(xyz, 3));
   geo.setAttribute("color", new T.Uint16BufferAttribute(rgb, 3, true));
@@ -188,6 +191,8 @@ export function pianoVista(scene: T.Scene) {
   let concert: T.Group | undefined;
   const margin = new T.Sphere(centre, 2.8);
   let inView = false;
+  let read: (() => boolean) | undefined;
+  let waiting = 0;
   return {
     caster: root,
     // A photo or flyover can approach independently of the player.
@@ -206,27 +211,44 @@ export function pianoVista(scene: T.Scene) {
         z = dz + walker.velocity.z * 0.9;
       return x * x + z * z <= 8.5 ** 2;
     },
-    bind(full: T.Group) {
+    bind(full: T.Group, linked?: () => boolean) {
+      read = linked;
+      waiting = 0;
+      root.visible = true;
       concert = full;
       full.traverse(fixLocal);
       full.visible = false;
     },
-    view(camera: T.Camera, frustum: T.Frustum) {
+    cachePrograms(gpu: { readonly drained: boolean }) {
+      if (!read) return false;
+      if (gpu.drained && read()) read = undefined;
+      return true;
+    },
+    view(camera: T.Camera, frustum: T.Frustum, height = Infinity) {
       // The flight and photography lenses can be nowhere near the walker.
       // Use projected size with hysteresis so zooming can recover the detail.
       eye.setFromMatrixPosition(camera.matrixWorld);
+      // At 56 pixels per metre a white key spans 1.32 pixels. A small
+      // walking buffer cannot resolve 88 keys across the plaza. Keep
+      // the original angular limits for photos, the bench and high DPI.
+      const range = T.MathUtils.clamp(height / 56, 8, 18);
       const reach =
-        (concert?.visible ? 23 : 18) *
-        0.5 *
-        camera.projectionMatrix.elements[5];
+        range * (concert?.visible ? 23 / 18 : 1) *
+        0.5 * camera.projectionMatrix.elements[5];
       const distance = eye.distanceToSquared(centre);
       if (!concert) {
         inView =
           distance < (reach + 2.5) ** 2 && frustum.intersectsSphere(margin);
         return;
       }
-      concert.visible = distance < reach * reach;
-      root.visible = !concert.visible;
+      // Keep the complete silhouette until the play-ready meshes can
+      // replace it together. Never gate a seat, photo or performance on
+      // a fence. A busy or lost queue gets at most two turns per program.
+      const show = distance < reach * reach;
+      if (show && read && height !== Infinity && waiting++ < 6) return;
+      if (show) read = undefined;
+      concert.visible = show;
+      root.visible = !show;
     },
   };
 }

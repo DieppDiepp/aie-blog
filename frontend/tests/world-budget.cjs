@@ -96,7 +96,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   );
   city.render(0, 0, false);
   session.nearby(cam);
-  await t.test("the first turn warms only the distant board, piano and observatory after paint", () => {
+  await t.test("the first turn warms the board, distant piano, observatory and door leaves after paint", () => {
     const programs = [], reads = [], batches = [];
     let ready = false;
     const gl = { isContextLost: () => false, getProgramParameter: () => ready };
@@ -124,7 +124,11 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       const planets = scene.getObjectByName("Parked planets");
       const lens = scene.getObjectByName("Observatory objective");
       assert.ok(planets?.isInstancedMesh && lens?.isMesh);
-      const expected = [session.caster, session.figures, city.instrument.caster, planets, lens];
+      const doors = scene.getObjectByName("Pavilion doors");
+      assert.ok(doors?.isInstancedMesh);
+      const expected = [
+        session.caster, session.figures, city.instrument.caster, planets, lens, doors,
+      ];
       assert.ok(session.figures.isInstancedMesh);
       assert.equal(batches.length, 1);
       assert.equal(batches[0].length, expected.length);
@@ -2775,7 +2779,19 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
         { hush: noop, leaveConcert: noop, muted: true },
         noop,
       );
-      city.instrument.bind(stage.instrument);
+      // A completed concert build arrives between frames. The last
+      // outdoor fence must be clear before reading each linked program.
+      let reads = 0;
+      city.instrument.bind(stage.instrument, () => ++reads === 3);
+      const gpu = { hasFrame: true, drained: false };
+      city.cacheOutdoor(gpu);
+      assert.equal(reads, 0);
+      gpu.drained = true;
+      for (let i = 1; i <= 3; i++) {
+        city.cacheOutdoor(gpu);
+        assert.equal(reads, i);
+      }
+      assert.ok(distant.visible && !stage.instrument.visible);
       const lighting =
         stage.instrument.getObjectByName("Concert keys").material.uniforms;
       assert.equal(lighting.skyWeights, city.skyWeights);

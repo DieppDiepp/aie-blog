@@ -114,7 +114,7 @@ import type { Period } from "./daylight";
 import { plaza } from "./plaza";
 import { revealWalk, type LaunchScenery } from "./scenery-start";
 import { prepareScenery } from "./scenery";
-import { primeFirstView } from "./plaza-shade";
+import { primeFirstView, primeHorizon } from "./plaza-shade";
 import { rooms, siteName, zones, type Room, type Entry } from "./zones";
 
 function panelTitle(room: Pavilion | null, tile: Surface) {
@@ -612,7 +612,23 @@ function MountedWorld({
               (result) => {
                 if (result) {
                   stage = result;
-                  city.instrument.bind(stage.instrument);
+                  // Queue all three links together once the off-scene
+                  // build finishes. The walking loop drains them before
+                  // switching the case, inlay and keybed into the view.
+                  const read =
+                    primeWalk &&
+                    !reduce &&
+                    !lensOnly &&
+                    outdoors?.hasFrame &&
+                    !byPiano(city.walker.pose, true)
+                      ? primeHorizon(
+                          renderer,
+                          scene,
+                          camera,
+                          stage.instrument.children,
+                        )
+                      : undefined;
+                  city.instrument.bind(stage.instrument, read);
                   wake();
                 }
                 resolve();

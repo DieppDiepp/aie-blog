@@ -83,6 +83,66 @@ test("the piano anticipates a walk, dash or close photo without preparing a blin
   lib("parts").disposeScene(scene);
 });
 
+test("a first pan keeps a subpixel keyboard in one draw, but the route and zoom still prepare the concert", (t) => {
+  const scene = new T.Scene(), view = new T.PerspectiveCamera(53, 16 / 9, 0.1, 300);
+  t.after(() => lib("parts").disposeScene(scene));
+  const vista = lib("piano-vista").pianoVista(scene);
+  const walker = new Walker({ ...spawn });
+  const aim = new T.Vector3(piano.x, lib("deck-bounds").deckY + 0.9, piano.z);
+  function sample(height, distance, zoom = 1) {
+    view.position.copy(aim);
+    view.position.z += distance;
+    view.zoom = zoom;
+    view.updateProjectionMatrix();
+    view.updateMatrixWorld();
+    vista.view(view, new T.Frustum().setFromProjectionMatrix(
+      new T.Matrix4().multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse),
+    ), height);
+  }
+  for (const height of [310, 568, 720]) {
+    sample(height, 16.4);
+    assert.equal(vista.nearby(walker), false, "resolution " + height);
+    assert.equal(vista.nearby(), false);
+  }
+  walker.walkTo(landing(pianoSeat));
+  assert.ok(vista.nearby(walker));
+  sample(1080, 16.4);
+  assert.ok(vista.nearby());
+  sample(568, 16.4, 2);
+  assert.ok(vista.nearby());
+  const root = new T.Group();
+  vista.bind(root);
+  for (const [height, d, show] of [
+    [568, 16, false], [568, 10, true], [568, 12, true],
+    [568, 14, false], [1080, 16, true], [310, 16, false],
+    [undefined, 16, true],
+  ]) {
+    sample(height, d);
+    assert.equal(root.visible, show);
+    assert.equal(vista.caster.visible, !show);
+  }
+});
+
+test("a busy driver cannot strand a pianist or leave an empty terrace", (t) => {
+  const scene = new T.Scene(), view = new T.PerspectiveCamera(53, 1, 0.1, 300);
+  t.after(() => lib("parts").disposeScene(scene));
+  const vista = lib("piano-vista").pianoVista(scene);
+  const root = new T.Group(), frustum = new T.Frustum();
+  view.position.set(piano.x, 1, piano.z + 12);
+  view.updateMatrixWorld();
+  for (const seated of [false, true]) {
+    vista.bind(root, () => assert.fail("uniform lookup on a busy queue"));
+    for (let i = 0; i < (seated ? 1 : 6); i++) {
+      assert.ok(vista.cachePrograms({ drained: false }));
+      vista.view(view, frustum, 1080);
+      assert.ok(vista.caster.visible && !root.visible);
+    }
+    vista.view(view, frustum, seated ? undefined : 1080);
+    assert.ok(root.visible && !vista.caster.visible);
+    assert.equal(vista.cachePrograms({ drained: true }), false);
+  }
+});
+
 test("building the concert in slices never shows a partial instrument or remounts a cancelled one", () => {
   const scene = new T.Scene(),
     walker = new Walker({ ...spawn });
@@ -189,6 +249,8 @@ test("the distant and full piano share live sky and plaza shadow uniforms", (t) 
     assert.equal(shader.uniforms.skyWeights, sky.skyWeights);
     assert.equal(shader.uniforms.plazaDepth.value, light.shadeMap);
     assert.ok(shader.fragmentShader.includes("skyColor(skyProjection(ray))"));
+    assert.equal(shader.fragmentShader.includes("fwidth(radius)"), m === distant.material);
+    assert.equal(shader.fragmentShader.includes("vec3 pianoEnamel("), m === distant.material);
   }
 });
 
@@ -295,6 +357,7 @@ test("the twelve floor stones follow the lid, damper and reduced motion across s
     assert.equal(shader.uniforms.plazaDepth.value, sun.shadeMap);
     assert.match(shader.fragmentShader, /if\(onPlinth\)\s*\{\s*float blocked=plazaLight/);
     // Three also declares a disabled lightMap branch in its Basic template.
+    assert.ok(shader.fragmentShader.includes("pianoEnamel(p,r,normalize(roseEye))"));
     const rose = shader.fragmentShader.split("vec3 recitalRose(")[1].split("void main()")[0];
     assert.doesNotMatch(rose, /texture\w*\(/);
     assert.equal(shader.uniforms.skyAtlas, undefined);
@@ -332,12 +395,24 @@ test("the distant piano shares the lid, keyboard, bench and plinth with the play
     0,
   );
   assert.ok(
-    shape.visible && shape.isMesh && g.index.count <= 1500 && bytes <= 8192,
+    shape.visible && shape.isMesh && g.index.count <= 1440 && bytes <= 7788,
   );
   const { root } = lib("grand-piano").grandPiano(scene, piano.x, piano.z);
   vista.bind(root);
   scene.updateMatrixWorld();
   const ray = new T.Raycaster();
+  // The underside is the face seen on approach from the knowledge well.
+  const { hinge } = lib("piano-case");
+  for (const side of [-1, 1]) {
+    const axis = new T.Vector3(0, 0, 1);
+    const normal = new T.Vector3(0, side, 0).applyAxisAngle(axis, hinge.angle);
+    const origin = new T.Vector3(0.16 + 0.33 - hinge.x, side * 0.1, 0.06)
+      .applyAxisAngle(axis, hinge.angle)
+      .add(new T.Vector3(piano.x + hinge.x, lib("deck-bounds").deckY + hinge.y, piano.z));
+    ray.set(origin, normal.negate());
+    const hit = ray.intersectObject(shape)[0];
+    assert.ok(hit?.face && g.attributes.color.getX(hit.face.a) > 0.65, "brass face " + side);
+  }
   for (const [x, z] of [
     [0, -1.09],
     [0.012, -0.64],
