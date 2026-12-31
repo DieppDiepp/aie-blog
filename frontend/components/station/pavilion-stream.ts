@@ -368,6 +368,7 @@ export function pavilionStream(
   return {
     approach,
     prepare,
+    planets: outline.preview.orbs,
     // Optional work only. Neither room readiness nor entry waits for it.
     cachePrograms(gpu: { readonly hasFrame: boolean; readonly drained: boolean }) {
       // Don't let a saved bridge position add the room to primeFirstView.

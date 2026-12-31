@@ -67,7 +67,7 @@ export function distantDial(room: T.Group, count: number) {
     }
     orbs.instanceMatrix.needsUpdate = true;
   }
-  return { dial, align, position: -0.25 };
+  return { dial, orbs, align, position: -0.25 };
 }
 
 // The two-draw model remains visible through the distant dome, even when

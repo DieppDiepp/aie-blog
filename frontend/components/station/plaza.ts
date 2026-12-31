@@ -220,6 +220,8 @@ export function plaza(
   const eaves = terraces(load, air);
   foliage.push(eaves.material);
   let skySite!: T.Group;
+  let objectivePaint!: T.Material;
+  let telescope!: T.Mesh;
   let shutters!: ReturnType<typeof domeShutters>;
   // Only the open sector faces the bridge. All three glazed rotundas
   // use this same section, oriented by the island's local frame.
@@ -260,7 +262,7 @@ export function plaza(
       0,
     );
     if (id === "sky") {
-      domeShell(p, palette, pane, sky.uniforms);
+      objectivePaint = domeShell(p, palette, pane, sky.uniforms);
       // Keep pivots separate from the immutable, world-space plaza bake.
       const gates = group(scene, x, 0, z);
       gates.rotation.copy(p.rotation);
@@ -393,6 +395,10 @@ export function plaza(
   // and before the sky (100). Preserve the glass and water ordering.
   for (const part of land.children) {
     if (part instanceof T.Mesh && !part.material.transparent) {
+      if (part.material === objectivePaint) {
+        telescope = part;
+        telescope.name = "Observatory objective";
+      }
       // Doors outside the static batch still use plain, untinted ivory.
       if (part.material === white) {
         part.material = white.clone();
@@ -623,13 +629,15 @@ export function plaza(
         woodland.local < 0 &&
         (walker.pose.x - spawn.x) ** 2 + (walker.pose.z - spawn.z) ** 2 < 100
       ) {
-        // At spawn the board and piano are behind the camera. Link just
-        // their permanent distance meshes before the first pan. Leave
-        // the carved pieces, concert and keybed on their lazy paths.
+        // The eastern dome enters the first pan just before the piano.
+        // Borrow only the baked lens and parked planets, never the
+        // room, detailed gears, concert or individually carved pieces.
         readHorizon = primeHorizon(renderer, scene, camera, [
           chess.caster,
           chess.figures,
           instrument.caster,
+          rooms.planets,
+          telescope,
         ]);
       }
       if (readHorizon) return;

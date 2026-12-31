@@ -96,7 +96,7 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   );
   city.render(0, 0, false);
   session.nearby(cam);
-  await t.test("the first turn warms only the distant board, pieces and piano after paint", () => {
+  await t.test("the first turn warms only the distant board, piano and observatory after paint", () => {
     const programs = [], reads = [], batches = [];
     let ready = false;
     const gl = { isContextLost: () => false, getProgramParameter: () => ready };
@@ -121,7 +121,10 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       assert.equal(batches.length, 0);
       gpu.hasFrame = true;
       advance();
-      const expected = [session.caster, session.figures, city.instrument.caster];
+      const planets = scene.getObjectByName("Parked planets");
+      const lens = scene.getObjectByName("Observatory objective");
+      assert.ok(planets?.isInstancedMesh && lens?.isMesh);
+      const expected = [session.caster, session.figures, city.instrument.caster, planets, lens];
       assert.ok(session.figures.isInstancedMesh);
       assert.equal(batches.length, 1);
       assert.equal(batches[0].length, expected.length);

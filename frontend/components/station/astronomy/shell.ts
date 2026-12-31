@@ -270,4 +270,5 @@ export function domeShell(
   });
   ring(root, m.ink, horizontal(radius, lintel), lintel, 0.078);
   ring(root, m.copper, horizontal(radius, lintel) + 0.055, lintel, 0.035);
+  return lens.material;
 }
