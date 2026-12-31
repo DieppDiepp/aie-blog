@@ -3155,7 +3155,8 @@ test("the folded journal casts from the actual covers while opening, yawning and
       // First rectangle of each half is its outer cover. Project the
       // actual vertices, including the nonuniform opening animation.
       for (let j = 0; j < 6; j++) {
-        const i = (side < 0 ? 0 : p.count / 2) + j;
+        const index = book.geometry.index;
+        const i = index.getX((side < 0 ? 0 : index.count / 2) + j);
         const q = new T.Vector3()
           .fromBufferAttribute(p, i)
           .applyMatrix4(book.matrixWorld);

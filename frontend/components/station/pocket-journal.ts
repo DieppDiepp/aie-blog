@@ -6,52 +6,128 @@ const navy = "#101f36",
   orange = "#ff742d",
   gold = "#ebb86b";
 
-// Two covers across the top, open spread below. Reuse one texture for
-// the whole walk, reprinting only if the author's selected entry changes.
-export function printIssue(c: CanvasRenderingContext2D, entry?: Entry) {
-  function mark(x: number, y: number, size: number) {
-    c.save();
-    c.translate(x, y);
-    c.transform(size, 0, -0.55 * size, size, 0, 0);
-    c.fillStyle = orange;
-    for (let i = 0; i < 3; i++) c.fillRect(i * 22, 0, 15, 40);
-    c.restore();
-  }
-  c.fillStyle = navy;
+function mark(c: CanvasRenderingContext2D, x: number, y: number, size: number) {
+  c.save();
+  c.translate(x, y);
+  c.transform(size, 0, -0.55 * size, size, 0, 0);
+  c.fillStyle = orange;
+  for (let i = 0; i < 3; i++) c.fillRect(i * 22, 0, 15, 40);
+  c.restore();
+}
+
+// The first use of each font size can be expensive. Yield between sizes
+// so the walk can paint a line at a time without a worker or a second atlas.
+function* printCover(c: CanvasRenderingContext2D) {
+  // A single cloth wrapper, creased at the spine. Keep the large
+  // masthead above the thumb, where it survives a distant mip level.
+  const cloth = c.createLinearGradient(0, 0, 0, 384);
+  cloth.addColorStop(0, "#234661");
+  cloth.addColorStop(0.44, navy);
+  cloth.addColorStop(0.74, "#0a1a32");
+  cloth.addColorStop(1, "#25435b");
+  c.fillStyle = cloth;
   c.fillRect(0, 0, 512, 384);
   c.textAlign = "center";
   for (const x of [0, 256]) {
     c.strokeStyle = gold;
     c.lineWidth = 3;
     c.strokeRect(x + 12, 13, 232, 358);
+    c.lineWidth = 1;
+    c.strokeRect(x + 17, 18, 222, 348);
+    c.fillStyle = cream;
+    for (const side of [12, 244]) {
+      for (const y of [13, 371]) {
+        c.save();
+        c.translate(x + side, y);
+        c.rotate(Math.PI / 4);
+        c.fillRect(-4, -4, 8, 8);
+        c.restore();
+      }
+    }
     c.fillStyle = gold;
     c.font = "bold 13px sans-serif";
     c.fillText("AIENGINEERBLOG.COM", x + 128, 350);
   }
-  c.fillStyle = gold;
+  yield;
+  c.fillStyle = "#925331";
   c.fillRect(249, 0, 14, 384);
-  // Orbital seal on the rear board.
+  c.fillStyle = gold;
+  c.fillRect(253, 0, 6, 384);
+  for (const y of [33, 48, 333, 348]) c.fillRect(247, y, 18, 5);
+  // The reverse carries the observatory seal and its hour divisions.
+  c.save();
+  c.translate(128, 177);
+  for (let i = 0; i < 36; i++) {
+    c.fillRect(-1, -100, 2, i % 3 ? 4 : 12);
+    c.rotate(Math.PI / 18);
+  }
+  c.restore();
   c.lineWidth = 2;
   for (let i = 0; i < 3; i++) {
     c.beginPath();
-    c.ellipse(128, 177, 94, 44, (i * Math.PI) / 3, 0, 2 * Math.PI);
+    c.ellipse(128, 177, 83, 39, (i * Math.PI) / 3, 0, 2 * Math.PI);
     c.stroke();
   }
-  mark(109, 155, 1.1);
-  mark(367, 28, 1.04);
+  // The three sails and the inverted keel echo the station cover.
+  for (const x of [128, 384]) {
+    c.fillStyle = gold;
+    c.fillRect(x - 86, 299, 172, 1);
+    c.beginPath();
+    c.moveTo(x - 55, 295);
+    c.quadraticCurveTo(x, 282, x + 55, 295);
+    c.lineTo(x + 17, 307);
+    c.lineTo(x, 323);
+    c.lineTo(x - 17, 307);
+    c.closePath();
+    c.fill();
+    c.fillStyle = navy;
+    c.fillRect(x - 38, 295, 76, 3);
+    c.fillStyle = cream;
+    for (let i = 0; i < 3; i++) {
+      const base = x - 26 + i * 18;
+      c.beginPath();
+      c.moveTo(base, 286);
+      c.quadraticCurveTo(base + 11, 281, base + 17, 263 - i * 10);
+      c.lineTo(base + 13, 286);
+      c.fill();
+    }
+  }
+  mark(c, 109, 155, 1.1);
+  mark(c, 367, 28, 1.04);
   c.fillStyle = cream;
   c.font = "900 75px sans-serif";
   c.fillText("AI", 384, 135);
+  yield;
   c.font = "900 43px sans-serif";
   c.fillText("ENGINEER", 384, 181, 210);
+  yield;
   c.fillStyle = orange;
   c.font = "900 58px sans-serif";
-  c.fillText("BLOG", 376, 232, 206);
-  c.fillStyle = cream;
+  c.fillText("BLOG", 384, 232, 206);
+  yield;
+}
+
+// The top half is the fixed jacket. Only update the bottom half when
+// the reader changes articles, even when opening the journal manually.
+function* printIssue(
+  c: CanvasRenderingContext2D,
+  entry: Entry | undefined,
+  bound: boolean,
+) {
+  if (!bound) yield* printCover(c);
+  const paper = c.createLinearGradient(0, 0, 512, 0);
+  paper.addColorStop(0, "#dfc198");
+  paper.addColorStop(0.025, cream);
+  paper.addColorStop(0.43, cream);
+  paper.addColorStop(0.5, "#c39669");
+  paper.addColorStop(0.57, cream);
+  paper.addColorStop(0.975, cream);
+  paper.addColorStop(1, "#dfc198");
+  c.fillStyle = paper;
   c.fillRect(0, 384, 512, 384);
   c.textAlign = "left";
   for (const x of [0, 256]) {
-    mark(x + 30, 408, 0.36);
+    mark(c, x + 30, 408, 0.36);
     c.font = "bold 14px sans-serif";
     c.fillStyle = navy;
     c.fillText("AI ENGINEER BLOG", x + 57, 421, 173);
@@ -75,8 +151,10 @@ export function printIssue(c: CanvasRenderingContext2D, entry?: Entry) {
       c.fillText(line, x, 471 + i * step, 210);
     }
   }
+  yield;
   c.font = "bold 24px serif";
   column(entry?.title || "Trạm tri thức", 23, 29, 7);
+  yield;
   c.fillStyle = "#ad4717";
   c.font = "bold 16px sans-serif";
   c.fillText(
@@ -85,6 +163,7 @@ export function printIssue(c: CanvasRenderingContext2D, entry?: Entry) {
     695,
   );
   c.fillStyle = navy;
+  yield;
   c.font = "16px serif";
   column(entry?.summary || "aiengineerblog.com", 279, 20, 12);
 }
@@ -99,7 +178,12 @@ export const journalCover = {
 export function journal() {
   const pos: number[] = [],
     rgb: number[] = [],
-    uv: number[] = [];
+    uv: number[] = [],
+    indices: number[] = [];
+  function quad() {
+    const i = pos.length / 3;
+    indices.push(i, i + 1, i + 2, i + 2, i + 1, i + 3);
+  }
   const ink = new T.Color();
   const { width, halfHeight: h, slope } = journalCover;
   // z runs from the foot of each page to its head. The reader sees
@@ -115,7 +199,8 @@ export function journal() {
       cover?: boolean,
     ) {
       ink.setHex(color);
-      for (const k of [0, 1, 2, 2, 1, 3]) {
+      quad();
+      for (let k = 0; k < 4; k++) {
         const i = k % 2,
           j = k >> 1,
           u = x + i * w;
@@ -134,14 +219,16 @@ export function journal() {
     strip(0, -0.11, 0.149, 0.22, 0.012, 0xffffff, false);
     // Bind the fore-edge and both ends of the page block.
     for (const edge of [-1, 0, 1]) {
-      for (const k of [0, 1, 2, 2, 1, 3]) {
+      quad();
+      for (let k = 0; k < 4; k++) {
         const u = edge ? (k % 2) * 0.149 : 0.149;
         pos.push(
           s * u,
           0.002 + 0.01 * (k >> 1) + slope * u,
           edge ? edge * 0.11 : ((k % 2) - 0.5) * 0.22,
         );
-        rgb.push(1, 0.76, 0.42);
+        if (k < 2) rgb.push(0.55, 0.31, 0.13);
+        else rgb.push(1, 0.85, 0.59);
         uv.push(0.1, 0.01);
       }
     }
@@ -149,17 +236,27 @@ export function journal() {
   }
   const g = new T.BufferGeometry();
   g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
-  g.setAttribute("color", new T.Float32BufferAttribute(rgb, 3));
-  g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  g.setIndex(indices);
+  g.setAttribute(
+    "color",
+    new T.Uint8BufferAttribute(rgb.map((v) => Math.round(v * 255)), 3, true),
+  );
+  g.setAttribute(
+    "uv",
+    new T.Uint16BufferAttribute(uv.map((v) => Math.round(v * 65535)), 2, true),
+  );
+  g.computeBoundingSphere();
   const canvas =
     typeof document !== "undefined"
       ? document.createElement("canvas")
       : undefined;
+  if (canvas) {
+    canvas.width = 512;
+    canvas.height = 768;
+  }
   const ctx = canvas?.getContext("2d");
   const map = ctx ? new T.CanvasTexture(ctx.canvas) : null;
-  if (ctx && map) {
-    ctx.canvas.width = 512;
-    ctx.canvas.height = 768;
+  if (map) {
     map.colorSpace = T.SRGBColorSpace;
     map.anisotropy = 4;
   }
@@ -170,13 +267,28 @@ export function journal() {
   book.name = "Pocket journal";
   let previous: Entry | undefined;
   let printed = false;
-  return Object.assign(book, {
-    open(entry?: Entry) {
-      if (!ctx || !map || (printed && entry === previous)) return;
-      printIssue(ctx, entry);
-      map.needsUpdate = true;
+  let press: ReturnType<typeof printIssue> | undefined;
+  function prepare(entry?: Entry, immediate = false) {
+    if (!ctx || !map) return true;
+    if (entry !== previous || (!printed && !press)) {
       previous = entry;
-      printed = true;
+      press = printIssue(ctx, entry, printed);
+    }
+    if (!press) return true;
+    // Manual pickup or an overloaded GPU can beat the forecast. Finish
+    // the current issue in place, never upload a partially drawn page.
+    while (!press.next().done) {
+      if (!immediate) return false;
+    }
+    press = undefined;
+    printed = true;
+    map.needsUpdate = true;
+    return true;
+  }
+  return Object.assign(book, {
+    prepare,
+    open(entry?: Entry) {
+      prepare(entry, true);
     },
   });
 }

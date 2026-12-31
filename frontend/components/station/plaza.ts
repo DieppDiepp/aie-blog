@@ -595,6 +595,33 @@ export function plaza(
   );
   lamp.bind(scene);
 
+  // A first reading used to link the shader, print the spread and
+  // upload the atlas in the same draw as the hands started rising.
+  // Stop spending frames on the book as soon as the walker moves.
+  let journalWork: { read?: () => boolean; print?: () => boolean } | undefined;
+  function cacheJournal(gpu: { readonly drained: boolean }) {
+    const { moments, rig } = update;
+    const book = moments.volume;
+    if (journalWork && (book?.visible || moments.pocket)) journalWork = undefined;
+    if (!moments.preparingJournal) return false;
+    if (!book) {
+      const issue = moments.carryJournal(rig);
+      journalWork = {
+        read: primeHorizon(renderer, scene, camera, [issue]),
+        print: () => issue.prepare(moments.article?.()),
+      };
+    } else if (!journalWork) {
+      return false;
+    } else if (journalWork.read) {
+      if (gpu.drained && journalWork.read()) journalWork.read = undefined;
+    } else if (!journalWork.print && gpu.drained) {
+      const map = book.material.map;
+      if (map && !renderer.getContext().isContextLost())
+        renderer.initTexture(map);
+      journalWork = undefined;
+    }
+    return true;
+  }
   let firstOutdoor = true;
   let readHorizon: (() => boolean) | undefined;
   function cacheOutdoor(
@@ -657,7 +684,9 @@ export function plaza(
     if (!rooms.local && instrument.cachePrograms(gpu)) return;
     if (readHorizon) {
       if (gpu.drained && readHorizon()) readHorizon = undefined;
-    } else if (!woodland.cachePrograms(gpu)) rooms.cachePrograms(gpu);
+    } else if (!woodland.cachePrograms(gpu) && !cacheJournal(gpu)) {
+      rooms.cachePrograms(gpu);
+    }
   }
   const splitCourt = courtSurface(land, floor);
   // A saved position can already be at a door. Start the matching painter
@@ -1073,6 +1102,10 @@ export function plaza(
     );
     update(walker, now, dt, reduce, staging?.pose, staging?.steps);
     update.moments.enabled = false;
+    // One type size per animation tick, even while the last GPU frame is
+    // outstanding. Never make all the remaining fonts wait for the reveal.
+    if (journalWork?.print && update.moments.preparingJournal && journalWork.print())
+      journalWork.print = undefined;
     springs.advance(dt, reduce, walker, update.rig.limbs);
     marker.visible = !!walker.goal;
     if (endpoint)

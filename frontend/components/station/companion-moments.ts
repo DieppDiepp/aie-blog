@@ -30,6 +30,19 @@ export class CompanionMoments {
   get volume() {
     return this.book;
   }
+  // Only the walking clock can anticipate a first issue. The fitting
+  // room, a manual pickup and reduced motion never start speculative work.
+  get preparingJournal() {
+    return !this.solo && !this.pocket && this.age >= 6.5 && this.age < 8;
+  }
+  carryJournal(rig: Rig) {
+    if (!this.book) {
+      this.book = journal();
+      this.book.visible = false;
+      rig.body.add(this.book);
+    }
+    return this.book;
+  }
   reading = 0;
   clouds = 0;
   pet = 0;
@@ -300,15 +313,12 @@ export class CompanionMoments {
         0.045 * read - 0.062 * sky - 0.072 * pet + 0.04 * stroke - 0.2 * thumb;
     }
     if (read > 0.06) {
-      if (!this.book) {
-        this.book = journal();
-        this.book.visible = false;
-        rig.body.add(this.book);
-      }
-      const book = this.book;
+      const book = this.carryJournal(rig);
+      // The reading log can change while the cover is still hidden.
       if (this.pocket || !book.visible)
         book.open(this.pocket?.entry ?? this.article?.());
       book.visible = true;
+      book.material.color.copy(rig.face.material.color);
       // Follow both wrists in the traveller's frame. Do not inherit
       // the nonuniform sleeve scale or the bob of the walking camera.
       torso.updateMatrix();

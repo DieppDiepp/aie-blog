@@ -151,6 +151,92 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       for (const key of Object.keys(renderer)) delete renderer[key];
     }
   });
+  await t.test("first idle reading spreads the link, cover and upload across quiet frames", () => {
+    const rig = new T.Scene();
+    const view = new T.PerspectiveCamera(53, 760 / 442, 0.1, 200);
+    const stages = [], programs = [];
+    let ready = false;
+    const gpu = { hasFrame: false, drained: false };
+    const renderer = {
+      info: { programs },
+      extensions: { has: () => true, get: () => ({ COMPLETION_STATUS_KHR: 1 }) },
+      getContext: () => ({ isContextLost: () => false, getProgramParameter: () => ready }),
+      compile(group, camera, scene) {
+        assert.equal(camera, view);
+        assert.equal(scene, rig);
+        assert.equal(group.children.length, 1);
+        const [book] = group.children;
+        assert.equal(book.name, "Pocket journal");
+        assert.equal(book.visible, false);
+        stages.push("link");
+        programs.push({ getUniforms: () => stages.push("read") });
+      },
+      initTexture(map) {
+        assert.equal(map, m.volume.material.map);
+        stages.push("upload");
+      },
+    };
+    const outside = lib("plaza").plaza(
+      rig, view, { ...lib("movement").spawn }, "day", preferences, renderer, false, noop, noop,
+    );
+    const { walker, moments: m, actor } = outside;
+    const entry = { slug: "intro", title: "AI Engineer Blog" };
+    m.article = () => entry;
+    let now = 0;
+    const tick = (count) => {
+      for (let i = 0; i < count; i++) outside.render(0.1, (now += 100), false);
+    };
+    const advance = () => outside.cacheOutdoor(gpu);
+    try {
+      outside.render(0, now, false);
+      tick(64);
+      assert.ok(!m.preparingJournal);
+      tick(2);
+      assert.ok(m.preparingJournal);
+      advance();
+      assert.equal(m.volume, undefined);
+      gpu.hasFrame = true;
+      advance();
+      const book = m.volume;
+      const map = book.material.map;
+      const blank = map.version;
+      assert.equal(book.parent, actor.body);
+      assert.deepEqual(stages, ["link"]);
+      assert.ok(!book.visible);
+      // No further submissions while both fence slots are in use.
+      tick(1);
+      assert.equal(map.version, blank);
+      tick(7);
+      assert.equal(map.version, blank + 1);
+      gpu.drained = true;
+      advance();
+      assert.deepEqual(stages, ["link"]);
+      ready = true;
+      advance();
+      assert.deepEqual(stages, ["link", "read"]);
+      // Walking out of the pose must not submit a late texture transfer.
+      walker.stick.x = 1;
+      tick(1);
+      advance();
+      assert.ok(!m.preparingJournal && !book.visible);
+      assert.deepEqual(stages, ["link", "read"]);
+      walker.stick.x = 0;
+      tick(75);
+      advance();
+      advance();
+      assert.deepEqual(stages, ["link", "read", "upload"]);
+      assert.ok(!book.visible);
+      tick(12);
+      advance();
+      assert.ok(book.visible && !m.preparingJournal);
+      assert.equal(book, m.volume);
+      assert.equal(map.version, blank + 1);
+      assert.equal(stages.length, 3);
+    } finally {
+      outside.disposeRooms();
+      lib("parts").disposeScene(rig);
+    }
+  });
   // Check actual imports before giving the simulated world its direct-link
   // kit. The expensive builders stay out of the first walking frame.
   for (const name of [

@@ -1155,6 +1155,7 @@ test("the pocket edition prints the selected blog entry only once per change", (
   const ctx = new Proxy(
     {
       canvas,
+      createLinearGradient: () => ({ addColorStop() {} }),
       measureText: (s) => ({ width: s.length * 10 }),
       fillText: (s) => text.push(s),
     },
@@ -1173,8 +1174,21 @@ test("the pocket edition prints the selected blog entry only once per change", (
     summary: "Đọc về Docker",
     minutes: 5,
   };
+  const blank = book.material.map.version;
+  const stale = { ...entry, title: "Old selection" };
+  for (let i = 0; i < 3; i++) assert.equal(book.prepare(stale), false);
+  assert.equal(book.material.map.version, blank);
   book.open(entry);
   const first = book.material.map.version;
+  assert.equal(first, blank + 1);
+  assert.ok(!text.includes(stale.title));
+  const { index, attributes, boundingSphere } = book.geometry;
+  const bytes = [index, ...Object.values(attributes)]
+    .reduce((sum, a) => sum + a.array.byteLength, 0);
+  assert.ok(bytes <= 1232 && index.count === 84);
+  assert.ok(attributes.uv.normalized && attributes.color.normalized);
+  assert.ok(boundingSphere && boundingSphere.radius < 0.23);
+  assert.deepEqual([canvas.width, canvas.height], [512, 768]);
   assert.ok(
     ["AI ENGINEER BLOG", entry.title, entry.summary, "5 phút đọc"].every((s) =>
       text.includes(s),
@@ -1182,7 +1196,9 @@ test("the pocket edition prints the selected blog entry only once per change", (
   );
   book.open(entry);
   assert.equal(book.material.map.version, first);
+  text.length = 0;
   book.open({ ...entry, title: "Bài mới" });
+  assert.ok(!text.includes("ENGINEER"));
   assert.ok(
     text.includes("Bài mới") && book.material.map.version === first + 1,
   );
@@ -1191,6 +1207,31 @@ test("the pocket edition prints the selected blog entry only once per change", (
     book.geometry.attributes.position.count,
   );
   require("./.compiled/parts").disposeScene(book);
+});
+
+test("only an uninterrupted free walk can anticipate the automatic reading", () => {
+  const { CompanionMoments } = require("./.compiled/companion-moments");
+  const w = new Walker({ ...spawn });
+  const m = new CompanionMoments();
+  const wait = (reduce = false) => {
+    for (let i = 0; i < 69; i++) m.step(w, 0.1, true, reduce);
+    return m.preparingJournal;
+  };
+  assert.equal(wait(), false);
+  m.enabled = true;
+  assert.equal(wait(true), false);
+  m.solo = true;
+  assert.equal(wait(), false);
+  m.solo = false;
+  w.pose = { ...w.pose };
+  assert.equal(wait(), true);
+  m.pocket = { entry: { title: "New issue" }, amount: 0.5 };
+  assert.equal(m.preparingJournal, false);
+  assert.equal(wait(), false);
+  m.pocket = undefined;
+  m.welcome = 1;
+  assert.equal(wait(), false);
+  assert.equal(m.volume, undefined);
 });
 
 test("eight quiet seconds reveal the carried blog instead of a dance gesture, even at the rail", () => {
