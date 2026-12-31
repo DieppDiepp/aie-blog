@@ -677,19 +677,31 @@ export function explorer(
       arm,
       shell,
       [
-        [-0.137, 0.087, 0.089, 0, 0.024 * s, 0, 0x9a704e],
-        [-0.096, 0.101, 0.101, 0, 0.013 * s, 0, 0xfbe1b6],
-        [-0.081, 0.104, 0.105, 0, 0.01 * s, 0, 0x9b795c],
-        [-0.071, 0.116, 0.118, 0, 0.009 * s, 0, 0xc6cfee],
-        [-0.044, 0.126, 0.129, 0, 0.004 * s, 0, 0xf6f7ff],
-        // Roll down toward the outer arm, even when the elbow opens.
-        [-0.001, 0.094, 0.099, 0, -0.006 * s],
-        [0.027, 0.081, 0.085, 0, -0.014 * s],
-        [0.047, 0.057, 0.066, 0, -0.016 * s],
+        // Gather the silk into the raised brass band. Most of the volume
+        // sits below the shoulder, not along the line of the collar.
+        [-0.159, 0.086, 0.089, 0, 0.017 * s, 0, 0xc39064],
+        [-0.14, 0.101, 0.104, 0, 0.02 * s, 0, 0xffe0ad],
+        [-0.132, 0.11, 0.111, 0, 0.021 * s, 0, 0xb2b6da],
+        [-0.112, 0.143, 0.14, 0, 0.015 * s, 0, 0xd2d8f7],
+        [-0.074, 0.151, 0.154, 0, 0.003 * s, 0, 0xf2f4ff],
+        [-0.029, 0.123, 0.135, 0, -0.015 * s],
+        [0.018, 0.089, 0.11, 0, -0.02 * s],
+        [0.044, 0.063, 0.078, 0, -0.018 * s],
         [0.056, 0.031, 0.044, 0, -0.011 * s],
       ],
       0.93,
       14,
+      (points) => {
+        // Seven pinches along the existing rows. Ease out above the
+        // gathers so the top silhouette stays smooth when she turns.
+        for (let i = 0; i < points.count; i++) {
+          const y = points.getY(i);
+          const crease = (i + (s < 0 ? 1 : 0)) % 2;
+          const pinch = crease * Math.max(0, 0.12 - 1.3 * Math.abs(y + 0.11));
+          points.setX(i, points.getX(i) * (1 - pinch));
+          points.setZ(i, points.getZ(i) * (1 - pinch));
+        }
+      },
     );
     finish(epaulet, 112);
     const border = epaulet.geometry.getAttribute("tailoring");
@@ -703,9 +715,9 @@ export function explorer(
       // Gather the silk above the cuff, keeping the hand pivot free.
       [-0.3, 0.05, 0.053, 0, 0, 0, 0x34386d],
       [-0.282, 0.058, 0.064, 0, 0.003 * s, 0, 0x47497d],
-      [-0.226, 0.083, 0.088, -0.004, 0.004 * s, 0, 0x777eb0],
-      [-0.13, 0.087, 0.091, -0.004, 0, 0, 0xa5add6],
-      [-0.064, 0.08, 0.084],
+      [-0.226, 0.068, 0.073, -0.004, 0.004 * s, 0, 0x777eb0],
+      [-0.13, 0.074, 0.081, -0.004, 0, 0, 0xa5add6],
+      [-0.064, 0.072, 0.076],
       [0.009, 0.064, 0.065],
       [0.034, 0.045, 0.047],
       [0.046, 0.019, 0.02],

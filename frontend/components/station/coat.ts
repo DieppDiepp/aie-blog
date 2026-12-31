@@ -495,12 +495,12 @@ export function coatMaterial(wake?: () => void) {
        }else if(surface.w==-3.){
          float y=-strand.y+.176*strand.x;
          float aa=clamp(.65*texel.y+.12*texel.x,.0005,.012);
-         float edge=min(y-.126,.228-y);
+         float edge=min(y-.136,.227-y);
          float ribbon=smoothstep(-aa,aa,edge);
-         float ridge=abs(mod(y-.126,.034)-.017);
+         float ridge=abs(mod(y-.136,.030)-.015);
          float fillet=1.-smoothstep(.009-aa,.016+aa,ridge);
-         vec3 gold=mix(vec3(.24,.102,.037),vec3(1.,.74,.38),fillet);
-         gold+=vec3(.3,.29,.23)*(1.-smoothstep(.002-aa,.005+aa,ridge)) * facing;
+         vec3 gold=mix(vec3(.28,.14,.07),vec3(.87,.61,.36),fillet);
+         gold+=vec3(.17,.16,.13)*(1.-smoothstep(.002-aa,.005+aa,ridge)) * facing;
          col=mix(col,gold*light,ribbon);
        }else if(surface.w==1.){
          float u=strand.x, t=strand.y, phase=strand.z;
@@ -729,25 +729,16 @@ export function coatMaterial(wake?: () => void) {
          facet+=vec3(.18,.23,.29)*(1.-smoothstep(.03,.13,ray))*(1.-bevel);
          col=mix(facet,vec3(.046,.061,.21),bevel*.79)*(.66+.34*light)+flash*.63;
        }else if(surface.w==15.){
-         // Scalloped epaulet with a row of cut-glass lozenges.
-         float y=strand.y-.085*strand.x;
-         float u=atan(strand.z,strand.x+.00001)*2.54648;
-         float d=abs(fract(u+.5)-.5);
+         // Pearl silk. A shallow shadow at each gather fades out before
+         // the shoulder seam, leaving the rolled brass cuff exposed.
+         float y=strand.y-.15*strand.x;
          float aa=clamp(.6*width,.0008,.012);
-         float hem=y+.054-.016*d;
-         float edge=1.-smoothstep(.001-aa,.001+aa,abs(hem));
-         float lozenge=d*.063+abs(y+.02);
-         float gem=1.-smoothstep(.013-aa,.014+aa,lozenge);
-         vec3 velvet=mix(vec3(.015,.019,.095),vec3(.043,.08,.45),smoothstep(.05,.47,d));
-         float silk=smoothstep(-aa,aa,hem)*(1.-smoothstep(.006-aa,.024+aa,y));
-         float thread=1.-smoothstep(.032,.12+aa*10.,abs(d-.35));
-         float arch=abs(d-.30+abs(y+.018)*5.);
-         float filigree=1.-smoothstep(.015,.047+aa*8.,arch);
-         float resolve=1.-smoothstep(.002,.007,aa);
-         velvet+=vec3(.062,.1,.3)*(thread+.75*filigree)*resolve;
-         col=mix(col,velvet*light,silk);
-         col=mix(col,vec3(.91,.77,.49)*light,edge);
-         col=mix(col,mix(vec3(.17,.51,.97),vec3(.78,1.,1.),smoothstep(-.021,-.019,y)),gem);
+         float hem=smoothstep(-.136-aa,-.132+aa,y);
+         float fold=abs(fract(atan(strand.z,strand.x+.00001)*1.11408)-.5);
+         float valley=(1.-smoothstep(.01,.25,fold))*smoothstep(.02,.125,-y);
+         vec3 satin=col*mix(vec3(1.),vec3(.62,.68,.86),valley);
+         satin+=vec3(.028,.036,.065)*smoothstep(.26,.49,fold)*band;
+         col=mix(vec3(.88,.59,.35)*light,satin,hem);
        }else if(surface.w==0.){
          // Fine woven lines follow each piece of cloth, fading before
          // the threads become smaller than a pixel on a moving traveller.

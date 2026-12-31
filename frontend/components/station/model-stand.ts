@@ -24,7 +24,7 @@ const sampleTime = {
   run: 0.31,
   jump: 0.295,
   dash: 0.153,
-  waltz: 3.98,
+  waltz: 1.36,
 };
 
 // Run the same rig and ground solver on an isolated strip of open deck.
@@ -39,7 +39,7 @@ export class ModelStand {
   private pose: ReturnType<typeof animateVisitor>;
   private readonly moments = new CompanionMoments();
   private time = 0;
-  private angle = -0.29;
+  private angle = 0;
   private mode: StageView;
   private focus = new T.Vector3();
   constructor(mode: StageView, wake?: () => void) {
@@ -127,14 +127,19 @@ export class ModelStand {
     const zoom = this.mode.zoom ?? (near ? 3 : 1);
     const framing = Math.min(1, 1.5 * (1 - 1 / zoom));
     const mix = (a: number, b: number) => T.MathUtils.lerp(a, b, framing);
+    // In the dance portrait keep the near hand in frame. A closer
+    // pinch can still go all the way in to the eyes.
+    const gesture =
+      action === "waltz" ? 1 - T.MathUtils.smoothstep(zoom, 3, 4.5) : 0;
     if (framing) {
       this.rig.head.localToWorld(centre.set(0, 0.148, 0.028));
+      centre.y -= 0.263 * gesture;
       centre.multiplyScalar(framing);
       centre.y += focusHeight * (1 - framing);
     } else centre.set(0, focusHeight, 0);
-    const distance = mix(5.8, 3.1);
+    const distance = mix(5.8, 3.1 - 0.79 * gesture);
     // Include the fingertips throughout the turn, even side-on on a phone.
-    const span = mix(jump ? 3.39 : 2.34, 0.754);
+    const span = mix(jump ? 3.39 : 2.34, 0.754 + 0.28 * gesture);
     const visible =
       (Math.max(
         span / Math.max(1, area.height),
@@ -144,7 +149,7 @@ export class ModelStand {
       Math.max(1, zoom / 3);
     camera.position.copy(centre);
     camera.position.z += distance;
-    camera.position.y += mix(0.44, 0.1);
+    camera.position.y += mix(0.44, 0.1 + 0.32 * gesture);
     camera.lookAt(centre);
     camera.fov =
       2 * T.MathUtils.radToDeg(Math.atan((0.5 * visible) / distance));

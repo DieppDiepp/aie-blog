@@ -778,7 +778,7 @@ test("the neutral silhouette has a 3:2 leg to back ratio in the plaza and the fi
   }
 });
 
-test("both sleeve caps slope down from the collar without widening the shoulders", (t) => {
+test("both sleeves gather above the braid and puff below the narrow shoulder line", (t) => {
   const scene = new T.Scene(),
     rig = explorer(scene);
   t.after(() => require("./.compiled/parts").disposeScene(scene));
@@ -790,6 +790,7 @@ test("both sleeve caps slope down from the collar without widening the shoulders
     arm.updateMatrix();
     let peak = -Infinity,
       outside = -Infinity,
+      shoulder = 0, depth = 0,
       span = 0;
     for (let i = 0; i < position.count; i++) {
       if (tailoring.getW(i) !== 112) continue;
@@ -798,12 +799,16 @@ test("both sleeve caps slope down from the collar without widening the shoulders
       span = Math.max(span, x);
       peak = Math.max(peak, v.y);
       if (x > 0.265) outside = Math.max(outside, v.y);
+      if (v.y >= 0.465) shoulder = Math.max(shoulder, x);
+      depth = Math.max(depth, Math.abs(v.z));
     }
     // The cap meets the collar on the inside, falling away at the
     // deltoid before flaring just enough to cover the lower trim.
     assert.ok(peak > 0.54 && peak < 0.55);
     assert.ok(outside > 0.49 && outside < peak - 0.022);
-    assert.ok(span > 0.30 && span < 0.32);
+    assert.ok(shoulder > 0.3 && shoulder < 0.32);
+    assert.ok(span > 0.335 && span < 0.35);
+    assert.ok(depth > 0.10 && depth < 0.11);
   }
 });
 
@@ -910,6 +915,48 @@ test("hands flex independently, open into the dance and keep the piano contact p
   sit.leave();
   assert.deepEqual(r.fingers, saved);
   require("./.compiled/parts").disposeScene(r.body.parent);
+});
+
+test("the first dance hold frames a folded hand and a trailing arm without turning the walker", (t) => {
+  const rig = explorer(new T.Scene()), walker = new Walker({ ...spawn, heading: 0 });
+  const pose = animateVisitor(rig, new CompanionMoments());
+  t.after(() => require("./.compiled/parts").disposeScene(rig.body.parent));
+  const here = { ...walker.pose };
+  pose(walker, 0, 0, false);
+  walker.danceStep();
+  for (let i = 1; i <= 84; i++) {
+    walker.step(1 / 60);
+    pose(walker, (i * 1000) / 60, 1 / 60, false);
+  }
+  assert.ok(walker.dance.holdingPose);
+  assert.deepEqual(walker.pose, here);
+  const aim = new T.Vector3(), centre = rig.torso.getWorldPosition(new T.Vector3());
+  assert.ok(rig.torso.getWorldDirection(aim).x > 0.64);
+  assert.ok(rig.head.getWorldDirection(aim).z > 0.96);
+  assert.ok(Math.abs(rig.skirt.getWorldDirection(aim).x) < 0.32);
+  const palm = new T.Box3(), index = new T.Box3(), far = new T.Box3();
+  sampleHand(rig, 0, (p, d) => {
+    if (d === 0) palm.expandByPoint(p.sub(centre));
+    if (d === 4) index.expandByPoint(p.sub(centre));
+  });
+  sampleHand(rig, 1, (p) => far.expandByPoint(p.sub(centre)));
+  palm.getCenter(aim);
+  assert.ok(Math.abs(aim.x) < 0.04 && aim.y > 0.3 && aim.y < 0.37 && aim.z > 0.2);
+  assert.ok(index.max.x > aim.x + 0.05 && index.max.y > aim.y + 0.05);
+  assert.ok(far.min.x > 0.35 && far.max.z < -0.28 && far.max.y < aim.y);
+  const stand = new ModelStand({
+    action: "waltz", near: true, paused: true, expression: "calm",
+  });
+  t.after(() => stand.dispose());
+  const view = new T.PerspectiveCamera(25, 1, 0.05, 30);
+  for (const [width, height] of [[600, 600], [350, 570]]) {
+    stand.place(view, { x: 0, y: 0, width, height }, width, height, 0);
+    for (const joint of [stand.rig.head, stand.rig.limbs[0].forearm]) {
+      joint.localToWorld(aim.set(0, joint === stand.rig.head ? 0.16 : -0.38, 0));
+      aim.project(view);
+      assert.ok(Math.abs(aim.x) < 0.86 && Math.abs(aim.y) < 0.9);
+    }
+  }
 });
 
 test("both arms float at rest with independent wrist and finger motion", () => {
@@ -1595,6 +1642,26 @@ test("the long panels fall from the hips without a hooked front or a buckled bac
   }
 });
 
+test("both gold borders fall straight below the front opening", (t) => {
+  const skirt = require("./.compiled/evening-skirt").eveningSkirt();
+  t.after(() => skirt.dispose());
+  const { position: p, tailoring: a } = skirt.attributes;
+  for (const s of [-1, 1]) {
+    const seam = [];
+    for (let i = 0; i < p.count; i++)
+      if (a.getX(i) === 1 && a.getY(i) <= -42 && s * p.getX(i) > 0)
+        seam.push([-p.getY(i), s * p.getX(i)]);
+    seam.sort(([a], [b]) => a - b);
+    assert.ok(seam.length >= 7);
+    const [top, start] = seam[0], [hem, end] = seam.at(-1);
+    assert.ok(end > 0.19 && end - start < 0.03 && start < end);
+    for (const [y, x] of seam) {
+      const line = start + (end - start) * (y - top) / (hem - top);
+      assert.ok(Math.abs(x - line) < 0.002, "gold border deviated at " + y);
+    }
+  }
+});
+
 test("the split trains reach below the knees and the painted panels have matching reverse seams", () => {
   const g = require("./.compiled/evening-skirt").eveningSkirt();
   const { position: p, tailoring: a } = g.attributes;
@@ -1756,8 +1823,8 @@ test("the fringe keeps its roots, independent tips and eye clearance after batch
   }
   assert.deepEqual(tips, roots);
   assert.ok(tips.size >= 16);
-  // Measure the soft centre curl and the two shorter temple sweeps
-  // separately, so lengthening a stray tip cannot hide a high hairline.
+  // Track the long diagonal lock separately from each temple sweep.
+  // Its end sits just under the right iris, away from the nose.
   let curl = Infinity, left = Infinity, right = Infinity;
   for (const i of vertices) {
     const x = position.getX(i), y = position.getY(i);
@@ -1766,9 +1833,15 @@ test("the fringe keeps its roots, independent tips and eye clearance after batch
     else if (x > 0.1) right = Math.min(right, y);
     else curl = Math.min(curl, y);
   }
-  assert.ok(curl > 0.144 && curl < 0.15, "centre curl " + curl);
-  assert.ok(left > 0.151 && left < 0.159, "left sweep " + left);
-  assert.ok(right > 0.154 && right < 0.163, "right sweep " + right);
+  assert.ok(curl > 0.097 && curl < 0.104, "centre curl " + curl);
+  const sweep = [...vertices].filter((i) => position.getZ(i) > 0.14);
+  assert.ok(sweep.some((i) => tailoring.getY(i) === -101 &&
+    position.getX(i) > 0.07 &&
+    position.getX(i) < 0.093 && position.getY(i) < 0.105));
+  assert.ok(sweep.some((i) => Math.abs(position.getX(i)) < 0.013 &&
+    position.getY(i) < 0.136 && position.getY(i) > 0.117));
+  assert.ok(left > 0.112 && left < 0.121, "left sweep " + left);
+  assert.ok(right > 0.109 && right < 0.118, "right sweep " + right);
   const locks = new T.Mesh(g, rig.fabric),
     face = new T.Mesh(rig.face.geometry, rig.face.material);
   const ray = new T.Raycaster();

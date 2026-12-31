@@ -87,9 +87,11 @@ export function eveningSkirt() {
   const steps = 16;
   for (const s of [-1, 1]) {
     for (const [i, t] of stops.entries()) {
-      const open =
-        0.66 * T.MathUtils.smoothstep(t, 0.025, 0.37) -
-        0.14 * T.MathUtils.smoothstep(t, 0.42, 1);
+      // Cut the gold border in horizontal distance. An angle alone makes
+      // the slit bulge at the thighs as the fabric fans out lower down.
+      const width = 0.229 + 0.219 * t - 0.094 * Math.max(0, t - 0.32);
+      const slit = (0.176 + 0.037 * t) * T.MathUtils.smoothstep(t, 0.025, 0.35);
+      const open = Math.asin(slit / (width + 0.014 * t * Math.cos(t * 0.71)));
       // Keep the leading edge plumb as the slit opens. Give the back
       // its own gradual fall so the hem never curls under the knee.
       const front =
@@ -105,16 +107,11 @@ export function eveningSkirt() {
         const fluting = Math.cos(6 * Math.PI * q + t * 0.71);
         const sweep =
           0.768 -
-          0.083 * Math.sin(Math.PI * q) ** 2 -
-          0.054 * Math.sin(3 * Math.PI * q);
+          0.065 * Math.sin(Math.PI * q) ** 2 -
+          0.041 * Math.sin(3 * Math.PI * q);
         const y = t * sweep;
-        const r =
-          0.075 * Math.sin(1.82 * t) + t * t * 0.135 + 0.019 * t * fluting;
         const w =
-          0.229 +
-          r +
-          0.044 * t * Math.sin(4 * Math.PI * q) +
-          0.036 * Math.sin(Math.PI * t);
+          width + t * (0.014 * fluting + 0.026 * Math.sin(4 * Math.PI * q));
         const fall = T.MathUtils.lerp(-back, front, (z + train) / (lip + train));
         const fold = 0.012 * t * fluting * z;
         const k = vertex(

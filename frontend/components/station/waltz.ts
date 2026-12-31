@@ -66,6 +66,7 @@ export class Waltz {
   sink = 0;
   salute = 0;
   clasp = 0;
+  opening = 0;
   step(t: number, dt: number, reset: boolean, strength = 1, still = false) {
     if (reset) {
       this.time =
@@ -73,6 +74,7 @@ export class Waltz {
         this.spin =
         this.pivot =
         this.point =
+        this.opening =
         this.clasp =
         this.salute =
         this.sink =
@@ -110,6 +112,7 @@ export class Waltz {
   private footwork() {
     const at = this.time,
       w = this.weight;
+    this.opening = windowed(at, 0.31, 1.32, 1.46, 2.51);
     this.pivot = w * windowed(at, 1.84, 2.64, 3.79, 4.58);
     // The guide answers the dancer's bow a beat later. Read the
     // authored time, including the hold and release of a single click.
@@ -120,7 +123,7 @@ export class Waltz {
     this.clasp = w * windowed(at, 3.99, 4.46, 5.06, 5.68);
     this.sink =
       w *
-      (0.05 * windowed(at, 0.37, 1.28, 1.35, 2.04) +
+      (0.011 * windowed(at, 0.37, 1.28, 1.35, 2.04) +
         0.045 * windowed(at, 4.32, 4.63, 4.73, 5.22) +
         0.071 * windowed(at, 6.6, 7.54, 7.65, 8.45));
   }
@@ -135,43 +138,44 @@ export class Waltz {
     const bow = windowed(t, 6.65, 7.51, 7.68, 8.45);
     const spot =
       windowed(t, 2.22, 2.8, 2.93, 3.28) - windowed(t, 3.1, 3.5, 3.62, 4.11);
-    const wind = windowed(t, 0.35, 1.36, 1.47, 2.66);
+    // Turn the shoulders away while the face keeps the audience in view.
+    const wind = this.opening;
     torso.rotation.x = lerp(
       torso.rotation.x,
-      -0.035 + 0.14 * low + 0.21 * bow - 0.09 * high,
+      -0.035 + 0.14 * low + 0.21 * bow - 0.09 * high + 0.068 * wind,
       w,
     );
     torso.rotation.y = lerp(
       torso.rotation.y,
-      -0.39 * wind + 0.28 * spot + 0.18 * low - 0.14 * bow,
+      0.78 * wind + 0.28 * spot + 0.18 * low - 0.14 * bow,
       w,
     );
     torso.rotation.z = lerp(
       torso.rotation.z,
-      0.062 * wind - 0.065 * high + 0.068 * bow,
+      0.035 * wind - 0.065 * high + 0.068 * bow,
       w,
     );
     head.rotation.x = lerp(
       head.rotation.x,
-      -0.12 * high + 0.19 * low + 0.15 * bow - 0.082 * wind,
+      -0.12 * high + 0.19 * low + 0.15 * bow + 0.139 * wind,
       w,
     );
     head.rotation.y = lerp(
       head.rotation.y,
-      0.26 * wind - 0.56 * spot - 0.24 * bow,
+      -0.89 * wind - 0.56 * spot - 0.24 * bow,
       w,
     );
     head.rotation.z = lerp(
       head.rotation.z,
-      -0.1 + 0.13 * high + 0.16 * bow - 0.105 * low,
+      -0.1 + 0.13 * high + 0.16 * bow - 0.105 * low + 0.055 * wind,
       w,
     );
     gaze.x = lerp(
       gaze.x,
-      -0.58 * spot + 0.37 * wind - 0.46 * bow - 0.46 * glance,
+      -0.58 * spot - 0.14 * wind - 0.46 * bow - 0.46 * glance,
       w,
     );
-    gaze.y = lerp(gaze.y, 0.28 * high - 0.53 * glance - 0.41 * bow, w);
+    gaze.y = lerp(gaze.y, 0.28 * high - 0.53 * glance - 0.41 * bow - 0.18 * wind, w);
     gaze.z = Math.max(
       gaze.z,
       Math.round(w * lidFrame(t - 4.64)),
@@ -184,7 +188,7 @@ export class Waltz {
           ),
       ),
     );
-    mood.x = lerp(mood.x, 0.28 + 0.44 * low + 0.1 * bow, w);
+    mood.x = lerp(mood.x, 0.28 + 0.44 * low + 0.1 * bow - 0.085 * wind, w);
   }
   pose(rig: Rig) {
     const w = this.weight;
@@ -257,7 +261,38 @@ export class Waltz {
           ),
         );
     }
+    if (this.opening) openTurn(rig, t, w);
     if (this.clasp) foldBehind(rig, this.clasp, Math.sin(3 * t));
+  }
+}
+
+// One arm follows the turn, the other folds across the bodice. The
+// wrist arrives after the elbow and the index stays long as the other
+// fingers close. Keep the shoulder pivots and keyboard grip unchanged.
+function openTurn(rig: Rig, time: number, weight: number) {
+  for (let i = 0; i < 2; i++) {
+    const { arm, forearm, s } = rig.limbs[i];
+    const near = s < 0;
+    const reach = weight * windowed(time, 0.31, near ? 1.24 : 1.16, 1.46, 2.51);
+    const turn = weight * windowed(time, 0.4, near ? 1.3 : 1.24, 1.46, 2.51);
+    const relax = weight * windowed(time, 0.52, 1.36, 1.46, 2.51);
+    arm.rotation.x = lerp(arm.rotation.x, near ? -0.04 : 0.23, reach);
+    arm.rotation.z = lerp(arm.rotation.z, near ? -0.87 : 1.18, reach);
+    forearm.rotation.x = lerp(forearm.rotation.x, near ? -1.79 : -0.21, turn);
+    forearm.rotation.y = lerp(forearm.rotation.y, near ? -1 : -0.82, turn);
+    forearm.rotation.z = lerp(forearm.rotation.z, near ? 0.605 : 0.14, turn);
+    arm.scale.y = lerp(arm.scale.y, 1, reach);
+    forearm.scale.y = lerp(forearm.scale.y, near ? 1.19 : 1.1, turn);
+    const hand = rig.hands[i],
+      digits = rig.fingers[i];
+    hand.x = lerp(hand.x, near ? 0.12 : 0.08, relax);
+    hand.y = lerp(hand.y, near ? -0.09 : 0.14, relax);
+    hand.z = lerp(hand.z, near ? 0.045 : 0.05, relax);
+    hand.w = lerp(hand.w, near ? -0.012 : -0.24, relax);
+    digits.x = lerp(digits.x, near ? 0.78 : 0.24, relax);
+    digits.y = lerp(digits.y, near ? 0.52 : 0.16, relax);
+    digits.z = lerp(digits.z, near ? 0.46 : 0.1, relax);
+    digits.w = lerp(digits.w, near ? -0.035 : 0.045, relax);
   }
 }
 

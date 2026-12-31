@@ -98,9 +98,9 @@ export function visitorShadow(
         panel * (0.077 * drive * s + 0.135 * bend.w) +
         s * (Math.max(s * sail, -0.103) + 0.136 * flare + 0.08 * 0.86 * drive);
       sample.set(
-        0.4001 * s + T.MathUtils.lerp(dx, 0.08 * s, tuck),
-        -0.63554 + T.MathUtils.lerp(dy, 0.0572, tuck),
-        -0.09415 + T.MathUtils.lerp(dz, 0.004, tuck),
+        0.35035 * s + T.MathUtils.lerp(dx, 0.08 * s, tuck),
+        -0.63984 + T.MathUtils.lerp(dy, 0.0572, tuck),
+        -0.09738 + T.MathUtils.lerp(dz, 0.004, tuck),
       );
       project(18 + i, skirt, 0.166);
     }
