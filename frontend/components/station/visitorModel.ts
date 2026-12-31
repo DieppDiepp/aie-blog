@@ -446,7 +446,7 @@ export function explorer(
   head.scale.set(1.157, 0.9 / (body.scale.y * backScale), 1.06);
   tint(head, coronet(), shell);
   part(head, hairstyle(), fabric, 0, 0, 0);
-  oval(head, hair, 0, 0.207, -0.018, 0.148, 0.156, 0.143, 6);
+  oval(head, hair, 0, 0.215, -0.018, 0.15, 0.165, 0.145, 6);
   for (const s of [-1, 1]) {
     // Enamel ear pendants are set behind the long strands.
     const ear = group(head, s * 0.117, 0.122, 0.015);

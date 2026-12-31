@@ -1218,6 +1218,24 @@ test("the portrait tapers gradually from the cheekbones to the chin at the fitte
   require("./.compiled/parts").disposeScene(rig.body.parent);
 });
 
+test("the slimmer temples preserve the space between the pupils", (t) => {
+  const { faceSurface } = require("./.compiled/portrait-face");
+  const face = faceSurface("female");
+  t.after(() => face.dispose());
+  const { position, uv } = face.attributes;
+  const row = [];
+  for (let i = 0; i < position.count; i++)
+    if (Math.abs(position.getY(i) - 0.136) < 1e-6)
+      row.push([uv.getX(i), position.getX(i)]);
+  for (const side of [-1, 1]) {
+    const temple = Math.max(...row.map(([, x]) => side * x));
+    assert.ok(temple > 0.112 && temple < 0.115);
+    const centre = 0.5 + (side * 0.923) / 6;
+    const pupil = row.find(([u]) => Math.abs(u - centre) < 1e-5);
+    assert.ok(pupil && Math.abs(pupil[1] - side * 0.0605) < 1e-5);
+  }
+});
+
 test("the crown rises above the temples in a shallow continuous arc", (t) => {
   const { hairstyle } = require("./.compiled/hairstyle");
   const cap = new T.Mesh(hairstyle());
@@ -1232,7 +1250,7 @@ test("the crown rises above the temples in a shallow continuous arc", (t) => {
     return hit.point.y;
   }
   const peak = top(0);
-  assert.ok(peak > 0.363 && peak < 0.375);
+  assert.ok(peak > 0.382 && peak < 0.395);
   for (const s of [-1, 1]) {
     const inner = top(s * 0.06),
       outer = top(s * 0.12);

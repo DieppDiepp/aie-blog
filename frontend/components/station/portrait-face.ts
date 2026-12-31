@@ -118,7 +118,12 @@ export function faceSurface(
             Math.exp(-(((Math.abs(x) - 0.56) / 0.27) ** 2)) *
             c
           : 0;
-      position.push(x * width, y, z + plane + relief);
+      // Take width from the temples and jaw, keeping the eye centres
+      // and the bridge on their original atlas samples.
+      const contour = heroine
+        ? 1 - 0.06 * T.MathUtils.smoothstep(Math.abs(x), 0.52, 1)
+        : 1;
+      position.push(x * width * contour, y, z + plane + relief);
       // The rear half is under the hair. Clamp to the skin at the temples.
       uv.push(
         T.MathUtils.clamp(0.5 + (angle / Math.PI) * (1 - 0.077 * cheeks), 0, 1),

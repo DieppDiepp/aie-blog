@@ -42,18 +42,18 @@ const taper = [0.16, 0.74, 1, 0.96, 0.94, 0.705, 0.444, 0.183, 0.008];
 // temples swell below the part, then taper into a shallow dome. Leave
 // the curl, the loose tips and the row of pins down the back in place.
 function shapeCrown(v: T.Vector3) {
-  if (v.y <= 170 || v.y >= 410) return;
+  if (v.y <= 170 || v.y >= 455) return;
   const side =
     T.MathUtils.smoothstep(v.y, 170, 227) *
     (1 - T.MathUtils.smoothstep(v.y, 232, 344));
   const crown =
     T.MathUtils.smoothstep(v.y, 230, 354) *
-    (1 - T.MathUtils.smoothstep(v.y, 365, 410));
+    (1 - T.MathUtils.smoothstep(v.y, 356, 455)) *
+    T.MathUtils.smoothstep(v.z, -160, -65);
   const radiusSq = v.x * v.x + v.z * v.z;
-  v.x *= 1 + 0.048 * side;
-  if (v.z > 0) v.z *= 1 + 0.023 * side;
-  v.y +=
-    crown * (15 - 0.00112 * radiusSq) * T.MathUtils.smoothstep(v.z, -160, -105);
+  v.x *= 1 + 0.048 * side + 0.055 * crown;
+  if (v.z > 0) v.z *= 1 + 0.023 * side + 0.05 * crown;
+  v.y += crown * (34 - 0.00112 * radiusSq);
 }
 
 // A closed, tapered cross section swept down each lock. Curves use local
