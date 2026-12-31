@@ -139,7 +139,7 @@ export function coatMaterial(wake?: () => void) {
              float curl=fingers[hand][int(digit)-1];
              // Bend each fingertip about its own middle joint before
              // rotating the whole digit. Keep the knuckle in the palm.
-             vec2 crease=root.xy+axis.xy*(.034*size);
+             vec2 crease=root.xy+axis.xy*(${finger.crease}*size);
              if(p.y<crease.y){
                mat2 tip=hinge(-side*curl*.79);
                p.xy=crease+tip*(p.xy-crease);

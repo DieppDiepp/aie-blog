@@ -25,26 +25,33 @@ const profile = [
 ];
 // More samples around the chin than the forehead. Keep the smaller
 // shared crowd mesh on the original profile and texture coordinates.
+// The neutral portrait runs from the chin to the hairline in equal
+// thirds. The bangs sweep below the hairline independently of the skin.
+const chin = 0.032,
+  third = 0.07,
+  noseBase = chin + third,
+  browLine = chin + 2 * third,
+  hairline = chin + 3 * third;
 const portraitRows = [
   // A shallow arc under the chin rolls into steeper arcs at the jaw.
   // Keep the lip, philtrum and eye rows at their atlas heights.
-  [0.032, 0.005, 0.09, 0.086, 0],
-  [0.033, 0.0155, 0.095, 0.079, 0],
-  [0.036, 0.0295, 0.1, 0.064, 0],
-  [0.05, 0.056, 0.111, 0.012, 0],
+  [chin, 0.0045, 0.09, 0.086, 0],
+  [0.033, 0.015, 0.095, 0.079, 0],
+  [0.036, 0.0285, 0.1, 0.064, 0],
+  [0.05, 0.055, 0.111, 0.012, 0],
   [0.06, 0.07, 0.116, -0.016, 0],
-  [0.075, 0.087, 0.122, -0.047, 0.002],
-  [0.083, 0.0945, 0.123, -0.058, 0.001],
-  [0.093, 0.102, 0.123, -0.069, 0.002],
-  [0.099, 0.106, 0.124, -0.074, 0.012],
-  [0.103, 0.1085, 0.125, -0.078, 0.016],
-  [0.112, 0.113, 0.126, -0.085, 0.011],
-  [0.125, 0.118, 0.127, -0.094, 0.006],
+  [0.075, 0.087, 0.122, -0.047, 0.0014],
+  [0.083, 0.0945, 0.123, -0.058, 0.0007],
+  [0.093, 0.102, 0.123, -0.069, 0.0014],
+  [noseBase, 0.108, 0.125, -0.077, 0.005],
+  [0.108, 0.111, 0.126, -0.082, 0.022],
+  [0.114, 0.114, 0.126, -0.086, 0.019],
+  [0.125, 0.118, 0.127, -0.094, 0.01],
   [0.136, 0.121, 0.128, -0.1, 0.004],
   profile[9],
-  [0.178, 0.126, 0.133, -0.115, 0],
+  [browLine, 0.126, 0.133, -0.115, 0],
   [0.218, 0.12, 0.122, -0.114, 0],
-  [0.256, 0.104, 0.098, -0.094, 0],
+  [hairline, 0.112, 0.108, -0.103, 0],
   profile[13],
 ];
 export function faceSurface(
@@ -80,8 +87,9 @@ export function faceSurface(
       : 0;
     // Shift the facial landmarks together without moving any atlas tile.
     const lift = heroine
-      ? T.MathUtils.smoothstep(y, 0.032, 0.069) *
-        (1 - T.MathUtils.smoothstep(y, 0.153, 0.218))
+      ? T.MathUtils.smoothstep(y, chin, 0.069) *
+        (1 - T.MathUtils.smoothstep(y, browLine, 0.218)) *
+        (0.006 + 0.002 * T.MathUtils.smoothstep(y, 0.136, browLine))
       : 0;
     // The crew's last ring is entirely under the opaque hair cap. Seal
     // the forehead at a shared pole instead of leaving an open tube.
@@ -109,7 +117,7 @@ export function faceSurface(
       const z =
         back +
         depth * (1 + c) +
-        (heroine ? 0.68 : 1) * nose * Math.max(0, c) ** 146;
+        nose * Math.max(0, c) ** (heroine ? 100 : 146);
       const plane = c > 0 ? cheeks * 0.051 * x * x * c * c : 0;
       const relief =
         heroine && c > 0
@@ -127,7 +135,7 @@ export function faceSurface(
       // The rear half is under the hair. Clamp to the skin at the temples.
       uv.push(
         T.MathUtils.clamp(0.5 + (angle / Math.PI) * (1 - 0.077 * cheeks), 0, 1),
-        (y - 0.024 + 0.006 * lift) / 0.256,
+        (y - 0.024 + lift) / 0.256,
       );
       const shade = 1 - Math.pow(Math.abs(x), 5) * (crowd ? 0.31 : 0.22);
       tone.push(65535 * shade, 65535 * shade ** 1.6, 65535 * shade ** 1.85);

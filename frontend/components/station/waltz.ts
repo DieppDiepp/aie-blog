@@ -272,7 +272,7 @@ function foldBehind(rig: Rig, clasp: number, breath: number) {
     arm.rotation.x =
       lerp(arm.rotation.x, (lead ? 0.757 : 0.778) + 0.008 * breath, t) +
       0.124 * sweep;
-    arm.rotation.z = lerp(arm.rotation.z, -s * 0.07, t) + s * 0.33 * sweep;
+    arm.rotation.z = lerp(arm.rotation.z, -s * 0.07, t) + s * 0.358 * sweep;
     forearm.rotation.x = lerp(forearm.rotation.x, lead ? -0.55 : -0.49, t);
     forearm.rotation.y = lerp(
       forearm.rotation.y,

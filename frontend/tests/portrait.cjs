@@ -36,7 +36,7 @@ function sampleHand(rig, i, visit) {
     p.fromBufferAttribute(position, n);
     if (digit > 0) {
       const curl = rig.fingers[i].getComponent(digit - 1);
-      const length = 0.034 * [0.77, 0.96, 1, 0.89][digit - 1];
+      const length = finger.crease * [0.77, 0.96, 1, 0.89][digit - 1];
       const crease = finger.baseY - Math.cos(0.27) * length;
       if (p.y < crease)
         hinge("x", "y", -s * Math.sin(0.27) * length, crease, -s * curl * 0.79);
@@ -771,6 +771,35 @@ test("the neutral silhouette has a 3:2 leg to back ratio in the plaza and the fi
   }
 });
 
+test("both sleeve caps slope down from the collar without widening the shoulders", (t) => {
+  const scene = new T.Scene(),
+    rig = explorer(scene);
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  animateVisitor(rig)(new Walker({ ...spawn }), 0, 0, true);
+  for (const { arm, s } of rig.limbs) {
+    const sleeve = arm.children.find((part) => part.isMesh);
+    const { position, tailoring } = sleeve.geometry.attributes;
+    const v = new T.Vector3();
+    arm.updateMatrix();
+    let peak = -Infinity,
+      outside = -Infinity,
+      span = 0;
+    for (let i = 0; i < position.count; i++) {
+      if (tailoring.getW(i) !== 112) continue;
+      v.fromBufferAttribute(position, i).applyMatrix4(arm.matrix);
+      const x = s * v.x;
+      span = Math.max(span, x);
+      peak = Math.max(peak, v.y);
+      if (x > 0.265) outside = Math.max(outside, v.y);
+    }
+    // The cap meets the collar on the inside, falling away at the
+    // deltoid before flaring just enough to cover the lower trim.
+    assert.ok(peak > 0.54 && peak < 0.55);
+    assert.ok(outside > 0.49 && outside < peak - 0.022);
+    assert.ok(span > 0.30 && span < 0.32);
+  }
+});
+
 test("the shorter upper sleeves overlap the elbow on both walk and display rigs", () => {
   const { disposeScene } = require("./.compiled/parts");
   for (const mode of ["walk", "stand"]) {
@@ -812,6 +841,15 @@ test("the walk and portrait rigs keep a tapered palm and narrow rounded finger p
         if (d === 0) palm.expandByPoint(p);
         else if (d > 0) fingers[d - 1].push(p.clone());
       }
+      // The cloth gathers above the cuff instead of hugging the forearm.
+      let cuff = 0, fullness = 0;
+      for (let i = 0; i < position.count; i++) {
+        if (tailoring.getW(i) !== 100 || tailoring.getZ(i) !== 0) continue;
+        const width = Math.abs(position.getZ(i));
+        if (position.getY(i) < -0.294) cuff = Math.max(cuff, width);
+        else fullness = Math.max(fullness, width);
+      }
+      assert.ok(cuff > 0.05 && fullness > 1.55 * cuff && fullness < 0.1);
       const width = palm.max.z - palm.min.z;
       assert.ok(width > 0.09 && width < 0.103, "palm width " + width);
       for (const points of fingers) {
@@ -822,7 +860,7 @@ test("the walk and portrait rigs keep a tapered palm and narrow rounded finger p
         const span = root.max.z - root.min.z;
         assert.ok(span < 0.025 && span > 0.019);
         assert.ok(!tip.isEmpty() && tip.max.z - tip.min.z < 0.65 * span);
-        assert.ok(root.max.y - root.min.y > 2.65 * span);
+        assert.ok(root.max.y - root.min.y > 3 * span);
       }
     }
     disposeScene(scene);
@@ -1201,7 +1239,7 @@ test("the portrait tapers gradually from the cheekbones to the chin at the fitte
   const jaw = halfWidth(0.06);
   assert.ok(jaw > cheek * 0.54 && jaw < cheek * 0.59);
   const base = halfWidth(0.036);
-  assert.ok(base > cheek * 0.23 && base < cheek * 0.26);
+  assert.ok(base > cheek * 0.228 && base < cheek * 0.238);
   // The edge should turn continuously as it approaches the cheek,
   // without a straight V below the lip or a square corner at the jaw.
   let tangent = 0;
@@ -1216,6 +1254,34 @@ test("the portrait tapers gradually from the cheekbones to the chin at the fitte
   for (let i = 1; rows[i][0] < 0.14; i++)
     assert.ok(rows[i][1] > rows[i - 1][1]);
   require("./.compiled/parts").disposeScene(rig.body.parent);
+});
+
+test("neutral face thirds match and the tip projects beyond bridge and upper lip", (t) => {
+  const { faceSurface } = require("./.compiled/portrait-face");
+  const face = faceSurface("female");
+  t.after(() => face.dispose());
+  const { position, uv } = face.attributes;
+  const midline = [];
+  for (let i = 0; i < position.count; i++) {
+    if (Math.abs(uv.getX(i) - 0.5) > 1e-6) continue;
+    midline.push({
+      y: position.getY(i),
+      z: position.getZ(i),
+      atlas: 512 * (1 - uv.getY(i)),
+    });
+  }
+  const chin = midline[0],
+    base = midline.find((p) => Math.abs(p.atlas - 344) < 0.01),
+    brow = midline.find((p) => Math.abs(p.atlas - 200) < 0.01),
+    hairline = midline.find((p) => Math.abs(p.y - 0.242) < 1e-6);
+  assert.ok(base && brow && hairline);
+  const lower = base.y - chin.y;
+  assert.ok(Math.abs(brow.y - base.y - lower) < 1e-6);
+  assert.ok(Math.abs(hairline.y - brow.y - lower) < 1e-6);
+  const tip = midline.reduce((a, b) => (a.z > b.z ? a : b));
+  assert.ok(tip.y > base.y && tip.y < base.y + 0.01);
+  assert.ok(tip.z - brow.z > 0.012 && tip.z - brow.z < 0.019);
+  assert.ok(tip.z - base.z > 0.014 && tip.z - base.z < 0.02);
 });
 
 test("the slimmer temples preserve the space between the pupils", (t) => {
@@ -1672,8 +1738,8 @@ test("the fringe keeps its roots, independent tips and eye clearance after batch
         for (const side of [-1, 0, 1]) {
           const target = new T.Vector3(
             side * 0.055,
-            side ? 0.135 : 0.103,
-            side ? 0.124 : 0.136,
+            side ? 0.135 : 0.108,
+            side ? 0.124 : 0.148,
           );
           const start = target.clone().add(new T.Vector3(offset, 0, 1));
           ray.set(start, target.sub(start).normalize());
@@ -1726,8 +1792,23 @@ test("the fringe clears the nose and the far iris stays readable in both three-q
     assert.equal(hit?.object === face, true, JSON.stringify({ x, y, offset }));
     return hit.uv;
   }
+  // A high side view used to hide one side of the nose behind the curl.
+  for (const side of [-1, 1]) {
+    for (const [y, z] of [
+      [0.106, 0.142],
+      [0.11, 0.1465],
+      [0.114, 0.145],
+    ]) {
+      const target = head.localToWorld(new T.Vector3(0, y, z));
+      const start = head.localToWorld(new T.Vector3(side, y + 0.16, z + 0.06));
+      const dir = target.clone().sub(start).normalize();
+      const hit = new T.Raycaster(start, dir).intersectObject(head)[0];
+      assert.equal(hit?.object === face, true, "fringe at " + y);
+      assert.ok(hit.point.distanceTo(target) < 0.005);
+    }
+  }
   for (const offset of [-0.72, -0.38, 0, 0.38, 0.72]) {
-    const nose = visible(0, 0.103, 0.136, offset);
+    const nose = visible(0, 0.108, 0.148, offset);
     assert.ok(Math.abs(nose.x - 0.5) < 0.01);
     for (const side of [-1, 1]) {
       const pupil = visible(side * 0.055, 0.135, 0.124, offset);

@@ -147,7 +147,7 @@ export class QuietGestures {
         lerp(0.058, 0.132 + 0.006 * rubBeat, rub),
         // Clear the nose on the way up, then follow the curve of the
         // cheek under the closed lid instead of cutting through it.
-        0.19 + 0.0055 * rub + 0.032 * rub * (1 - rub) - 0.003 * rubBeat,
+        0.194 + 0.005 * rub + 0.032 * rub * (1 - rub) - 0.003 * rubBeat,
       );
     } else {
       head.rotation.set(

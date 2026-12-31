@@ -879,6 +879,7 @@ test("keyboard, expression and progress wait for the speakers without rescheduli
 // Project the five pad vertices into the actual moving key's local box.
 function contactProbe(board, rig) {
   const T = require("three");
+  const profile = require("./.compiled/hand-profile");
   const keys = board.root.getObjectByName("Concert keys");
   keys.updateWorldMatrix(true, false);
   const transform = new T.Matrix4(),
@@ -898,7 +899,9 @@ function contactProbe(board, rig) {
         .clone()
         .addScaledVector(
           axis,
-          thumb ? 0.061 : 0.075 * [0.77, 0.96, 1, 0.89][d],
+          thumb
+            ? profile.thumb.length
+            : profile.finger.length * [0.77, 0.96, 1, 0.89][d],
         );
       const ring = [];
       for (let j = 0; j < position.count; j++) {
