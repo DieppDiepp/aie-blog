@@ -15,7 +15,9 @@ import {
   PivotStep,
   ankleTravel,
   arcInset,
+  legSegment,
   soleHeight,
+  standingHip,
   turnPivot,
 } from "./gait";
 import { CompanionMoments } from "./companion-moments";
@@ -234,7 +236,7 @@ export function animateVisitor(
       bounce = T.MathUtils.lerp(bounce, -dip, downhill);
     }
     const height =
-      1.004 -
+      standingHip -
       0.036 * gatherTurn -
       0.25 * crouch +
       0.06 * rise +
@@ -431,7 +433,7 @@ export function animateVisitor(
         : Math.hypot(drop, forward);
       // Ease the unloaded knee into extension instead of snapping to
       // a straight leg twice per stride. Leave the contact solve alone.
-      const distance = span / 0.9;
+      const distance = span / (2 * legSegment);
       const soften =
         0.034 * carry * T.MathUtils.smoothstep(foot.lift, 0, 0.018);
       const reach = Math.min(
@@ -451,7 +453,7 @@ export function animateVisitor(
       // The two 45 cm links project onto the thigh's lateral axis.
       // Cancel the hip translation at the ankle instead of moving the feet.
       const level = Math.max(0.25, reach * reach);
-      const tilt = shift / (0.9 * level);
+      const tilt = shift / (2 * legSegment * level);
       // The parallel knees shorten the sideways projection of the two
       // links by cos²(knee / 2). Preserve the gathered ankle spacing.
       hipRoll -= tilt;

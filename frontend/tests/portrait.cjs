@@ -747,6 +747,54 @@ test("turning away from the chessboard releases the downward gaze", () => {
   assert.ok(Math.abs(rig.gaze.y) < 0.02 && rig.mood.z < 0.01);
 });
 
+test("the neutral silhouette has a 3:2 leg to back ratio in the plaza and the fitting room", () => {
+  const { disposeScene } = require("./.compiled/parts");
+  for (const mode of ["walk", "stand"]) {
+    const scene = new T.Scene(),
+      rig = explorer(scene, undefined, mode);
+    const pose = animateVisitor(rig);
+    pose(new Walker({ ...spawn, x: 0, z: 12, heading: 0 }), 0, 0, true);
+    const point = new T.Vector3();
+    const height = (y) => rig.torso.localToWorld(point.set(0, y, 0)).y;
+    const hips = height(-0.05),
+      shoulders = height(0.552);
+    for (const { boot } of rig.limbs) {
+      const ankle = boot.getWorldPosition(point).y;
+      const ratio = (hips - ankle) / (shoulders - hips);
+      assert.ok(Math.abs(ratio - 1.5) < 0.005, "leg/back " + ratio);
+    }
+    const neck = rig.head.getWorldPosition(point).y - shoulders;
+    assert.ok(neck > 0.06 && neck < 0.068, "collar " + neck);
+    const face = rig.head.getWorldScale(point).y;
+    assert.ok(face > 0.895 && face < 0.905, "portrait height scale " + face);
+    disposeScene(scene);
+  }
+});
+
+test("the shorter upper sleeves overlap the elbow on both walk and display rigs", () => {
+  const { disposeScene } = require("./.compiled/parts");
+  for (const mode of ["walk", "stand"]) {
+    const scene = new T.Scene(),
+      rig = explorer(scene, undefined, mode);
+    for (const { arm, forearm } of rig.limbs) {
+      const upper = -forearm.position.y;
+      assert.ok(upper >= 0.32 && upper <= 0.33);
+      assert.equal(arm.scale.y, 1);
+      assert.equal(forearm.scale.y, 1);
+      // A little overlap hides the joint in a bend. The old sleeve cap
+      // would stick out behind the shortened elbow at the keyboard.
+      const sleeve = arm.children.find((o) => o.isMesh);
+      const { position } = sleeve.geometry.attributes;
+      let lowest = 0;
+      for (let j = 0; j < position.count; j++)
+        lowest = Math.min(lowest, position.getY(j));
+      const overlap = -lowest - upper;
+      assert.ok(overlap > 0.04 && overlap < 0.05);
+    }
+    disposeScene(scene);
+  }
+});
+
 test("the walk and portrait rigs keep a tapered palm and narrow rounded finger pads", () => {
   const { disposeScene } = require("./.compiled/parts");
   for (const mode of ["walk", "stand"]) {
@@ -1151,11 +1199,47 @@ test("the portrait tapers gradually from the cheekbones to the chin at the fitte
   }
   const cheek = halfWidth(0.14);
   const jaw = halfWidth(0.06);
-  assert.ok(jaw > cheek * 0.44 && jaw < cheek * 0.53);
+  assert.ok(jaw > cheek * 0.54 && jaw < cheek * 0.59);
+  const base = halfWidth(0.036);
+  assert.ok(base > cheek * 0.23 && base < cheek * 0.26);
+  // The edge should turn continuously as it approaches the cheek,
+  // without a straight V below the lip or a square corner at the jaw.
+  let tangent = 0;
+  for (let i = 1; rows[i][0] < 0.1; i++) {
+    const [y, w] = rows[i],
+      [prevY, prevW] = rows[i - 1];
+    const angle = Math.atan2((y - prevY) * scale.y, w - prevW);
+    assert.ok(angle > tangent && angle - tangent < 0.32, "jaw at " + y);
+    tangent = angle;
+  }
   assert.ok(cheek < 1.04 * (0.14 - chin) * scale.y);
   for (let i = 1; rows[i][0] < 0.14; i++)
     assert.ok(rows[i][1] > rows[i - 1][1]);
   require("./.compiled/parts").disposeScene(rig.body.parent);
+});
+
+test("the crown rises above the temples in a shallow continuous arc", (t) => {
+  const { hairstyle } = require("./.compiled/hairstyle");
+  const cap = new T.Mesh(hairstyle());
+  t.after(() => require("./.compiled/parts").disposeScene(cap));
+  // Sample just behind the part, clear of the free curl and the pins.
+  const ray = new T.Raycaster();
+  ray.ray.direction.set(0, -1, 0);
+  function top(x) {
+    ray.ray.origin.set(x, 0.39, -0.042);
+    const hit = ray.intersectObject(cap)[0];
+    assert.ok(hit, "gap in crown at " + x);
+    return hit.point.y;
+  }
+  const peak = top(0);
+  assert.ok(peak > 0.363 && peak < 0.375);
+  for (const s of [-1, 1]) {
+    const inner = top(s * 0.06),
+      outer = top(s * 0.12);
+    assert.ok(peak - inner > 0.006 && peak - inner < 0.016);
+    assert.ok(inner - outer > 0.032 && inner - outer < 0.048);
+    assert.ok(top(s * 0.15) > 0.274);
+  }
 });
 
 function portraitCanvas(t, extras = {}) {

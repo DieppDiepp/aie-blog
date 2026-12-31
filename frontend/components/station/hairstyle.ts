@@ -10,7 +10,7 @@ const section = [
   [1, 0],
   [0, -0.89],
 ];
-// A narrower cross section frees samples for one more bend per nape lock.
+// A narrow section keeps the nape light through the tighter bends.
 const napeSection = [
   section[0],
   [-0.61, 0.74],
@@ -18,9 +18,14 @@ const napeSection = [
   section[4],
   section[5],
 ];
-// Spend more of the same ten sections on the turn over the crown.
-const napeStops = [0, 0.1, 0.202, 0.31, 0.418, 0.524, 0.638, 0.748, 0.88, 1];
-const napeTaper = [0.28, 0.58, 0.82, 0.96, 1, 0.97, 0.88, 0.67, 0.32, 0.008];
+// Sample either side of the high curvature turn into the temples.
+// The points below the clasp keep their original phase and taper.
+const napeStops = [
+  0, 0.1, 0.202, 0.302, 0.37, 0.44, 0.524, 0.638, 0.748, 0.88, 1,
+];
+const napeTaper = [
+  0.28, 0.58, 0.82, 0.95, 0.99, 1, 0.97, 0.88, 0.67, 0.32, 0.008,
+];
 // Radius, height and turn at the tip, then radius and height just above it.
 const napeEnds = [
   [154, 51, -0.068, 152, 108],
@@ -32,6 +37,24 @@ const napeEnds = [
 const wisp = [section[0], section[2], section[4], section[5]];
 const stops = [0, 0.17, 0.34, 0.5, 0.555, 0.695, 0.82, 0.922, 1];
 const taper = [0.16, 0.74, 1, 0.96, 0.94, 0.705, 0.444, 0.183, 0.008];
+
+// Shape the locks together in head space before computing normals. The
+// temples swell below the part, then taper into a shallow dome. Leave
+// the curl, the loose tips and the row of pins down the back in place.
+function shapeCrown(v: T.Vector3) {
+  if (v.y <= 170 || v.y >= 410) return;
+  const side =
+    T.MathUtils.smoothstep(v.y, 170, 227) *
+    (1 - T.MathUtils.smoothstep(v.y, 232, 344));
+  const crown =
+    T.MathUtils.smoothstep(v.y, 230, 354) *
+    (1 - T.MathUtils.smoothstep(v.y, 365, 410));
+  const radiusSq = v.x * v.x + v.z * v.z;
+  v.x *= 1 + 0.048 * side;
+  if (v.z > 0) v.z *= 1 + 0.023 * side;
+  v.y +=
+    crown * (15 - 0.00112 * radiusSq) * T.MathUtils.smoothstep(v.z, -160, -105);
+}
 
 // A closed, tapered cross section swept down each lock. Curves use local
 // millimetres. The highlight band follows the bend rather than the camera.
@@ -169,6 +192,7 @@ export function hairstyle(tie?: T.Group) {
             normal,
             width * (tail ? 0.28 : nape ? 0.31 : curl ? 0.19 : 0.36) * y,
           );
+        if (!tail) shapeCrown(v);
         pos.push(v.x * 0.001, v.y * 0.001, v.z * 0.001);
         // Width, distance from root, material/motion region and lock phase.
         strands.push(
@@ -363,17 +387,17 @@ export function hairstyle(tie?: T.Group) {
       }
       const outer: Point = [s * 0.92, 0.12, 0.32];
       lock(
-        [s * 24, 342, -18],
-        [s * 170, 344, 8],
-        [s * 132, 195, 49],
-        [s * 204, 197, 54],
-        45,
+        [s * 24, 342, -4],
+        [s * 156, 339, 43],
+        [s * 139, 201, 82],
+        [s * 196, 195, 68],
+        47,
         outer,
       );
       lock(
-        [s * 94, 265, 27],
-        [s * 141, 185, 54],
-        [s * 167, 111, 66],
+        [s * 84, 286, 78],
+        [s * 135, 194, 89],
+        [s * 164, 111, 70],
         [s * 123, 57, 100],
         30,
         outer,

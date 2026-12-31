@@ -274,7 +274,7 @@ test("resting feet close without overlap and reopen without snapping on a quick 
   step(w, 0, 0, true);
   rig.body.updateMatrixWorld(true);
   const box = new T.Box3().setFromObject(rig.body, true);
-  assert.ok(box.max.y > 1.88 && box.max.y < 1.96);
+  assert.ok(box.max.y > 1.86 && box.max.y < 1.885, "crown " + box.max.y);
   for (const part of ["thigh", "calf", "boot"]) {
     const [l, r] = rig.limbs.map((l) =>
       new T.Box3().setFromObject(l[part].children[0], true),
@@ -2162,7 +2162,13 @@ test("the solo pivots on one toe, spots the turn, opens the wrists and bows with
       }
     }
     assert.ok(support > hz && Math.abs(turns - 2 * Math.PI) < 0.001);
-    assert.ok(fold < 0.18 && opening > 1.66);
+    // A full extension is relative to the new arm span. In the open
+    // figure the sleeve shader's parent scale is compensated by Waltz.
+    const span = rig.limbs.reduce((sum, { arm, forearm }) =>
+      sum + Math.abs(arm.position.x) * rig.torso.scale.x +
+      (0.38 - forearm.position.y) * rig.torso.scale.y, 0);
+    assert.ok(fold < 0.18);
+    assert.ok(opening > 0.975 * span && opening < 1.01 * span, opening);
     assert.deepEqual(w.pose, start);
     assert.equal(w.dance.busy, false);
   }

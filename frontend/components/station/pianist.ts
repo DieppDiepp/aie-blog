@@ -23,7 +23,8 @@ function reach({ arm, forearm, s }: Rig["limbs"][number]) {
   const frame = new T.Matrix4(),
     roll = new T.Quaternion(),
     from = new T.Quaternion();
-  const upper = 0.337;
+  // Match the actual shoulder-to-elbow distance on the fitted model.
+  const upper = -forearm.position.y;
   return (target: T.Vector3, blend: number, lower = 0.447) => {
     direction.subVectors(target, arm.position);
     const d = T.MathUtils.clamp(

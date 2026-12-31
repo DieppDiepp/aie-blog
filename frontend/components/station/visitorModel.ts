@@ -4,6 +4,7 @@ import { stitchBands } from "./stitch-bands";
 import { surfaceNormals } from "./float-xyz";
 import { finger as digitProfile, thumb as thumbProfile } from "./hand-profile";
 import { coatMaterial } from "./coat";
+import { ballDepth, legSegment, standingHip } from "./gait";
 import { coronet } from "./coronet";
 import { hairstyle } from "./hairstyle";
 import { portraitFace } from "./portrait-face";
@@ -24,6 +25,18 @@ type Ring = [
 const shell = 0xf6f7ff,
   seam = 0xafbfe9,
   gold = 0xe6c798;
+
+// Keep the sleeve cap and hand at their authored size. Only the fabric
+// below the gold band and the position of the elbow change with reach.
+const upperArm = 0.329;
+
+// Rest silhouette in the same frame as the two leg hinges. Split the
+// standing shoulder-to-ankle line at the lower edge of the bodice, not
+// at the hidden thigh socket. Shoes and the high collar are excluded.
+const hipSeam = -0.05,
+  shoulderLine = 0.552,
+  backScale =
+    (standingHip - ballDepth) / (1.5 * (shoulderLine - hipSeam) - hipSeam);
 
 export function explorer(
   scene: T.Object3D,
@@ -190,16 +203,15 @@ export function explorer(
   // Every rigid group is baked before attaching its animated children.
   const body = group(scene),
     torso = group(body);
-  // Shorten the figure vertically without shortening the ground stride.
-  // Restore the head scale below to keep the painted face in proportion.
-  body.scale.y = 0.95;
+  // Keep the player's stride and collision envelope unchanged.
+  body.scale.y = 0.93;
   // Midnight silk under pearl-white shoulders. The inset, filigree and
   // stones follow the curvature of the bodice, including the narrow waist.
   const bodice = cut(
     torso,
     mantle,
     [
-      [-0.05, 0.164, 0.109, 0, 0, 0, 0x191734],
+      [hipSeam, 0.164, 0.109, 0, 0, 0, 0x191734],
       [0.044, 0.226, 0.161, -0.005, 0, 0, 0x191734],
       [0.087, 0.219, 0.155, -0.004, 0, 0, 0x191734],
       [0.132, 0.192, 0.14, -0.004, 0, 0, 0x151937],
@@ -226,11 +238,11 @@ export function explorer(
     [
       [0.456, 0.209, 0.127, -0.005, 0, -0.065, seam],
       [0.512, 0.239, 0.122, 0, 0, -0.036],
-      [0.552, 0.209, 0.117, 0, 0, -0.011],
+      [shoulderLine, 0.209, 0.117, 0, 0, -0.011],
       [0.577, 0.117, 0.102],
       [0.59, 0.085, 0.078, 0, 0, 0, 0xbbc9e4],
-      [0.626, 0.068, 0.062],
-      [0.66, 0.074, 0.065, 0, 0, 0, 0xdbe4ff],
+      [0.619, 0.068, 0.062],
+      [0.646, 0.074, 0.065, 0, 0, 0, 0xdbe4ff],
     ],
     0.9,
     18,
@@ -240,9 +252,9 @@ export function explorer(
     torso,
     skin,
     [
-      [0.617, 0.058, 0.053],
-      [0.67, 0.052, 0.052, 0, 0, 0, 0xebaa9e],
-      [0.736, 0.071, 0.064],
+      [0.609, 0.058, 0.053],
+      [0.656, 0.052, 0.052, 0, 0, 0, 0xebaa9e],
+      [0.722, 0.071, 0.064],
     ],
     1,
     12,
@@ -252,8 +264,8 @@ export function explorer(
     0x1e1d3d,
     [
       [0.584, 0.003, 0.005, 0.094],
-      [0.626, 0.015, 0.006, 0.069],
-      [0.658, 0.004, 0.004, 0.062],
+      [0.619, 0.015, 0.006, 0.069],
+      [0.644, 0.004, 0.004, 0.062],
     ],
     1,
     6,
@@ -427,12 +439,14 @@ export function explorer(
   }
   finishTrim(tails, true);
 
-  const head = group(torso, 0, 0.639, 0.014);
-  torso.scale.set(0.683, 0.984, 0.825);
-  head.scale.set(1.157, 0.883 / body.scale.y, 1.06);
+  const head = group(torso, 0, 0.625, 0.014);
+  torso.scale.set(0.683, backScale, 0.825);
+  // Lengthen the portrait with its fringe and earrings. Compensate the
+  // parent's vertical scale so the new back never flattens the face.
+  head.scale.set(1.157, 0.9 / (body.scale.y * backScale), 1.06);
   tint(head, coronet(), shell);
   part(head, hairstyle(), fabric, 0, 0, 0);
-  oval(head, hair, 0, 0.206, -0.023, 0.143, 0.145, 0.14, 6);
+  oval(head, hair, 0, 0.207, -0.018, 0.148, 0.156, 0.143, 6);
   for (const s of [-1, 1]) {
     // Enamel ear pendants are set behind the long strands.
     const ear = group(head, s * 0.117, 0.122, 0.015);
@@ -526,7 +540,7 @@ export function explorer(
       10,
     );
     bake(thigh, "painted");
-    const calf = group(thigh, 0, -0.45, 0);
+    const calf = group(thigh, 0, -legSegment, 0);
     calf.scale.set(0.83, 1, 1);
     // A continuous calf taper into the ankle, with a single enamel
     // pendant on the free side of the turn.
@@ -563,7 +577,7 @@ export function explorer(
       );
     }
     bake(calf, "painted");
-    const boot = group(calf, 0, -0.45, 0);
+    const boot = group(calf, 0, -legSegment, 0);
     boot.scale.set(0.772, 1, 1);
     // Sweep along the foot instead of wrapping it in a vertical cylinder.
     // The heel, ball and distal pads follow ankleHeight's support envelope.
@@ -641,9 +655,9 @@ export function explorer(
       arm,
       shell,
       [
-        [-0.381, 0.021, 0.022, 0, 0, 0, 0xd7defd],
-        [-0.363, 0.052, 0.055, 0, 0, 0, 0xd7defd],
-        [-0.274, 0.069, 0.072, 0, 0, 0, 0xbfc6e5],
+        [-upperArm - 0.044, 0.021, 0.022, 0, 0, 0, 0xd7defd],
+        [-upperArm - 0.026, 0.052, 0.055, 0, 0, 0, 0xd7defd],
+        [-0.271, 0.069, 0.072, 0, 0, 0, 0xbfc6e5],
         [-0.23, 0.072, 0.074],
         [-0.211, 0.085, 0.086, 0, 0.011 * s, 0, 0xbd895e],
         [-0.189, 0.09, 0.09, 0, 0.011 * s, 0, 0xf2d2a1],
@@ -679,7 +693,7 @@ export function explorer(
     const trim = braid.geometry.getAttribute("tailoring");
     for (let i = 0; i < trim.count; i++) trim.setX(i, s);
     finishTrim(arm);
-    const forearm = group(arm, 0, -0.337, 0);
+    const forearm = group(arm, 0, -upperArm, 0);
     const sleeve = cut(forearm, shell, [
       [-0.3, 0.055, 0.056, 0, 0, 0, 0x34386d],
       [-0.273, 0.052, 0.056, 0, 0, 0, 0x47497d],

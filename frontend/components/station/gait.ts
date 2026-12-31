@@ -159,6 +159,9 @@ export function strideFoot(
 const ballZ = 0.176,
   toeZ = 0.209;
 export const ballDepth = 0.112;
+// The planted knee is slightly flexed even in the neutral portrait.
+export const standingHip = 1.004;
+export const legSegment = 0.45;
 const toeDepth = 0.107;
 const padRun = toeZ - ballZ;
 const padRise = ballDepth - toeDepth;

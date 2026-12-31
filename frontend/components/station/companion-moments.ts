@@ -223,7 +223,7 @@ export class CompanionMoments {
         // other. Lower the book outside the elbow's sweep.
         arm.rotation.z += 0.34 * this.quiet.tired;
         forearm.rotation.x += 0.69 * this.quiet.tired;
-        arm.rotation.x = lerp(arm.rotation.x, -1.1 + 0.097 * this.stroke, pet);
+        arm.rotation.x = lerp(arm.rotation.x, -1.14 + 0.097 * this.stroke, pet);
         arm.rotation.z = lerp(arm.rotation.z, 0.2, pet);
         forearm.rotation.x = lerp(
           forearm.rotation.x,

@@ -26,22 +26,26 @@ const profile = [
 // More samples around the chin than the forehead. Keep the smaller
 // shared crowd mesh on the original profile and texture coordinates.
 const portraitRows = [
-  // Actual jaw height in head space. A small round chin opens gradually
-  // into the cheeks. Sample the lip, philtrum and nose tip separately.
-  [0.032, 0.003, 0.09, 0.086, 0],
-  [0.033, 0.01, 0.094, 0.08, 0],
-  [0.036, 0.019, 0.099, 0.066, 0],
-  [0.05, 0.045, 0.11, 0.014, 0],
-  [0.06, 0.063, 0.115, -0.016, 0],
-  [0.075, 0.085, 0.122, -0.047, 0.002],
-  [0.083, 0.094, 0.123, -0.058, 0.001],
-  [0.093, 0.101, 0.123, -0.069, 0.002],
-  [0.099, 0.105, 0.124, -0.074, 0.012],
-  [0.103, 0.108, 0.125, -0.078, 0.016],
+  // A shallow arc under the chin rolls into steeper arcs at the jaw.
+  // Keep the lip, philtrum and eye rows at their atlas heights.
+  [0.032, 0.005, 0.09, 0.086, 0],
+  [0.033, 0.0155, 0.095, 0.079, 0],
+  [0.036, 0.0295, 0.1, 0.064, 0],
+  [0.05, 0.056, 0.111, 0.012, 0],
+  [0.06, 0.07, 0.116, -0.016, 0],
+  [0.075, 0.087, 0.122, -0.047, 0.002],
+  [0.083, 0.0945, 0.123, -0.058, 0.001],
+  [0.093, 0.102, 0.123, -0.069, 0.002],
+  [0.099, 0.106, 0.124, -0.074, 0.012],
+  [0.103, 0.1085, 0.125, -0.078, 0.016],
   [0.112, 0.113, 0.126, -0.085, 0.011],
   [0.125, 0.118, 0.127, -0.094, 0.006],
   [0.136, 0.121, 0.128, -0.1, 0.004],
-  ...profile.slice(9),
+  profile[9],
+  [0.178, 0.126, 0.133, -0.115, 0],
+  [0.218, 0.12, 0.122, -0.114, 0],
+  [0.256, 0.104, 0.098, -0.094, 0],
+  profile[13],
 ];
 export function faceSurface(
   avatar: Avatar,
