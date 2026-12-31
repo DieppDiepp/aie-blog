@@ -584,13 +584,14 @@ export function plaza(
 
   let firstOutdoor = true;
   let readHorizon: (() => boolean) | undefined;
-  function cacheOutdoor(gpu: Parameters<typeof rooms.cachePrograms>[0]) {
+  function cacheOutdoor(
+    gpu: Parameters<typeof rooms.cachePrograms>[0],
+    chess?: { caster: T.Mesh; figures: T.Mesh } | null,
+  ) {
     if (!gpu.hasFrame) return;
     if (firstOutdoor) {
       firstOutdoor = false;
-      // Check the last submitted lens, before advancing the walk. The
-      // normal arrival already saw the horizon. Leave it and any room
-      // arrivals on the existing path, with no additional scene scan.
+      // Check the last submitted lens before advancing the walk.
       const { x, z } = camera.position;
       if (
         camera.matrixWorld.elements[9] > 0.42 &&
@@ -616,8 +617,22 @@ export function plaza(
           standards.mesh,
           ...transit.car.children,
         ]);
-        if (readHorizon) return;
+      } else if (
+        chess &&
+        !rooms.local &&
+        woodland.local < 0 &&
+        (walker.pose.x - spawn.x) ** 2 + (walker.pose.z - spawn.z) ** 2 < 100
+      ) {
+        // At spawn the board and piano are behind the camera. Link just
+        // their permanent distance meshes before the first pan. Leave
+        // the carved pieces, concert and keybed on their lazy paths.
+        readHorizon = primeHorizon(renderer, scene, camera, [
+          chess.caster,
+          chess.figures,
+          instrument.caster,
+        ]);
       }
+      if (readHorizon) return;
     }
     // A fast crossing can reach the streaming region before the queue
     // drains. Give the room priority and leave any outstanding lookups

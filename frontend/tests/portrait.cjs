@@ -1756,15 +1756,19 @@ test("the fringe keeps its roots, independent tips and eye clearance after batch
   }
   assert.deepEqual(tips, roots);
   assert.ok(tips.size >= 16);
-  // Sweep tips over the brow instead of across the eyes. Include the
-  // width of the curled lock and the fine strands between the tips.
-  let low = Infinity;
+  // Measure the soft centre curl and the two shorter temple sweeps
+  // separately, so lengthening a stray tip cannot hide a high hairline.
+  let curl = Infinity, left = Infinity, right = Infinity;
   for (const i of vertices) {
-    if (position.getZ(i) < 0.11 || Math.abs(position.getX(i)) > 0.145)
-      continue;
-    low = Math.min(low, position.getY(i));
+    const x = position.getX(i), y = position.getY(i);
+    if (position.getZ(i) < 0.11 || Math.abs(x) > 0.145) continue;
+    if (x < -0.1) left = Math.min(left, y);
+    else if (x > 0.1) right = Math.min(right, y);
+    else curl = Math.min(curl, y);
   }
-  assert.ok(low > 0.151 && low < 0.166, "fringe line " + low);
+  assert.ok(curl > 0.144 && curl < 0.15, "centre curl " + curl);
+  assert.ok(left > 0.151 && left < 0.159, "left sweep " + left);
+  assert.ok(right > 0.154 && right < 0.163, "right sweep " + right);
   const locks = new T.Mesh(g, rig.fabric),
     face = new T.Mesh(rig.face.geometry, rig.face.material);
   const ray = new T.Raycaster();

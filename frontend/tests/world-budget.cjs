@@ -61,13 +61,14 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   let painter;
   const source = lib("room-loader").roomLoader();
   const preferences = { ...lib("walk-options").defaults };
+  const renderer = {};
   const city = lib("plaza").plaza(
     scene,
     cam,
     { ...lib("movement").spawn },
     "day",
     preferences,
-    {},
+    renderer,
     false,
     noop,
     noop,
@@ -95,6 +96,54 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
   );
   city.render(0, 0, false);
   session.nearby(cam);
+  await t.test("the first turn warms only the distant board, pieces and piano after paint", () => {
+    const programs = [], reads = [], batches = [];
+    let ready = false;
+    const gl = { isContextLost: () => false, getProgramParameter: () => ready };
+    Object.assign(renderer, {
+      info: { programs },
+      extensions: { has: () => true, get: () => ({ COMPLETION_STATUS_KHR: 1 }) },
+      getContext: () => gl,
+      compile(group, view, world) {
+        assert.equal(view, cam);
+        assert.equal(world, scene);
+        batches.push(group.children);
+        for (const mesh of group.children) {
+          assert.ok(mesh.isMesh && mesh.parent !== group);
+          programs.push({ getUniforms: () => reads.push(mesh) });
+        }
+      },
+    });
+    try {
+      const gpu = { hasFrame: false, drained: false };
+      const advance = () => city.cacheOutdoor(gpu, session);
+      advance();
+      assert.equal(batches.length, 0);
+      gpu.hasFrame = true;
+      advance();
+      const expected = [session.caster, session.figures, city.instrument.caster];
+      assert.ok(session.figures.isInstancedMesh);
+      assert.equal(batches.length, 1);
+      assert.equal(batches[0].length, expected.length);
+      expected.forEach((obj, i) => assert.equal(batches[0][i], obj));
+      gpu.drained = true;
+      advance();
+      ready = true;
+      gpu.drained = false;
+      advance();
+      assert.equal(reads.length, 0);
+      gpu.drained = true;
+      for (let i = 0; i < expected.length; i++) {
+        advance();
+        assert.equal(reads.length, i + 1);
+        assert.equal(reads[i], expected[i]);
+      }
+      advance();
+      assert.equal(batches.length, 1);
+    } finally {
+      for (const key of Object.keys(renderer)) delete renderer[key];
+    }
+  });
   // Check actual imports before giving the simulated world its direct-link
   // kit. The expensive builders stay out of the first walking frame.
   for (const name of [

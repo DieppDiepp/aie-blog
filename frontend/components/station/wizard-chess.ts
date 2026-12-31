@@ -862,6 +862,7 @@ export function wizardChess(walking = false, floorY = 0) {
   return {
     root,
     caster: board.frame,
+    figures,
     pieces,
     setPosition,
     move,

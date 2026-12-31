@@ -177,6 +177,7 @@ export function chessSession(
   };
   return {
     caster: model.caster,
+    figures: model.figures,
     controls,
     enter,
     get active() {
