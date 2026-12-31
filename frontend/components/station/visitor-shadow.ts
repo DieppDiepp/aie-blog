@@ -1,4 +1,5 @@
 import { journalCover as cover } from "./pocket-journal";
+import { heelDepth, heelRim } from "./gait";
 import { bankAt } from "./reed-beds";
 import { deckY } from "./deck-bounds";
 import { mayTouchHills, terrainHeight, terrainProbe } from "./terrain";
@@ -97,9 +98,9 @@ export function visitorShadow(
         panel * (0.077 * drive * s + 0.135 * bend.w) +
         s * (Math.max(s * sail, -0.103) + 0.136 * flare + 0.08 * 0.86 * drive);
       sample.set(
-        0.403 * s + T.MathUtils.lerp(dx, 0.0806 * s, tuck),
-        -0.636 + T.MathUtils.lerp(dy, 0.05724, tuck),
-        -0.146 + T.MathUtils.lerp(dz, 0.004, tuck),
+        0.4001 * s + T.MathUtils.lerp(dx, 0.08 * s, tuck),
+        -0.63554 + T.MathUtils.lerp(dy, 0.0572, tuck),
+        -0.09415 + T.MathUtils.lerp(dz, 0.004, tuck),
       );
       project(18 + i, skirt, 0.166);
     }
@@ -418,7 +419,7 @@ export function visitorShadow(
   // below the tread, including when the heel rolls onto the toe or the
   // pianist raises the forefoot over the damper. XY are the two heels,
   // ZW the two forefeet. The pads share a 160 mm soft outer radius.
-  const heelZ = -0.099, ballZ = 0.17, toeTravel = 0.039;
+  const ballZ = 0.17, toeTravel = 0.039;
   function pad(boot: T.Group, i: number, toe: boolean) {
     const at = toe ? 2 : 0;
     // Keep the pedal pivot fixed. On release move the forefoot contact
@@ -430,7 +431,7 @@ export function visitorShadow(
         -0.112 + 0.005 * toeRoll,
         ballZ + toeTravel * toeRoll,
       );
-    } else sample.set(0, -0.105, heelZ);
+    } else sample.set(0, -heelDepth, heelRim);
     sample.applyMatrix4(boot.matrixWorld);
     // A heel can be several decimetres above or below the root on a
     // hillside. Measure pressure at the tread, not the standing point.
@@ -484,11 +485,11 @@ export function visitorShadow(
       // The root can be on the far side of a ridge. Interpolate the
       // receiver at each end of the cast from the two existing probes.
       const grade = onHills
-        ? (toe - heel) / (ballZ + toeTravel * limbs[i].toeRoll - heelZ)
+        ? (toe - heel) / (ballZ + toeTravel * limbs[i].toeRoll - heelRim)
         : 0;
       const rear = -0.046, front = 0.16;
-      joint(k + 4, boot, -0.064, rear, heel + (rear - heelZ) * grade);
-      joint(k + 5, boot, -0.075, front, heel + (front - heelZ) * grade);
+      joint(k + 4, boot, -0.064, rear, heel + (rear - heelRim) * grade);
+      joint(k + 5, boot, -0.075, front, heel + (front - heelRim) * grade);
     }
     drape();
     read(book);

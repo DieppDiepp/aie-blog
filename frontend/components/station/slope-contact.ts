@@ -1,6 +1,6 @@
 import { terrainProbe, mayTouchHills } from "./terrain";
 import { bankAt } from "./reed-beds";
-import { ballDepth } from "./gait";
+import { ballDepth, heelDepth, heelPad, heelRim } from "./gait";
 import { MathUtils } from "three";
 
 // A loaded toe can stay on one triangle as the heel or the other foot
@@ -136,9 +136,9 @@ export class SlopeContact {
     // The hip probe can cross a ridge while the same foot is still loaded.
     const tread = side < 0 ? this.left : this.right;
     const contact = forward - rollTravel;
-    const heel = this.sample(tread.heel, contact - 0.096, side);
+    const heel = this.sample(tread.heel, contact + heelRim, side);
     const toe = this.sample(tread.toe, contact + 0.188, side);
-    const slope = (toe - heel) / 0.284;
+    const slope = (toe - heel) / (0.188 - heelRim);
     const tangent = slope * weight;
     const stretchSquared = 1 + tangent * tangent;
     const stretch = Math.sqrt(stretchSquared);
@@ -154,7 +154,7 @@ export class SlopeContact {
     // Pull in a reaching foot when the ground drops away from it.
     // Estimate the ground directly below the ankle on this same line.
     // It already includes the height across the bank at this foot.
-    const floor = heel * weight + (forward - contact + 0.096) * tangent;
+    const floor = heel * weight + (forward - contact - heelRim) * tangent;
     const drop = hip - lift - flat * stretch - floor;
     // Squared reach of the two leg segments, with a little knee flex.
     const excess = drop * drop + forward * forward - 0.79;
@@ -192,9 +192,9 @@ export class SlopeContact {
     // Rotate the sole landmarks used by ankleHeight, then lift the
     // ankle just enough to clear the highest tread contact.
     const heelY =
-      this.sample(tread.rear, forward - ballDepth * sin - 0.078 * cos, offset) +
-      ballDepth * cos -
-      0.078 * sin;
+      this.sample(tread.rear, forward - ballDepth * sin + heelPad * cos, offset) +
+      ballDepth * cos +
+      heelPad * sin;
     const ballY =
       this.sample(tread.ball, forward - ballDepth * sin + 0.182 * cos, offset) +
       ballDepth * cos +
@@ -204,7 +204,8 @@ export class SlopeContact {
       0.105 * cos +
       0.213 * sin;
     const highToe = toeY - 0.029 * cos + 0.008 * sin;
-    const endHeel = heelY - 0.007 * cos - 0.021 * sin;
+    const endHeel =
+      heelY - (ballDepth - heelDepth) * cos + (heelRim - heelPad) * sin;
     this.height =
       flat + weight * (Math.max(heelY, ballY, toeY, highToe, endHeel) - flat);
   }

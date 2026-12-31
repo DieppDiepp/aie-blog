@@ -90,6 +90,13 @@ export function eveningSkirt() {
       const open =
         0.66 * T.MathUtils.smoothstep(t, 0.025, 0.37) -
         0.14 * T.MathUtils.smoothstep(t, 0.42, 1);
+      // Keep the leading edge plumb as the slit opens. Give the back
+      // its own gradual fall so the hem never curls under the knee.
+      const front =
+        0.167 + 0.022 * (T.MathUtils.smoothstep(t, 0, 0.28) + t);
+      const back = 0.167 + 0.197 * t;
+      const lip = Math.cos(open);
+      const train = Math.cos(0.24 * t);
       for (let j = 0; j <= steps; j++) {
         const q = j / steps;
         const a = open + (Math.PI - open - 0.24 * t) * q;
@@ -107,17 +114,13 @@ export function eveningSkirt() {
           0.229 +
           r +
           0.044 * t * Math.sin(4 * Math.PI * q) +
-          0.043 * Math.sin(Math.PI * t) +
-          0.018 * Math.sin(Math.PI * Math.min(1, t / 0.37));
-        const d =
-          0.167 +
-          0.087 * t +
-          0.014 * t * fluting +
-          0.071 * T.MathUtils.smoothstep(t, 0, 0.4);
+          0.036 * Math.sin(Math.PI * t);
+        const fall = T.MathUtils.lerp(-back, front, (z + train) / (lip + train));
+        const fold = 0.012 * t * fluting * z;
         const k = vertex(
           x * w,
           -y,
-          z * d - 0.15 * t * t * t,
+          fall + fold,
           t < 0.13
             ? 0x191734
             : t < 0.24

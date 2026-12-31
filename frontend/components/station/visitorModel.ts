@@ -4,7 +4,7 @@ import { stitchBands } from "./stitch-bands";
 import { surfaceNormals } from "./float-xyz";
 import { finger as digitProfile, thumb as thumbProfile } from "./hand-profile";
 import { coatMaterial } from "./coat";
-import { ballDepth, legSegment, standingHip } from "./gait";
+import { ballDepth, heelDepth, heelPad, heelRim, legSegment, standingHip } from "./gait";
 import { coronet } from "./coronet";
 import { hairstyle } from "./hairstyle";
 import { portraitFace } from "./portrait-face";
@@ -219,12 +219,12 @@ export function explorer(
       [0.222, 0.144, 0.109, 0, 0, 0, 0x141738],
       [0.252, 0.143, 0.108, 0, 0, 0, 0x171a39],
       [0.29, 0.151, 0.114, 0.002, 0, 0, 0x161938],
-      [0.333, 0.17, 0.128, 0.008, 0, 0, 0x121537],
-      [0.368, 0.187, 0.141, 0.016, 0, 0, 0x101330],
-      [0.399, 0.201, 0.149, 0.02, 0, 0, 0x161634],
-      [0.428, 0.205, 0.151, 0.021, 0, 0, 0x1c1b39],
-      [0.454, 0.206, 0.148, 0.018, 0, 0, 0x191932],
-      [0.486, 0.202, 0.14, 0.012, 0, 0, 0x13142c],
+      [0.333, 0.17, 0.126, 0.006, 0, 0, 0x121537],
+      [0.368, 0.187, 0.136, 0.011, 0, 0, 0x101330],
+      [0.399, 0.201, 0.142, 0.013, 0, 0, 0x161634],
+      [0.428, 0.205, 0.144, 0.014, 0, 0, 0x1c1b39],
+      [0.454, 0.206, 0.143, 0.013, 0, 0, 0x191932],
+      [0.486, 0.202, 0.137, 0.009, 0, 0, 0x13142c],
       [0.534, 0.176, 0.114, 0, 0, 0, 0x1b1c37],
       [0.566, 0.093, 0.078],
     ],
@@ -242,8 +242,8 @@ export function explorer(
       [shoulderLine - 0.011, 0.198, 0.117, 0, 0, -0.022],
       [0.577, 0.109, 0.102],
       [0.59, 0.085, 0.078, 0, 0, 0, 0xbbc9e4],
-      [0.619, 0.068, 0.062],
-      [0.646, 0.074, 0.065, 0, 0, 0, 0xdbe4ff],
+      [0.606, 0.068, 0.062],
+      [0.626, 0.074, 0.065, 0, 0, 0, 0xdbe4ff],
     ],
     0.9,
     18,
@@ -253,9 +253,9 @@ export function explorer(
     torso,
     skin,
     [
-      [0.609, 0.058, 0.053],
-      [0.656, 0.052, 0.052, 0, 0, 0, 0xebaa9e],
-      [0.722, 0.071, 0.064],
+      [0.602, 0.058, 0.053],
+      [0.636, 0.052, 0.052, 0, 0, 0, 0xebaa9e],
+      [0.701, 0.071, 0.064],
     ],
     1,
     12,
@@ -265,8 +265,8 @@ export function explorer(
     0x1e1d3d,
     [
       [0.584, 0.003, 0.005, 0.094],
-      [0.619, 0.015, 0.006, 0.069],
-      [0.644, 0.004, 0.004, 0.062],
+      [0.608, 0.014, 0.006, 0.069],
+      [0.625, 0.004, 0.004, 0.062],
     ],
     1,
     6,
@@ -290,7 +290,7 @@ export function explorer(
     torso,
     0x191433,
     [
-      [0.494, 0.002, 0.004, 0.171],
+      [0.494, 0.002, 0.004, 0.165],
       [0.545, 0.034, 0.017, 0.134],
       [0.561, 0.016, 0.01, 0.132],
     ],
@@ -307,13 +307,13 @@ export function explorer(
       [0.147, 0.052, 0.015, 0.136, 0, 0, 0x385dd8],
       [0.228, 0.069, 0.022, 0.099, 0, 0, 0x4164d2],
       [0.29, 0.067, 0.024, 0.104, 0, 0, 0x788fe2],
-      [0.337, 0.072, 0.026, 0.127, 0, 0, 0xb1beeb],
-      [0.37, 0.092, 0.025, 0.143, 0, 0, 0xe5d7ea],
-      [0.399, 0.116, 0.026, 0.155, 0, 0, 0xffe4da],
-      [0.428, 0.128, 0.028, 0.157, 0, 0, 0xffe6de],
-      [0.454, 0.13, 0.026, 0.154, 0, 0, 0xffe6de],
-      [0.483, 0.122, 0.022, 0.145, 0, 0, 0xffe6de],
-      [0.509, 0.09, 0.017, 0.137, 0, -0.002, 0xfff2e4],
+      [0.337, 0.072, 0.026, 0.122, 0, 0, 0xb1beeb],
+      [0.37, 0.092, 0.025, 0.133, 0, 0, 0xe5d7ea],
+      [0.399, 0.116, 0.026, 0.141, 0, 0, 0xffe4da],
+      [0.428, 0.128, 0.028, 0.143, 0, 0, 0xffe6de],
+      [0.454, 0.13, 0.026, 0.143, 0, 0, 0xffe6de],
+      [0.483, 0.122, 0.022, 0.138, 0, 0, 0xffe6de],
+      [0.509, 0.09, 0.017, 0.134, 0, -0.002, 0xfff2e4],
       [0.538, 0.012, 0.009, 0.131],
     ],
     0.94,
@@ -343,13 +343,13 @@ export function explorer(
       );
     }
   }
-  drop(0.431, 0.191, 0.061, 0.032, -0.017, -0.022);
+  drop(0.431, 0.177, 0.061, 0.032, -0.013, -0.014);
   drop(0.256, 0.127, 0.058, 0.031, 0.01, 0.018);
   drop(0.11, 0.158, 0.044, 0.034, 0.012, -0.006);
   // Two raised ribs in each gilt leaf catch light from opposite sides.
   for (const s of [-1, 1]) {
     for (const [y, z, rise, reach, dz, arch] of [
-      [0.339, 0.15, 0.121, 0.145, -0.018, 0.026],
+      [0.339, 0.145, 0.121, 0.145, -0.02, 0.018],
       [0.194, 0.126, 0.144, 0.116, -0.017, -0.011],
       [0.103, 0.154, 0.064, 0.081, -0.032, -0.006],
     ]) {
@@ -440,14 +440,14 @@ export function explorer(
   }
   finishTrim(tails, true);
 
-  const head = group(torso, 0, 0.625, 0.014);
+  const head = group(torso, 0, 0.604, 0.014);
   torso.scale.set(0.683, backScale, 0.825);
   // Lengthen the portrait with its fringe and earrings. Compensate the
   // parent's vertical scale so the new back never flattens the face.
   head.scale.set(1.157, 0.9 / (body.scale.y * backScale), 1.06);
   tint(head, coronet(), shell);
   part(head, hairstyle(), fabric, 0, 0, 0);
-  oval(head, hair, 0, 0.215, -0.018, 0.15, 0.165, 0.145, 6);
+  oval(head, hair, 0, 0.198, -0.018, 0.15, 0.147, 0.145, 6);
   for (const s of [-1, 1]) {
     // Enamel ear pendants are set behind the long strands.
     const ear = group(head, s * 0.117, 0.122, 0.015);
@@ -549,8 +549,8 @@ export function explorer(
       calf,
       skin,
       [
-        [-0.466, 0.059, 0.045, 0, 0, 0, 0xf5cfc9],
-        [-0.419, 0.063, 0.047, 0, -s * 0.006],
+        [-0.485, 0.039, 0.032, -0.003, 0, 0, 0xffded7],
+        [-0.419, 0.061, 0.046, 0, -s * 0.006],
         [-0.365, 0.051, 0.043, -0.003],
         [-0.278, 0.06, 0.051, -0.008],
         // The inside of the calf fills out lower than the outside.
@@ -579,7 +579,7 @@ export function explorer(
     }
     bake(calf, "painted");
     const boot = group(calf, 0, -legSegment, 0);
-    boot.scale.set(0.772, 1, 1);
+    boot.scale.set(0.725, 1, 1);
     // Sweep along the foot instead of wrapping it in a vertical cylinder.
     // The heel, ball and distal pads follow ankleHeight's support envelope.
     const foot = group(boot);
@@ -588,10 +588,13 @@ export function explorer(
       foot,
       skin,
       [
-        [-0.099, 0.014, 0.017, 0.088, 0, 0, 0xefbaae],
-        [-0.078, 0.06, 0.044, 0.068, 0, 0, 0xf5c3b9],
-        [-0.033, 0.07, 0.071, 0.041, 0, 0, 0xffded7],
-        [0.012, 0.072, 0.075, 0.023],
+        // Roll the back of the heel into the ankle above the contact
+        // rim. Keep the loaded pad under the leg, clear of the arch.
+        [-0.065, 0.016, 0.016, 0.059, 0, 0, 0xf5c3b9],
+        [heelRim, 0.041, 0.048, heelDepth - 0.048, 0, 0, 0xf5c3b9],
+        [heelPad, 0.057, 0.062, ballDepth - 0.062, 0, 0, 0xffded7],
+        [-0.018, 0.065, 0.076, ballDepth - 0.076],
+        [0.012, 0.069, 0.075, 0.023],
         [0.059, 0.077, 0.052, 0.042],
         [0.108, 0.092, 0.037, 0.068, -s * 0.006],
         [0.142, 0.098, 0.033, 0.079, 0, 0, 0xffdfda],
@@ -779,9 +782,9 @@ export function explorer(
             0,
             0xffcec7,
           ],
-          [-0.061, 0.0114, 0.0094, 0, 0, 0, 0xffdfd9],
-          [-0.044, 0.0124, 0.0103, 0, 0, 0, 0xf9cec6],
-          [-0.024, 0.014, 0.012, 0, 0, 0, 0xffe6de],
+          [0.004 - thumbProfile.length, 0.0114, 0.0094, 0, 0, 0, 0xffdfd9],
+          [-0.047, 0.0124, 0.0103, 0, 0, 0, 0xf9cec6],
+          [-0.026, 0.014, 0.012, 0, 0, 0, 0xffe6de],
           [-0.004, 0.018, 0.016, -0.004, 0, 0, 0xf8c8c1],
           [0.013, 0.012, 0.011, -0.013],
         ],
@@ -813,12 +816,12 @@ export function explorer(
               0,
               0xffcfc9,
             ],
-            [-0.077, 0.0097, 0.0066, 0, 0, 0, 0xffe4df],
-            [-0.067, 0.0109, 0.0071, 0, 0, 0, 0xffeae5],
-            [-0.057, 0.011, 0.0073, 0, 0, 0, 0xfbd4cd],
-            [-0.041, 0.0126, 0.008, 0, 0, 0, 0xffe6de],
-            [-0.033, 0.0135, 0.0084, 0, 0, 0, 0xf9d3cb],
-            [-0.015, 0.0148, 0.0097, 0, 0, 0, 0xffdbd5],
+            [0.004 - digitProfile.length, 0.0097, 0.0066, 0, 0, 0, 0xffe4df],
+            [-0.075, 0.0109, 0.0071, 0, 0, 0, 0xffeae5],
+            [-0.064, 0.011, 0.0073, 0, 0, 0, 0xfbd4cd],
+            [-0.046, 0.0126, 0.008, 0, 0, 0, 0xffe6de],
+            [-0.036, 0.0135, 0.0084, 0, 0, 0, 0xf9d3cb],
+            [-0.017, 0.0148, 0.0097, 0, 0, 0, 0xffdbd5],
             [0.009, 0.013, 0.011, 0, 0, 0, 0xe9b6b0],
           ],
           1,

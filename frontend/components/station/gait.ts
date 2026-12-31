@@ -159,6 +159,11 @@ export function strideFoot(
 const ballZ = 0.176,
   toeZ = 0.209;
 export const ballDepth = 0.112;
+// Local heel supports shared by the mesh, gait, hillside, pedal and shadow.
+// The rounded rim takes over from the flat pad as the toes lift.
+export const heelPad = -0.042,
+  heelRim = -0.06,
+  heelDepth = 0.105;
 // The planted knee is slightly flexed even in the neutral portrait.
 export const standingHip = 1.004;
 export const legSegment = 0.45;
@@ -176,7 +181,11 @@ export function arcInset(f: number, curvature: number, side: number) {
   // For distance f from the hips, the arc departs from its tangent by
   // curvature * f² / 2. The loaded pad adds its own lever arm. Integrate
   // that arm over the step, switching pads near f = +35 mm and -90 mm.
-  const pad = Math.min(-0.078 * f + 0.009, ballZ * f, toeZ * f + 0.003);
+  const pad = Math.min(
+    heelPad * f + 0.035 * (ballZ - heelPad),
+    ballZ * f,
+    toeZ * f + 0.003,
+  );
   // Centre the arc, bound the free heel and leave clearance between
   // the two soles as the inside leg takes a shorter step.
   const arc = Math.min(0.027, 0.5 * f * f + pad - turnPivot * f) - 0.008;
@@ -188,7 +197,7 @@ export function arcInset(f: number, curvature: number, side: number) {
 // At the toe pivot, include the extra length of the edge now on deck.
 export function ankleTravel(sin: number, cos: number) {
   const arc = 1 - cos;
-  if (sin < 0) return ballDepth * sin - 0.078 * arc;
+  if (sin < 0) return ballDepth * sin + heelPad * arc;
   if (sin * edge < padRise) return ballDepth * sin + ballZ * arc;
   return toeDepth * sin + toeZ * arc + (edge - padRun);
 }
@@ -201,8 +210,8 @@ export function ankleHeight(pitch: number) {
 
 export function soleHeight(sin: number, cos: number) {
   return Math.max(
-    ballDepth * cos + (sin < 0 ? -0.078 : 0.182) * sin,
-    0.105 * cos + (sin < 0 ? -0.099 : 0.213) * sin,
+    ballDepth * cos + (sin < 0 ? heelPad : 0.182) * sin,
+    sin < 0 ? heelDepth * cos + heelRim * sin : 0.105 * cos + 0.213 * sin,
     0.076 * cos + 0.221 * sin,
   );
 }

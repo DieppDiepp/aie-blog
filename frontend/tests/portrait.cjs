@@ -763,8 +763,15 @@ test("the neutral silhouette has a 3:2 leg to back ratio in the plaza and the fi
       const ratio = (hips - ankle) / (shoulders - hips);
       assert.ok(Math.abs(ratio - 1.5) < 0.005, "leg/back " + ratio);
     }
+    // Check the complete fitted front including the inset and brooch.
+    const p = rig.torso.children.find((o) => o.isMesh).geometry.attributes.position;
+    let front = 0;
+    for (let i = 0; i < p.count; i++)
+      if (p.getY(i) > 0.39 && p.getY(i) < 0.45)
+        front = Math.max(front, p.getZ(i));
+    assert.ok(front > 0.19 && front < 0.198, "bodice depth " + front);
     const neck = rig.head.getWorldPosition(point).y - shoulders;
-    assert.ok(neck > 0.06 && neck < 0.068, "collar " + neck);
+    assert.ok(neck > 0.042 && neck < 0.049, "collar " + neck);
     const face = rig.head.getWorldScale(point).y;
     assert.ok(face > 0.895 && face < 0.905, "portrait height scale " + face);
     disposeScene(scene);
@@ -852,6 +859,9 @@ test("the walk and portrait rigs keep a tapered palm and narrow rounded finger p
       assert.ok(cuff > 0.05 && fullness > 1.55 * cuff && fullness < 0.1);
       const width = palm.max.z - palm.min.z;
       assert.ok(width > 0.09 && width < 0.103, "palm width " + width);
+      const middle = new T.Box3().setFromPoints(fingers[2]);
+      const reach = palm.min.y - middle.min.y;
+      assert.ok(reach > 0.066 && reach < 0.075, "exposed middle finger " + reach);
       for (const points of fingers) {
         const root = new T.Box3().setFromPoints(points);
         const tip = new T.Box3().setFromPoints(
@@ -1316,13 +1326,16 @@ test("the crown rises above the temples in a shallow continuous arc", (t) => {
     return hit.point.y;
   }
   const peak = top(0);
-  assert.ok(peak > 0.382 && peak < 0.395);
+  assert.ok(peak > 0.348 && peak < 0.357);
+  cap.geometry.computeBoundingBox();
+  const loop = cap.geometry.boundingBox.max.y;
+  assert.ok(loop > 0.474 && loop < 0.486 && loop - peak > 0.116);
   for (const s of [-1, 1]) {
     const inner = top(s * 0.06),
       outer = top(s * 0.12);
     assert.ok(peak - inner > 0.006 && peak - inner < 0.016);
     assert.ok(inner - outer > 0.032 && inner - outer < 0.048);
-    assert.ok(top(s * 0.15) > 0.274);
+    assert.ok(top(s * 0.15) > 0.258);
   }
 });
 
@@ -1556,6 +1569,32 @@ test("manual expressions stay independent on the same live face and silk sources
   assert.ok(images.every((image) => image.onload === null));
 });
 
+test("the long panels fall from the hips without a hooked front or a buckled back", (t) => {
+  const skirt = require("./.compiled/evening-skirt").eveningSkirt();
+  t.after(() => skirt.dispose());
+  const { position: p, tailoring: a } = skirt.attributes;
+  for (const side of [-1, 1]) {
+    for (const seam of [1, 100]) {
+      const line = [];
+      for (let i = 0; i < p.count; i++) {
+        if (a.getY(i) > -25 || a.getX(i) !== seam || side * p.getX(i) <= 0)
+          continue;
+        line.push([-p.getY(i), p.getZ(i)]);
+      }
+      line.sort(([a], [b]) => a - b);
+      assert.ok(line.length >= 8);
+      const [hip, top] = line[0], [hem, bottom] = line.at(-1);
+      const sweep = bottom - top;
+      if (seam === 1) assert.ok(sweep >= 0 && sweep < 0.038, "front sweep " + sweep);
+      else assert.ok(sweep < -0.12 && sweep > -0.18, "back sweep " + sweep);
+      for (const [depth, z] of line) {
+        const drop = top + (sweep * (depth - hip)) / (hem - hip);
+        assert.ok(Math.abs(drop - z) < 0.004, "seam deviation " + (z - drop));
+      }
+    }
+  }
+});
+
 test("the split trains reach below the knees and the painted panels have matching reverse seams", () => {
   const g = require("./.compiled/evening-skirt").eveningSkirt();
   const { position: p, tailoring: a } = g.attributes;
@@ -1717,6 +1756,15 @@ test("the fringe keeps its roots, independent tips and eye clearance after batch
   }
   assert.deepEqual(tips, roots);
   assert.ok(tips.size >= 16);
+  // Sweep tips over the brow instead of across the eyes. Include the
+  // width of the curled lock and the fine strands between the tips.
+  let low = Infinity;
+  for (const i of vertices) {
+    if (position.getZ(i) < 0.11 || Math.abs(position.getX(i)) > 0.145)
+      continue;
+    low = Math.min(low, position.getY(i));
+  }
+  assert.ok(low > 0.151 && low < 0.166, "fringe line " + low);
   const locks = new T.Mesh(g, rig.fabric),
     face = new T.Mesh(rig.face.geometry, rig.face.material);
   const ray = new T.Raycaster();

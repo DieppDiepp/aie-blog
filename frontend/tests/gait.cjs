@@ -274,7 +274,7 @@ test("resting feet close without overlap and reopen without snapping on a quick 
   step(w, 0, 0, true);
   rig.body.updateMatrixWorld(true);
   const box = new T.Box3().setFromObject(rig.body, true);
-  assert.ok(box.max.y > 1.86 && box.max.y < 1.885, "crown " + box.max.y);
+  assert.ok(box.max.y > 1.824 && box.max.y < 1.837, "crown " + box.max.y);
   for (const part of ["thigh", "calf", "boot"]) {
     const [l, r] = rig.limbs.map((l) =>
       new T.Box3().setFromObject(l[part].children[0], true),
@@ -518,7 +518,7 @@ test("both soles roll from heel to toe without dragging a planted pad", () => {
             before.copy(pad).applyMatrix4(previous);
             after.copy(pad).applyMatrix4(matrix);
             slip += Math.hypot(after.x - before.x, after.z - before.z);
-          } else assert.ok(pad.z < -0.07, "heel first");
+          } else assert.ok(pad.z < -0.04 && pad.z >= -0.061, "heel first");
           previous.copy(matrix);
           const z = boot.getWorldPosition(after).z;
           start ??= z;
@@ -859,7 +859,7 @@ test("both feet recover in line while the head steadies above the running step",
         // Compare the centre line of the two ends of each tread in
         // world space. Narrow parent joints compress local rotations.
         for (const { boot } of rig.limbs) {
-          boot.localToWorld(heel.set(0, -0.105, -0.099));
+          boot.localToWorld(heel.set(0, -0.105, -0.06));
           boot.localToWorld(toe.set(0, -0.09, 0.2));
           skew = Math.max(skew, Math.abs(toe.x - heel.x));
         }
@@ -1077,6 +1077,19 @@ test("the rear stride stays narrow through a steering change and releases the le
   }
 });
 
+test("the gathered knees relax the skirt at rest and engage the panels on the next stride", (t) => {
+  const scene = new T.Scene(), rig = explorer(scene), pose = animateVisitor(rig);
+  t.after(() => require("./.compiled/parts").disposeScene(scene));
+  const w = new Walker({ ...spawn, x: 0, z: 10, heading: 0 });
+  for (let i = 0; i < 240; i++) {
+    pose(w, i * 1000 / 60, 1 / 60, false);
+    assert.ok(Math.max(Math.abs(rig.stride.x), Math.abs(rig.stride.y)) < 0.05);
+  }
+  steady(pose, RUN, false);
+  for (const [i, { thigh }] of rig.limbs.entries())
+    assert.ok(Math.abs(rig.stride.getComponent(i) + Math.sin(thigh.rotation.x)) < 1e-5);
+});
+
 test("the train follows the hips without swinging across both tracks on every step", (t) => {
   const scene = new T.Scene(),
     rig = explorer(scene),
@@ -1148,7 +1161,10 @@ test("a stride out of the well clears the controls and stays in frame at close z
     lowest = point[1];
     edge.push(point);
   }
-  assert.ok(edge[0][0] < -0.6);
+  // The tucked heel clears the previous 60 cm outline. Also probe
+  // that wider framing envelope to keep the old camera margin.
+  assert.ok(edge[0][0] < -0.59 && edge[0][0] > -0.6);
+  edge.unshift([-0.6, edge[0][1]]);
   for (const aspect of [16 / 9, 390 / 844]) {
     const cam = new T.PerspectiveCamera(53, aspect, 0.04, 300);
     for (const zoom of [1, 1.46, walkMaxZoom]) {
@@ -1199,7 +1215,7 @@ test("both heels sweep a single arc across the rear camera during a running step
           target.set(w.pose.x, walkFocus(reach), w.pose.z);
           frameBoom(camera, target, 0, -1, reach * Math.cos(pitch), reach, pitch);
           camera.updateMatrixWorld();
-          boot.localToWorld(heel.set(0, -0.105, -0.099));
+          boot.localToWorld(heel.set(0, -0.105, -0.06));
           heights.push(heel.project(camera).y * 540);
         }
         // At 1080p allow a subpixel dip on the way up or down.
@@ -1275,7 +1291,13 @@ test("each foot tapers to a rounded heel with the arch on the inside", () => {
       }
       if (z > 0.1 && z < 0.15) ball = Math.max(ball, Math.abs(x));
     }
-    assert.ok(heel > ball * 0.6 && heel < ball * 0.76, "blocky heel");
+    const box = new T.Box3().setFromBufferAttribute(pad);
+    const length = box.max.z - box.min.z;
+    const width = (box.max.x - box.min.x) * boot.getWorldScale(new T.Vector3()).x;
+    assert.ok(length > 0.28 && length < 0.29, "foot length " + length);
+    assert.ok(width > 0.082 && width < 0.09, "foot width " + width);
+    assert.ok(box.min.z > -0.067 && box.min.z < -0.06);
+    assert.ok(heel > ball * 0.6 && heel < ball * 0.7, "blocky heel");
     assert.ok(
       inner > outer * 0.65 && inner < outer * 0.85,
       "missing medial arch",
@@ -2849,7 +2871,7 @@ test("planted heels and toes follow both sides of island hills, including pressu
         if (i < 9) continue;
         for (const [index, { s, boot }] of rig.limbs.entries()) {
           for (const toe of [false, true]) {
-            p.set(0, -0.105, -0.099);
+            p.set(0, -0.105, -0.06);
             if (toe) {
               const roll = rig.limbs[index].toeRoll;
               assert.ok(roll >= 0 && roll <= 1);

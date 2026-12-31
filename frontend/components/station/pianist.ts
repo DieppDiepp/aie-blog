@@ -1,7 +1,7 @@
 import * as T from "three";
 import type { KeyContact } from "./keybed";
 import { pianoContact } from "./piano-contact";
-import { ankleHeight } from "./gait";
+import { ankleHeight, heelDepth, heelRim } from "./gait";
 import { heelZ, toePitch } from "./sustain";
 import { preparation, type RecitalCue } from "./recital";
 import type { explorer } from "./visitorModel";
@@ -418,7 +418,7 @@ export function pianist(rig: Rig, x: number, z: number, touch?: KeyContact) {
           0.072 * Math.sin(advance * Math.PI)
         : 0;
       const targetZ = right
-        ? heelZ + 0.099 * Math.cos(tilt) - 0.105 * Math.sin(tilt)
+        ? heelZ - heelRim * Math.cos(tilt) - heelDepth * Math.sin(tilt)
         : -0.825;
       const forward =
         T.MathUtils.lerp(current.z, z + targetZ, advance) - body.position.z;

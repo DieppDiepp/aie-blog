@@ -1,4 +1,5 @@
 import * as T from "three";
+import { ballDepth, heelDepth } from "./gait";
 
 // The right pedal is on the treble side (negative X in the pianist's frame).
 // Rotate the shank and pad about the lyre, then lift the damper rod behind it.
@@ -8,7 +9,8 @@ const travel = -0.116;
 export const pedalPad = { y: 0.09, z: -0.518, height: 0.021, length: 0.063 };
 const lipY = pedalPad.y + pedalPad.height / 2 - pivotY;
 const lipZ = pedalPad.z - pedalPad.length / 2 - pivotZ;
-export const heelZ = -0.792;
+// Plant the shorter foot far enough forward to keep the ball over the lip.
+export const heelZ = -0.749;
 
 // In the unscaled leg plane, the heel rim is 7 mm higher than the
 // tread. Pitch the latter tangent to the near edge of the moving pad.
@@ -18,7 +20,7 @@ export function toePitch(amount: number, scale: number) {
     s = Math.sin(a);
   const dz = pivotZ + lipY * s + lipZ * c - heelZ;
   const dy = (pivotY + lipY * c - lipZ * s - 0.009) / scale;
-  return Math.atan2(dy, dz) + Math.asin(0.007 / Math.hypot(dy, dz));
+  return Math.atan2(dy, dz) + Math.asin((ballDepth - heelDepth) / Math.hypot(dy, dz));
 }
 
 export function sustainAction(shank: T.BufferGeometry) {

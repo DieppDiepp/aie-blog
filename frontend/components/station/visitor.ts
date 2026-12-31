@@ -502,7 +502,7 @@ export function animateVisitor(
           0.152 * rest +
           0.006 * breath);
       let reachAngle = T.MathUtils.lerp(
-        (0.073 - 0.045 * rest + 0.168 * run + (0.595 + 0.092 * sprint) * pump) *
+        (0.073 - 0.041 * rest + 0.168 * run + (0.595 + 0.092 * sprint) * pump) *
           (1 - dash) +
           dash * (0.58 + s * 0.67),
         0.16 + 0.79 * s,
@@ -579,9 +579,15 @@ export function animateVisitor(
         curl - 0.13 + 0.13 * drift * Math.sin(cycle - 1.52) - 0.04 * flex,
       );
     }
+    // The resting knees stay slightly bent inside the lining. Release
+    // their pressure as the feet gather, before the next step or turn.
+    const slack =
+      rest * Math.min(legs[0].foot.gathered, legs[1].foot.gathered) *
+      (1 - crouch) * (1 - dance.weight) * (1 - gatherTurn);
+    const pull = 1 - 0.86 * slack;
     rig.stride.set(
-      -Math.sin(legs[0].thigh.rotation.x),
-      -Math.sin(legs[1].thigh.rotation.x),
+      -pull * Math.sin(legs[0].thigh.rotation.x),
+      -pull * Math.sin(legs[1].thigh.rotation.x),
       Math.min(1, run * 0.68 + dash * 0.62 + 0.75 * airborne),
     );
     dance.upperBody(rig);

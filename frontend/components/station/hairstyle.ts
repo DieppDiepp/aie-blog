@@ -38,22 +38,24 @@ const wisp = [section[0], section[2], section[4], section[5]];
 const stops = [0, 0.17, 0.34, 0.5, 0.555, 0.695, 0.82, 0.922, 1];
 const taper = [0.16, 0.74, 1, 0.96, 0.94, 0.705, 0.444, 0.183, 0.008];
 
-// Shape the locks together in head space before computing normals. The
-// temples swell below the part, then taper into a shallow dome. Leave
-// the curl, the loose tips and the row of pins down the back in place.
+// Shape the locks together in head space before computing normals.
+// Shorten only the hair above the brow, carrying the free curl down
+// with the part. Leave the loose ends and the pins on the nape in place.
 function shapeCrown(v: T.Vector3) {
-  if (v.y <= 170 || v.y >= 455) return;
+  if (v.y <= 170) return;
   const side =
     T.MathUtils.smoothstep(v.y, 170, 227) *
     (1 - T.MathUtils.smoothstep(v.y, 232, 344));
+  const free = T.MathUtils.smoothstep(v.z, -160, -65);
   const crown =
     T.MathUtils.smoothstep(v.y, 230, 354) *
     (1 - T.MathUtils.smoothstep(v.y, 356, 455)) *
-    T.MathUtils.smoothstep(v.z, -160, -65);
+    free;
   const radiusSq = v.x * v.x + v.z * v.z;
   v.x *= 1 + 0.048 * side + 0.055 * crown;
   if (v.z > 0) v.z *= 1 + 0.023 * side + 0.05 * crown;
   v.y += crown * (34 - 0.00112 * radiusSq);
+  v.y -= 35 * free * T.MathUtils.smoothstep(v.y, 172, 388);
 }
 
 // A closed, tapered cross section swept down each lock. Curves use local
@@ -133,17 +135,20 @@ export function hairstyle(tie?: T.Group) {
       turns.length > 0 ||
       striped ||
       d[1] > 400 ||
-      (!tail && a[1] > 300 && d[1] > 140 && r > 42);
+      (!tail && a[1] > 300 && d[1] > 150 && r > 42);
     const split = full
       ? stops.length - 1
       : !tail && a[1] > 300 && out[2] >= 0
         ? 3
         : 0;
     const curl = turns.length > 0 && !tail;
+    // The short sweep over the brow needs fewer rings than the loop
+    // above the part. Both retain the same root and tip wind weights.
+    const curlSteps = fringe && d[1] < 300 ? 16 : 20;
     const segments = nape
       ? napeTaper.length - 1
       : curl
-        ? 20
+        ? curlSteps
         : stops.length + split - 1;
     for (let row = 0; row <= segments; row++) {
       const j = curl
@@ -442,109 +447,109 @@ export function hairstyle(tie?: T.Group) {
     lock(
       [-33, 328, 8],
       [-114, 345, 97],
-      [-109, 184, 116],
-      [-181, 148, 76],
+      [-109, 195, 116],
+      [-176, 164, 77],
       47,
       [-0.5, 0.4, 1],
     );
     lock(
       [-27, 334, 21],
       [-85, 339, 142],
-      [-58, 186, 147],
-      [-146, 150, 114],
+      [-58, 202, 146],
+      [-141, 168, 115],
       45,
       forward,
     );
     lock(
       [-35, 348, 12],
       [-106, 322, 131],
-      [-74, 172, 155],
-      [-182, 163, 106],
+      [-74, 188, 154],
+      [-177, 177, 108],
       28,
       forward,
     );
     lock(
       [-42, 345, 27],
       [-99, 302, 134],
-      [-67, 165, 174],
-      [-173, 167, 126],
+      [-67, 179, 173],
+      [-169, 183, 126],
       9,
       forward,
     );
     lock(
       [-24, 341, 32],
       [-73, 302, 128],
-      [-17, 185, 149],
-      [-134, 153, 130],
+      [-17, 200, 148],
+      [-130, 169, 130],
       32,
       forward,
     );
     lock(
       [-26, 344, 23],
       [-73, 291, 144],
-      [-27, 183, 169],
-      [-108, 158, 136],
+      [-27, 198, 165],
+      [-107, 173, 138],
       7,
       forward,
     );
     lock(
       [-27, 330, 0],
       [74, 353, 47],
-      [145, 243, 58],
-      [178, 107, 61],
+      [137, 252, 62],
+      [174, 130, 62],
       57,
       [0.53, 0.37, 0.8],
     );
     lock(
       [-34, 341, 12],
       [32, 356, 148],
-      [95, 182, 147],
-      [186, 124, 63],
+      [94, 194, 145],
+      [180, 144, 69],
       52,
       forward,
     );
     lock(
       [-30, 334, 33],
       [-8, 344, 138],
-      [84, 175, 148],
-      [168, 152, 114],
+      [83, 188, 148],
+      [163, 167, 115],
       52,
       forward,
     );
     lock(
       [-30, 340, 27],
       [-49, 261, 150],
-      [29, 173, 175],
-      [141, 164, 119],
+      [29, 189, 173],
+      [139, 177, 121],
       42,
       forward,
     );
     lock(
       [-18, 345, 19],
       [-22, 303, 151],
-      [-27, 215, 165],
-      [94, 132, 113],
+      [-27, 232, 165],
+      [92, 174, 122],
       16,
       forward,
       "silver",
       [
-        [-12, 171, 149],
-        [14, 143, 140],
-        [62, 111, 121],
+        [-11, 201, 154],
+        [13, 177, 147],
+        [58, 159, 138],
       ],
     );
     lock(
       [-20, 329, 36],
-      [-39, 227, 184],
-      [3, 101, 148],
-      [90, 122, 115],
+      [-39, 241, 182],
+      [3, 145, 154],
+      [83, 163, 129],
       4,
       forward,
     );
     lock(
       [-23, 346, 17],
       [17, 339, 175],
-      [83, 161, 188],
+      [83, 172, 186],
       [189, 202, 112],
       36,
       forward,
@@ -586,24 +591,24 @@ export function hairstyle(tie?: T.Group) {
     lock(
       [-31, 344, 26],
       [-71, 308, 147],
-      [-63, 190, 185],
-      [-166, 170, 121],
+      [-62, 201, 182],
+      [-163, 186, 122],
       4,
       forward,
     );
     lock(
       [-28, 337, 44],
       [-44, 290, 163],
-      [-33, 178, 162],
-      [-125, 143, 117],
+      [-33, 191, 161],
+      [-124, 161, 121],
       5,
       forward,
     );
     lock(
       [-15, 340, 36],
       [4, 303, 179],
-      [58, 130, 195],
-      [156, 169, 127],
+      [57, 149, 188],
+      [151, 181, 128],
       6,
       forward,
     );

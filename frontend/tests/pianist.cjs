@@ -310,11 +310,11 @@ test("pedal contact shades the planted heel independently of the moving toe and 
     assert.ok(z > previous && z < 0.5);
     previous = z;
     const heel = rig.limbs[0].boot.localToWorld(
-      new T.Vector3(0, -0.105, -0.099),
+      new T.Vector3(0, -0.105, -0.06),
     );
     assert.ok(Math.abs(pads.value[0].x + patch.position.x - heel.x) < 1e-6);
     assert.ok(Math.abs(pads.value[0].y + patch.position.z - heel.z) < 1e-6);
-    assert.ok(Math.abs(heel.z + 0.792) < 0.0005);
+    assert.ok(Math.abs(heel.z + 0.749) < 0.0005);
   }
   sit.leave();
   disposeScene(scene);
