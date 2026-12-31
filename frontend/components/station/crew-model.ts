@@ -4,11 +4,15 @@ import { halfStride, promenadeLeg, sole, treadDepth } from "./crew-step";
 import { fixLocal } from "./parts";
 import { uploadPanels } from "./crew-sheet";
 import {
+  binding,
+  carryProfile,
   crewCloth,
   forearm,
   gaiter,
   jacket,
   leather,
+  marine,
+  oxblood,
   plain,
   pleats,
 } from "./crew-cloth";
@@ -23,6 +27,30 @@ const ink = 0x252432,
   gold = 0xffb643;
 const hemLength = 0.412,
   hemDrop = 0.174; // waistband to the centre of the inverted panel
+const bagWidth = 0.25,
+  bagHeight = 0.175,
+  bagDepth = 0.12,
+  bagRoll = -0.076;
+
+// Follow the shoulder with a short lag and lift the bottom at footfall.
+// Rz(roll) Rx(pitch) Ry(π) turns the clasp out. Offset by half the local
+// Y axis so the top centre stays on the belt, even when a step wraps.
+function swingBag(bag: T.Matrix4, weight: number, swing: number) {
+  const s = bagRoll + 0.105 * weight - 0.046 * swing;
+  const c = Math.sqrt(1 - s * s);
+  const lift = 0.046 + 0.144 * swing * swing;
+  const flat = Math.sqrt(1 - lift * lift);
+  const dx = -bagHeight * s * flat,
+    dy = bagHeight * c * flat,
+    dz = bagHeight * lift;
+  bag.set(
+    -bagWidth * c, dx, -bagDepth * s * lift, -0.098 - dx / 2,
+    -bagWidth * s, dy, bagDepth * c * lift, 0.2 - dy / 2,
+    0, dz, -bagDepth * flat, -0.151 - dz / 2,
+    0, 0, 0, 1,
+  );
+}
+
 const supportHip = [-0.031, 0.035, -0.024];
 const armSwing = [0.29, 0.39, 0.34, 0.32];
 const uniforms = [
@@ -157,6 +185,7 @@ export function crewModel(
         return tri !== 0 && tri !== 7;
       }),
     );
+    tailored.setAttribute("parcel", carryProfile(sides));
     return tailored;
   }
   // Balance the largest inward and outward silhouette changes relative
@@ -288,35 +317,12 @@ export function crewModel(
     band(chest, skin, 0, 0.611, 0, neck, 0.193, neck);
     band(chest, ink, 0, 0.559, -0.008, 0.181, 0.077, 0.178);
     piping(chest, trim, 0, 0.585, -0.008, 0.186, 0.012, 0.184);
-    // A knot, a mechanic's clasp, and a star brooch.
-    if (i === 0) {
-      for (const side of [-1, 1]) {
-        box(
-          chest,
-          0xb33835,
-          side * 0.046,
-          0.507,
-          0.129,
-          0.076,
-          0.055,
-          0.039,
-          side * 0.24,
-        );
-        detail(
-          chest,
-          0xe95a36,
-          side * 0.04,
-          0.479,
-          0.145,
-          0.053,
-          0.013,
-          0.009,
-          side * 0.28,
-        );
-      }
+    // Only the three stationary guides need a raised brooch. The four
+    // passing commuters wear the same enamel insignia on the jacket sheet.
+    if (i < 3) {
+      box(chest, gold, 0, 0.507, 0.134, 0.052, 0.052, 0.046, Math.PI / 4);
+      detail(chest, coat, 0, 0.507, 0.161, 0.035, 0.035, 0.014, Math.PI / 4);
     }
-    box(chest, gold, 0, 0.507, 0.134, 0.052, 0.052, 0.046, Math.PI / 4);
-    detail(chest, coat, 0, 0.507, 0.161, 0.035, 0.035, 0.014, Math.PI / 4);
 
     // The sculpt and its portrait share the same hinge as the headgear.
     const scale = portraitScale(i);
@@ -385,36 +391,49 @@ export function crewModel(
     if (i === 0) {
       // A russet cloth binding with gilded spine and a ribbon bookmark.
       detail(head, gold, 0, 0.148, 0.165, 0.032, 0.007, 0.006);
-      const book = joint(chest, 0.071, 0.292, 0.174);
-      book.rotation.z = -0.14;
+      const book = joint(chest, -0.0624, 0.305, 0.175);
+      book.rotation.set(0, 0.16, -0.14);
       fixLocal(book);
-      box(book, linen, 0, 0, 0, 0.191, 0.262, 0.062);
-      box(book, 0x913d2e, -0.096, 0, 0, 0.031, 0.277, 0.083);
-      for (const s of [-1, 1]) {
-        box(book, 0x913d2e, 0, 0, s * 0.036, 0.213, 0.277, 0.012);
-        detail(book, gold, -0.096, s * 0.093, 0, 0.034, 0.016, 0.087);
-      }
-      box(book, gold, 0.012, 0.04, 0.044, 0.063, 0.063, 0.007, Math.PI / 4);
+      cut(book, 0xffffff, 0, 0, 0, 0.216, 0.277, 0.085, 0, 0, binding);
       detail(book, trim, 0.065, -0.138, 0.021, 0.023, 0.062, 0.006);
+
+      // Both elbow angles are fixed in chest space. Fit the palm to the
+      // cover instead of driving the cuff through the book. The shared
+      // hinge keeps the fingertips on the leather through a full bow.
+      oval(book, skin, 0.05, -0.078, 0.069, 0.102, 0.084, 0.053, -0.2);
+      oval(book, skin, 0.039, -0.041, 0.06, 0.025, 0.068, 0.029, 0.76);
+      const knuckles = joint(book, 0.021, -0.077, 0.061);
+      knuckles.rotation.y = -0.175;
+      fixLocal(knuckles);
+      for (let k = 0; k < 4; k++) {
+        const length = [0.072, 0.08, 0.074, 0.057][k];
+        const width = 0.024 - k * 0.0014;
+        oval(
+          knuckles, skin, 0.012 - length / 2, (1.5 - k) * 0.018, 0,
+          width, length, 0.024, -1.74 + k * 0.072,
+        );
+      }
     } else if (i === 1) {
       band(head, ink, 0, 0.278, 0, 0.383, 0.048, 0.37);
       // Brass lugs fasten the housings to the band.
       for (const side of [-1, 1])
         detail(head, gold, side * 0.147, 0.274, 0.156, 0.031, 0.022, 0.028);
-      box(hips, 0x794734, 0.136, 0.071, 0.12, 0.143, 0.151, 0.088);
-      box(hips, ink, 0.136, 0.108, 0.168, 0.149, 0.04, 0.018);
-      detail(hips, gold, 0.136, 0.101, 0.18, 0.037, 0.05, 0.009);
+      cut(
+        hips, 0xffffff, 0.136, 0.08, 0.15,
+        0.148, 0.154, 0.095, -0.04, 0, oxblood,
+      );
     } else if (i === 2) {
       // Brass binoculars on a dark neck strap.
       box(chest, gold, 0, 0.29, 0.214, 0.16, 0.031, 0.043);
     }
-    if (i === 3 || i === 5) {
-      // Utility pouches clip to the back of the belt. A rigid diagonal
-      // strap used to float away from the curved jacket in profile.
-      box(hips, trim, -0.104, 0.113, -0.153, 0.247, 0.175, 0.111, -0.076);
-      box(hips, ink, -0.104, 0.128, -0.213, 0.259, 0.023, 0.014, -0.076);
-      detail(hips, gold, -0.109, 0.129, -0.223, 0.046, 0.047, 0.012, -0.076);
-    }
+    // Keep a full local transform for the two hinged bags. The initial
+    // roll also keeps them out of the axis-aligned instance fast path.
+    let satchel: T.Matrix4 | undefined;
+    if (i === 3 || i === 5)
+      satchel = cut(
+        hips, 0xffffff, -0.104, 0.113, -0.153,
+        bagWidth, bagHeight, bagDepth, bagRoll, 0, i === 3 ? marine : oxblood,
+      );
     const limbs = [-1, 1].map((s) => {
       oval(head, skin, s * 0.141, 0.134, 0, 0.053, 0.074, 0.041);
       if (i === 1) {
@@ -524,11 +543,10 @@ export function crewModel(
         0,
         forearm + (i % uniforms.length),
       );
-      if ((i === 0 || i === 2) && s === 1) {
-        // The book rests across the palm. The other guide curls her fingers
-        // inward against the binocular strap.
+      if (i === 2 && s === 1) {
+        // The observer curls her fingers around the binocular strap.
         const palm = joint(elbow, 0, -0.296, 0.002);
-        palm.rotation.z = i === 0 ? -0.47 : -0.14;
+        palm.rotation.z = -0.14;
         fixLocal(palm);
         oval(palm, skin, 0, 0, 0, 0.061, 0.096, 0.095);
         for (let k = 0; k < 4; k++) {
@@ -550,7 +568,7 @@ export function crewModel(
           );
         }
         oval(palm, skin, -0.024, -0.002, 0.041, 0.033, 0.071, 0.035, -0.83);
-      } else {
+      } else if (i !== 0 || s !== 1) {
         const glove = i === 1 ? ink : skin;
         // Turn in at the little finger. The thumb follows the same
         // elbow and drops out with the other fine accents at distance.
@@ -582,8 +600,9 @@ export function crewModel(
       // Arms holding a book, a tool or binoculars stay fixed relative to the chest.
       let held = true;
       if (i === 0 && s === 1) {
-        arm.rotation.set(0.07, 0, 0.19);
-        elbow.rotation.set(-1.78, -0.59, 0, "YXZ");
+        // The wrist reaches (0.085, -0.077, 0.084) in book space.
+        arm.rotation.set(-0.65, 0, 0.42);
+        elbow.rotation.set(-1.675, -1.428, 0, "YXZ");
       } else if (i === 1 && s === -1) {
         arm.rotation.set(0.33, 0, -0.6);
         elbow.rotation.set(-1.52, 0.72, 0, "YXZ");
@@ -620,6 +639,7 @@ export function crewModel(
       head,
       parts,
       hem,
+      satchel,
       flare,
       // Rest on one leg, opposite the book or binoculars. Keep a different
       // swing in the shoulders even when two people share the same path.
@@ -768,6 +788,7 @@ export function crewModel(
     // only the upper body so the shoe contacts do not need a new solve.
     const weight = sine * walk;
     const settle = hips.position.x * (1 - 0.6 * attention);
+    if (person.satchel) swingBag(person.satchel, weight, swing);
     if (person.hem) {
       // The collar leads the breath. The fabric follows a little later,
       // while the seam at y = 0.095 remains fixed in the pelvis frame.

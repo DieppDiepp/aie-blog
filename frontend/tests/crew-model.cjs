@@ -606,6 +606,143 @@ test("portraits and jacket panels follow the speaker when visibility compacts th
   );
 });
 
+test("bags and book keep the same front and a closed seam across all three silhouettes", () => {
+  const scene = new T.Scene(),
+    crew = crewModel(scene, 7);
+  const cloth = scene.children[3];
+  const { parcel, panel, position } = cloth.geometry.attributes;
+  assert.equal(parcel.count, position.count);
+  assert.ok(parcel.array.byteLength <= 315 && !parcel.isInstancedBufferAttribute);
+  let start = 0;
+  for (const sides of [8, 6, 4]) {
+    const rim = [];
+    for (let i = 0; i <= sides; i++) {
+      const k = start + 5 * i;
+      const x = parcel.getX(k), z = parcel.getY(k), u = parcel.getZ(k) + 120;
+      for (let j = 1; j <= 4; j++) {
+        assert.equal(parcel.getX(k + j), x);
+        assert.equal(parcel.getY(k + j), z);
+        assert.equal(parcel.getZ(k + j) + 120, u);
+      }
+      if (i) {
+        const [a, b, prev] = rim[i - 1];
+        assert.ok(u > prev && a * z - b * x < 0, "outward winding");
+      }
+      rim.push([x, z, u]);
+    }
+    assert.deepEqual(rim.at(-1), [rim[0][0], rim[0][1], 240]);
+    assert.deepEqual(rim.filter(([, z]) => z === 100).map((p) => p[2]), [43, 175]);
+    start += (sides + 1) * 5;
+  }
+  assert.equal(start, parcel.count);
+  for (let i = 0; i < 7; i++) {
+    if (i) crew.hide(i - 1);
+    crew.pose(i, 0, 0, 0, 0, 0, 0, 0);
+    crew.commit();
+    const items = [], sleeves = [];
+    for (let j = 0; j < cloth.count; j++) {
+      if (panel.getX(j) >= 0.75) continue;
+      if (panel.getY(j) === 0) items.push(panel.getX(j));
+      if (panel.getY(j) === 96 / 512) sleeves.push(panel.getX(j));
+    }
+    assert.deepEqual(items, [[0], [0.5], [], [0.25], [], [0.5], []][i]);
+    assert.deepEqual(sleeves, i < 3 ? [i / 4, i / 4] : []);
+  }
+});
+
+test("satchels swing from a fixed top seam, face out and settle when motion stops", () => {
+  const scene = new T.Scene(),
+    crew = crewModel(scene, 7);
+  const [, , trim, cloth] = scene.children;
+  const { panel } = cloth.geometry.attributes;
+  for (const i of [3, 5]) {
+    if (i === 5) crew.hide(3);
+    const coat = new T.Matrix4(), bag = new T.Matrix4();
+    function pose(stride, walk, far) {
+      crew.distance(far, far);
+      crew.pose(i, 2, -4, 1.26, stride, walk, 0, 0, 1, 3, far);
+      crew.commit();
+      trim.getMatrixAt(0, coat); // belt
+      const slot = Array.from({ length: cloth.count }, (_, j) => j)
+        .find((j) => panel.getY(j) === 0 && panel.getX(j) < 0.75);
+      assert.notEqual(slot, undefined);
+      cloth.getMatrixAt(slot, bag);
+      assert.ok(bag.determinant() > 0);
+      bag.premultiply(coat.invert());
+      assert.ok(bag.elements[10] < 0, "clasp on the back");
+      return new T.Vector3(0, -0.5, 0).applyMatrix4(bag);
+    }
+    const rest = pose(0, 0, false);
+    const anchor = new T.Vector3(0, 0.5, 0).applyMatrix4(bag);
+    const first = pose(0, 1, false);
+    let arc = 0;
+    for (let k = -60; k <= 60; k++) {
+      const tip = pose((k * Math.PI) / 30, 1, k < 0);
+      const top = new T.Vector3(0, 0.5, 0).applyMatrix4(bag);
+      assert.ok(top.distanceTo(anchor) < 0.00001);
+      assert.ok(tip.z <= rest.z + 0.00001);
+      if (k % 60 === 0) assert.ok(tip.distanceTo(first) < 0.00001);
+      arc = Math.max(arc, Math.abs(tip.x - rest.x));
+    }
+    assert.ok(arc > 0.04 && arc < 0.065);
+    assert.ok(pose(2, 0, true).distanceTo(rest) < 0.00001);
+  }
+});
+
+test("Mai's cuff clears the journal and each fingertip stays on its cover through a bow", () => {
+  const scene = new T.Scene(),
+    crew = crewModel(scene, 1);
+  const cloth = scene.children[3];
+  const { panel, position } = cloth.geometry.attributes;
+  const book = new T.Matrix4(), local = new T.Matrix4();
+  const point = new T.Vector3();
+  for (const level of [0, 1, 2]) {
+    crew.distance(level > 0, level === 2);
+    const { start, count } = cloth.geometry.drawRange;
+    const vertices = new Set(cloth.geometry.index.array.subarray(start, start + count));
+    for (const nod of [0, 0.5, 1]) {
+      crew.pose(0, -4, 8, 1.02, 0, 0, nod, 1 + nod, 1, 3, level === 2, nod);
+      crew.commit();
+      let fingers = 0, sleeves = 0, seated = 0;
+      const slot = Array.from({ length: cloth.count }, (_, i) => i)
+        .find((i) => !panel.getX(i) && !panel.getY(i));
+      assert.notEqual(slot, undefined);
+      cloth.getMatrixAt(slot, book);
+      book.invert();
+      for (let j = 0; j < cloth.count; j++) {
+        cloth.getMatrixAt(j, local);
+        local.premultiply(book);
+        // Inspect both cuffs and the four slender forms over the cover.
+        const cuff = panel.getX(j) === 0.75 && panel.getY(j) === 0.375;
+        if (!cuff && !(Math.abs(local.elements[4]) > 0.23 &&
+            Math.abs(local.elements[12]) < 0.15 && local.elements[14] > 0.5)) continue;
+        let nearest = Infinity;
+        for (const v of vertices) {
+          point.fromBufferAttribute(position, v).applyMatrix4(local);
+          if (Math.abs(point.x) < 0.45 && Math.abs(point.y) < 0.45) {
+            const depth = cuff ? Math.abs(point.z) : point.z;
+            assert.ok(depth > 0.46, "part crosses the cover");
+            nearest = Math.min(nearest, point.z);
+          }
+        }
+        if (cuff) {
+          sleeves++;
+          // The cuff ends inside the base of the palm, on the near
+          // side of the page block. The free arm stays at her side.
+          point.set(0, -0.5, 0).applyMatrix4(local);
+          if (point.distanceTo(new T.Vector3(0.36, -0.29, 0.98)) < 0.09) seated++;
+        } else {
+          assert.ok(nearest < 0.6, "finger floats above the leather");
+          fingers++;
+        }
+      }
+      assert.equal(seated, 1);
+      assert.equal(fingers, 4);
+      assert.equal(sleeves, 2);
+    }
+  }
+});
+
 test("cuffs, boot clasps and pleats stay on their own cloth cells after each repack", () => {
   const scene = new T.Scene(),
     crew = crewModel(scene, 7);
@@ -1119,9 +1256,9 @@ test("a full promenade keeps all seven people and their shadows below the submis
   const scene = new T.Scene();
   const crew = crewModel(scene, 7);
   for (const [level, faces, bytes] of [
-    [0, 13018, 17728],
-    [1, 8710, 17728],
-    [2, 6030, 13120],
+    [0, 12970, 15936],
+    [1, 8566, 15936],
+    [2, 5970, 12288],
   ]) {
     for (let i = 0; i < 7; i++)
       crew.pose(i, 2 * i, 0, 0, i, i > 2 ? 1 : 0, 1, 1, 1, 3, level === 2);

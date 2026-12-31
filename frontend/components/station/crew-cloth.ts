@@ -116,6 +116,18 @@ function paintPanel(
   }
   if (id === 0) {
     shape("#9d282c", "M117 33L140 34L148 107L130 90L116 128L113 124Z");
+    // Fold the bow back against the yoke, under the raised brooch.
+    for (const sign of [-1, 1]) {
+      ctx.save();
+      ctx.translate(128, 41);
+      ctx.scale(sign, 1);
+      shape("#5a2031", "M0 1Q19 -27 24 -19L26 14Q18 24 0 7Z");
+      shape("#c63838", "M0 0Q19 -24 23 -18L23 12Q17 13 0 6Z");
+      shape("#fb7260", "M1 1Q17 -18 23 -17L22 -11Z");
+      shape("#8a2430", "M0 3L21 -4L21 7Z");
+      line("#ffb853", 1.5, "M8 8Q19 14 23 12");
+      ctx.restore();
+    }
     shape("#ff6f4e", "M119 40L132 44L117 119Z");
     line(light, 1.8, "M116 115L126 56M138 54L146 100");
   } else if (id === 1) {
@@ -201,9 +213,13 @@ function paintJacket(ctx: CanvasRenderingContext2D, id: number) {
       "M-16 56L-11 31H-5L-10 56ZM-6 56L-1 31H5L0 56ZM4 56L9 31H15L10 56Z",
     );
     if (courier) {
-      patch("#321f2a", "M-51 13H-38L35 206H21Z");
-      patch("#955039", "M-49 13H-40L33 206H23Z");
-      patch("#efa94b", "M-24 98L-9 88L-5 99L-20 109Z");
+      // UVs end eight source pixels inside either edge. Wrap at the
+      // sampled seam, or the strap breaks into two triangles at the spine.
+      ctx.translate(x ? -8 : 8, 0);
+      patch("#321f2a", "M-52 10H-33L37 206H18Z");
+      patch("#a45538", "M-49 10H-36L34 206H21Z");
+      patch("#e39453", "M-48 10H-46L24 206H22Z");
+      patch(gold, "M-25 92L-5 83L-2 92L-22 101Z");
     }
     ctx.restore();
   }
@@ -212,6 +228,10 @@ function paintJacket(ctx: CanvasRenderingContext2D, id: number) {
     patch("#9b4c33", "M170 15L180 16L93 208L82 208Z");
     patch(light, "M112 135L130 149L125 157L108 143Z");
   }
+  patch(shadow, "M116 43L128 23L140 43L128 67Z");
+  patch(gold, "M117 41L128 22L139 41L128 60Z");
+  patch(base, "M121 41L128 30L135 41L128 52Z");
+  patch(light, "M119 40L128 23L128 29L121 41Z");
   // Soft occlusion where the vest meets the belt and under the collar.
   const folds = ctx.createLinearGradient(0, 24, 0, 208);
   folds.addColorStop(0, "#1612297a");
@@ -231,6 +251,9 @@ export const forearm = 7,
   pleats = gaiter + 7,
   leather = pleats + 1;
 const commuter = leather + 1;
+export const binding = commuter + 4,
+  marine = binding + 1,
+  oxblood = binding + 2;
 export function jacket(i: number) {
   return i < 3 ? i : commuter + i - 3;
 }
@@ -350,6 +373,100 @@ function paintTailoring(ctx: CanvasRenderingContext2D, uniforms: number[][]) {
   ctx.restore();
 }
 
+// Reuse the three closed rings of the sleeve for the journal and bags.
+// Each column stores X/Z as percentages and a U offset in atlas pixels.
+// The outward face spans 43..175 even on the four-sided profile.
+export function carryProfile(sides: number) {
+  const x = sides === 4 ? 100 : 89;
+  const rim = [[-x, -100, 0]];
+  if (sides === 8) rim.push([-100, -72, 8]);
+  if (sides > 4) rim.push([-100, 72, 34]);
+  rim.push([-x, 100, 43], [x, 100, 175]);
+  if (sides > 4) rim.push([100, 72, 184]);
+  if (sides === 8) rim.push([100, -72, 210]);
+  rim.push([x, -100, 219], [-x, -100, 240]);
+  const data = new Int8Array(rim.length * 5 * 3);
+  let at = 0;
+  for (const [a, b, u] of rim) {
+    for (let j = 0; j < 5; j++) {
+      data[at++] = a;
+      data[at++] = b;
+      data[at++] = u - 120;
+    }
+  }
+  return new T.BufferAttribute(data, 3);
+}
+
+// The bottom 96 pixels of each guide sleeve hold one 240 × 88 wrap
+// with padding. The fold of the flap follows the middle vertex ring.
+function paintCarry(ctx: CanvasRenderingContext2D, tile: number) {
+  ctx.save();
+  ctx.translate((tile - binding) * 256 + 8, 420);
+  const teal = tile === marine;
+  const edge = teal ? "#123049" : "#4e202c";
+  const tan = teal ? "#327e88" : "#a44832";
+  const shine = teal ? "#61b7ae" : "#ec9560";
+  function patch(color: string, path: string) {
+    ctx.fillStyle = color;
+    ctx.fill(new Path2D(path));
+  }
+  function stroke(color: string, w: number, path: string) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = w;
+    ctx.stroke(new Path2D(path));
+  }
+  ctx.fillStyle = edge;
+  ctx.fillRect(-8, -4, 256, 96);
+  const dye = ctx.createLinearGradient(0, 0, 0, 88);
+  dye.addColorStop(0, shine);
+  dye.addColorStop(0.17, tan);
+  dye.addColorStop(0.54, edge);
+  dye.addColorStop(0.78, tan);
+  dye.addColorStop(1, edge);
+  ctx.fillStyle = dye;
+  ctx.fillRect(7, 0, 204, 88);
+  if (tile === binding) {
+    // Ivory page block, raised bands on the spine and a gilt compass.
+    ctx.fillStyle = white;
+    ctx.fillRect(184, 3, 25, 82);
+    stroke("#d0a879", 2, "M188 4V84M200 4V84M206 4V84");
+    stroke(gold, 4, "M5 13H46M5 75H46M5 18H37M5 70H37");
+    stroke(edge, 6, "M45 0V88M178 0V88");
+    stroke(gold, 2, "M54 7H167V81H54ZM78 35L110 13L142 35L110 57Z");
+    patch(light, "M54 7H76L54 17ZM167 7H145L167 17ZM110 15L117 30L137 35L117 40L110 55L103 40L83 35L103 30Z");
+    patch("#229eac", "M110 27L119 35L110 43L101 35Z");
+    // Soft contact shade beneath the reader's thumb and fingers.
+    ctx.save();
+    ctx.translate(126, 69);
+    ctx.scale(1, 0.28);
+    const hand = ctx.createRadialGradient(0, 0, 9, 0, 0, 65);
+    hand.addColorStop(0, "#1b0c26a6");
+    hand.addColorStop(1, "#1b0c2600");
+    ctx.fillStyle = hand;
+    ctx.fillRect(-65, -65, 130, 130);
+    ctx.restore();
+  } else {
+    // Recessed gussets, piping, stitching, tongue and brass turn lock.
+    patch(edge, "M8 6L19 32L35 6V83H8ZM184 6L199 32L210 6V83H184Z");
+    stroke(shine, 2, "M39 8L44 73Q45 80 54 80H164Q173 80 174 73L179 8");
+    const flap = "M34 4H184L180 34Q179 41 169 43L109 51L49 43Q39 41 38 34Z";
+    stroke("#26182a", 8, flap);
+    patch(tan, flap);
+    stroke(shine, 2, flap);
+    ctx.setLineDash([3, 3]);
+    stroke(light, 1.5, "M42 14L46 36L109 45L172 36L176 14");
+    ctx.setLineDash([]);
+    patch(edge, "M96 29H122V62L109 70L96 62Z");
+    patch(gold, "M94 39H124V55H94Z");
+    patch(light, "M94 39H124V43H94Z");
+    patch(edge, "M100 44H118V51H100Z");
+    patch(gold, "M106 42H112V54H106ZM107 59H111V63H107Z");
+  }
+  ctx.translate(109, tile === binding ? 68 : 17);
+  patch(light, "M-18 5L-11 -5H-5L-12 5ZM-7 5L0 -5H6L-1 5ZM4 5L11 -5H17L10 5Z");
+  ctx.restore();
+}
+
 function coatSheet(uniforms: number[][]) {
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
@@ -369,9 +486,13 @@ function coatSheet(uniforms: number[][]) {
         paintJacket(ctx, i);
         ctx.restore();
       }
-    } else paintPanel(ctx, tile % 4, tile >= 4);
+    } else {
+      if (tile >= 4) ctx.scale(1, 160 / 256);
+      paintPanel(ctx, tile % 4, tile >= 4);
+    }
     ctx.restore();
   }
+  for (const tile of [binding, marine, oxblood]) paintCarry(ctx, tile);
   paintTailoring(ctx, uniforms);
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace;
@@ -396,8 +517,12 @@ export function crewCloth(
   const assign = panelIndex(geometry, count);
   const panel = geometry.getAttribute("panel");
   function select(slot: number, tile: number) {
-    if (tile < forearm) return assign(slot, tile);
-    if (tile === leather) {
+    if (tile < 4) return assign(slot, tile);
+    if (tile < forearm) {
+      panel.setXY(slot, (tile - 4) / 4, 96 / 512);
+    } else if (tile >= binding) {
+      panel.setXY(slot, (tile - binding) / 4, 0);
+    } else if (tile === leather) {
       panel.setXY(slot, cellX(plain) / 1024, 1 - (cellY(plain) + 32) / 512);
     } else if (tile >= commuter) {
       const index = tile - commuter;
@@ -411,9 +536,13 @@ export function crewCloth(
   material.onBeforeCompile = (shader) => {
     // Keep the same fetch, draw range and panel upload at every distance.
     shader.vertexShader = mapPanel(
-      shader.vertexShader,
+      "attribute vec3 parcel;\n" + shader.vertexShader,
       `
-       if(panel.x>=.75 && panel.y>=.5){
+       if(panel.x<.75 && panel.y==0.){
+         vMapUv=vec2((128.+parcel.z)/1024.,(48.+88.*position.y)/512.);
+       } else if(panel.x<.75 && panel.y==.1875){
+         vMapUv.y*=160./256.;
+       } else if(panel.x>=.75 && panel.y>=.5){
          vMapUv=(vMapUv-vec2(5./1024.,5./512.))*(120./246.)+vec2(4./1024.,4./512.);
        } else if(panel.x>=.75){
          // Sample the blank half-cell at its centre, never across the seam.
@@ -425,12 +554,18 @@ export function crewCloth(
        vMapUv+=panel;
     `,
     )
-      // The three inverted hems share the sleeve mesh. Continue the flare
-      // past its widest ring. The top stays inside the belt and the
-      // underside closes just below the woven edge.
+      // All profiles share one material. Match the normal to the actual
+      // surface rather than lighting leather and boots as round sleeves.
       .replace(
         "#include <beginnormal_vertex>",
         `#include <beginnormal_vertex>
+        bool carried = panel.x < .75 && panel.y == 0.;
+        if(carried){
+          vec2 wall=parcel.xy*.01;
+          wall*=mix(vec2(.2),vec2(1.),step(vec2(.95),abs(wall)));
+          objectNormal=abs(position.y)>.49 ? vec3(0.,sign(position.y),0.)
+            : vec3(wall.x,.34*position.y,wall.y);
+        }
         bool boot = panel.x == .9375 && panel.y == .3125;
         vec2 radial=vec2(0.);
         float toe=0.;
@@ -455,6 +590,14 @@ export function crewCloth(
           else if(position.y<.4) transformed=vec3(.5*radial.x,-.046-.155*toe,.522*radial.y-.004);
           else if(position.y<.49) transformed=vec3(.455*radial.x,.32-.19*toe,.318*radial.y-.182);
           else transformed=vec3(0.,.5,-.17);
+        } else if(carried && abs(position.y)<.49){
+          transformed.xz=parcel.xy*.005;
+          if(panel.x==0.){
+            // Square shoulders keep the spine and page block straight.
+            if(abs(position.y)>.4) transformed.y=.48*sign(position.y);
+          } else {
+            transformed.xz*=position.y<0. ? .94 : (position.y>.4 ? .96 : 1.);
+          }
         } else if(hem) {
           transformed.xz *= position.y>.4 ? 1.474 : (position.y>0. ? .947 : 1.);
           if(position.y>.4) transformed.y = position.y>.49 ? .426 : .414;
