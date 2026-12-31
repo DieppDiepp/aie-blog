@@ -622,7 +622,7 @@ export function plaza(
     }
     return true;
   }
-  let firstOutdoor = true;
+  let firstOutdoor = true, whalePending = true;
   let readHorizon: (() => boolean) | undefined;
   function cacheOutdoor(
     gpu: Parameters<typeof rooms.cachePrograms>[0],
@@ -633,13 +633,12 @@ export function plaza(
       firstOutdoor = false;
       // Check the last submitted lens before advancing the walk.
       const { x, z } = camera.position;
-      if (
-        camera.matrixWorld.elements[9] > 0.42 &&
-        x * x + z * z < 100 &&
-        !rooms.local
-      ) {
-        // The wall panels were merged before sector culling. Borrow
-        // their baked geometry, not the original window templates.
+      const overhead = camera.matrixWorld.elements[9] > 0.42 && x * x + z * z < 100;
+      const central = chess && woodland.local < 0 &&
+        (walker.pose.x - spawn.x) ** 2 + (walker.pose.z - spawn.z) ** 2 < 100;
+      if (!rooms.local && (overhead || central)) {
+        // A saved heading may miss both the train and the galleries.
+        // Borrow the actual baked panels even when their groups are empty.
         const panels = land.children.filter((part) => {
           if (!(part instanceof T.Mesh)) return false;
           const paint = part.material;
@@ -647,32 +646,15 @@ export function plaza(
             ? paint.length === 1 && paint[0] === windowPaint
             : paint === windowPaint;
         });
+        const near = overhead || !chess
+          ? [crags, gardenView.mesh, woodland.treeline, standards.mesh]
+          : [chess.caster, chess.figures, instrument.caster, rooms.planets, telescope];
         readHorizon = primeHorizon(renderer, scene, camera, [
+          ...near,
           gates.slides,
           ...panels,
-          crags,
-          gardenView.mesh,
           stories[0].mesh,
-          woodland.treeline,
-          standards.mesh,
           ...transit.car.children,
-        ]);
-      } else if (
-        chess &&
-        !rooms.local &&
-        woodland.local < 0 &&
-        (walker.pose.x - spawn.x) ** 2 + (walker.pose.z - spawn.z) ** 2 < 100
-      ) {
-        // The first pan sweeps past the dome and piano to the far doors.
-        // Borrow the permanent meshes, including closed leaves culled
-        // to zero instances. The rooms and playable grand stay lazy.
-        readHorizon = primeHorizon(renderer, scene, camera, [
-          chess.caster,
-          chess.figures,
-          instrument.caster,
-          rooms.planets,
-          telescope,
-          gates.slides,
         ]);
       }
       if (readHorizon) return;
@@ -685,7 +667,13 @@ export function plaza(
     if (readHorizon) {
       if (gpu.drained && readHorizon()) readHorizon = undefined;
     } else if (!woodland.cachePrograms(gpu) && !cacheJournal(gpu)) {
-      rooms.cachePrograms(gpu);
+      const whale = whalePending && !rooms.local && surfaceWhale.approach();
+      if (whale && gpu.drained) {
+        whalePending = false;
+        readHorizon = primeHorizon(renderer, scene, camera, [whale]);
+      } else {
+        rooms.cachePrograms(gpu);
+      }
     }
   }
   const splitCourt = courtSurface(land, floor);

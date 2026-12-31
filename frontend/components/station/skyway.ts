@@ -1,5 +1,5 @@
 import * as T from "three";
-import { surfaceNormals } from "./float-xyz";
+import { halfPositions, surfaceNormals } from "./float-xyz";
 import {
   skyHarbour,
   railGrade,
@@ -182,7 +182,11 @@ function carriage(
         float warmth=.09*skyWeights.x+.69*skyWeights.y+skyWeights.z;
         vec3 cabin=mix(vec3(.012,.036,.047),vec3(1.,.48,.125)*warmth,
           min(1.,.6*band(wall.y-1.48,.52)+light));
-        cabin*=1.-.81*max(divider,back);
+        // Keep the lamps warm as the window bays shrink into the
+        // skyline. Below a pixel, shade the average rather than aliases.
+        float resolved=1.-smoothstep(.4,1.15,fwidth(wall.x));
+        float interior=mix(.27,max(divider,back),resolved);
+        cabin*=1.-.81*interior;
         float border=band(pane.y-.99,.062)+band(pane.y-1.88,.052);
         float endCap=smoothstep(3.13,3.37,abs(pane.x));
         vec3 col=mix(cabin,vec3(.003,.013,.027),max(endCap,min(1.,border)));
@@ -334,7 +338,10 @@ function shuttle(car: T.Group, p: Paints, sky: ReturnType<typeof skyLighting>) {
     o.material = shell;
   });
   bake(car, "painted");
-  car.children.forEach(fixLocal);
+  for (const panel of car.children) {
+    if (panel instanceof T.Mesh) halfPositions(panel.geometry);
+    fixLocal(panel);
+  }
 }
 
 export function skyway(

@@ -284,7 +284,12 @@ test("passenger view and shuttle share one grade even when reduced motion is pau
     (n, attr) => n + attr.array.byteLength,
     index.array.byteLength,
   );
-  assert.ok(bytes <= 33000, "cabin mesh " + bytes);
+  assert.ok(bytes <= 24000, "cabin mesh " + bytes);
+  assert.ok(position.isFloat16BufferAttribute);
+  shell.geometry.computeBoundingBox();
+  const { min, max } = shell.geometry.boundingBox;
+  assert.ok(Math.abs(min.x + 5.3) < 0.01 && Math.abs(max.x - 5.1) < 0.01);
+  assert.ok(max.y > 2.26 && max.y < 2.36 && min.y < 0);
   assert.equal(index.count, 2724, "retain the windows, wheels, vents and lamps");
   assert.equal(finish.itemSize, 1);
   assert.ok(finish.array instanceof Uint8Array);

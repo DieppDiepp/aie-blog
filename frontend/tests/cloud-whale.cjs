@@ -41,6 +41,63 @@ const {
   blowTime,
 } = require("./.compiled/whale-path.js");
 const { disposeScene } = require("./.compiled/parts.js");
+test("the whale shares every tip, keeps outward normals and fits its first upload", (t) => {
+  const scene = new T.Scene();
+  t.after(() => disposeScene(scene));
+  const advance = cloudWhale(scene, {
+    skyWeights: { value: new T.Vector3(1, 0, 0) },
+  });
+  const whale = scene.getObjectByName("Cloud whale");
+  const g = whale.geometry;
+  const { position, normal, mark } = g.attributes;
+  const bytes = [g.index, position, normal, mark]
+    .reduce((sum, attr) => sum + attr.array.byteLength, 0);
+  assert.ok(bytes <= 15000, "whale bytes " + bytes);
+  assert.ok(position.isFloat16BufferAttribute);
+  assert.ok(normal.normalized && normal.array instanceof Int16Array);
+  assert.ok(mark.array instanceof Int8Array && mark.count === position.count);
+  const triangle = new T.Triangle();
+  const v = new T.Vector3();
+  const uses = new Uint16Array(position.count);
+  for (let i = 0; i < g.index.count; i += 3) {
+    let j = i;
+    for (const p of [triangle.a, triangle.b, triangle.c]) {
+      const k = g.index.getX(j++);
+      uses[k]++;
+      p.fromBufferAttribute(position, k);
+    }
+    assert.ok(triangle.getArea() > 1e-6, "collapsed triangle " + i / 3);
+  }
+  let nose = 0, pectorals = 0;
+  for (let i = 0; i < position.count; i++) {
+    assert.ok(uses[i] > 0);
+    const p = triangle.a.fromBufferAttribute(position, i);
+    assert.ok(g.boundingSphere.containsPoint(p));
+    v.fromBufferAttribute(normal, i);
+    assert.ok(Math.abs(v.length() - 1) < 0.0001);
+    if (p.x > 16.42) {
+      nose++;
+      assert.ok(v.x > 0.86 && uses[i] === 24);
+    }
+    if (Math.abs(p.z) > 8.7) {
+      pectorals++;
+      assert.ok(v.z * p.z > 0 && uses[i] === 10);
+      assert.ok(Math.abs(p.z - mark.getY(i) / 14) < 0.05);
+    }
+  }
+  assert.equal(nose, 1);
+  assert.equal(pectorals, 2);
+  advance(1.9, false);
+  assert.equal(advance.approach(), undefined);
+  advance(0.2, false);
+  assert.equal(advance.approach(), whale);
+  advance(5, true);
+  assert.equal(advance.approach(), undefined);
+  assert.ok(!whale.visible);
+  advance(3, false);
+  assert.ok(whale.visible && !advance.approach());
+});
+
 test("the reader looks over the journal at the passing whale and returns to the same page", () => {
   const { Walker, spawn } = require("./.compiled/movement");
   const { Thoughts } = require("./.compiled/aside");

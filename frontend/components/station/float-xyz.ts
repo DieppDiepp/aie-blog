@@ -70,6 +70,19 @@ export function rigidSphere(geo: T.BufferGeometry) {
   sphere.radius = Math.sqrt(farthest);
 }
 
+// Only for distant models authored around a local origin. Retain metre
+// coordinates in both the shader and CPU accessors, including articulated
+// vertices that bend before modelMatrix applies the world translation.
+export function halfPositions(geo: T.BufferGeometry) {
+  const source = floatXYZ(geo.attributes.position);
+  if (!source) return;
+  const xyz = new T.Float16BufferAttribute(source.length, 3);
+  for (let i = 0; i < source.length; i++)
+    xyz.array[i] = T.DataUtils.toHalfFloat(source[i]);
+  geo.setAttribute("position", xyz);
+  geo.boundingBox = geo.boundingSphere = null;
+}
+
 // Area-weighted normals for a freshly built indexed surface. Keep the
 // accumulation in Float32 and the same triangle order as Three, including
 // tiny triangles, before packing a final unit vector for each vertex.

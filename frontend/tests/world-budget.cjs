@@ -131,7 +131,14 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       ];
       assert.ok(session.figures.isInstancedMesh);
       assert.equal(batches.length, 1);
-      assert.equal(batches[0].length, expected.length);
+      const shore = batches[0].slice(expected.length);
+      assert.equal(shore.length, 3);
+      const [windows, story, cabin] = shore;
+      const finish = [windows.material].flat()[0];
+      assert.ok(finish.isMeshBasicMaterial && finish.alphaTest && finish.vertexColors);
+      assert.match(story.name, /^Island story /);
+      assert.equal(cabin.material.name, "Skyway cabin");
+      expected.push(...shore);
       expected.forEach((obj, i) => assert.equal(batches[0][i], obj));
       gpu.drained = true;
       advance();
@@ -149,6 +156,57 @@ test("plaza stays within its opening mesh budget and can sleep again after an ob
       assert.equal(batches.length, 1);
     } finally {
       for (const key of Object.keys(renderer)) delete renderer[key];
+    }
+  });
+  await t.test("a passing whale links before surfacing without work on busy or reduced frames", () => {
+    const rig = new T.Scene();
+    const view = new T.PerspectiveCamera(53, 760 / 442, 0.1, 200);
+    const events = [], programs = [];
+    const renderer = {
+      info: { programs },
+      extensions: { has: () => false },
+      getContext: () => ({ isContextLost: () => false }),
+      compile(batch, camera, scene) {
+        assert.equal(camera, view);
+        assert.equal(scene, rig);
+        assert.equal(batch.children.length, 1);
+        const [animal] = batch.children;
+        assert.equal(animal.name, "Cloud whale");
+        assert.ok(!animal.visible && animal.parent === rig);
+        events.push("link");
+        programs.push({ getUniforms: () => events.push("read") });
+      },
+    };
+    const outside = lib("plaza").plaza(
+      rig, view, { ...lib("movement").spawn }, "day", preferences, renderer, false, noop, noop,
+    );
+    const gpu = { hasFrame: true, drained: true };
+    let now = 0;
+    function tick(n, reduce) {
+      for (let i = 0; i < n; i++) {
+        outside.cacheOutdoor(gpu);
+        outside.render(0.1, (now += 100), reduce);
+      }
+    }
+    try {
+      tick(25, true);
+      tick(16, false);
+      gpu.drained = false;
+      tick(7, false);
+      assert.deepEqual(events, []);
+      gpu.drained = true;
+      tick(1, false);
+      assert.deepEqual(events, ["link"]);
+      gpu.drained = false;
+      tick(3, false);
+      assert.deepEqual(events, ["link"]);
+      gpu.drained = true;
+      tick(25, false);
+      assert.deepEqual(events, ["link", "read"]);
+      assert.ok(rig.getObjectByName("Cloud whale").visible);
+    } finally {
+      outside.disposeRooms();
+      lib("parts").disposeScene(rig);
     }
   });
   await t.test("first idle reading spreads the link, cover and upload across quiet frames", () => {
